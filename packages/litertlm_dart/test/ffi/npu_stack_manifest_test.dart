@@ -203,8 +203,16 @@ void main() {
       nativeAssetId(qualcommDispatchLib),
       'package:litertlm_dart/src/native/LiteRtDispatch_Qualcomm',
     );
-    expect(qualcommNpuLibs, hasLength(11));
+    expect(qualcommNpuLibs, hasLength(13));
     expect(androidLibFileName('QnnHtp'), 'libQnnHtp.so');
+  });
+
+  test('the Snapdragon 8 Elite Gen 6 Hexagon (v85) ships as a Stub/Skel pair',
+      () {
+    // SM8860's runtime libraries exist in qnn-runtime 2.52.0 (the pin); the
+    // stack must carry both, or an SM8860 phone passes the FastRPC probe and
+    // fails later at engine_create on the missing half.
+    expect(qualcommNpuLibs, containsAll(<String>['QnnHtpV85Stub', 'QnnHtpV85Skel']));
   });
 
   test("each opt-in reason sets the define under litertlm_dart's key and says "

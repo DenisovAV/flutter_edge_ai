@@ -446,6 +446,10 @@ private val NPU_LIBS = listOf(
   "libQnnHtpV79Skel.so",
   "libQnnHtpV81Stub.so",
   "libQnnHtpV81Skel.so",
+  // Snapdragon 8 Elite Gen 6 (SM8860) Hexagon runtime, carried by
+  // qnn-runtime 2.52.0+. Skipped on APKs built from an older pin.
+  "libQnnHtpV85Stub.so",
+  "libQnnHtpV85Skel.so",
 )
 
 private fun extractNpuLibsIfNeeded(context: Context): String {

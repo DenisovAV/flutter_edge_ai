@@ -1,0 +1,34 @@
+name: flutter_edge_ai_executortorch
+description: Meta ExecuTorch (.pte) inference for Flutter Edge AI — Llama 3.2
+  and other ExecuTorch programs on Android through the ExecuTorch Android
+  runtime.
+version: 0.1.0
+homepage: https://flutteredge.ai
+repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_executortorch
+
+resolution: workspace
+topics: [llm, executorch, on-device, inference]
+
+platforms:
+  android:
+
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+  flutter: '>=3.44.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_edge_ai: ^2.6.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.flutterberlin.flutter_executortorch
+        pluginClass: ExecuTorchPlugin

@@ -207,6 +207,13 @@ Google's tables. The
 NeuroPilot runtime it drives is part of the phone; a phone whose vendor does
 not expose it to apps is refused with that reason. Offline, download the AAR
 and add `mediatek_npu_aar: <path>`; `mediatek_npu_maven_url` names a mirror.
+
+The MT6989 (Dimensity 8300 Ultra) devices the Gemma 3 1B bundle was measured
+on are the Galaxy Tab S10+ and the Xiaomi 14T: the probe reads the SoC
+manufacturer and model Android reports (`ro.soc.manufacturer` Mediatek,
+`ro.soc.model` mt6989) and the NeuroPilot adapters both vendors expose, so
+nothing in the stack is device-specific — any phone with a published SoC
+bundle runs it.
 Run on a Galaxy Tab S10+ (Dimensity 9300+, MT6989, Android 16) with a debug
 build: Gemma 3 1B (`…_mt6989`) generates on the NPU (load 6.6 s, about 5 s of
 it waiting for NeuroPilot's `INeuronService`, absent on that tablet; first token

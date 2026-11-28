@@ -166,11 +166,17 @@ hooks:
 
 The `litertlm_dart:` key is read from `flutter_edge_ai_litertlm` 1.21.0;
 earlier versions read the same flags under `flutter_edge_ai_litertlm:`.
-The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.50.0` from Maven
+The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.52.0` from Maven
 Central once, verifies its SHA-256, raises the Hexagon libraries to the 16 KB
 page alignment Google Play requires, and bundles them: about 22 MB more to
 download and 83 MB more installed, plus a copy of the same size made on the
-first NPU run, because the DSP loads them from files. Setting the flag accepts Qualcomm's AI
+first NPU run, because the DSP loads them from files. The stack covers Hexagon
+V73, V75, V79, V81 and — since qnn-runtime 2.52.0 — V85, the Hexagon of the
+Snapdragon 8 Elite Gen 6 (SM8860): the runtime libraries for that phone ship
+today, and the dispatch picks the pair its FastRPC reports, but Google's
+registry publishes no `…_SM8860` bundle yet and LiteRT's supported-SoC table
+has no SM8860 row, so a model compiled for an older Hexagon is refused there
+and a generic bundle runs on the CPU/GPU. Setting the flag accepts Qualcomm's AI
 Stack License; the hook prints where its `LICENSE.pdf` is. Offline or behind a
 mirror, add `qualcomm_npu_maven_url: <maven base URL>` or
 `qualcomm_npu_aar: <path to the same AAR>`. Without the flag, a bundle
@@ -207,6 +213,13 @@ Google's tables. The
 NeuroPilot runtime it drives is part of the phone; a phone whose vendor does
 not expose it to apps is refused with that reason. Offline, download the AAR
 and add `mediatek_npu_aar: <path>`; `mediatek_npu_maven_url` names a mirror.
+
+The MT6989 (Dimensity 8300 Ultra) devices the Gemma 3 1B bundle was measured
+on are the Galaxy Tab S10+ and the Xiaomi 14T: the probe reads the SoC
+manufacturer and model Android reports (`ro.soc.manufacturer` Mediatek,
+`ro.soc.model` mt6989) and the NeuroPilot adapters both vendors expose, so
+nothing in the stack is device-specific — any phone with a published SoC
+bundle runs it.
 Run on a Galaxy Tab S10+ (Dimensity 9300+, MT6989, Android 16) with a debug
 build: Gemma 3 1B (`…_mt6989`) generates on the NPU (load 6.6 s, about 5 s of
 it waiting for NeuroPilot's `INeuronService`, absent on that tablet; first token

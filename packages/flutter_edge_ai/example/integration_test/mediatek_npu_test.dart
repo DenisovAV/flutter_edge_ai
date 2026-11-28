@@ -1,5 +1,14 @@
 // MediaTek NPU on a real phone (`mediatek_npu: true`, which the example sets).
 //
+// Devices: run on any MediaTek phone or tablet. The MT6989 (Dimensity 8300
+// Ultra) bundles the catalog ships — `gemma-3-1b-it/npu-mt6989`, the
+// Parakeet/Moonshine STT builds — were measured on a Galaxy Tab S10+; the
+// same bundles run on every other MT6989 device, e.g. the Xiaomi 14T
+// (`ro.soc.manufacturer` Mediatek, `ro.soc.model` mt6989), and on any other
+// Dimensity SoC Google publishes a bundle for. On the Xiaomi 14T the
+// NeuroPilot adapters are exposed to apps as on the Tab S10+; nothing in
+// this test is Samsung-specific.
+//
 // 1. The device: LiteRT's MediaTek rule, which NeuroPilot adapters open in
 //    this app's linker namespace (the open question on an OEM image), and
 //    whether this build carries the dispatch. Needs no model.

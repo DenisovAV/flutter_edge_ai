@@ -39,6 +39,13 @@ abstract base class NpuTarget {
 
   /// The SoC the file was compiled for, as its engine names it:
   /// `SM8750`, `QCS8275`, `PTL`, `Tensor_G5`, `mt6993`.
+  ///
+  /// Qualcomm's model numbers climb one step per generation:
+  /// `SM8650` (Snapdragon 8 Gen 3), `SM8750` (8 Elite), `SM8850` (8 Elite
+  /// Gen 5), `SM8860` (8 Elite Gen 6, the Hexagon v85 runtime the Android
+  /// QNN stack carries). The string is whatever the AOT compiler stamped —
+  /// [sameSoc] compares it case-insensitively, so a catalog may write
+  /// either.
   String get socModel;
 
   /// Whether [other] is the same SoC: the same vendor and the same

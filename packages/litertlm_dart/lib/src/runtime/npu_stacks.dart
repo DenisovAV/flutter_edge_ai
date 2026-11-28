@@ -232,13 +232,23 @@ const mediatekAndroidSystemLibs = [
 /// Central at build time — never shipped in this package's own release.
 ///
 /// The AAR carries 201 MB; this is the subset the dispatch needs for
-/// ahead-of-time compiled models on Hexagon V73/V75/V79/V81 (82.8 MiB as
-/// published, the Skels carrying non-loaded sections we leave alone). Left
-/// out on purpose: libQnnHtpPrepare (on-device compilation only), the GPU and
-/// DSP backends, and the V66/V68/V69 pairs no LiteRT-LM model targets. Also
-/// left out: the V85 pair that qnn-runtime 2.52.0 adds — no SoC in LiteRT's
-/// table (`litert/vendors/qualcomm/supported_soc.csv` at `bf49eb62`) has a
-/// v85 runtime library, so no per-SoC bundle can target it.
+/// ahead-of-time compiled models on Hexagon V73/V75/V79/V81/V85 (the Skels
+/// carry non-loaded sections we leave alone). Left out on purpose:
+/// libQnnHtpPrepare (on-device compilation only), the GPU and DSP backends,
+/// and the V66/V68/V69 pairs no LiteRT-LM model targets.
+///
+/// The V85 pair (in the AAR since qnn-runtime 2.52.0, the pin) is the runtime
+/// of the Snapdragon 8 Elite Gen 6's Hexagon (SM8860, announced 2026-09-22) —
+/// the first SoC a v85 library exists for, which is why this list carried no
+/// v85 entry before. Shipping the pair is the whole of what an app must do to
+/// run there: the dispatch picks the Stub for the Hexagon version FastRPC
+/// reports, and the stamp reader (`SM8860`) needs no change. What this pin
+/// cannot do yet is compile for it: no published per-SoC bundle targets
+/// SM8860 (Google's registry has no `…_SM8860` builds, and LiteRT's
+/// `supported_soc.csv` at `bf49eb62` has no SM8860 row), so a model compiled
+/// for V81 or older refuses at engine_create, and a generic bundle runs on
+/// the CPU/GPU. When Google publishes SM8860 bundles they run on this stack
+/// unchanged.
 const qnnRuntimeLibs = [
   'QnnHtp',
   'QnnSystem',
@@ -250,6 +260,8 @@ const qnnRuntimeLibs = [
   'QnnHtpV79Skel',
   'QnnHtpV81Stub',
   'QnnHtpV81Skel',
+  'QnnHtpV85Stub',
+  'QnnHtpV85Skel',
 ];
 
 /// Every library of the Android Qualcomm NPU stack, as CodeAsset names.
@@ -277,6 +289,14 @@ const cdsprpcShimLib = 'cdsprpc';
 /// (QCS9075), V75 (QCS8275), and V69/V79/V81. libQnnHtpPrepare (on-device
 /// compilation) and the DSP-side libQnnHtpV*.so are not needed for the
 /// ahead-of-time compiled models LiteRT-LM runs.
+///
+/// No V85 pair here on purpose: this zip (2.51.1.261002) predates the
+/// Snapdragon 8 Elite Gen 6's Hexagon, whose libraries first ship in QAIRT
+/// 2.52 (the Android stack takes them from the qnn-runtime 2.52.0 AAR).
+/// Bringing Linux there means bumping [qairtBuild], re-measuring every pin in
+/// `qairt_linux.dart` against the new zip, and rebuilding the dispatch against
+/// its headers — `build_qualcomm_dispatch.sh TARGET=linux_arm64` refuses any
+/// other SDK release.
 const qairtLinuxLibs = [
   'QnnHtp',
   'QnnSystem',

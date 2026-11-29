@@ -317,7 +317,7 @@ the native function-call tokens are routed through the LiteRT-LM SDK chat-templa
 path (use `ModelType.gemma4`) on a `.litertlm` model only. With a MediaPipe
 `.task` (including the web `-web.task` builds) and with ONNX, a Gemma 4 chat gets
 the JSON tools prompt and parser of the prompt-based models: measured on Gemma 4
-E2B `-web.task` in Chrome 158 (WebGPU) with the example app's three tools: three
+E2B `-web.task` in Chrome (WebGPU) with the example app's three tools: three
 prompts that each need one tool, sync and streamed, greedy (topK 1) and the
 example entry's sampling (temperature 1.0, topK 64, seed 1, three runs each) on
 separate model loads — every call had the right name and arguments, the turn

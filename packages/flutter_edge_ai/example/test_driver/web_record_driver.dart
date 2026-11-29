@@ -6,6 +6,7 @@ import 'package:integration_test/integration_test_driver.dart';
 /// test passed: a suite whose record matters most when a case fails would
 /// otherwise show nothing then.
 Future<void> main() => integrationDriver(
+  timeout: const Duration(minutes: 60),
   writeResponseOnFailure: true,
   responseDataCallback: (data) async {
     // ignore: avoid_print

@@ -1,0 +1,244 @@
+import 'dart:math';
+
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai/src/parsing/deepseek_function_call_format.dart';
+import 'package:flutter_edge_ai/src/parsing/function_call_format.dart';
+import 'package:flutter_edge_ai/src/parsing/function_gemma_format.dart';
+import 'package:flutter_edge_ai/src/parsing/json_function_call_format.dart';
+import 'package:flutter_edge_ai/src/parsing/llama_function_call_format.dart';
+import 'package:flutter_edge_ai/src/parsing/phi_function_call_format.dart';
+import 'package:flutter_edge_ai/src/parsing/qwen_function_call_format.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// A model's reply is untrusted text. `InferenceChat` turns a
+/// [FormatException] or a [TypeError] from a text format into "no call"; any
+/// other error would end the turn. So on garbage a format answers, or throws
+/// one of those two.
+final _formats = <String, FunctionCallFormat Function()>{
+  'json': JsonFunctionCallFormat.new,
+  'qwen': QwenFunctionCallFormat.new,
+  'phi': PhiFunctionCallFormat.new,
+  'deepseek': DeepSeekFunctionCallFormat.new,
+  'functionGemma': FunctionGemmaCallFormat.new,
+  'llama': LlamaFunctionCallFormat.new,
+};
+
+/// Pieces of every format's markup, and of the values inside it.
+const _pieces = [
+  '{',
+  '}',
+  '[',
+  ']',
+  '(',
+  ')',
+  '"',
+  "'",
+  r'\',
+  ':',
+  ',',
+  '=',
+  ' ',
+  '\n',
+  'name',
+  'parameters',
+  'arguments',
+  'f',
+  '1',
+  '-',
+  '.',
+  'true',
+  'null',
+  '"name"',
+  '"parameters"',
+  '"arguments"',
+  '```',
+  '```json',
+  '```tool_code',
+  '<tool_code>',
+  '</tool_code>',
+  '<tool_call>',
+  '</tool_call>',
+  '<|tool_calls|>',
+  '<|/tool_calls|>',
+  '<|tool_call|>',
+  '<|python_tag|>',
+  '<|eot_id|>',
+  '<start_function_call>',
+  '<end_function_call>',
+  'call:',
+  '<escape>',
+  '<｜tool▁calls▁begin｜>',
+  '<｜tool▁call▁begin｜>',
+  '<｜tool▁sep｜>',
+  '<｜tool▁call▁end｜>',
+  '<｜tool▁calls▁end｜>',
+  'function',
+];
+
+/// Hand-written cut-offs and near misses, then seeded random runs of pieces.
+List<String> _inputs() {
+  final inputs = <String>[
+    '',
+    '"',
+    "'",
+    '{',
+    '{"name": "f", "parameters": {"a": "',
+    '{"name": 1, "parameters": []}',
+    '{"name": "f", "parameters": "x"}',
+    '[{"name": "f"}, 3]',
+    '<|python_tag|>[f(a=")]',
+    "<|python_tag|>[f(a=')]",
+    '<|python_tag|>[f(a="x", b=")]',
+    '<|python_tag|>[f(=)]',
+    '<|python_tag|>[(a=1)]',
+    '<tool_call>{"name":</tool_call>',
+    '<tool_call>"</tool_call>',
+    '<|tool_calls|>[{"name": null}]<|/tool_calls|>',
+    '<start_function_call>call:f{a:<escape>x}<end_function_call>',
+    '<start_function_call>call:{}<end_function_call>',
+    '<start_function_call>call:f{a:[<escape>',
+    '<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>f\n'
+        '```json\n{"a": \n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>',
+    '<｜tool▁calls▁begin｜><｜tool▁sep｜><｜tool▁call▁end｜>',
+    '```json\n{"name": "f", "parameters": {"a": [1, 2}}\n```',
+  ];
+  final random = Random(901);
+  for (var i = 0; i < 3000; i++) {
+    final length = 1 + random.nextInt(12);
+    inputs.add(
+      List.generate(
+        length,
+        (_) => _pieces[random.nextInt(_pieces.length)],
+      ).join(),
+    );
+  }
+  return inputs;
+}
+
+Object? _unexpectedError(void Function() body) {
+  try {
+    body();
+    return null;
+  } on FormatException {
+    return null;
+  } on TypeError {
+    return null;
+  } catch (e) {
+    return e;
+  }
+}
+
+void main() {
+  final inputs = _inputs();
+
+  for (final MapEntry(key: name, value: create) in _formats.entries) {
+    test('$name: garbage is answered, or FormatException/TypeError', () {
+      final format = create();
+      final failures = <String>[];
+      for (final text in inputs) {
+        for (final (op, call) in [
+          ('parseAll', () => format.parseAll(text)),
+          ('parse', () => format.parse(text)),
+          ('isFunctionCallStart', () => format.isFunctionCallStart(text)),
+          ('isFunctionCallComplete', () => format.isFunctionCallComplete(text)),
+          ('isDefinitelyText', () => format.isDefinitelyText(text)),
+        ]) {
+          final error = _unexpectedError(call);
+          if (error != null) {
+            failures.add('$op(${_quote(text)}): ${error.runtimeType} $error');
+          }
+        }
+      }
+      expect(failures, isEmpty, reason: failures.take(5).join('\n'));
+    });
+  }
+
+  group('Llama: a value that opens a quote and does not close it', () {
+    for (final text in [
+      '<|python_tag|>[f(a=")]',
+      "<|python_tag|>[f(a=')]",
+      '<|python_tag|>[search(q=")]',
+      '<|python_tag|>[f(a="x", b=\')]',
+      '<|python_tag|>[f(a="xy)]',
+      '<|python_tag|>[f(a="x\')]',
+      // All or nothing: one cut-off call runs none of the turn's calls.
+      '<|python_tag|>[f(a="x"), g(b=")]',
+    ]) {
+      test('${_quote(text)} has no call', () {
+        expect(LlamaFunctionCallFormat().parseAll(text), isEmpty);
+      });
+    }
+
+    test('a closed quote still reads', () {
+      final call = LlamaFunctionCallFormat()
+          .parseAll('<|python_tag|>[f(a="x", b=\'y\', c=2)]')
+          .single;
+      expect(call.name, 'f');
+      expect(call.args, {'a': 'x', 'b': 'y', 'c': 2});
+    });
+
+    const reply = '<|python_tag|>[search(q=")]';
+
+    Future<InferenceChat> chat() async {
+      final chat = InferenceChat(
+        sessionCreator: () async => _OneReplySession(reply),
+        maxTokens: 1024,
+        supportsFunctionCalls: true,
+        tools: const [Tool(name: 'search', description: 'Search.')],
+        modelType: ModelType.llama,
+        fileType: ModelFileType.task,
+      );
+      await chat.initSession();
+      await chat.addQueryChunk(const Message(text: 'find x', isUser: true));
+      return chat;
+    }
+
+    test('a chat turn with it is text (sync)', () async {
+      final response = await (await chat()).generateChatResponse();
+      expect(response, isA<TextResponse>());
+    });
+
+    test('a chat turn with it is text (streamed)', () async {
+      final responses = await (await chat())
+          .generateChatResponseAsync()
+          .toList();
+      expect(responses, everyElement(isA<TextResponse>()));
+      expect(responses.cast<TextResponse>().map((r) => r.token).join(), reply);
+    });
+  });
+}
+
+String _quote(String text) =>
+    text.length > 60 ? '${text.substring(0, 60)}…' : text;
+
+/// Answers every turn with [reply], streamed a few characters at a time.
+class _OneReplySession extends InferenceModelSession {
+  _OneReplySession(this.reply);
+
+  final String reply;
+
+  @override
+  Future<void> addQueryChunk(Message message) async {}
+
+  @override
+  Future<String> getResponse() async => reply;
+
+  @override
+  Stream<String> getResponseAsync() async* {
+    for (final piece in RegExp(r'.{1,3}', dotAll: true).allMatches(reply)) {
+      yield piece.group(0)!;
+    }
+  }
+
+  @override
+  Future<int> sizeInTokens(String text) async => 0;
+
+  @override
+  Future<void> stopGeneration() async {}
+
+  @override
+  SessionMetrics getSessionMetrics() => SessionMetrics();
+
+  @override
+  Future<void> close() async {}
+}

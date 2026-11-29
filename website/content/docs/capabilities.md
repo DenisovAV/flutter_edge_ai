@@ -83,7 +83,7 @@ Adreno/Mali/PowerVR GPU. NPU, Web, and every unlisted row are refused.
   the format.
 - **Gemma 4 function calling** is native on LiteRT-LM (`.litertlm`) only. On a
   MediaPipe `.task` and on ONNX a Gemma 4 chat takes the prompt path: measured
-  on Gemma 4 E2B `-web.task` in Chrome 158 (WebGPU) with the example app's three
+  on Gemma 4 E2B `-web.task` in Chrome (WebGPU) with the example app's three
   tools: three prompts that each need one tool, sync and streamed, greedy (topK
   1) and the example entry's sampling (temperature 1.0, topK 64, seed 1, three
   runs each) on separate model loads — every call had the right name and

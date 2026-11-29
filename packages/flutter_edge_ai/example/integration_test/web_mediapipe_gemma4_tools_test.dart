@@ -28,6 +28,8 @@
 @TestOn('chrome')
 library;
 
+import 'dart:js_interop';
+
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -137,6 +139,9 @@ const _settings = [
   _Sampling('greedy', topK: 1),
   _Sampling('example', temperature: 1.0, topK: 64, runs: 3),
 ];
+
+@JS('navigator.userAgent')
+external String get _userAgent;
 
 InferenceModel? _model;
 String? _loadedFor;
@@ -315,6 +320,7 @@ void main() {
   // Rule 6b: under flutter drive a test that never ran reads as a pass.
   testWidgets('every test above started', (tester) async {
     _report['started'] = _started.toList();
+    _report['userAgent'] = _userAgent;
     binding.reportData = _report;
     await _model?.close();
     expect(_started, hasLength(_settings.length * (_callCases.length * 2 + 2)));

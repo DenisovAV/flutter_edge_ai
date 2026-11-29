@@ -187,7 +187,7 @@ enum Model implements InferenceModelInterface {
     maxNumImages: 4,
     isThinking: false, // MediaPipe web has no thinking API
     // MediaPipe has no native tools: the chat's JSON tools prompt and parser.
-    // Measured on this file in Chrome 158 (WebGPU) with chat_screen's tools,
+    // Measured on this file in Chrome (WebGPU) with chat_screen's tools,
     // greedy and this entry's sampling (temperature 1.0, topK 64; seed 1, three
     // runs) on separate loads: every call named and filled right, sync and
     // streamed, a text answer after the tool result, no call on a question

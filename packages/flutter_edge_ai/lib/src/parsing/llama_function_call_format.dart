@@ -101,6 +101,9 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
       final argsStr = match.group(2)!;
 
       final args = _parsePythonArgs(argsStr);
+      // All or nothing: a call that does not parse in full runs none of the
+      // turn's calls, and the reply stays text.
+      if (args == null) return [];
       edgeAiLog(
         'LlamaFormat: Parsed function: $name($args)',
         level: EdgeAiLogLevel.verbose,
@@ -111,8 +114,10 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     return results;
   }
 
-  /// Parse Python-style keyword arguments: param="value", param2="value2"
-  Map<String, dynamic> _parsePythonArgs(String argsStr) {
+  /// Parse Python-style keyword arguments: param="value", param2="value2".
+  /// Null when a value opens a quote it does not close (`q="`, `q='a`): the
+  /// call was cut off or is malformed.
+  Map<String, dynamic>? _parsePythonArgs(String argsStr) {
     final args = <String, dynamic>{};
     if (argsStr.trim().isEmpty) return args;
 
@@ -122,9 +127,10 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
       final key = match.group(1)!;
       var value = match.group(2)!.trim();
 
-      // Remove surrounding quotes
-      if ((value.startsWith('"') && value.endsWith('"')) ||
-          (value.startsWith("'") && value.endsWith("'"))) {
+      // Remove surrounding quotes. A value that opens a quote must close it
+      // with the same one; a lone quote opens and closes nothing.
+      if (value.startsWith('"') || value.startsWith("'")) {
+        if (value.length < 2 || !value.endsWith(value[0])) return null;
         value = value.substring(1, value.length - 1);
       }
 

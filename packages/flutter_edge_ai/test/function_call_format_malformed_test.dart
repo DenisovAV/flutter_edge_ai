@@ -393,6 +393,34 @@ void main() {
     }
   });
 
+  group('Llama chat: a long tagged call is not cut by the buffer limit', () {
+    final long = 'x' * 3000;
+    for (final streamed in [true, false]) {
+      final mode = streamed ? 'streamed' : 'sync';
+      for (final (form, reply) in [
+        ('pythonic', '<|python_tag|>[f(a="$long")]'),
+        ('JSON', '<|python_tag|>{"name":"f","parameters":{"a":"$long"}}'),
+      ]) {
+        test('$mode: a $form call with a 3000-character argument', () async {
+          final (responses, kept) = await _llamaTurn(reply, streamed: streamed);
+          final call = responses.single as FunctionCallResponse;
+          expect(call.name, 'f');
+          expect(call.args['a'], long);
+          expect(kept.type, MessageType.toolCall);
+        });
+      }
+    }
+
+    test('streamed: an untagged buffer past the limit is still text', () async {
+      final reply = '{"name":"f","parameters":{"a":"$long"}}';
+      final (responses, kept) = await _llamaTurn(reply, streamed: true);
+      expect(responses, everyElement(isA<TextResponse>()));
+      expect(responses.cast<TextResponse>().map((r) => r.token).join(), reply);
+      expect(kept.type, MessageType.text);
+      expect(kept.text, reply);
+    });
+  });
+
   group('chat: a call buffer shown as text is kept as text', () {
     Future<(String, Message)> turn(String reply, {int? maxBuffer}) async {
       final chat = InferenceChat(

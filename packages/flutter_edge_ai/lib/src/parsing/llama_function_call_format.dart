@@ -53,6 +53,12 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     return _jsonFallback.isFunctionCallComplete(buffer);
   }
 
+  /// A tagged call is decided at <|eot_id|> or the end of the stream by the
+  /// all-or-nothing parse, as the sync turn reads it, so a long argument does
+  /// not turn it into text.
+  @override
+  bool holdsUntilEnd(String buffer) => buffer.contains(_pythonTag);
+
   @override
   bool isFunctionCallCompleteAtEnd(String buffer) {
     if (buffer.contains(_pythonTag)) return true;

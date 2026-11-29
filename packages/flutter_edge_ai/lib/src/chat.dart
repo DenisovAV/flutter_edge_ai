@@ -1059,8 +1059,10 @@ class InferenceChat {
               }
             }
 
-            // If buffer gets too long without completing, flush as text
-            if (funcBuffer.length > maxFunctionBufferLength) {
+            // If buffer gets too long without completing, flush as text,
+            // unless the format decides this call only at its end.
+            if (funcBuffer.length > maxFunctionBufferLength &&
+                !_callFormat.holdsUntilEnd(funcBuffer)) {
               edgeAiLog(
                 'InferenceChat: Buffer too long without completion, flushing as text',
               );

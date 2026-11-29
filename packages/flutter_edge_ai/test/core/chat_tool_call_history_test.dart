@@ -182,7 +182,12 @@ void main() {
         '{"role":"assistant","tool_calls":['
         '{"type":"function","function":{"name":"runIntent","arguments":{"intent":"x"}}},'
         '{"type":"function","function":{"name":"runIntent","arguments":{"intent":"y"}}}]}';
-    final chat = await _chat(ModelType.gemma4, const [parallel], raw: parallel);
+    final chat = await _chat(
+      ModelType.gemma4,
+      const [parallel],
+      raw: parallel,
+      fileType: ModelFileType.litertlm,
+    );
 
     final response = await chat.generateChatResponse();
 

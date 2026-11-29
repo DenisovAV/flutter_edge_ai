@@ -1,5 +1,5 @@
 ## Unreleased
-- Gemma 4 `.task` chats use JSON tools; `InferenceChat`/`usesSdkPassthrough` need `fileType: litertlm` for native.
+- **Breaking for direct FunctionCallParser/InferenceChat callers:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.
 
 ## 2.8.0
 - **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.

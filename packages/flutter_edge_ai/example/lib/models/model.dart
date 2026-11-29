@@ -186,11 +186,16 @@ enum Model implements InferenceModelInterface {
     maxTokens: 4096,
     maxNumImages: 4,
     isThinking: false, // MediaPipe web has no thinking API
-    // MediaPipe has no native tools: the chat's JSON tools prompt and parser,
-    // measured on this file in Chrome (WebGPU, 6 cases: JSON calls, a
-    // FunctionCallResponse each, a normal answer after the tool result, no
-    // call on chit-chat; once a sentence before the tool result).
+    // MediaPipe has no native tools: the chat's JSON tools prompt and parser.
+    // Measured on this file in Chrome 158 (WebGPU) with chat_screen's tools,
+    // greedy and this entry's sampling (temperature 1.0, topK 64; seed 1, three
+    // runs) on separate loads: every call named and filled right, sync and
+    // streamed, a text answer after the tool result, no call on a question
+    // (web_mediapipe_gemma4_tools_test.dart). An earlier run with other tools
+    // once wrote a sentence claiming the outcome before the tool ran. On the
+    // web only: no Gemma 4 mobile .task is published.
     supportsFunctionCalls: true,
+    functionCallsOnWebOnly: true,
   ),
   gemma4_E4B_web(
     baseUrl:
@@ -213,8 +218,8 @@ enum Model implements InferenceModelInterface {
     maxTokens: 4096,
     maxNumImages: 4,
     isThinking: false, // MediaPipe web has no thinking API
-    // MediaPipe has no native tools; the chat's JSON tools prompt works here,
-    // but Gemma 4's calls on this build are not measured, so it stays off.
+    // MediaPipe has no native tools, and Gemma 4 E4B's calls on this build
+    // are not measured, so it stays off.
     supportsFunctionCalls: false,
   ),
 
@@ -918,8 +923,15 @@ enum Model implements InferenceModelInterface {
   final int maxTokens;
   @override
   final int? maxNumImages;
+  final bool _supportsFunctionCallsRaw;
+
+  /// Function calling measured on the web only: the entry's file is a
+  /// `-web.task`, and no phone has run it with tools.
+  final bool _functionCallsOnWebOnly;
+
   @override
-  final bool supportsFunctionCalls;
+  bool get supportsFunctionCalls =>
+      _supportsFunctionCallsRaw && (!_functionCallsOnWebOnly || kIsWeb);
   final bool isThinking;
 
   /// Whether this model is a good fit for the Agent Skills demo — it must do
@@ -986,7 +998,8 @@ enum Model implements InferenceModelInterface {
     bool supportAudio = false,
     this.maxTokens = 1024,
     this.maxNumImages,
-    this.supportsFunctionCalls = false,
+    bool supportsFunctionCalls = false,
+    bool functionCallsOnWebOnly = false,
     this.isThinking = false,
     this.agentic = false,
     ModelFileType fileType = ModelFileType.task,
@@ -1004,7 +1017,9 @@ enum Model implements InferenceModelInterface {
        _fileType = fileType,
        _preferredBackendRaw = preferredBackend,
        _supportImageRaw = supportImage,
-       _supportAudioRaw = supportAudio;
+       _supportAudioRaw = supportAudio,
+       _supportsFunctionCallsRaw = supportsFunctionCalls,
+       _functionCallsOnWebOnly = functionCallsOnWebOnly;
 
   // BaseModel interface implementation
   @override

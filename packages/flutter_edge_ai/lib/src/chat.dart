@@ -4,11 +4,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/src/extensions.dart';
-import 'package:flutter_edge_ai/src/function_call_parser.dart';
 import 'package:flutter_edge_ai/src/message.dart';
 import 'package:flutter_edge_ai/src/model_response.dart';
 import 'package:flutter_edge_ai/src/parsing/function_call_format.dart';
 import 'package:flutter_edge_ai/src/parsing/function_call_format_factory.dart';
+import 'package:flutter_edge_ai/src/parsing/function_gemma_format.dart';
+import 'package:flutter_edge_ai/src/parsing/sdk_passthrough_function_call_format.dart';
 import 'package:flutter_edge_ai/src/parsing/sdk_response_parser.dart';
 import 'package:flutter_edge_ai/src/parsing/sdk_text_extractor.dart';
 import 'package:flutter_edge_ai/src/tool.dart';
@@ -95,42 +96,82 @@ class InferenceChat {
   /// must NOT weave its own JSON tools prompt (that would double-wrap them). The
   /// engine's explicit override wins; absent one it derives from the model's
   /// [FunctionCallFormat] (true for SDK-passthrough models: Gemma 4 and
-  /// FunctionGemma on `.litertlm`). This replaces the former hardcoded
-  /// `modelType == ModelType.gemma4` check, so an engine that injects tools
-  /// natively could opt in for any model type. No shipping engine sets the
-  /// override yet (both models get `true` via their format).
+  /// FunctionGemma on `.litertlm`, and Gemma 4 on `.bin`, which has no tool
+  /// path). This replaces the former hardcoded `modelType == ModelType.gemma4`
+  /// check, so an engine that injects tools natively could opt in for any
+  /// model type.
   ///
   /// NOTE: this governs the INPUT side only (skipping declaration injection).
-  /// Reading tool calls BACK is still keyed off
-  /// [FunctionCallParser.usesSdkPassthrough] (see [generateChatResponse] /
-  /// [generateChatResponseAsync]), which is model-format-derived and not
-  /// per-chat overridable — so an engine that sets this `true` on a
-  /// non-passthrough model gets calls parsed from the text stream, not from a
-  /// structured SDK response.
+  /// Reading tool calls BACK is keyed off the same format (see
+  /// [generateChatResponse] / [generateChatResponseAsync]) and is not per-chat
+  /// overridable — so an engine that sets this `true` on a non-passthrough
+  /// model gets calls parsed from the text stream, not from a structured SDK
+  /// response.
   late final bool runtimeInjectsToolDeclarations =
       _runtimeInjectsToolDeclarationsOverride ??
-      FunctionCallParser.runtimeInjectsToolDeclarations(
-        modelType,
-        fileType: fileType,
-      );
+      _callFormat.runtimeInjectsToolDeclarations;
 
   /// This chat's function-call format: the model's, on this file's runtime
-  /// (Gemma 4 is SDK passthrough on `.litertlm` and JSON on a `.task`).
+  /// (Gemma 4 is SDK passthrough on `.litertlm` and JSON on a `.task`). The
+  /// one source of what the chat does with tools: whether it writes the tools
+  /// prompt, whether calls come from the session's raw response, and how text
+  /// is parsed.
   late final FunctionCallFormat _callFormat = FunctionCallFormatFactory.create(
     modelType,
     fileType: fileType,
   );
 
-  /// Every call in [text], in [_callFormat]; none when it holds none or does
-  /// not parse.
+  /// Calls come from the session's structured response, not from the text.
+  bool get _sdkPassthrough => _callFormat is SdkPassthroughFunctionCallFormat;
+
+  /// Calls are FunctionGemma's text wire format (`<start_function_call>`).
+  bool get _functionGemmaText => _callFormat is FunctionGemmaCallFormat;
+
+  /// Every call in [text], in [_callFormat]; none when it holds none or the
+  /// model wrote something that does not parse as one.
   List<FunctionCallResponse> _parseCalls(String text) {
     if (text.trim().isEmpty) return const [];
     try {
       return _callFormat.parseAll(text);
-    } catch (e) {
+    } on FormatException catch (e) {
+      edgeAiLog('InferenceChat: Error parsing function calls: $e');
+      return const [];
+    } on TypeError catch (e) {
+      // Model output of the wrong shape (a string where a map was expected).
       edgeAiLog('InferenceChat: Error parsing function calls: $e');
       return const [];
     }
+  }
+
+  /// Whether the no-tool-path warning has been printed for this chat.
+  bool _noToolPathWarned = false;
+
+  /// Prints once per chat when it has tools to offer but nothing carries
+  /// them: the format leaves the tools to the runtime (passthrough) and the
+  /// session is not one that reports calls structurally — a Gemma 4 `.bin`
+  /// today. Not a fallback: the turn runs as it would, without tools.
+  void _warnIfNoToolPath(bool noTool) {
+    if (_noToolPathWarned ||
+        noTool ||
+        tools.isEmpty ||
+        !supportsFunctionCalls ||
+        toolChoice == ToolChoice.none ||
+        !_sdkPassthrough ||
+        session is RawSdkResponseSession) {
+      return;
+    }
+    _noToolPathWarned = true;
+    // Printed, because a release build is where it gets reported and
+    // edgeAiLog is silent there.
+    // ignore: avoid_print
+    print(
+      '[flutter_edge_ai] WARNING: this chat has ${tools.length} tool(s), but '
+      'no tool path: ${modelType.name} on a ${fileType.name} file leaves the '
+      'tools to the runtime, and this session '
+      '(${session.runtimeType}) has no tool support, so the model never sees '
+      'them and no call is parsed. Use a .litertlm (or, for Gemma 4, a .task) '
+      'model for function calling. Shown once per chat.',
+    );
   }
 
   /// Serializes genai_primitives sendMessage/generateContent calls so
@@ -276,6 +317,10 @@ class InferenceChat {
       toolsInstructionSent: _toolsInstructionSent,
     );
     var messageToSend = message;
+
+    if (message.isUser && message.type == MessageType.text) {
+      _warnIfNoToolPath(noTool);
+    }
 
     // Only add tools prompt for the first user text message (not a tool response)
     // and only if the model supports function calls.
@@ -579,7 +624,7 @@ class InferenceChat {
     // Read it from session.lastRawResponse before falling back to the legacy
     // regex parser on cleanedResponse. Keyed off the format (mirrors the
     // streaming path below), not a hardcoded model type.
-    if (FunctionCallParser.usesSdkPassthrough(modelType, fileType: fileType) &&
+    if (_sdkPassthrough &&
         tools.isNotEmpty &&
         supportsFunctionCalls &&
         toolChoice != ToolChoice.none &&
@@ -834,8 +879,7 @@ class InferenceChat {
     bool emittedFunctionCall = false;
 
     // SDK-passthrough tool-call suppression (Gemma 4 and FunctionGemma on
-    // .litertlm; keyed off the format, not the model — see
-    // FunctionCallParser.usesSdkPassthrough). The
+    // .litertlm; keyed off the format, not the model — see _callFormat). The
     // C++ runtime streams a tool-call turn as the raw
     // `{"role":"assistant","tool_calls":[...]}` JSON (one or more concatenated
     // objects) AND exposes it via lastRawResponse. The passthrough format reports
@@ -857,7 +901,7 @@ class InferenceChat {
     // such a chunk stays in the text as JSON. The prose written before a call
     // is not recorded in history (see toolCallsRawForHistory).
     final bool sdkPassthrough =
-        FunctionCallParser.usesSdkPassthrough(modelType, fileType: fileType) &&
+        _sdkPassthrough &&
         tools.isNotEmpty &&
         supportsFunctionCalls &&
         toolChoice != ToolChoice.none &&
@@ -1038,7 +1082,7 @@ class InferenceChat {
               funcBuffer = token;
               shouldAddToBuffer =
                   false; // Don't add to main buffer while we determine if it's JSON
-            } else if (modelType == ModelType.functionGemma &&
+            } else if (_functionGemmaText &&
                 token.trim() == functionGemmaEndCall) {
               // The call's closing brace already completed the buffer, so this
               // trailing tag belongs to no call. It is markup, not text —
@@ -1157,7 +1201,7 @@ class InferenceChat {
       // For FunctionGemma, the function call spans response + funcBuffer
       // (e.g., response="<start_function_call>call:fn", funcBuffer="{params}")
       // For JSON models, funcBuffer contains the complete JSON
-      final contentToCheck = modelType == ModelType.functionGemma
+      final contentToCheck = _functionGemmaText
           ? response + funcBuffer
           : funcBuffer;
 
@@ -1165,7 +1209,7 @@ class InferenceChat {
       if (_callFormat.isFunctionCallComplete(contentToCheck)) {
         // For JSON parsing, use funcBuffer (the actual JSON part)
         // For FunctionGemma parsing, use contentToCheck (full function call)
-        final message = modelType == ModelType.functionGemma
+        final message = _functionGemmaText
             ? null
             : _jsonMessageField(funcBuffer);
         if (message != null) {

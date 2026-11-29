@@ -316,8 +316,17 @@ Function calling is supported on **Android, iOS, Web, and Desktop**. For Gemma 4
 the native function-call tokens are routed through the LiteRT-LM SDK chat-template
 path (use `ModelType.gemma4`) on a `.litertlm` model only. With a MediaPipe
 `.task` (including the web `-web.task` builds) and with ONNX, a Gemma 4 chat gets
-the JSON tools prompt and parser of the prompt-based models: measured on Gemma 4 E2B `-web.task` in Chrome (WebGPU, 6 cases: JSON calls, a `FunctionCallResponse` each, a normal answer after the tool result, no call on chit-chat; once a sentence before the tool result); Android/iOS `.task`, E4B web and ONNX not measured; `.litertlm` stays the recommended path. A Gemma 4
-`.bin` has no function calling. See [Capabilities](/docs/capabilities).
+the JSON tools prompt and parser of the prompt-based models: measured on Gemma 4
+E2B `-web.task` in Chrome 158 (WebGPU) with the example app's three tools: three
+prompts that each need one tool, sync and streamed, greedy (topK 1) and the
+example entry's sampling (temperature 1.0, topK 64, seed 1, three runs each) on
+separate model loads — every call had the right name and arguments, the turn
+after the tool result was a text answer, and a question that needs no tool
+called none; an earlier run with other tools once wrote a sentence after the
+call claiming the outcome before the tool ran. An image turn failed inside
+MediaPipe, with tools and without them. No Gemma 4 mobile `.task` is published;
+E4B web and ONNX are not measured; `.litertlm` stays the recommended path. A
+Gemma 4 `.bin` has no function calling. See [Capabilities](/docs/capabilities).
 
 With the [Built-in AI](/docs/builtin-ai) engine (`flutter_edge_ai_builtin_ai`)
 function calling is prompt-based rather than a native tool API — Gemini Nano

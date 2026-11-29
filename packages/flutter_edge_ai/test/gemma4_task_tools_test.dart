@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -66,17 +68,32 @@ const _jsonCall = '{"name": "get_time", "parameters": {"tz": "CST"}}';
 Future<InferenceChat> _chat(
   InferenceModelSession session, {
   required ModelFileType fileType,
+  ModelType modelType = ModelType.gemma4,
+  ToolChoice toolChoice = ToolChoice.auto,
 }) async {
   final chat = InferenceChat(
     sessionCreator: () async => session,
     maxTokens: 1024,
     supportsFunctionCalls: true,
     tools: const [_tool],
-    modelType: ModelType.gemma4,
+    modelType: modelType,
     fileType: fileType,
+    toolChoice: toolChoice,
   );
   await chat.initSession();
   return chat;
+}
+
+/// What [body] printed (release-visible output, not edgeAiLog's).
+Future<List<String>> _prints(Future<void> Function() body) async {
+  final printed = <String>[];
+  await runZoned(
+    body,
+    zoneSpecification: ZoneSpecification(
+      print: (_, _, _, line) => printed.add(line),
+    ),
+  );
+  return printed.where((l) => l.contains('no tool path')).toList();
 }
 
 bool _wovePrompt(_TextSession s) =>
@@ -143,6 +160,140 @@ void main() {
         const Message(text: 'What time is it in Chicago?', isUser: true),
       );
       expect(_wovePrompt(session), isFalse);
+      expect(await chat.generateChatResponse(), isA<TextResponse>());
+    });
+
+    test('streamed, everything is text, a stream cut inside `{` too', () async {
+      for (final reply in [_jsonCall, 'Sure: {"name": "get_ti']) {
+        final chat = await _chat(
+          _TextSession([reply]),
+          fileType: ModelFileType.binary,
+        );
+        await chat.addQueryChunk(
+          const Message(text: 'What time is it in Chicago?', isUser: true),
+        );
+        final responses = await chat.generateChatResponseAsync().toList();
+        expect(responses, everyElement(isA<TextResponse>()), reason: reply);
+        expect(
+          responses.cast<TextResponse>().map((r) => r.token).join(),
+          reply,
+        );
+      }
+    });
+
+    test('says once per chat that its tools reach nothing', () async {
+      final printed = await _prints(() async {
+        final chat = await _chat(
+          _TextSession(const ['a', 'b']),
+          fileType: ModelFileType.binary,
+        );
+        for (final text in ['first', 'second']) {
+          await chat.addQueryChunk(Message(text: text, isUser: true));
+          await chat.generateChatResponse();
+        }
+      });
+      expect(printed, hasLength(1));
+      expect(printed.single, contains('gemma4 on a binary file'));
+    });
+  });
+
+  group('the no-tool-path warning stays quiet where a path exists', () {
+    for (final (label, session, fileType) in [
+      ('.task', _TextSession(const ['x']), ModelFileType.task),
+      ('.litertlm', _SdkSession(const ['x']), ModelFileType.litertlm),
+    ]) {
+      test(label, () async {
+        final printed = await _prints(() async {
+          final chat = await _chat(session, fileType: fileType);
+          await chat.addQueryChunk(const Message(text: 'hi', isUser: true));
+          await chat.generateChatResponse();
+        });
+        expect(printed, isEmpty);
+      });
+    }
+
+    test('.bin with ToolChoice.none', () async {
+      final printed = await _prints(() async {
+        final chat = await _chat(
+          _TextSession(const ['x']),
+          fileType: ModelFileType.binary,
+          toolChoice: ToolChoice.none,
+        );
+        await chat.addQueryChunk(const Message(text: 'hi', isUser: true));
+        await chat.generateChatResponse();
+      });
+      expect(printed, isEmpty);
+    });
+  });
+
+  group('Gemma 4 on .task, the rest of a tool round', () {
+    test('a tool result, then the final text', () async {
+      final session = _TextSession(const [_jsonCall, "It's 9pm in Chicago."]);
+      final chat = await _chat(session, fileType: ModelFileType.task);
+      await chat.addQueryChunk(
+        const Message(text: 'What time is it in Chicago?', isUser: true),
+      );
+      final call = await chat.generateChatResponse() as FunctionCallResponse;
+      await chat.addQueryChunk(
+        Message.toolResponse(toolName: call.name, response: {'time': '9pm'}),
+      );
+      final answer = await chat.generateChatResponse();
+      expect(answer, isA<TextResponse>());
+      expect((answer as TextResponse).token, "It's 9pm in Chicago.");
+      expect(session.staged.last, contains('9pm'));
+      expect(chat.fullHistory.map((m) => m.type), [
+        MessageType.text,
+        MessageType.toolCall,
+        MessageType.toolResponse,
+        MessageType.text,
+      ]);
+    });
+
+    test('ToolChoice.none: no prompt, and a JSON reply is text', () async {
+      final session = _TextSession(const [_jsonCall]);
+      final chat = await _chat(
+        session,
+        fileType: ModelFileType.task,
+        toolChoice: ToolChoice.none,
+      );
+      await chat.addQueryChunk(const Message(text: 'hi', isUser: true));
+      expect(_wovePrompt(session), isFalse);
+      expect(await chat.generateChatResponse(), isA<TextResponse>());
+    });
+
+    test('ToolChoice.required: the prompt asks for a call', () async {
+      final session = _TextSession(const [_jsonCall]);
+      final chat = await _chat(
+        session,
+        fileType: ModelFileType.task,
+        toolChoice: ToolChoice.required,
+      );
+      await chat.addQueryChunk(const Message(text: 'hi', isUser: true));
+      expect(
+        session.staged.any(
+          (t) => t.contains('You MUST respond with a function call'),
+        ),
+        isTrue,
+      );
+      expect(await chat.generateChatResponse(), isA<FunctionCallResponse>());
+    });
+  });
+
+  group('FunctionGemma on .litertlm', () {
+    test('no raw response: the sync reply is text, as when streamed', () async {
+      // The runtime reports calls structurally; without a raw response the
+      // chat does not read FunctionGemma's wire format out of the text.
+      const wire =
+          '<start_function_call>call:get_time{tz:<escape>CST<escape>}'
+          '<end_function_call>';
+      final chat = await _chat(
+        _SdkSession(const [wire]),
+        fileType: ModelFileType.litertlm,
+        modelType: ModelType.functionGemma,
+      );
+      await chat.addQueryChunk(
+        const Message(text: 'What time is it in Chicago?', isUser: true),
+      );
       expect(await chat.generateChatResponse(), isA<TextResponse>());
     });
   });

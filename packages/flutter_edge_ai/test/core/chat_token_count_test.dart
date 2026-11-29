@@ -29,6 +29,9 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
   /// When set, the next turn fails with it before any text.
   Object? failWith;
 
+  /// When set, the next turn streams its chunks and then fails with it.
+  Object? failAfterChunks;
+
   /// When it returns true for a text, sizeInTokens fails on it.
   bool Function(String text)? sizeFails;
   final staged = <Message>[];
@@ -43,6 +46,17 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
   EngineTurn startTurn() {
     final failure = failWith;
     failWith = null;
+    final late = failAfterChunks;
+    failAfterChunks = null;
+    if (late != null) {
+      return EngineTurn(
+        text: () async* {
+          yield* Stream.fromIterable(chunks ?? [reply]);
+          throw late;
+        }(),
+        end: null,
+      );
+    }
     return EngineTurn(
       text: failure == null
           ? Stream.fromIterable(chunks ?? [reply])
@@ -586,6 +600,109 @@ void main() {
         }
         expect(reading.closed, isTrue);
         expectTogether(sessions.last);
+      });
+    }
+
+    test('a deferred trim whose count fails runs again on the retry', () async {
+      final (chat, sessions) = await nearLimit(1);
+      final reading = sessions.last;
+      await for (final r in chat.generateChatResponseAsync()) {
+        if (r is FunctionCallResponse) await chat.addQueryChunk(response);
+      }
+      reading.sizeFails = (_) => true;
+      await expectLater(
+        chat.generateChatResponseAsync().drain<void>(),
+        throwsA(anything),
+      );
+      expect(reading.closed, isFalse, reason: 'nothing dropped');
+      reading.sizeFails = null;
+      await chat.generateChatResponseAsync().drain<void>();
+      expect(reading.closed, isTrue, reason: 'the retry did not trim');
+      expectTogether(sessions.last);
+    });
+
+    test('a streamed turn that fails after a response was queued inside it '
+        'is taken back whole', () async {
+      // The call completes mid-stream, so the response is queued before the
+      // engine fails.
+      final (chat, sessions) = await _chat(
+        maxTokens: 100000,
+        reply: call,
+        chunks: ['{"name": "get_time", ', '"parameters": {}}', ' and more'],
+        tools: [tool],
+      );
+      // A failed turn takes back what was queued for it, the question too.
+      final before = [...chat.fullHistory];
+      await chat.addQuery(const Message(text: 'time?', isUser: true));
+      final engineError = StateError('engine failed');
+      sessions.last.failAfterChunks = engineError;
+      var answered = false;
+      await expectLater(() async {
+        await for (final r in chat.generateChatResponseAsync()) {
+          if (r is FunctionCallResponse) {
+            await chat.addQueryChunk(response);
+            answered = true;
+          }
+        }
+      }(), throwsA(same(engineError)));
+      expect(answered, isTrue);
+      expect(chat.fullHistory, before);
+      // A second failed turn is taken back the same way, not to a staged
+      // point the shorter history no longer reaches.
+      final again = StateError('failed again');
+      await chat.addQuery(const Message(text: 'and now?', isUser: true));
+      sessions.last.failWith = again;
+      await expectLater(
+        chat.generateChatResponseAsync().drain<void>(),
+        throwsA(same(again)),
+      );
+      expect(chat.fullHistory, before);
+    });
+  });
+
+  group('a consumer that stops at a streamed call', () {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+    for (final (name, chunks, modelType, fileType) in [
+      (
+        'mid-stream',
+        ['{"name": "get_time", ', '"parameters": {}}', ' and more'],
+        ModelType.gemmaIt,
+        ModelFileType.task,
+      ),
+      (
+        'at the end of the stream',
+        ['{"name": "get_time", "parameters": {}}'],
+        ModelType.gemmaIt,
+        ModelFileType.task,
+      ),
+      (
+        'parsed by the SDK',
+        [
+          '{"role":"assistant","tool_calls":[{"type":"function","function":'
+              '{"name":"get_time","arguments":{}}}]}',
+        ],
+        ModelType.gemma4,
+        ModelFileType.litertlm,
+      ),
+    ]) {
+      test('$name: the call is counted', () async {
+        final (chat, sessions) = await _chat(
+          maxTokens: 100000,
+          reply: chunks.join(),
+          chunks: chunks,
+          raw: fileType == ModelFileType.litertlm ? chunks.join() : null,
+          tools: [tool],
+          modelType: modelType,
+          fileType: fileType,
+        );
+        await chat.addQuery(const Message(text: 'time?', isUser: true));
+        expect(
+          await chat.generateChatResponseAsync().first,
+          isA<FunctionCallResponse>(),
+        );
+        final call = chat.fullHistory.last;
+        expect(call.type, MessageType.toolCall);
+        expect(chat.currentTokens, _held(sessions.single) + call.text.length);
       });
     }
   });

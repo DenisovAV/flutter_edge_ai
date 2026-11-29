@@ -533,6 +533,9 @@ class InferenceChat {
       _prefixes.length = staged.prefixes;
       _currentTokens = staged.tokens;
       _toolsInstructionSent = staged.toolsInstructionSent;
+      // A message queued during the turn (inside a streamed `await for`)
+      // staged after this point, which the lists no longer reach.
+      _stagedFrom = null;
       _lastTurnTakenBack = true;
     }
 
@@ -947,8 +950,10 @@ class InferenceChat {
   /// among them) are kept and replayed together.
   Future<void> _runDeferredTrim() async {
     if (!_trimDeferred) return;
-    _trimDeferred = false;
+    // Cleared only once the trim ran: a count that throws leaves it for the
+    // retry, which must not send the queued messages over the limit.
     await _trimBeforeTurn(null, incoming: 0);
+    _trimDeferred = false;
   }
 
   void _throwIfRebuildFailed() {
@@ -961,7 +966,8 @@ class InferenceChat {
     edgeAiLog('InferenceChat: Starting async stream generation');
     final buffer = StringBuffer();
 
-    // What this turn commits to the model's history, counted at its end.
+    // The text this turn commits to the model's history, counted at its end
+    // (a tool call is counted when it is committed).
     final committed = <Message>[];
 
     // Smart function handling mode - continuous scanning for JSON patterns
@@ -1132,9 +1138,13 @@ class InferenceChat {
                       : funcBuffer,
                   calls: allCalls,
                 );
+                // Counted at its commit, before the yield, as the blocking path
+                // counts it: a consumer may stop at the call (`.first`, a
+                // `break`), and the stream then ends here.
+                final callTokens = await _tokensOf(toolCallMessage);
                 _fullHistory.add(toolCallMessage);
                 _modelHistory.add(toolCallMessage);
-                committed.add(toolCallMessage);
+                _currentTokens += callTokens;
                 edgeAiLog(
                   'InferenceChat: Added function call to history before yielding',
                 );
@@ -1268,9 +1278,13 @@ class InferenceChat {
             text: cleanRaw,
             calls: allCalls,
           );
+          // Counted at its commit, before the yield, as the blocking path
+          // counts it: a consumer may stop at the call (`.first`, a
+          // `break`), and the stream then ends here.
+          final callTokens = await _tokensOf(toolCallMessage);
           _fullHistory.add(toolCallMessage);
           _modelHistory.add(toolCallMessage);
-          committed.add(toolCallMessage);
+          _currentTokens += callTokens;
           if (allCalls.length == 1) {
             yield allCalls.first;
           } else {
@@ -1348,9 +1362,13 @@ class InferenceChat {
                   : contentToCheck,
               calls: allCalls,
             );
+            // Counted at its commit, before the yield, as the blocking path
+            // counts it: a consumer may stop at the call (`.first`, a
+            // `break`), and the stream then ends here.
+            final callTokens = await _tokensOf(toolCallMessage);
             _fullHistory.add(toolCallMessage);
             _modelHistory.add(toolCallMessage);
-            committed.add(toolCallMessage);
+            _currentTokens += callTokens;
             edgeAiLog(
               'InferenceChat: Added function call to history at end of stream',
             );
@@ -1393,9 +1411,9 @@ class InferenceChat {
     );
   }
 
-  /// After a committed reply: counts what it [committed] to the model's
-  /// history (its text, or its tool call(s) without the prose streamed
-  /// before them), rebuilds the session when the context is nearly full, and
+  /// After a committed reply: counts the text it [committed] to the model's
+  /// history (a tool call is counted when it is committed), rebuilds the
+  /// session when the context is nearly full, and
   /// starts a single-turn model's next turn on a fresh session. After a tool
   /// call nothing is rebuilt: the trim waits until its response is queued,
   /// so the two stay in one session, as on the blocking path.
@@ -1839,6 +1857,7 @@ class InferenceChat {
 
   void _resetHistory() {
     _stagedFrom = null;
+    _trimDeferred = false;
     _fullHistory.clear();
     _prefixes.clear();
     _modelHistory.clear();

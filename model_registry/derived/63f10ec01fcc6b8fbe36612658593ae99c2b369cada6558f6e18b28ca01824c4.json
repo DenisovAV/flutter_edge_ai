@@ -1,0 +1,91 @@
+{
+  "container_version": "1.9.0",
+  "size": 790659072,
+  "npu_target": null,
+  "llm_metadata_max_num_tokens": 4096,
+  "kv_cache_length": 6144,
+  "prefill_decode_signatures": {
+    "prefill_128": {
+      "kv_cache_c_0": [
+        1,
+        3,
+        6144
+      ],
+      "kv_cache_c_1": [
+        1,
+        3,
+        6144
+      ]
+    },
+    "prefill_1024": {
+      "kv_cache_c_0": [
+        1,
+        3,
+        6144
+      ],
+      "kv_cache_c_1": [
+        1,
+        3,
+        6144
+      ]
+    },
+    "decode": {
+      "kv_cache_c_0": [
+        1,
+        3,
+        6144
+      ],
+      "kv_cache_c_1": [
+        1,
+        3,
+        6144
+      ]
+    }
+  },
+  "system_metadata": {
+    "Authors": "ODML",
+    "uuid": "d59b86c5-6563-47dc-ad81-13424350414b",
+    "creation_timestamp": "2026-11-07T00:05:37.297212+00:00"
+  },
+  "sections": [
+    {
+      "data_type": "LlmMetadataProto",
+      "length": 4446,
+      "items": {
+        "sha256": "401f3899256ee213a2033b0c7b9a0f05738af4be31d6bd7f9f9fe18d549f4382"
+      }
+    },
+    {
+      "data_type": "ExecutorMetadataProto",
+      "length": 3069,
+      "items": {
+        "sha256": "5f7356f8c04c42f3d01ad9eb62ca8fccfb9fc63ea87ad29d707ed766d42bea58"
+      }
+    },
+    {
+      "data_type": "HF_Tokenizer_Zlib",
+      "length": 3994431,
+      "items": {
+        "sha256": "24678e0884efa4bb65a48f2eec85926b5c1bbed8db517988b24f0bbda25a5365"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 34715336,
+      "items": {
+        "model_type": "tf_lite_prefill_decode",
+        "sha256": "c8c11c4ba2e7b6124dc13fea26d193c7b9020bbaac6e20acd17fa968a775d469"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 751894528,
+      "items": {
+        "model_type": "tf_lite_prefill_decode",
+        "sha256": "b3de0cf481b67bceaa2d53d21aea936645e10c434ae89e377db39cf1084597b6"
+      }
+    }
+  ]
+}

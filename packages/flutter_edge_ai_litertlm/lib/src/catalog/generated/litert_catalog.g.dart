@@ -31,6 +31,8 @@ abstract final class LiteRtLmModels {
     qwen2Vl2b,
     qwen2_5_1_5bInstruct,
     qwen3_0_6b,
+    qwen3_5_0_8b,
+    qwen3_5_2b,
     smollm3_3b,
     smolvlm2_500m,
     translategemma4bIt,
@@ -99,6 +101,12 @@ abstract final class LiteRtLmModels {
 
   /// Qwen3 0.6B (`qwen3-0.6b`).
   static const qwen3_0_6b = LiteRtLmQwen3_0_6b._();
+
+  /// Qwen3.5 0.8B (`qwen3.5-0.8b`).
+  static const qwen3_5_0_8b = LiteRtLmQwen3_5_0_8b._();
+
+  /// Qwen3.5 2B (`qwen3.5-2b`).
+  static const qwen3_5_2b = LiteRtLmQwen3_5_2b._();
 
   /// SmolLM3 3B (`smollm3-3b`).
   static const smollm3_3b = LiteRtLmSmollm3_3b._();
@@ -1883,6 +1891,184 @@ const _qwen3_0_6b$npuMt6993 = LiteRtLmVariant._(
   textBackends: {PreferredBackend.npu},
   npuTarget: LiteRtLmNpuTarget(vendor: 'MediaTek', soc: 'mt6993'),
   requiredMaxTokens: 4096,
+);
+
+/// Qwen3.5 0.8B (`qwen3.5-0.8b`), apache-2.0.
+final class LiteRtLmQwen3_5_0_8b extends LiteRtLmModel {
+  const LiteRtLmQwen3_5_0_8b._()
+    : super._(
+        id: 'qwen3.5-0.8b',
+        displayName: 'Qwen3.5 0.8B',
+        family: 'qwen3.5',
+        archClass: 'linear-attention-hybrid',
+        license: 'apache-2.0',
+        licenseUrl:
+            'https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/LICENSE',
+        variants: const [
+          _qwen3_5_0_8b$mixed48H1024,
+          _qwen3_5_0_8b$dynamicWi8,
+          _qwen3_5_0_8b$vlInt8,
+        ],
+      );
+
+  /// `Qwen3.5-0.8B_mixed48_h1024.litertlm`, 487 MB.
+  LiteRtLmVariant get mixed48H1024 => _qwen3_5_0_8b$mixed48H1024;
+
+  /// `Qwen3.5-0.8B_dynamic_wi8_afp32.litertlm`, 791 MB.
+  LiteRtLmVariant get dynamicWi8 => _qwen3_5_0_8b$dynamicWi8;
+
+  /// `Qwen3.5-0.8B-VL_int8.litertlm`, 1.30 GB.
+  LiteRtLmVariant get vlInt8 => _qwen3_5_0_8b$vlInt8;
+}
+
+const _qwen3_5_0_8b$mixed48H1024 = LiteRtLmVariant._(
+  id: 'qwen3.5-0.8b/mixed48-h1024',
+  modelId: 'qwen3.5-0.8b',
+  file: ModelArtifact(
+    repo: 'litert-community/Qwen3.5-0.8B',
+    revision: '7c656dc9e84b135df6b702e54fbe14a05c67abb8',
+    path: 'Qwen3.5-0.8B_mixed48_h1024.litertlm',
+    sha256: '61c65dbcaa86461184df1b60a82941c5d3e65fb535411d1b2192ccf222e98b35',
+    sizeBytes: 486539264,
+    installFilename: 'Qwen3.5-0.8B_mixed48_h1024.litertlm',
+  ),
+  modelType: ModelType.qwen35,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: true,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _qwen3_5_0_8b$dynamicWi8 = LiteRtLmVariant._(
+  id: 'qwen3.5-0.8b/dynamic-wi8',
+  modelId: 'qwen3.5-0.8b',
+  file: ModelArtifact(
+    repo: 'litert-community/Qwen3.5-0.8B',
+    revision: '7c656dc9e84b135df6b702e54fbe14a05c67abb8',
+    path: 'Qwen3.5-0.8B_dynamic_wi8_afp32.litertlm',
+    sha256: '63f10ec01fcc6b8fbe36612658593ae99c2b369cada6558f6e18b28ca01824c4',
+    sizeBytes: 790659072,
+    installFilename: 'Qwen3.5-0.8B_dynamic_wi8_afp32.litertlm',
+  ),
+  modelType: ModelType.qwen35,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: true,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _qwen3_5_0_8b$vlInt8 = LiteRtLmVariant._(
+  id: 'qwen3.5-0.8b/vl-int8',
+  modelId: 'qwen3.5-0.8b',
+  file: ModelArtifact(
+    repo: 'litert-community/Qwen3.5-0.8B',
+    revision: '7c656dc9e84b135df6b702e54fbe14a05c67abb8',
+    path: 'Qwen3.5-0.8B-VL_int8.litertlm',
+    sha256: '7413f51eafb82e7cf0b707fa506eddfc76c10433b26fa8f0dc2f051970d2feb5',
+    sizeBytes: 1303724032,
+    installFilename: 'Qwen3.5-0.8B-VL_int8.litertlm',
+  ),
+  modelType: ModelType.qwen35,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+/// Qwen3.5 2B (`qwen3.5-2b`), apache-2.0.
+final class LiteRtLmQwen3_5_2b extends LiteRtLmModel {
+  const LiteRtLmQwen3_5_2b._()
+    : super._(
+        id: 'qwen3.5-2b',
+        displayName: 'Qwen3.5 2B',
+        family: 'qwen3.5',
+        archClass: 'linear-attention-hybrid',
+        license: 'apache-2.0',
+        licenseUrl: 'https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/LICENSE',
+        variants: const [_qwen3_5_2b$int8, _qwen3_5_2b$vlInt8],
+      );
+
+  /// `Qwen3.5-2B_int8.litertlm`, 2.12 GB.
+  LiteRtLmVariant get int8 => _qwen3_5_2b$int8;
+
+  /// `Qwen3.5-2B-VL_int8.litertlm`, 3.15 GB.
+  LiteRtLmVariant get vlInt8 => _qwen3_5_2b$vlInt8;
+}
+
+const _qwen3_5_2b$int8 = LiteRtLmVariant._(
+  id: 'qwen3.5-2b/int8',
+  modelId: 'qwen3.5-2b',
+  file: ModelArtifact(
+    repo: 'litert-community/Qwen3.5-2B',
+    revision: 'ab919e9d348ec29deb9b5c3c9c559dd50a3a147d',
+    path: 'Qwen3.5-2B_int8.litertlm',
+    sha256: 'c2438cb9c050220e667366b4beeca4daac56e693b226420674f53fc40f007c49',
+    sizeBytes: 2119843840,
+    installFilename: 'Qwen3.5-2B_int8.litertlm',
+  ),
+  modelType: ModelType.qwen35,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _qwen3_5_2b$vlInt8 = LiteRtLmVariant._(
+  id: 'qwen3.5-2b/vl-int8',
+  modelId: 'qwen3.5-2b',
+  file: ModelArtifact(
+    repo: 'litert-community/Qwen3.5-2B',
+    revision: 'ab919e9d348ec29deb9b5c3c9c559dd50a3a147d',
+    path: 'Qwen3.5-2B-VL_int8.litertlm',
+    sha256: '90ece8de37537b757ef21075a7d17c14bc11ac29793dada058a5be7c3fe03ccc',
+    sizeBytes: 3152429056,
+    installFilename: 'Qwen3.5-2B-VL_int8.litertlm',
+  ),
+  modelType: ModelType.qwen35,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
 );
 
 /// SmolLM3 3B (`smollm3-3b`), apache-2.0.

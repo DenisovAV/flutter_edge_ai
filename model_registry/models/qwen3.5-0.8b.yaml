@@ -1,0 +1,59 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-11-29 (#865). The default is the LiteRT-LM 0.20 export
+# (`_mixed48_h1024`); `_int8_gpu_composite_v0190` is left out because the
+# LiteRT pin includes LiteRT #11565, with which the card reports the file is
+# refused on the GPU. Function calls stay off: core sends Qwen3.5 a JSON tools
+# prompt, not the model's own `<function=...>` format.
+id: qwen3.5-0.8b
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: Qwen3.5 0.8B
+family: qwen3.5
+arch_class: linear-attention-hybrid
+license: apache-2.0
+license_url: https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/LICENSE
+model_type: qwen35
+capabilities:
+  image: false
+  audio: false
+  function_calls: false
+  thinking: true
+runtime:
+  max_tokens: 4096
+  preferred_backend: gpu
+variants:
+- slug: mixed48-h1024
+  file_type: litertlm
+  file:
+    repo: litert-community/Qwen3.5-0.8B
+    revision: 7c656dc9e84b135df6b702e54fbe14a05c67abb8
+    path: Qwen3.5-0.8B_mixed48_h1024.litertlm
+    sha256: 61c65dbcaa86461184df1b60a82941c5d3e65fb535411d1b2192ccf222e98b35
+    size: 486539264
+    install_filename: Qwen3.5-0.8B_mixed48_h1024.litertlm
+- slug: dynamic-wi8
+  file_type: litertlm
+  file:
+    repo: litert-community/Qwen3.5-0.8B
+    revision: 7c656dc9e84b135df6b702e54fbe14a05c67abb8
+    path: Qwen3.5-0.8B_dynamic_wi8_afp32.litertlm
+    sha256: 63f10ec01fcc6b8fbe36612658593ae99c2b369cada6558f6e18b28ca01824c4
+    size: 790659072
+    install_filename: Qwen3.5-0.8B_dynamic_wi8_afp32.litertlm
+- slug: vl-int8
+  file_type: litertlm
+  file:
+    repo: litert-community/Qwen3.5-0.8B
+    revision: 7c656dc9e84b135df6b702e54fbe14a05c67abb8
+    path: Qwen3.5-0.8B-VL_int8.litertlm
+    sha256: 7413f51eafb82e7cf0b707fa506eddfc76c10433b26fa8f0dc2f051970d2feb5
+    size: 1303724032
+    install_filename: Qwen3.5-0.8B-VL_int8.litertlm
+  # A LiteRT-LM 0.19-era export: its template hard-codes an empty think block.
+  capabilities:
+    image: true
+    audio: false
+    function_calls: false
+    thinking: false
+  runtime:
+    preferred_backend: cpu

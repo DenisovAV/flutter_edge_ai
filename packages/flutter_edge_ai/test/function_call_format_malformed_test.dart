@@ -421,6 +421,103 @@ void main() {
     });
   });
 
+  group('chat: a tool call\'s text is counted, streamed or sync', () {
+    // The near-limit rebuild reads this count; a call left out of it comes
+    // too late.
+    final long = 'x' * 3000;
+    final cases = <(String, ModelType, String)>[
+      ('Llama pythonic', ModelType.llama, '<|python_tag|>[f(a="x")]'),
+      ('Llama pythonic, long', ModelType.llama, '<|python_tag|>[f(a="$long")]'),
+      (
+        'Llama JSON, long',
+        ModelType.llama,
+        '<|python_tag|>{"name":"f","parameters":{"a":"$long"}}',
+      ),
+      ('JSON', ModelType.gemmaIt, '{"name": "f", "parameters": {"a": "x"}}'),
+    ];
+    for (final (label, modelType, reply) in cases) {
+      test(label, () async {
+        final counts = <int>[];
+        for (final streamed in [true, false]) {
+          final chat = InferenceChat(
+            sessionCreator: () async => _OneReplySession(reply),
+            maxTokens: 100000,
+            supportsFunctionCalls: true,
+            tools: const [Tool(name: 'f', description: 'f')],
+            modelType: modelType,
+            fileType: ModelFileType.task,
+          );
+          await chat.initSession();
+          await chat.addQueryChunk(const Message(text: 'go', isUser: true));
+          final before = chat.currentTokens;
+          final responses = streamed
+              ? await chat.generateChatResponseAsync().toList()
+              : [await chat.generateChatResponse()];
+          expect(responses.single, isA<FunctionCallResponse>());
+          counts.add(chat.currentTokens - before);
+        }
+        expect(counts, [reply.length, reply.length], reason: 'stream, sync');
+      });
+    }
+
+    Future<int> countFor(
+      InferenceModelSession Function() session, {
+      required ModelType modelType,
+      required ModelFileType fileType,
+      required bool streamed,
+    }) async {
+      final chat = InferenceChat(
+        sessionCreator: () async => session(),
+        maxTokens: 100000,
+        supportsFunctionCalls: true,
+        tools: const [Tool(name: 'f', description: 'f')],
+        modelType: modelType,
+        fileType: fileType,
+      );
+      await chat.initSession();
+      await chat.addQueryChunk(const Message(text: 'go', isUser: true));
+      final before = chat.currentTokens;
+      final responses = streamed
+          ? await chat.generateChatResponseAsync().toList()
+          : [await chat.generateChatResponse()];
+      expect(responses.whereType<FunctionCallResponse>(), hasLength(1));
+      return chat.currentTokens - before;
+    }
+
+    test('SDK passthrough (Gemma 4 on .litertlm)', () async {
+      const raw =
+          '{"role":"assistant","tool_calls":[{"type":"function",'
+          '"function":{"name":"f","arguments":{"a":"x"}}}]}';
+      final counts = [
+        for (final streamed in [true, false])
+          await countFor(
+            () => _OneReplySession(raw, raw: raw),
+            modelType: ModelType.gemma4,
+            fileType: ModelFileType.litertlm,
+            streamed: streamed,
+          ),
+      ];
+      expect(counts, [raw.length, raw.length], reason: 'stream, sync');
+    });
+
+    test('FunctionGemma on .task, counted once', () async {
+      const wire =
+          '<start_function_call>call:f{a:<escape>x<escape>}'
+          '<end_function_call>';
+      final counts = [
+        for (final streamed in [true, false])
+          await countFor(
+            () => _OneReplySession(wire),
+            modelType: ModelType.functionGemma,
+            fileType: ModelFileType.task,
+            streamed: streamed,
+          ),
+      ];
+      expect(counts.first, counts.last, reason: 'stream, sync');
+      expect(counts.first, inInclusiveRange(1, wire.length));
+    });
+  });
+
   group('chat: a call buffer shown as text is kept as text', () {
     Future<(String, Message)> turn(String reply, {int? maxBuffer}) async {
       final chat = InferenceChat(
@@ -551,11 +648,18 @@ Future<(List<ModelResponse>, Message)> _llamaTurn(
 String _quote(String text) =>
     text.length > 60 ? '${text.substring(0, 60)}…' : text;
 
-/// Answers every turn with [reply], streamed a few characters at a time.
-class _OneReplySession extends InferenceModelSession {
-  _OneReplySession(this.reply);
+/// Answers every turn with [reply], streamed a few characters at a time;
+/// with [raw], also as a structured SDK response.
+class _OneReplySession extends InferenceModelSession
+    with RawSdkResponseSession {
+  _OneReplySession(this.reply, {this.raw});
 
   final String reply;
+
+  final String? raw;
+
+  @override
+  String? get lastRawResponse => raw;
 
   @override
   Future<void> addQueryChunk(Message message) async {}
@@ -563,12 +667,13 @@ class _OneReplySession extends InferenceModelSession {
   @override
   Future<String> getResponse() async => reply;
 
-  /// `<|python_tag|>` and `<|eot_id|>` in one piece each, as a runtime
-  /// streams a special token, the rest a few characters at a time.
+  /// Llama's and FunctionGemma's special tokens in one piece each, as a
+  /// runtime streams them, the rest a few characters at a time.
   @override
   Stream<String> getResponseAsync() async* {
     final pieces = RegExp(
-      r'<\|python_tag\|>|<\|eot_id\|>|.{1,3}',
+      r'<\|python_tag\|>|<\|eot_id\|>|<start_function_call>|'
+      r'<end_function_call>|<escape>|.{1,3}',
       dotAll: true,
     ).allMatches(reply);
     for (final piece in pieces) {
@@ -576,8 +681,9 @@ class _OneReplySession extends InferenceModelSession {
     }
   }
 
+  /// One token per character, so counts add up exactly.
   @override
-  Future<int> sizeInTokens(String text) async => 0;
+  Future<int> sizeInTokens(String text) async => text.length;
 
   @override
   Future<void> stopGeneration() async {}

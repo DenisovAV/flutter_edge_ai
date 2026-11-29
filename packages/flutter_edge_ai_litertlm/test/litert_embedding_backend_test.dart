@@ -125,6 +125,14 @@ void main() {
     expect(backend.priority, 0);
   });
 
+  test('needsTokenizerFile: a .tflite needs one, a .litertlm bundle does '
+      'not, by the file name', () {
+    expect(backend.needsTokenizerFile(_tflite()), isTrue);
+    expect(backend.needsTokenizerFile(_tflite(model: 'gecko.TFLITE')), isTrue);
+    expect(backend.needsTokenizerFile(_bundle()), isFalse);
+    expect(backend.needsTokenizerFile(_bundle(model: 'EG2.LiteRtLm')), isFalse);
+  });
+
   group('canHandle', () {
     test('claims a two-file spec and a .litertlm bundle, any case', () {
       expect(backend.canHandle(_tflite()), isTrue);

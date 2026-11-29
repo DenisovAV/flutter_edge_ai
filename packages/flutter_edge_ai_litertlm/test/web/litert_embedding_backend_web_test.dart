@@ -91,6 +91,12 @@ void main() {
     );
   });
 
+  test('needsTokenizerFile: a .tflite needs one, a .litertlm bundle does '
+      'not, as natively', () {
+    expect(backend.needsTokenizerFile(_tflite), isTrue);
+    expect(backend.needsTokenizerFile(_eg2), isFalse);
+  });
+
   test('describe() hands core the EmbeddingGemma 2 pass for a .litertlm '
       'bundle: the raw path, the file name, the real runtime, resolver and '
       'revoker, GPU', () async {

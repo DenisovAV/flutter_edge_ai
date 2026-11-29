@@ -1,5 +1,6 @@
 ## Unreleased
 - `OnnxEmbeddingBackend` declines an `.onnx` embedder without a tokenizer file.
+- `OnnxEmbeddingBackend` answers `needsTokenizerFile`; the release needs the core that adds it as its floor.
 
 ## 0.10.1
 - Response formats on Linux x64 (#858).

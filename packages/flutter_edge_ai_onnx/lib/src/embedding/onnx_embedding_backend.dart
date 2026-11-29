@@ -65,6 +65,10 @@ final class OnnxEmbeddingBackend extends EmbeddingBackendProvider {
       isOnnxEmbeddingFilename(spec.files.first.filename) &&
       !spec.isSelfContained;
 
+  /// An ONNX embedder always needs its `tokenizer.json`.
+  @override
+  bool needsTokenizerFile(EmbeddingModelSpec spec) => true;
+
   @override
   Future<EmbeddingPassDescriptor<Object>> describe(
     EmbeddingModelSpec spec,

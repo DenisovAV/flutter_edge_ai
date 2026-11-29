@@ -54,6 +54,13 @@ void main() {
     );
   });
 
+  test(
+    'needsTokenizerFile: an ONNX embedder always needs one, as natively',
+    () {
+      expect(backend.needsTokenizerFile(_minilm), isTrue);
+    },
+  );
+
   test('describe() wires resolveWebModelUrl and OrtWebClient into the pass, '
       'with the raw (opfs://) paths left for the pass to resolve', () async {
     final descriptor = await backend.describe(_minilm, _config());

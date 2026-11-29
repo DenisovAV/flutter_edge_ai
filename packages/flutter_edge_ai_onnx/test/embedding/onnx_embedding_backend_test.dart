@@ -77,6 +77,12 @@ void main() {
     });
   });
 
+  test('needsTokenizerFile: an ONNX embedder always needs one', () {
+    for (final name in ['model.onnx', 'model.ORT', 'model_quantized.onnx']) {
+      expect(backend.needsTokenizerFile(_spec(name)), isTrue, reason: name);
+    }
+  });
+
   group('describe()', () {
     setUp(
       () => EmbeddingTokenizerRegistry.instance.registerAll([_AnyTokenizer()]),

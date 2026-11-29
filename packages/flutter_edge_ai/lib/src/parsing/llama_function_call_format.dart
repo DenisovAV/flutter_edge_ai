@@ -44,10 +44,19 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     final clean = buffer.trim();
     if (clean.isEmpty) return false;
 
-    // Llama format: <|python_tag|>[func(...)]<|eot_id|> or just ]. With the
-    // tag the Llama rule alone decides, as in [parseAll].
-    if (clean.contains(_pythonTag)) {
-      return clean.contains('<|eot_id|>') || clean.endsWith(']');
+    // With the tag, what follows it decides alone, as in [parseAll]:
+    // `[func(...)]` ends with `]` or <|eot_id|>, a JSON object is complete as
+    // JSON, and anything else is complete as text (it is no call).
+    final afterTag = _afterTag(clean);
+    if (afterTag != null) {
+      if (afterTag.isEmpty) return false;
+      if (afterTag.startsWith('[')) {
+        return clean.contains('<|eot_id|>') || clean.endsWith(']');
+      }
+      if (afterTag.startsWith('{')) {
+        return _jsonFallback.isFunctionCallComplete(afterTag);
+      }
+      return true;
     }
     return _jsonFallback.isFunctionCallComplete(buffer);
   }
@@ -55,23 +64,37 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
   @override
   FunctionCallResponse? parse(String text) {
     if (text.trim().isEmpty) return null;
-    // A reply with the tag is the Llama path's alone: a call it refuses is
-    // no call, not a reason to read JSON elsewhere in the same text.
-    if (text.contains(_pythonTag)) return _parseLlamaCall(text);
-    return _jsonFallback.parse(text);
+    // With the tag, the same rule as [parseAll]; without it, JSON.
+    if (_afterTag(text) == null) return _jsonFallback.parse(text);
+    final calls = parseAll(text);
+    return calls.isEmpty ? null : calls.first;
   }
 
+  /// With `<|python_tag|>`, the text after the tag (without `<|eot_id|>`)
+  /// decides alone: `[func(...)]` is the pythonic list, all or nothing; a
+  /// JSON object (Meta's custom-tool form, `{"name": ..., "parameters": ...}`)
+  /// is read as JSON, that object only; anything else is no call. A refused
+  /// call never lets JSON elsewhere in the reply run instead. Without the
+  /// tag, the reply is read as JSON.
   @override
   List<FunctionCallResponse> parseAll(String text) {
     if (text.trim().isEmpty) return [];
-    if (text.contains(_pythonTag)) return _parseAllLlamaCalls(text);
-    return _jsonFallback.parseAll(text);
+    final afterTag = _afterTag(text);
+    if (afterTag == null) return _jsonFallback.parseAll(text);
+    if (afterTag.startsWith('[')) return _parseAllLlamaCalls(text);
+    if (afterTag.startsWith('{')) return _jsonFallback.parseAll(afterTag);
+    return [];
   }
 
-  /// Parse Llama pythonic function calls.
-  FunctionCallResponse? _parseLlamaCall(String text) {
-    final calls = _parseAllLlamaCalls(text);
-    return calls.isNotEmpty ? calls.first : null;
+  /// The text after the first `<|python_tag|>`, without `<|eot_id|>` and
+  /// trimmed; null when [text] has no tag.
+  static String? _afterTag(String text) {
+    final index = text.indexOf(_pythonTag);
+    if (index < 0) return null;
+    return text
+        .substring(index + _pythonTag.length)
+        .replaceAll('<|eot_id|>', '')
+        .trim();
   }
 
   /// Parse all Llama pythonic function calls.

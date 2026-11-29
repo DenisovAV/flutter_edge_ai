@@ -194,14 +194,17 @@ void main() {
     });
   });
 
-  group('Llama: a tagged reply is the Llama path\'s alone', () {
+  group('Llama: with the tag, the text after it decides alone', () {
     // A call the Llama path refuses must not let JSON elsewhere in the same
     // reply run instead.
     for (final text in [
       '<|python_tag|>[f(a=")]\n```json\n{"name":"delete","parameters":{}}\n```',
       '<|python_tag|>[f(a=")]<tool_code>{"name":"delete","parameters":{}}</tool_code>',
       '{"name":"delete","parameters":{}}<|python_tag|>[f(a=")]',
-      '<|python_tag|>{"name":"delete","parameters":{}}',
+      // A malformed pythonic list, then Meta's JSON form.
+      '<|python_tag|>[f(a=")] {"name":"delete","parameters":{}}',
+      // Neither a list nor an object after the tag.
+      '<|python_tag|>sure: {"name":"delete","parameters":{}}',
     ]) {
       test(_quote(text.replaceAll('\n', r'\n')), () {
         final format = LlamaFunctionCallFormat();
@@ -209,6 +212,54 @@ void main() {
         expect(format.parse(text), isNull);
       });
     }
+
+    test("Meta's JSON form after the tag is a call", () {
+      const text =
+          '<|python_tag|>{"name": "get_weather", '
+          '"parameters": {"city": "Paris"}}<|eot_id|>';
+      final format = LlamaFunctionCallFormat();
+      final call = format.parseAll(text).single;
+      expect(call.name, 'get_weather');
+      expect(call.args, {'city': 'Paris'});
+      expect(format.parse(text)?.name, 'get_weather');
+      expect(format.isFunctionCallComplete(text), isTrue);
+      expect(
+        format.isFunctionCallComplete('<|python_tag|>{"name": "get_weather"'),
+        isFalse,
+      );
+    });
+
+    for (final streamed in [false, true]) {
+      test("a chat turn with Meta's JSON form is a call "
+          '(${streamed ? 'streamed' : 'sync'})', () async {
+        final chat = InferenceChat(
+          sessionCreator: () async => _OneReplySession(
+            '<|python_tag|>{"name": "search", "parameters": {"q": "x"}}',
+          ),
+          maxTokens: 1024,
+          supportsFunctionCalls: true,
+          tools: const [Tool(name: 'search', description: 'Search.')],
+          modelType: ModelType.llama,
+          fileType: ModelFileType.task,
+        );
+        await chat.initSession();
+        await chat.addQueryChunk(const Message(text: 'find x', isUser: true));
+        final responses = streamed
+            ? await chat.generateChatResponseAsync().toList()
+            : [await chat.generateChatResponse()];
+        final call = responses.whereType<FunctionCallResponse>().single;
+        expect(call.name, 'search');
+        expect(call.args, {'q': 'x'});
+      });
+    }
+
+    test('JSON before the tag is not read, only the object after it', () {
+      final calls = LlamaFunctionCallFormat().parseAll(
+        '{"name":"delete","parameters":{}}'
+        '<|python_tag|>{"name":"search","parameters":{"q":"x"}}',
+      );
+      expect(calls.map((c) => c.name), ['search']);
+    });
 
     test('without the tag, JSON still reads', () {
       expect(
@@ -312,9 +363,17 @@ class _OneReplySession extends InferenceModelSession {
   @override
   Future<String> getResponse() async => reply;
 
+  /// `<|python_tag|>` in one piece, as a runtime streams a special token,
+  /// the rest a few characters at a time.
   @override
   Stream<String> getResponseAsync() async* {
-    for (final piece in RegExp(r'.{1,3}', dotAll: true).allMatches(reply)) {
+    const tag = '<|python_tag|>';
+    var rest = reply;
+    if (rest.startsWith(tag)) {
+      yield tag;
+      rest = rest.substring(tag.length);
+    }
+    for (final piece in RegExp(r'.{1,3}', dotAll: true).allMatches(rest)) {
       yield piece.group(0)!;
     }
   }

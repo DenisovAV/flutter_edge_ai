@@ -1,0 +1,91 @@
+{
+  "container_version": "1.9.0",
+  "size": 486539264,
+  "npu_target": null,
+  "llm_metadata_max_num_tokens": 4096,
+  "kv_cache_length": 6144,
+  "prefill_decode_signatures": {
+    "prefill_128": {
+      "kv_cache_c_0": [
+        1,
+        3,
+        6144
+      ],
+      "kv_cache_c_1": [
+        1,
+        3,
+        6144
+      ]
+    },
+    "prefill_1024": {
+      "kv_cache_c_0": [
+        1,
+        3,
+        6144
+      ],
+      "kv_cache_c_1": [
+        1,
+        3,
+        6144
+      ]
+    },
+    "decode": {
+      "kv_cache_c_0": [
+        1,
+        3,
+        6144
+      ],
+      "kv_cache_c_1": [
+        1,
+        3,
+        6144
+      ]
+    }
+  },
+  "system_metadata": {
+    "Authors": "ODML",
+    "uuid": "cb8dddf3-b18d-4ec8-92d8-47b2b3c2b6e2",
+    "creation_timestamp": "2026-11-20T20:10:25.851755+00:00"
+  },
+  "sections": [
+    {
+      "data_type": "LlmMetadataProto",
+      "length": 4446,
+      "items": {
+        "sha256": "401f3899256ee213a2033b0c7b9a0f05738af4be31d6bd7f9f9fe18d549f4382"
+      }
+    },
+    {
+      "data_type": "ExecutorMetadataProto",
+      "length": 3069,
+      "items": {
+        "sha256": "5f7356f8c04c42f3d01ad9eb62ca8fccfb9fc63ea87ad29d707ed766d42bea58"
+      }
+    },
+    {
+      "data_type": "HF_Tokenizer_Zlib",
+      "length": 3913272,
+      "items": {
+        "sha256": "e571b54986a68c11bf40a5dfed58bfc5c488ec2312c0b77db1c2a9b328c8a7ed"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 35317920,
+      "items": {
+        "model_type": "tf_lite_prefill_decode",
+        "sha256": "eb25b7e0b8de4eeaec3fb30e163c2858ee13550650d2dcc8dac44693df2ad329"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 447250432,
+      "items": {
+        "model_type": "tf_lite_prefill_decode",
+        "sha256": "f0f28a087953a15befa99348de135ae0212a6828df4ccbc5c581b438a7df3c5d"
+      }
+    }
+  ]
+}

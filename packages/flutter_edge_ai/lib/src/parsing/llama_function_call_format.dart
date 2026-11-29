@@ -45,19 +45,18 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     final clean = buffer.trim();
     if (clean.isEmpty) return false;
 
-    // With the tag, what follows it decides alone, as in [parseAll]:
-    // `[func(...)]` ends with `]` or <|eot_id|>, a JSON object is complete as
-    // JSON, and anything else is complete as text (it is no call).
-    final afterTag = _afterTag(clean);
-    if (afterTag != null) {
-      if (afterTag.isEmpty) return false;
-      if (afterTag.startsWith('[')) {
-        return clean.contains('<|eot_id|>') || clean.endsWith(']');
-      }
-      if (afterTag.startsWith('{')) return _taggedJsonComplete(afterTag);
-      return true;
-    }
+    // With the tag, a call ends at <|eot_id|> only: a closed `]` or object
+    // may still be followed by text that makes the reply no call (all or
+    // nothing, [parseAll]). At the end of the stream the buffer is final
+    // ([isFunctionCallCompleteAtEnd]).
+    if (clean.contains(_pythonTag)) return clean.contains('<|eot_id|>');
     return _jsonFallback.isFunctionCallComplete(buffer);
+  }
+
+  @override
+  bool isFunctionCallCompleteAtEnd(String buffer) {
+    if (buffer.contains(_pythonTag)) return true;
+    return isFunctionCallComplete(buffer);
   }
 
   @override
@@ -105,21 +104,6 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
       i = end;
     }
     return calls.isEmpty ? null : calls;
-  }
-
-  /// Whether the JSON after the tag has stopped arriving: every object it
-  /// opened is closed, or text that no object covers follows (no call, so it
-  /// may be shown).
-  static bool _taggedJsonComplete(String content) {
-    var i = 0;
-    while (true) {
-      i = _skipSeparators(content, i);
-      if (i == content.length) return true;
-      if (content[i] != '{') return true;
-      final end = _objectEnd(content, i);
-      if (end < 0) return false;
-      i = end;
-    }
   }
 
   static int _skipSeparators(String text, int from) {

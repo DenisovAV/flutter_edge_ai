@@ -142,6 +142,10 @@ void main() {
           ('isFunctionCallStart', () => format.isFunctionCallStart(text)),
           ('isFunctionCallComplete', () => format.isFunctionCallComplete(text)),
           ('isDefinitelyText', () => format.isDefinitelyText(text)),
+          (
+            'isFunctionCallCompleteAtEnd',
+            () => format.isFunctionCallCompleteAtEnd(text),
+          ),
         ]) {
           final error = _unexpectedError(call);
           if (error != null) {
@@ -300,26 +304,28 @@ void main() {
       expect(call.args, {'q': '}'});
     });
 
-    test('after the tag, complete when every object closes', () {
+    test('with the tag, a call is complete at <|eot_id|> or at the end', () {
+      // A closed `]` or object may still be followed by text that makes the
+      // reply no call, so neither ends it while the stream runs.
       final format = LlamaFunctionCallFormat();
-      expect(
-        format.isFunctionCallComplete(
-          '<|python_tag|>{"name":"a","parameters":{"q":"}"}}',
-        ),
-        isTrue,
-      );
-      expect(
-        format.isFunctionCallComplete(
-          '<|python_tag|>{"name":"a","parameters":{}}; {"name":"b"',
-        ),
-        isFalse,
-      );
-      expect(
-        format.isFunctionCallComplete(
-          '<|python_tag|>{"name":"a","parameters":{}} trailing junk',
-        ),
-        isTrue,
-      );
+      for (final text in [
+        '<|python_tag|>{"name":"a","parameters":{"q":"}"}}',
+        '<|python_tag|>[f(a=1)]',
+        '<|python_tag|>[f(a=")]',
+      ]) {
+        expect(format.isFunctionCallComplete(text), isFalse, reason: text);
+        expect(
+          format.isFunctionCallComplete('$text<|eot_id|>'),
+          isTrue,
+          reason: text,
+        );
+        expect(format.isFunctionCallCompleteAtEnd(text), isTrue, reason: text);
+      }
+      // Without the tag, JSON completes when its braces close, as before.
+      const json = '{"name":"a","parameters":{}}';
+      expect(format.isFunctionCallComplete(json), isTrue);
+      expect(format.isFunctionCallCompleteAtEnd(json), isTrue);
+      expect(format.isFunctionCallCompleteAtEnd('{"name":"a"'), isFalse);
     });
 
     test('without the tag, JSON still reads', () {
@@ -331,16 +337,94 @@ void main() {
         'delete',
       );
     });
+  });
 
-    test('a refused tagged call is complete, so the stream shows it', () {
-      final format = LlamaFunctionCallFormat();
-      expect(format.isFunctionCallComplete('<|python_tag|>[f(a=")]'), isTrue);
-      expect(
-        format.isFunctionCallComplete(
-          '<|python_tag|>[f(a=")] ```json\n{}\n```',
-        ),
-        isFalse,
+  group('Llama chat: a tagged call is decided on the whole reply', () {
+    // The stream checks completeness after every token; with the tag a call
+    // ends only at <|eot_id|> or at the end of the stream, so text after a
+    // closed `]` or object still counts.
+    const asText = [
+      // No tag: a JSON call cut off by the end of the stream.
+      '{"name":"a","parameters":{',
+      '<|python_tag|>{"name":"a","parameters":{}} junk',
+      '<|python_tag|>{"bad":true} {"name":"delete","parameters":{}}',
+      '<|python_tag|>[f(a=1)] junk',
+    ];
+    const asCalls = {
+      '<|python_tag|>{"name":"a","parameters":{}} '
+          '{"name":"b","parameters":{"x":1}}': [
+        'a',
+        'b',
+      ],
+      '<|python_tag|>[f(a=1)]': ['f'],
+      '<|python_tag|>[f(a=1)]<|eot_id|>': ['f'],
+      '<|python_tag|>{"name":"a","parameters":{}}<|eot_id|>': ['a'],
+    };
+    for (final streamed in [true, false]) {
+      final mode = streamed ? 'streamed' : 'sync';
+      for (final reply in asText) {
+        test('$mode: ${_quote(reply)} is text, once', () async {
+          final (responses, kept) = await _llamaTurn(reply, streamed: streamed);
+          expect(responses, everyElement(isA<TextResponse>()));
+          final shown = responses
+              .cast<TextResponse>()
+              .map((r) => r.token)
+              .join();
+          expect(shown, reply);
+          expect(kept.type, MessageType.text);
+          expect(kept.text, reply);
+        });
+      }
+      asCalls.forEach((reply, names) {
+        test('$mode: ${_quote(reply)} is ${names.join(', ')}', () async {
+          final (responses, kept) = await _llamaTurn(reply, streamed: streamed);
+          final calls = [
+            for (final r in responses)
+              if (r is FunctionCallResponse)
+                r
+              else if (r is ParallelFunctionCallResponse)
+                ...r.calls,
+          ];
+          expect(calls.map((c) => c.name), names);
+          expect(responses.whereType<TextResponse>(), isEmpty);
+          expect(kept.type, MessageType.toolCall);
+        });
+      });
+    }
+  });
+
+  group('chat: a call buffer shown as text is kept as text', () {
+    Future<(String, Message)> turn(String reply, {int? maxBuffer}) async {
+      final chat = InferenceChat(
+        sessionCreator: () async => _OneReplySession(reply),
+        maxTokens: 1024,
+        supportsFunctionCalls: true,
+        tools: const [Tool(name: 'a', description: 'a')],
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+        maxFunctionBufferLength: maxBuffer ?? defaultMaxFunctionBufferLength,
       );
+      await chat.initSession();
+      await chat.addQueryChunk(const Message(text: 'go', isUser: true));
+      final shown = (await chat.generateChatResponseAsync().toList())
+          .cast<TextResponse>()
+          .map((r) => r.token)
+          .join();
+      return (shown, chat.fullHistory.last);
+    }
+
+    test('JSON that is no call, mid-stream', () async {
+      const reply = '{"x": 1} and more';
+      final (shown, kept) = await turn(reply);
+      expect(shown, reply);
+      expect(kept.text, reply);
+    });
+
+    test('a buffer past maxFunctionBufferLength', () async {
+      final reply = '{"name": "a", "parameters": {"q": "${'x' * 40}"}} tail';
+      final (shown, kept) = await turn(reply, maxBuffer: 20);
+      expect(shown, reply);
+      expect(kept.text, reply);
     });
   });
 
@@ -409,6 +493,33 @@ void main() {
   });
 }
 
+/// One Llama chat turn answered with [reply]: what the caller got, and the
+/// message the history kept for it.
+Future<(List<ModelResponse>, Message)> _llamaTurn(
+  String reply, {
+  required bool streamed,
+}) async {
+  final chat = InferenceChat(
+    sessionCreator: () async => _OneReplySession(reply),
+    maxTokens: 1024,
+    supportsFunctionCalls: true,
+    tools: const [
+      Tool(name: 'a', description: 'a'),
+      Tool(name: 'b', description: 'b'),
+      Tool(name: 'f', description: 'f'),
+      Tool(name: 'delete', description: 'delete'),
+    ],
+    modelType: ModelType.llama,
+    fileType: ModelFileType.task,
+  );
+  await chat.initSession();
+  await chat.addQueryChunk(const Message(text: 'go', isUser: true));
+  final responses = streamed
+      ? await chat.generateChatResponseAsync().toList()
+      : [await chat.generateChatResponse()];
+  return (responses, chat.fullHistory.last);
+}
+
 String _quote(String text) =>
     text.length > 60 ? '${text.substring(0, 60)}…' : text;
 
@@ -424,17 +535,15 @@ class _OneReplySession extends InferenceModelSession {
   @override
   Future<String> getResponse() async => reply;
 
-  /// `<|python_tag|>` in one piece, as a runtime streams a special token,
-  /// the rest a few characters at a time.
+  /// `<|python_tag|>` and `<|eot_id|>` in one piece each, as a runtime
+  /// streams a special token, the rest a few characters at a time.
   @override
   Stream<String> getResponseAsync() async* {
-    const tag = '<|python_tag|>';
-    var rest = reply;
-    if (rest.startsWith(tag)) {
-      yield tag;
-      rest = rest.substring(tag.length);
-    }
-    for (final piece in RegExp(r'.{1,3}', dotAll: true).allMatches(rest)) {
+    final pieces = RegExp(
+      r'<\|python_tag\|>|<\|eot_id\|>|.{1,3}',
+      dotAll: true,
+    ).allMatches(reply);
+    for (final piece in pieces) {
       yield piece.group(0)!;
     }
   }

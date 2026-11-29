@@ -1051,6 +1051,8 @@ class InferenceChat {
                 // Not a valid function call - emit as text and clear buffer
                 edgeAiLog('InferenceChat: Invalid JSON, emitting as text');
                 yield TextResponse(funcBuffer);
+                // Shown as text, so the history keeps it as text.
+                buffer.write(funcBuffer);
                 funcBuffer = '';
                 shouldAddToBuffer = false;
                 continue;
@@ -1063,6 +1065,7 @@ class InferenceChat {
                 'InferenceChat: Buffer too long without completion, flushing as text',
               );
               yield TextResponse(funcBuffer);
+              buffer.write(funcBuffer);
               funcBuffer = '';
               shouldAddToBuffer = false;
               continue;
@@ -1133,7 +1136,8 @@ class InferenceChat {
       buffer.write(sdkProbe);
     }
 
-    final response = buffer.toString();
+    // Grows by a call buffer shown as text at the end of the stream.
+    var response = buffer.toString();
     edgeAiLog(
       'InferenceChat: Complete response accumulated: "$response"',
       level: EdgeAiLogLevel.verbose,
@@ -1205,8 +1209,9 @@ class InferenceChat {
           ? response + funcBuffer
           : funcBuffer;
 
-      // First try to extract message from JSON if it has message field
-      if (_callFormat.isFunctionCallComplete(contentToCheck)) {
+      // First try to extract message from JSON if it has message field. The
+      // stream has ended: the buffer is all the call there will be.
+      if (_callFormat.isFunctionCallCompleteAtEnd(contentToCheck)) {
         // For JSON parsing, use funcBuffer (the actual JSON part)
         // For FunctionGemma parsing, use contentToCheck (full function call)
         final message = _functionGemmaText
@@ -1247,16 +1252,19 @@ class InferenceChat {
             }
           } else {
             yield TextResponse(funcBuffer);
+            response += funcBuffer;
           }
         } catch (e) {
           edgeAiLog('InferenceChat: Failed to parse end-of-stream JSON: $e');
           yield TextResponse(funcBuffer);
+          response += funcBuffer;
         }
       } else {
         edgeAiLog(
           'InferenceChat: No complete JSON at end of stream, emitting remaining as text',
         );
         yield TextResponse(funcBuffer);
+        response += funcBuffer;
       }
     }
 

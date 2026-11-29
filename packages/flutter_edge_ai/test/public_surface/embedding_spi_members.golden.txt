@@ -21,11 +21,18 @@ final class EmbeddingPassInfo
   method String toString()
 
 final class EmbeddingPassDescriptor<C extends Object>
-  constructor const EmbeddingPassDescriptor({required String engineTag, required EmbeddingPass Function(C) factory, required C config, required PreferredBackend? activeBackend})
+  constructor const EmbeddingPassDescriptor({required String engineTag, required EmbeddingPass Function(C) factory, required C config, required PreferredBackend? activeBackend, EmbeddingPassHost host = EmbeddingPassHost.worker})
   field final PreferredBackend? activeBackend
   field final C config
   field final String engineTag
+  field final EmbeddingPassHost host
   method EmbeddingPass build()
+
+final class EmbeddingPassHost
+  field static const EmbeddingPassHost callingIsolate
+  field final String name
+  field static const EmbeddingPassHost worker
+  method String toString()
 
 abstract base class TokenEmbeddingPass extends EmbeddingPass
   constructor TokenEmbeddingPass({required String tokenizerPath, required EmbeddingTokenizerFactory tokenizerFactory})
@@ -59,6 +66,7 @@ abstract base class EmbeddingBackendProvider
   method bool canHandle(EmbeddingModelSpec spec) abstract
   method Future<EmbeddingPassDescriptor<Object>> describe(EmbeddingModelSpec spec, RuntimeConfig config) abstract
   method Set<PreferredBackend> honouredBackends(EmbeddingModelSpec spec)
+  method bool needsTokenizerFile(EmbeddingModelSpec spec)
 
 abstract base class EmbeddingModel
   getter PreferredBackend? activeBackend
@@ -72,6 +80,19 @@ abstract base class EmbeddingModel
   method Future<List<double>> embed(EmbeddingInput input, {required TaskType taskType}) abstract
   method Future<List<List<double>>> embedAll(List<EmbeddingInput> inputs, {required TaskType taskType, CancelToken? cancelToken})
   method Future<Decider> loadDecider(Map<String, Object?> artifact, {String? embedderId}) @nonVirtual @experimental
+
+abstract base class EmbedderVariant extends CatalogVariant
+  constructor const EmbedderVariant()
+  getter int dimension abstract
+  getter List<ModelArtifact> files @nonVirtual
+  getter String? imageRagProfileId
+  getter int? maxInputTokens abstract
+  getter Set<EmbeddingModality> modalities abstract
+  getter ModelArtifact model abstract
+  getter PreferredBackend? preferredBackend
+  getter String ragProfileId abstract
+  getter ModelRuntimeDefaults runtimeDefaults
+  getter ModelArtifact? tokenizer abstract
 
 function List<double> finalizeEmbedding(EmbeddingOutputContract contract, ForwardResult result, {List<int>? attentionMask})
 function List<double> meanPoolAndNormalize(ForwardResult result, {List<int>? attentionMask})

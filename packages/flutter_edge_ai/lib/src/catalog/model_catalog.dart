@@ -194,8 +194,9 @@ abstract base class EmbedderVariant extends CatalogVariant {
   /// The vector dimension.
   int get dimension;
 
-  /// The longest input in tokens.
-  int get maxInputTokens;
+  /// The longest input in tokens; null when the model has no token bound
+  /// (an image-only model). Never a sentinel number.
+  int? get maxInputTokens;
 
   /// What the variant embeds.
   Set<EmbeddingModality> get modalities;

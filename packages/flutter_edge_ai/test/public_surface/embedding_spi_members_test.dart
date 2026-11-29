@@ -38,12 +38,15 @@ const _types = [
   'EmbeddingPass',
   'EmbeddingPassInfo',
   'EmbeddingPassDescriptor',
+  'EmbeddingPassHost',
   'TokenEmbeddingPass',
   'TokenPassGraph',
   'ForwardResult',
   'EmbeddingOutputContract',
   'EmbeddingBackendProvider',
   'EmbeddingModel',
+  // The catalog type an embedding backend fills: pins maxInputTokens' type.
+  'EmbedderVariant',
 ];
 
 const _functions = ['finalizeEmbedding', 'meanPoolAndNormalize'];

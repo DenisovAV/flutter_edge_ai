@@ -1,5 +1,22 @@
 # Migration guide
 
+## flutter_edge_ai (next minor): nullable `EmbedderVariant.maxInputTokens`
+
+**`EmbedderVariant.maxInputTokens` is `int?`.** An image-only embedder has no
+token bound, and its catalog variant may say so with null instead of a
+number. Code
+that reads it from a variant must handle null (`variant.maxInputTokens ?? …`).
+A class that extends `EmbedderVariant` and declares `int get maxInputTokens`
+keeps compiling: returning `int` still overrides it. The loaded model's limit,
+`EmbeddingModel.maxInputTokens`, was already `int?` and is unchanged.
+
+**Rolling back.** An embedder installed without a tokenizer file (a file that
+is not a `.litertlm` or `.gguf` container, which the backend that loads it
+reads without one) is stored as identity schema 3, which 2.8 does not read:
+after a downgrade no embedder is active until it is installed again.
+`EmbeddingModelSpec.isSelfContained` is true for such a spec as well, not only
+for a container: it means "no tokenizer file".
+
 ## flutter_edge_ai 2.8.0: streaming speech members
 
 `SpeechRecognizer` gains `streaming`, `transcribeStream` and `flush`;

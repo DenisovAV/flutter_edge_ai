@@ -50,7 +50,11 @@ export 'src/model_management/model_specs.dart' show TtsModelTypeManifest;
 // what a backend's describe() returns; CommonEmbeddingModel, the hosts and the
 // embedder cache stay internal.
 export 'src/embedding/embedding_pass.dart'
-    show EmbeddingPass, EmbeddingPassDescriptor, EmbeddingPassInfo;
+    show
+        EmbeddingPass,
+        EmbeddingPassDescriptor,
+        EmbeddingPassHost,
+        EmbeddingPassInfo;
 export 'src/embedding/token_embedding_pass.dart'
     show TokenEmbeddingPass, TokenPassGraph;
 export 'src/embedding/forward_result.dart'

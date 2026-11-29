@@ -18,8 +18,27 @@ class EmbeddingRegistry {
     }
   }
 
+  /// The backend that runs [spec]: the highest [EmbeddingBackendProvider
+  /// .priority] among those whose `canHandle` claims it, the first registered
+  /// on a tie; null when none does. A `canHandle` that throws is a
+  /// [StateError] naming that backend, with its error and stack.
   EmbeddingBackendProvider? findFor(EmbeddingModelSpec spec) {
-    final matches = _registered.where((b) => b.canHandle(spec)).toList();
+    final matches = <EmbeddingBackendProvider>[];
+    for (final b in _registered) {
+      final bool claims;
+      try {
+        claims = b.canHandle(spec);
+      } catch (e, st) {
+        Error.throwWithStackTrace(
+          StateError(
+            '${b.name} failed in canHandle for '
+            '${spec.files.first.filename}: $e',
+          ),
+          st,
+        );
+      }
+      if (claims) matches.add(b);
+    }
     if (matches.isEmpty) return null;
     final indexed = [for (var i = 0; i < matches.length; i++) (i, matches[i])];
     indexed.sort((a, b) {

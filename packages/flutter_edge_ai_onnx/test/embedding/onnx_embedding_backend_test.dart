@@ -5,6 +5,9 @@
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/embedding/onnx_embedding_backend.dart';
 import 'package:flutter_edge_ai_onnx/src/embedding/onnx_embedding_pass.dart';
+// ignore: implementation_imports — builds the tokenizer-less spec only core builds
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
+    show embeddingSpecWithoutTokenizerFile;
 import 'package:flutter_test/flutter_test.dart';
 
 EmbeddingModelSpec _spec(String modelFilename) => EmbeddingModelSpec(
@@ -74,6 +77,12 @@ void main() {
     });
   });
 
+  test('needsTokenizerFile: an ONNX embedder always needs one', () {
+    for (final name in ['model.onnx', 'model.ORT', 'model_quantized.onnx']) {
+      expect(backend.needsTokenizerFile(_spec(name)), isTrue, reason: name);
+    }
+  });
+
   group('describe()', () {
     setUp(
       () => EmbeddingTokenizerRegistry.instance.registerAll([_AnyTokenizer()]),
@@ -116,6 +125,19 @@ void main() {
         }
       },
     );
+
+    test('a spec without a tokenizer file is not claimed, and describe() '
+        'refuses it by name', () async {
+      final spec = embeddingSpecWithoutTokenizerFile(
+        name: 'bare',
+        modelSource: FileSource('/tmp/model.onnx'),
+      );
+      expect(backend.canHandle(spec), isFalse);
+      await expectLater(
+        backend.describe(spec, _config(tokenizerPath: null)),
+        _loadRefusal(contains('installed without a tokenizer')),
+      );
+    });
 
     test(
       'a spec with no resolved tokenizer path is identity corrupt',

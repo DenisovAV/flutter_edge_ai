@@ -6,6 +6,8 @@ import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
+import 'package:flutter_edge_ai/src/utils/file_names.dart'
+    show isSelfContainedEmbeddingFilename;
 import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,19 +16,35 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// This record deliberately contains no application-level embedding profile
 /// or RAG identity. It only preserves core model-management state.
 ///
-/// Two schemas (R5 §5.4):
+/// Three schemas (R5 §5.4):
 ///  * **v1** — a model plus its tokenizer. Written byte for byte as 2.1 wrote
 ///    it, so a downgrade still reads it; [cleared] is v1 too.
 ///  * **v2** — a self-contained model (`EmbeddingModelSpec.isSelfContained`,
 ///    a self-contained `.litertlm` or `.gguf` file): no tokenizer fields. A 2.1 reader accepts only
 ///    schema 1, so it gets null and restores no active embedder — it fails
 ///    closed instead of pairing the bundle with a tokenizer it never had.
+///  * **v3** — a single file that is not a container, installed without a
+///    tokenizer file because the embedding backend that loads it needs none
+///    (`EmbeddingBackendProvider.needsTokenizerFile`): the v2 fields. Its
+///    own schema so that a 2.8 reader, which reads v2 and would rebuild it
+///    as a container, refuses it by version instead of failing in the spec
+///    constructor.
 final class ActiveEmbeddingIdentityRecord {
   /// The schema of a record with a tokenizer, and of [cleared].
   static const int currentSchemaVersion = 1;
 
-  /// The schema of a self-contained record.
+  /// The schema of a self-contained record: a `.litertlm` or `.gguf`
+  /// container.
   static const int selfContainedSchemaVersion = 2;
+
+  /// The schema of a record for a file that is not a container and has no
+  /// tokenizer file.
+  ///
+  /// Which schema a record gets follows `isSelfContainedEmbeddingFilename`,
+  /// and a schema-3 record naming a container is refused. A release that adds
+  /// a container suffix must therefore read a schema-3 record of that suffix
+  /// as schema 2, or such embedders installed before it stop restoring.
+  static const int noTokenizerFileSchemaVersion = 3;
 
   const ActiveEmbeddingIdentityRecord._({
     required this.schemaVersion,
@@ -45,7 +63,9 @@ final class ActiveEmbeddingIdentityRecord {
     final tokenizerSource = spec.tokenizerSource;
     if (tokenizerSource == null) {
       return ActiveEmbeddingIdentityRecord._(
-        schemaVersion: selfContainedSchemaVersion,
+        schemaVersion: isSelfContainedEmbeddingFilename(files[0].filename)
+            ? selfContainedSchemaVersion
+            : noTokenizerFileSchemaVersion,
         active: true,
         name: spec.name,
         modelSource: spec.modelSource.encode(),
@@ -74,19 +94,22 @@ final class ActiveEmbeddingIdentityRecord {
   final String? name;
   final String? modelSource;
 
-  /// Null in a self-contained (v2) record.
+  /// Null in a self-contained (v2, v3) record.
   final String? tokenizerSource;
   final String? modelFilename;
 
-  /// Null in a self-contained (v2) record.
+  /// Null in a self-contained (v2, v3) record.
   final String? tokenizerFilename;
   final bool? modelFilenameExplicit;
 
-  /// Null in a self-contained (v2) record.
+  /// Null in a self-contained (v2, v3) record.
   final bool? tokenizerFilenameExplicit;
 
-  /// Whether this record names a self-contained model (schema v2).
-  bool get isSelfContained => schemaVersion == selfContainedSchemaVersion;
+  /// Whether this record names a model with no tokenizer file (schema v2 or
+  /// v3).
+  bool get isSelfContained =>
+      schemaVersion == selfContainedSchemaVersion ||
+      schemaVersion == noTokenizerFileSchemaVersion;
 
   String encode() => jsonEncode(<String, Object?>{
     'schemaVersion': schemaVersion,
@@ -135,17 +158,20 @@ final class ActiveEmbeddingIdentityRecord {
       }
       final schemaVersion = value['schemaVersion'];
       final active = value['active'] as bool;
-      if (schemaVersion == selfContainedSchemaVersion) {
+      if (schemaVersion == selfContainedSchemaVersion ||
+          schemaVersion == noTokenizerFileSchemaVersion) {
         return active
-            ? _decodeSelfContained(value)
+            ? _decodeSelfContained(value, schemaVersion as int)
             : refuse(
-                'it is an inactive schema-2 record, which is never written',
+                'it is an inactive schema-$schemaVersion record, which is '
+                'never written',
               );
       }
       if (schemaVersion != currentSchemaVersion) {
         return refuse(
           'its schema version $schemaVersion is not one this version reads '
-          '($currentSchemaVersion or $selfContainedSchemaVersion)',
+          '($currentSchemaVersion, $selfContainedSchemaVersion or '
+          '$noTokenizerFileSchemaVersion)',
         );
       }
       if (!active) {
@@ -221,10 +247,11 @@ final class ActiveEmbeddingIdentityRecord {
     }
   }
 
-  /// A v2 record: name, model source and model filename, no tokenizer. Only
-  /// ever active — a clear is written as v1.
+  /// A v2 or v3 record: name, model source and model filename, no tokenizer.
+  /// Only ever active — a clear is written as v1. A v2 record must name a
+  /// container and a v3 record must not, so neither reads as the other.
   static ({ActiveEmbeddingIdentityRecord? record, String? rejection})
-  _decodeSelfContained(Map<String, dynamic> value) {
+  _decodeSelfContained(Map<String, dynamic> value, int schemaVersion) {
     final name = value['name'];
     final modelSource = value['modelSource'];
     final modelFilename = value['modelFilename'];
@@ -250,12 +277,35 @@ final class ActiveEmbeddingIdentityRecord {
         rejection: 'it names a model source this version cannot decode',
       );
     }
-    // The constructor refuses anything but a self-contained bundle here.
-    final reconstructed = EmbeddingModelSpec(
-      name: name,
-      modelSource: decodedModelSource,
-      modelFilename: modelFilenameExplicit ? modelFilename : null,
-    );
+    final noTokenizerFile = schemaVersion == noTokenizerFileSchemaVersion;
+    final container = isSelfContainedEmbeddingFilename(modelFilename);
+    if (!noTokenizerFile && !container) {
+      return (
+        record: null,
+        rejection:
+            'it is a schema-2 record for $modelFilename, and a schema-2 record '
+            'names a .litertlm or .gguf container',
+      );
+    }
+    if (noTokenizerFile && container) {
+      return (
+        record: null,
+        rejection:
+            'it is a schema-3 record for a container, which is written as '
+            'schema 2',
+      );
+    }
+    final reconstructed = noTokenizerFile
+        ? embeddingSpecWithoutTokenizerFile(
+            name: name,
+            modelSource: decodedModelSource,
+            modelFilename: modelFilenameExplicit ? modelFilename : null,
+          )
+        : EmbeddingModelSpec(
+            name: name,
+            modelSource: decodedModelSource,
+            modelFilename: modelFilenameExplicit ? modelFilename : null,
+          );
     final resolved = reconstructed.files;
     if (resolved.length != 1 || resolved[0].filename != modelFilename) {
       return (
@@ -265,7 +315,7 @@ final class ActiveEmbeddingIdentityRecord {
     }
     return (
       record: ActiveEmbeddingIdentityRecord._(
-        schemaVersion: selfContainedSchemaVersion,
+        schemaVersion: schemaVersion,
         active: true,
         name: name,
         modelSource: modelSource,
@@ -289,6 +339,15 @@ final class ActiveEmbeddingIdentityRecord {
     }
     final modelSource =
         runtimeModelSource ?? ModelSource.tryDecode(this.modelSource!)!;
+    if (schemaVersion == noTokenizerFileSchemaVersion) {
+      // Restore does not ask the backends (they may not be registered yet):
+      // the install already did, and the loader selects one for this spec.
+      return embeddingSpecWithoutTokenizerFile(
+        name: name!,
+        modelSource: modelSource,
+        modelFilename: modelFilenameExplicit! ? modelFilename : null,
+      );
+    }
     if (isSelfContained) {
       return EmbeddingModelSpec(
         name: name!,

@@ -54,6 +54,13 @@ variants:
     sha256: 7900eb4e7362d88c58782c6f9999bb7a129e03544aa98b8f338ea0cc5d8c22c1
     size: 497516544
     install_filename: qwen3_0_6b_mixed_int4.litertlm
+  withhold:
+    reason: Its chat template renders message content as empty, because LiteRT-LM passes content as
+      a list of parts and the template reads it only as a string. Measured on macOS CPU (litertlm_dart
+      0.20.0+3, native-v0.20.0, 2026-11-29) - a user turn rendered as an empty user block and the
+      model answered something else; with a system instruction the turn failed (the template adds a
+      string to a sequence). The dynamic INT4 build, on another template, answered both.
+    issue: https://github.com/DenisovAV/flutter_edge_ai/issues/TODO-open-before-pr
 - slug: npu-mt6993
   file_type: litertlm
   file:

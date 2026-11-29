@@ -273,7 +273,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 - Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L262)).
 - Withheld: The catalog offers the dynamic INT4 build. This file failed to load from flutter_edge_ai_litertlm 1.7.0 until the repo replaced its tokenizer on 2026-10-13; the bytes pinned here are the replacement, which loads on macOS (litertlm 1.15.0) and has not been run elsewhere. A copy downloaded before 2026-10-13 still fails. [Issue](https://github.com/DenisovAV/flutter_edge_ai/issues/659).
-- Withheld: Its chat template renders message content as empty, because LiteRT-LM passes content as a list of parts and the template reads it only as a string. Measured on macOS CPU (litertlm_dart 0.20.0+3, native-v0.20.0, 2026-11-29) - a user turn rendered as an empty user block and the model answered something else; with a system instruction the turn failed (the template adds a string to a sequence). The dynamic INT4 build, on another template, answered both. [Issue](https://github.com/DenisovAV/flutter_edge_ai/issues/TODO-open-before-pr).
+- Withheld: Its chat template renders message content as empty, because LiteRT-LM passes content as a list of parts and the template reads it only as a string. Measured on macOS CPU (litertlm_dart 0.20.0+3, native-v0.20.0, 2026-11-29) - a user turn rendered as an empty user block and the model answered something else; with a system instruction the turn failed (the template adds a string to a sequence). The dynamic INT4 build, on another template, answered both. [Issue](https://github.com/DenisovAV/flutter_edge_ai/pull/903).
 
 <a id="smollm3-3b"></a>
 

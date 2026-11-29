@@ -1727,7 +1727,7 @@ final class LiteRtLmQwen3_0_6b extends LiteRtLmModel {
 
   /// `qwen3_0_6b_mixed_int4.litertlm`, 498 MB.
   @Deprecated(
-    'Withheld: Its chat template renders message content as empty, because LiteRT-LM passes content as a list of parts and the template reads it only as a string. Measured on macOS CPU (litertlm_dart 0.20.0+3, native-v0.20.0, 2026-11-29) - a user turn rendered as an empty user block and the model answered something else; with a system instruction the turn failed (the template adds a string to a sequence). The dynamic INT4 build, on another template, answered both. (https://github.com/DenisovAV/flutter_edge_ai/issues/TODO-open-before-pr) It runs nowhere (backendsHere is empty); kept so code that names it still compiles.',
+    'Withheld: Its chat template renders message content as empty, because LiteRT-LM passes content as a list of parts and the template reads it only as a string. Measured on macOS CPU (litertlm_dart 0.20.0+3, native-v0.20.0, 2026-11-29) - a user turn rendered as an empty user block and the model answered something else; with a system instruction the turn failed (the template adds a string to a sequence). The dynamic INT4 build, on another template, answered both. (https://github.com/DenisovAV/flutter_edge_ai/pull/903) It runs nowhere (backendsHere is empty); kept so code that names it still compiles.',
   )
   LiteRtLmVariant get mixedInt4 => _qwen3_0_6b$mixedInt4;
 

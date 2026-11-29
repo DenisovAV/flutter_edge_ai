@@ -1,6 +1,6 @@
 # Model registry entry. Schema and rules: model_registry/README.md.
 # Added 2026-11-29 (#865). The default is the LiteRT-LM 0.20 export
-# (`_mixed48_h1024`); `_int8_gpu_composite_v0190` is left out because the
+# (`_mixed48_h1024`, CPU only); `_int8_gpu_composite_v0190` is left out because the
 # LiteRT pin includes LiteRT #11565, with which the card reports the file is
 # refused on the GPU. Function calls stay off: core sends Qwen3.5 a JSON tools
 # prompt, not the model's own `<function=...>` format.
@@ -31,6 +31,12 @@ variants:
     sha256: 61c65dbcaa86461184df1b60a82941c5d3e65fb535411d1b2192ccf222e98b35
     size: 486539264
     install_filename: Qwen3.5-0.8B_mixed48_h1024.litertlm
+  runtime:
+    preferred_backend: cpu
+  withhold_backends:
+    gpu:
+      reason: On GPU it answers in unrelated text (Linux Intel ADL GT2 and RTX 3050, vivo Adreno 616); the CPU and the dynamic-wi8 build are right.
+      issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865
 - slug: dynamic-wi8
   file_type: litertlm
   file:

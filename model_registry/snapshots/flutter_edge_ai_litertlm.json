@@ -856,28 +856,22 @@
     },
     "qwen3.5-0.8b/mixed48-h1024": {
       "android_arm64": [
-        "cpu",
-        "gpu"
+        "cpu"
       ],
       "ios_arm64": [
-        "cpu",
-        "gpu"
+        "cpu"
       ],
       "macos_arm64": [
-        "cpu",
-        "gpu"
+        "cpu"
       ],
       "linux_x64": [
-        "cpu",
-        "gpu"
+        "cpu"
       ],
       "linux_arm64": [
-        "cpu",
-        "gpu"
+        "cpu"
       ],
       "windows_x64": [
-        "cpu",
-        "gpu"
+        "cpu"
       ],
       "web": []
     },

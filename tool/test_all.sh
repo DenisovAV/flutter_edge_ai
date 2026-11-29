@@ -102,7 +102,7 @@ summary=""
 # Packages whose browser suites run a second time under --wasm (see the
 # browser step below). Space-separated; add a package once its suites pass
 # under dart2wasm.
-wasm_browser_packages="flutter_edge_ai flutter_edge_ai_litertlm litertlm_dart"
+wasm_browser_packages="flutter_edge_ai flutter_edge_ai_litertlm flutter_edge_ai_onnx litertlm_dart"
 
 # The public-surface guard first: seconds, no Flutter, and a red test further
 # down cannot hide it. It fails on deep imports of core internals and on

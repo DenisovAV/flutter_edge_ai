@@ -50,9 +50,10 @@ import 'installed_file_size.dart'
 /// Throws [StateError] when no embedding spec is active or its files cannot be
 /// resolved, or when no registered backend can run it;
 /// [EmbeddingLoadException] when the backend refuses the request or the model
-/// fails to load, and when the spec was installed without a tokenizer file and
-/// the backend selected now needs one (or fails to say); [EmbedderCloseTimeoutException] when the embedder it
-/// replaces is still closing after the cache's bound. A failure before the
+/// fails to load, and when the spec was installed without a tokenizer file
+/// and the backend selected now needs one (or fails to say);
+/// [EmbedderCloseTimeoutException] when the embedder it replaces is still
+/// closing after the cache's bound. A failure before the
 /// build (the files gone, no backend, `describe()` refusing) leaves the cached
 /// embedder open and cached; a failure of the new pass's load comes after the
 /// cached embedder was closed.

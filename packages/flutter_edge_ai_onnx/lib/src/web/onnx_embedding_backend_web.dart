@@ -40,9 +40,8 @@ final class OnnxEmbeddingBackend extends EmbeddingBackendProvider {
     if (spec.isSelfContained) {
       throw EmbeddingLoadException(
         '${spec.files.first.filename} was installed without a tokenizer, and '
-        'an ONNX embedder needs its tokenizer file (tokenizer.json or a '
-        'SentencePiece model) beside it. Install it again with '
-        'tokenizerFromNetwork() (or tokenizerFromFile(), …).',
+        'an ONNX embedder needs its tokenizer.json beside it. Install it '
+        'again with tokenizerFromNetwork().',
         engine: _onnx,
       );
     }

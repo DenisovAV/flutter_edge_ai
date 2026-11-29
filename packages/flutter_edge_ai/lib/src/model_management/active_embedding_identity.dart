@@ -25,9 +25,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///    closed instead of pairing the bundle with a tokenizer it never had.
 ///  * **v3** — a single file that is not a container, installed without a
 ///    tokenizer file because the embedding backend that loads it needs none
-///    (`EmbeddingBackendProvider.needsTokenizerFile`): the v2 fields. Its own schema so that a 2.8 reader, which reads v2 and would
-///    rebuild it as a container, refuses it by version instead of failing in
-///    the spec constructor.
+///    (`EmbeddingBackendProvider.needsTokenizerFile`): the v2 fields. Its
+///    own schema so that a 2.8 reader, which reads v2 and would rebuild it
+///    as a container, refuses it by version instead of failing in the spec
+///    constructor.
 final class ActiveEmbeddingIdentityRecord {
   /// The schema of a record with a tokenizer, and of [cleared].
   static const int currentSchemaVersion = 1;

@@ -31,6 +31,12 @@ abstract base class EmbeddingBackendProvider {
   int get priority => 0;
 
   /// Whether this backend can serve [spec]. Probed by the registry.
+  ///
+  /// [spec] can be a single file that is not a container and has no
+  /// tokenizer source (core asks while installing one, and loads one a
+  /// backend said it reads without a tokenizer): decide without assuming a
+  /// second file or a tokenizer source. A throw is reported as a
+  /// [StateError] naming this backend.
   bool canHandle(EmbeddingModelSpec spec);
 
   /// Whether this backend, when it loads [spec], needs a separate tokenizer
@@ -47,8 +53,9 @@ abstract base class EmbeddingBackendProvider {
   /// then: `true` (or a throw) refuses the load, naming that backend.
   ///
   /// The default is core's rule: only a `.litertlm` or `.gguf` container
-  /// carries its own tokenizer, so it answers `true` for every spec it is
-  /// asked about. To load a file that is not a container without a tokenizer,
+  /// carries its own tokenizer. Core asks only about specs that are not
+  /// containers, so in practice the default answers `true`; it is written
+  /// as the rule so that it still answers right for a container. To load a file that is not a container without a tokenizer,
   /// a backend does both: claims such a spec in [canHandle] — that is how
   /// core finds it — and overrides this to answer `false`; it then loads the
   /// spec with no tokenizer path. Pure and synchronous, like [canHandle]: no

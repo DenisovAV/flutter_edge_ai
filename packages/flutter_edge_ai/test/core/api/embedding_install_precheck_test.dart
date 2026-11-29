@@ -321,8 +321,12 @@ void main() {
             (e) => e.message,
             'message',
             allOf(
-              contains('embedder.tflite needs a tokenizer file'),
-              contains('LiteRT-like, the registered backend that loads it'),
+              contains(
+                'embedder.tflite is taken by LiteRT-like only with a '
+                'tokenizer file',
+              ),
+              contains('tokenizerFromNetwork() or tokenizerFromFile()'),
+              contains('none of the registered backends reads it without one'),
               contains('Nothing was downloaded'),
             ),
           ),
@@ -345,7 +349,12 @@ void main() {
               'message',
               allOf(
                 contains('Confused'),
-                contains('claims it without one but says it needs one'),
+                contains(
+                  'embedder.tflite needs a tokenizer file: Confused '
+                  'loads it with one',
+                ),
+                contains('the two disagree'),
+                endsWith('Nothing was downloaded.'),
               ),
             ),
           ),
@@ -446,10 +455,79 @@ void main() {
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains('LiteRT-like, the registered backend that loads it'),
+            contains('is taken by LiteRT-like only with a tokenizer file'),
           ),
         ),
       );
+    });
+
+    test('a canHandle that throws is named, at install and at load', () async {
+      // Written for the old invariant: a non-container always has a
+      // tokenizer source.
+      final oldInvariant = _Backend(
+        (spec) => spec.tokenizerSource!.toString().isNotEmpty,
+        label: 'OldInvariant',
+      );
+      EmbeddingRegistry.instance.registerAll([oldInvariant]);
+      await expectLater(
+        FlutterEdgeAi.installEmbedder().modelFromFile(tflitePath).install(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('OldInvariant failed in canHandle for embedder.tflite'),
+          ),
+        ),
+      );
+      expect(await installed('embedder.tflite'), isFalse);
+
+      EmbeddingRegistry.instance.reset();
+      EmbeddingRegistry.instance.registerAll([
+        _Backend(pinned, needs: false, label: 'Pinned', rank: 20),
+      ]);
+      await FlutterEdgeAi.installEmbedder().modelFromFile(tflitePath).install();
+      EmbeddingRegistry.instance.reset();
+      EmbeddingRegistry.instance.registerAll([oldInvariant]);
+      await expectLater(
+        FlutterEdgeAi.getActiveEmbedder(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('OldInvariant failed in canHandle'),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'restore needs no backend: an empty registry before initialize',
+      () async {
+        EmbeddingRegistry.instance.registerAll([
+          _Backend(pinned, needs: false, label: 'Pinned', rank: 20),
+        ]);
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromFile(tflitePath)
+            .install();
+        EmbeddingRegistry.instance.reset();
+        final fresh = MobileModelManager();
+        await fresh.initialize();
+        final restored = fresh.activeEmbeddingModel! as EmbeddingModelSpec;
+        expect(restored.isSelfContained, isTrue);
+        expect(restored.files.single.filename, 'embedder.tflite');
+      },
+    );
+
+    test('a v3 record whose file is gone restores nothing, and does not '
+        'throw', () async {
+      EmbeddingRegistry.instance.registerAll([
+        _Backend(pinned, needs: false, label: 'Pinned', rank: 20),
+      ]);
+      await FlutterEdgeAi.installEmbedder().modelFromFile(tflitePath).install();
+      await File(tflitePath).delete();
+      final fresh = MobileModelManager();
+      await fresh.initialize();
+      expect(fresh.activeEmbeddingModel, isNull);
     });
 
     test('the loader asks the backend it selects again', () async {

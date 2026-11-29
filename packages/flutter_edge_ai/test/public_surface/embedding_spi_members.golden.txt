@@ -28,6 +28,12 @@ final class EmbeddingPassDescriptor<C extends Object>
   field final EmbeddingPassHost host
   method EmbeddingPass build()
 
+final class EmbeddingPassHost
+  field static const EmbeddingPassHost callingIsolate
+  field final String name
+  field static const EmbeddingPassHost worker
+  method String toString()
+
 abstract base class TokenEmbeddingPass extends EmbeddingPass
   constructor TokenEmbeddingPass({required String tokenizerPath, required EmbeddingTokenizerFactory tokenizerFactory})
   method Future<void> close() @nonVirtual
@@ -74,6 +80,19 @@ abstract base class EmbeddingModel
   method Future<List<double>> embed(EmbeddingInput input, {required TaskType taskType}) abstract
   method Future<List<List<double>>> embedAll(List<EmbeddingInput> inputs, {required TaskType taskType, CancelToken? cancelToken})
   method Future<Decider> loadDecider(Map<String, Object?> artifact, {String? embedderId}) @nonVirtual @experimental
+
+abstract base class EmbedderVariant extends CatalogVariant
+  constructor const EmbedderVariant()
+  getter int dimension abstract
+  getter List<ModelArtifact> files @nonVirtual
+  getter String? imageRagProfileId
+  getter int? maxInputTokens abstract
+  getter Set<EmbeddingModality> modalities abstract
+  getter ModelArtifact model abstract
+  getter PreferredBackend? preferredBackend
+  getter String ragProfileId abstract
+  getter ModelRuntimeDefaults runtimeDefaults
+  getter ModelArtifact? tokenizer abstract
 
 function List<double> finalizeEmbedding(EmbeddingOutputContract contract, ForwardResult result, {List<int>? attentionMask})
 function List<double> meanPoolAndNormalize(ForwardResult result, {List<int>? attentionMask})

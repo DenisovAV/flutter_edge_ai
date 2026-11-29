@@ -23,9 +23,8 @@ final class OnnxEmbeddingBackend extends EmbeddingBackendProvider {
   /// Unlike `OnnxEngine`, [canHandle] here stays extension-based (not
   /// platform-gated; it declines only a spec without a tokenizer file, which
   /// an ONNX embedder never runs): if it went false on an unsupported host,
-  /// another
-  /// backend could claim the `.onnx` file and fail deep inside its own native
-  /// load with a confusing error. So the platform gate lives in [describe],
+  /// another backend could claim the `.onnx` file and fail deep inside its
+  /// own native load with a confusing error. So the platform gate lives in [describe],
   /// which refuses loudly — same `_isSupportedHost` shape as `OnnxEngine`,
   /// kept in lockstep with `hook/build.dart`'s platform table (macOS arm64,
   /// Linux x64, Windows x64, Android arm64, iOS arm64; `Abi.iosArm64` covers

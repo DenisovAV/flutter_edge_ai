@@ -344,6 +344,22 @@ void main() {
       }
     });
 
+    test('the factory refuses a container: one way to build each kind', () {
+      expect(
+        () => embeddingSpecWithoutTokenizerFile(
+          name: 'eg2',
+          modelSource: ModelSource.network('https://h/eg2.litertlm'),
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('container'),
+          ),
+        ),
+      );
+    });
+
     test('the public constructor still refuses it, naming the rule', () {
       expect(
         () => EmbeddingModelSpec(

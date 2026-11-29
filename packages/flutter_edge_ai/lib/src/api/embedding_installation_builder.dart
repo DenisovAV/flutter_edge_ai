@@ -670,10 +670,11 @@ class EmbeddingInstallationBuilder {
                   '${backends.registered.map((b) => b.name).join(', ')}. '
                   'Nothing was downloaded. Register a backend that runs this '
                   'model, or install a model one of these runs.'
-            : '$installFilename needs a tokenizer file: '
-                  '${withTokenizer.name}, the registered backend that loads '
-                  'it, reads it with one. Use tokenizerFromNetwork() (or '
-                  'tokenizerFromFile(), …). Nothing was downloaded.',
+            : '$installFilename is taken by ${withTokenizer.name} only with '
+                  'a tokenizer file: $_addTokenizerHint If this model has no '
+                  'tokenizer file, none of the registered backends reads it '
+                  'without one; register the backend made for it. Nothing '
+                  'was downloaded.',
       );
     }
     final bool needsOne;
@@ -690,14 +691,21 @@ class EmbeddingInstallationBuilder {
     }
     if (needsOne) {
       throw StateError(
-        '$installFilename needs a tokenizer file: ${backend.name}, the '
-        'registered backend that loads it, claims it without one but says it '
-        'needs one. Use tokenizerFromNetwork() (or tokenizerFromFile(), …). '
+        '$installFilename needs a tokenizer file: ${backend.name} loads it '
+        'with one. $_addTokenizerHint (${backend.name} claims the file '
+        'without a tokenizer in canHandle but answers needsTokenizerFile '
+        'true: if it is meant to read it without one, the two disagree.) '
         'Nothing was downloaded.',
       );
     }
     return candidate;
   }
+
+  /// How to add a tokenizer, on this platform: a file path is no source on
+  /// the web.
+  static String get _addTokenizerHint => kIsWeb
+      ? 'Add it with tokenizerFromNetwork().'
+      : 'Add it with tokenizerFromNetwork() or tokenizerFromFile().';
 
   /// The install pre-check (R5 §5.3, D13): when embedding backends are
   /// registered, one of them must be able to run [spec] here, or nothing is

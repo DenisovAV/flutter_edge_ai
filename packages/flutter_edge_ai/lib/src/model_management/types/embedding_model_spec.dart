@@ -67,12 +67,25 @@ EmbeddingModelSpec embeddingSpecWithoutTokenizerFile({
   required ModelSource modelSource,
   String? modelFilename,
   ModelReplacePolicy replacePolicy = ModelReplacePolicy.keep,
-}) => EmbeddingModelSpec._noTokenizerFile(
-  name: name,
-  modelSource: modelSource,
-  modelFilename: modelFilename,
-  replacePolicy: replacePolicy,
-);
+}) {
+  final spec = EmbeddingModelSpec._noTokenizerFile(
+    name: name,
+    modelSource: modelSource,
+    modelFilename: modelFilename,
+    replacePolicy: replacePolicy,
+  );
+  final filename = spec.files.first.filename;
+  if (isSelfContainedEmbeddingFilename(filename)) {
+    // A container is the public constructor's: one way to build it.
+    throw ArgumentError.value(
+      filename,
+      'modelFilename',
+      'is a .litertlm or .gguf container; build it with the '
+          'EmbeddingModelSpec constructor',
+    );
+  }
+  return spec;
+}
 
 /// Model file for embedding models (.bin files)
 class EmbeddingModelFile extends ModelFile {

@@ -1,7 +1,6 @@
 ## Unreleased
-- `EmbeddingBackendProvider.needsTokenizerFile`: the backend that loads a model decides if it needs a tokenizer.
+- Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`, `isSelfContained`), and may run on the caller's isolate.
 - **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
-- `EmbeddingPassDescriptor.host` lets an engine run its pass on the calling isolate.
 
 ## 2.8.0
 - **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.

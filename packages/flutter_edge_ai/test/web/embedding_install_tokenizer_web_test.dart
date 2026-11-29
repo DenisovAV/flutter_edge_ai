@@ -44,8 +44,13 @@ void main() {
           (e) => e.message,
           'message',
           allOf(
-            contains('embedder.tflite needs a tokenizer file'),
-            contains('LiteRT-like'),
+            contains(
+              'embedder.tflite is taken by LiteRT-like only with a tokenizer '
+              'file',
+            ),
+            // A file path is no source on the web.
+            contains('Add it with tokenizerFromNetwork().'),
+            isNot(contains('tokenizerFromFile')),
           ),
         ),
       ),

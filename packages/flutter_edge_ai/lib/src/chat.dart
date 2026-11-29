@@ -648,8 +648,6 @@ class InferenceChat {
           );
           _fullHistory.add(toolCallMessage);
           _modelHistory.add(toolCallMessage);
-          // Counted as the streamed turn counts it.
-          await _accountReply(cleanRaw, emittedFunctionCall: true);
           if (allCalls.length == 1) return allCalls.first;
           return ParallelFunctionCallResponse(calls: allCalls);
         }
@@ -687,8 +685,6 @@ class InferenceChat {
           'InferenceChat: Added tool call to history: ${toolCallMessage.text}',
           level: EdgeAiLogLevel.verbose,
         );
-        // Counted as the streamed turn counts it.
-        await _accountReply(cleanedResponse, emittedFunctionCall: true);
         if (allCalls.length == 1) {
           return allCalls.first;
         }
@@ -882,11 +878,6 @@ class InferenceChat {
     // Track if we emitted a function call (to record correct history and skip session clearing)
     bool emittedFunctionCall = false;
 
-    // The text the model wrote for its calls that `response` does not hold
-    // (a call buffer, the swallowed SDK JSON): counted with the reply, as the
-    // sync turn counts the call.
-    final callText = StringBuffer();
-
     // SDK-passthrough tool-call suppression (Gemma 4 and FunctionGemma on
     // .litertlm; keyed off the format, not the model — see _callFormat). The
     // C++ runtime streams a tool-call turn as the raw
@@ -1045,7 +1036,6 @@ class InferenceChat {
                 );
                 _fullHistory.add(toolCallMessage);
                 _modelHistory.add(toolCallMessage);
-                callText.write(funcBuffer);
                 edgeAiLog(
                   'InferenceChat: Added function call to history before yielding',
                 );
@@ -1181,7 +1171,6 @@ class InferenceChat {
           );
           _fullHistory.add(toolCallMessage);
           _modelHistory.add(toolCallMessage);
-          callText.write(cleanRaw);
           if (allCalls.length == 1) {
             yield allCalls.first;
           } else {
@@ -1255,9 +1244,6 @@ class InferenceChat {
             );
             _fullHistory.add(toolCallMessage);
             _modelHistory.add(toolCallMessage);
-            // funcBuffer only: for FunctionGemma the start of the call is
-            // already in `response`.
-            callText.write(funcBuffer);
             edgeAiLog(
               'InferenceChat: Added function call to history at end of stream',
             );
@@ -1293,10 +1279,7 @@ class InferenceChat {
     if (!emittedFunctionCall) _commitText(response);
     _throwIfClosed(end);
 
-    await _accountReply(
-      '$response$callText',
-      emittedFunctionCall: emittedFunctionCall,
-    );
+    await _accountReply(response, emittedFunctionCall: emittedFunctionCall);
 
     edgeAiLog(
       'InferenceChat: generateChatResponseAsync completed successfully',

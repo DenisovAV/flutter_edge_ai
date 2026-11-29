@@ -173,8 +173,9 @@ class NetworkSourceHandler implements SourceHandler {
   ///
   /// The decision is printed in release builds too, once there is a
   /// completion: a file recorded without a download should leave a trace.
-  /// Throws [DownloadCancelledException] when [cancelToken] was cancelled
-  /// before the file could be recorded.
+  /// The URL is printed without its query ([urlForLog]), which can carry a
+  /// token. Throws [DownloadCancelledException] when [cancelToken] was
+  /// cancelled before the lookup or before the file could be recorded.
   Future<bool> _finishedWhileClosed(
     String url,
     String targetPath, {
@@ -182,11 +183,13 @@ class NetworkSourceHandler implements SourceHandler {
   }) async {
     final completed = completedDownloads;
     if (completed == null) return false;
+    // Before the lookup too, which can wait for the replay and the task check.
+    cancelToken?.throwIfCancelled();
     final completion = await completed.completedWhileAway(url, targetPath);
     if (completion == null) return false;
     final size = await fileSystem.getFileSize(targetPath);
     final what =
-        '$targetPath (${downloadSourceKey(url)}) finished downloading while '
+        '$targetPath (${urlForLog(url)}) finished downloading while '
         'the app was closed; the file is $size bytes, the response stated '
         '${completion.totalBytes} (${completion.statedBy})';
     if (size != completion.totalBytes) {

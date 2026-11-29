@@ -1,13 +1,15 @@
 // #873: a model download that finished while the app was closed was downloaded
 // again. background_downloader stores the final status update of a task that
 // finishes while the app is dead and `resumeFromBackground()` replays it once
-// per process, popping it as it does. These tests hold what core keeps from
+// per isolate, popping it as it does. These tests hold what core keeps from
 // that replay and when it lets the network install reuse the file. How core
 // wires it in (the stream, the task id, the startup reclaim, the registry) is
 // held by background_completions_wiring_test.dart.
 import 'dart:async';
 
 import 'package:background_downloader/background_downloader.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_edge_ai/src/mobile/background_completions.dart';
 import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,19 +44,23 @@ TaskStatusUpdate _complete({
 
 /// A [BackgroundCompletions] over a broadcast stream, whose `resume` delivers
 /// [replay] into it as background_downloader's group callback does — after
-/// [resumeGate] completes, when one is given.
+/// [resumeGate] completes, when one is given. `stream` is the stream it
+/// listens to; `swap` makes a new one, as a configured hub does.
 ({
   BackgroundCompletions completions,
   List<bool> listenedAtResume,
   int Function() resumes,
+  StreamController<TaskUpdate> Function() stream,
+  StreamController<TaskUpdate> Function() swap,
 })
 _harness(
   List<TaskUpdate> replay, {
   Object? resumeError,
   Future<void>? resumeGate,
-  Duration waitLimit = const Duration(seconds: 10),
+  Duration replayWaitLimit = const Duration(seconds: 30),
+  Duration lookupWaitLimit = const Duration(seconds: 10),
 }) {
-  final updates = StreamController<TaskUpdate>.broadcast();
+  var updates = StreamController<TaskUpdate>.broadcast();
   final listenedAtResume = <bool>[];
   var resumes = 0;
   final completions = BackgroundCompletions(
@@ -67,12 +73,15 @@ _harness(
       replay.forEach(updates.add);
     },
     group: _group,
-    waitLimit: waitLimit,
+    replayWaitLimit: replayWaitLimit,
+    lookupWaitLimit: lookupWaitLimit,
   );
   return (
     completions: completions,
     listenedAtResume: listenedAtResume,
     resumes: () => resumes,
+    stream: () => updates,
+    swap: () => updates = StreamController<TaskUpdate>.broadcast(),
   );
 }
 
@@ -186,6 +195,8 @@ void main() {
       expect(replayed, isFalse);
       expect(lines.single, startsWith('[flutter_edge_ai] WARNING: '));
       expect(lines.single, contains('no plugin'));
+      // With its stack trace.
+      expect(lines.single, contains('background_completions_test.dart'));
       expect(
         await h.completions.takeFor('model', _url, isActive: _inactive),
         isNull,
@@ -207,6 +218,131 @@ void main() {
         expect(h.resumes(), 1);
       },
     );
+  });
+
+  group('a replay that fails on a corrupt stored task', () {
+    test('is printed with its type and message, not the stored JSON', () async {
+      // A FormatException quotes what failed to parse: here a stored task with
+      // core's Authorization header.
+      final h = _harness(
+        [],
+        resumeError: const FormatException(
+          'Unexpected character',
+          '{"headers":{"Authorization":"Bearer secret"}}',
+          12,
+        ),
+      );
+      final lines = await _printed(() => h.completions.reconcile());
+      expect(lines.single, contains('FormatException: Unexpected character'));
+      expect(lines.single, isNot(contains('secret')));
+    });
+
+    test('a PlatformException: its code and message, not its details', () {
+      expect(
+        describeError(
+          PlatformException(
+            code: 'resume',
+            message: 'no data',
+            details: 'Bearer secret',
+          ),
+        ),
+        'PlatformException(resume: no data)',
+      );
+    });
+  });
+
+  group('subscribed for the isolate', () {
+    test(
+      'a completion that arrives after the replay is kept: a download '
+      'WorkManager restored that finishes before an install attaches',
+      () async {
+        final h = _harness([]);
+        await h.completions.reconcile();
+        h.stream().add(_complete());
+        await pumpEventQueue();
+        expect(
+          await h.completions.takeFor('model', _url, isActive: _inactive),
+          isNotNull,
+        );
+      },
+    );
+
+    test('nothing of a task id core claimed in this isolate: its own download '
+        'listener records it', () async {
+      final h = _harness([_complete()]);
+      await h.completions.reconcile();
+      // Claiming drops what was kept for the id ...
+      h.completions.claim('model');
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        isNull,
+      );
+      // ... and later completions for it are not kept.
+      h.stream().add(_complete());
+      await pumpEventQueue();
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        isNull,
+      );
+    });
+
+    test('moves to the new stream when core\'s changes', () async {
+      final h = _harness([]);
+      await h.completions.reconcile();
+      final old = h.stream();
+      h.swap();
+      h.completions.streamChanged();
+      expect(old.hasListener, isFalse);
+      h.stream().add(_complete());
+      await pumpEventQueue();
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        isNotNull,
+      );
+    });
+
+    test('stops when core releases its stream, and listens again to the next '
+        'one core makes', () async {
+      final h = _harness([]);
+      await h.completions.reconcile();
+      h.completions.streamReleased();
+      expect(h.stream().hasListener, isFalse);
+      h.swap();
+      h.completions.ensureListening();
+      h.stream().add(_complete());
+      await pumpEventQueue();
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        isNotNull,
+      );
+    });
+
+    test('a closed stream is let go', () async {
+      final h = _harness([]);
+      await h.completions.reconcile();
+      await h.stream().close();
+      await pumpEventQueue();
+      expect(h.completions.debugIsListening, isFalse);
+    });
+
+    test('nothing is listened to before the replay', () {
+      final h = _harness([]);
+      h.completions.streamChanged();
+      h.completions.ensureListening();
+      expect(h.stream().hasListener, isFalse);
+    });
+
+    test('an error on the stream is printed in release builds', () async {
+      final h = _harness([]);
+      // The listener prints in the zone it was attached in.
+      final lines = await _printed(() async {
+        await h.completions.reconcile();
+        h.stream().addError(StateError('hub broke'));
+        await pumpEventQueue();
+      });
+      expect(lines.single, startsWith('[flutter_edge_ai] WARNING: '));
+      expect(lines.single, contains('hub broke'));
+    });
   });
 
   group('takeFor', () {
@@ -272,14 +408,15 @@ void main() {
       final h = _harness([
         _complete(
           task: _task(
-            url: '$_url?X-Amz-Signature=old&X-Amz-Date=1&Expires=1&rev=main',
+            url:
+                '$_url?X-Amz-Signature=old&X-Amz-Date=1&X-Amz-Expires=1&rev=main',
           ),
         ),
       ]);
       expect(
         await h.completions.takeFor(
           'model',
-          '$_url?rev=main&X-Amz-Signature=new&X-Amz-Date=2&Expires=2',
+          '$_url?rev=main&X-Amz-Signature=new&X-Amz-Date=2&X-Amz-Expires=2',
           isActive: _inactive,
         ),
         isNotNull,
@@ -321,7 +458,7 @@ void main() {
       final h = _harness(
         [_complete()],
         resumeGate: gate.future,
-        waitLimit: const Duration(milliseconds: 20),
+        replayWaitLimit: const Duration(milliseconds: 20),
       );
       BackgroundCompletion? completion;
       final lines = await _printed(
@@ -349,10 +486,11 @@ void main() {
       expect(h.resumes(), 1);
     });
 
-    test('a task lookup that does not answer is no evidence', () async {
+    test('a task lookup that does not answer is no evidence, and the '
+        'completion is kept', () async {
       final h = _harness([
         _complete(),
-      ], waitLimit: const Duration(milliseconds: 20));
+      ], lookupWaitLimit: const Duration(milliseconds: 20));
       BackgroundCompletion? completion;
       final lines = await _printed(
         () async => completion = await h.completions.takeFor(
@@ -363,6 +501,72 @@ void main() {
       );
       expect(completion, isNull);
       expect(lines.single, startsWith('[flutter_edge_ai] WARNING: '));
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        isNotNull,
+      );
+    });
+
+    test(
+      'a task lookup that throws: thrown on, and the completion is kept',
+      () async {
+        final h = _harness([_complete()]);
+        await expectLater(
+          h.completions.takeFor(
+            'model',
+            _url,
+            isActive: (_) async => throw PlatformException(code: 'taskForId'),
+          ),
+          throwsA(isA<PlatformException>()),
+        );
+        expect(
+          await h.completions.takeFor('model', _url, isActive: _inactive),
+          isNotNull,
+        );
+      },
+    );
+
+    test('claimed while the lookup ran: not reused', () async {
+      final h = _harness([_complete()]);
+      expect(
+        await h.completions.takeFor(
+          'model',
+          _url,
+          isActive: (id) async {
+            h.completions.claim(id);
+            return false;
+          },
+        ),
+        isNull,
+      );
+    });
+
+    test('an install waits up to 30 s for the replay by default', () {
+      fakeAsync((async) {
+        final gate = Completer<void>();
+        final updates = StreamController<TaskUpdate>.broadcast();
+        // The defaults, not the harness's.
+        final completions = BackgroundCompletions(
+          updates: () => updates.stream,
+          resume: () async {
+            await gate.future;
+            updates.add(_complete());
+          },
+          group: _group,
+        );
+        BackgroundCompletion? completion;
+        var done = false;
+        completions
+            .takeFor('model', _url, isActive: _inactive)
+            .then((c) => (completion, done) = (c, true));
+        async.elapse(const Duration(seconds: 29));
+        expect(done, isFalse);
+        gate.complete();
+        async.flushMicrotasks();
+        async.elapse(Duration.zero);
+        expect(done, isTrue);
+        expect(completion, isNotNull);
+      });
     });
   });
 

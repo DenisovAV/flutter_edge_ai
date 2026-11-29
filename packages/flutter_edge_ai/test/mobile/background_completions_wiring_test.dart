@@ -1,13 +1,16 @@
 // #873: how core wires the capture of downloads that finished while the app was
 // closed. Each test here fails if one connection is undone: the stream the
-// capture listens to, the task id it is asked with, the startup reclaim going
-// through it (and stopping when the replay failed), and the registry handing
-// it to the network handler. What the capture itself keeps is held by
-// background_completions_test.dart.
+// capture listens to (and moves to when it changes), the task id it is asked
+// with, the Android gates, the startup reclaim going through it (and stopping
+// when the replay failed), the registry handing it to the network handler,
+// and a download listening only to its own task. What the capture itself
+// keeps is held by background_completions_test.dart.
 import 'dart:async';
 import 'dart:io';
 
 import 'package:background_downloader/background_downloader.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_edge_ai/src/mobile/background_completions.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/handlers/network_source_handler.dart';
 import 'package:flutter_edge_ai/src/infrastructure/background_completed_downloads.dart';
@@ -15,7 +18,7 @@ import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager;
 import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -23,23 +26,56 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _url = 'https://example.invalid/model.litertlm';
 
-TaskStatusUpdate _complete(String taskId, {String url = _url}) =>
-    TaskStatusUpdate(
-      DownloadTask(
-        taskId: taskId,
-        url: url,
-        filename: 'model.litertlm',
-        group: SmartDownloader.downloadGroup,
-        updates: Updates.statusAndProgress,
-      ),
-      TaskStatus.complete,
-      null,
-      null,
-      const {'content-length': '2048'},
-      200,
-    );
+/// background_downloader's channel to its native side.
+const _nativeChannel = MethodChannel('com.bbflight.background_downloader');
+
+TaskStatusUpdate _complete(
+  String taskId, {
+  String url = _url,
+  DateTime? creationTime,
+}) => _completeOf(
+  DownloadTask(
+    taskId: taskId,
+    url: url,
+    filename: 'model.litertlm',
+    group: SmartDownloader.downloadGroup,
+    updates: Updates.statusAndProgress,
+    creationTime: creationTime,
+  ),
+);
+
+TaskStatusUpdate _completeOf(Task task) => TaskStatusUpdate(
+  task,
+  TaskStatus.complete,
+  null,
+  null,
+  const {'content-length': '2048'},
+  200,
+);
+
+/// As background_downloader delivers an update: its own dispatch, through
+/// core's group callback.
+void _deliver(TaskUpdate update) => update is TaskStatusUpdate
+    ? FileDownloader().downloaderForTesting.processStatusUpdate(update)
+    : FileDownloader().downloaderForTesting.processProgressUpdate(
+        update as TaskProgressUpdate,
+      );
 
 Future<bool> _inactive(String _) async => false;
+
+/// The lines [body] prints in every build: core's, not its debug log.
+Future<List<String>> _printed(Future<void> Function() body) async {
+  final lines = <String>[];
+  await runZoned(
+    body,
+    zoneSpecification: ZoneSpecification(
+      print: (_, _, _, line) {
+        if (line.startsWith('[flutter_edge_ai] ')) lines.add(line);
+      },
+    ),
+  );
+  return lines;
+}
 
 class _Downloads extends Mock implements DownloadService {}
 
@@ -52,6 +88,9 @@ void main() {
   // Once per file: background_downloader caches each base directory's path
   // for the process, so the paths must not change between tests.
   setUpAll(() async {
+    // Its default storage runs in an isolate of its own, which cannot reach
+    // the fake paths below; the download path's task lookup reads it.
+    FileDownloader(persistentStorage: _MemoryStorage());
     root = await Directory.systemTemp.createTemp('fe_873_wiring_');
     Directory dir(String name) => Directory('${root.path}/$name')..createSync();
     support = dir('support').path;
@@ -157,6 +196,7 @@ void main() {
       final completion = await SmartDownloader.debugCompletedWhileAway(
         _url,
         target,
+        isAndroid: true,
         isActive: (id) async {
           asked.add(id);
           return false;
@@ -177,23 +217,112 @@ void main() {
         await SmartDownloader.debugCompletedWhileAway(
           _url,
           '$support/model.litertlm',
+          isAndroid: true,
           isActive: _inactive,
         ),
         isNull,
       );
     });
+
+    test('a lookup that fails is printed in release builds, with its stack '
+        'trace, and is no evidence', () async {
+      final target = '$support/model.litertlm';
+      final taskId = await SmartDownloader.taskIdFor(target);
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => _deliver(_complete(taskId)),
+      );
+      BackgroundCompletion? completion;
+      final lines = await _printed(
+        () async => completion = await SmartDownloader.debugCompletedWhileAway(
+          _url,
+          target,
+          isAndroid: true,
+          isActive: (_) async =>
+              throw PlatformException(code: 'taskForId', message: 'gone'),
+        ),
+      );
+      expect(completion, isNull);
+      expect(lines.single, startsWith('[flutter_edge_ai] WARNING: '));
+      expect(lines.single, contains('PlatformException(taskForId: gone)'));
+      expect(lines.single, contains('background_completions_wiring_test.dart'));
+    });
   });
 
-  group('the startup reclaim', () {
-    test('makes the one replay through the capture, then sweeps', () async {
+  group('Android only', () {
+    test(
+      'completedWhileAway: nothing elsewhere, not even the replay',
+      () async {
+        var resumes = 0;
+        SmartDownloader.debugResetBackgroundCompletions(
+          resume: () async {
+            resumes += 1;
+            _deliver(
+              _complete(
+                await SmartDownloader.taskIdFor('$support/model.litertlm'),
+              ),
+            );
+          },
+        );
+        // The host the tests run on is not Android.
+        expect(
+          await SmartDownloader.completedWhileAway(
+            _url,
+            '$support/model.litertlm',
+          ),
+          isNull,
+        );
+        expect(
+          await SmartDownloader.debugCompletedWhileAway(
+            _url,
+            '$support/model.litertlm',
+            isAndroid: false,
+            isActive: _inactive,
+          ),
+          isNull,
+        );
+        expect(resumes, 0);
+      },
+    );
+
+    test('the startup reclaim: nothing elsewhere', () async {
       var resumes = 0;
       SmartDownloader.debugResetBackgroundCompletions(
         resume: () async => resumes += 1,
       );
       var swept = false;
-      await MobileModelManager().reclaimAfterReplay(() async => swept = true);
+      await MobileModelManager().reclaimOrphanedDownloadTemps(
+        delay: Duration.zero,
+        recordsAndSweep: () async => swept = true,
+      );
+      expect(resumes, 0);
+      expect(swept, isFalse);
+    });
+  });
+
+  group('the startup reclaim', () {
+    Future<void> reclaim(Future<void> Function() recordsAndSweep) =>
+        MobileModelManager().reclaimOrphanedDownloadTemps(
+          isAndroid: true,
+          delay: Duration.zero,
+          recordsAndSweep: recordsAndSweep,
+        );
+
+    test('makes the one replay through the capture, then sweeps', () async {
+      var resumes = 0;
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => resumes += 1,
+      );
+      // background_downloader's own replay is not made outside the capture:
+      // that one would deliver the stored updates to nobody.
+      FileDownloader().downloaderForTesting.retrievedLocallyStoredData = false;
+      var swept = false;
+      await reclaim(() async => swept = true);
       expect(resumes, 1);
       expect(swept, isTrue);
+      expect(
+        FileDownloader().downloaderForTesting.retrievedLocallyStoredData,
+        isFalse,
+      );
       // An install afterwards reuses that replay rather than making another.
       await SmartDownloader.backgroundCompletions.takeFor(
         'model',
@@ -214,9 +343,26 @@ void main() {
         isActive: _inactive,
       );
       var swept = false;
-      await MobileModelManager().reclaimAfterReplay(() async => swept = true);
+      await reclaim(() async => swept = true);
       expect(resumes, 1);
       expect(swept, isTrue);
+    });
+
+    test('waits its delay before the replay', () {
+      fakeAsync((async) {
+        var resumes = 0;
+        SmartDownloader.debugResetBackgroundCompletions(
+          resume: () async => resumes += 1,
+        );
+        MobileModelManager().reclaimOrphanedDownloadTemps(
+          isAndroid: true,
+          recordsAndSweep: () async {},
+        );
+        async.elapse(const Duration(milliseconds: 4900));
+        expect(resumes, 0);
+        async.elapse(const Duration(milliseconds: 200));
+        expect(resumes, 1);
+      });
     });
 
     test('a replay that failed: no sweep', () async {
@@ -225,8 +371,177 @@ void main() {
             throw PlatformException(code: 'resume', message: 'stored entry'),
       );
       var swept = false;
-      await MobileModelManager().reclaimAfterReplay(() async => swept = true);
+      await _printed(() => reclaim(() async => swept = true));
       expect(swept, isFalse);
+    });
+  });
+
+  group('the capture stays subscribed (#873 gap)', () {
+    // The real replay is a method-channel call, not served in tests.
+    setUp(
+      () =>
+          SmartDownloader.debugResetBackgroundCompletions(resume: () async {}),
+    );
+
+    test('moves to a hub configured after the replay', () async {
+      await SmartDownloader.backgroundCompletions.reconcile();
+      final hub = StreamController<TaskUpdate>.broadcast();
+      addTearDown(hub.close);
+      SmartDownloader.configureDownloadUpdatesStream(hub.stream);
+      hub.add(_complete('model'));
+      await pumpEventQueue();
+      expect(
+        await SmartDownloader.backgroundCompletions.takeFor(
+          'model',
+          _url,
+          isActive: _inactive,
+        ),
+        isNotNull,
+      );
+    });
+
+    test('after a release, listens again to the next fan-out core makes, '
+        'and not before', () async {
+      await SmartDownloader.backgroundCompletions.reconcile();
+      SmartDownloader.clearConfiguration();
+      expect(SmartDownloader.backgroundCompletions.debugIsListening, isFalse);
+      expect(SmartDownloader.debugGroupFanOutIsLive, isFalse);
+      SmartDownloader.debugResolveUpdatesStream();
+      expect(SmartDownloader.backgroundCompletions.debugIsListening, isTrue);
+      _deliver(_complete('model'));
+      await pumpEventQueue();
+      expect(
+        await SmartDownloader.backgroundCompletions.takeFor(
+          'model',
+          _url,
+          isActive: _inactive,
+        ),
+        isNotNull,
+      );
+    });
+  });
+
+  group('a download listens to its own task only', () {
+    test('the stored complete of an earlier task, replayed after the install '
+        'stopped waiting for it, does not finish the new download', () async {
+      final target = '$support/model.litertlm';
+      final taskId = await SmartDownloader.taskIdFor(target);
+      final gate = Completer<void>();
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async {
+          await gate.future;
+          _deliver(_complete(taskId, creationTime: DateTime(2026, 11, 1)));
+        },
+        replayWaitLimit: const Duration(milliseconds: 20),
+      );
+
+      // The install stops waiting for the replay ...
+      final lines = await _printed(() async {
+        expect(
+          await SmartDownloader.debugCompletedWhileAway(
+            _url,
+            target,
+            isAndroid: true,
+            isActive: _inactive,
+          ),
+          isNull,
+        );
+      });
+      expect(lines.single, contains('did not answer within'));
+
+      // ... and downloads: a new task under the same id. The native side
+      // takes the task and does nothing with it; no task exists before.
+      final enqueued = <Task>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_nativeChannel, (call) async {
+        if (call.method == 'enqueue') {
+          final [json, _] = call.arguments as List<Object?>;
+          enqueued.add(Task.createFromJsonString(json! as String));
+          return true;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(_nativeChannel, null),
+      );
+      final progress = <int>[];
+      var done = false;
+      Object? error;
+      final subscription =
+          SmartDownloader.downloadWithProgress(
+            url: _url,
+            targetPath: target,
+          ).listen(
+            progress.add,
+            onError: (Object e) => error = e,
+            onDone: () => done = true,
+          );
+      addTearDown(subscription.cancel);
+      for (var i = 0; i < 50 && enqueued.isEmpty; i++) {
+        await pumpEventQueue();
+      }
+      expect(enqueued.single.taskId, taskId);
+
+      // The replay comes late, with the earlier task's stored complete.
+      gate.complete();
+      await pumpEventQueue();
+      expect(progress, isNot(contains(100)));
+      expect(done, isFalse);
+      // The capture does not keep it either: core claimed the id.
+      expect(
+        await SmartDownloader.backgroundCompletions.takeFor(
+          taskId,
+          _url,
+          isActive: _inactive,
+        ),
+        isNull,
+      );
+
+      // The new task's own complete finishes it.
+      _deliver(_completeOf(enqueued.single));
+      await pumpEventQueue();
+      expect(error, isNull);
+      expect(progress.last, 100);
+      expect(done, isTrue);
+    });
+
+    test('isUpdateOf: same id and creation time, at millisecond precision', () {
+      final task = DownloadTask(
+        taskId: 'model',
+        url: _url,
+        filename: 'model.litertlm',
+        creationTime: DateTime.fromMicrosecondsSinceEpoch(1764000000123456),
+      );
+      // As the native side sends it back: milliseconds only.
+      final echoed = DownloadTask(
+        taskId: 'model',
+        url: _url,
+        filename: 'model.litertlm',
+        creationTime: DateTime.fromMillisecondsSinceEpoch(1764000000123),
+      );
+      final earlier = DownloadTask(
+        taskId: 'model',
+        url: _url,
+        filename: 'model.litertlm',
+        creationTime: DateTime.fromMillisecondsSinceEpoch(1764000000122),
+      );
+      expect(isUpdateOf(_completeOf(echoed), task), isTrue);
+      expect(isUpdateOf(_completeOf(earlier), task), isFalse);
+      expect(
+        isUpdateOf(
+          _completeOf(
+            DownloadTask(
+              taskId: 'other',
+              url: _url,
+              filename: 'model.litertlm',
+              creationTime: echoed.creationTime,
+            ),
+          ),
+          task,
+        ),
+        isFalse,
+      );
     });
   });
 
@@ -276,4 +591,66 @@ class _Paths extends PathProviderPlatform {
 
   @override
   Future<String?> getLibraryPath() async => '$support/Library';
+}
+
+/// background_downloader's storage, in memory.
+final class _MemoryStorage implements PersistentStorage {
+  final _records = <String, TaskRecord>{};
+  final _paused = <String, Task>{};
+  final _resume = <String, ResumeData>{};
+
+  @override
+  (String, int) get currentDatabaseVersion => ('memory', 1);
+
+  @override
+  Future<(String, int)> get storedDatabaseVersion async =>
+      currentDatabaseVersion;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<void> storeTaskRecord(TaskRecord record) async =>
+      _records[record.taskId] = record;
+
+  @override
+  Future<TaskRecord?> retrieveTaskRecord(String taskId) async =>
+      _records[taskId];
+
+  @override
+  Future<List<TaskRecord>> retrieveAllTaskRecords() async => [
+    ..._records.values,
+  ];
+
+  @override
+  Future<void> removeTaskRecord(String? taskId) async =>
+      taskId == null ? _records.clear() : _records.remove(taskId);
+
+  @override
+  Future<void> storePausedTask(Task task) async => _paused[task.taskId] = task;
+
+  @override
+  Future<Task?> retrievePausedTask(String taskId) async => _paused[taskId];
+
+  @override
+  Future<List<Task>> retrieveAllPausedTasks() async => [..._paused.values];
+
+  @override
+  Future<void> removePausedTask(String? taskId) async =>
+      taskId == null ? _paused.clear() : _paused.remove(taskId);
+
+  @override
+  Future<void> storeResumeData(ResumeData resumeData) async =>
+      _resume[resumeData.taskId] = resumeData;
+
+  @override
+  Future<ResumeData?> retrieveResumeData(String taskId) async =>
+      _resume[taskId];
+
+  @override
+  Future<List<ResumeData>> retrieveAllResumeData() async => [..._resume.values];
+
+  @override
+  Future<void> removeResumeData(String? taskId) async =>
+      taskId == null ? _resume.clear() : _resume.remove(taskId);
 }

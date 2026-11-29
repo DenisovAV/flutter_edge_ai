@@ -250,18 +250,47 @@ void main() {
       expect(lines.single, isNot(contains('key')));
     });
 
+    test('a URL with a token in its query is printed without the query', () {
+      // Firebase Storage: the token is not a signing parameter, so the
+      // comparison keeps it; the print must not.
+      return Future.wait([
+        for (final query in [
+          'alt=media&token=secret',
+          'access_token=secret',
+          'key=AIzasecret',
+        ])
+          _printed(
+            () => handler(
+              completion: _stated,
+            ).install(NetworkSource('$_url?$query')),
+          ).then((lines) {
+            expect(lines.single, isNot(contains('secret')), reason: query);
+            expect(lines.single, contains('($_url)'), reason: query);
+          }),
+      ]);
+    });
+
     test('nothing is printed without a completion', () async {
       expect(await _printed(() => handler().install(_source)), isEmpty);
     });
   });
 
   group('cancellation', () {
-    test('cancelled before the install: not recorded', () async {
+    test('cancelled before the install: not recorded, and not looked up '
+        '(the lookup can wait for the replay)', () async {
       final token = CancelToken()..cancel('user');
+      final completed = _Completed(_stated);
+      when(() => files.getFileSize(_path)).thenAnswer((_) async => 2048);
       await expectLater(
-        handler(completion: _stated).install(_source, cancelToken: token),
+        NetworkSourceHandler(
+          downloadService: downloads,
+          fileSystem: files,
+          repository: repository,
+          completedDownloads: completed,
+        ).install(_source, cancelToken: token),
         throwsA(isA<DownloadCancelledException>()),
       );
+      expect(completed.asked, isEmpty);
       expect(saved, isEmpty);
       expectNoDownload();
     });

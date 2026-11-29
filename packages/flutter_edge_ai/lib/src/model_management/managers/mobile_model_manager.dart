@@ -58,7 +58,7 @@ class MobileModelManager extends ModelFileManager
     // process-killed downloads (#383). Fire-and-forget: it must never block or
     // fail app startup, and it self-delays past WorkManager rescheduling before
     // reading the "no active downloads" gate.
-    unawaited(_reclaimOrphanedDownloadTemps());
+    unawaited(reclaimOrphanedDownloadTemps());
   }
 
   /// Deletes orphaned `background_downloader` partial temp files left in the
@@ -76,44 +76,44 @@ class MobileModelManager extends ModelFileManager
   /// visible from Dart, so the sweep bails if any task is active, skips temps
   /// touched recently (a just-(re)started download), and preserves temps a
   /// valid pending resume would reuse.
-  Future<void> _reclaimOrphanedDownloadTemps() async {
+  ///
+  /// Tests pass [isAndroid] in place of `Platform.isAndroid`, [delay] in place
+  /// of the 5 s startup delay and [recordsAndSweep] in place of the
+  /// reconcile-and-sweep.
+  ///
+  /// After the delay it makes the one `resumeFromBackground()` of the isolate
+  /// through [SmartDownloader.backgroundCompletions], with a listener
+  /// attached, so the completions it replays are kept, not dropped (#873); an
+  /// install that ran before this has already triggered it, and then this
+  /// only waits. A replay that failed has not put the resume records back into
+  /// storage, so their temps would not be kept and the sweep could delete a
+  /// resumable partial download: then nothing is reclaimed this run.
+  @visibleForTesting
+  Future<void> reclaimOrphanedDownloadTemps({
+    bool? isAndroid,
+    Duration delay = const Duration(seconds: 5),
+    Future<void> Function()? recordsAndSweep,
+  }) async {
     // Temp-file lifecycle + `filesDir` location are Android-specific; on iOS the
     // resume data is opaque (not a temp path) and the leak doesn't apply.
-    if (!Platform.isAndroid) return;
+    if (!(isAndroid ?? Platform.isAndroid)) return;
     try {
       // Let WorkManager finish re-registering any process-killed download so
       // the active-tasks gate below reflects reality (avoids racing — and then
       // deleting — a just-restarted download's temp on cold start).
-      await Future<void>.delayed(const Duration(seconds: 5));
-      await reclaimAfterReplay(_reclaimRecordsAndSweep);
+      await Future<void>.delayed(delay);
+      if (!await SmartDownloader.backgroundCompletions.reconcile()) {
+        edgeAiLog('Download-temp reclaim skipped: the replay failed (#383)');
+        return;
+      }
+      await (recordsAndSweep ?? _reclaimRecordsAndSweep)();
     } catch (e, st) {
       edgeAiLog('Orphaned download-temp reclaim failed (non-fatal): $e\n$st');
     }
   }
 
-  /// The reclaim once its startup delay is over: the one
-  /// `resumeFromBackground()` of the process first, then [recordsAndSweep] —
-  /// only when that replay ran.
-  ///
-  /// The replay goes through [SmartDownloader.backgroundCompletions], with a
-  /// listener attached, so the completions it replays are kept, not dropped
-  /// (#873); an install that ran before this has already triggered it, and
-  /// then this only waits. A replay that failed has not put the resume records
-  /// back into storage, so their temps would not be kept and the sweep could
-  /// delete a resumable partial download: then nothing is reclaimed this run.
-  @visibleForTesting
-  Future<void> reclaimAfterReplay(
-    Future<void> Function() recordsAndSweep,
-  ) async {
-    if (!await SmartDownloader.backgroundCompletions.reconcile()) {
-      edgeAiLog('Download-temp reclaim skipped: the replay failed (#383)');
-      return;
-    }
-    await recordsAndSweep();
-  }
-
   /// Reconciles core's resume records and sweeps the orphaned temps (#383).
-  /// Runs after [reclaimAfterReplay]'s replay.
+  /// Runs after [reclaimOrphanedDownloadTemps]'s replay.
   Future<void> _reclaimRecordsAndSweep() async {
     final downloader = FileDownloader();
 

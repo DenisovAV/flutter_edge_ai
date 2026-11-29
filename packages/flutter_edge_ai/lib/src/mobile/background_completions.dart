@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/network_url.dart';
 
@@ -30,9 +31,15 @@ final class BackgroundCompletion {
 
 /// The size of the whole file as a finished download's final response stated
 /// it, and the header that stated it: on a 206 the total of `Content-Range`,
-/// on a 200 `X-Linked-Size` (Hugging Face) or else `Content-Length`. Null when
-/// the response stated no size above zero, and for any other status. Header
-/// names are matched without regard to case.
+/// on a 200 `X-Linked-Size` or else `Content-Length`. Null when the response
+/// stated no size above zero, and for any other status. Header names are
+/// matched without regard to case.
+///
+/// The headers are those of the last response, after any redirect. On Android
+/// `HttpURLConnection` follows Hugging Face's redirect to its CDN, so the size
+/// there comes from the CDN's `Content-Length`: Hugging Face sends
+/// `X-Linked-Size` on the redirect, which the stored update never holds. It is
+/// read when a server sends it on the final response.
 ({int bytes, String header})? statedTotalOf(
   int? statusCode,
   Map<String, String>? headers,
@@ -67,15 +74,27 @@ final class BackgroundCompletion {
   }
 }
 
-/// The completions `resumeFromBackground()` replays for core's download group
-/// (#873).
+/// The completions of core's download group that background_downloader
+/// delivers to no download listener in this isolate (#873): the ones
+/// `resumeFromBackground()` replays, and those of a download WorkManager
+/// restored that finish before an install attaches to it.
 ///
-/// When a task finishes while the app is dead, background_downloader stores its
-/// final status update, and `resumeFromBackground()` replays it once per
-/// process — popping it as it does, so an update nobody listens to then is
-/// gone for good. [reconcile] listens to the stream core's downloads use, makes
-/// that one call and keeps the downloads of its group that really finished,
-/// for the network install to [takeFor] before it downloads a file again.
+/// When a task finishes while the app is dead, background_downloader stores
+/// its final status update, and `resumeFromBackground()` replays it once per
+/// isolate — popping it as it does, so an update nobody listens to then is
+/// gone for good. [reconcile] listens to the stream core's downloads use,
+/// makes that one call and keeps the downloads of its group that really
+/// finished, for the network install to [takeFor] before it downloads a file
+/// again. It then stays subscribed for the life of the isolate, moving to the
+/// new stream whenever core's changes, and keeps only completions of tasks
+/// core did not enqueue or attach to in this isolate ([claim]): those reach
+/// their own download listener.
+///
+/// Not covered: a host that calls `resumeFromBackground()` itself (the replay
+/// then goes to the host, and nothing is kept here); an update that a
+/// background engine of the host handles; and iOS, where core does not make
+/// the call. The completions live in memory, so they are gone with the
+/// isolate.
 ///
 /// Internal to core.
 final class BackgroundCompletions {
@@ -83,19 +102,34 @@ final class BackgroundCompletions {
     required this._updates,
     required this._resume,
     required this._group,
-    this._waitLimit = const Duration(seconds: 10),
+    this._replayWaitLimit = const Duration(seconds: 30),
+    this._lookupWaitLimit = const Duration(seconds: 10),
   });
 
   final Stream<TaskUpdate> Function() _updates;
   final Future<void> Function() _resume;
   final String _group;
 
-  /// How long [takeFor] waits for the replay, and then for the task lookup,
-  /// before it gives up on the evidence and lets the file be downloaded.
-  final Duration _waitLimit;
+  /// How long [takeFor] waits for the replay before it gives up on the
+  /// evidence and lets the file be downloaded. Long, because giving up costs
+  /// a download of the whole model.
+  final Duration _replayWaitLimit;
+
+  /// How long [takeFor] waits for the task lookup.
+  final Duration _lookupWaitLimit;
 
   final Map<String, BackgroundCompletion> _byTaskId = {};
+
+  /// Task ids core enqueued or attached to in this isolate.
+  final Set<String> _claimed = {};
+
   Future<bool>? _reconciled;
+
+  /// True from the first [reconcile] on: the subscription is kept for the
+  /// life of the isolate.
+  bool _listening = false;
+  bool _subscribing = false;
+  StreamSubscription<TaskUpdate>? _subscription;
 
   /// Listens, then calls `resumeFromBackground()` — once, however often this
   /// is called and by whom. True when the replay ran; false when it threw.
@@ -104,37 +138,99 @@ final class BackgroundCompletions {
   /// False matters beyond this class: a replay that failed has not written the
   /// resume records back to storage, so the startup temp sweep must not run
   /// (it would delete a resumable partial download).
-  ///
-  /// If the host app already made that call itself, the updates went to it
-  /// and nothing is kept here.
   Future<bool> reconcile() => _reconciled ??= _capture();
 
   Future<bool> _capture() async {
-    StreamSubscription<TaskUpdate>? subscription;
     try {
-      subscription = _updates().listen(
-        _keep,
-        onError: (Object error) =>
-            edgeAiLog('BackgroundCompletions: update stream error: $error'),
-      );
+      _listening = true;
+      _subscribe();
       await _resume();
       // The replay reaches the group callback synchronously inside the call,
       // and listeners of the broadcast fan-out — or of a host hub fed from
       // `FileDownloader().updates` — through microtasks; this zero-length
       // timer runs after all of them. A hub that forwards only after a timer
-      // or other I/O delivers too late, and its completions are not kept (see
-      // `SmartDownloader.configureDownloadUpdatesStream`).
+      // or other I/O delivers the replay too late for the install that is
+      // waiting for it (see `SmartDownloader.configureDownloadUpdatesStream`).
       await Future<void>.delayed(Duration.zero);
       return true;
-    } catch (error) {
-      _warn(
+    } catch (error, stackTrace) {
+      warnInRelease(
         'replaying the downloads that finished while the app was closed '
-        'failed ($error). Models they downloaded will be downloaded again, '
-        'and the startup cleanup of partial downloads is skipped this run.',
+        'failed (${describeError(error)}). Models they downloaded will be '
+        'downloaded again, and the startup cleanup of partial downloads is '
+        'skipped this run.',
+        stackTrace,
       );
       return false;
+    }
+  }
+
+  /// The stream core's downloads use has changed (a hub was configured or
+  /// removed): listen to the new one. Nothing before the first [reconcile].
+  void streamChanged() {
+    if (!_listening) return;
+    _unsubscribe();
+    _subscribe();
+  }
+
+  /// Core released its stream (`SmartDownloader.clearConfiguration`): stop
+  /// listening until core makes its next stream ([ensureListening]), so that
+  /// this does not register core's group callback again by itself.
+  void streamReleased() => _unsubscribe();
+
+  /// Core made a new group fan-out: listen to it if [reconcile] has run and
+  /// nothing is listened to.
+  void ensureListening() {
+    if (_listening && _subscription == null && !_subscribing) _subscribe();
+  }
+
+  /// Core enqueues a download for [taskId], or attaches to one: its updates
+  /// go to that download's listener, so a completion kept for the id is
+  /// dropped, and later ones are not kept.
+  void claim(String taskId) {
+    _claimed.add(taskId);
+    _byTaskId.remove(taskId);
+  }
+
+  /// Whether a stream is listened to now.
+  @visibleForTesting
+  bool get debugIsListening => _subscription != null;
+
+  void _subscribe() {
+    if (_subscribing) return;
+    _subscribing = true;
+    try {
+      late final StreamSubscription<TaskUpdate> subscription;
+      subscription = _updates().listen(
+        _keep,
+        onError: (Object error, StackTrace stackTrace) => warnInRelease(
+          'the download update stream reported an error '
+          '(${describeError(error)}).',
+          stackTrace,
+        ),
+        onDone: () {
+          if (identical(_subscription, subscription)) _subscription = null;
+        },
+      );
+      _subscription = subscription;
     } finally {
-      await subscription?.cancel();
+      _subscribing = false;
+    }
+  }
+
+  void _unsubscribe() {
+    final subscription = _subscription;
+    _subscription = null;
+    if (subscription == null) return;
+    void failed(Object error, StackTrace stackTrace) => warnInRelease(
+      'stopping to listen to the download update stream failed '
+      '(${describeError(error)}).',
+      stackTrace,
+    );
+    try {
+      unawaited(subscription.cancel().catchError(failed));
+    } catch (error, stackTrace) {
+      failed(error, stackTrace);
     }
   }
 
@@ -143,6 +239,7 @@ final class BackgroundCompletions {
     if (update.status != TaskStatus.complete) return;
     final task = update.task;
     if (task.group != _group) return;
+    if (_claimed.contains(task.taskId)) return;
     // Only a transfer that ended in a 200 or 206 stating the file's size. A
     // `complete` without one is not evidence: `trackTasks(markDownloadedComplete:
     // true)` reports a tracked file that merely exists, and
@@ -163,15 +260,17 @@ final class BackgroundCompletions {
   /// file, or null when it may not and the file is downloaded as before.
   ///
   /// Waits for [reconcile] first — triggering it when an install runs before
-  /// core's own call at startup — but no longer than the wait limit: past it,
-  /// or when the replay failed, there is no evidence. Null as well when nothing
-  /// was replayed for [taskId], when a task for it is live or paused
-  /// ([isActive]: the existing attach or resume path handles it), or when what
-  /// was replayed downloaded another source under the same name
-  /// ([sameDownloadSource]).
+  /// core's own call at startup — but no longer than the replay wait limit:
+  /// past it, or when the replay failed, there is no evidence. Then asks
+  /// [isActive] whether a task for [taskId] is live or paused, waiting no
+  /// longer than the lookup wait limit. Null as well when nothing was kept for
+  /// [taskId], when the task is live or paused (the existing attach or resume
+  /// path handles it), or when what was kept downloaded another source under
+  /// the same name ([sameDownloadSource]).
   ///
-  /// A completion is used once: once the replay has run, asking for [taskId]
-  /// removes it, whatever the answer.
+  /// A completion is used once [isActive] has answered: it is removed
+  /// whatever the answer. When the lookup times out or throws, it is kept;
+  /// [isActive]'s error is thrown on.
   Future<BackgroundCompletion?> takeFor(
     String taskId,
     String url, {
@@ -181,32 +280,55 @@ final class BackgroundCompletions {
     try {
       // The timeout is on this wait only: the replay itself carries on, and
       // the startup sweep still waits for its real outcome.
-      replayed = await reconcile().timeout(_waitLimit);
+      replayed = await reconcile().timeout(_replayWaitLimit);
     } on TimeoutException {
-      _warn(
+      warnInRelease(
         'replaying the downloads that finished while the app was closed did '
-        'not answer within ${_waitLimit.inSeconds} s; downloading the model.',
+        'not answer within ${_replayWaitLimit.inSeconds} s; downloading the '
+        'model.',
       );
       return null;
     }
     if (!replayed) return null;
-    final completion = _byTaskId.remove(taskId);
+    final completion = _byTaskId[taskId];
     if (completion == null) return null;
+    final bool active;
     try {
-      if (await isActive(taskId).timeout(_waitLimit)) return null;
+      active = await isActive(taskId).timeout(_lookupWaitLimit);
     } on TimeoutException {
-      _warn(
+      warnInRelease(
         'looking up download $taskId did not answer within '
-        '${_waitLimit.inSeconds} s; downloading the model.',
+        '${_lookupWaitLimit.inSeconds} s; downloading the model.',
       );
       return null;
     }
+    // Another install took it, or core claimed the id, while this one waited.
+    if (!identical(_byTaskId[taskId], completion)) return null;
+    _byTaskId.remove(taskId);
+    if (active) return null;
     return sameDownloadSource(completion.url, url) ? completion : null;
   }
 }
 
-/// A failure the app would not otherwise see, printed in release builds too.
-void _warn(String message) {
+/// [error] as a warning prints it: its type and message, never an excerpt of
+/// what failed to parse. A [FormatException] from a corrupt stored task quotes
+/// its JSON, and those tasks carry core's `Authorization` header.
+///
+/// Internal to core.
+String describeError(Object error) => switch (error) {
+  FormatException(:final message) => 'FormatException: $message',
+  PlatformException(:final code, :final message) =>
+    'PlatformException($code${message == null ? '' : ': $message'})',
+  Error() => '$error',
+  _ => '${error.runtimeType}',
+};
+
+/// A failure the app would not otherwise see, printed in release builds too,
+/// with [stackTrace] when there is one.
+///
+/// Internal to core.
+void warnInRelease(String message, [StackTrace? stackTrace]) {
+  final trace = stackTrace == null ? '' : '\n$stackTrace';
   // ignore: avoid_print
-  print('[flutter_edge_ai] WARNING: ${sanitizeForLog(message)}');
+  print('[flutter_edge_ai] WARNING: ${sanitizeForLog('$message$trace')}');
 }

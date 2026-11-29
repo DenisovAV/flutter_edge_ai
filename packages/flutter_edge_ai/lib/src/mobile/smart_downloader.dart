@@ -122,6 +122,21 @@ bool shouldRearmWatchdog(TaskStatus status, {required bool sawPause}) =>
 @visibleForTesting
 int priorityForPlatform({required bool isAndroid}) => isAndroid ? 5 : 0;
 
+/// Whether [update] is one of [task]'s, not of another task under the same id.
+///
+/// The task id is a hash of the target path, so a new download of a model
+/// gets the id of every earlier one. A stored `complete` of an earlier task,
+/// replayed by `resumeFromBackground()` after the new one was enqueued, would
+/// otherwise finish the new download with a file that is not its own (#873).
+/// The creation time tells the two apart: background_downloader keeps it
+/// through every copy of the task, native ones included, at millisecond
+/// precision.
+@visibleForTesting
+bool isUpdateOf(TaskUpdate update, Task task) =>
+    update.task.taskId == task.taskId &&
+    update.task.creationTime.millisecondsSinceEpoch ==
+        task.creationTime.millisecondsSinceEpoch;
+
 /// Builds the `DownloadTask` for a model download.
 ///
 /// Extracted so the shape can be asserted without a device — every field here
@@ -485,10 +500,13 @@ class SmartDownloader {
   /// each call [Stream.listen].
   ///
   /// The hub should forward each update as it arrives — directly or through
-  /// further streams, but not after a timer or other I/O. At startup core
-  /// listens to it only around its `resumeFromBackground()` call, to keep the
-  /// downloads that finished while the app was closed (#873); an update that
-  /// reaches the hub later is not kept, and that model is downloaded again.
+  /// further streams, but not after a timer or other I/O. On Android core
+  /// makes background_downloader's `resumeFromBackground()` call at startup
+  /// and keeps what it replays for core's group, the downloads that finished
+  /// while the app was closed (#873); an install waits for that replay only
+  /// until a zero-length timer after the call, so a replayed update the hub
+  /// forwards later than that comes too late for it, and the model is
+  /// downloaded again.
   static void configureDownloadUpdatesStream(Stream<TaskUpdate>? stream) {
     _configuredDownloadUpdatesStream = stream;
     _configuredBroadcastStream = null;
@@ -503,6 +521,7 @@ class SmartDownloader {
     // the hub and hangs every download that resolves to it. Which is precisely
     // the hazard this call exists to prevent.
     if (stream != null) _releaseGroupFanOut(absorb: false);
+    _backgroundCompletions.streamChanged();
   }
 
   /// Clears injected hub configuration (e.g. registry reset / dispose).
@@ -523,6 +542,7 @@ class SmartDownloader {
     // `FileDownloader().updates` and the host starts receiving tasks it has
     // never heard of.
     _releaseGroupFanOut(absorb: true);
+    _backgroundCompletions.streamReleased();
   }
 
   /// Closes the fan-out and leaves a silent sink registered for our group.
@@ -586,7 +606,8 @@ class SmartDownloader {
     // on last-listener-cancel: downloads come and go, and a closed controller
     // would leave the registered callbacks writing into nothing.
     var controller = _groupUpdates;
-    if (controller == null || controller.isClosed) {
+    final made = controller == null || controller.isClosed;
+    if (made) {
       controller = StreamController<TaskUpdate>.broadcast();
       _groupUpdates = controller;
     }
@@ -594,17 +615,18 @@ class SmartDownloader {
 
     void forward(TaskUpdate update) {
       if (live.isClosed) return;
-      if (!live.hasListener) {
-        // background_downloader used to log exactly this ("no callback
+      if ((_downloadListeners[update.task.taskId] ?? 0) == 0) {
+        // background_downloader used to log the like of this ("no callback
         // registered, and no listener to the updates stream"). By registering a
         // callback we silence its warning, so we owe the equivalent — a
         // download whose updates go nowhere looks identical to a stalled one
-        // until a watchdog fires 90s later.
+        // until a watchdog fires 90s later. Per task id: on Android core's
+        // capture of background completions listens to this stream for the
+        // life of the isolate (#873), so the stream always has a listener.
         edgeAiLog(
-          '⚠️ SmartDownloader: dropping ${update.runtimeType} for '
-          '${update.task.taskId} — no listener attached',
+          '⚠️ SmartDownloader: ${update.runtimeType} for '
+          '${update.task.taskId} — no download listener for this task id',
         );
-        return;
       }
       live.add(update);
     }
@@ -622,7 +644,56 @@ class SmartDownloader {
       taskStatusCallback: forward,
       taskProgressCallback: forward,
     );
+    // A new fan-out after a release: the capture of background completions
+    // moves to it (#873).
+    if (made) _backgroundCompletions.ensureListening();
     return live.stream;
+  }
+
+  /// Download listeners per task id, for the warning in [_getUpdatesStream].
+  static final Map<String, int> _downloadListeners = {};
+
+  /// The updates of [task] alone, from the stream core's downloads use:
+  /// [isUpdateOf], so not those of another task under the same id. Counted in
+  /// [_downloadListeners] while listened to.
+  static Stream<TaskUpdate> _updatesOf(Task task) {
+    final source = _resolveUpdatesStream();
+    StreamSubscription<TaskUpdate>? subscription;
+    var counted = false;
+    late final StreamController<TaskUpdate> controller;
+    controller = StreamController<TaskUpdate>(
+      // Synchronous: the update reaches the download listener in the same
+      // turn as before this filter.
+      sync: true,
+      onListen: () {
+        counted = true;
+        _downloadListeners.update(
+          task.taskId,
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+        subscription = source.listen(
+          (update) {
+            if (isUpdateOf(update, task)) controller.add(update);
+          },
+          onError: controller.addError,
+          onDone: controller.close,
+        );
+      },
+      onCancel: () {
+        if (counted) {
+          counted = false;
+          final left = (_downloadListeners[task.taskId] ?? 1) - 1;
+          if (left > 0) {
+            _downloadListeners[task.taskId] = left;
+          } else {
+            _downloadListeners.remove(task.taskId);
+          }
+        }
+        return subscription?.cancel();
+      },
+    );
+    return controller.stream;
   }
 
   /// Core's downloads that finished while the app was not running, as
@@ -637,22 +708,32 @@ class SmartDownloader {
   );
 
   static BackgroundCompletions _coreCompletions(
-    Future<void> Function() resume,
-  ) => BackgroundCompletions(
+    Future<void> Function() resume, {
+    Duration replayWaitLimit = const Duration(seconds: 30),
+    Duration lookupWaitLimit = const Duration(seconds: 10),
+  }) => BackgroundCompletions(
     updates: _resolveUpdatesStream,
     resume: resume,
     group: downloadGroup,
+    replayWaitLimit: replayWaitLimit,
+    lookupWaitLimit: lookupWaitLimit,
   );
 
   /// Starts [backgroundCompletions] afresh — core's own wiring, nothing kept,
   /// the replay not yet made — with [resume] standing in for
-  /// `FileDownloader().resumeFromBackground()`.
+  /// `FileDownloader().resumeFromBackground()`. The one it replaces stops
+  /// listening.
   @visibleForTesting
   static void debugResetBackgroundCompletions({
     Future<void> Function()? resume,
+    Duration replayWaitLimit = const Duration(seconds: 30),
+    Duration lookupWaitLimit = const Duration(seconds: 10),
   }) {
+    _backgroundCompletions.streamReleased();
     _backgroundCompletions = _coreCompletions(
       resume ?? () => FileDownloader().resumeFromBackground(),
+      replayWaitLimit: replayWaitLimit,
+      lookupWaitLimit: lookupWaitLimit,
     );
   }
 
@@ -674,32 +755,40 @@ class SmartDownloader {
   static Future<BackgroundCompletion?> completedWhileAway(
     String url,
     String targetPath,
-  ) async {
-    if (!Platform.isAndroid) return null;
-    return debugCompletedWhileAway(
-      url,
-      targetPath,
-      isActive: (taskId) async =>
-          await FileDownloader().taskForId(taskId) != null,
-    );
-  }
+  ) => debugCompletedWhileAway(
+    url,
+    targetPath,
+    isAndroid: Platform.isAndroid,
+    isActive: (taskId) async =>
+        await FileDownloader().taskForId(taskId) != null,
+  );
 
-  /// [completedWhileAway] on any platform, with [isActive] in place of
-  /// `FileDownloader().taskForId`.
+  /// [completedWhileAway] with [isAndroid] in place of `Platform.isAndroid`
+  /// and [isActive] in place of `FileDownloader().taskForId`.
+  ///
+  /// A failure is printed in release builds too, with its stack trace: the
+  /// model is then downloaded again, which should not happen without a trace.
   @visibleForTesting
   static Future<BackgroundCompletion?> debugCompletedWhileAway(
     String url,
     String targetPath, {
+    required bool isAndroid,
     required Future<bool> Function(String taskId) isActive,
   }) async {
+    if (!isAndroid) return null;
     try {
       return await backgroundCompletions.takeFor(
         await taskIdFor(targetPath),
         url,
         isActive: isActive,
       );
-    } catch (error) {
-      edgeAiLog('⚠️ SmartDownloader.completedWhileAway failed: $error');
+    } catch (error, stackTrace) {
+      warnInRelease(
+        'checking whether ${p.basename(targetPath)} finished downloading '
+        'while the app was closed failed (${describeError(error)}); '
+        'downloading the model.',
+        stackTrace,
+      );
       return null;
     }
   }
@@ -942,8 +1031,14 @@ class SmartDownloader {
         // the 9-minute re-enqueue rather than an initial one.
         var sawPause = false;
 
-        // Attach listener to existing task
-        listener = _resolveUpdatesStream().listen(
+        // Its updates go to this listener, not to the capture of background
+        // completions (#873).
+        _backgroundCompletions.claim(taskId);
+
+        // Attach listener to existing task. Only its own updates: a stored
+        // `complete` of an earlier task under this id, replayed late, must not
+        // finish it.
+        listener = _updatesOf(existingTask).listen(
           (update) async {
             if (update.task.taskId != taskId) return;
 
@@ -1125,7 +1220,14 @@ class SmartDownloader {
 
       // Listen to broadcast stream to get full status info including HTTP code
       // Using broadcast stream allows multiple downloads and retries
-      listener = _resolveUpdatesStream().listen(
+      // Its updates go to this listener, not to the capture of background
+      // completions (#873).
+      _backgroundCompletions.claim(task.taskId);
+
+      // Only this task's updates: a stored `complete` of an earlier task under
+      // the same id, replayed late, must not finish this download and record
+      // whatever file is at the path.
+      listener = _updatesOf(task).listen(
         (update) async {
           if (update.task.taskId != task.taskId) return;
 

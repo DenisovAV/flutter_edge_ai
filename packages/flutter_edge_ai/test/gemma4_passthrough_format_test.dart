@@ -2,6 +2,7 @@ import 'package:flutter_edge_ai/src/function_call_parser.dart';
 import 'package:flutter_edge_ai/src/model.dart';
 import 'package:flutter_edge_ai/src/parsing/function_call_format_factory.dart';
 import 'package:flutter_edge_ai/src/parsing/function_gemma_format.dart';
+import 'package:flutter_edge_ai/src/parsing/json_function_call_format.dart';
 import 'package:flutter_edge_ai/src/parsing/sdk_passthrough_function_call_format.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -41,14 +42,27 @@ void main() {
       );
     });
 
-    test('gemma4 is passthrough whatever the file type', () {
+    test('gemma4 is passthrough on .litertlm only', () {
+      // MediaPipe (`.task`, `.bin`) drops the tools it is given; there, and
+      // on every other runtime, core's JSON tools prompt and parser run.
       for (final fileType in [null, ...ModelFileType.values]) {
+        final onLiteRtLm = fileType == ModelFileType.litertlm;
         expect(
           FunctionCallParser.usesSdkPassthrough(
             ModelType.gemma4,
             fileType: fileType,
           ),
-          isTrue,
+          onLiteRtLm,
+          reason: 'gemma4 with fileType $fileType',
+        );
+        expect(
+          FunctionCallFormatFactory.create(
+            ModelType.gemma4,
+            fileType: fileType,
+          ),
+          onLiteRtLm
+              ? isA<SdkPassthroughFunctionCallFormat>()
+              : isA<JsonFunctionCallFormat>(),
           reason: 'gemma4 with fileType $fileType',
         );
       }
@@ -56,8 +70,14 @@ void main() {
   });
 
   group('FunctionCallParser.usesSdkPassthrough', () {
-    test('true for the SDK-passthrough model (gemma4)', () {
-      expect(FunctionCallParser.usesSdkPassthrough(ModelType.gemma4), isTrue);
+    test('true for the SDK-passthrough model (gemma4 on .litertlm)', () {
+      expect(
+        FunctionCallParser.usesSdkPassthrough(
+          ModelType.gemma4,
+          fileType: ModelFileType.litertlm,
+        ),
+        isTrue,
+      );
     });
 
     test('false for text-stream function-call formats (parsed in-stream)', () {
@@ -85,8 +105,11 @@ void main() {
   });
 
   group('FunctionCallFormatFactory for ModelType.gemma4', () {
-    test('returns SdkPassthroughFunctionCallFormat', () {
-      final format = FunctionCallFormatFactory.create(ModelType.gemma4);
+    test('returns SdkPassthroughFunctionCallFormat on .litertlm', () {
+      final format = FunctionCallFormatFactory.create(
+        ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      );
       expect(format, isA<SdkPassthroughFunctionCallFormat>());
     });
 

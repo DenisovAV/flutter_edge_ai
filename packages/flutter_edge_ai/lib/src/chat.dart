@@ -7,6 +7,8 @@ import 'package:flutter_edge_ai/src/extensions.dart';
 import 'package:flutter_edge_ai/src/function_call_parser.dart';
 import 'package:flutter_edge_ai/src/message.dart';
 import 'package:flutter_edge_ai/src/model_response.dart';
+import 'package:flutter_edge_ai/src/parsing/function_call_format.dart';
+import 'package:flutter_edge_ai/src/parsing/function_call_format_factory.dart';
 import 'package:flutter_edge_ai/src/parsing/sdk_response_parser.dart';
 import 'package:flutter_edge_ai/src/parsing/sdk_text_extractor.dart';
 import 'package:flutter_edge_ai/src/tool.dart';
@@ -92,7 +94,7 @@ class InferenceChat {
   /// Whether the runtime/SDK injects the tool declarations itself, so this chat
   /// must NOT weave its own JSON tools prompt (that would double-wrap them). The
   /// engine's explicit override wins; absent one it derives from the model's
-  /// [FunctionCallFormat] (true for SDK-passthrough models: Gemma 4, and
+  /// [FunctionCallFormat] (true for SDK-passthrough models: Gemma 4 and
   /// FunctionGemma on `.litertlm`). This replaces the former hardcoded
   /// `modelType == ModelType.gemma4` check, so an engine that injects tools
   /// natively could opt in for any model type. No shipping engine sets the
@@ -111,6 +113,25 @@ class InferenceChat {
         modelType,
         fileType: fileType,
       );
+
+  /// This chat's function-call format: the model's, on this file's runtime
+  /// (Gemma 4 is SDK passthrough on `.litertlm` and JSON on MediaPipe).
+  late final FunctionCallFormat _callFormat = FunctionCallFormatFactory.create(
+    modelType,
+    fileType: fileType,
+  );
+
+  /// Every call in [text], in [_callFormat]; none when it holds none or does
+  /// not parse.
+  List<FunctionCallResponse> _parseCalls(String text) {
+    if (text.trim().isEmpty) return const [];
+    try {
+      return _callFormat.parseAll(text);
+    } catch (e) {
+      edgeAiLog('InferenceChat: Error parsing function calls: $e');
+      return const [];
+    }
+  }
 
   /// Serializes genai_primitives sendMessage/generateContent calls so
   /// concurrent turns can't interleave staging into the shared session buffer.
@@ -553,7 +574,7 @@ class InferenceChat {
       _throwIfClosed(end);
     }
 
-    // SDK-passthrough path (Gemma 4, and FunctionGemma on .litertlm): the SDK
+    // SDK-passthrough path (Gemma 4 and FunctionGemma on .litertlm): the SDK
     // already parsed the model's call tokens into structured `tool_calls` JSON.
     // Read it from session.lastRawResponse before falling back to the legacy
     // regex parser on cleanedResponse. Keyed off the format (mirrors the
@@ -604,10 +625,7 @@ class InferenceChat {
     if (tools.isNotEmpty &&
         supportsFunctionCalls &&
         toolChoice != ToolChoice.none) {
-      final allCalls = FunctionCallParser.parseAll(
-        cleanedResponse,
-        modelType: modelType,
-      );
+      final allCalls = _parseCalls(cleanedResponse);
       if (allCalls.isNotEmpty) {
         edgeAiLog(
           'InferenceChat: Detected ${allCalls.length} function call(s) in sync response',
@@ -815,7 +833,7 @@ class InferenceChat {
     // Track if we emitted a function call (to record correct history and skip session clearing)
     bool emittedFunctionCall = false;
 
-    // SDK-passthrough tool-call suppression (Gemma 4, and FunctionGemma on
+    // SDK-passthrough tool-call suppression (Gemma 4 and FunctionGemma on
     // .litertlm; keyed off the format, not the model — see
     // FunctionCallParser.usesSdkPassthrough). The
     // C++ runtime streams a tool-call turn as the raw
@@ -940,10 +958,7 @@ class InferenceChat {
             }
 
             // Check if we now have a complete JSON
-            if (FunctionCallParser.isFunctionCallComplete(
-              funcBuffer,
-              modelType: modelType,
-            )) {
+            if (_callFormat.isFunctionCallComplete(funcBuffer)) {
               // First try to extract message from any JSON with message field
               final message = _jsonMessageField(funcBuffer);
               if (message != null) {
@@ -963,10 +978,7 @@ class InferenceChat {
               }
 
               // If no message field found, try parsing as function call(s)
-              final allCalls = FunctionCallParser.parseAll(
-                funcBuffer,
-                modelType: modelType,
-              );
+              final allCalls = _parseCalls(funcBuffer);
               if (allCalls.isNotEmpty) {
                 edgeAiLog(
                   'InferenceChat: Found ${allCalls.length} function call(s) in complete buffer!',
@@ -1016,10 +1028,7 @@ class InferenceChat {
             shouldAddToBuffer = false;
           } else {
             // Not currently buffering - check if this token starts a function call
-            if (FunctionCallParser.isFunctionCallStart(
-              token,
-              modelType: modelType,
-            )) {
+            if (_callFormat.isFunctionCallStart(token)) {
               if (kDebugMode) {
                 edgeAiLog(
                   'InferenceChat: Found potential function call start in token: "$token"',
@@ -1153,10 +1162,7 @@ class InferenceChat {
           : funcBuffer;
 
       // First try to extract message from JSON if it has message field
-      if (FunctionCallParser.isFunctionCallComplete(
-        contentToCheck,
-        modelType: modelType,
-      )) {
+      if (_callFormat.isFunctionCallComplete(contentToCheck)) {
         // For JSON parsing, use funcBuffer (the actual JSON part)
         // For FunctionGemma parsing, use contentToCheck (full function call)
         final message = modelType == ModelType.functionGemma
@@ -1174,10 +1180,7 @@ class InferenceChat {
         }
         try {
           // Try to parse as function call(s)
-          final allCalls = FunctionCallParser.parseAll(
-            contentToCheck,
-            modelType: modelType,
-          );
+          final allCalls = _parseCalls(contentToCheck);
           if (allCalls.isNotEmpty) {
             edgeAiLog(
               'InferenceChat: ${allCalls.length} function call(s) found at end of stream',

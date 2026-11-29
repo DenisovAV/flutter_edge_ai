@@ -49,6 +49,7 @@ InferenceChat _gemma4Chat(List<String> tokens, {String? raw}) => InferenceChat(
   sessionCreator: () async => _SdkSession(tokens, raw),
   maxTokens: 1024,
   modelType: ModelType.gemma4,
+  fileType: ModelFileType.litertlm,
   supportsFunctionCalls: true,
   tools: [
     const Tool(
@@ -370,6 +371,7 @@ void main() {
           ),
           maxTokens: 1024,
           modelType: ModelType.gemma4,
+          fileType: ModelFileType.litertlm,
           supportsFunctionCalls: supports,
           toolChoice: choice,
           tools: const [Tool(name: 'runIntent', description: 'run an intent')],

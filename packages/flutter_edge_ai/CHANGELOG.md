@@ -1,3 +1,6 @@
+## Unreleased
+- Gemma 4 on MediaPipe (`.task`, `.bin`) gets the chat's JSON tools prompt and parser.
+
 ## 2.8.0
 - **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.
 

@@ -23,7 +23,7 @@ A call takes one of two paths, chosen from `modelType` and the file type:
   through [llama.cpp](/docs/llama) takes this path too, when the model's chat
   template supports tools.
 - **Prompt-based** — every other model, in a chat created with
-  `supportsFunctionCalls: true` (except Gemma 4, which needs a `.litertlm` — see
+  `supportsFunctionCalls: true` (Gemma 4 off a `.litertlm` too, unmeasured — see
   [Platform support](#platform-support)): the chat writes the tools into the
   prompt and parses the calls back out of the text. For example:
   - **Gemma 3n E4B** — on the downloadable E4B `.litertlm` build; not on E2B or
@@ -313,9 +313,11 @@ arguments, so read back from text alone it has none — keep `toolCalls`.
 
 Function calling is supported on **Android, iOS, Web, and Desktop**. For Gemma 4,
 the native function-call tokens are routed through the LiteRT-LM SDK chat-template
-path (use `ModelType.gemma4`), so among the LiteRT-LM, MediaPipe and ONNX
-engines Gemma 4 function calling needs a `.litertlm` model: with MediaPipe `.task` (including the web `-web.task` builds) and with ONNX
-the tools do not reach a Gemma 4 model. See [Capabilities](/docs/capabilities).
+path (use `ModelType.gemma4`) on a `.litertlm` model only. With MediaPipe `.task`
+(including the web `-web.task` builds) and with ONNX, a Gemma 4 chat gets the JSON
+tools prompt and parser of the prompt-based models; its calls there are not
+measured, so use a `.litertlm` model for Gemma 4 function calling. See
+[Capabilities](/docs/capabilities).
 
 With the [Built-in AI](/docs/builtin-ai) engine (`flutter_edge_ai_builtin_ai`)
 function calling is prompt-based rather than a native tool API — Gemini Nano

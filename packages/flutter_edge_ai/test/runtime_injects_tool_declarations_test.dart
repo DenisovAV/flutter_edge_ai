@@ -77,8 +77,19 @@ void main() {
 
     test('FunctionCallParser helper mirrors the format', () {
       expect(
-        FunctionCallParser.runtimeInjectsToolDeclarations(ModelType.gemma4),
+        FunctionCallParser.runtimeInjectsToolDeclarations(
+          ModelType.gemma4,
+          fileType: ModelFileType.litertlm,
+        ),
         isTrue,
+      );
+      // MediaPipe has no native tools.
+      expect(
+        FunctionCallParser.runtimeInjectsToolDeclarations(
+          ModelType.gemma4,
+          fileType: ModelFileType.task,
+        ),
+        isFalse,
       );
       for (final m in <ModelType?>[
         ModelType.gemmaIt,
@@ -103,7 +114,10 @@ void main() {
 
   group('InferenceChat resolves runtimeInjectsToolDeclarations', () {
     test('derives true from the gemma4 format when no override', () async {
-      final (chat, _) = await _chat(modelType: ModelType.gemma4);
+      final (chat, _) = await _chat(
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      );
       expect(chat.runtimeInjectsToolDeclarations, isTrue);
     });
 
@@ -128,6 +142,7 @@ void main() {
       () async {
         final (chat, _) = await _chat(
           modelType: ModelType.gemma4,
+          fileType: ModelFileType.litertlm,
           runtimeInjectsToolDeclarations: false,
         );
         expect(chat.runtimeInjectsToolDeclarations, isFalse);
@@ -143,9 +158,12 @@ void main() {
     });
 
     test(
-      'gemma4 (format-derived): does NOT weave (SDK injects) — unchanged',
+      'gemma4 on .litertlm (format-derived): does NOT weave (SDK injects)',
       () async {
-        final (chat, session) = await _chat(modelType: ModelType.gemma4);
+        final (chat, session) = await _chat(
+          modelType: ModelType.gemma4,
+          fileType: ModelFileType.litertlm,
+        );
         await chat.addQueryChunk(const Message(text: 'hi', isUser: true));
         expect(_woveToolsPrompt(session), isFalse);
       },
@@ -164,6 +182,7 @@ void main() {
         'type, drives it)', () async {
       final (chat, session) = await _chat(
         modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
         runtimeInjectsToolDeclarations: false,
       );
       await chat.addQueryChunk(const Message(text: 'hi', isUser: true));

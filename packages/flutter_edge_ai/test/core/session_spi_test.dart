@@ -79,7 +79,7 @@ final class _TurnSession extends InferenceModelSession {
 /// A model that extends [InferenceModel], so it gets core's openSession,
 /// openChat and sessions, and records what reaches its engine SPI.
 final class _Model extends InferenceModel {
-  _Model({this.resolver, this.hooks});
+  _Model({this.resolver, this.hooks, this.fileType = ModelFileType.task});
 
   final ResolvedChatRequest Function(ChatRequest request)? resolver;
   final ChatTurnHooks? hooks;
@@ -94,7 +94,7 @@ final class _Model extends InferenceModel {
   int get maxTokens => 1024;
 
   @override
-  ModelFileType get fileType => ModelFileType.task;
+  final ModelFileType fileType;
 
   @override
   PreferredBackend? get activeBackend => null;
@@ -369,13 +369,17 @@ void main() {
         ),
       );
       expect((await forced.openChat()).runtimeInjectsToolDeclarations, isTrue);
-      final gemma4 = _Model(
+      _Model gemma4(ModelFileType fileType) => _Model(
+        fileType: fileType,
         resolver: (r) => _ownDefaults(
           ChatRequest(modelType: ModelType.gemma4, tools: r.tools),
         ),
       );
-      final chat = await gemma4.openChat();
+      final chat = await gemma4(ModelFileType.litertlm).openChat();
       expect(chat.runtimeInjectsToolDeclarations, isTrue);
+      // MediaPipe has no native tools: the chat writes the tools prompt.
+      final onTask = await gemma4(ModelFileType.task).openChat();
+      expect(onTask.runtimeInjectsToolDeclarations, isFalse);
       final qwen = await _Model(resolver: _ownDefaults).openChat();
       expect(qwen.runtimeInjectsToolDeclarations, isFalse);
     });

@@ -1893,7 +1893,7 @@ const _qwen3_5_0_8b$mixed48H1024 = LiteRtLmVariant._(
   modelType: ModelType.qwen35,
   runtimeDefaults: ModelRuntimeDefaults(
     maxTokens: 4096,
-    preferredBackend: PreferredBackend.gpu,
+    preferredBackend: PreferredBackend.cpu,
     supportImage: false,
     supportAudio: false,
   ),
@@ -1903,6 +1903,7 @@ const _qwen3_5_0_8b$mixed48H1024 = LiteRtLmVariant._(
   supportsThinking: true,
   isWebBundle: false,
   textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
 );
 
 const _qwen3_5_0_8b$dynamicWi8 = LiteRtLmVariant._(

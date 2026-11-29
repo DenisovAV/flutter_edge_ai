@@ -14,6 +14,8 @@ import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 class LlamaFunctionCallFormat extends FunctionCallFormat {
   final _jsonFallback = JsonFunctionCallFormat();
 
+  static const _pythonTag = '<|python_tag|>';
+
   @override
   bool isFunctionCallStart(String buffer) {
     final clean = buffer.trim();
@@ -42,10 +44,10 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     final clean = buffer.trim();
     if (clean.isEmpty) return false;
 
-    // Llama format: <|python_tag|>[func(...)]<|eot_id|> or just ]
-    if (clean.contains('<|python_tag|>') &&
-        (clean.contains('<|eot_id|>') || clean.endsWith(']'))) {
-      return true;
+    // Llama format: <|python_tag|>[func(...)]<|eot_id|> or just ]. With the
+    // tag the Llama rule alone decides, as in [parseAll].
+    if (clean.contains(_pythonTag)) {
+      return clean.contains('<|eot_id|>') || clean.endsWith(']');
     }
     return _jsonFallback.isFunctionCallComplete(buffer);
   }
@@ -53,20 +55,16 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
   @override
   FunctionCallResponse? parse(String text) {
     if (text.trim().isEmpty) return null;
-
-    final llamaResult = _parseLlamaCall(text);
-    if (llamaResult != null) return llamaResult;
-
+    // A reply with the tag is the Llama path's alone: a call it refuses is
+    // no call, not a reason to read JSON elsewhere in the same text.
+    if (text.contains(_pythonTag)) return _parseLlamaCall(text);
     return _jsonFallback.parse(text);
   }
 
   @override
   List<FunctionCallResponse> parseAll(String text) {
     if (text.trim().isEmpty) return [];
-
-    final results = _parseAllLlamaCalls(text);
-    if (results.isNotEmpty) return results;
-
+    if (text.contains(_pythonTag)) return _parseAllLlamaCalls(text);
     return _jsonFallback.parseAll(text);
   }
 
@@ -114,9 +112,11 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     return results;
   }
 
-  /// Parse Python-style keyword arguments: param="value", param2="value2".
-  /// Null when a value opens a quote it does not close (`q="`, `q='a`): the
-  /// call was cut off or is malformed.
+  /// Parse Python-style keyword arguments: param="value", param2='value2'.
+  /// Null when the arguments are not that in full: a value that opens a quote
+  /// and does not close it (`q="`), or text no argument covers (an
+  /// apostrophe that closes a single-quoted value early, `q='don't'`, leaves
+  /// `t'`). Inside a quoted value `\'`, `\"` and `\\` are unescaped.
   Map<String, dynamic>? _parsePythonArgs(String argsStr) {
     final args = <String, dynamic>{};
     if (argsStr.trim().isEmpty) return args;
@@ -126,7 +126,13 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     final argRegex = RegExp(
       r'''(\w+)\s*=\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,]+)''',
     );
+    var covered = 0;
     for (final match in argRegex.allMatches(argsStr)) {
+      // Between and around the arguments only separators.
+      if (!_onlySeparators(argsStr.substring(covered, match.start))) {
+        return null;
+      }
+      covered = match.end;
       final key = match.group(1)!;
       var value = match.group(2)!.trim();
 
@@ -134,7 +140,9 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
       // with the same one; a lone quote opens and closes nothing.
       if (value.startsWith('"') || value.startsWith("'")) {
         if (value.length < 2 || !value.endsWith(value[0])) return null;
-        value = value.substring(1, value.length - 1);
+        value = value
+            .substring(1, value.length - 1)
+            .replaceAllMapped(_escape, (m) => m.group(1)!);
       }
 
       // Try to parse as number
@@ -160,7 +168,13 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
 
       args[key] = value;
     }
+    if (!_onlySeparators(argsStr.substring(covered))) return null;
 
     return args;
   }
+
+  static final _escape = RegExp(r'''\\(['"\\])''');
+
+  static bool _onlySeparators(String text) =>
+      text.trim().replaceAll(',', '').trim().isEmpty;
 }

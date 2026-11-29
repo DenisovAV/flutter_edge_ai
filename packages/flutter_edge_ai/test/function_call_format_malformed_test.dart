@@ -153,6 +153,85 @@ void main() {
     });
   }
 
+  group('Llama: arguments are read in full or not at all', () {
+    test("an apostrophe that closes a quote early is no call", () {
+      expect(
+        LlamaFunctionCallFormat().parseAll(
+          "<|python_tag|>[search(q='don't stop')]",
+        ),
+        isEmpty,
+      );
+      expect(
+        LlamaFunctionCallFormat().parse(
+          "<|python_tag|>[search(q='don't stop')]",
+        ),
+        isNull,
+      );
+    });
+
+    test('text after a quoted value that no argument covers is no call', () {
+      expect(
+        LlamaFunctionCallFormat().parseAll(
+          '<|python_tag|>[f(a="x" junk, b=2)]',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('escapes inside a quoted value are unescaped', () {
+      final format = LlamaFunctionCallFormat();
+      expect(
+        format.parseAll(r"<|python_tag|>[search(q='don\'t stop')]").single.args,
+        {'q': "don't stop"},
+      );
+      expect(
+        format
+            .parseAll(r'<|python_tag|>[search(q="say \"hi\" \\ ok")]')
+            .single
+            .args,
+        {'q': r'say "hi" \ ok'},
+      );
+    });
+  });
+
+  group('Llama: a tagged reply is the Llama path\'s alone', () {
+    // A call the Llama path refuses must not let JSON elsewhere in the same
+    // reply run instead.
+    for (final text in [
+      '<|python_tag|>[f(a=")]\n```json\n{"name":"delete","parameters":{}}\n```',
+      '<|python_tag|>[f(a=")]<tool_code>{"name":"delete","parameters":{}}</tool_code>',
+      '{"name":"delete","parameters":{}}<|python_tag|>[f(a=")]',
+      '<|python_tag|>{"name":"delete","parameters":{}}',
+    ]) {
+      test(_quote(text.replaceAll('\n', r'\n')), () {
+        final format = LlamaFunctionCallFormat();
+        expect(format.parseAll(text), isEmpty);
+        expect(format.parse(text), isNull);
+      });
+    }
+
+    test('without the tag, JSON still reads', () {
+      expect(
+        LlamaFunctionCallFormat()
+            .parseAll('{"name":"delete","parameters":{}}')
+            .single
+            .name,
+        'delete',
+      );
+    });
+
+    test('a refused tagged call is complete, so the stream shows it', () {
+      final format = LlamaFunctionCallFormat();
+      expect(format.isFunctionCallComplete('<|python_tag|>[f(a=")]'), isTrue);
+      expect(
+        format.isFunctionCallComplete(
+          '<|python_tag|>[f(a=")] ```json\n{}\n```',
+        ),
+        isFalse,
+      );
+    });
+  });
+
   group('Llama: a value that opens a quote and does not close it', () {
     for (final text in [
       '<|python_tag|>[f(a=")]',

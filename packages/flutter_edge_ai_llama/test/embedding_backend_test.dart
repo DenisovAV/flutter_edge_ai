@@ -8,6 +8,9 @@ import 'package:flutter_edge_ai_llama/flutter_edge_ai_llama.dart';
 import 'package:flutter_edge_ai_llama/src/embedding_platform.dart';
 import 'package:flutter_edge_ai_llama/src/llama_embedding_backend.dart'
     show createLlamaEmbeddingBackendForTest;
+// ignore: implementation_imports — builds the tokenizer-less spec only core builds
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
+    show embeddingSpecWithoutTokenizerFile;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart' as llama;
 
@@ -37,6 +40,15 @@ void main() {
       const backend = LlamaEmbeddingBackend();
       expect(backend.canHandle(_spec('eg2.GGUF')), !kIsWeb);
       expect(backend.canHandle(_spec('eg2.litertlm')), isFalse);
+      expect(
+        backend.canHandle(
+          embeddingSpecWithoutTokenizerFile(
+            name: 'mobilenet',
+            modelSource: ModelSource.network('https://h/mobilenet.tflite'),
+          ),
+        ),
+        isFalse,
+      );
       expect(
         backend.canHandle(
           EmbeddingModelSpec(

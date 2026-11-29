@@ -11,7 +11,10 @@ String? _validateEmbeddingFilename(String? filename, String parameterName) {
 /// The invariants every construction path gets (R5 §5.1): the builder,
 /// `ensureModelReadyFromSpec`, identity restore, the managers and direct
 /// construction all go through the constructor.
-void _checkEmbeddingSpec(EmbeddingModelSpec spec) {
+void _checkEmbeddingSpec(
+  EmbeddingModelSpec spec, {
+  bool noTokenizerFile = false,
+}) {
   if (spec._tokenizerSource == null && spec._tokenizerFilename != null) {
     throw ArgumentError.value(
       spec._tokenizerFilename,
@@ -33,6 +36,9 @@ void _checkEmbeddingSpec(EmbeddingModelSpec spec) {
     return;
   }
   if (spec._tokenizerSource == null) {
+    // Only core builds such a spec, after the backend that loads it said it
+    // needs no tokenizer file (embeddingSpecWithoutTokenizerFile).
+    if (noTokenizerFile) return;
     throw ArgumentError.value(
       null,
       'tokenizerSource',
@@ -47,6 +53,38 @@ void _checkEmbeddingSpec(EmbeddingModelSpec spec) {
       'must differ from the resolved model filename',
     );
   }
+}
+
+/// A spec for a model file that is not a `.litertlm` or `.gguf` container and
+/// has no tokenizer file. Core builds one only after the embedding backend
+/// that loads it said it needs none (`EmbeddingBackendProvider
+/// .needsTokenizerFile`), and when it restores such a spec from its identity
+/// record. Not exported: an app cannot build one, so the public constructor's
+/// rule — only a container carries its own tokenizer — holds for every spec
+/// an app builds.
+EmbeddingModelSpec embeddingSpecWithoutTokenizerFile({
+  required String name,
+  required ModelSource modelSource,
+  String? modelFilename,
+  ModelReplacePolicy replacePolicy = ModelReplacePolicy.keep,
+}) {
+  final spec = EmbeddingModelSpec._noTokenizerFile(
+    name: name,
+    modelSource: modelSource,
+    modelFilename: modelFilename,
+    replacePolicy: replacePolicy,
+  );
+  final filename = spec.files.first.filename;
+  if (isSelfContainedEmbeddingFilename(filename)) {
+    // A container is the public constructor's: one way to build it.
+    throw ArgumentError.value(
+      filename,
+      'modelFilename',
+      'is a .litertlm or .gguf container; build it with the '
+          'EmbeddingModelSpec constructor',
+    );
+  }
+  return spec;
 }
 
 /// Model file for embedding models (.bin files)
@@ -111,7 +149,10 @@ class EmbeddingTokenizerFile extends ModelFile {
 
 /// Specification for an embedding model: a model file plus its tokenizer
 /// (`.tflite`, `.onnx`, …), or a single `.litertlm` or `.gguf` file that carries its
-/// own tokenizer ([isSelfContained]).
+/// own tokenizer ([isSelfContained]). An install can also give a single file
+/// that is not a container when the embedding backend that loads it says it
+/// needs no tokenizer file (`EmbeddingBackendProvider.needsTokenizerFile`);
+/// that spec is [isSelfContained] too.
 final class EmbeddingModelSpec extends ModelSpec {
   final String _name;
   final ModelSource _modelSource;
@@ -146,6 +187,21 @@ final class EmbeddingModelSpec extends ModelSpec {
          'tokenizerFilename',
        ) {
     _checkEmbeddingSpec(this);
+  }
+
+  /// See [embeddingSpecWithoutTokenizerFile].
+  EmbeddingModelSpec._noTokenizerFile({
+    required this._name,
+    required this._modelSource,
+    String? modelFilename,
+    this._replacePolicy = ModelReplacePolicy.keep,
+  }) : _tokenizerSource = null,
+       _modelFilename = _validateEmbeddingFilename(
+         modelFilename,
+         'modelFilename',
+       ),
+       _tokenizerFilename = null {
+    _checkEmbeddingSpec(this, noTokenizerFile: true);
   }
 
   @override
@@ -192,8 +248,9 @@ final class EmbeddingModelSpec extends ModelSpec {
   String? get tokenizerFilename => _tokenizerFilename;
 
   /// True exactly when there is no separate tokenizer file
-  /// (`tokenizerSource == null`). This means a `.litertlm` or `.gguf` container.
-  /// Which engine runs it is each engine's own business.
+  /// (`tokenizerSource == null`): a `.litertlm` or `.gguf` container, or a
+  /// file the backend that loads it reads without one. Which engine runs it is
+  /// each engine's own business.
   bool get isSelfContained => _tokenizerSource == null;
 
   @override

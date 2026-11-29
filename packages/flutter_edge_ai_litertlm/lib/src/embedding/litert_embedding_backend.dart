@@ -122,6 +122,13 @@ final class LiteRtEmbeddingBackend extends EmbeddingBackendProvider
       spec.tokenizerSource != null ||
       isLiteRtLmFilename(spec.files.first.filename);
 
+  /// A `.tflite` embedder (EmbeddingGemma 1, Gecko) needs its tokenizer
+  /// file; a `.litertlm` bundle carries its own. Decided by the installed
+  /// file name, as core's rule does.
+  @override
+  bool needsTokenizerFile(EmbeddingModelSpec spec) =>
+      !isLiteRtLmFilename(spec.files.first.filename);
+
   /// GPU joins CPU and NPU for a `.litertlm` bundle on the hosts where
   /// EmbeddingGemma 2 is measured on the GPU ([liteRtLmEmbeddingGpuAbis]):
   /// core then keys the cache by the backend each load reports. On a

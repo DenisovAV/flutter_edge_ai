@@ -1,5 +1,6 @@
 // The inline embedding host (R5 §4.5): the pass runs on the calling isolate —
-// the web page on web, where there is no Isolate.spawn. Same RequestPump, same
+// the web page on web, where there is no Isolate.spawn, and on native a pass
+// that asked for EmbeddingPassHost.callingIsolate. Same RequestPump, same
 // load check and failure encoding as the isolate host, so the web behaves like
 // native: text before media, queued requests fail on close, the pass is
 // closed once.
@@ -29,7 +30,9 @@ const _slowCloseNotice = Duration(seconds: 30);
 
 /// Builds [descriptor]'s pass, loads it and checks it against
 /// [declaredMedia]; the conditional host entry point `CommonEmbeddingModel`
-/// calls on web. [label] names the model file in messages.
+/// calls on web, and the one it calls on native for a pass that asked for
+/// `EmbeddingPassHost.callingIsolate`. [label] names the model file in
+/// messages.
 ///
 /// Fails with `EmbeddingLoadException`. A pass whose load failed is closed
 /// behind the error, not before it: a close that never returns must not hold

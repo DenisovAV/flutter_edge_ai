@@ -299,8 +299,8 @@ class WebModelManager extends ModelFileManager
           record.modelFilename!,
         );
         if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
-        // A self-contained record (schema v2, a .litertlm bundle) has no
-        // tokenizer file.
+        // A record with no tokenizer file (schema v2, a container; schema v3,
+        // a file its backend reads without one).
         final tokenizerInstalled =
             record.isSelfContained ||
             await repository.isInstalled(record.tokenizerFilename!);

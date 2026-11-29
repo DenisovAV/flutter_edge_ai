@@ -42,11 +42,14 @@ void main() {
       );
     });
 
-    test('gemma4 is passthrough on .litertlm only', () {
-      // MediaPipe (`.task`, `.bin`) drops the tools it is given; there, and
-      // on every other runtime, core's JSON tools prompt and parser run.
+    test('gemma4 is passthrough on .litertlm (and .bin, as before)', () {
+      // MediaPipe `.task` drops the tools it is given; there, with no file
+      // type, and on every other runtime, core's JSON tools prompt and parser
+      // run. A `.bin` keeps the passthrough format it always had.
       for (final fileType in [null, ...ModelFileType.values]) {
-        final onLiteRtLm = fileType == ModelFileType.litertlm;
+        final onLiteRtLm =
+            fileType == ModelFileType.litertlm ||
+            fileType == ModelFileType.binary;
         expect(
           FunctionCallParser.usesSdkPassthrough(
             ModelType.gemma4,

@@ -83,11 +83,12 @@ bool _wovePrompt(_TextSession s) =>
     s.staged.any((t) => t.contains('You have access to functions'));
 
 void main() {
-  // MediaPipe (`.task`, `.bin`) has no native tools: its Gemma 4 sessions drop
-  // the tools they are given. Core's tools prompt and parser are then the only
-  // way a Gemma 4 chat there calls a tool.
-  for (final fileType in [ModelFileType.task, ModelFileType.binary]) {
-    group('Gemma 4 on ${fileType.name}', () {
+  // MediaPipe `.task` has no native tools: its Gemma 4 sessions drop the tools
+  // they are given. Core's tools prompt and parser are then the only way a
+  // Gemma 4 chat there calls a tool.
+  {
+    const fileType = ModelFileType.task;
+    group('Gemma 4 on task', () {
       test('the chat weaves the tools prompt', () async {
         final session = _TextSession(const []);
         final chat = await _chat(session, fileType: fileType);
@@ -130,6 +131,49 @@ void main() {
       });
     });
   }
+
+  group('Gemma 4 on .bin keeps what it had', () {
+    // Its turns are written by hand, one full turn per message, so the tools
+    // prompt would be a user turn of its own; `.bin` is not moved to it.
+    test('no tools prompt, and JSON in the text stays text', () async {
+      final session = _TextSession(const [_jsonCall]);
+      final chat = await _chat(session, fileType: ModelFileType.binary);
+      expect(chat.runtimeInjectsToolDeclarations, isTrue);
+      await chat.addQueryChunk(
+        const Message(text: 'What time is it in Chicago?', isUser: true),
+      );
+      expect(_wovePrompt(session), isFalse);
+      expect(await chat.generateChatResponse(), isA<TextResponse>());
+    });
+  });
+
+  group('Gemma 4 with no file type gets the JSON format', () {
+    test('FunctionCallParser reads a JSON call', () {
+      final calls = FunctionCallParser.parseAll(
+        _jsonCall,
+        modelType: ModelType.gemma4,
+      );
+      expect(calls.single.name, 'get_time');
+      expect(FunctionCallParser.usesSdkPassthrough(ModelType.gemma4), isFalse);
+    });
+
+    test('InferenceChat defaults to .task and weaves the prompt', () async {
+      final session = _TextSession(const []);
+      final chat = InferenceChat(
+        sessionCreator: () async => session,
+        maxTokens: 1024,
+        supportsFunctionCalls: true,
+        tools: const [_tool],
+        modelType: ModelType.gemma4,
+      );
+      await chat.initSession();
+      expect(chat.runtimeInjectsToolDeclarations, isFalse);
+      await chat.addQueryChunk(
+        const Message(text: 'What time is it in Chicago?', isUser: true),
+      );
+      expect(_wovePrompt(session), isTrue);
+    });
+  });
 
   group('Gemma 4 on .litertlm keeps the runtime\'s tools', () {
     test('no tools prompt: the runtime renders the declarations', () async {

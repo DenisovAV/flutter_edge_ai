@@ -115,7 +115,7 @@ class InferenceChat {
       );
 
   /// This chat's function-call format: the model's, on this file's runtime
-  /// (Gemma 4 is SDK passthrough on `.litertlm` and JSON on MediaPipe).
+  /// (Gemma 4 is SDK passthrough on `.litertlm` and JSON on a `.task`).
   late final FunctionCallFormat _callFormat = FunctionCallFormatFactory.create(
     modelType,
     fileType: fileType,

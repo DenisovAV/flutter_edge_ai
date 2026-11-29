@@ -1,5 +1,5 @@
 ## Unreleased
-- Gemma 4 on MediaPipe (`.task`, `.bin`) gets the chat's JSON tools prompt and parser.
+- Gemma 4 on `.task` or with no `fileType` uses the JSON tools format; pass `fileType: litertlm` for native.
 
 ## 2.8.0
 - **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.

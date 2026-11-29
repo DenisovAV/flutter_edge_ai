@@ -4,7 +4,7 @@
 // that the backend hands it the REAL ones — `resolveWebModelUrl`, which turns a
 // streaming-mode `opfs://` path into a `blob:` URL, and `OrtWebClient`.
 //
-// Not run by tool/test_all.sh or CI, which run on the VM. Run:
+// tool/test_all.sh runs it in Chrome (dart2js). Alone:
 //   flutter test --platform chrome test/web/onnx_embedding_backend_web_test.dart
 @TestOn('browser')
 library;
@@ -14,6 +14,9 @@ import 'package:flutter_edge_ai/engine_web.dart' show resolveWebModelUrl;
 import 'package:flutter_edge_ai_onnx/src/web/onnx_embedding_backend_web.dart';
 import 'package:flutter_edge_ai_onnx/src/web/onnx_web_embedding_pass.dart';
 import 'package:flutter_edge_ai_onnx/src/web/ort_web_client.dart';
+// ignore: implementation_imports — builds the tokenizer-less spec only core builds
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
+    show embeddingSpecWithoutTokenizerFile;
 import 'package:flutter_test/flutter_test.dart';
 
 final _minilm = EmbeddingModelSpec(
@@ -74,6 +77,24 @@ void main() {
           (e) => e.message,
           'message',
           'ONNX embeddings are text-only',
+        ),
+      ),
+    );
+  });
+
+  test('describe() refuses a spec without a tokenizer file', () async {
+    final spec = embeddingSpecWithoutTokenizerFile(
+      name: 'bare',
+      modelSource: ModelSource.network('https://example.com/model.onnx'),
+    );
+    expect(backend.canHandle(spec), isFalse);
+    await expectLater(
+      backend.describe(spec, _config()),
+      throwsA(
+        isA<EmbeddingLoadException>().having(
+          (e) => e.message,
+          'message',
+          contains('installed without a tokenizer'),
         ),
       ),
     );

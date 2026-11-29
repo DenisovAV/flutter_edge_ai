@@ -94,6 +94,9 @@ Transformers.js/onnxruntime-web arms below instead.
 a different reason (so a catch-all embedding backend like
 `LiteRtEmbeddingBackend` never silently claims an `.onnx`/`.ort` file); its
 platform gate lives in `describe` instead, as a loud `EmbeddingLoadException`.
+The one spec it declines is one without a tokenizer file: an ONNX embedder
+always needs `tokenizer.json` (or a SentencePiece model), so such an install is
+refused before its download.
 
 Android needs **`minSdk 24`** — ORT's Android AAR declares
 `minSdkVersion=24`; raise your app's `android/app/build.gradle(.kts)`

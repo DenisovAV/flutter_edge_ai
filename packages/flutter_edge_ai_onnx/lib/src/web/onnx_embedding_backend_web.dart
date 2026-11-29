@@ -25,16 +25,27 @@ final class OnnxEmbeddingBackend extends EmbeddingBackendProvider {
   @override
   int get priority => 10;
 
-  /// Same rule as the native arm: `.onnx` or `.ort`, ASCII case-insensitive.
+  /// Same rule as the native arm: `.onnx` or `.ort`, ASCII case-insensitive,
+  /// and never a spec installed without a tokenizer.
   @override
   bool canHandle(EmbeddingModelSpec spec) =>
-      isOnnxEmbeddingFilename(spec.files.first.filename);
+      isOnnxEmbeddingFilename(spec.files.first.filename) &&
+      !spec.isSelfContained;
 
   @override
   Future<EmbeddingPassDescriptor<Object>> describe(
     EmbeddingModelSpec spec,
     RuntimeConfig config,
   ) async {
+    if (spec.isSelfContained) {
+      throw EmbeddingLoadException(
+        '${spec.files.first.filename} was installed without a tokenizer, and '
+        'an ONNX embedder needs its tokenizer file (tokenizer.json or a '
+        'SentencePiece model) beside it. Install it again with '
+        'tokenizerFromNetwork() (or tokenizerFromFile(), …).',
+        engine: _onnx,
+      );
+    }
     if (config.supportImage || config.supportAudio) {
       throw const EmbeddingLoadException(
         'ONNX embeddings are text-only',

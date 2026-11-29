@@ -105,6 +105,38 @@ final class EmbeddingPassInfo {
       'visionTokensPerImage: $visionTokensPerImage, activeBackend: $activeBackend)';
 }
 
+/// Where core runs an [EmbeddingPass] on native platforms. On the web every
+/// pass runs inline on the page, whatever this says.
+///
+/// A class with constant instances rather than an enum, so a host added in a
+/// later release does not break an engine's exhaustive `switch`.
+final class EmbeddingPassHost {
+  const EmbeddingPassHost._(this.name);
+
+  /// Core's own worker isolate (the default): the pass's blocking native work
+  /// never stalls the caller's isolate.
+  static const worker = EmbeddingPassHost._('worker');
+
+  /// The isolate that asked for the embedder, as on the web. Only for a pass
+  /// whose work already runs off that isolate — one that hands every call to
+  /// a runtime with its own isolate or thread — and that needs state only
+  /// that isolate has (plugin registrations made at app start, for example).
+  /// A pass that blocks in native code here blocks the caller's isolate,
+  /// which is usually the UI.
+  ///
+  /// Core has no worker here to watch: when the pass's own runtime ends, the
+  /// pass must fail its call in flight and every later one with
+  /// `EmbeddingEngineException` itself, and its [EmbeddingPass.close] must
+  /// return. A call that never completes hangs the embedder and its close.
+  static const callingIsolate = EmbeddingPassHost._('callingIsolate');
+
+  /// Stable name: `worker`, `callingIsolate`.
+  final String name;
+
+  @override
+  String toString() => 'EmbeddingPassHost.$name';
+}
+
 /// Everything core needs to build an engine's [EmbeddingPass], with the
 /// engine's own configuration [C] opaque to core (D2): a new engine knob never
 /// needs a core release.
@@ -121,6 +153,7 @@ final class EmbeddingPassDescriptor<C extends Object> {
     required this._factory,
     required this.config,
     required this.activeBackend,
+    this.host = EmbeddingPassHost.worker,
   });
 
   /// The engine's name in messages and errors, e.g. `LiteRT`.
@@ -134,6 +167,11 @@ final class EmbeddingPassDescriptor<C extends Object> {
   /// a provider advertising GPU must report placement from load instead.
   /// Null means unknown, never CPU.
   final PreferredBackend? activeBackend;
+
+  /// Where core runs the pass on native platforms; see [EmbeddingPassHost].
+  /// With [EmbeddingPassHost.callingIsolate] the descriptor never crosses to
+  /// a worker, but [config] and the factory keep the sendable rules above.
+  final EmbeddingPassHost host;
 
   final EmbeddingPass Function(C config) _factory;
 

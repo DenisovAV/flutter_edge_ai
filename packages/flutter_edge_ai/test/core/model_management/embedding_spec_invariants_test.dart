@@ -1,6 +1,7 @@
-// EmbeddingModelSpec's invariants (R5 §5.1) and the persisted identity's two
-// schemas (§5.4): a .litertlm bundle is self-contained, everything else needs
-// a tokenizer — on every construction path, identity restore included.
+// EmbeddingModelSpec's invariants (R5 §5.1) and the persisted identity's
+// three schemas (§5.4): a .litertlm or .gguf bundle is self-contained, a file
+// the backend that loads it reads without one has none, everything else needs a
+// tokenizer — on every construction path, identity restore included.
 
 import 'dart:convert';
 
@@ -318,6 +319,124 @@ void main() {
       );
       expect(restored.isSelfContained, isTrue);
       expect(restored.files.single.filename, record.modelFilename);
+    });
+  });
+
+  group('a file the backend reads without a tokenizer file', () {
+    EmbeddingModelSpec image({String? modelFilename}) =>
+        embeddingSpecWithoutTokenizerFile(
+          name: 'mobilenet',
+          modelSource: ModelSource.network(
+            'https://h/mobilenet_v3_small.tflite',
+          ),
+          modelFilename: modelFilename,
+        );
+
+    test('core\'s internal factory builds one file and no tokenizer', () {
+      for (final url in ['https://h/m.tflite', 'https://h/laya_s256.task']) {
+        final spec = embeddingSpecWithoutTokenizerFile(
+          name: 'm',
+          modelSource: ModelSource.network(url),
+        );
+        expect(spec.isSelfContained, isTrue);
+        expect(spec.tokenizerSource, isNull);
+        expect(spec.files, hasLength(1));
+      }
+    });
+
+    test('the public constructor still refuses it, naming the rule', () {
+      expect(
+        () => EmbeddingModelSpec(
+          name: 'x',
+          modelSource: ModelSource.network('https://h/x.tflite'),
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('needs a tokenizer'),
+          ),
+        ),
+      );
+    });
+
+    test('it equals the same spec built again', () {
+      expect(image(), image());
+      expect(image().hashCode, image().hashCode);
+    });
+
+    test('it is written as schema v3 with the v2 fields', () {
+      final record = ActiveEmbeddingIdentityRecord.fromSpec(image());
+      final json = jsonDecode(record.encode()) as Map<String, dynamic>;
+      expect(json, {
+        'schemaVersion': 3,
+        'active': true,
+        'name': 'mobilenet',
+        'modelSource': ModelSource.network(
+          'https://h/mobilenet_v3_small.tflite',
+        ).encode(),
+        'modelFilename': 'mobilenet_v3_small.tflite',
+        'modelFilenameExplicit': false,
+      });
+      expect(record.isSelfContained, isTrue);
+      expect(
+        ActiveEmbeddingIdentityRecord.fromSpec(_bundle()).schemaVersion,
+        2,
+        reason: 'a container stays schema 2, which 2.8 reads',
+      );
+    });
+
+    test('v3 round-trips, a pinned filename included', () {
+      for (final spec in [
+        image(),
+        image(modelFilename: 'mobilenet_v3_small__rev-45a8f42.tflite'),
+      ]) {
+        final decoded = ActiveEmbeddingIdentityRecord.tryDecode(
+          ActiveEmbeddingIdentityRecord.fromSpec(spec).encode(),
+        );
+        expect(decoded, isNotNull);
+        expect(decoded!.toSpec(), spec);
+        final restored = decoded.toSpec(
+          runtimeModelSource: FileSource('/data/mobilenet_v3_small.tflite'),
+        );
+        expect(restored.isSelfContained, isTrue);
+      }
+    });
+
+    test('v2 and v3 never read as each other', () {
+      Map<String, Object?> fields(String file) => {
+        'active': true,
+        'name': 'x',
+        'modelSource': ModelSource.network('https://h/$file').encode(),
+        'modelFilename': file,
+        'modelFilenameExplicit': false,
+      };
+      // A v3 record naming a container.
+      expect(
+        ActiveEmbeddingIdentityRecord.decode(
+          jsonEncode({'schemaVersion': 3, ...fields('x.litertlm')}),
+        ).rejection,
+        contains('schema 2'),
+      );
+      // A v2 record naming a file that is not a container: its own reason,
+      // not the constructor's install advice.
+      expect(
+        ActiveEmbeddingIdentityRecord.decode(
+          jsonEncode({'schemaVersion': 2, ...fields('x.tflite')}),
+        ).rejection,
+        contains('a schema-2 record names a .litertlm or .gguf container'),
+      );
+      // An inactive v3 is never written.
+      expect(
+        ActiveEmbeddingIdentityRecord.tryDecode(
+          jsonEncode({
+            'schemaVersion': 3,
+            ...fields('x.tflite'),
+            'active': false,
+          }),
+        ),
+        isNull,
+      );
     });
   });
 }

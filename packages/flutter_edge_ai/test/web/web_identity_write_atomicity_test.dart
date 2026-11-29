@@ -217,6 +217,41 @@ void main() {
     expect(restored.isSelfContained, isTrue);
   });
 
+  test('an embedder without a tokenizer file survives a web restart '
+      '(identity v3, no tokenizer)', () async {
+    await ServiceRegistry.initialize();
+    final spec = embeddingSpecWithoutTokenizerFile(
+      name: 'mobilenet',
+      modelSource: NetworkSource('https://x/mobilenet_v3_small.tflite'),
+    );
+    final repository = ServiceRegistry.instance.modelRepository;
+    await repository.saveModel(
+      repo.ModelInfo(
+        id: spec.files.single.filename,
+        source: spec.modelSource,
+        installedAt: DateTime(2026),
+        sizeBytes: 2048,
+        type: repo.ModelType.embedding,
+        hasLoraWeights: false,
+      ),
+    );
+
+    await WebModelManager().setActiveEmbeddingModel(spec);
+    final prefs = await SharedPreferences.getInstance();
+    final persisted = ActiveEmbeddingIdentityRecord.tryDecode(
+      prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
+    );
+    expect(persisted?.schemaVersion, 3);
+
+    final freshManager = WebModelManager();
+    await freshManager.ensureInitialized();
+    final restored = freshManager.activeEmbeddingModel as EmbeddingModelSpec;
+    expect(restored, spec);
+    expect(restored.isSelfContained, isTrue);
+    expect(restored.tokenizerSource, isNull);
+    expect(restored.files, hasLength(1));
+  });
+
   test(
     'explicit embedding identities survive a web restart unchanged',
     () async {

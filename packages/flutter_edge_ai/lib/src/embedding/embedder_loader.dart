@@ -14,6 +14,8 @@ import 'package:flutter_edge_ai/src/model_file_manager_interface.dart'
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show EmbeddingModelSpec;
+import 'package:flutter_edge_ai/src/utils/file_names.dart'
+    show isSelfContainedEmbeddingFilename;
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
@@ -48,7 +50,8 @@ import 'installed_file_size.dart'
 /// Throws [StateError] when no embedding spec is active or its files cannot be
 /// resolved, or when no registered backend can run it;
 /// [EmbeddingLoadException] when the backend refuses the request or the model
-/// fails to load; [EmbedderCloseTimeoutException] when the embedder it
+/// fails to load, and when the spec was installed without a tokenizer file and
+/// the backend selected now needs one (or fails to say); [EmbedderCloseTimeoutException] when the embedder it
 /// replaces is still closing after the cache's bound. A failure before the
 /// build (the files gone, no backend, `describe()` refusing) leaves the cached
 /// embedder open and cached; a failure of the new pass's load comes after the
@@ -111,10 +114,46 @@ Future<EmbeddingModel> loadActiveEmbedder({
           ? 'No registered embedding backend can run '
                 '${active.files.first.filename}. Registered backends: '
                 '${backends.registered.map((b) => b.name).join(', ')}.'
-          : 'No embedding backend registered. Add flutter_edge_ai_litertlm '
-                'to pubspec.yaml and pass LiteRtEmbeddingBackend() in '
-                'embeddingBackends: of FlutterEdgeAi.initialize(...).',
+                '${_noTokenizerFileNote(active)}'
+          : switch (_noTokenizerFileNote(active)) {
+              '' =>
+                'No embedding backend registered. Add '
+                    'flutter_edge_ai_litertlm to pubspec.yaml and pass '
+                    'LiteRtEmbeddingBackend() in embeddingBackends: of '
+                    'FlutterEdgeAi.initialize(...).',
+              final note =>
+                'No embedding backend registered.$note Pass it in '
+                    'embeddingBackends: of FlutterEdgeAi.initialize(...).',
+            },
     );
+  }
+  // A spec installed without a tokenizer file: the backend selected now must
+  // still read it without one (another backend, registered later at a higher
+  // priority, may claim the file but need a tokenizer).
+  if (_installedWithoutTokenizerFile(active)) {
+    final bool needsOne;
+    try {
+      needsOne = backend.needsTokenizerFile(active);
+    } catch (e, st) {
+      Error.throwWithStackTrace(
+        EmbeddingLoadException(
+          '${backend.name} failed to say whether '
+          '${active.files.first.filename} needs a tokenizer file: $e',
+          engine: backend.name,
+          cause: e,
+        ),
+        st,
+      );
+    }
+    if (needsOne) {
+      throw EmbeddingLoadException(
+        '${active.files.first.filename} is installed without a tokenizer file, '
+        'and ${backend.name}, the registered backend that would load it, '
+        'needs one. Register the backend it was installed for, or install it '
+        'again with its tokenizer.',
+        engine: backend.name,
+      );
+    }
   }
   final honoured = await _asLoadFailure(
     backend.name,
@@ -309,3 +348,20 @@ Future<T> _asLoadFailure<T>(
     );
   }
 }
+
+/// For a spec that is not a container and has no tokenizer file — one the
+/// backend that loaded it at install said needs none — what the no-backend
+/// error adds; empty for any other spec.
+String _noTokenizerFileNote(EmbeddingModelSpec spec) {
+  if (!_installedWithoutTokenizerFile(spec)) return '';
+  final filename = spec.files.first.filename;
+  return ' $filename is installed without a tokenizer file: it needs the '
+      'embedding backend it was installed for, the one that reads it without '
+      'one.';
+}
+
+/// A spec that is not a container and has no tokenizer file: one the backend
+/// that loaded it at install said needs none.
+bool _installedWithoutTokenizerFile(EmbeddingModelSpec spec) =>
+    spec.isSelfContained &&
+    !isSelfContainedEmbeddingFilename(spec.files.first.filename);

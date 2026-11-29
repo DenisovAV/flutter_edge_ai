@@ -23,6 +23,9 @@ import 'embedding_host.dart';
 import 'embedding_host_io.dart'
     if (dart.library.js_interop) 'embedding_host_web.dart'
     as host;
+// The inline host is pure Dart: on native it runs a pass that asked for
+// EmbeddingPassHost.callingIsolate.
+import 'embedding_host_web.dart' as inline;
 import 'embedding_input.dart';
 import 'embedding_modality.dart';
 import 'embedding_model.dart';
@@ -105,7 +108,15 @@ final class CommonEmbeddingModel extends EmbeddingModel with CloseNotifier {
     bool requireReportedBackend = false,
     void Function(Future<void> cleanup)? onFailedLoadCleanup,
   }) async {
-    final running = await host.startEmbeddingHost(
+    final start = identical(descriptor.host, EmbeddingPassHost.worker)
+        ? host.startEmbeddingHost
+        : identical(descriptor.host, EmbeddingPassHost.callingIsolate)
+        ? inline.startEmbeddingHost
+        : throw StateError(
+            'CommonEmbeddingModel does not know the pass host '
+            '${descriptor.host}',
+          );
+    final running = await start(
       descriptor,
       declaredMedia: declaredMedia,
       label: label,

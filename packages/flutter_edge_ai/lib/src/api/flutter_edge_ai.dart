@@ -1012,9 +1012,11 @@ class FlutterEdgeAi {
   ///   (and media flags) to them yourself.
   ///
   /// Fails (as a failed future) with:
-  /// - [StateError] if no active embedding model is set
+  /// - [StateError] if no active embedding model is set, or no registered
+  ///   embedding backend can run it
   /// - `EmbeddingLoadException` if the model fails to load, or the engine
-  ///   cannot serve a declared medium
+  ///   cannot serve a declared medium, or the model was installed without a
+  ///   tokenizer file and the backend selected now needs one
   /// - `EmbedderCloseTimeoutException` if the previous embedder is still
   ///   closing after 60 s; its close keeps running, and a later call succeeds
   ///   once it ends.

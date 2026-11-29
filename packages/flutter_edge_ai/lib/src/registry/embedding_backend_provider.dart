@@ -3,6 +3,8 @@ import 'package:flutter_edge_ai/src/embedding/embedding_pass.dart'
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show EmbeddingModelSpec;
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
+import 'package:flutter_edge_ai/src/utils/file_names.dart'
+    show isSelfContainedEmbeddingFilename;
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
 
@@ -30,6 +32,35 @@ abstract base class EmbeddingBackendProvider {
 
   /// Whether this backend can serve [spec]. Probed by the registry.
   bool canHandle(EmbeddingModelSpec spec);
+
+  /// Whether this backend, when it loads [spec], needs a separate tokenizer
+  /// file for it.
+  ///
+  /// Core asks the backend it selected for [spec] — the one [canHandle] and
+  /// [priority] pick, exactly as at load — while installing a model without a
+  /// tokenizer file that is not a `.litertlm` or `.gguf` container, before
+  /// anything is downloaded. [spec] has no tokenizer source when this is
+  /// asked. `false` means its model file carries its tokenizer in a form this
+  /// backend reads, or needs none (an image-only model): core then installs
+  /// it as one file. `true` makes the install fail, naming this backend.
+  /// Core asks again when it loads such a spec, of the backend it selects
+  /// then: `true` (or a throw) refuses the load, naming that backend.
+  ///
+  /// The default is core's rule: only a `.litertlm` or `.gguf` container
+  /// carries its own tokenizer, so it answers `true` for every spec it is
+  /// asked about. To load a file that is not a container without a tokenizer,
+  /// a backend does both: claims such a spec in [canHandle] — that is how
+  /// core finds it — and overrides this to answer `false`; it then loads the
+  /// spec with no tokenizer path. Pure and synchronous, like [canHandle]: no
+  /// file is opened; a throw fails the install, naming this backend.
+  ///
+  /// Decide by the install file name (`spec.files.first.filename`), not by
+  /// [EmbeddingModelSpec.modelSource]: after a restart core restores the
+  /// spec with the installed file as its source, and [canHandle] must claim
+  /// it then as it did at install, or the loader selects another backend or
+  /// none.
+  bool needsTokenizerFile(EmbeddingModelSpec spec) =>
+      !isSelfContainedEmbeddingFilename(spec.files.first.filename);
 
   /// Explicit accelerator requests this provider honours for [spec].
   ///

@@ -30,6 +30,9 @@ import 'package:litertlm_dart/internal_web.dart'
         WindowLiteRtLmWebRuntime;
 import 'package:flutter_edge_ai_litertlm/src/embedding/web/litert_web_embeddings.dart';
 import 'package:flutter_edge_ai_litertlm/src/embedding/weight_cache_notice.dart';
+// ignore: implementation_imports — builds the tokenizer-less spec only core builds
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
+    show embeddingSpecWithoutTokenizerFile;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'eg2_header_fixtures.dart';
@@ -74,6 +77,18 @@ void main() {
       'native arm does', () {
     expect(backend.canHandle(_tflite), isTrue);
     expect(backend.canHandle(_eg2), isTrue);
+    // A .tflite without a tokenizer file belongs to its own engine.
+    expect(
+      backend.canHandle(
+        embeddingSpecWithoutTokenizerFile(
+          name: 'mobilenet',
+          modelSource: ModelSource.network(
+            'https://h/mobilenet_v3_small.tflite',
+          ),
+        ),
+      ),
+      isFalse,
+    );
   });
 
   test('describe() hands core the EmbeddingGemma 2 pass for a .litertlm '

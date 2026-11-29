@@ -21,7 +21,9 @@ final class OnnxEmbeddingBackend extends EmbeddingBackendProvider {
   const OnnxEmbeddingBackend();
 
   /// Unlike `OnnxEngine`, [canHandle] here stays extension-based (not
-  /// platform-gated): if it went false on an unsupported host, another
+  /// platform-gated; it declines only a spec without a tokenizer file, which
+  /// an ONNX embedder never runs): if it went false on an unsupported host,
+  /// another
   /// backend could claim the `.onnx` file and fail deep inside its own native
   /// load with a confusing error. So the platform gate lives in [describe],
   /// which refuses loudly — same `_isSupportedHost` shape as `OnnxEngine`,
@@ -55,9 +57,14 @@ final class OnnxEmbeddingBackend extends EmbeddingBackendProvider {
   /// `EmbeddingModelSpec` has no `fileType`; the installed model file's
   /// extension is this backend's identity signal: `.onnx` (single-file
   /// export) or `.ort` (ORT-optimized format), ASCII case-insensitive.
+  ///
+  /// A spec installed without a tokenizer is not claimed: an ONNX embedder
+  /// always needs one, and declining it here lets the install refuse it
+  /// before the download.
   @override
   bool canHandle(EmbeddingModelSpec spec) =>
-      isOnnxEmbeddingFilename(spec.files.first.filename);
+      isOnnxEmbeddingFilename(spec.files.first.filename) &&
+      !spec.isSelfContained;
 
   @override
   Future<EmbeddingPassDescriptor<Object>> describe(
@@ -70,6 +77,15 @@ final class OnnxEmbeddingBackend extends EmbeddingBackendProvider {
         '${Platform.operatingSystem}/${Abi.current()} — ONNX embedding native '
         'archives are macOS-arm64/linux-x64/windows-x64/windows-arm64/'
         'android-arm64/ios-arm64-only.',
+        engine: _onnx,
+      );
+    }
+    if (spec.isSelfContained) {
+      throw EmbeddingLoadException(
+        '${spec.files.first.filename} was installed without a tokenizer, and '
+        'an ONNX embedder needs its tokenizer file (tokenizer.json or a '
+        'SentencePiece model) beside it. Install it again with '
+        'tokenizerFromNetwork() (or tokenizerFromFile(), …).',
         engine: _onnx,
       );
     }

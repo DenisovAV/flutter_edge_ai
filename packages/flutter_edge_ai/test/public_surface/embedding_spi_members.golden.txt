@@ -21,10 +21,11 @@ final class EmbeddingPassInfo
   method String toString()
 
 final class EmbeddingPassDescriptor<C extends Object>
-  constructor const EmbeddingPassDescriptor({required String engineTag, required EmbeddingPass Function(C) factory, required C config, required PreferredBackend? activeBackend})
+  constructor const EmbeddingPassDescriptor({required String engineTag, required EmbeddingPass Function(C) factory, required C config, required PreferredBackend? activeBackend, EmbeddingPassHost host = EmbeddingPassHost.worker})
   field final PreferredBackend? activeBackend
   field final C config
   field final String engineTag
+  field final EmbeddingPassHost host
   method EmbeddingPass build()
 
 abstract base class TokenEmbeddingPass extends EmbeddingPass
@@ -59,6 +60,7 @@ abstract base class EmbeddingBackendProvider
   method bool canHandle(EmbeddingModelSpec spec) abstract
   method Future<EmbeddingPassDescriptor<Object>> describe(EmbeddingModelSpec spec, RuntimeConfig config) abstract
   method Set<PreferredBackend> honouredBackends(EmbeddingModelSpec spec)
+  method bool needsTokenizerFile(EmbeddingModelSpec spec)
 
 abstract base class EmbeddingModel
   getter PreferredBackend? activeBackend

@@ -372,7 +372,12 @@ class EmbeddingInstallationBuilder {
   /// Throws, before anything is downloaded:
   /// - [DownloadCancelledException] if the cancel token is already cancelled
   /// - [StateError] if no model source is set, or no tokenizer source for a
-  ///   model that needs one (anything but a `.litertlm` or `.gguf` container)
+  ///   model that needs one: anything but a `.litertlm` or `.gguf` container,
+  ///   unless the registered embedding backend that loads the file says it
+  ///   needs none (`EmbeddingBackendProvider.needsTokenizerFile`); the error
+  ///   names that backend. With no backend registered, only a container may
+  ///   come without a tokenizer. A [fromHuggingFace] resolution is not asked
+  ///   about: it must name its tokenizer or be a container
   /// - [ArgumentError] if a tokenizer is set for a self-contained container, which
   ///   carries its own
   /// - [UnsupportedError] if embedding backends are registered and none of
@@ -465,22 +470,29 @@ class EmbeddingInstallationBuilder {
     final modelFile = modelFilename == null
         ? EmbeddingModelFile.fromSource(modelSource)
         : EmbeddingModelFile(source: modelSource, filename: modelFilename);
+    final name = FileNameUtils.getBaseName(modelFile.filename);
+    final EmbeddingModelSpec spec;
     if (!isSelfContainedEmbeddingFilename(modelFile.filename) &&
         tokenizerSource == null) {
-      throw StateError(
-        'Both model and tokenizer required. Use modelFromNetwork() and tokenizerFromNetwork().',
+      // The backend that will load it decides (D13): throws StateError when
+      // it needs a tokenizer file, or when no backend is registered to ask.
+      spec = _specWithoutTokenizerFile(
+        name: name,
+        modelSource: modelSource,
+        modelFilename: modelFilename,
+        installFilename: modelFile.filename,
+      );
+    } else {
+      // Throws ArgumentError for a self-contained container given a tokenizer.
+      spec = EmbeddingModelSpec(
+        name: name,
+        modelSource: modelSource,
+        tokenizerSource: tokenizerSource,
+        modelFilename: modelFilename,
+        tokenizerFilename: tokenizerFilename,
+        replacePolicy: ModelReplacePolicy.keep,
       );
     }
-
-    // Throws ArgumentError for a self-contained container given a tokenizer.
-    final spec = EmbeddingModelSpec(
-      name: FileNameUtils.getBaseName(modelFile.filename),
-      modelSource: modelSource,
-      tokenizerSource: tokenizerSource,
-      modelFilename: modelFilename,
-      tokenizerFilename: tokenizerFilename,
-      replacePolicy: ModelReplacePolicy.keep,
-    );
     _requireABackendThatCanRun(spec);
 
     // What each file must be, by its index in spec.files (model, tokenizer).
@@ -610,6 +622,81 @@ class EmbeddingInstallationBuilder {
       );
     }
     return (model: model, tokenizer: tokenizer);
+  }
+
+  /// A model file that is not a container, installed without a tokenizer: the
+  /// spec of it, when the embedding backend that will load it — the one
+  /// `EmbeddingRegistry.findFor` selects for that spec, as the loader does —
+  /// says it needs no tokenizer file (`needsTokenizerFile`). Throws
+  /// [StateError], before anything is downloaded, when no backend is
+  /// registered to ask (today's rule: only a container carries its own), when
+  /// none claims the file without a tokenizer, and when the one that claims it
+  /// says it needs one; each names the backend that decided.
+  static EmbeddingModelSpec _specWithoutTokenizerFile({
+    required String name,
+    required ModelSource modelSource,
+    required String? modelFilename,
+    required String installFilename,
+  }) {
+    final backends = EmbeddingRegistry.instance;
+    if (!backends.hasAny) {
+      // Today's rule and error, word for word.
+      throw StateError(
+        'Both model and tokenizer required. Use modelFromNetwork() and tokenizerFromNetwork().',
+      );
+    }
+    final candidate = embeddingSpecWithoutTokenizerFile(
+      name: name,
+      modelSource: modelSource,
+      modelFilename: modelFilename,
+    );
+    final backend = backends.findFor(candidate);
+    if (backend == null) {
+      // Which backend would load it with a tokenizer: the one to name. The
+      // probe's tokenizer source only has to build on every platform (a
+      // FileSource does not on the web); canHandle reads its presence.
+      final withTokenizer = backends.findFor(
+        EmbeddingModelSpec(
+          name: name,
+          modelSource: modelSource,
+          tokenizerSource: modelSource,
+          modelFilename: modelFilename,
+        ),
+      );
+      throw StateError(
+        withTokenizer == null
+            ? 'No registered embedding backend loads $installFilename. '
+                  'Registered: '
+                  '${backends.registered.map((b) => b.name).join(', ')}. '
+                  'Nothing was downloaded. Register a backend that runs this '
+                  'model, or install a model one of these runs.'
+            : '$installFilename needs a tokenizer file: '
+                  '${withTokenizer.name}, the registered backend that loads '
+                  'it, reads it with one. Use tokenizerFromNetwork() (or '
+                  'tokenizerFromFile(), …). Nothing was downloaded.',
+      );
+    }
+    final bool needsOne;
+    try {
+      needsOne = backend.needsTokenizerFile(candidate);
+    } catch (e, st) {
+      Error.throwWithStackTrace(
+        StateError(
+          '${backend.name} failed to say whether $installFilename needs a '
+          'tokenizer file: $e. Nothing was downloaded.',
+        ),
+        st,
+      );
+    }
+    if (needsOne) {
+      throw StateError(
+        '$installFilename needs a tokenizer file: ${backend.name}, the '
+        'registered backend that loads it, claims it without one but says it '
+        'needs one. Use tokenizerFromNetwork() (or tokenizerFromFile(), …). '
+        'Nothing was downloaded.',
+      );
+    }
+    return candidate;
   }
 
   /// The install pre-check (R5 §5.3, D13): when embedding backends are

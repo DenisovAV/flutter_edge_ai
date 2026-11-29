@@ -465,8 +465,8 @@ class MobileModelManager extends ModelFileManager
         // Each file is found through its own repository record, as for
         // inference and STT. An uninstall keeps a `fromFile` file, so the file
         // being there does not mean the embedder still is; its records do.
-        // A self-contained record (schema v2, a .litertlm bundle) has no
-        // tokenizer file to find.
+        // A record with no tokenizer file (schema v2, a container; schema v3,
+        // a file its backend reads without one) has no tokenizer file to find.
         final modelPath = await _installedFileLocation(record.modelFilename!);
         if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
         String? tokenizerPath;
@@ -481,9 +481,9 @@ class MobileModelManager extends ModelFileManager
         if (modelPath == null ||
             (!record.isSelfContained && tokenizerPath == null)) {
           restoreNotice(
-            '[ModelManager] active embedding record: ${record.modelFilename} '
-            'or ${record.tokenizerFilename} is not installed or missing — '
-            'skipping',
+            '[ModelManager] active embedding record: '
+            '${record.isSelfContained ? record.modelFilename : '${record.modelFilename} or ${record.tokenizerFilename}'} '
+            'is not installed or missing — skipping',
           );
           return;
         }

@@ -18,28 +18,56 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../catalog/catalog_fixtures.dart';
+
 // FileSourceHandler's size floor: 1 MB for model files, 1 KB for .model.
 final _modelBytes = Uint8List(1024 * 1024 + 16);
 final _tokenizerBytes = Uint8List(2048);
 
-final class _Backend extends EmbeddingBackendProvider {
-  const _Backend(this.handles);
+base class _Backend extends EmbeddingBackendProvider {
+  const _Backend(
+    this.handles, {
+    this.needs,
+    this.label = 'Test backend',
+    this.rank = 0,
+  });
 
   final bool Function(EmbeddingModelSpec spec) handles;
 
+  /// The answer to needsTokenizerFile; null keeps core's default.
+  final bool? needs;
+  final String label;
+  final int rank;
+
   @override
-  String get name => 'Test backend';
+  String get name => label;
+
+  @override
+  int get priority => rank;
+
+  @override
+  bool needsTokenizerFile(EmbeddingModelSpec spec) =>
+      needs ?? super.needsTokenizerFile(spec);
 
   @override
   bool canHandle(EmbeddingModelSpec spec) => handles(spec);
 
-  /// Never reached: these tests stop at install, before any embedder is
-  /// built.
+  /// Refuses every build. Most tests stop at install; the loader tests rely
+  /// on reaching it to show the load got past core's checks.
   @override
   Future<EmbeddingPassDescriptor<Object>> describe(
     EmbeddingModelSpec spec,
     RuntimeConfig config,
   ) => Future.error(UnsupportedError('install pre-check tests build nothing'));
+}
+
+/// A backend that claims the file but whose needsTokenizerFile throws.
+final class _ThrowingAnswer extends _Backend {
+  _ThrowingAnswer(super.handles) : super(label: 'Throwing');
+
+  @override
+  bool needsTokenizerFile(EmbeddingModelSpec spec) =>
+      throw StateError('broken answer');
 }
 
 void main() {
@@ -119,7 +147,8 @@ void main() {
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains('Both model and tokenizer required'),
+            'Both model and tokenizer required. Use modelFromNetwork() and '
+                'tokenizerFromNetwork().',
           ),
         ),
       );
@@ -211,6 +240,325 @@ void main() {
     final fresh = MobileModelManager();
     await fresh.initialize();
     expect(fresh.activeEmbeddingModel, isNull);
+  });
+
+  group('the backend that loads the model decides about its tokenizer', () {
+    // LiteRT's shape: claims a spec with a tokenizer or a .litertlm.
+    final liteRtLike = _Backend(
+      (spec) =>
+          spec.tokenizerSource != null ||
+          spec.files.first.filename.endsWith('.litertlm'),
+      label: 'LiteRT-like',
+    );
+    // A connector's shape: claims only its pinned file, with no tokenizer.
+    bool pinned(EmbeddingModelSpec spec) =>
+        spec.tokenizerSource == null &&
+        spec.files.first.filename == 'embedder.tflite';
+
+    test('a backend that reads the file without one: installed alone, as '
+        'identity v3, and restored', () async {
+      EmbeddingRegistry.instance.registerAll([
+        liteRtLike,
+        _Backend(pinned, needs: false, label: 'Pinned', rank: 20),
+      ]);
+      final installation = await FlutterEdgeAi.installEmbedder()
+          .modelFromFile(tflitePath)
+          .install();
+      expect(installation.spec.isSelfContained, isTrue);
+      expect(installation.spec.files.single.filename, 'embedder.tflite');
+      expect(
+        EmbeddingRegistry.instance.findFor(installation.spec)?.name,
+        'Pinned',
+        reason: 'the loader selects the backend that decided',
+      );
+
+      final prefs = await SharedPreferences.getInstance();
+      final record = ActiveEmbeddingIdentityRecord.tryDecode(
+        prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
+      );
+      expect(record?.schemaVersion, 3);
+
+      final fresh = MobileModelManager();
+      await fresh.initialize();
+      final restored = fresh.activeEmbeddingModel! as EmbeddingModelSpec;
+      expect(restored.isSelfContained, isTrue);
+      expect(restored.files.single.filename, 'embedder.tflite');
+      expect(restored.modelSource, isA<FileSource>());
+      expect(
+        EmbeddingRegistry.instance.findFor(restored)?.name,
+        'Pinned',
+        reason: 'after a restart the loader selects the same backend',
+      );
+    });
+
+    test(
+      'a backend whose answer throws is named, nothing downloaded',
+      () async {
+        EmbeddingRegistry.instance.registerAll([_ThrowingAnswer(pinned)]);
+        await expectLater(
+          FlutterEdgeAi.installEmbedder().modelFromFile(tflitePath).install(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('Throwing failed to say whether embedder.tflite'),
+                contains('broken answer'),
+              ),
+            ),
+          ),
+        );
+        expect(await installed('embedder.tflite'), isFalse);
+      },
+    );
+
+    test('a forgotten tokenizer names the backend that needs it', () async {
+      EmbeddingRegistry.instance.registerAll([liteRtLike]);
+      await expectLater(
+        FlutterEdgeAi.installEmbedder().modelFromFile(tflitePath).install(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('embedder.tflite needs a tokenizer file'),
+              contains('LiteRT-like, the registered backend that loads it'),
+              contains('Nothing was downloaded'),
+            ),
+          ),
+        ),
+      );
+      expect(await installed('embedder.tflite'), isFalse);
+    });
+
+    test(
+      'a backend that claims it without one but needs one is named',
+      () async {
+        EmbeddingRegistry.instance.registerAll([
+          _Backend(pinned, needs: true, label: 'Confused'),
+        ]);
+        await expectLater(
+          FlutterEdgeAi.installEmbedder().modelFromFile(tflitePath).install(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('Confused'),
+                contains('claims it without one but says it needs one'),
+              ),
+            ),
+          ),
+        );
+        expect(await installed('embedder.tflite'), isFalse);
+      },
+    );
+
+    test('the default answer is core\'s rule', () async {
+      // A backend that claims the file without a tokenizer but keeps the
+      // default needsTokenizerFile: a .tflite is not a container.
+      EmbeddingRegistry.instance.registerAll([_Backend(pinned)]);
+      await expectLater(
+        FlutterEdgeAi.installEmbedder().modelFromFile(tflitePath).install(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('Test backend'),
+          ),
+        ),
+      );
+    });
+
+    test('no backend loads it at all', () async {
+      EmbeddingRegistry.instance.registerAll([_Backend((_) => false)]);
+      await expectLater(
+        FlutterEdgeAi.installEmbedder().modelFromFile(tflitePath).install(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              startsWith(
+                'No registered embedding backend loads embedder.tflite',
+              ),
+              contains('Registered: Test backend'),
+              isNot(contains('tokenizer')),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'the selection is the loader\'s: priority decides between two',
+      () async {
+        // Both claim the tokenizer-less spec; the higher priority answers.
+        EmbeddingRegistry.instance.registerAll([
+          _Backend(pinned, needs: true, label: 'Low', rank: 0),
+          _Backend(pinned, needs: false, label: 'High', rank: 20),
+        ]);
+        final installation = await FlutterEdgeAi.installEmbedder()
+            .modelFromFile(tflitePath)
+            .install();
+        expect(installation.spec.isSelfContained, isTrue);
+
+        EmbeddingRegistry.instance.reset();
+        EmbeddingRegistry.instance.registerAll([
+          _Backend(pinned, needs: false, label: 'Low', rank: 0),
+          _Backend(pinned, needs: true, label: 'High', rank: 20),
+        ]);
+        await expectLater(
+          FlutterEdgeAi.installEmbedder().modelFromFile(tflitePath).install(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('High'),
+            ),
+          ),
+        );
+      },
+    );
+
+    test('a tokenizer for such a file is not refused by the backend: the '
+        'spec is a pair, as today', () async {
+      EmbeddingRegistry.instance.registerAll([
+        liteRtLike,
+        _Backend(pinned, needs: false, label: 'Pinned', rank: 20),
+      ]);
+      final installation = await FlutterEdgeAi.installEmbedder()
+          .modelFromFile(tflitePath)
+          .tokenizerFromFile(tokenizerPath)
+          .install();
+      expect(installation.spec.files, hasLength(2));
+    });
+
+    test('a catalog variant without a tokenizer goes the same way', () async {
+      EmbeddingRegistry.instance.registerAll([liteRtLike]);
+      final variant = TestEmbedder(
+        model: artifact('mobilenet_v3_small.tflite'),
+      );
+      // Refused by the backend's answer, before the download.
+      await expectLater(
+        FlutterEdgeAi.installEmbedder().fromCatalog(variant).install(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('LiteRT-like, the registered backend that loads it'),
+          ),
+        ),
+      );
+    });
+
+    test('the loader asks the backend it selects again', () async {
+      EmbeddingRegistry.instance.registerAll([
+        _Backend(pinned, needs: false, label: 'Pinned', rank: 20),
+      ]);
+      await FlutterEdgeAi.installEmbedder().modelFromFile(tflitePath).install();
+
+      // A later run registers a backend that takes the file at a higher
+      // priority but needs a tokenizer for it.
+      EmbeddingRegistry.instance.reset();
+      EmbeddingRegistry.instance.registerAll([
+        _Backend(pinned, needs: false, label: 'Pinned', rank: 20),
+        _Backend(pinned, needs: true, label: 'Later', rank: 30),
+      ]);
+      await expectLater(
+        FlutterEdgeAi.getActiveEmbedder(),
+        throwsA(
+          isA<EmbeddingLoadException>()
+              .having((e) => e.engine, 'engine', 'Later')
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(
+                  contains('installed without a tokenizer file'),
+                  contains(
+                    'Later, the registered backend that would load it, '
+                    'needs one',
+                  ),
+                ),
+              ),
+        ),
+      );
+
+      // A backend whose answer throws is named too, its error kept.
+      EmbeddingRegistry.instance.reset();
+      EmbeddingRegistry.instance.registerAll([_ThrowingAnswer(pinned)]);
+      await expectLater(
+        FlutterEdgeAi.getActiveEmbedder(),
+        throwsA(
+          isA<EmbeddingLoadException>()
+              .having((e) => e.engine, 'engine', 'Throwing')
+              .having((e) => e.cause, 'cause', isA<StateError>())
+              .having(
+                (e) => e.message,
+                'message',
+                contains('Throwing failed to say whether embedder.tflite'),
+              ),
+        ),
+      );
+
+      // The backend it was installed for gets past the check, to its own
+      // describe(), which these fakes refuse.
+      EmbeddingRegistry.instance.reset();
+      EmbeddingRegistry.instance.registerAll([
+        _Backend(pinned, needs: false, label: 'Pinned', rank: 20),
+      ]);
+      Object? error;
+      try {
+        await FlutterEdgeAi.getActiveEmbedder();
+      } catch (e) {
+        error = e;
+      }
+      expect('$error', contains('install pre-check tests build nothing'));
+    });
+
+    test(
+      'the loader says what is missing when no backend claims it later',
+      () async {
+        EmbeddingRegistry.instance.registerAll([
+          _Backend(pinned, needs: false, label: 'Pinned', rank: 20),
+        ]);
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromFile(tflitePath)
+            .install();
+
+        EmbeddingRegistry.instance.reset();
+        EmbeddingRegistry.instance.registerAll([liteRtLike]);
+        await expectLater(
+          FlutterEdgeAi.getActiveEmbedder(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('No registered embedding backend can run'),
+                contains('installed without a tokenizer file'),
+              ),
+            ),
+          ),
+        );
+
+        EmbeddingRegistry.instance.reset();
+        await expectLater(
+          FlutterEdgeAi.getActiveEmbedder(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                startsWith('No embedding backend registered.'),
+                contains('installed without a tokenizer file'),
+                isNot(contains('LiteRtEmbeddingBackend')),
+              ),
+            ),
+          ),
+        );
+      },
+    );
   });
 
   test('with no backend registered the install goes ahead', () async {

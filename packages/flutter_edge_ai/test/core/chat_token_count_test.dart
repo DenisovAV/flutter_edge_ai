@@ -94,6 +94,7 @@ Future<(InferenceChat, List<_Session>)> _chat({
   ChatTurnHooks? hooks,
   List<Tool> tools = const [],
   ModelType modelType = ModelType.gemmaIt,
+  ModelFileType fileType = ModelFileType.task,
 }) async {
   _createFails = null;
   final sessions = <_Session>[];
@@ -111,6 +112,7 @@ Future<(InferenceChat, List<_Session>)> _chat({
     tools: tools,
     turnHooks: hooks,
     modelType: modelType,
+    fileType: fileType,
   );
   await chat.initSession();
   return (chat, sessions);
@@ -501,6 +503,157 @@ void main() {
     );
   });
 
+  group('a rebuild never lands between a call and its response', () {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+    const call = '{"name": "get_time", "parameters": {}}';
+    final response = Message.toolResponse(
+      toolName: 'get_time',
+      response: const {'time': '12:00'},
+    );
+    const old = [
+      Message(text: 'an old question', isUser: true),
+      Message(text: 'an old answer'),
+    ];
+
+    /// A chat over an old exchange the trim may drop, asked a question its
+    /// model answers with [call]; [extra] tokens past the count after the
+    /// call is the limit.
+    Future<(InferenceChat, List<_Session>)> nearLimit(int extra) async {
+      Future<(InferenceChat, List<_Session>)> build(int maxTokens) async {
+        final (chat, sessions) = await _chat(
+          maxTokens: maxTokens,
+          reply: call,
+          tools: [tool],
+        );
+        await chat.clearHistory(replayHistory: old);
+        await chat.addQuery(const Message(text: 'time?', isUser: true));
+        return (chat, sessions);
+      }
+
+      final (dry, _) = await build(100000);
+      await dry.generateChatResponse();
+      return build(dry.currentTokens + extra);
+    }
+
+    /// The texts [s] holds, the call and the response next to each other.
+    void expectTogether(_Session s) {
+      final texts = _texts(s);
+      final at = texts.indexOf(call);
+      expect(at, greaterThanOrEqualTo(0), reason: 'the call is gone: $texts');
+      expect(texts.sublist(at), [call, response.text]);
+      expect(texts, isNot(contains(old.first.text)), reason: 'not trimmed');
+    }
+
+    test('a streamed call is trimmed with its response, as a blocking '
+        'one is', () async {
+      final sessionsPerPath = <bool, int>{};
+      for (final streamed in [true, false]) {
+        final (chat, sessions) = await nearLimit(0);
+        if (streamed) {
+          await chat.generateChatResponseAsync().drain<void>();
+        } else {
+          await chat.generateChatResponse();
+        }
+        await chat.addQueryChunk(response);
+        expectTogether(sessions.last);
+        sessionsPerPath[streamed] = sessions.length;
+      }
+      expect(sessionsPerPath[true], sessionsPerPath[false]);
+    });
+
+    for (final nextStreamed in [true, false]) {
+      final next = nextStreamed ? 'streamed' : 'blocking';
+      test('a response queued inside the stream waits for it to end '
+          '($next next turn)', () async {
+        final (chat, sessions) = await nearLimit(1);
+        final reading = sessions.last;
+        final responses = <ModelResponse>[];
+        await for (final r in chat.generateChatResponseAsync()) {
+          responses.add(r);
+          if (r is FunctionCallResponse) {
+            await chat.addQueryChunk(response);
+            expect(sessions.last, same(reading), reason: 'rebuilt mid-stream');
+            expect(reading.closed, isFalse);
+          }
+        }
+        expect(responses.single, isA<FunctionCallResponse>());
+        expect(chat.fullHistory.last.text, response.text);
+        // The next turn runs the trim the response put off.
+        if (nextStreamed) {
+          await chat.generateChatResponseAsync().drain<void>();
+        } else {
+          await chat.generateChatResponse();
+        }
+        expect(reading.closed, isTrue);
+        expectTogether(sessions.last);
+      });
+    }
+  });
+
+  group('FunctionGemma counts a call the same streamed and blocking', () {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+    const wire =
+        '<start_function_call>call:get_time{tz:<escape>CST<escape>}'
+        '<end_function_call>';
+    for (final (name, chunks) in [
+      (
+        'in pieces',
+        [
+          '<start_function_call>',
+          'call:get_time',
+          '{tz:<escape>CST<escape>}',
+          '<end_function_call>',
+        ],
+      ),
+      (
+        'prefix with the call',
+        [
+          '<start_function_call>call:get_time{tz:<escape>CST<escape>}',
+          '<end_function_call>',
+        ],
+      ),
+      (
+        'prefix as text',
+        [
+          '<start_function_call>call:get_time',
+          '{tz:<escape>CST<escape>}<end_function_call>',
+        ],
+      ),
+      ('one chunk', [wire]),
+      // The history keeps the call with its closing tag, the prose before
+      // it as neither path's call.
+      (
+        'no closing tag',
+        ['<start_function_call>call:get_time', '{tz:<escape>CST<escape>}'],
+      ),
+      ('prose before the call', ['Sure. ', wire]),
+    ]) {
+      test(name, () async {
+        final counted = <bool, (int, String)>{};
+        for (final streamed in [true, false]) {
+          final (chat, _) = await _chat(
+            maxTokens: 100000,
+            reply: chunks.join(),
+            chunks: chunks,
+            tools: [tool],
+            modelType: ModelType.functionGemma,
+          );
+          await chat.addQuery(const Message(text: 'time?', isUser: true));
+          final before = chat.currentTokens;
+          final reply = streamed
+              ? await chat.generateChatResponseAsync().last
+              : await chat.generateChatResponse();
+          expect(reply, isA<FunctionCallResponse>());
+          final kept = chat.fullHistory.last;
+          expect(kept.type, MessageType.toolCall);
+          counted[streamed] = (chat.currentTokens - before, kept.text);
+        }
+        expect(counted[true], counted[false]);
+        expect(counted[true]!.$2, wire);
+      });
+    }
+  });
+
   test('streamed: a {"message": ...} reply is counted', () async {
     const tool = Tool(name: 'get_time', description: 'Tells the time');
     final (chat, sessions) = await _chat(
@@ -544,6 +697,8 @@ void main() {
         raw: raw,
         tools: [tool],
         modelType: ModelType.gemma4,
+        // Gemma 4 is SDK passthrough on .litertlm and .bin only (#901).
+        fileType: ModelFileType.litertlm,
       );
       await chat.addQuery(const Message(text: 'go', isUser: true));
       final reply = streamed

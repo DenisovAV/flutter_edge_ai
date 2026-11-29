@@ -116,7 +116,7 @@ kotlin {
 
 dependencies {
     // MediaPipe (.task) inference moved to the flutter_edge_ai_mediapipe package
-    // (com.google.mediapipe:tasks-genai + tasks-vision-image-generator live in
+    // (com.google.mediapipe:tasks-genai + tasks-core live in
     // its android/build.gradle). Core only hosts the bundled file-ops +
     // litertlm NPU dispatch channel.
 

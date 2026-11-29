@@ -27,8 +27,9 @@ final class OnnxEmbeddingBackend extends EmbeddingBackendProvider {
   /// own native load with a confusing error. So the platform gate lives in
   /// [describe], which refuses loudly — same `_isSupportedHost` shape as
   /// `OnnxEngine`, kept in lockstep with `hook/build.dart`'s platform table
-  /// (macOS arm64, Linux x64, Windows x64, Android arm64, iOS arm64;
-  /// `Abi.iosArm64` covers the device and the Apple-Silicon simulator).
+  /// (macOS arm64, Linux x64, Windows x64, Windows ARM64, Android arm64, iOS
+  /// arm64; `Abi.iosArm64` covers the device and the Apple-Silicon
+  /// simulator).
   static bool get _isSupportedHost {
     if (debugForceUnsupportedHost == true) return false;
     final abi = Abi.current();

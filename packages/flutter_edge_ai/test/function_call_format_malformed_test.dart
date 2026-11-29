@@ -177,6 +177,16 @@ void main() {
       expect(call.args, {'a': 'x', 'b': 'y', 'c': 2});
     });
 
+    test('a comma inside a quoted value stays in it, either quote', () {
+      for (final (text, value) in [
+        ("<|python_tag|>[f(q='a,b', n=2)]", 'a,b'),
+        ('<|python_tag|>[f(q="a,b", n=2)]', 'a,b'),
+      ]) {
+        final call = LlamaFunctionCallFormat().parseAll(text).single;
+        expect(call.args, {'q': value, 'n': 2}, reason: text);
+      }
+    });
+
     const reply = '<|python_tag|>[search(q=")]';
 
     Future<InferenceChat> chat() async {

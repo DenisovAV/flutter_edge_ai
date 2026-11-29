@@ -121,8 +121,11 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     final args = <String, dynamic>{};
     if (argsStr.trim().isEmpty) return args;
 
-    // Match key=value pairs, handling quoted strings
-    final argRegex = RegExp(r'(\w+)\s*=\s*("(?:[^"\\]|\\.)*"|[^,]+)');
+    // Match key=value pairs, handling quoted strings: double- and
+    // single-quoted (Python's two), so a comma inside either stays in it.
+    final argRegex = RegExp(
+      r'''(\w+)\s*=\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,]+)''',
+    );
     for (final match in argRegex.allMatches(argsStr)) {
       final key = match.group(1)!;
       var value = match.group(2)!.trim();

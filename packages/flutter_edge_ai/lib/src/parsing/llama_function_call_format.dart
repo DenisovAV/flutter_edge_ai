@@ -2,6 +2,7 @@ import 'package:flutter_edge_ai/src/model_response.dart';
 
 import 'function_call_format.dart';
 import 'json_function_call_format.dart';
+import 'json_parsing_utils.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
 /// Llama 3.2 tool call format.
@@ -53,9 +54,7 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
       if (afterTag.startsWith('[')) {
         return clean.contains('<|eot_id|>') || clean.endsWith(']');
       }
-      if (afterTag.startsWith('{')) {
-        return _jsonFallback.isFunctionCallComplete(afterTag);
-      }
+      if (afterTag.startsWith('{')) return _taggedJsonComplete(afterTag);
       return true;
     }
     return _jsonFallback.isFunctionCallComplete(buffer);
@@ -82,8 +81,83 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     final afterTag = _afterTag(text);
     if (afterTag == null) return _jsonFallback.parseAll(text);
     if (afterTag.startsWith('[')) return _parseAllLlamaCalls(text);
-    if (afterTag.startsWith('{')) return _jsonFallback.parseAll(afterTag);
+    if (afterTag.startsWith('{')) return _taggedJsonCalls(afterTag) ?? [];
     return [];
+  }
+
+  /// The calls after the tag in Meta's JSON form: one or more objects
+  /// separated only by whitespace, `;` or `,`, every one a call
+  /// (`{"name": ..., "parameters": ...}`). All or nothing, as the pythonic
+  /// list: null when an object is no call, one is not closed, or other text
+  /// is left over.
+  static List<FunctionCallResponse>? _taggedJsonCalls(String content) {
+    final calls = <FunctionCallResponse>[];
+    var i = 0;
+    while (true) {
+      i = _skipSeparators(content, i);
+      if (i == content.length) break;
+      if (content[i] != '{') return null;
+      final end = _objectEnd(content, i);
+      if (end < 0) return null;
+      final call = JsonParsingUtils.parseJsonString(content.substring(i, end));
+      if (call == null) return null;
+      calls.add(call);
+      i = end;
+    }
+    return calls.isEmpty ? null : calls;
+  }
+
+  /// Whether the JSON after the tag has stopped arriving: every object it
+  /// opened is closed, or text that no object covers follows (no call, so it
+  /// may be shown).
+  static bool _taggedJsonComplete(String content) {
+    var i = 0;
+    while (true) {
+      i = _skipSeparators(content, i);
+      if (i == content.length) return true;
+      if (content[i] != '{') return true;
+      final end = _objectEnd(content, i);
+      if (end < 0) return false;
+      i = end;
+    }
+  }
+
+  static int _skipSeparators(String text, int from) {
+    var i = from;
+    while (i < text.length && ' \t\r\n;,'.contains(text[i])) {
+      i++;
+    }
+    return i;
+  }
+
+  /// The index just past the object that opens at [start], or -1 when it is
+  /// not closed; braces inside strings do not count.
+  static int _objectEnd(String text, int start) {
+    var depth = 0;
+    var inString = false;
+    var escaped = false;
+    for (var i = start; i < text.length; i++) {
+      final c = text[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (c == r'\') {
+          escaped = true;
+        } else if (c == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (c == '"') {
+        inString = true;
+      } else if (c == '{') {
+        depth++;
+      } else if (c == '}') {
+        depth--;
+        if (depth == 0) return i + 1;
+      }
+    }
+    return -1;
   }
 
   /// The text after the first `<|python_tag|>`, without `<|eot_id|>` and

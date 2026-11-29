@@ -261,6 +261,67 @@ void main() {
       expect(calls.map((c) => c.name), ['search']);
     });
 
+    test('after the tag, every JSON object must be a call', () {
+      final format = LlamaFunctionCallFormat();
+      for (final text in [
+        // An object that is no call must not let the next one run.
+        '<|python_tag|>{"bad":true} {"name":"delete","parameters":{}}',
+        // A valid object, then text no object covers.
+        '<|python_tag|>{"name":"a","parameters":{}} trailing junk',
+        // An object with a call's name but not a call's arguments.
+        '<|python_tag|>{"name":"a","parameters":"x"}',
+      ]) {
+        expect(format.parseAll(text), isEmpty, reason: text);
+        expect(format.parse(text), isNull, reason: text);
+      }
+    });
+
+    test('after the tag, two calls are two calls', () {
+      final format = LlamaFunctionCallFormat();
+      for (final text in [
+        '<|python_tag|>{"name":"a","parameters":{}}; '
+            '{"name":"b","parameters":{"x":1}}',
+        '<|python_tag|>{"name":"a","parameters":{}}, '
+            '{"name":"b","parameters":{"x":1}}<|eot_id|>',
+        '<|python_tag|>{"name":"a","parameters":{}}\n'
+            '{"name":"b","parameters":{"x":1}}',
+      ]) {
+        final calls = format.parseAll(text);
+        expect(calls.map((c) => c.name), ['a', 'b'], reason: text);
+        expect(calls.last.args, {'x': 1}, reason: text);
+        expect(format.parse(text)?.name, 'a', reason: text);
+      }
+    });
+
+    test('after the tag, a brace inside a string is part of the value', () {
+      final call = LlamaFunctionCallFormat()
+          .parseAll('<|python_tag|>{"name":"a","parameters":{"q":"}"}}')
+          .single;
+      expect(call.args, {'q': '}'});
+    });
+
+    test('after the tag, complete when every object closes', () {
+      final format = LlamaFunctionCallFormat();
+      expect(
+        format.isFunctionCallComplete(
+          '<|python_tag|>{"name":"a","parameters":{"q":"}"}}',
+        ),
+        isTrue,
+      );
+      expect(
+        format.isFunctionCallComplete(
+          '<|python_tag|>{"name":"a","parameters":{}}; {"name":"b"',
+        ),
+        isFalse,
+      );
+      expect(
+        format.isFunctionCallComplete(
+          '<|python_tag|>{"name":"a","parameters":{}} trailing junk',
+        ),
+        isTrue,
+      );
+    });
+
     test('without the tag, JSON still reads', () {
       expect(
         LlamaFunctionCallFormat()

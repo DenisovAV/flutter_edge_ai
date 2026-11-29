@@ -39,6 +39,12 @@ const _withheld = <String, Set<PreferredBackend>>{
     PreferredBackend.gpu,
     PreferredBackend.npu,
   },
+  // Its chat template renders typed content as empty (measured 2026-11-29).
+  'qwen3-0.6b/mixed-int4': {
+    PreferredBackend.cpu,
+    PreferredBackend.gpu,
+    PreferredBackend.npu,
+  },
   // GPU-artisan builds: the loader reads them as gpu,cpu, and LiteRT-LM's
   // open-source runtime has no engine for them.
   'gemma-4-e2b-it/gpu': {

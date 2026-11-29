@@ -1,3 +1,6 @@
+## Unreleased
+- Android: depends on `tasks-core` instead of `tasks-vision-image-generator`; about 39 MB less per arm64 APK.
+
 ## 1.3.1
 - README: the showcase link is in the core package README only.
 

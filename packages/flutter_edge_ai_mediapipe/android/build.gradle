@@ -117,7 +117,8 @@ kotlin {
 dependencies {
     // MediaPipe (.task) on-device LLM inference — bundled by this opt-in package.
     implementation 'com.google.mediapipe:tasks-genai:0.10.35'
-    implementation 'com.google.mediapipe:tasks-vision-image-generator:0.10.26.1'
+    // Provides MPImage and BitmapImageBuilder for image input.
+    implementation 'com.google.mediapipe:tasks-core:0.10.26.1'
 
     implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.7.0'

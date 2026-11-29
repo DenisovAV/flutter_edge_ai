@@ -14,7 +14,7 @@ class FunctionCallParser {
   /// and the text stream itself carries the raw
   /// `{"role":"assistant","tool_calls":...}` JSON that must be suppressed. Keyed
   /// off the format (not a hardcoded model) so every SDK-passthrough model —
-  /// Gemma 4, and FunctionGemma on `.litertlm` — is handled the same way.
+  /// Gemma 4 and FunctionGemma on `.litertlm` — is handled the same way.
   /// [fileType] picks between a model family's runtimes; see
   /// [FunctionCallFormatFactory.create].
   static bool usesSdkPassthrough(

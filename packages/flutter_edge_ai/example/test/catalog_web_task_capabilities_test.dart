@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_example/models/model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,12 +22,12 @@ const _thinkTagTypes = {
 void main() {
   // MediaPipe web ignores `tools` and has no thinking API (enableThinking is
   // only logged). Core makes up for the first by putting the tools in the
-  // prompt, except for a format whose tool declarations the runtime injects;
-  // for the second it splits <think> tags itself, but only for DeepSeek and
-  // Qwen (ModelThinkingFilter in extensions.dart). The catalog drives the
-  // example's capability chips and filters and what chat_screen asks for, so
-  // a flag there offers a toggle that does nothing. Gemma 4's `-web.task`
-  // entries used to claim both.
+  // prompt, except for a format whose tool declarations the runtime injects
+  // (none on a `.task`); for the second it splits <think> tags itself, but
+  // only for DeepSeek and Qwen (ModelThinkingFilter in extensions.dart). The
+  // catalog drives the example's capability chips and filters and what
+  // chat_screen asks for, so a flag there must not offer a toggle that does
+  // nothing.
   test('no MediaPipe web entry offers function calling or thinking that '
       'core cannot provide', () {
     final mediaPipeWeb = Model.values.where(_runsOnMediaPipeWeb).toList();
@@ -47,5 +48,12 @@ void main() {
         expect(model.modelType, isIn(_thinkTagTypes), reason: model.name);
       }
     }
+  });
+
+  // Gemma 4 E2B's `-web.task` offers function calling on the web only, where
+  // it was measured (web_mediapipe_gemma4_tools_test.dart); E4B's is not.
+  test('Gemma 4 -web.task function calling is web-only and E2B-only', () {
+    expect(Model.gemma4_E2B_web.supportsFunctionCalls, kIsWeb);
+    expect(Model.gemma4_E4B_web.supportsFunctionCalls, isFalse);
   });
 }

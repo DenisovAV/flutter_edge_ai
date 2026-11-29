@@ -23,6 +23,17 @@ abstract class FunctionCallFormat {
   /// Check if the function call structure is complete and ready to parse.
   bool isFunctionCallComplete(String buffer);
 
+  /// [isFunctionCallComplete] when the stream has ended, so [buffer] is all
+  /// the call there will be. Defaults to [isFunctionCallComplete]; a format
+  /// that waits for an end marker that may never be streamed says true here.
+  bool isFunctionCallCompleteAtEnd(String buffer) =>
+      isFunctionCallComplete(buffer);
+
+  /// Whether a call [buffer] has started is decided only at its end marker
+  /// or at the end of the stream, however long it grows: the chat's
+  /// `maxFunctionBufferLength` flush does not apply to it. Defaults to false.
+  bool holdsUntilEnd(String buffer) => false;
+
   /// Parse a single function call from text.
   /// Returns null if not a valid function call.
   FunctionCallResponse? parse(String text);

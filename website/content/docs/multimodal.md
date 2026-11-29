@@ -18,7 +18,7 @@ E2B/E4B** and **FastVLM 0.5B** (every native platform; run on desktop only, see 
 models take images. The OS built-in model takes images on Android (Gemini Nano —
 see [Built-in AI](/docs/builtin-ai)). **Gemma 4** vision runs on all
 four platforms (Android, iOS, Desktop, and Web with the MediaPipe `-web.task`
-build, which has no thinking or Gemma 4 function calling); **Gemma3n** vision runs on Android,
+build, which has no thinking or native Gemma 4 function calling); **Gemma3n** vision runs on Android,
 iOS, and Desktop only — its web build is `.litertlm`, which is text-only. On the
 `.litertlm` engine the
 text decoder runs on your chosen backend (on GPU: OpenCL on Android, Metal on

@@ -23,8 +23,9 @@ A call takes one of two paths, chosen from `modelType` and the file type:
   through [llama.cpp](/docs/llama) takes this path too, when the model's chat
   template supports tools.
 - **Prompt-based** — every other model, in a chat created with
-  `supportsFunctionCalls: true` (Gemma 4 off a `.litertlm` too, unmeasured — see
-  [Platform support](#platform-support)): the chat writes the tools into the
+  `supportsFunctionCalls: true` (Gemma 4 on a MediaPipe `.task` too; a Gemma 4
+  `.bin` has no function calling — see [Platform support](#platform-support)):
+  the chat writes the tools into the
   prompt and parses the calls back out of the text. For example:
   - **Gemma 3n E4B** — on the downloadable E4B `.litertlm` build; not on E2B or
     the MediaPipe `.task` builds.
@@ -82,7 +83,7 @@ Describe each function as a `Tool` — a `name`, a `description`, and a
 JSON-Schema `parameters` map — then pass the list to `openChat` together
 with `supportsFunctionCalls: true`. `openSession` also
 takes `tools:`, and the two passthrough families read them there, through the
-runtime's own tool path: Gemma 4, and FunctionGemma on a `.litertlm`. For every
+runtime's own tool path: Gemma 4 and FunctionGemma on a `.litertlm`. For every
 other model it is the chat that puts the tools into the prompt and parses the
 calls back out, so use the chat API:
 
@@ -313,11 +314,10 @@ arguments, so read back from text alone it has none — keep `toolCalls`.
 
 Function calling is supported on **Android, iOS, Web, and Desktop**. For Gemma 4,
 the native function-call tokens are routed through the LiteRT-LM SDK chat-template
-path (use `ModelType.gemma4`) on a `.litertlm` model only. With MediaPipe `.task`
-(including the web `-web.task` builds) and with ONNX, a Gemma 4 chat gets the JSON
-tools prompt and parser of the prompt-based models; its calls there are not
-measured, so use a `.litertlm` model for Gemma 4 function calling. See
-[Capabilities](/docs/capabilities).
+path (use `ModelType.gemma4`) on a `.litertlm` model only. With a MediaPipe
+`.task` (including the web `-web.task` builds) and with ONNX, a Gemma 4 chat gets
+the JSON tools prompt and parser of the prompt-based models: measured on Gemma 4 E2B `-web.task` in Chrome (WebGPU, 6 cases: JSON calls, a `FunctionCallResponse` each, a normal answer after the tool result, no call on chit-chat; once a sentence before the tool result); Android/iOS `.task`, E4B web and ONNX not measured; `.litertlm` stays the recommended path. A Gemma 4
+`.bin` has no function calling. See [Capabilities](/docs/capabilities).
 
 With the [Built-in AI](/docs/builtin-ai) engine (`flutter_edge_ai_builtin_ai`)
 function calling is prompt-based rather than a native tool API — Gemini Nano

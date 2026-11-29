@@ -81,8 +81,9 @@ Adreno/Mali/PowerVR GPU. NPU, Web, and every unlisted row are refused.
   the prompt path. *Prompt*: `InferenceChat` describes the tools in the prompt
   and parses the call out of the reply, so it works with any model that follows
   the format.
-- **Gemma 4 function calling** is native on LiteRT-LM (`.litertlm`) only. On
-  MediaPipe and ONNX a Gemma 4 chat takes the prompt path, not measured there.
+- **Gemma 4 function calling** is native on LiteRT-LM (`.litertlm`) only. On a
+  MediaPipe `.task` and on ONNX a Gemma 4 chat takes the prompt path: measured on Gemma 4 E2B `-web.task` in Chrome (WebGPU, 6 cases: JSON calls, a `FunctionCallResponse` each, a normal answer after the tool result, no call on chit-chat; once a sentence before the tool result); Android/iOS `.task`, E4B web and ONNX not measured; `.litertlm` stays the recommended path.
+  A Gemma 4 `.bin` has no function calling.
 - **Audio on MediaPipe**: the engine passes audio on Android and iOS, but the
   `.task` files carry no audio encoder (Gemma 3n included); use a `.litertlm`
   model for audio.

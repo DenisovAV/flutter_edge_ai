@@ -186,9 +186,11 @@ enum Model implements InferenceModelInterface {
     maxTokens: 4096,
     maxNumImages: 4,
     isThinking: false, // MediaPipe web has no thinking API
-    // MediaPipe has no native tools; the chat's JSON tools prompt works here,
-    // but Gemma 4's calls on this build are not measured, so it stays off.
-    supportsFunctionCalls: false,
+    // MediaPipe has no native tools: the chat's JSON tools prompt and parser,
+    // measured on this file in Chrome (WebGPU, 6 cases: JSON calls, a
+    // FunctionCallResponse each, a normal answer after the tool result, no
+    // call on chit-chat; once a sentence before the tool result).
+    supportsFunctionCalls: true,
   ),
   gemma4_E4B_web(
     baseUrl:

@@ -47,7 +47,7 @@ void main() {
       // type, and on every other runtime, core's JSON tools prompt and parser
       // run. A `.bin` keeps the passthrough format it always had.
       for (final fileType in [null, ...ModelFileType.values]) {
-        final onLiteRtLm =
+        final passthrough =
             fileType == ModelFileType.litertlm ||
             fileType == ModelFileType.binary;
         expect(
@@ -55,7 +55,7 @@ void main() {
             ModelType.gemma4,
             fileType: fileType,
           ),
-          onLiteRtLm,
+          passthrough,
           reason: 'gemma4 with fileType $fileType',
         );
         expect(
@@ -63,7 +63,7 @@ void main() {
             ModelType.gemma4,
             fileType: fileType,
           ),
-          onLiteRtLm
+          passthrough
               ? isA<SdkPassthroughFunctionCallFormat>()
               : isA<JsonFunctionCallFormat>(),
           reason: 'gemma4 with fileType $fileType',

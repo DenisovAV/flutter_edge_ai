@@ -874,8 +874,7 @@ class InferenceChat {
       await _accountReply(
         committed,
         emittedFunctionCall: false,
-        onRebuildFailed: (error, stack) =>
-            _failedRebuild = (error: error, stack: stack),
+        throwRebuildFailure: false,
       );
     } catch (countError) {
       // The format's failure is what the caller acts on; a release build is
@@ -889,8 +888,8 @@ class InferenceChat {
     Error.throwWithStackTrace(failure, failureStack!);
   }
 
-  /// A session rebuild that failed after a structured reply whose own
-  /// failure was that turn's error, or in the trim before a message is sent.
+  /// A session rebuild that failed after a reply or in the trim before a
+  /// message is sent.
   /// The chat still holds the session it closed, so every later turn throws
   /// this instead of a misleading "session is closed", until [clearHistory]
   /// gets the chat a new session.
@@ -1268,6 +1267,10 @@ class InferenceChat {
           yield TextResponse(message);
           committed.addAll([?_commitText(message)]);
           _throwIfClosed(end);
+          await _accountReply(
+            committed,
+            emittedFunctionCall: emittedFunctionCall,
+          );
           return;
         }
         try {
@@ -1333,19 +1336,20 @@ class InferenceChat {
   /// before them), rebuilds the session when the context is nearly full, and
   /// starts a single-turn model's next turn on a fresh session.
   ///
-  /// With [onRebuildFailed], a failed rebuild goes to it instead of being
-  /// thrown; a failed count is thrown either way.
+  /// A failed rebuild is kept in [_failedRebuild], so every later call
+  /// throws it until [clearHistory], and is thrown here too unless
+  /// [throwRebuildFailure] is false. A failed count is thrown either way.
   Future<void> _accountReply(
     Iterable<Message> committed, {
     required bool emittedFunctionCall,
-    void Function(Object error, StackTrace stack)? onRebuildFailed,
+    bool throwRebuildFailure = true,
   }) async {
     Future<void> rebuild(Future<void> Function() step) async {
-      if (onRebuildFailed == null) return step();
       try {
         await step();
       } catch (error, stack) {
-        onRebuildFailed(error, stack);
+        _failedRebuild = (error: error, stack: stack);
+        if (throwRebuildFailure) rethrow;
       }
     }
 

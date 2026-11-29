@@ -11,8 +11,17 @@ import 'package:flutter_test/flutter_test.dart';
 final _image = Uint8List.fromList([1, 2, 3]);
 
 /// A session that counts one token per character and records what it gets.
-final class _Session extends InferenceModelSession {
-  _Session(this.reply);
+final class _Session extends InferenceModelSession with RawSdkResponseSession {
+  _Session(this.reply, {this.chunks, this.raw});
+
+  /// When set, the turn streams these instead of [reply] in one piece.
+  final List<String>? chunks;
+
+  /// What an SDK that parses tool calls itself reports for the turn.
+  final String? raw;
+
+  @override
+  String? get lastRawResponse => raw;
 
   /// What the next turn answers.
   String reply;
@@ -36,7 +45,7 @@ final class _Session extends InferenceModelSession {
     failWith = null;
     return EngineTurn(
       text: failure == null
-          ? Stream.value(reply)
+          ? Stream.fromIterable(chunks ?? [reply])
           : Stream<String>.error(failure),
       end: null,
     );
@@ -80,6 +89,8 @@ Object? _createFails;
 Future<(InferenceChat, List<_Session>)> _chat({
   required int maxTokens,
   String reply = 'bb',
+  List<String>? chunks,
+  String? raw,
   ChatTurnHooks? hooks,
   List<Tool> tools = const [],
   ModelType modelType = ModelType.gemmaIt,
@@ -89,7 +100,7 @@ Future<(InferenceChat, List<_Session>)> _chat({
   final chat = InferenceChat(
     sessionCreator: () async {
       if (_createFails case final error?) throw error;
-      final s = _Session(reply);
+      final s = _Session(reply, chunks: chunks, raw: raw);
       sessions.add(s);
       return s;
     },
@@ -110,6 +121,9 @@ Future<String> _reply(InferenceChat chat) async => [
   await for (final r in chat.generateChatResponseAsync())
     if (r is TextResponse) r.token,
 ].join();
+
+/// The tokens of what [s] was sent: one per character.
+int _held(_Session s) => s.staged.fold<int>(0, (sum, m) => sum + m.text.length);
 
 List<String> _texts(_Session s) => [for (final m in s.staged) m.text];
 
@@ -484,6 +498,79 @@ void main() {
       [for (final m in chat.fullHistory) m.type],
       isNot(contains(MessageType.toolCall)),
       reason: 'no call left waiting for an answer',
+    );
+  });
+
+  test('streamed: a {"message": ...} reply is counted', () async {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+    final (chat, sessions) = await _chat(
+      maxTokens: 100000,
+      reply: '{"message": "hi"}',
+      tools: [tool],
+    );
+    await chat.addQuery(const Message(text: 'time?', isUser: true));
+    await chat.generateChatResponseAsync().drain<void>();
+    expect(chat.fullHistory.last.text, 'hi');
+    expect(chat.currentTokens, _held(sessions.single) + 2);
+  });
+
+  test('streamed: a call that arrives in two chunks is counted', () async {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+    final (chat, sessions) = await _chat(
+      maxTokens: 100000,
+      chunks: ['{"name": "get_time", ', '"parameters": {}}'],
+      tools: [tool],
+    );
+    await chat.addQuery(const Message(text: 'time?', isUser: true));
+    expect(
+      await chat.generateChatResponseAsync().last,
+      isA<FunctionCallResponse>(),
+    );
+    final call = chat.fullHistory.last;
+    expect(call.type, MessageType.toolCall);
+    expect(chat.currentTokens, _held(sessions.single) + call.text.length);
+  });
+
+  for (final streamed in [true, false]) {
+    final path = streamed ? 'streamed' : 'blocking';
+    test('$path: a call the SDK parsed is counted as committed', () async {
+      const tool = Tool(name: 'runIntent', description: 'Runs an intent');
+      const raw =
+          '{"role":"assistant","tool_calls":[{"type":"function","function":'
+          '{"name":"runIntent","arguments":{"intent":"x"}}}]}';
+      final (chat, sessions) = await _chat(
+        maxTokens: 100000,
+        reply: raw,
+        raw: raw,
+        tools: [tool],
+        modelType: ModelType.gemma4,
+      );
+      await chat.addQuery(const Message(text: 'go', isUser: true));
+      final reply = streamed
+          ? await chat.generateChatResponseAsync().last
+          : await chat.generateChatResponse();
+      expect(reply, isA<FunctionCallResponse>());
+      final call = chat.fullHistory.last;
+      expect(call.type, MessageType.toolCall);
+      expect(chat.currentTokens, _held(sessions.single) + call.text.length);
+    });
+  }
+
+  test('a rebuild that fails after a reply is thrown by it and by the next '
+      'call', () async {
+    final (chat, _) = await _chat(maxTokens: 10);
+    await chat.addQuery(const Message(text: 'aa', isUser: true));
+    await _reply(chat); // 4 of 10
+    await chat.addQuery(const Message(text: 'cccc', isUser: true)); // 8
+    final failure = StateError('no session');
+    _createFails = failure;
+    // The reply reaches 10, and the rebuild after it fails.
+    await expectLater(_reply(chat), throwsA(same(failure)));
+    _createFails = null;
+    await expectLater(
+      chat.addQuery(const Message(text: 'y', isUser: true)),
+      throwsA(same(failure)),
+      reason: 'not the closed session\'s error',
     );
   });
 

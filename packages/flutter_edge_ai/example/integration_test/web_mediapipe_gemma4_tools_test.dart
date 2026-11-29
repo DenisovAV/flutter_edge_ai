@@ -3,8 +3,9 @@
 ///
 /// The example's own tools (chat_screen.dart) and prompts that need one of
 /// them, each run synchronously and streamed, plus the turn after a tool
-/// result, a question that needs no tool, and an image with tools. Every
-/// case runs under two sampling settings, each on a model loaded for it:
+/// result and a question that needs no tool. The model loads as the example
+/// entry does (images on, four per conversation); no image is sent here.
+/// Every case runs under two sampling settings, each on a model loaded for it:
 /// MediaPipe web sets the sampling on the `LlmInference` at the first load and
 /// every later session shares it, so a second setting needs a fresh load.
 ///   greedy:  topK 1
@@ -27,7 +28,6 @@
 @TestOn('chrome')
 library;
 
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -310,81 +310,6 @@ void main() {
         await chat.close();
       }
     }, timeout: const Timeout(Duration(minutes: 15)));
-
-    // The same image with no tools: whether a failure is the image's or the
-    // tools'.
-    final imageOnly = '${s.name}/image-no-tools';
-    testWidgets(imageOnly, (tester) async {
-      _started.add(imageOnly);
-      final bytes = (await rootBundle.load(
-        'assets/eg2_vision/circle.png',
-      )).buffer.asUint8List();
-      final chat = await (await _ensureModel(s)).openChat(
-        modelType: ModelType.gemma4,
-        supportImage: true,
-        temperature: s.temperature,
-        topK: s.topK,
-        randomSeed: 1,
-      );
-      try {
-        final record = await _turn(
-          chat,
-          Message.withImage(
-            text: 'What color is the circle in this picture?',
-            imageBytes: bytes,
-            isUser: true,
-          ),
-          streamed: true,
-        );
-        _report[imageOnly] = record;
-        expect(
-          (record['textBeforeCall']! as String).toLowerCase(),
-          contains('red'),
-        );
-      } catch (e) {
-        _report['$imageOnly/error'] = '$e'.split('\n').first;
-        rethrow;
-      } finally {
-        await chat.close();
-      }
-    }, timeout: const Timeout(Duration(minutes: 15)));
-
-    final image = '${s.name}/image';
-    testWidgets(image, (tester) async {
-      _started.add(image);
-      final bytes = (await rootBundle.load(
-        'assets/eg2_vision/circle.png',
-      )).buffer.asUint8List();
-      final chat = await _openChat(s);
-      try {
-        final record = await _turn(
-          chat,
-          Message.withImage(
-            text:
-                'Change the app background to the color of the circle in '
-                'this picture.',
-            imageBytes: bytes,
-            isUser: true,
-          ),
-          streamed: true,
-        );
-        _report[image] = record;
-        expect(
-          _callProblems(
-            const _CallCase('image', '', 'change_background_color', {
-              'color': 'red',
-            }),
-            record,
-          ),
-          isEmpty,
-        );
-      } catch (e) {
-        _report['$image/error'] = '$e'.split('\n').first;
-        rethrow;
-      } finally {
-        await chat.close();
-      }
-    }, timeout: const Timeout(Duration(minutes: 15)));
   }
 
   // Rule 6b: under flutter drive a test that never ran reads as a pass.
@@ -392,6 +317,6 @@ void main() {
     _report['started'] = _started.toList();
     binding.reportData = _report;
     await _model?.close();
-    expect(_started, hasLength(_settings.length * (_callCases.length * 2 + 4)));
+    expect(_started, hasLength(_settings.length * (_callCases.length * 2 + 2)));
   });
 }

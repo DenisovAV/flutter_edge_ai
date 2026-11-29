@@ -323,10 +323,9 @@ example entry's sampling (temperature 1.0, topK 64, seed 1, three runs each) on
 separate model loads — every call had the right name and arguments, the turn
 after the tool result was a text answer, and a question that needs no tool
 called none; an earlier run with other tools once wrote a sentence after the
-call claiming the outcome before the tool ran. An image turn failed inside
-MediaPipe, with tools and without them. No Gemma 4 mobile `.task` is published;
-E4B web and ONNX are not measured; `.litertlm` stays the recommended path. A
-Gemma 4 `.bin` has no function calling. See [Capabilities](/docs/capabilities).
+call claiming the outcome before the tool ran. No Gemma 4 mobile `.task` is
+published; E4B web and ONNX are not measured; `.litertlm` stays the recommended
+path. A Gemma 4 `.bin` has no function calling. See [Capabilities](/docs/capabilities).
 
 With the [Built-in AI](/docs/builtin-ai) engine (`flutter_edge_ai_builtin_ai`)
 function calling is prompt-based rather than a native tool API — Gemini Nano

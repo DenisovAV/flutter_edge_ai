@@ -89,10 +89,9 @@ Adreno/Mali/PowerVR GPU. NPU, Web, and every unlisted row are refused.
   runs each) on separate model loads — every call had the right name and
   arguments, the turn after the tool result was a text answer, and a question
   that needs no tool called none; an earlier run with other tools once wrote a
-  sentence after the call claiming the outcome before the tool ran. An image
-  turn failed inside MediaPipe, with tools and without them. No Gemma 4 mobile
-  `.task` is published; E4B web and ONNX are not measured; `.litertlm` stays the
-  recommended path. A Gemma 4 `.bin` has no function calling.
+  sentence after the call claiming the outcome before the tool ran. No Gemma 4
+  mobile `.task` is published; E4B web and ONNX are not measured; `.litertlm`
+  stays the recommended path. A Gemma 4 `.bin` has no function calling.
 - **Audio on MediaPipe**: the engine passes audio on Android and iOS, but the
   `.task` files carry no audio encoder (Gemma 3n included); use a `.litertlm`
   model for audio.

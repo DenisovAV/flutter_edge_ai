@@ -378,6 +378,8 @@ class EmbeddingInstallationBuilder {
   ///   names that backend. With no backend registered, only a container may
   ///   come without a tokenizer. A [fromHuggingFace] resolution is not asked
   ///   about: it must name its tokenizer or be a container
+  /// - [StateError] if a registered backend's `canHandle` throws; the error
+  ///   names that backend and the file
   /// - [ArgumentError] if a tokenizer is set for a self-contained container, which
   ///   carries its own
   /// - [UnsupportedError] if embedding backends are registered and none of

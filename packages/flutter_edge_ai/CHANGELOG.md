@@ -1,5 +1,5 @@
 ## Unreleased
-- Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`, `isSelfContained`), and may run on the caller's isolate.
+- Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`; such a spec is `isSelfContained`), and may run on the caller's isolate.
 - **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
 
 ## 2.8.0

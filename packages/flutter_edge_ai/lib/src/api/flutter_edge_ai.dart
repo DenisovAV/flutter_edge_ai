@@ -1012,8 +1012,9 @@ class FlutterEdgeAi {
   ///   (and media flags) to them yourself.
   ///
   /// Fails (as a failed future) with:
-  /// - [StateError] if no active embedding model is set, or no registered
-  ///   embedding backend can run it
+  /// - [StateError] if no active embedding model is set, no registered
+  ///   embedding backend can run it, or a backend's `canHandle` throws (the
+  ///   error names that backend)
   /// - `EmbeddingLoadException` if the model fails to load, or the engine
   ///   cannot serve a declared medium, or the model was installed without a
   ///   tokenizer file and the backend selected now needs one or fails to say

@@ -55,10 +55,11 @@ abstract base class EmbeddingBackendProvider {
   /// The default is core's rule: only a `.litertlm` or `.gguf` container
   /// carries its own tokenizer. Core asks only about specs that are not
   /// containers, so in practice the default answers `true`; it is written
-  /// as the rule so that it still answers right for a container. To load a file that is not a container without a tokenizer,
-  /// a backend does both: claims such a spec in [canHandle] — that is how
-  /// core finds it — and overrides this to answer `false`; it then loads the
-  /// spec with no tokenizer path. Pure and synchronous, like [canHandle]: no
+  /// as the rule so that it still answers right for a container. To load a
+  /// file that is not a container without a tokenizer, a backend does both:
+  /// claims such a spec in [canHandle] — that is how core finds it — and
+  /// overrides this to answer `false`; it then loads the spec with no
+  /// tokenizer path. Pure and synchronous, like [canHandle]: no
   /// file is opened; a throw fails the install, naming this backend.
   ///
   /// Decide by the install file name (`spec.files.first.filename`), not by

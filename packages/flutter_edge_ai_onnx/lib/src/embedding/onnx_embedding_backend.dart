@@ -24,11 +24,11 @@ final class OnnxEmbeddingBackend extends EmbeddingBackendProvider {
   /// platform-gated; it declines only a spec without a tokenizer file, which
   /// an ONNX embedder never runs): if it went false on an unsupported host,
   /// another backend could claim the `.onnx` file and fail deep inside its
-  /// own native load with a confusing error. So the platform gate lives in [describe],
-  /// which refuses loudly — same `_isSupportedHost` shape as `OnnxEngine`,
-  /// kept in lockstep with `hook/build.dart`'s platform table (macOS arm64,
-  /// Linux x64, Windows x64, Android arm64, iOS arm64; `Abi.iosArm64` covers
-  /// the device and the Apple-Silicon simulator).
+  /// own native load with a confusing error. So the platform gate lives in
+  /// [describe], which refuses loudly — same `_isSupportedHost` shape as
+  /// `OnnxEngine`, kept in lockstep with `hook/build.dart`'s platform table
+  /// (macOS arm64, Linux x64, Windows x64, Android arm64, iOS arm64;
+  /// `Abi.iosArm64` covers the device and the Apple-Silicon simulator).
   static bool get _isSupportedHost {
     if (debugForceUnsupportedHost == true) return false;
     final abi = Abi.current();
@@ -65,7 +65,8 @@ final class OnnxEmbeddingBackend extends EmbeddingBackendProvider {
       isOnnxEmbeddingFilename(spec.files.first.filename) &&
       !spec.isSelfContained;
 
-  /// An ONNX embedder always needs its `tokenizer.json`.
+  /// An ONNX embedder always needs its tokenizer file (`tokenizer.json` or a
+  /// SentencePiece model).
   @override
   bool needsTokenizerFile(EmbeddingModelSpec spec) => true;
 

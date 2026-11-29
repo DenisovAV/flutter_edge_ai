@@ -48,7 +48,8 @@ import 'installed_file_size.dart'
 /// reuse rule like any other caller.
 ///
 /// Throws [StateError] when no embedding spec is active or its files cannot be
-/// resolved, or when no registered backend can run it;
+/// resolved, when no registered backend can run it, or when a backend's
+/// `canHandle` throws (naming that backend);
 /// [EmbeddingLoadException] when the backend refuses the request or the model
 /// fails to load, and when the spec was installed without a tokenizer file
 /// and the backend selected now needs one (or fails to say);

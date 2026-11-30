@@ -48,9 +48,12 @@ Future<void> deleteWebStoredBytes(
   if (read.any((file) => file.filename == id)) return;
 
   final key = _cacheKeyOf(source);
-  // Read before anything is deleted: whether this file's bytes are in the
-  // Cache API, that is whether a cacheApi install stored them.
-  final inCache = key != null && await download.cacheService.hasEntry(key);
+  // Whether the Cache API held this file's own copy, read before it is
+  // deleted: an entry no other installed file or reader uses, so a cacheApi
+  // install of this file stored it. An entry under a shared key may be
+  // another file's (the same URL installed under another name, in another
+  // mode) and proves nothing about this one.
+  var ownCacheEntry = false;
   if (key != null) {
     final shared =
         read.any((file) => _cacheKeyOf(file.source) == key) ||
@@ -58,11 +61,16 @@ Future<void> deleteWebStoredBytes(
           (other) =>
               !removing.contains(other.id) && _cacheKeyOf(other.source) == key,
         );
-    if (!shared) await download.cacheService.deleteEntry(key);
+    if (!shared) {
+      ownCacheEntry = await download.cacheService.hasEntry(key);
+      await download.cacheService.deleteEntry(key);
+    }
   }
 
   // A streaming install keeps a network file in OPFS under its file name.
-  if (source is NetworkSource) await _deleteOpfsFile(id, inCache: inCache);
+  if (source is NetworkSource) {
+    await _deleteOpfsFile(id, ownCacheEntry: ownCacheEntry);
+  }
 }
 
 /// The key a web install of [source] stores its bytes under in the Cache
@@ -93,19 +101,22 @@ extension type _Directory._(JSObject _) implements JSObject {
 /// `navigator.storage.getDirectory`, or `removeEntry` answers NotFoundError.
 ///
 /// A SecurityError from `getDirectory()` is the user agent refusing the
-/// context storage. It is "no file" only when [inCache] (the Cache API,
-/// read strictly in this uninstall, holds this file): its bytes came from a
-/// cacheApi install, and the Cache API answering shows storage is not
-/// refused; OPFS alone is, as in a private window that offers no OPFS. Any
-/// other SecurityError may follow a streaming install that wrote the file
-/// before storage was refused, so it throws like every other failure, and
-/// the uninstall keeps the record and can be retried.
-Future<void> _deleteOpfsFile(String name, {required bool inCache}) async {
+/// context storage. It is "no file" only when [ownCacheEntry] (the Cache
+/// API, read strictly in this uninstall, held this file's own copy): its
+/// bytes came from a cacheApi install, and the Cache API answering shows
+/// storage is not refused; OPFS alone is, as in a private window that
+/// offers no OPFS. Any other SecurityError may follow a streaming install
+/// that wrote the file before storage was refused, so it throws like every
+/// other failure, and the uninstall keeps the record and can be retried.
+/// Which storage held a file is not recorded, so a file whose URL another
+/// installed file shares cannot be uninstalled on such a page until the
+/// other goes: it throws, and nothing is orphaned.
+Future<void> _deleteOpfsFile(String name, {required bool ownCacheEntry}) async {
   final storage = _storage;
   if (storage == null || !storage.has('getDirectory')) return;
   final opened = await _settle(storage.getDirectory());
   if (opened.error case final error?) {
-    if (inCache && error.name == 'SecurityError') return;
+    if (ownCacheEntry && error.name == 'SecurityError') return;
     throw StateError('OPFS could not be opened to delete $name: $error');
   }
   final removed = await _settle(

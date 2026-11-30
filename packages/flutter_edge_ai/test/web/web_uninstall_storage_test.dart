@@ -532,6 +532,29 @@ void main() {
       expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
       expect(await _cached(url), isFalse);
     });
+
+    test('an entry another file stored is no proof: its OPFS copy keeps the '
+        'record', () async {
+      // The same URL, as a in cacheApi, then as b after a restart in
+      // streaming: the cache holds a's copy, OPFS b's.
+      final url = _url([82, 83]);
+      const a = '${_mark}_cached.litertlm';
+      const b = '${_mark}_streamed.litertlm';
+      await _installLlm(url, a);
+      await restart(WebStorageMode.streaming);
+      await _installLlm(url, b);
+      expect(await _cached(url), isTrue);
+      expect(await _inOpfs(b), isTrue);
+
+      _refuseGetDirectory('SecurityError'.toJS);
+      await expectLater(FlutterEdgeAi.uninstallModel(b), throwsA(anything));
+      expect(await FlutterEdgeAi.isModelInstalled(b), isTrue);
+
+      _allowGetDirectory();
+      await FlutterEdgeAi.uninstallModel(b);
+      expect(await _inOpfs(b), isFalse);
+      expect(await _cached(url), isTrue, reason: 'a still uses it');
+    });
   });
 
   group('WebStorageMode.none', () {

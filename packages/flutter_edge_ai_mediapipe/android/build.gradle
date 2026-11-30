@@ -51,8 +51,13 @@ android {
     }
 
     testOptions {
-        unitTests.all {
+        unitTests.all { test ->
             useJUnitPlatform()
+            // Mockito's inline mock maker as a Java agent: self-attaching is
+            // deprecated on JDK 21 and goes away in a later JDK.
+            test.doFirst {
+                test.jvmArgs "-javaagent:${configurations.mockitoAgent.singleFile}"
+            }
 
             testLogging {
                 events "passed", "skipped", "failed", "standardOut", "standardError"
@@ -114,6 +119,12 @@ kotlin {
     }
 }
 
+def mockitoVersion = '5.25.0'
+
+configurations {
+    mockitoAgent
+}
+
 dependencies {
     // MediaPipe (.task) on-device LLM inference — bundled by this opt-in package.
     implementation 'com.google.mediapipe:tasks-genai:0.10.35'
@@ -123,7 +134,9 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.7.0'
     testImplementation 'org.jetbrains.kotlin:kotlin-test'
-    testImplementation 'org.mockito:mockito-core:5.0.0'
+    // 5.0.0's Byte Buddy (1.12.22) cannot instrument Java 21 classes.
+    testImplementation "org.mockito:mockito-core:$mockitoVersion"
+    mockitoAgent("org.mockito:mockito-core:$mockitoVersion") { transitive = false }
     testImplementation 'junit:junit:4.13.2'
     testRuntimeOnly 'org.junit.vintage:junit-vintage-engine:5.10.2'
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart';
 import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart';

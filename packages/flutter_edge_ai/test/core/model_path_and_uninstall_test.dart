@@ -831,6 +831,38 @@ void main() {
       });
     }
 
+    test('the active built-in OS model, which reads no file, stays open and '
+        'active when a record of its carrier name is uninstalled', () async {
+      final plugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+      final manager = FlutterEdgeAiPlugin.instance.modelManager;
+      await manager.ensureInitialized();
+      final copy = await downloaded('nano.task');
+      // A built-in model whose spec's carrier name is that record's.
+      final builtIn = InferenceModelSpec(
+        name: 'nano',
+        modelSource: NetworkSource('https://a.example/m/nano.task'),
+        modelType: ModelType.general,
+        fileType: ModelFileType.builtIn,
+      );
+      expect(builtIn.files.single.filename, 'nano.task');
+      await activateInstalledModel(manager, builtIn);
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_Engine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+      addTearDown(built.close);
+
+      await FlutterEdgeAi.uninstallModel('nano.task');
+
+      expect(built.isClosed, isFalse, reason: 'it reads no file');
+      expect(FlutterEdgeAi.activeModelSpec?.fileType, ModelFileType.builtIn);
+      expect(copy.existsSync(), isFalse);
+      expect(await records().isInstalled('nano.task'), isFalse);
+    });
+
     test('a model built from another file stays open', () async {
       final plugin = FlutterEdgeAiPlugin.instance;
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();

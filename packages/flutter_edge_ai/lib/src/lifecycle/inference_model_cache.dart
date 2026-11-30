@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/lifecycle/model_close_gate.dart';
 import 'package:flutter_edge_ai/src/model.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
@@ -252,7 +253,11 @@ class InferenceModelCache {
   static bool _builtFrom(
     InferenceModelIdentity identity,
     Set<String> filenames,
-  ) => identity.spec.files.any((file) => filenames.contains(file.filename));
+  ) =>
+      // A model that reads no file is built from none of them: its spec's
+      // file name is a carrier.
+      !readsNoFile(identity.spec) &&
+      identity.spec.files.any((file) => filenames.contains(file.filename));
 
   Future<InferenceModel> _build(
     InferenceModelIdentity identity,

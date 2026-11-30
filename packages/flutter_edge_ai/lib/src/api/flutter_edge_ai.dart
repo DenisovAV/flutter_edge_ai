@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
         TargetPlatform,
         visibleForTesting;
 import 'package:path/path.dart' as path;
+import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
     show FileIdentity, appFileLocator, compareFiles, filesUnder;
 import 'package:flutter_edge_ai/src/api/inference_installation_builder.dart';
@@ -1563,8 +1564,12 @@ class FlutterEdgeAi {
       refuseRemovingActive(sharing, activeModelsOf(manager));
       _refuseInferenceSharingCopy(sharing, modelId, manager);
       final active = manager.activeInferenceModel;
+      // A fileless model (a built-in OS model, ONNX on the web) reads none:
+      // its spec's file name is a carrier.
       final readsIt =
-          active != null && active.files.any((f) => f.filename == modelId);
+          active != null &&
+          !readsNoFile(active) &&
+          active.files.any((f) => f.filename == modelId);
       // Another role's active model reading this file was refused above;
       // on the web one may still read a file of the same cache key (installed
       // from the same URL under another name), and keeps the stored bytes.
@@ -1573,11 +1578,7 @@ class FlutterEdgeAi {
       final readers = kIsWeb
           ? activeModelsOf(manager)
                 .where(
-                  (m) =>
-                      !(readsIt && identical(m, active)) &&
-                      !(m is InferenceModelSpec &&
-                          (m.fileType == ModelFileType.builtIn ||
-                              m.fileType == ModelFileType.onnx)),
+                  (m) => !(readsIt && identical(m, active)) && !readsNoFile(m),
                 )
                 .toList()
           : const <ModelSpec>[];

@@ -1,3 +1,4 @@
+import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
 import 'package:flutter/foundation.dart';
@@ -677,13 +678,9 @@ class WebModelManager extends ModelFileManager
     // spec is another object), and fileless models (built-in OS models,
     // ONNX web text generation) read no stored file: their spec's name is a
     // carrier.
-    final readers = activeModelsOf(this).where(
-      (m) =>
-          m.type != spec.type &&
-          !(m is InferenceModelSpec &&
-              (m.fileType == ModelFileType.builtIn ||
-                  m.fileType == ModelFileType.onnx)),
-    );
+    final readers = activeModelsOf(
+      this,
+    ).where((m) => m.type != spec.type && !readsNoFile(m));
     final read = {
       for (final model in readers)
         for (final file in model.files) file.filename,

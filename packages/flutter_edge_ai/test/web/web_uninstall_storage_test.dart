@@ -1,0 +1,560 @@
+// On the web, uninstalling a model frees the bytes its install stored: the
+// Cache API entry (WebStorageMode.cacheApi; assets and bundled files too) or
+// the OPFS file (WebStorageMode.streaming, found in any mode). Bytes another
+// installed file or an active model still uses stay, a delete that fails
+// keeps the record so the uninstall can be retried, and WebStorageMode.none,
+// which stores nothing, deletes nothing.
+//
+// The test page loads neither of the page scripts an app loads, so the suite
+// evaluates web_page_script_stand_ins.js (the calls core makes on
+// cache_api.js and opfs_helper.js; test/core/web_page_script_stand_ins_test.dart
+// holds them to the real files). Model URLs are answered by a wrapped
+// `fetch`. The assertions read the Cache API and OPFS themselves, and the
+// suite touches only its own entries and files (names with
+// `uninstall_test`).
+//
+// tool/test_all.sh runs it under dart2js and dart2wasm; by hand:
+//   flutter test --platform chrome test/web/web_uninstall_storage_test.dart
+//   flutter test --platform chrome --wasm test/web/web_uninstall_storage_test.dart
+@TestOn('browser')
+library;
+
+import 'dart:js_interop';
+import 'dart:typed_data';
+
+import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
+import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
+import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
+import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _cacheName = 'flutter_gemma_models';
+
+/// What every name and URL this suite stores carries, so its clean-up
+/// leaves the origin's other entries and files alone.
+const _mark = 'uninstall_test';
+
+@JS('eval')
+external JSAny? _eval(JSString source);
+
+@JS('fetch')
+external JSPromise<_Response> _fetch(JSString url);
+
+extension type _Response._(JSObject _) implements JSObject {
+  external bool get ok;
+  external JSPromise<JSString> text();
+}
+
+@JS('__uninstallTest.serve')
+external void _serve(JSString url, JSUint8Array bytes);
+
+@JS('__uninstallTest.cacheHas')
+external JSPromise<JSBoolean> _cacheHas(JSString cache, JSString key);
+
+@JS('__uninstallTest.cachePut')
+external JSPromise<JSAny?> _cachePut(
+  JSString cache,
+  JSString key,
+  JSUint8Array bytes,
+);
+
+@JS('__uninstallTest.opfsHas')
+external JSPromise<JSBoolean> _opfsHas(JSString name);
+
+@JS('__uninstallTest.failNextCacheDelete')
+external void _failNextCacheDelete();
+
+@JS('__uninstallTest.failNextCacheMatch')
+external void _failNextCacheMatch();
+
+@JS('__uninstallTest.failNextGetDirectory')
+external void _failNextGetDirectory(JSString errorName);
+
+@JS('__uninstallTest.refuseGetDirectory')
+external void _refuseGetDirectory(JSString errorName);
+
+@JS('__uninstallTest.allowGetDirectory')
+external void _allowGetDirectory();
+
+@JS('__uninstallTest.failNextOpfsRemove')
+external void _failNextOpfsRemove();
+
+@JS('__uninstallTest.reset')
+external JSPromise<JSAny?> _reset(JSString cache, JSString mark);
+
+/// The suite's own helpers: model URLs `fetch` answers, reads of the Cache
+/// API and OPFS, one-shot failures, and a clean-up of this suite's entries.
+const _helpers = r'''
+const served = new Map();
+const realFetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  const url = typeof input === 'string' ? input : input.url;
+  const bytes = served.get(url);
+  if (bytes === undefined) return realFetch(input, init);
+  return Promise.resolve(new Response(bytes, {
+    status: 200,
+    headers: {'Content-Length': String(bytes.length)},
+  }));
+};
+const failOnce = (proto, name, error) => {
+  const real = proto[name];
+  proto[name] = function (...args) {
+    proto[name] = real;
+    return Promise.reject(error());
+  };
+};
+window.__uninstallTest = {
+  serve(url, bytes) { served.set(url, bytes); },
+  async cacheHas(cache, key) {
+    return (await (await caches.open(cache)).match(key)) !== undefined;
+  },
+  async cachePut(cache, key, bytes) {
+    await (await caches.open(cache)).put(key, new Response(bytes));
+  },
+  async opfsHas(name) {
+    const dir = await navigator.storage.getDirectory();
+    try { await dir.getFileHandle(name); return true; } catch (_) { return false; }
+  },
+  failNextCacheDelete() {
+    failOnce(Cache.prototype, 'delete', () => new Error('cache delete failed'));
+  },
+  failNextCacheMatch() {
+    failOnce(Cache.prototype, 'match', () => new Error('cache match failed'));
+  },
+  failNextGetDirectory(errorName) {
+    failOnce(StorageManager.prototype, 'getDirectory',
+      () => new DOMException('getDirectory failed', errorName));
+  },
+  refuseGetDirectory(errorName) {
+    const proto = StorageManager.prototype;
+    if (!proto.__realGetDirectory) proto.__realGetDirectory = proto.getDirectory;
+    proto.getDirectory = () =>
+      Promise.reject(new DOMException('getDirectory refused', errorName));
+  },
+  allowGetDirectory() {
+    const proto = StorageManager.prototype;
+    if (proto.__realGetDirectory) proto.getDirectory = proto.__realGetDirectory;
+  },
+  failNextOpfsRemove() {
+    failOnce(FileSystemDirectoryHandle.prototype, 'removeEntry',
+      () => new DOMException('removeEntry failed', 'InvalidStateError'));
+  },
+  async reset(cache, mark) {
+    const c = await caches.open(cache);
+    for (const request of await c.keys()) {
+      if (request.url.includes(mark)) await c.delete(request);
+    }
+    const dir = await navigator.storage.getDirectory();
+    for await (const name of dir.keys()) {
+      if (name.includes(mark)) await dir.removeEntry(name);
+    }
+  },
+};
+''';
+
+var _served = 0;
+
+/// A URL the page's `fetch` answers with [bytes].
+String _url(List<int> bytes, {String extension = 'litertlm'}) {
+  final url = 'https://models.test/${_mark}_f${_served++}.$extension';
+  _serve(url.toJS, Uint8List.fromList(bytes).toJS);
+  return url;
+}
+
+String _nameOf(String url) => Uri.parse(url).pathSegments.last;
+
+Future<bool> _cached(String key) async => (await _cacheHas(
+  _cacheName.toJS,
+  UrlUtils.normalizeUrl(key).toJS,
+).toDart).toDart;
+
+Future<void> _seedCache(String key, List<int> bytes) => _cachePut(
+  _cacheName.toJS,
+  UrlUtils.normalizeUrl(key).toJS,
+  Uint8List.fromList(bytes).toJS,
+).toDart;
+
+Future<bool> _inOpfs(String name) async =>
+    (await _opfsHas(name.toJS).toDart).toDart;
+
+Future<void> _installLlm(String url, String filename) =>
+    FlutterEdgeAi.installModel(
+      modelType: ModelType.gemma4,
+      fileType: ModelFileType.litertlm,
+    ).fromNetwork(url, filename: filename).install();
+
+final class _Backend extends EmbeddingBackendProvider {
+  const _Backend();
+
+  @override
+  String get name => 'Test backend';
+
+  @override
+  bool canHandle(EmbeddingModelSpec spec) => true;
+
+  @override
+  Future<EmbeddingPassDescriptor<Object>> describe(
+    EmbeddingModelSpec spec,
+    RuntimeConfig config,
+  ) => Future.error(UnsupportedError('these tests load nothing'));
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    _eval(_helpers.toJS);
+    final standIns = await _fetch('web_page_script_stand_ins.js'.toJS).toDart;
+    expect(standIns.ok, isTrue, reason: 'web_page_script_stand_ins.js');
+    _eval(await standIns.text().toDart);
+  });
+
+  /// A page start in [mode]: the services and the plugin, over the records
+  /// the previous start left, as after a reload.
+  Future<void> restart(WebStorageMode mode) async {
+    ServiceRegistry.reset();
+    await ServiceRegistry.initialize(webStorageMode: mode);
+    FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
+  }
+
+  Future<void> start(WebStorageMode mode) async {
+    await _reset(_cacheName.toJS, _mark.toJS).toDart;
+    SharedPreferences.setMockInitialValues({});
+    await restart(mode);
+  }
+
+  tearDown(() async {
+    EmbeddingRegistry.instance.reset();
+    ServiceRegistry.reset();
+    await _reset(_cacheName.toJS, _mark.toJS).toDart;
+  });
+
+  group('WebStorageMode.cacheApi', () {
+    setUp(() => start(WebStorageMode.cacheApi));
+
+    test('uninstallModel deletes the cache entry, and only its own', () async {
+      final a = _url([1, 2, 3]);
+      final b = _url([4, 5, 6]);
+      await _installLlm(a, '${_mark}_a.litertlm');
+      await _installLlm(b, '${_mark}_b.litertlm');
+      expect(await _cached(a), isTrue);
+      expect(await _cached(b), isTrue);
+
+      await FlutterEdgeAi.uninstallModel('${_mark}_a.litertlm');
+
+      expect(await _cached(a), isFalse, reason: 'a is uninstalled');
+      expect(await _cached(b), isTrue, reason: 'b is still installed');
+    });
+
+    test(
+      'an entry two installed files share stays until the last goes',
+      () async {
+        final url = _url([7, 8, 9]);
+        await _installLlm(url, '${_mark}_first.litertlm');
+        await _installLlm(url, '${_mark}_second.litertlm');
+
+        // second, installed last, is the active model: the one left, first,
+        // is only installed.
+        await FlutterEdgeAi.uninstallModel('${_mark}_second.litertlm');
+        expect(await _cached(url), isTrue, reason: 'first uses it');
+
+        await FlutterEdgeAi.uninstallModel('${_mark}_first.litertlm');
+        expect(await _cached(url), isFalse);
+      },
+    );
+
+    test('a LoRA uninstall deletes its entry, not the model\'s', () async {
+      final model = _url([50, 51]);
+      final lora = _url([52, 53], extension: 'bin');
+      final installed =
+          await FlutterEdgeAi.installModel(
+                modelType: ModelType.gemmaIt,
+                fileType: ModelFileType.task,
+              )
+              .fromNetwork(model, filename: '${_mark}_m.litertlm')
+              .withLora(ModelSource.network(lora))
+              .install();
+      final loraName = installed.spec.files
+          .singleWhere((f) => (f.source as NetworkSource).url == lora)
+          .filename;
+      expect(await _cached(lora), isTrue);
+
+      await FlutterEdgeAi.uninstallModel(loraName);
+
+      expect(await _cached(lora), isFalse);
+      expect(await _cached(model), isTrue);
+    });
+
+    test('an asset\'s entry, keyed by its asset path, is deleted', () async {
+      const path = 'models/${_mark}_asset.litertlm';
+      final key = ModelSource.asset(path) as AssetSource;
+      // Stored by an earlier install: this one finds it in the cache.
+      await _seedCache(key.normalizedPath, [60, 61]);
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      ).fromAsset(path).install();
+
+      await FlutterEdgeAi.uninstallModel('${_mark}_asset.litertlm');
+
+      expect(await _cached(key.normalizedPath), isFalse);
+    });
+
+    test('a bundled file\'s entry, keyed by its name, is deleted', () async {
+      const name = '${_mark}_bundled.litertlm';
+      await _seedCache(name, [62, 63]);
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      ).fromBundled(name).install();
+
+      await FlutterEdgeAi.uninstallModel(name);
+
+      expect(await _cached(name), isFalse);
+    });
+
+    test(
+      'a delete that fails keeps the record, and the retry frees the entry',
+      () async {
+        final url = _url([64, 65]);
+        const name = '${_mark}_fails.litertlm';
+        await _installLlm(url, name);
+
+        _failNextCacheDelete();
+        await expectLater(
+          FlutterEdgeAi.uninstallModel(name),
+          throwsA(anything),
+        );
+        expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
+        expect(await _cached(url), isTrue);
+
+        await FlutterEdgeAi.uninstallModel(name);
+        expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+        expect(await _cached(url), isFalse);
+      },
+    );
+
+    test(
+      'a cache that cannot be read is no missing entry: the record stays',
+      () async {
+        final url = _url([66, 67]);
+        const name = '${_mark}_unreadable.litertlm';
+        await _installLlm(url, name);
+
+        _failNextCacheMatch();
+        await expectLater(
+          FlutterEdgeAi.uninstallModel(name),
+          throwsA(anything),
+        );
+        expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
+
+        await FlutterEdgeAi.uninstallModel(name);
+        expect(await _cached(url), isFalse);
+      },
+    );
+  });
+
+  group('WebStorageMode.cacheApi, other roles', () {
+    setUp(() => start(WebStorageMode.cacheApi));
+
+    test('uninstallEmbedder deletes the model and tokenizer entries', () async {
+      EmbeddingRegistry.instance.registerAll([const _Backend()]);
+      final model = _url([10, 11], extension: 'tflite');
+      final tokenizer = _url([12, 13], extension: 'model');
+      final other = _url([14, 15]);
+      await _installLlm(other, '${_mark}_other.litertlm');
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork(model)
+          .tokenizerFromNetwork(tokenizer)
+          .install();
+      expect(await _cached(model), isTrue);
+      expect(await _cached(tokenizer), isTrue);
+
+      await FlutterEdgeAi.uninstallEmbedder();
+
+      expect(await _cached(model), isFalse);
+      expect(await _cached(tokenizer), isFalse);
+      expect(await _cached(other), isTrue, reason: 'another model\'s entry');
+    });
+
+    test('uninstallStt deletes its entries', () async {
+      final model = _url([20, 21], extension: 'tflite');
+      final tokenizer = _url([22, 23], extension: 'json');
+      await FlutterEdgeAi.installStt()
+          .modelFromNetwork(model)
+          .tokenizerFromNetwork(tokenizer)
+          .ofType(SttModelType.moonshine)
+          .install();
+      expect(await _cached(model), isTrue);
+
+      await FlutterEdgeAi.uninstallStt();
+
+      expect(await _cached(model), isFalse);
+      expect(await _cached(tokenizer), isFalse);
+    });
+
+    test(
+      'a file the active embedder reads stays until it is uninstalled too',
+      () async {
+        EmbeddingRegistry.instance.registerAll([const _Backend()]);
+        final url = _url([40, 41]);
+        final name = _nameOf(url);
+        await _installLlm(url, name);
+        // The same file, so the same record: now also the active embedder's.
+        await FlutterEdgeAi.installEmbedder().modelFromNetwork(url).install();
+
+        await FlutterEdgeAi.uninstallModel(name);
+
+        expect(await _cached(url), isTrue, reason: 'the embedder reads it');
+        final fileSystem =
+            ServiceRegistry.instance.fileSystemService as WebFileSystemService;
+        expect(fileSystem.getUrl(name), isNotNull, reason: 'its URL too');
+
+        // Its record went with the LLM's uninstall; the bytes go now.
+        await FlutterEdgeAi.uninstallEmbedder();
+
+        expect(await _cached(url), isFalse);
+      },
+    );
+  });
+
+  group('WebStorageMode.streaming', () {
+    setUp(() => start(WebStorageMode.streaming));
+
+    test('uninstallModel deletes the OPFS file, and only its own', () async {
+      await _installLlm(_url([1, 2, 3]), '${_mark}_a.litertlm');
+      await _installLlm(_url([4, 5, 6]), '${_mark}_b.litertlm');
+      expect(await _inOpfs('${_mark}_a.litertlm'), isTrue);
+      expect(await _inOpfs('${_mark}_b.litertlm'), isTrue);
+
+      await FlutterEdgeAi.uninstallModel('${_mark}_a.litertlm');
+
+      expect(await _inOpfs('${_mark}_a.litertlm'), isFalse);
+      expect(await _inOpfs('${_mark}_b.litertlm'), isTrue);
+    });
+
+    test(
+      'the OPFS file goes after a restart in WebStorageMode.cacheApi',
+      () async {
+        const name = '${_mark}_moved.litertlm';
+        await _installLlm(_url([70, 71]), name);
+        expect(await _inOpfs(name), isTrue);
+
+        await restart(WebStorageMode.cacheApi);
+        await FlutterEdgeAi.uninstallModel(name);
+
+        expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+        expect(await _inOpfs(name), isFalse);
+      },
+    );
+
+    test(
+      'an OPFS delete that fails keeps the record, and the retry frees it',
+      () async {
+        const name = '${_mark}_opfs_fails.litertlm';
+        await _installLlm(_url([72, 73]), name);
+
+        _failNextOpfsRemove();
+        await expectLater(
+          FlutterEdgeAi.uninstallModel(name),
+          throwsA(anything),
+        );
+        expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
+        expect(await _inOpfs(name), isTrue);
+
+        await FlutterEdgeAi.uninstallModel(name);
+        expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+        expect(await _inOpfs(name), isFalse);
+      },
+    );
+  });
+
+  group('OPFS that cannot be opened', () {
+    setUp(() => start(WebStorageMode.cacheApi));
+
+    test(
+      'an error opening it keeps the record, and the retry goes on',
+      () async {
+        final url = _url([74, 75]);
+        const name = '${_mark}_no_root.litertlm';
+        await _installLlm(url, name);
+
+        _failNextGetDirectory('InvalidStateError'.toJS);
+        await expectLater(
+          FlutterEdgeAi.uninstallModel(name),
+          throwsA(anything),
+        );
+        expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
+
+        await FlutterEdgeAi.uninstallModel(name);
+        expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+      },
+    );
+
+    test('a SecurityError is a context with no OPFS: a streaming record '
+        'goes too', () async {
+      // storage refused for the whole context: it can hold no OPFS file of
+      // this page, so the uninstall does not wait on one.
+      await start(WebStorageMode.streaming);
+      const name = '${_mark}_no_storage.litertlm';
+      await _installLlm(_url([76, 77]), name);
+
+      _failNextGetDirectory('SecurityError'.toJS);
+      await FlutterEdgeAi.uninstallModel(name);
+
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+    });
+  });
+
+  group('a page whose OPFS never opens', () {
+    // As a page in a private window can be: getDirectory() refused with
+    // SecurityError every time, while the Cache API works.
+    setUp(() async {
+      await start(WebStorageMode.cacheApi);
+      addTearDown(() => _allowGetDirectory());
+    });
+
+    test('a cacheApi install can still be uninstalled', () async {
+      final url = _url([78, 79]);
+      const name = '${_mark}_private.litertlm';
+      await _installLlm(url, name);
+
+      _refuseGetDirectory('SecurityError'.toJS);
+      await FlutterEdgeAi.uninstallModel(name);
+
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+      expect(await _cached(url), isFalse);
+    });
+  });
+
+  group('WebStorageMode.none', () {
+    setUp(() => start(WebStorageMode.none));
+
+    test('stores nothing, and its uninstall deletes nothing', () async {
+      final url = _url([1, 2, 3]);
+      await _installLlm(url, '${_mark}_a.litertlm');
+      expect(await _cached(url), isFalse);
+
+      await FlutterEdgeAi.uninstallModel('${_mark}_a.litertlm');
+      expect(
+        await FlutterEdgeAi.isModelInstalled('${_mark}_a.litertlm'),
+        isFalse,
+      );
+    });
+
+    test('an entry another mode stored stays', () async {
+      // Stored by a page in WebStorageMode.cacheApi, whose record this page
+      // (in-memory records) cannot see; the install here reads it.
+      final url = _url([4, 5, 6]);
+      await _seedCache(url, [4, 5, 6]);
+      await _installLlm(url, '${_mark}_b.litertlm');
+
+      await FlutterEdgeAi.uninstallModel('${_mark}_b.litertlm');
+
+      expect(await _cached(url), isTrue);
+    });
+  });
+}

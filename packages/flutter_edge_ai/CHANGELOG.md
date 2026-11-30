@@ -3,6 +3,7 @@
 - **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
 - **Breaking:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.
 - `InferenceChat` counts the user's text and every image, and trims before a turn too (#821).
+- Web uninstalls delete the model's Cache API entry or OPFS file, not only its record.
 
 ## 2.8.0
 - **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.

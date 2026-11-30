@@ -11,6 +11,9 @@ import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.d
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart';
 import 'package:flutter_edge_ai/src/model_management/restored_filename.dart';
+import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
+import 'package:flutter_edge_ai/src/api/install_expectations.dart'
+    show activeModelsOf;
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 
@@ -645,20 +648,37 @@ class WebModelManager extends ModelFileManager
     }
   }
 
-  /// Deletes a model
-  ///
-  /// Phase 5.5: Delegates to Modern API (ModelRepository) instead of
-  /// manually removing from state maps.
+  /// Deletes a model: for each file, the bytes the browser stores for it
+  /// (kept while another installed file or active model still reads them),
+  /// then its record, so a failure leaves the uninstall retryable.
   @override
   Future<void> deleteModel(ModelSpec spec) async {
     await _ensureInitialized();
 
-    // Phase 5: Delegate to Modern API
     final registry = ServiceRegistry.instance;
     final repository = registry.modelRepository;
+    final fileSystem = registry.fileSystemService as WebFileSystemService;
+    final removing = {for (final file in spec.files) file.filename};
+    // The caller closed the model built from [spec] and clears its identity
+    // after this; every other active model still reads its files.
+    final readers = activeModelsOf(this).where((m) => !identical(m, spec));
+    final read = {
+      for (final model in readers)
+        for (final file in model.files) file.filename,
+    };
 
-    // Delete all files in the spec from repository
     for (final file in spec.files) {
+      // Freed from the spec's own source: the record is gone already when
+      // an inference model's uninstall kept these bytes for this model.
+      await deleteWebStoredBytes(
+        file.filename,
+        file.source,
+        removing: removing,
+        readers: readers,
+      );
+      if (!read.contains(file.filename)) {
+        fileSystem.unregisterUrl(file.filename);
+      }
       await repository.deleteModel(file.filename);
     }
 
@@ -1154,8 +1174,8 @@ class WebModelManager extends ModelFileManager
   /// Clear browser cache for models
   ///
   /// Deletes all cached model data from browser Cache API.
-  /// This is separate from deleteModel() which only removes
-  /// installation records.
+  /// deleteModel() deletes one model's entries; this deletes every entry,
+  /// installed models' included.
   Future<void> clearCache() async {
     await _ensureInitialized();
 

@@ -70,6 +70,9 @@ external void _failNextCacheDelete();
 @JS('__uninstallTest.failNextCacheMatch')
 external void _failNextCacheMatch();
 
+@JS('__uninstallTest.failNextGetDirectory')
+external void _failNextGetDirectory(JSString errorName);
+
 @JS('__uninstallTest.failNextOpfsRemove')
 external void _failNextOpfsRemove();
 
@@ -114,6 +117,10 @@ window.__uninstallTest = {
   },
   failNextCacheMatch() {
     failOnce(Cache.prototype, 'match', () => new Error('cache match failed'));
+  },
+  failNextGetDirectory(errorName) {
+    failOnce(StorageManager.prototype, 'getDirectory',
+      () => new DOMException('getDirectory failed', errorName));
   },
   failNextOpfsRemove() {
     failOnce(FileSystemDirectoryHandle.prototype, 'removeEntry',
@@ -445,6 +452,44 @@ void main() {
         await FlutterEdgeAi.uninstallModel(name);
         expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
         expect(await _inOpfs(name), isFalse);
+      },
+    );
+  });
+
+  group('OPFS that cannot be opened', () {
+    setUp(() => start(WebStorageMode.cacheApi));
+
+    test(
+      'an error opening it keeps the record, and the retry goes on',
+      () async {
+        final url = _url([74, 75]);
+        const name = '${_mark}_no_root.litertlm';
+        await _installLlm(url, name);
+
+        _failNextGetDirectory('InvalidStateError'.toJS);
+        await expectLater(
+          FlutterEdgeAi.uninstallModel(name),
+          throwsA(anything),
+        );
+        expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
+
+        await FlutterEdgeAi.uninstallModel(name);
+        expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+      },
+    );
+
+    test(
+      'a SecurityError is a page with no OPFS: the uninstall goes on',
+      () async {
+        final url = _url([76, 77]);
+        const name = '${_mark}_no_storage.litertlm';
+        await _installLlm(url, name);
+
+        _failNextGetDirectory('SecurityError'.toJS);
+        await FlutterEdgeAi.uninstallModel(name);
+
+        expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+        expect(await _cached(url), isFalse);
       },
     );
   });

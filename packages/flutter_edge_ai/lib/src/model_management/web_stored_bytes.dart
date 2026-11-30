@@ -77,17 +77,24 @@ extension type _Directory._(JSObject _) implements JSObject {
 /// Deletes [name] from the root of the page's OPFS, where
 /// `opfs_helper.js` writes it, through OPFS itself rather than the helper,
 /// which a page in another mode may not load and which reads every error as
-/// "not there". No file is no error; any other failure throws. A page that
-/// cannot open OPFS (no `navigator.storage.getDirectory`, or a browser that
-/// refuses it, as private windows can) has no OPFS file to delete.
+/// "not there". Only a page that cannot have an OPFS file has none to
+/// delete: one without `navigator.storage.getDirectory`, or one whose
+/// `getDirectory()` rejects with SecurityError. The File System Standard
+/// rejects with SecurityError exactly when it cannot obtain the context's
+/// local storage bottle (https://fs.spec.whatwg.org/, `getDirectory()` step
+/// 2): the user agent gives this context no storage, so no install in it
+/// could have written there, and the records it reads are its own. No file
+/// (NotFoundError) is no error either. Any other failure throws, so the
+/// uninstall keeps the record and can be retried.
 Future<void> _deleteOpfsFile(String name) async {
   final storage = _storage;
   if (storage == null || !storage.has('getDirectory')) return;
   final _Directory root;
   try {
     root = await storage.getDirectory().toDart;
-  } catch (_) {
-    return;
+  } catch (e) {
+    if ('$e'.contains('SecurityError')) return;
+    throw StateError('OPFS could not be opened to delete $name: $e');
   }
   try {
     await root.removeEntry(name.toJS).toDart;

@@ -1125,6 +1125,17 @@ class MobileModelManager extends ModelFileManager
     final record = await repository.loadModel(filename);
     if (record != null && record.source is! FileSource) {
       await ModelFileSystemManager.deleteModelFile(filename);
+      // A directory model's member, kept for another active model by that
+      // model's directory's uninstall: the last one out removes the
+      // directory too.
+      if (filename.contains('/')) {
+        final parent = File(
+          await ModelFileSystemManager.getModelFilePath(filename),
+        ).parent;
+        if (await parent.exists() && await parent.list().isEmpty) {
+          await parent.delete();
+        }
+      }
     }
     await ModelFileSystemManager.forgetExternalFile(filename);
     if (record != null) await repository.deleteModel(filename);

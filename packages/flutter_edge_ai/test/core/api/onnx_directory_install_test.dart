@@ -473,6 +473,8 @@ void main() {
       final (manager, install, weights) = await installDir();
       await manager.activateInstalledModel(embedderOnMember());
 
+      // As uninstallModel does: the directory model's identity goes first.
+      await manager.clearActiveInferenceIdentity();
       await manager.deleteModel(install.spec);
 
       expect(weights.existsSync(), isTrue, reason: 'the embedder reads it');
@@ -482,6 +484,13 @@ void main() {
         isFalse,
         reason: 'the members nobody else reads go',
       );
+
+      // The reader's own uninstall takes the member, and the empty
+      // directory with it.
+      await FlutterEdgeAi.uninstallEmbedder();
+
+      expect(weights.existsSync(), isFalse);
+      expect(weights.parent.existsSync(), isFalse);
     });
 
     // Pins the alias check's null-aware element: names of the directory the

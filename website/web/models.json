@@ -769,8 +769,9 @@
      "cells": {
       "android_arm64": {
        "npu": {
-        "status": "documented",
-        "source": "website/content/docs/embeddings-and-rag.md@da9a3cb1f5803a9c766407bcb8681d9d03affa6f:388-389"
+        "status": "verified",
+        "source": "evidence/2026-11-30_android_arm64_galaxy-s26-ddp-m2q-36-sm8850.json",
+        "note": "Galaxy S26+ (DDP m2q-36, SM8850), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_arm64": {
@@ -1128,8 +1129,9 @@
      "cells": {
       "android_arm64": {
        "npu": {
-        "status": "documented",
-        "source": "website/content/docs/embeddings-and-rag.md@da9a3cb1f5803a9c766407bcb8681d9d03affa6f:388-389"
+        "status": "verified",
+        "source": "evidence/2026-11-30_android_arm64_galaxy-s26-ddp-m2q-36-sm8850.json",
+        "note": "Galaxy S26+ (DDP m2q-36, SM8850), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_arm64": {

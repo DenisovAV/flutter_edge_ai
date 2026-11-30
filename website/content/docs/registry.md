@@ -381,7 +381,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 | [npu-sm8550](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8550.litertlm)<br>208&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  | NPU&nbsp;⚪ |  |
 | [npu-sm8650](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8650.litertlm)<br>208&nbsp;MB | NPU&nbsp;✅ |  |  |  |  | NPU&nbsp;⚪ |  |
 | [npu-sm8750](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8750.litertlm)<br>188&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  | NPU&nbsp;⚪ |  |
-| [npu-sm8850](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8850.litertlm)<br>202&nbsp;MB | NPU&nbsp;📝 |  |  |  |  | NPU&nbsp;⚪ |  |
+| [npu-sm8850](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8850.litertlm)<br>202&nbsp;MB | NPU&nbsp;✅ |  |  |  |  | NPU&nbsp;⚪ |  |
 | [npu-tensor-g5](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Google_Tensor_G5.litertlm)<br>166&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  |  |  |
 | [npu-tensor-g6](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Google_Tensor_G6.litertlm)<br>200&nbsp;MB | NPU&nbsp;📝 |  |  |  |  |  |  |
 
@@ -397,7 +397,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 - Documented: [PR #702](https://github.com/DenisovAV/flutter_edge_ai/pull/702), Panther Lake run (native-v0.18.0-g).
 - Documented: the Embeddings & RAG page ([at da9a3cb](https://github.com/DenisovAV/flutter_edge_ai/blob/da9a3cb1f5803a9c766407bcb8681d9d03affa6f/website/content/docs/embeddings-and-rag.md#L389-L390)).
 - Verified on Android: Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
-- Documented: the Embeddings & RAG page ([at da9a3cb](https://github.com/DenisovAV/flutter_edge_ai/blob/da9a3cb1f5803a9c766407bcb8681d9d03affa6f/website/content/docs/embeddings-and-rag.md#L388-L389)).
+- Verified on Android: Galaxy S26+ (DDP m2q-36, SM8850), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 
 <a id="embeddinggemma-2-text-vision-440m"></a>
 
@@ -415,7 +415,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 | [npu-sm8550](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8550.litertlm)<br>466&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  | NPU&nbsp;⚪ |  |
 | [npu-sm8650](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8650.litertlm)<br>466&nbsp;MB | NPU&nbsp;✅ |  |  |  |  | NPU&nbsp;⚪ |  |
 | [npu-sm8750](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8750.litertlm)<br>447&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  | NPU&nbsp;⚪ |  |
-| [npu-sm8850](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8850.litertlm)<br>463&nbsp;MB | NPU&nbsp;📝 |  |  |  |  | NPU&nbsp;⚪ |  |
+| [npu-sm8850](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8850.litertlm)<br>463&nbsp;MB | NPU&nbsp;✅ |  |  |  |  | NPU&nbsp;⚪ |  |
 | [npu-tensor-g5](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Google_Tensor_G5.litertlm)<br>559&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  |  |  |
 | [npu-tensor-g6](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Google_Tensor_G6.litertlm)<br>513&nbsp;MB | NPU&nbsp;📝 |  |  |  |  |  |  |
 
@@ -429,7 +429,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 - Verified on Web: Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Documented: the Embeddings & RAG page ([at da9a3cb](https://github.com/DenisovAV/flutter_edge_ai/blob/da9a3cb1f5803a9c766407bcb8681d9d03affa6f/website/content/docs/embeddings-and-rag.md#L389-L390)).
 - Verified on Android: Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
-- Documented: the Embeddings & RAG page ([at da9a3cb](https://github.com/DenisovAV/flutter_edge_ai/blob/da9a3cb1f5803a9c766407bcb8681d9d03affa6f/website/content/docs/embeddings-and-rag.md#L388-L389)).
+- Verified on Android: Galaxy S26+ (DDP m2q-36, SM8850), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 
 <a id="embeddinggemma-300m"></a>
 

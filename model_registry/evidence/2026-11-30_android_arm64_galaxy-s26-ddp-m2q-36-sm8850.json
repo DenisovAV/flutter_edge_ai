@@ -1,0 +1,27 @@
+{
+  "schema_version": 2,
+  "date": "2026-11-30",
+  "host": "android_arm64",
+  "device": "Galaxy S26+ (DDP m2q-36, SM8850)",
+  "commit": "678d10cac3fc71a047d0f9fed1da790091820afb",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.1",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "dbce6e6d333fcc4aa3dce086a832dc2ed5df7eeeb9b06e2a863f1d535c006bf3",
+  "log_sha256": "807e797ea6ec3f462f9a18d6ed8adbd24ba766fdef77807ca55fc2cc7f9d3b40",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/npu-sm8850": {
+      "npu": [
+        "golden text ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/npu-sm8850": {
+      "npu": [
+        "text to image retrieval"
+      ]
+    }
+  }
+}

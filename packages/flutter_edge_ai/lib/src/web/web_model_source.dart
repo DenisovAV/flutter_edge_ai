@@ -15,8 +15,6 @@ import 'package:flutter_edge_ai/src/infrastructure/web_opfs_interop_stub.dart'
     if (dart.library.js_interop) 'package:flutter_edge_ai/src/infrastructure/web_opfs_service.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart';
-import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
-    show refuseForeignRecords;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show InferenceModelSpec;
 
@@ -118,9 +116,6 @@ class WebModelSourceResolver {
     }
     final paths = await _modelManager.getModelFilePaths(active);
     if (paths == null || paths.isEmpty) {
-      // A file a newer version of the app installed: say so, not that it
-      // is missing.
-      await refuseForeignRecords(active.files, operation: 'load');
       throw StateError('Model file paths not found for active model.');
     }
     final raw = paths[PreferencesKeys.installedModelFileName];

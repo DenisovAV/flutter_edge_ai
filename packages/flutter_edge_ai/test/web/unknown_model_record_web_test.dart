@@ -9,6 +9,9 @@ import 'dart:convert';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
+import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
+    show activateInstalledModel;
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_opfs_interop_stub.dart'
@@ -118,6 +121,43 @@ void main() {
       );
       expect(downloads.calls, isEmpty, reason: 'nothing requested or written');
       expect(prefs.getString('model_$id'), record);
+    },
+  );
+
+  test(
+    'a load of an STT model of its file is refused as a newer version\'s',
+    () async {
+      // Panel on #910: the web shell's createSttModel found no paths for it
+      // (isInstalled is false) and said "STT model file paths not found".
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
+      ServiceRegistry.reset();
+      addTearDown(ServiceRegistry.reset);
+      await ServiceRegistry.initialize();
+      final manager =
+          FlutterEdgeAiPlugin.instance.modelManager as WebModelManager;
+      await manager.ensureInitialized();
+      await activateInstalledModel(
+        manager,
+        SttModelSpec(
+          name: 'future-stt',
+          modelSource: ModelSource.network('https://example.com/$id'),
+          tokenizerSource: ModelSource.network(
+            'https://example.com/stt_tokenizer.json',
+          ),
+          sttModelType: SttModelType.moonshine,
+        ),
+      );
+
+      await expectLater(
+        FlutterEdgeAi.getActiveStt(),
+        throwsA(
+          isA<ModelStorageException>().having(
+            (e) => e.message,
+            'message',
+            contains('newer version of the app'),
+          ),
+        ),
+      );
     },
   );
 }

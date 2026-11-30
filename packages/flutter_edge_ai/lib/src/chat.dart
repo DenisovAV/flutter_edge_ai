@@ -255,7 +255,20 @@ class InferenceChat {
   }
 
   /// Tokens in use: the engine's count when its session keeps one
-  /// ([ChatTurnHooks.tokenCount]), else this chat's.
+  /// ([ChatTurnHooks.tokenCount]), else this chat's estimate — each queued
+  /// message's text as the session counts it, 257 per image, and each reply;
+  /// audio is not counted.
+  ///
+  /// When a message about to be queued takes the count to
+  /// `maxTokens - tokenBuffer`, the chat drops the oldest exchanges the model
+  /// holds and rebuilds its session from the rest before the message is sent;
+  /// when even dropping all of them would not make room, nothing is dropped
+  /// and the engine refuses the turn. A streamed or structured text reply
+  /// that reaches it trims after the reply; a plain (non-structured)
+  /// [generateChatResponse], and any reply that is a tool call, counts it and
+  /// leaves the trim to the next message, so a call and its response stay in
+  /// one session. A message queued while a streamed turn is still running
+  /// puts its trim off to the next turn. [fullHistory] keeps every message.
   int get currentTokens {
     final current = _sessionIfAny;
     return (current == null ? null : _hooks.tokenCount(_engine(current))) ??
@@ -309,51 +322,10 @@ class InferenceChat {
     _throwIfRebuildFailed();
     final hooked = _hooks.addQueryChunk(_engine(session), message);
     if (hooked != null) return hooked;
-    _stagedFrom ??= (
-      full: _fullHistory.length,
-      model: _modelHistory.length,
-      prefixes: _prefixes.length,
-      tokens: _currentTokens,
-      toolsInstructionSent: _toolsInstructionSent,
-    );
     var messageToSend = message;
 
     if (message.isUser && message.type == MessageType.text) {
       _warnIfNoToolPath(noTool);
-    }
-
-    // Only add tools prompt for the first user text message (not a tool response)
-    // and only if the model supports function calls.
-    // Runtime-injected declarations are exempt: when the runtime/SDK renders the
-    // tools itself (today the `tools_json` LiteRT-LM gets at conversation
-    // creation for Gemma 4 and for FunctionGemma on .litertlm; in future, e.g. a
-    // web Prompt API arm passing native `tools`), a Dart-side prompt injection
-    // would double-wrap them. Gated on [runtimeInjectsToolDeclarations], not a
-    // hardcoded model type.
-    if (message.isUser &&
-        message.type == MessageType.text &&
-        !_toolsInstructionSent &&
-        tools.isNotEmpty &&
-        !noTool &&
-        supportsFunctionCalls &&
-        toolChoice != ToolChoice.none &&
-        !runtimeInjectsToolDeclarations) {
-      _toolsInstructionSent = true;
-      final toolsPrompt = createToolsPrompt();
-
-      // Create tools prompt message for both storage and session
-      final toolsPromptMessage = Message(text: toolsPrompt, isUser: true);
-
-      // Send to session
-      await session.addQueryChunk(toolsPromptMessage);
-
-      // Store in _prefixes for replay
-      _prefixes.add(toolsPromptMessage);
-    } else if (!supportsFunctionCalls && tools.isNotEmpty && !noTool) {
-      // Log warning if model doesn't support function calls but tools are provided
-      edgeAiLog(
-        'WARNING: Model does not support function calls, but tools were provided. Tools will be ignored.',
-      );
     }
 
     // Qwen3: append /no_think to suppress thinking at model level when not
@@ -372,6 +344,65 @@ class InferenceChat {
         !message.text.endsWith(_noThinkSuffix)) {
       messageToSend = messageToSend.copyWith(
         text: '${messageToSend.text}$_noThinkSuffix',
+      );
+    }
+
+    // Only add tools prompt for the first user text message (not a tool response)
+    // and only if the model supports function calls.
+    // Runtime-injected declarations are exempt: when the runtime/SDK renders the
+    // tools itself (today the `tools_json` LiteRT-LM gets at conversation
+    // creation for Gemma 4 and for FunctionGemma on .litertlm; in future, e.g. a
+    // web Prompt API arm passing native `tools`), a Dart-side prompt injection
+    // would double-wrap them. Gated on [runtimeInjectsToolDeclarations], not a
+    // hardcoded model type.
+    final sendsToolsPrompt =
+        message.isUser &&
+        message.type == MessageType.text &&
+        !_toolsInstructionSent &&
+        tools.isNotEmpty &&
+        !noTool &&
+        supportsFunctionCalls &&
+        toolChoice != ToolChoice.none &&
+        !runtimeInjectsToolDeclarations;
+    final toolsPromptMessage = sendsToolsPrompt
+        ? Message(text: createToolsPrompt(), isUser: true)
+        : null;
+
+    // Sized before anything reaches the session, so a failed count sends
+    // nothing. A message (with the tools prompt going out before it) that
+    // would take the count to the limit first drops the oldest history, as
+    // a reply that reaches it does.
+    final toolsSize = toolsPromptMessage == null
+        ? 0
+        : await _tokensOf(toolsPromptMessage);
+    final size = await _tokensOf(messageToSend);
+    // A message queued while a streamed turn is still running (an app that
+    // answers a call inside its `await for`) must not rebuild the session
+    // that stream reads: the trim waits for the next turn.
+    if (_streaming) {
+      _trimDeferred = true;
+    } else {
+      await _trimBeforeTurn(messageToSend, incoming: toolsSize + size);
+    }
+
+    _stagedFrom ??= (
+      full: _fullHistory.length,
+      model: _modelHistory.length,
+      prefixes: _prefixes.length,
+      tokens: _currentTokens,
+      toolsInstructionSent: _toolsInstructionSent,
+    );
+
+    if (toolsPromptMessage != null) {
+      await session.addQueryChunk(toolsPromptMessage);
+      // Stored in _prefixes for replay, and counted, once it was sent.
+      _prefixes.add(toolsPromptMessage);
+      _currentTokens += toolsSize;
+      _toolsInstructionSent = true;
+    } else if (!supportsFunctionCalls && tools.isNotEmpty && !noTool) {
+      // Log warning if model doesn't support function calls but tools are provided
+      edgeAiLog(
+        'WARNING: Model does not support function calls, but tools were provided. Tools will be ignored.',
       );
     }
 
@@ -400,9 +431,7 @@ class InferenceChat {
       _modelHistory.add(messageToSend);
     }
 
-    if (message.hasImage) {
-      _currentTokens += 257;
-    }
+    _currentTokens += size;
   }
 
   /// Runs one generation and returns its answer: text or the tool call(s).
@@ -435,11 +464,13 @@ class InferenceChat {
   /// changes a chat's turns through [ChatTurnHooks].
   @nonVirtual
   Future<ModelResponse> generateChatResponse() async {
+    _throwIfRebuildFailed();
     if (responseFormat != null) {
-      return _collectResponses(_streamStructuredResponse());
+      return _collectResponses(_streamingTurn(_streamStructuredResponse));
     }
     final hooked = _hooks.responses(_engine(session), tokenBuffer: tokenBuffer);
     if (hooked != null) return _collectResponses(hooked);
+    await _runDeferredTrim();
     return _generateCoreResponse();
   }
 
@@ -502,6 +533,9 @@ class InferenceChat {
       _prefixes.length = staged.prefixes;
       _currentTokens = staged.tokens;
       _toolsInstructionSent = staged.toolsInstructionSent;
+      // A message queued during the turn (inside a streamed `await for`)
+      // staged after this point, which the lists no longer reach.
+      _stagedFrom = null;
       _lastTurnTakenBack = true;
     }
 
@@ -581,13 +615,27 @@ class InferenceChat {
     }
   }
 
+  /// A FunctionGemma call as the history keeps (and counts) it on every
+  /// path: from its `<start_function_call>` through `<end_function_call>`,
+  /// which is added when the stream ended before it. The streamed and the
+  /// blocking path see the same call split differently (the prefix may
+  /// stream as text, the closing tag after the call is complete).
+  static String _functionGemmaCallText(String text) {
+    final start = text.indexOf(functionGemmaStartCall);
+    final call = start < 0 ? text : text.substring(start);
+    return call.trimRight().endsWith(functionGemmaEndCall)
+        ? call
+        : '$call$functionGemmaEndCall';
+  }
+
   /// Records the model's text reply in the history; an empty one is not a
   /// turn worth recording (#325).
-  void _commitText(String text) {
-    if (text.isEmpty) return;
+  Message? _commitText(String text) {
+    if (text.isEmpty) return null;
     final chatMessage = Message(text: text, isUser: false);
     _fullHistory.add(chatMessage);
     _modelHistory.add(chatMessage);
+    return chatMessage;
   }
 
   /// Decision H (B90): a plain turn that the session's or model's close ended
@@ -646,8 +694,12 @@ class InferenceChat {
             text: cleanRaw,
             calls: allCalls,
           );
+          // Counted before it is committed: a failed count leaves no call
+          // in the history waiting for an answer.
+          final callTokens = await _tokensOf(toolCallMessage);
           _fullHistory.add(toolCallMessage);
           _modelHistory.add(toolCallMessage);
+          _currentTokens += callTokens;
           if (allCalls.length == 1) return allCalls.first;
           return ParallelFunctionCallResponse(calls: allCalls);
         }
@@ -676,11 +728,15 @@ class InferenceChat {
           'InferenceChat: Detected ${allCalls.length} function call(s) in sync response',
         );
         final toolCallMessage = Message.toolCall(
-          text: cleanedResponse,
+          text: _functionGemmaText
+              ? _functionGemmaCallText(cleanedResponse)
+              : cleanedResponse,
           calls: allCalls,
         );
+        final callTokens = await _tokensOf(toolCallMessage);
         _fullHistory.add(toolCallMessage);
         _modelHistory.add(toolCallMessage);
+        _currentTokens += callTokens;
         edgeAiLog(
           'InferenceChat: Added tool call to history: ${toolCallMessage.text}',
           level: EdgeAiLogLevel.verbose,
@@ -692,8 +748,10 @@ class InferenceChat {
       }
     }
 
-    // Regular text response
+    // Regular text response, counted as the streamed path counts it; the
+    // trim it may call for runs before the next message is sent.
     _commitText(cleanedResponse);
+    _currentTokens += await session.sizeInTokens(cleanedResponse);
 
     // Clear model history for single-turn models (e.g., FunctionGemma)
     if (_isSingleTurnModel) {
@@ -759,17 +817,22 @@ class InferenceChat {
   /// changes a chat's turns through [ChatTurnHooks].
   @nonVirtual
   Stream<ModelResponse> generateChatResponseAsync() {
+    // A rebuild that failed earlier is this turn's error, not the closed
+    // session's.
+    if (_failedRebuild case (:final error, :final stack)) {
+      return Stream.error(error, stack);
+    }
     _lastTurnTakenBack = false;
     // Without a session yet, core's stream fails when it is listened to, as
     // it always has.
     final current = _sessionIfAny;
     if (current != null && responseFormatOf(current) != null) {
-      return _streamStructuredResponse();
+      return _streamingTurn(_streamStructuredResponse);
     }
     return (current == null
             ? null
             : _hooks.responses(_engine(current), tokenBuffer: tokenBuffer)) ??
-        _streamCoreResponse();
+        _streamingTurn(_streamCoreResponse);
   }
 
   /// One turn of a chat with a [responseFormat], over core's structured
@@ -827,9 +890,9 @@ class InferenceChat {
     if (failure != null && _lastTurnTakenBack) {
       Error.throwWithStackTrace(failure, failureStack!);
     }
-    _commitText(response);
+    final committed = [?_commitText(response)];
     if (failure == null) {
-      await _accountReply(response, emittedFunctionCall: false);
+      await _accountReply(committed, emittedFunctionCall: false);
       return;
     }
     if (failure case IncompleteStructuredOutputException(end: TurnEnd.closed)) {
@@ -837,10 +900,9 @@ class InferenceChat {
     }
     try {
       await _accountReply(
-        response,
+        committed,
         emittedFunctionCall: false,
-        onRebuildFailed: (error, stack) =>
-            _failedRebuild = (error: error, stack: stack),
+        throwRebuildFailure: false,
       );
     } catch (countError) {
       // The format's failure is what the caller acts on; a release build is
@@ -854,11 +916,45 @@ class InferenceChat {
     Error.throwWithStackTrace(failure, failureStack!);
   }
 
-  /// A session rebuild that failed after a structured reply whose own
-  /// failure was that turn's error. The chat still holds the session it
-  /// closed, so every later turn throws this instead of a misleading "session
-  /// is closed", until [clearHistory] gets the chat a new session.
+  /// A session rebuild that failed after a reply or in the trim before a
+  /// message is sent.
+  /// The chat still holds the session it closed, so every later turn throws
+  /// this instead of a misleading "session is closed", until [clearHistory]
+  /// gets the chat a new session.
   ({Object error, StackTrace stack})? _failedRebuild;
+
+  /// Whether a streamed turn is running: messages queued meanwhile defer
+  /// their trim ([_trimDeferred]) to the next turn.
+  bool _streaming = false;
+
+  /// A trim that a message queued during a streamed turn put off.
+  bool _trimDeferred = false;
+
+  /// One streamed turn, [body], run after any trim a message queued during
+  /// the previous stream put off, and marked as running until it ends (by
+  /// completing, failing or being cancelled).
+  Stream<ModelResponse> _streamingTurn(
+    Stream<ModelResponse> Function() body,
+  ) async* {
+    await _runDeferredTrim();
+    _streaming = true;
+    try {
+      yield* body();
+    } finally {
+      _streaming = false;
+    }
+  }
+
+  /// The trim a message queued during a streamed turn put off: the stream
+  /// has ended, so the messages queued since (a tool response with its call
+  /// among them) are kept and replayed together.
+  Future<void> _runDeferredTrim() async {
+    if (!_trimDeferred) return;
+    // Cleared only once the trim ran: a count that throws leaves it for the
+    // retry, which must not send the queued messages over the limit.
+    await _trimBeforeTurn(null, incoming: 0);
+    _trimDeferred = false;
+  }
 
   void _throwIfRebuildFailed() {
     if (_failedRebuild case (:final error, :final stack)) {
@@ -869,6 +965,10 @@ class InferenceChat {
   Stream<ModelResponse> _streamCoreResponse() async* {
     edgeAiLog('InferenceChat: Starting async stream generation');
     final buffer = StringBuffer();
+
+    // The text this turn commits to the model's history, counted at its end
+    // (a tool call is counted when it is committed).
+    final committed = <Message>[];
 
     // Smart function handling mode - continuous scanning for JSON patterns
     String funcBuffer = '';
@@ -1031,11 +1131,20 @@ class InferenceChat {
                 // Add function call to history IMMEDIATELY (before yielding)
                 // so tool response from caller comes AFTER in history order
                 final toolCallMessage = Message.toolCall(
-                  text: funcBuffer,
+                  // FunctionGemma's prefix may have streamed before the
+                  // buffer started.
+                  text: _functionGemmaText
+                      ? _functionGemmaCallText('$buffer$funcBuffer')
+                      : funcBuffer,
                   calls: allCalls,
                 );
+                // Counted at its commit, before the yield, as the blocking path
+                // counts it: a consumer may stop at the call (`.first`, a
+                // `break`), and the stream then ends here.
+                final callTokens = await _tokensOf(toolCallMessage);
                 _fullHistory.add(toolCallMessage);
                 _modelHistory.add(toolCallMessage);
+                _currentTokens += callTokens;
                 edgeAiLog(
                   'InferenceChat: Added function call to history before yielding',
                 );
@@ -1169,8 +1278,13 @@ class InferenceChat {
             text: cleanRaw,
             calls: allCalls,
           );
+          // Counted at its commit, before the yield, as the blocking path
+          // counts it: a consumer may stop at the call (`.first`, a
+          // `break`), and the stream then ends here.
+          final callTokens = await _tokensOf(toolCallMessage);
           _fullHistory.add(toolCallMessage);
           _modelHistory.add(toolCallMessage);
+          _currentTokens += callTokens;
           if (allCalls.length == 1) {
             yield allCalls.first;
           } else {
@@ -1225,8 +1339,12 @@ class InferenceChat {
             level: EdgeAiLogLevel.verbose,
           );
           yield TextResponse(message);
-          _commitText(message);
+          committed.addAll([?_commitText(message)]);
           _throwIfClosed(end);
+          await _accountReply(
+            committed,
+            emittedFunctionCall: emittedFunctionCall,
+          );
           return;
         }
         try {
@@ -1239,11 +1357,18 @@ class InferenceChat {
             emittedFunctionCall = true;
             // Add function call to history IMMEDIATELY (before yielding)
             final toolCallMessage = Message.toolCall(
-              text: contentToCheck,
+              text: _functionGemmaText
+                  ? _functionGemmaCallText(contentToCheck)
+                  : contentToCheck,
               calls: allCalls,
             );
+            // Counted at its commit, before the yield, as the blocking path
+            // counts it: a consumer may stop at the call (`.first`, a
+            // `break`), and the stream then ends here.
+            final callTokens = await _tokensOf(toolCallMessage);
             _fullHistory.add(toolCallMessage);
             _modelHistory.add(toolCallMessage);
+            _currentTokens += callTokens;
             edgeAiLog(
               'InferenceChat: Added function call to history at end of stream',
             );
@@ -1276,44 +1401,54 @@ class InferenceChat {
     // stream stopped before any text token ends with response == '', and
     // that empty assistant turn would make later short replies come back
     // empty (#325).
-    if (!emittedFunctionCall) _commitText(response);
+    if (!emittedFunctionCall) committed.addAll([?_commitText(response)]);
     _throwIfClosed(end);
 
-    await _accountReply(response, emittedFunctionCall: emittedFunctionCall);
+    await _accountReply(committed, emittedFunctionCall: emittedFunctionCall);
 
     edgeAiLog(
       'InferenceChat: generateChatResponseAsync completed successfully',
     );
   }
 
-  /// After a committed reply: counts its tokens, rebuilds the session when
-  /// the context is nearly full, and starts a single-turn model's next turn
-  /// on a fresh session.
+  /// After a committed reply: counts the text it [committed] to the model's
+  /// history (a tool call is counted when it is committed), rebuilds the
+  /// session when the context is nearly full, and
+  /// starts a single-turn model's next turn on a fresh session. After a tool
+  /// call nothing is rebuilt: the trim waits until its response is queued,
+  /// so the two stay in one session, as on the blocking path.
   ///
-  /// With [onRebuildFailed], a failed rebuild goes to it instead of being
-  /// thrown; a failed count is thrown either way.
+  /// A failed rebuild is kept in [_failedRebuild], so every later call
+  /// throws it until [clearHistory], and is thrown here too unless
+  /// [throwRebuildFailure] is false. A failed count is thrown either way.
   Future<void> _accountReply(
-    String response, {
+    Iterable<Message> committed, {
     required bool emittedFunctionCall,
-    void Function(Object error, StackTrace stack)? onRebuildFailed,
+    bool throwRebuildFailure = true,
   }) async {
-    Future<void> rebuild(Future<void> Function() step) async {
-      if (onRebuildFailed == null) return step();
+    /// Whether [step] rebuilt the session; a failure is recorded, and
+    /// thrown unless [throwRebuildFailure] is false.
+    Future<bool> rebuild(Future<void> Function() step) async {
       try {
         await step();
+        return true;
       } catch (error, stack) {
-        onRebuildFailed(error, stack);
+        _failedRebuild = (error: error, stack: stack);
+        if (throwRebuildFailure) rethrow;
+        return false;
       }
     }
 
     edgeAiLog('InferenceChat: Calculating response tokens...');
-    final responseTokens = await session.sizeInTokens(response);
-    _currentTokens += responseTokens;
+    for (final message in committed) {
+      _currentTokens += await _tokensOf(message);
+    }
     edgeAiLog('InferenceChat: Current total tokens: $_currentTokens');
     final used = _hooks.tokenCount(_engine(session)) ?? _currentTokens;
-    if (used >= (maxTokens - tokenBuffer)) {
+    if (!emittedFunctionCall && used >= (maxTokens - tokenBuffer)) {
       edgeAiLog('InferenceChat: Token limit reached, recreating session...');
-      await rebuild(_recreateSessionWithReducedChunks);
+      // A recorded failure fails every later call: no second session.
+      if (!await rebuild(_recreateSessionWithReducedChunks)) return;
       edgeAiLog('InferenceChat: Session recreated successfully');
     }
 
@@ -1566,6 +1701,139 @@ class InferenceChat {
     return message is String ? message : null;
   }
 
+  /// What one image adds to [currentTokens], whatever the engine: a rough
+  /// figure, the same when a message is queued and when it is dropped.
+  static const _tokensPerImage = 257;
+
+  /// The images [message] carries, read as the engines read them:
+  /// [Message.images] when it has any, else [Message.imageBytes].
+  static int _imageCount(Message message) => message.images.isNotEmpty
+      ? message.images.length
+      : (message.imageBytes != null ? 1 : 0);
+
+  /// What [message] adds to [currentTokens]: its text as the session counts
+  /// it, plus [_tokensPerImage] per image. Audio is not counted.
+  Future<int> _tokensOf(Message message) async =>
+      await session.sizeInTokens(message.text) +
+      _imageCount(message) * _tokensPerImage;
+
+  /// How many of the oldest [_modelHistory] messages a trim may drop: none
+  /// of those queued for the coming turn, and none of the tool calls still
+  /// waiting for their responses, or answered by a response being queued
+  /// ([incoming] or a queued one): a response without its call poisons the
+  /// turns after it.
+  int _keepFrom(Message? incoming) {
+    var keep = _stagedFrom?.model ?? _modelHistory.length;
+    final answering =
+        incoming?.type == MessageType.toolResponse ||
+        (keep < _modelHistory.length &&
+            _modelHistory[keep].type == MessageType.toolResponse);
+    if (answering) {
+      while (keep > 0 &&
+          _modelHistory[keep - 1].type == MessageType.toolResponse) {
+        keep--;
+      }
+    }
+    while (keep > 0 && _modelHistory[keep - 1].type == MessageType.toolCall) {
+      keep--;
+    }
+    return keep;
+  }
+
+  /// How many of the oldest [_modelHistory] messages to drop, and the tokens
+  /// they hold, so that the count plus [incoming] is below
+  /// `maxTokens - tokenBuffer`, dropping only the first [keep] messages and
+  /// in whole exchanges (a tool call with the responses that follow it).
+  /// Every message is sized before anything changes, so a count that throws
+  /// leaves the chat as it was. With [mustFit], null when dropping all [keep]
+  /// would still not fit.
+  Future<({int count, int tokens})?> _planDrop({
+    required int incoming,
+    required int keep,
+    bool mustFit = false,
+  }) async {
+    final limit = maxTokens - tokenBuffer;
+    var count = 0;
+    var tokens = 0;
+    while (_currentTokens - tokens + incoming >= limit && count < keep) {
+      var end = count + 1;
+      if (_modelHistory[count].type == MessageType.toolCall) {
+        while (end < keep &&
+            (_modelHistory[end].type == MessageType.toolCall ||
+                _modelHistory[end].type == MessageType.toolResponse)) {
+          end++;
+        }
+      }
+      for (var i = count; i < end; i++) {
+        tokens += await _tokensOf(_modelHistory[i]);
+      }
+      count = end;
+    }
+    if (mustFit && _currentTokens - tokens + incoming >= limit) return null;
+    return (count: count, tokens: tokens);
+  }
+
+  /// Drops the first [count] [_modelHistory] messages, which hold [tokens];
+  /// the take-back point of the turn being queued moves with them.
+  void _drop(int count, int tokens) {
+    if (count == 0) return;
+    _modelHistory.removeRange(0, count);
+    _currentTokens -= tokens;
+    if (_stagedFrom case final staged?) {
+      _stagedFrom = (
+        full: staged.full,
+        model: staged.model - count,
+        prefixes: staged.prefixes,
+        tokens: staged.tokens - tokens,
+        toolsInstructionSent: staged.toolsInstructionSent,
+      );
+    }
+  }
+
+  /// A new session holding the prefixes and [_modelHistory].
+  Future<void> _replayIntoNewSession() async {
+    await session.close();
+    session = await sessionCreator!();
+    for (final prefix in _prefixes) {
+      await session.addQueryChunk(prefix);
+    }
+    for (final message in _modelHistory) {
+      await session.addQueryChunk(message);
+    }
+  }
+
+  /// Before [message] (and [incoming] tokens with it) is sent, or with no
+  /// message before a turn whose trim was put off: when that
+  /// takes the count to `maxTokens - tokenBuffer`, drops the oldest history
+  /// and rebuilds the session from the rest. Nothing is dropped when even
+  /// dropping all of it would not make room: the engine then refuses the
+  /// turn and the history stays. A rebuild that fails is thrown by every
+  /// later call, as after a reply, until [clearHistory].
+  Future<void> _trimBeforeTurn(
+    Message? message, {
+    required int incoming,
+  }) async {
+    final used = _hooks.tokenCount(_engine(session)) ?? _currentTokens;
+    if (used + incoming < maxTokens - tokenBuffer) return;
+    // A session that keeps the transcript itself owns what fits.
+    if (_hooks.history(_engine(session)) != null) return;
+    final keep = _keepFrom(message);
+    if (keep == 0) return;
+    final plan = await _planDrop(incoming: incoming, keep: keep, mustFit: true);
+    if (plan == null || plan.count == 0) return;
+    edgeAiLog('InferenceChat: Token limit reached before a turn, trimming...');
+    _drop(plan.count, plan.tokens);
+    try {
+      await _replayIntoNewSession();
+    } catch (error, stack) {
+      _failedRebuild = (error: error, stack: stack);
+      rethrow;
+    }
+  }
+
+  /// Rebuilds the session after a reply took the count to
+  /// `maxTokens - tokenBuffer`, from the history left after dropping its
+  /// oldest exchanges until the count is below it.
   Future<void> _recreateSessionWithReducedChunks() async {
     // A session that keeps the transcript itself is rebuilt from it: the
     // engine owns what fits its context.
@@ -1582,35 +1850,14 @@ class InferenceChat {
       return;
     }
 
-    while (_currentTokens >= (maxTokens - tokenBuffer) &&
-        _modelHistory.isNotEmpty) {
-      final removedMessage = _modelHistory.removeAt(0);
-      final size = await session.sizeInTokens(removedMessage.text);
-      _currentTokens -= size;
-
-      // Count all images (message.images can have multiple)
-      final imageCount = removedMessage.images.length;
-      if (imageCount > 0) {
-        _currentTokens -= imageCount * 257;
-      }
-    }
-
-    await session.close();
-    session = await sessionCreator!();
-
-    // Replay prefixes first (explicit prefix messages)
-    for (final prefix in _prefixes) {
-      await session.addQueryChunk(prefix);
-    }
-
-    // Then replay model history
-    for (final message in _modelHistory) {
-      await session.addQueryChunk(message);
-    }
+    final plan = (await _planDrop(incoming: 0, keep: _keepFrom(null)))!;
+    _drop(plan.count, plan.tokens);
+    await _replayIntoNewSession();
   }
 
   void _resetHistory() {
     _stagedFrom = null;
+    _trimDeferred = false;
     _fullHistory.clear();
     _prefixes.clear();
     _modelHistory.clear();
@@ -1633,6 +1880,9 @@ class InferenceChat {
         await addQueryChunk(message);
       }
       await _hooks.replayFinished(_engine(session));
+      // The replayed messages are history, not a turn being queued: a later
+      // trim may drop them and a failed turn does not take them back.
+      _stagedFrom = null;
     } catch (error, stack) {
       try {
         _resetHistory();

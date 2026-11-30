@@ -12,6 +12,8 @@ import 'package:fluttergemma_website/components/play_when_visible.dart'
     deferred as _play_when_visible;
 import 'package:fluttergemma_website/landing/sections/nav_bar.dart'
     deferred as _nav_bar;
+import 'package:fluttergemma_website/registry/registry_filters.dart'
+    deferred as _registry_filters;
 import 'package:fluttergemma_website/showcase/submit/submit_form.dart'
     deferred as _submit_form;
 import 'package:fluttergemma_website/showcase/showcase_browser.dart'
@@ -56,6 +58,10 @@ ClientOptions get defaultClientOptions => ClientOptions(
     'nav_bar': ClientLoader(
       (p) => _nav_bar.NavBar(),
       loader: _nav_bar.loadLibrary,
+    ),
+    'registry_filters': ClientLoader(
+      (p) => _registry_filters.RegistryFilters(),
+      loader: _registry_filters.loadLibrary,
     ),
     'showcase_browser': ClientLoader(
       (p) => _showcase_browser.ShowcaseBrowser(),

@@ -40,4 +40,11 @@ List<StyleRule> get docsFixes => [
       'html .docs .content .callout > span:last-child',
     ).styles(minWidth: Unit.zero),
   ]),
+  // On a phone the header's GitHub button, with the repository's full name,
+  // took 218 of 390px and wrapped the site title onto three lines. Below
+  // 480px the button keeps its icon, stars and forks, and the title one line.
+  css.media(MediaQuery.screen(maxWidth: 479.px), [
+    css('html .header .header-title span').styles(whiteSpace: WhiteSpace.noWrap),
+    css('html .header .github-button .github-info > span:first-child').styles(display: Display.none),
+  ]),
 ];

@@ -12,6 +12,8 @@ import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.d
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart'
     show ModelFileManager;
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
+    show refuseForeignRecords;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show EmbeddingModelSpec;
 import 'package:flutter_edge_ai/src/utils/file_names.dart'
@@ -241,6 +243,8 @@ Future<EmbeddingModel> loadActiveEmbedder({
         cache.model?.activeBackend != PreferredBackend.npu,
     prepare: (build) async {
       if (verifyInstalled && !await manager.isModelInstalled(active)) {
+        // A newer version of the app's file: say so, not that it is gone.
+        await refuseForeignRecords(active.files, operation: 'load');
         throw StateError(
           'The active embedding model (${active.name}) is no longer '
           'installed. Install it again with `FlutterEdgeAi.installEmbedder()`.',

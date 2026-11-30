@@ -892,6 +892,66 @@ void main() {
       expect(prefs.getString('model_model/a.onnx'), isNotNull);
     });
 
+    test('reports an unreadable directory of a directory model as a storage '
+        'failure', () async {
+      // Panel on #910: the identity walk lists the directory; a raw
+      // FileSystemException left uninstallModel.
+      final dir = Directory(path.join(await storage(), 'model'))..createSync();
+      File(path.join(dir.path, 'a.onnx')).writeAsBytesSync([1]);
+      final locked = Directory(path.join(dir.path, 'locked'))..createSync();
+      await Process.run('chmod', ['000', locked.path]);
+      addTearDown(() => Process.run('chmod', ['755', locked.path]));
+      await _store({
+        'model/a.onnx': {
+          'id': 'model/a.onnx',
+          'source': {'type': 'network', 'url': 'https://example.com/a.onnx'},
+          'installedAt': '2026-01-01T00:00:00.000',
+          'sizeBytes': 3,
+          'type': 'ModelType.inference',
+          'hasLoraWeights': false,
+        },
+        'decision.bin': _futureRecord(id: 'decision.bin'),
+      });
+
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('model'),
+        throwsA(isA<ModelStorageException>()),
+      );
+      expect(dir.existsSync(), isTrue);
+    });
+
+    test('does not walk a directory model\'s directory when no foreign '
+        'record exists', () async {
+      // Panel on #910: with no foreign name there is nothing to find.
+      final dir = Directory(path.join(await storage(), 'model'))..createSync();
+      File(path.join(dir.path, 'a.onnx')).writeAsBytesSync([1]);
+      final locked = Directory(path.join(dir.path, 'locked'))..createSync();
+      await Process.run('chmod', ['000', locked.path]);
+      addTearDown(() async {
+        if (locked.existsSync()) {
+          await Process.run('chmod', ['755', locked.path]);
+        }
+      });
+      await _store({
+        'model/a.onnx': {
+          'id': 'model/a.onnx',
+          'source': {'type': 'network', 'url': 'https://example.com/a.onnx'},
+          'installedAt': '2026-01-01T00:00:00.000',
+          'sizeBytes': 3,
+          'type': 'ModelType.inference',
+          'hasLoraWeights': false,
+        },
+      });
+
+      Object? error;
+      try {
+        await FlutterEdgeAi.uninstallModel('model');
+      } on Object catch (e) {
+        error = e;
+      }
+      expect('$error', isNot(contains('to check it holds no file of a newer')));
+    });
+
     test('counts a fromFile model in protectedFiles once', () async {
       // Codex on #910: its id and its source's base name are one name.
       final picked = File(path.join(await storage(), '..', 'picked.bin'))

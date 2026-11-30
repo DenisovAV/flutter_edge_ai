@@ -1785,6 +1785,11 @@ class FlutterEdgeAi {
   /// directory the uninstall deletes whole, though not by its string. An
   /// owned name stops it even on one of the model's [members]; a mention
   /// only off them. Native only: on web no model is a file in a directory.
+  ///
+  /// A hard link in the directory to a file a foreign record reads stops the
+  /// uninstall too, although deleting that entry would lose nothing (the
+  /// other link keeps the file): identity cannot tell the two entries apart,
+  /// and refusing errs on the side of the newer version's file.
   static Future<String?> _foreignFileInDirectory(
     String modelId,
     Set<String> members,
@@ -1793,19 +1798,28 @@ class FlutterEdgeAi {
     final registry = ServiceRegistry.instance;
     final repository = registry.modelRepository;
     final storage = await registry.fileSystemService.getModelStorageDirectory();
-    final files = await filesUnder(path.join(storage, modelId));
+    final ownedNames = await repository.listUnknownRecordOwnedFileNames();
+    final mentionedNames = await repository.listUnknownRecordFileNames();
+    // No foreign record: nothing to find, and no directory to walk.
+    if (ownedNames.isEmpty && mentionedNames.isEmpty) return null;
+    final directory = path.join(storage, modelId);
+    final List<String> files;
+    try {
+      files = await filesUnder(directory);
+    } on Exception catch (e) {
+      throw ModelStorageException(
+        'Cannot read $directory to check it holds no file of a newer version '
+            'of the app before uninstalling $modelId: $e',
+        e,
+        'uninstall',
+      );
+    }
     if (files.isEmpty) return null;
     final locate = await appFileLocator();
     String at(String name) =>
         path.isAbsolute(name) ? locate(name) : path.join(storage, name);
-    final owned = [
-      for (final name in await repository.listUnknownRecordOwnedFileNames())
-        (name, at(name)),
-    ];
-    final mentioned = [
-      for (final name in await repository.listUnknownRecordFileNames())
-        (name, at(name)),
-    ];
+    final owned = [for (final name in ownedNames) (name, at(name))];
+    final mentioned = [for (final name in mentionedNames) (name, at(name))];
     final memberFiles = [for (final m in members) path.join(storage, m)];
     Future<String?> firstReading(
       List<(String, String)> names,

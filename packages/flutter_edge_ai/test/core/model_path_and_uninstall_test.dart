@@ -36,6 +36,8 @@ import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
+import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
+    show activateInstalledModel;
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
     show debugAppContainerCanMove, debugBundledResourcesAreCopies;
@@ -765,6 +767,69 @@ void main() {
         reason: 'still the cached model',
       );
     });
+
+    for (final (name, shell) in [
+      ('mobile', FlutterEdgeAiMobile.new),
+      ('desktop', () => FlutterEdgeAiDesktop.instance),
+    ]) {
+      test('a model of a file a foreign record owns is refused as a newer '
+          'version\'s, not as missing ($name)', () async {
+        // Panel on #910: isModelInstalled(name) is true for it, so "not
+        // installed, use installModel()" contradicted it.
+        final plugin = FlutterEdgeAiPlugin.instance;
+        FlutterEdgeAiPlugin.instance = shell();
+        addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        await manager.ensureInitialized();
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([_Engine()]);
+        addTearDown(EngineRegistry.instance.reset);
+        File(await coreReadPath('future.task')).writeAsBytesSync(_modelBytes);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'model_future.task',
+          jsonEncode({
+            'id': 'future.task',
+            'source': {
+              'type': 'network',
+              'url': 'https://a.example/m/future.task',
+            },
+            'installedAt': '2026-12-01T10:00:00.000',
+            'sizeBytes': _modelBytes.length,
+            'type': 'ModelType.imageGen',
+            'hasLoraWeights': false,
+          }),
+        );
+        final index =
+            (jsonDecode(prefs.getString('model_index') ?? '[]') as List)
+                .cast<String>();
+        await prefs.setString(
+          'model_index',
+          jsonEncode([...index, 'future.task']),
+        );
+        await activateInstalledModel(
+          manager,
+          InferenceModelSpec(
+            name: 'future',
+            modelSource: ModelSource.network('https://a.example/m/future.task'),
+            modelType: ModelType.gemmaIt,
+            fileType: ModelFileType.task,
+          ),
+        );
+
+        await expectLater(
+          FlutterEdgeAi.getActiveModel(maxTokens: 1024),
+          throwsA(
+            isA<ModelStorageException>().having(
+              (e) => e.message,
+              'message',
+              contains('newer version of the app'),
+            ),
+          ),
+        );
+      });
+    }
 
     test('a model built from another file stays open', () async {
       final plugin = FlutterEdgeAiPlugin.instance;

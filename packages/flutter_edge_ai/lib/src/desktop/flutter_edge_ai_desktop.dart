@@ -18,7 +18,8 @@ import '../domain/platform_types.dart';
 import '../model.dart';
 import '../domain/model_source.dart';
 import '../registry/engine_registry.dart';
-import '../model_management/install_rule.dart' show requireInstalledAsSpecified;
+import '../model_management/install_rule.dart'
+    show refuseForeignRecords, requireInstalledAsSpecified;
 import '../registry/inference_engine_provider.dart';
 import '../registry/multi_model_engine.dart';
 import '../registry/stt_registry.dart';
@@ -233,6 +234,9 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
       // Verify model is installed
       final isInstalled = await _modelManager.isModelInstalled(spec);
       if (!isInstalled) {
+        // A file a newer version of the app installed is installed, but not
+        // as a model of this release: say so, not that it is missing.
+        await refuseForeignRecords(spec.files, operation: 'load');
         throw Exception(
           active
               ? 'Active model is no longer installed'

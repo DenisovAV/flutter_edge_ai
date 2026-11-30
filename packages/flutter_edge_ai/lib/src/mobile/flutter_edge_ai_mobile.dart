@@ -232,6 +232,9 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     if (!isBuiltIn) {
       final isModelInstalled = await manager.isModelInstalled(spec);
       if (!isModelInstalled) {
+        // A file a newer version of the app installed is installed, but not
+        // as a model of this release: say so, not that it is missing.
+        await refuseForeignRecords(spec.files, operation: 'load');
         throw Exception(
           active
               ? 'Active model is no longer installed. Use the `modelManager` to load the model first'
@@ -392,6 +395,7 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     if (activeModel != null) {
       final isModelInstalled = await manager.isModelInstalled(activeModel);
       if (!isModelInstalled) {
+        await refuseForeignRecords(activeModel.files, operation: 'load');
         throw Exception(
           'Active STT model is no longer installed. Use the `modelManager` to load the model first',
         );

@@ -251,7 +251,8 @@ class WebModelManager extends ModelFileManager
 
     final repository = ServiceRegistry.instance.modelRepository;
     // A newer version of the app holds either name: migrate nothing, write no
-    // record over it (isInstalled is true for its record).
+    // record over it (isInstalled is false for its record, which a migration
+    // would otherwise read as a free name).
     if (await repository.isUnknownRecord(persistedFilename) ||
         await repository.isUnknownRecord(namespaced)) {
       return persistedFilename;
@@ -926,6 +927,11 @@ class WebModelManager extends ModelFileManager
       await _activateModel(spec);
       return;
     }
+
+    // Before any request: a file a newer version of the app installed is
+    // not this release's to download over (isInstalled is false for it).
+    // The fileless specs above read no stored file; their name is a carrier.
+    await refuseForeignRecords(spec.files);
 
     // Phase 5: Delegate to ServiceRegistry (Modern API)
     final registry = ServiceRegistry.instance;

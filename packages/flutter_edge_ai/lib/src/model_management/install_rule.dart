@@ -82,8 +82,12 @@ Future<Set<String>> _storagePaths(List<String> names) async {
 /// ([foreignRecordOwnedStoragePaths]: its id, or its `file` source's path),
 /// before any byte is downloaded or written. A name such a record only
 /// mentions does not stop the install: it is its owner's to remove and
-/// install again.
-Future<void> refuseForeignRecords(List<ModelFile> files) async {
+/// install again. [operation] names what is refused (`install`, or `load`
+/// where a model of such a file was asked for).
+Future<void> refuseForeignRecords(
+  List<ModelFile> files, {
+  String operation = 'install',
+}) async {
   final registry = ServiceRegistry.instance;
   final repository = registry.modelRepository;
   final foreignPaths = await foreignRecordOwnedStoragePaths();
@@ -112,7 +116,7 @@ Future<void> refuseForeignRecords(List<ModelFile> files) async {
       throw ModelStorageException(
         foreignRecordMessage(file.filename),
         null,
-        'install',
+        operation,
       );
     }
   }

@@ -62,6 +62,21 @@ Future<void> deleteWebStoredBytes(
   if (source is NetworkSource) await _deleteOpfsFile(id);
 }
 
+/// Whether another installed record than [id] stores its bytes under
+/// [source]'s cache key: then an uninstall of [id] leaves them, and only
+/// its record goes (two records naming one file, as for the app's own file
+/// natively).
+Future<bool> webStoredBytesSharedByAnother(
+  String id,
+  ModelSource source,
+) async {
+  final key = _cacheKeyOf(source);
+  if (key == null) return false;
+  return (await ServiceRegistry.instance.modelRepository.listInstalled()).any(
+    (other) => other.id != id && _cacheKeyOf(other.source) == key,
+  );
+}
+
 /// The key a web install of [source] stores its bytes under in the Cache
 /// API, as the source handlers pass it; null for a source that stores none
 /// (a file the app serves itself).

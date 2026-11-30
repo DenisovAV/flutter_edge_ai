@@ -232,6 +232,51 @@ void main() {
     await _reset(_cacheName.toJS, _mark.toJS).toDart;
   });
 
+  void sharedEntryAlias(WebStorageMode mode) {
+    // Two records of one URL share its cache entry, and the bytes stay
+    // while either is installed: uninstalling one removes only its record
+    // and is not refused, though the active embedder reads the same bytes
+    // under the other name.
+    test('a record sharing the cache entry with the active embedder\'s goes '
+        'alone: the embedder stays open, the bytes stay ($mode)', () async {
+      EmbeddingRegistry.instance.registerAll([const _LoadingBackend()]);
+      final model = _url([60, 61], extension: 'tflite');
+      final tokenizer = _url([62, 63], extension: 'json');
+      Future<EmbeddingModel> install(String name) async {
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork(model, filename: '${_mark}_$name.tflite')
+            .tokenizerFromNetwork(tokenizer, filename: '${_mark}_$name.json')
+            .install();
+        return FlutterEdgeAi.getActiveEmbedder();
+      }
+
+      final first = await install('first');
+      final second = await install('second');
+      // Each record gets a blob URL of its own, so the second is built anew:
+      // on the web no embedder opens one path under two names.
+      expect(second, isNot(same(first)));
+
+      await FlutterEdgeAi.uninstallModel('${_mark}_first.tflite');
+
+      expect(second.isClosed, isFalse, reason: 'the active embedder');
+      if (mode != WebStorageMode.none) {
+        expect(await _cached(model), isTrue, reason: 'second still uses it');
+      }
+      expect(
+        await FlutterEdgeAi.isModelInstalled('${_mark}_first.tflite'),
+        isFalse,
+      );
+      await FlutterEdgeAi.uninstallEmbedder();
+      expect(await _cached(model), isFalse);
+    });
+  }
+
+  group('WebStorageMode.cacheApi, a shared entry', () {
+    setUp(() => start(WebStorageMode.cacheApi));
+
+    sharedEntryAlias(WebStorageMode.cacheApi);
+  });
+
   group('WebStorageMode.cacheApi', () {
     setUp(() => start(WebStorageMode.cacheApi));
 
@@ -396,29 +441,37 @@ void main() {
       expect(await _cached(tokenizer), isFalse);
     });
 
-    test(
-      'a file the active embedder reads stays until it is uninstalled too',
-      () async {
-        EmbeddingRegistry.instance.registerAll([const _Backend()]);
-        final url = _url([40, 41]);
-        final name = _nameOf(url);
-        await _installLlm(url, name);
-        // The same file, so the same record: now also the active embedder's.
-        await FlutterEdgeAi.installEmbedder().modelFromNetwork(url).install();
+    test('a file the active embedder reads is refused by uninstallModel, and '
+        'its bytes stay', () async {
+      EmbeddingRegistry.instance.registerAll([const _Backend()]);
+      final url = _url([40, 41]);
+      final name = _nameOf(url);
+      await _installLlm(url, name);
+      // The same file, so the same record: now also the active embedder's.
+      await FlutterEdgeAi.installEmbedder().modelFromNetwork(url).install();
 
-        await FlutterEdgeAi.uninstallModel(name);
+      await expectLater(
+        FlutterEdgeAi.uninstallModel(name),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('FlutterEdgeAi.uninstallEmbedder()'),
+          ),
+        ),
+      );
 
-        expect(await _cached(url), isTrue, reason: 'the embedder reads it');
-        final fileSystem =
-            ServiceRegistry.instance.fileSystemService as WebFileSystemService;
-        expect(fileSystem.getUrl(name), isNotNull, reason: 'its URL too');
+      expect(await _cached(url), isTrue, reason: 'the embedder reads it');
+      final fileSystem =
+          ServiceRegistry.instance.fileSystemService as WebFileSystemService;
+      expect(fileSystem.getUrl(name), isNotNull, reason: 'its URL too');
 
-        // Its record went with the LLM's uninstall; the bytes go now.
-        await FlutterEdgeAi.uninstallEmbedder();
+      // The embedder's uninstall takes the record; the active LLM still
+      // reads the bytes, which stay.
+      await FlutterEdgeAi.uninstallEmbedder();
 
-        expect(await _cached(url), isFalse);
-      },
-    );
+      expect(await _cached(url), isTrue, reason: 'the LLM reads it');
+    });
   });
 
   group('WebStorageMode.streaming', () {
@@ -533,6 +586,8 @@ void main() {
   group('WebStorageMode.none', () {
     setUp(() => start(WebStorageMode.none));
 
+    sharedEntryAlias(WebStorageMode.none);
+
     test('stores nothing, and its uninstall deletes nothing', () async {
       final url = _url([1, 2, 3]);
       await _installLlm(url, '${_mark}_a.litertlm');
@@ -557,4 +612,41 @@ void main() {
       expect(await _cached(url), isTrue);
     });
   });
+}
+
+/// An embedder that loads: the web shell builds it inline.
+final class _LoadingBackend extends EmbeddingBackendProvider {
+  const _LoadingBackend();
+
+  @override
+  String get name => 'Loading test backend';
+
+  @override
+  bool canHandle(EmbeddingModelSpec spec) => true;
+
+  @override
+  Future<EmbeddingPassDescriptor<Object>> describe(
+    EmbeddingModelSpec spec,
+    RuntimeConfig config,
+  ) async => const EmbeddingPassDescriptor<String>(
+    engineTag: 'Test',
+    factory: _buildPass,
+    config: 'test',
+    activeBackend: PreferredBackend.cpu,
+  );
+}
+
+EmbeddingPass _buildPass(String _) => _Pass();
+
+final class _Pass extends EmbeddingPass {
+  @override
+  Future<EmbeddingPassInfo> load() async =>
+      const EmbeddingPassInfo(dimension: 3);
+
+  @override
+  Future<List<double>> embed(EmbeddingInput input, TaskType taskType) async =>
+      const [1.0, 0.0, 0.0];
+
+  @override
+  Future<void> close() async {}
 }

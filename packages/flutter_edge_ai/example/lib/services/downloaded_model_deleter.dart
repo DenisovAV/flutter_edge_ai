@@ -15,6 +15,9 @@ class DownloadedModelDeleter {
     // A `.litertlm` bundle carries its own tokenizer: nothing else to remove.
     if (tokenizerId == null || tokenizerId == installedId) return false;
     if (!await FlutterEdgeAi.isModelInstalled(tokenizerId)) return false;
+    // The active embedder goes through uninstallEmbedder, which removes its
+    // tokenizer whether or not another installed model shares it.
+    if (isActiveEmbeddingArtifact(installedId)) return true;
 
     return !await isEmbeddingTokenizerStillNeeded(
       tokenizerFilename: tokenizerId,
@@ -22,9 +25,36 @@ class DownloadedModelDeleter {
     );
   }
 
+  /// Whether deleting [installedId] also removes the embedding model it
+  /// belongs to: the active embedder's tokenizer goes through
+  /// uninstallEmbedder with its model, since core refuses to delete a file
+  /// the active embedder reads.
+  static bool willUninstallModelWithTokenizer(String installedId) {
+    final match = resolveCatalog(installedId);
+    return match is EmbeddingMatch &&
+        match.isTokenizer &&
+        isActiveEmbeddingArtifact(installedId);
+  }
+
   static Future<void> delete(String installedId) async {
     if (loadedModelIds().contains(installedId)) {
       await DownloadedModelLoader.unloadAllInMemory();
+    }
+    // uninstallModel refuses a file the active embedder, STT or TTS model
+    // reads (its tokenizer too): that role's uninstall closes the model
+    // before its files go and clears its identity after.
+    if (isActiveEmbeddingArtifact(installedId)) {
+      await FlutterEdgeAi.uninstallEmbedder();
+      await clearEmbeddingCatalogProvenance();
+      return;
+    }
+    if (_reads(FlutterEdgeAi.activeSttSpec, installedId)) {
+      await FlutterEdgeAi.uninstallStt();
+      return;
+    }
+    if (_reads(FlutterEdgeAi.activeTtsSpec, installedId)) {
+      await FlutterEdgeAi.uninstallTts();
+      return;
     }
 
     final match = resolveCatalog(installedId);
@@ -54,9 +84,9 @@ class DownloadedModelDeleter {
     if (activeInferenceModelId() == installedId) {
       await FlutterEdgeAi.clearActiveInferenceIdentity();
     }
-    if (isActiveEmbeddingArtifact(installedId)) {
-      await FlutterEdgeAi.clearActiveEmbeddingIdentity();
-      await clearEmbeddingCatalogProvenance();
-    }
   }
+
+  /// Whether the active [spec] reads [installedId].
+  static bool _reads(ModelSpec? spec, String installedId) =>
+      spec?.files.any((f) => f.filename == installedId) ?? false;
 }

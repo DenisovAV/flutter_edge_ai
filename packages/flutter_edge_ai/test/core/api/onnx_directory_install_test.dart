@@ -6,6 +6,7 @@
 //
 // Run: flutter test test/core/api/onnx_directory_install_test.dart
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -17,7 +18,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
+import 'package:flutter_edge_ai/src/embedding/embedding_pass.dart';
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
+import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
@@ -366,6 +369,133 @@ void main() {
     }
   });
 
+  group('uninstallModel and a member another role reads', () {
+    // A URL's last segment is decoded: `%2F` gives the embedder a file name
+    // with a slash, the name of a directory model's member.
+    EmbeddingModelSpec embedderOnMember() {
+      final spec = EmbeddingModelSpec(
+        name: 'emb',
+        modelSource: NetworkSource(
+          'https://a.example/m/$_modelId%2Fmodel.onnx',
+        ),
+        tokenizerSource: NetworkSource('https://a.example/m/tok.json'),
+      );
+      expect(spec.files.first.filename, '$_modelId/model.onnx');
+      return spec;
+    }
+
+    Future<(MobileModelManager, InferenceInstallation, File)>
+    installDir() async {
+      await ServiceRegistry.initialize(downloadService: download);
+      final plugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+      final manager =
+          FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;
+      await manager.ensureInitialized();
+      addTearDown(manager.clearActiveEmbeddingIdentity);
+      HuggingFaceResolverRegistry.instance.registerAll([
+        _ScriptedResolver(ModelFileType.onnx, _dirModel),
+      ]);
+      final install = await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.onnx,
+      ).fromHuggingFace('org/repo').install();
+      final weights = File(p.join(await storageDir(), _modelId, 'model.onnx'));
+      return (manager, install, weights);
+    }
+
+    final refusal = throwsA(
+      isA<StateError>().having(
+        (e) => e.message,
+        'message',
+        contains('FlutterEdgeAi.uninstallEmbedder()'),
+      ),
+    );
+
+    test('is refused before the model built from the directory is '
+        'closed', () async {
+      final (manager, install, weights) = await installDir();
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_Engine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+      addTearDown(built.close);
+      await manager.activateInstalledModel(embedderOnMember());
+
+      await expectLater(
+        FlutterEdgeAi.uninstallModel(install.spec.name),
+        refusal,
+      );
+
+      expect(built.isClosed, isFalse);
+      expect(weights.existsSync(), isTrue);
+      expect(await FlutterEdgeAi.listInstalledModels(), hasLength(3));
+    });
+
+    test('made active while that model closes, is refused after the '
+        'close', () async {
+      final (manager, install, weights) = await installDir();
+      final closing = Completer<void>();
+      final release = Completer<void>();
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([
+          _Engine(
+            onClose: () {
+              closing.complete();
+              return release.future;
+            },
+          ),
+        ]);
+      addTearDown(EngineRegistry.instance.reset);
+      final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+
+      final refused = expectLater(
+        FlutterEdgeAi.uninstallModel(install.spec.name),
+        refusal,
+      );
+      await closing.future;
+      await manager.activateInstalledModel(embedderOnMember());
+      release.complete();
+      await refused;
+
+      expect(built.isClosed, isTrue);
+      expect(weights.existsSync(), isTrue);
+      expect(await FlutterEdgeAi.listInstalledModels(), hasLength(3));
+    });
+
+    // Pins the alias check's null-aware element: names of the directory the
+    // cached embedder does not have must not match an unrelated active
+    // embedder's names, which it does not have either.
+    test('a cached inactive embedder on one member does not make an '
+        'unrelated active embedder an alias', () async {
+      final (_, install, weights) = await installDir();
+      download = _FixtureDownloadService(Uint8List(1024 * 1024 + 16));
+      ServiceRegistry.reset();
+      await ServiceRegistry.initialize(downloadService: download);
+      EmbeddingRegistry.instance
+        ..reset()
+        ..registerAll([_Embedding()]);
+      addTearDown(EmbeddingRegistry.instance.reset);
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://a.example/m/$_modelId%2Fmodel.onnx')
+          .tokenizerFromNetwork('https://a.example/m/tok.json')
+          .install();
+      final cached = await FlutterEdgeAi.getActiveEmbedder();
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://a.example/m/other.tflite')
+          .tokenizerFromNetwork('https://a.example/m/other.json')
+          .install();
+
+      await FlutterEdgeAi.uninstallModel(install.spec.name);
+
+      expect(cached.isClosed, isTrue);
+      expect(weights.existsSync(), isFalse);
+    });
+  });
+
   group('review fixes (codex)', () {
     test('a directory model without directoryName is rejected (no repo-only '
         'fallback that would collide EP variants)', () async {
@@ -593,8 +723,9 @@ void main() {
 final class _Engine implements InferenceEngineProvider {
   _Engine({this.onClose});
 
-  /// Called by each model this engine built when it closes.
-  final void Function()? onClose;
+  /// Called by each model this engine built when it closes; the close ends
+  /// when what it returns completes.
+  final FutureOr<void> Function()? onClose;
 
   @override
   String get name => 'Fake';
@@ -615,7 +746,7 @@ final class _Engine implements InferenceEngineProvider {
 final class _Model with CloseNotifier implements InferenceModel {
   _Model([this.onClose]);
 
-  final void Function()? onClose;
+  final FutureOr<void> Function()? onClose;
   bool _closed = false;
 
   @override
@@ -625,7 +756,7 @@ final class _Model with CloseNotifier implements InferenceModel {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    onClose?.call();
+    await onClose?.call();
     fireCloseListeners();
   }
 
@@ -708,4 +839,38 @@ class _FixtureDownloadService implements DownloadService {
     await _write(targetPath);
     yield 100;
   }
+}
+
+final class _Embedding extends EmbeddingBackendProvider {
+  @override
+  String get name => 'FakeEmbedding';
+
+  @override
+  bool canHandle(EmbeddingModelSpec spec) => true;
+
+  @override
+  Future<EmbeddingPassDescriptor<Object>> describe(
+    EmbeddingModelSpec spec,
+    RuntimeConfig config,
+  ) async => const EmbeddingPassDescriptor<String>(
+    engineTag: 'Fake',
+    factory: _buildPass,
+    config: 'fake',
+    activeBackend: PreferredBackend.cpu,
+  );
+}
+
+EmbeddingPass _buildPass(String _) => _Pass();
+
+final class _Pass extends EmbeddingPass {
+  @override
+  Future<EmbeddingPassInfo> load() async =>
+      const EmbeddingPassInfo(dimension: 3);
+
+  @override
+  Future<List<double>> embed(EmbeddingInput input, TaskType taskType) async =>
+      const [1.0, 0.0, 0.0];
+
+  @override
+  Future<void> close() async {}
 }

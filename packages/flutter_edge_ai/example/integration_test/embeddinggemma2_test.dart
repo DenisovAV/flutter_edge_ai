@@ -752,7 +752,15 @@ void main() {
         ),
       );
     } finally {
-      await FlutterEdgeAi.uninstallModel(name);
+      // The install made this file the active embedder: uninstallModel
+      // refuses it. When the install failed earlier, the active embedder is
+      // still EG2, which must stay.
+      final active = FlutterEdgeAi.activeEmbedderSpec;
+      if (active != null && active.files.any((f) => f.filename == name)) {
+        await FlutterEdgeAi.uninstallEmbedder();
+      } else if (await FlutterEdgeAi.isModelInstalled(name)) {
+        await FlutterEdgeAi.uninstallModel(name);
+      }
       if (file.existsSync()) file.deleteSync();
       await _ensureEg2(); // the next test, or the next launch, gets EG2 back
     }

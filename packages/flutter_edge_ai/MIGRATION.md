@@ -17,6 +17,17 @@ after a downgrade no embedder is active until it is installed again.
 `EmbeddingModelSpec.isSelfContained` is true for such a spec as well, not only
 for a container: it means "no tokenizer file".
 
+## flutter_edge_ai (next minor): `uninstallModel` and another role's files
+
+**`uninstallModel` refuses a file another role's active model reads.** Given a
+file the active embedder, speech-to-text or text-to-speech model reads (its
+model file, its tokenizer, a bundle file), `uninstallModel` now throws a
+`StateError` and removes nothing; before, it deleted the file and left that
+model active on it. Remove such a file with `uninstallEmbedder()`,
+`uninstallStt()` or `uninstallTts()`, which close the model first. A file no
+active model of those roles reads uninstalls as before, and so does the active
+inference model's.
+
 ## flutter_edge_ai 2.8.0: streaming speech members
 
 `SpeechRecognizer` gains `streaming`, `transcribeStream` and `flush`;

@@ -13,10 +13,13 @@
 // uninstallModel clears the active inference identity, in memory and
 // persisted, when the file it removes is one of the active model's — after
 // the file is gone and before its record is, so a step that fails leaves an
-// uninstall that can be retried.
+// uninstall that can be retried. A file the active embedder reads is refused
+// before the inference model is closed, and again after the close, for an
+// embedder made active while it ran.
 //
 // Run: flutter test test/core/model_path_and_uninstall_test.dart
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -464,6 +467,161 @@ void main() {
       });
     }
 
+    test('a file another role already reads is refused before the inference '
+        'model built from it is closed', () async {
+      final plugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+      final manager =
+          FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;
+      await manager.ensureInitialized();
+      addTearDown(manager.clearActiveEmbeddingIdentity);
+      final copy = await downloaded('model.task');
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_Engine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+      addTearDown(built.close);
+      await manager.activateInstalledModel(
+        EmbeddingModelSpec(
+          name: 'emb',
+          modelSource: NetworkSource('https://a.example/m/model.task'),
+          tokenizerSource: NetworkSource('https://a.example/m/tok.json'),
+        ),
+      );
+
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('model.task'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('FlutterEdgeAi.uninstallEmbedder()'),
+          ),
+        ),
+      );
+
+      expect(built.isClosed, isFalse);
+      expect(copy.existsSync(), isTrue);
+      expect(await records().isInstalled('model.task'), isTrue);
+    });
+
+    test(
+      'a file another role starts reading while the inference model '
+      'closes is refused after the close, and kept with its record',
+      () async {
+        final plugin = FlutterEdgeAiPlugin.instance;
+        FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+        addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+        final manager =
+            FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;
+        await manager.ensureInitialized();
+        addTearDown(manager.clearActiveEmbeddingIdentity);
+        final copy = await downloaded('model.task');
+        final closing = Completer<void>();
+        final release = Completer<void>();
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([
+            _Engine(
+              onClose: () {
+                closing.complete();
+                return release.future;
+              },
+            ),
+          ]);
+        addTearDown(EngineRegistry.instance.reset);
+        final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+
+        final refused = expectLater(
+          FlutterEdgeAi.uninstallModel('model.task'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('FlutterEdgeAi.uninstallEmbedder()'),
+            ),
+          ),
+        );
+        await closing.future;
+        final embedder = EmbeddingModelSpec(
+          name: 'emb',
+          modelSource: NetworkSource('https://a.example/m/model.task'),
+          tokenizerSource: NetworkSource('https://a.example/m/tok.json'),
+        );
+        expect(embedder.files.first.filename, 'model.task');
+        await manager.activateInstalledModel(embedder);
+        release.complete();
+        await refused;
+
+        expect(built.isClosed, isTrue);
+        expect(copy.existsSync(), isTrue);
+        expect(await records().isInstalled('model.task'), isTrue);
+        expect(manager.activeEmbeddingModel, embedder);
+      },
+    );
+
+    test('a record whose core copy an active model reads is refused: '
+        'Android copies a bundled resource once, under its name', () async {
+      debugBundledResourcesAreCopies = true;
+      final apk = Directory('${root.path}/apk')..createSync();
+      File('${apk.path}/gemma.task').writeAsBytesSync(_modelBytes);
+      await useServices(fileSystem: _ApkAssets(apk));
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromBundled('gemma.task').install();
+      final copy = File(
+        await ServiceRegistry.instance.fileSystemService.getWriteTargetPath(
+          'gemma.task',
+        ),
+      );
+      expect(copy.existsSync(), isTrue);
+      // Another record of the same resource.
+      await saveRecord('alias.task', BundledSource('gemma.task'));
+
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('alias.task'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains("FlutterEdgeAi.uninstallModel('gemma.task')"),
+          ),
+        ),
+      );
+
+      expect(copy.existsSync(), isTrue, reason: 'the active model reads it');
+      expect(await records().isInstalled('alias.task'), isTrue);
+      expect(FlutterEdgeAi.activeModelSpec, isNotNull);
+    });
+
+    test('a cached inactive model built from a record sharing the copy is '
+        'closed before the copy goes', () async {
+      final plugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      final copy = await downloaded('gemma.task');
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_Engine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+      await FlutterEdgeAi.clearActiveInferenceIdentity();
+      // A record of a bundled resource of that name: Android copies it to
+      // the downloaded file's path.
+      debugBundledResourcesAreCopies = true;
+      await saveRecord('alias.task', BundledSource('gemma.task'));
+
+      await FlutterEdgeAi.uninstallModel('alias.task');
+
+      expect(built.isClosed, isTrue, reason: 'it read the copy');
+      expect(copy.existsSync(), isFalse);
+      expect(await records().isInstalled('alias.task'), isFalse);
+    });
+
     test('a model built from another file stays open', () async {
       final plugin = FlutterEdgeAiPlugin.instance;
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
@@ -614,6 +772,16 @@ final class _ClearFailsOnce extends ModelFileManager {
   @override
   ModelSpec? get activeInferenceModel => _active;
 
+  // No other role is active: uninstallModel asks each before it removes.
+  @override
+  ModelSpec? get activeEmbeddingModel => null;
+
+  @override
+  ModelSpec? get activeSttModel => null;
+
+  @override
+  ModelSpec? get activeTtsModel => null;
+
   @override
   Future<void> ensureInitialized() async {}
 
@@ -631,8 +799,9 @@ final class _ClearFailsOnce extends ModelFileManager {
 final class _Engine implements InferenceEngineProvider {
   _Engine({this.onClose});
 
-  /// Called by each model this engine built when it closes.
-  final void Function()? onClose;
+  /// Called by each model this engine built when it closes; the close ends
+  /// when what it returns completes.
+  final FutureOr<void> Function()? onClose;
 
   @override
   String get name => 'Fake';
@@ -653,7 +822,7 @@ final class _Engine implements InferenceEngineProvider {
 final class _Model with CloseNotifier implements InferenceModel {
   _Model([this.onClose]);
 
-  final void Function()? onClose;
+  final FutureOr<void> Function()? onClose;
   bool _closed = false;
 
   @override
@@ -663,7 +832,7 @@ final class _Model with CloseNotifier implements InferenceModel {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    onClose?.call();
+    await onClose?.call();
     fireCloseListeners();
   }
 

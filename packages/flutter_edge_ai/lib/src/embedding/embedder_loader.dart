@@ -94,6 +94,9 @@ Future<EmbeddingModel> loadActiveEmbedder({
     for (final file in active.files) file.filename: ?paths?[file.prefsKey],
   };
   if (paths == null || paths.isEmpty) {
+    // A file a newer version of the app installed: say so, not that it
+    // is missing.
+    await refuseForeignRecords(active.files, operation: 'load');
     throw StateError(
       'The files of the active embedding model (${active.name}) were not '
       'found. Install it with `FlutterEdgeAi.installEmbedder()` first.',

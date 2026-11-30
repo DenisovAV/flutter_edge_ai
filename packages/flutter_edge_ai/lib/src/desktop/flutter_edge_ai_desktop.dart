@@ -328,6 +328,9 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
 
         final filePaths = await _modelManager.getModelFilePaths(activeModel);
         if (filePaths == null || filePaths.isEmpty) {
+          // A file a newer version of the app installed: say so, not that it
+          // is missing.
+          await refuseForeignRecords(activeModel.files, operation: 'load');
           throw StateError('STT model file paths not found');
         }
 
@@ -449,6 +452,9 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
   ) async {
     final filePaths = await _modelManager.getModelFilePaths(activeModel);
     if (filePaths == null || filePaths.isEmpty) {
+      // A file a newer version of the app installed: say so, not that it is
+      // missing.
+      await refuseForeignRecords(activeModel.files, operation: 'load');
       throw StateError(
         'Active TTS model files not found on disk. Reinstall via installTts().',
       );

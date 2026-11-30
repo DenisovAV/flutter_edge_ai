@@ -13,6 +13,7 @@
 // Run: flutter test test/core/api/uninstall_loaded_embedder_speech_test.dart
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -73,6 +74,52 @@ void main() {
   for (final shell in _Shell.values) {
     group('${shell.name} shell', () {
       setUp(shell.install);
+
+      // Panel and Codex on #910: after a downgrade the active model's file
+      // has a later release's record; loading it says so, not "not found".
+      for (final (role, install, register, load, active) in [
+        (
+          'embedder',
+          _installEmbedder,
+          () =>
+              EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]),
+          () => FlutterEdgeAi.getActiveEmbedder(),
+          () => FlutterEdgeAiPlugin.instance.modelManager.activeEmbeddingModel,
+        ),
+        (
+          'STT model',
+          _installStt,
+          () => SttRegistry.instance.registerAll([_FakeSttBackend()]),
+          () => FlutterEdgeAi.getActiveStt(),
+          () => FlutterEdgeAiPlugin.instance.modelManager.activeSttModel,
+        ),
+        (
+          'TTS model',
+          _installTts,
+          () => TtsRegistry.instance.registerAll([_FakeTtsBackend()]),
+          () => FlutterEdgeAi.getActiveTts(),
+          () => FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel,
+        ),
+      ]) {
+        test('the active $role whose file a later release recorded is '
+            'refused as a newer version\'s', () async {
+          register();
+          await install();
+          final file = active()!.files.first.filename;
+          await _recordAsLaterRelease(file);
+
+          await expectLater(
+            load(),
+            throwsA(
+              isA<ModelStorageException>().having(
+                (e) => e.message,
+                'message',
+                allOf(contains(file), contains('newer version of the app')),
+              ),
+            ),
+          );
+        });
+      }
 
       test('uninstallEmbedder closes the embedder getActiveEmbedder built '
           'from its files', () async {
@@ -1147,4 +1194,15 @@ class _FixtureDownloadService implements DownloadService {
     await File(targetPath).writeAsBytes(bytes);
     yield 100;
   }
+}
+
+/// What a later release leaves after a downgrade: the record of [id] names
+/// a model type this release does not know.
+Future<void> _recordAsLaterRelease(String id) async {
+  final prefs = await SharedPreferences.getInstance();
+  final record = jsonDecode(prefs.getString('model_$id')!) as Map;
+  await prefs.setString(
+    'model_$id',
+    jsonEncode({...record, 'type': 'ModelType.imageGen'}),
+  );
 }

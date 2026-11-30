@@ -743,6 +743,13 @@ List<StyleRule> get registryStyles => [
       'overflow-wrap': 'anywhere',
     },
   ),
+  css('.rg .rg-prov').styles(
+    raw: {
+      'display': 'block',
+      'font-size': '0.76rem',
+      'color': 'var(--rg-dim)',
+    },
+  ),
   css('.rg .rg-hash').styles(
     raw: {
       'font-size': '0.76rem',

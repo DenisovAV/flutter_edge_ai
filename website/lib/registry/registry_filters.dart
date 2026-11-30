@@ -212,7 +212,7 @@ class RegistryFiltersState extends State<RegistryFilters> {
     for (final section in _sections) {
       final n = _all(section, '.rg-model:not([hidden])').length;
       _hide(section, n == 0);
-      section.querySelector('.rg-kn')!.textContent = '$n';
+      section.querySelector('.rg-kcount')!.textContent = '$n model${n == 1 ? '' : 's'}';
     }
     // The page's table of contents follows: a link to a hidden model or
     // section is hidden too.

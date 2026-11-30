@@ -155,4 +155,37 @@ void main() {
       );
     }
   });
+
+  test(
+    'every artifact of a build shows its own repository, commit and sha256',
+    () {
+      // A bundle's files and a tokenizer may come from other repositories.
+      for (final e in entries) {
+        for (final v in (e.data['variants']! as List).cast<Map>()) {
+          final id = '${e.id}/${v['slug']}';
+          final start = body.indexOf('data-variant="$id"');
+          final details = body.substring(
+            start,
+            body.indexOf('</details>', start),
+          );
+          for (final f in [
+            ...?(v['files'] as List?)?.cast<Map>(),
+            ?(v['file'] as Map?),
+            ?(v['tokenizer'] as Map?),
+          ]) {
+            expect(
+              details,
+              contains('${f['repo']}/tree/${f['revision']}'),
+              reason: id,
+            );
+            expect(
+              details,
+              contains('<code class="rg-hash">${f['sha256']}</code>'),
+              reason: id,
+            );
+          }
+        }
+      }
+    },
+  );
 }

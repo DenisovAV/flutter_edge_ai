@@ -892,8 +892,9 @@ String registryPage(SiteInputs inputs, List<Entry> entries) {
   w(
     '<p class="rg-stats"><span><b>${entries.length}</b> models</span>'
     '<span><b>$builds</b> builds</span>'
-    '<span><b>${counts['verified']}</b> verified</span>'
-    '<span><b>${counts['documented']}</b> documented</span>'
+    // Statuses are per platform and backend, not per build.
+    '<span><b>${counts['verified']}</b> verified cells</span>'
+    '<span><b>${counts['documented']}</b> documented cells</span>'
     '<span class="rg-pin">As on pub.dev: $pinned'
     '${inputs.pin == null ? '' : ' · <code>${_h(inputs.pin!.nativeRelease)}</code>'}'
     '</span></p>',
@@ -965,7 +966,7 @@ String registryPage(SiteInputs inputs, List<Entry> entries) {
     w('<section class="rg-kind" data-kind="$kind">');
     w(
       '<h2 id="$sectionId">$title</h2>'
-      '<p class="rg-kcount"><span class="rg-kn">${models.length}</span> '
+      '<p class="rg-kcount">${models.length} '
       'model${models.length == 1 ? '' : 's'}</p>',
     );
     for (final e in models) {
@@ -1154,6 +1155,8 @@ void _buildRow(
   }
   w('<dl class="rg-facts">');
   final tokenizer = v['tokenizer'] as Map<String, Object?>?;
+  // Every artifact with its own provenance: a bundle's files, and a
+  // tokenizer, may come from other repositories and commits.
   for (final (role, f) in [
     for (final f in files) ('file', f),
     if (tokenizer != null) ('tokenizer', tokenizer),
@@ -1162,16 +1165,14 @@ void _buildRow(
       '<div><dt>$role</dt><dd><a href="https://huggingface.co/${_h(f['repo'])}'
       '/blob/${f['revision']}/${_h(f['path'])}">${_h(f['path'])}</a> '
       '<span class="rg-dim">${_size(f['size']! as int)}'
-      '${f['gated'] != null ? ' · gated' : ''}</span></dd></div>',
+      '${f['gated'] != null ? ' · gated' : ''}</span>'
+      '<span class="rg-prov"><a href="https://huggingface.co/${_h(f['repo'])}'
+      '/tree/${f['revision']}">${_h(f['repo'])}</a> at '
+      '<code>${f['revision']}</code></span>'
+      '<span class="rg-prov">sha256 <code class="rg-hash">${f['sha256']}</code></span>'
+      '</dd></div>',
     );
   }
-  final f = files.first;
-  w(
-    '<div><dt>repo</dt><dd><a href="https://huggingface.co/${_h(f['repo'])}'
-    '/tree/${f['revision']}">${_h(f['repo'])}</a></dd></div>'
-    '<div><dt>commit</dt><dd><code>${f['revision']}</code></dd></div>'
-    '<div><dt>sha256</dt><dd><code class="rg-hash">${f['sha256']}</code></dd></div>',
-  );
   if (v['npu'] case final Map npu) {
     w(
       '<div><dt>NPU</dt><dd>${_h(_vendorNames[npu['vendor']] ?? npu['vendor'])}, '

@@ -746,6 +746,38 @@ void main() {
         expect(await FlutterEdgeAi.isModelInstalled('shared.tflite'), isFalse);
       });
 
+      test('a built-in OS model, which reads no file, does not keep the '
+          'embedder\'s file its carrier name matches', () async {
+        EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+        await _installEmbedder();
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        await activateInstalledModel(
+          manager,
+          InferenceModelSpec(
+            name: 'nano',
+            modelSource: NetworkSource(
+              'https://example.com/b89/embedder.tflite',
+            ),
+            modelType: ModelType.general,
+            fileType: ModelFileType.builtIn,
+          ),
+        );
+        addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+        final file = File(
+          await ServiceRegistry.instance.fileSystemService.getReadTargetPath(
+            'embedder.tflite',
+          ),
+        );
+
+        await FlutterEdgeAi.uninstallEmbedder();
+
+        expect(file.existsSync(), isFalse);
+        expect(
+          await FlutterEdgeAi.isModelInstalled('embedder.tflite'),
+          isFalse,
+        );
+      });
+
       test('a bundled record whose resource is gone is still uninstalled '
           'while an embedder is cached', () async {
         EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);

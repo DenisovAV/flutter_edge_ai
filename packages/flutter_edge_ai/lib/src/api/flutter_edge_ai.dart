@@ -1465,10 +1465,18 @@ class FlutterEdgeAi {
       // Another role's active model reading this file was refused above;
       // on the web one may still read a file of the same cache key (installed
       // from the same URL under another name), and keeps the stored bytes.
+      // Fileless models (built-in OS models, ONNX web text generation)
+      // read no stored file: their spec's name is a carrier.
       final readers = kIsWeb
-          ? activeModelsOf(
-              manager,
-            ).where((m) => !(readsIt && identical(m, active))).toList()
+          ? activeModelsOf(manager)
+                .where(
+                  (m) =>
+                      !(readsIt && identical(m, active)) &&
+                      !(m is InferenceModelSpec &&
+                          (m.fileType == ModelFileType.builtIn ||
+                              m.fileType == ModelFileType.onnx)),
+                )
+                .toList()
           : const <ModelSpec>[];
 
       // On the web the file is the bytes the browser stores for it: deleted

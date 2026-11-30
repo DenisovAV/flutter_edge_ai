@@ -1152,8 +1152,11 @@ class MobileModelManager extends ModelFileManager
           ?activeSttModel,
           ?activeTtsModel,
         ])
-          // Another role's: this role's active model is the one going.
-          if (model.type != spec.type)
+          // Another role's: this role's active model is the one going. A
+          // built-in OS model reads no file: its spec's name is a carrier.
+          if (model.type != spec.type &&
+              !(model is InferenceModelSpec &&
+                  model.fileType == ModelFileType.builtIn))
             for (final file in model.files) file.filename,
       };
       for (final file in spec.files) {

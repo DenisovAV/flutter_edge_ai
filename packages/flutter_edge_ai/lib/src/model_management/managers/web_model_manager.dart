@@ -663,7 +663,15 @@ class WebModelManager extends ModelFileManager
     // after this; every other active model still reads its files.
     // Another role's: this role's active model is the one going, whether or
     // not it is the same object as [spec].
-    final readers = activeModelsOf(this).where((m) => m.type != spec.type);
+    // Fileless models (built-in OS models, ONNX web text generation) read
+    // no stored file: their spec's name is a carrier.
+    final readers = activeModelsOf(this).where(
+      (m) =>
+          m.type != spec.type &&
+          !(m is InferenceModelSpec &&
+              (m.fileType == ModelFileType.builtIn ||
+                  m.fileType == ModelFileType.onnx)),
+    );
     final read = {
       for (final model in readers)
         for (final file in model.files) file.filename,

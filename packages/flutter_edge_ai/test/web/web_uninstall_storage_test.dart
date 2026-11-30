@@ -26,6 +26,8 @@ import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
+import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
+    show activateInstalledModel;
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
 import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -439,6 +441,29 @@ void main() {
 
       expect(await _cached(model), isFalse);
       expect(await _cached(tokenizer), isFalse);
+    });
+
+    test('a built-in OS model, which reads no file, does not keep the '
+        'embedder\'s bytes its carrier name matches', () async {
+      EmbeddingRegistry.instance.registerAll([const _Backend()]);
+      final url = _url([44, 45]);
+      final name = _nameOf(url);
+      await FlutterEdgeAi.installEmbedder().modelFromNetwork(url).install();
+      await activateInstalledModel(
+        FlutterEdgeAiPlugin.instance.modelManager,
+        InferenceModelSpec(
+          name: 'nano',
+          modelSource: NetworkSource(url),
+          modelType: ModelType.general,
+          fileType: ModelFileType.builtIn,
+        ),
+      );
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+
+      await FlutterEdgeAi.uninstallEmbedder();
+
+      expect(await _cached(url), isFalse);
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
     });
 
     test('a file the active embedder reads is refused by uninstallModel, and '

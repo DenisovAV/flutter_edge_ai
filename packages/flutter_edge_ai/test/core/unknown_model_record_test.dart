@@ -899,7 +899,17 @@ void main() {
       final dir = Directory(path.join(await storage(), 'model'))..createSync();
       File(path.join(dir.path, 'a.onnx')).writeAsBytesSync([1]);
       final locked = Directory(path.join(dir.path, 'locked'))..createSync();
+      // POSIX permissions only, and not as root (which reads it anyway).
+      if (Platform.isWindows) {
+        markTestSkipped('no POSIX directory permissions on Windows');
+        return;
+      }
       await Process.run('chmod', ['000', locked.path]);
+      if (!_unreadable(locked)) {
+        await Process.run('chmod', ['755', locked.path]);
+        markTestSkipped('the directory stays readable (running as root?)');
+        return;
+      }
       addTearDown(() => Process.run('chmod', ['755', locked.path]));
       await _store({
         'model/a.onnx': {
@@ -926,7 +936,17 @@ void main() {
       final dir = Directory(path.join(await storage(), 'model'))..createSync();
       File(path.join(dir.path, 'a.onnx')).writeAsBytesSync([1]);
       final locked = Directory(path.join(dir.path, 'locked'))..createSync();
+      // POSIX permissions only, and not as root (which reads it anyway).
+      if (Platform.isWindows) {
+        markTestSkipped('no POSIX directory permissions on Windows');
+        return;
+      }
       await Process.run('chmod', ['000', locked.path]);
+      if (!_unreadable(locked)) {
+        await Process.run('chmod', ['755', locked.path]);
+        markTestSkipped('the directory stays readable (running as root?)');
+        return;
+      }
       addTearDown(() async {
         if (locked.existsSync()) {
           await Process.run('chmod', ['755', locked.path]);
@@ -1167,4 +1187,15 @@ class _File extends ModelFile {
 
   @override
   bool get isRequired => true;
+}
+
+/// Whether listing [directory] fails, as it does once its permissions are
+/// taken away from a user who is not root.
+bool _unreadable(Directory directory) {
+  try {
+    directory.listSync();
+    return false;
+  } on FileSystemException {
+    return true;
+  }
 }

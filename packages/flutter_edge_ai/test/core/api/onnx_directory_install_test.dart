@@ -466,6 +466,24 @@ void main() {
       expect(await FlutterEdgeAi.listInstalledModels(), hasLength(3));
     });
 
+    // Only the manager's deleteModel reaches this: uninstallModel refuses a
+    // directory whose member another role's active model reads.
+    test('deleteModel keeps a member another active model reads, and the '
+        'directory it is in', () async {
+      final (manager, install, weights) = await installDir();
+      await manager.activateInstalledModel(embedderOnMember());
+
+      await manager.deleteModel(install.spec);
+
+      expect(weights.existsSync(), isTrue, reason: 'the embedder reads it');
+      expect(weights.parent.existsSync(), isTrue);
+      expect(
+        File(p.join(weights.parent.path, 'genai_config.json')).existsSync(),
+        isFalse,
+        reason: 'the members nobody else reads go',
+      );
+    });
+
     // Pins the alias check's null-aware element: names of the directory the
     // cached embedder does not have must not match an unrelated active
     // embedder's names, which it does not have either.

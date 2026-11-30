@@ -1159,15 +1159,20 @@ class MobileModelManager extends ModelFileManager
                   model.fileType == ModelFileType.builtIn))
             for (final file in model.files) file.filename,
       };
+      var kept = false;
       for (final file in spec.files) {
-        if (read.contains(file.filename)) continue;
+        if (read.contains(file.filename)) {
+          kept = true;
+          continue;
+        }
         await _uninstallFile(file.filename, repository);
       }
 
       // Directory (ORT-GenAI) model: its members lived in a per-model
       // subdirectory. Remove the now-empty subdir so it doesn't accumulate
-      // (deleteModelFile only removes the individual files inside it).
-      if (spec is InferenceModelSpec && spec.directoryFiles != null) {
+      // (deleteModelFile only removes the individual files inside it). Not
+      // when a member another active model reads was kept: it is in there.
+      if (!kept && spec is InferenceModelSpec && spec.directoryFiles != null) {
         final dirName = spec.directoryFiles!.first.filename.split('/').first;
         final dirPath = await ModelFileSystemManager.getModelFilePath(dirName);
         final dir = Directory(dirPath);

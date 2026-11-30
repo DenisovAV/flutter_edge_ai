@@ -778,6 +778,33 @@ void main() {
         );
       });
 
+      test(
+        'deleteModel of the active embedder held as another spec object '
+        'deletes its files: this role\'s active model is no reader',
+        () async {
+          EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+          await _installEmbedder();
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          final another = EmbeddingModelSpec(
+            name: manager.activeEmbeddingModel!.name,
+            modelSource: NetworkSource(
+              'https://example.com/b89/embedder.tflite',
+            ),
+            tokenizerSource: NetworkSource(
+              'https://example.com/b89/tokenizer.json',
+            ),
+          );
+          expect(another, isNot(same(manager.activeEmbeddingModel)));
+
+          await manager.deleteModel(another);
+
+          expect(
+            await FlutterEdgeAi.isModelInstalled('embedder.tflite'),
+            isFalse,
+          );
+        },
+      );
+
       test('a bundled record whose resource is gone is still uninstalled '
           'while an embedder is cached', () async {
         EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);

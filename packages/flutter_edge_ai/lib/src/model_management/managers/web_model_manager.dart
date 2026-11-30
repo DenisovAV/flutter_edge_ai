@@ -660,11 +660,11 @@ class WebModelManager extends ModelFileManager
     final fileSystem = registry.fileSystemService as WebFileSystemService;
     final removing = {for (final file in spec.files) file.filename};
     // The caller closed the model built from [spec] and clears its identity
-    // after this; every other active model still reads its files.
-    // Another role's: this role's active model is the one going, whether or
-    // not it is the same object as [spec].
-    // Fileless models (built-in OS models, ONNX web text generation) read
-    // no stored file: their spec's name is a carrier.
+    // after this; the active models of the other roles still read their
+    // files. This role's is told apart by role, not identity (a restored
+    // spec is another object), and fileless models (built-in OS models,
+    // ONNX web text generation) read no stored file: their spec's name is a
+    // carrier.
     final readers = activeModelsOf(this).where(
       (m) =>
           m.type != spec.type &&
@@ -678,8 +678,10 @@ class WebModelManager extends ModelFileManager
     };
 
     for (final file in spec.files) {
-      // Freed from the spec's own source: the record is gone already when
-      // an inference model's uninstall kept these bytes for this model.
+      // Freed from the spec's own source, its cache key: another record of
+      // that key may be gone already, its uninstallModel having kept these
+      // bytes for this model (a file of the same name another role reads is
+      // refused there, so only a shared cache key gets here that way).
       await deleteWebStoredBytes(
         file.filename,
         file.source,

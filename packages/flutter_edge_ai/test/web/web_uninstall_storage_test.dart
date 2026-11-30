@@ -443,28 +443,30 @@ void main() {
       expect(await _cached(tokenizer), isFalse);
     });
 
-    test('a built-in OS model, which reads no file, does not keep the '
-        'embedder\'s bytes its carrier name matches', () async {
-      EmbeddingRegistry.instance.registerAll([const _Backend()]);
-      final url = _url([44, 45]);
-      final name = _nameOf(url);
-      await FlutterEdgeAi.installEmbedder().modelFromNetwork(url).install();
-      await activateInstalledModel(
-        FlutterEdgeAiPlugin.instance.modelManager,
-        InferenceModelSpec(
-          name: 'nano',
-          modelSource: NetworkSource(url),
-          modelType: ModelType.general,
-          fileType: ModelFileType.builtIn,
-        ),
-      );
-      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+    for (final fileType in [ModelFileType.builtIn, ModelFileType.onnx]) {
+      test('a fileless ${fileType.name} model, which reads no file, does not '
+          'keep the embedder\'s bytes its carrier name matches', () async {
+        EmbeddingRegistry.instance.registerAll([const _Backend()]);
+        final url = _url([44, 45]);
+        final name = _nameOf(url);
+        await FlutterEdgeAi.installEmbedder().modelFromNetwork(url).install();
+        await activateInstalledModel(
+          FlutterEdgeAiPlugin.instance.modelManager,
+          InferenceModelSpec(
+            name: 'nano',
+            modelSource: NetworkSource(url),
+            modelType: ModelType.general,
+            fileType: fileType,
+          ),
+        );
+        addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
 
-      await FlutterEdgeAi.uninstallEmbedder();
+        await FlutterEdgeAi.uninstallEmbedder();
 
-      expect(await _cached(url), isFalse);
-      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
-    });
+        expect(await _cached(url), isFalse);
+        expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+      });
+    }
 
     test('a file the active embedder reads is refused by uninstallModel, and '
         'its bytes stay', () async {

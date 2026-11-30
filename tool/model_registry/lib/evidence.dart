@@ -272,7 +272,7 @@ final class EvidenceRun {
       logSha256: logSha,
       logUrl: logUrl as String?,
       logLocation: logLocation,
-      fileCheck: rawFileCheck as String?,
+      fileCheck: rawFileCheck is String ? rawFileCheck : null,
       cells: cells,
     );
   }

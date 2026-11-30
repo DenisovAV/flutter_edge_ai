@@ -1076,6 +1076,15 @@ void main() {
         problems({..._run(), 'file_check': webFileCheck}),
         contains(contains('only a web run names one')),
       );
+      // Malformed, not a string: reported, never a TypeError.
+      expect(
+        problems({..._run(), 'host': 'web', 'file_check': 1}),
+        contains(contains('a web run must say')),
+      );
+      expect(
+        problems({..._run(), 'file_check': 1}),
+        contains(contains('only a web run names one')),
+      );
     });
 
     test('a log line carries pinned_by when it has one', () {

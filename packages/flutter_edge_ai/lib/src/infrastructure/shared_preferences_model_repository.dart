@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
+    show bundledResourcesAreCopies;
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
 
 /// Model repository using SharedPreferences for persistence
@@ -9,6 +11,13 @@ import 'package:flutter_edge_ai/src/services/model_repository.dart';
 /// - Key format: 'model_{modelId}'
 /// - Index key: 'model_index' (list of all model IDs)
 /// - Atomic operations with transaction-like updates
+///
+/// A foreign record — a later release's, see [ModelInfo.isForeignRecord] — is
+/// kept as it is: [loadModel] returns null for it and [listInstalled] leaves
+/// it out, but it stays stored and indexed, [saveModel] refuses to replace it
+/// and [deleteModel] leaves it, and [listUnknownRecordFileNames] names its
+/// files so cleanup keeps them. Only a corrupt record (see [loadModel]) is
+/// removed.
 class SharedPreferencesModelRepository implements ModelRepository {
   static const String _keyPrefix = 'model_';
   static const String _indexKey = 'model_index';
@@ -25,6 +34,13 @@ class SharedPreferencesModelRepository implements ModelRepository {
 
     // Save model metadata
     final key = _makeKey(info.id);
+    final existing = _foreignRecord(info.id, prefs.getString(key));
+    if (existing != null) {
+      throw StateError(
+        '${info.id} is recorded by a later release as ${existing['type']}; '
+        'this release does not replace that record.',
+      );
+    }
     final json = jsonEncode(info.toJson());
     await prefs.setString(key, json);
 
@@ -44,7 +60,13 @@ class SharedPreferencesModelRepository implements ModelRepository {
       final map = jsonDecode(json) as Map<String, dynamic>;
       return ModelInfo.fromJson(map);
     } catch (e) {
-      // Invalid JSON, remove corrupted entry
+      // A later release's record: not a model of this release, and not ours
+      // to delete.
+      if (_foreignRecord(id, json) != null) return null;
+      // Corrupt: not JSON, not an object, an `id` that is not its key, a
+      // field of the shape every record shares missing or of the wrong type
+      // (whatever its type), or a known type and source that fail to read.
+      // Remove it.
       await prefs.remove(key);
       await _removeFromIndex(prefs, id);
       return null;
@@ -55,6 +77,9 @@ class SharedPreferencesModelRepository implements ModelRepository {
   Future<void> deleteModel(String id) async {
     final prefs = await _prefsProvider();
     final key = _makeKey(id);
+
+    // A later release's record stays: this release cannot have installed it.
+    if (_foreignRecord(id, prefs.getString(key)) != null) return;
 
     await prefs.remove(key);
     await _removeFromIndex(prefs, id);
@@ -79,8 +104,93 @@ class SharedPreferencesModelRepository implements ModelRepository {
   @override
   Future<bool> isInstalled(String id) async {
     final prefs = await _prefsProvider();
-    final key = _makeKey(id);
-    return prefs.containsKey(key);
+    final json = prefs.getString(_makeKey(id));
+    // A later release's record is no model this release can activate: an
+    // activation or a restore that asked would open its file.
+    return json != null && _foreignRecord(id, json) == null;
+  }
+
+  @override
+  Future<List<String>> listUnknownRecordFileNames() async {
+    final prefs = await _prefsProvider();
+    final names = <String>{};
+    for (final id in await _getIndex(prefs)) {
+      final record = _foreignRecord(id, prefs.getString(_makeKey(id)));
+      if (record == null) continue;
+      names.add(id);
+      _collectNames(record, names);
+    }
+    return names.toList();
+  }
+
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() async {
+    final prefs = await _prefsProvider();
+    final names = <String>{};
+    for (final id in await _getIndex(prefs)) {
+      final record = _foreignRecord(id, prefs.getString(_makeKey(id)));
+      if (record == null) continue;
+      names.add(id);
+      switch (record['source']) {
+        case {'type': 'file', 'path': final String file}:
+          names.add(file);
+        // Android reads a bundled source's copy at <storage>/<resourceName>;
+        // the iOS bundle is read in place and owns nothing in storage.
+        case {'type': 'bundled', 'resourceName': final String resource}
+            when bundledResourcesAreCopies:
+          names.add(resource);
+        // A source type this release does not know may read a file under a
+        // field of its own: every string in it but its type is owned.
+        case {'type': final String type} && final Map<String, dynamic> source
+            when !ModelInfo.isKnownSourceType(type):
+          for (final MapEntry(:key, :value) in source.entries) {
+            if (key != 'type') _collectNames(value, names);
+          }
+      }
+    }
+    return names.toList();
+  }
+
+  @override
+  Future<bool> isUnknownRecord(String id) async {
+    final prefs = await _prefsProvider();
+    return _foreignRecord(id, prefs.getString(_makeKey(id))) != null;
+  }
+
+  /// The decoded record when [json], stored under [id], is foreign
+  /// ([ModelInfo.isForeignRecord]); else null (no record, one of this
+  /// release, or corrupt).
+  static Map<String, dynamic>? _foreignRecord(String id, String? json) {
+    if (json == null) return null;
+    try {
+      final decoded = jsonDecode(json);
+      if (decoded is Map<String, dynamic> &&
+          ModelInfo.isForeignRecord(decoded, id)) {
+        return decoded;
+      }
+    } on FormatException {
+      // Not JSON: corrupt, not foreign.
+    }
+    return null;
+  }
+
+  /// Adds every non-empty string in [value], at any depth and as written: a
+  /// later release may name its files in fields this release has never seen,
+  /// and a name inside a directory (`model/future.bin`) must keep its
+  /// directory.
+  static void _collectNames(Object? value, Set<String> names) {
+    switch (value) {
+      case String():
+        if (value.isNotEmpty) names.add(value);
+      case Map():
+        for (final v in value.values) {
+          _collectNames(v, names);
+        }
+      case List():
+        for (final v in value) {
+          _collectNames(v, names);
+        }
+    }
   }
 
   /// Creates storage key for model ID

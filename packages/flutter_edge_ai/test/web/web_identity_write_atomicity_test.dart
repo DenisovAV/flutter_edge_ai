@@ -891,6 +891,15 @@ final class _ScriptedEmbeddingIdentityPersistence
 }
 
 class _SuspendingModelRepository implements repo.ModelRepository {
+  @override
+  Future<List<String>> listUnknownRecordFileNames() async => const [];
+
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() async => const [];
+
+  @override
+  Future<bool> isUnknownRecord(String id) async => false;
+
   final firstInstallCheckStarted = Completer<void>();
   final releaseFirstInstallCheck = Completer<void>();
   int _installCheckCount = 0;

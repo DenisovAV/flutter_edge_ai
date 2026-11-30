@@ -143,6 +143,15 @@ class MockModelRepository implements ModelRepository {
   @override
   Future<bool> isInstalled(String id) async => _models.containsKey(id);
 
+  @override
+  Future<List<String>> listUnknownRecordFileNames() async => const [];
+
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() async => const [];
+
+  @override
+  Future<bool> isUnknownRecord(String id) async => false;
+
   /// Check if model metadata exists (for testing)
   bool hasModel(String id) => _models.containsKey(id);
 

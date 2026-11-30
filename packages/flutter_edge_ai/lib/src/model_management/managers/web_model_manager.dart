@@ -9,6 +9,8 @@ import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
+import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
+    show refuseForeignRecords;
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart';
 import 'package:flutter_edge_ai/src/model_management/restored_filename.dart';
 import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
@@ -248,6 +250,13 @@ class WebModelManager extends ModelFileManager
     if (namespaced == persistedFilename) return persistedFilename;
 
     final repository = ServiceRegistry.instance.modelRepository;
+    // A newer version of the app holds either name: migrate nothing, write no
+    // record over it (isInstalled is false for its record, which a migration
+    // would otherwise read as a free name).
+    if (await repository.isUnknownRecord(persistedFilename) ||
+        await repository.isUnknownRecord(namespaced)) {
+      return persistedFilename;
+    }
     final plainInstalled = await repository.isInstalled(persistedFilename);
     final namespacedInstalled = await repository.isInstalled(namespaced);
     if (!plainInstalled && !namespacedInstalled) {
@@ -552,6 +561,9 @@ class WebModelManager extends ModelFileManager
     await _ensureInitialized();
 
     edgeAiLog('WebModelManager: Starting download for ${spec.name}');
+
+    // Before any byte: a file a newer version of the app installed stays.
+    await refuseForeignRecords(spec.files);
 
     // Fileless identity installs — ONNX web (Transformers.js resolves + caches
     // the HF repo from the repo id in `spec.modelSource`, see
@@ -915,6 +927,11 @@ class WebModelManager extends ModelFileManager
       await _activateModel(spec);
       return;
     }
+
+    // Before any request: a file a newer version of the app installed is
+    // not this release's to download over (isInstalled is false for it).
+    // The fileless specs above read no stored file; their name is a carrier.
+    await refuseForeignRecords(spec.files);
 
     // Phase 5: Delegate to ServiceRegistry (Modern API)
     final registry = ServiceRegistry.instance;

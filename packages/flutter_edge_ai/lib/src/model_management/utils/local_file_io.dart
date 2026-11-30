@@ -69,6 +69,27 @@ Future<String> appFileLocationNow(String recordedPath) async {
   return now;
 }
 
+/// Every file under [directory], at any depth, links not followed; none when
+/// it is not there.
+Future<List<String>> filesUnder(String directory) async {
+  final dir = Directory(directory);
+  if (!await dir.exists()) return const [];
+  return [
+    await for (final entity in dir.list(recursive: true, followLinks: false))
+      if (entity is File) entity.path,
+  ];
+}
+
+/// [appFileLocationNow] for many paths: the app's container (on iOS a
+/// platform-channel round trip) is looked up once, here.
+Future<String Function(String recordedPath)> appFileLocator() async {
+  if (!(debugAppContainerCanMove ?? Platform.isIOS)) return (String p) => p;
+  final container = path.dirname(
+    (await getApplicationDocumentsDirectory()).path,
+  );
+  return (recordedPath) => rebaseIntoAppContainer(recordedPath, container);
+}
+
 /// Stands in for "this run is on iOS" in [appFileLocationNow], so a test on
 /// a desktop host can move the app's container. Null outside tests.
 @visibleForTesting

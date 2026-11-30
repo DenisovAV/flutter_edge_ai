@@ -232,6 +232,9 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     if (!isBuiltIn) {
       final isModelInstalled = await manager.isModelInstalled(spec);
       if (!isModelInstalled) {
+        // A file a newer version of the app installed is installed, but not
+        // as a model of this release: say so, not that it is missing.
+        await refuseForeignRecords(spec.files, operation: 'load');
         throw Exception(
           active
               ? 'Active model is no longer installed. Use the `modelManager` to load the model first'
@@ -334,6 +337,9 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
         // Get the actual model file paths through unified system
         final modelFilePaths = await manager.getModelFilePaths(activeModel);
         if (modelFilePaths == null || modelFilePaths.isEmpty) {
+          // A file a newer version of the app installed: say so, not that it
+          // is missing.
+          await refuseForeignRecords(activeModel.files, operation: 'load');
           throw StateError(
             'STT model file paths not found. Use the `modelManager` to load the model first',
           );
@@ -392,6 +398,7 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     if (activeModel != null) {
       final isModelInstalled = await manager.isModelInstalled(activeModel);
       if (!isModelInstalled) {
+        await refuseForeignRecords(activeModel.files, operation: 'load');
         throw Exception(
           'Active STT model is no longer installed. Use the `modelManager` to load the model first',
         );
@@ -475,6 +482,9 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
   ) async {
     final filePaths = await _unifiedManager.getModelFilePaths(activeModel);
     if (filePaths == null || filePaths.isEmpty) {
+      // A file a newer version of the app installed: say so, not that it is
+      // missing.
+      await refuseForeignRecords(activeModel.files, operation: 'load');
       throw StateError(
         'Active TTS model files not found on disk. Reinstall via installTts().',
       );

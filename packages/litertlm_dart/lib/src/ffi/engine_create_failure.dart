@@ -67,8 +67,6 @@ String engineCreateFailureMessage({
                 'ActivationDataType.float16, asks for the default, where a '
                 'prompt past about $gemma4Fp16MaxContextTokens tokens '
                 'degrades)',
-          // Float16: no float32 attempt to blame.
-          GpuActivationReason.gemma4LongContextAndroid => '',
         };
   return 'Failed to create engine on $backend$because. Model: $modelPath'
       '$hint';
@@ -114,7 +112,7 @@ String streamFailureMessage({
   }
   final why = switch (gpuActivationReason) {
     // Never float32; named like a caller's.
-    null || GpuActivationReason.gemma4LongContextAndroid =>
+    null =>
       'activationDataType asked for float32. Load without it, or with '
           'ActivationDataType.float16, or $cpu',
     GpuActivationReason.functionGemmaWithoutKey =>

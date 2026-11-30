@@ -369,7 +369,6 @@ class LiteRtLmEngine
       family: family,
       declaresActivation: declares,
       maxNumTokens: config.maxTokens,
-      android: abi.startsWith('android'),
     );
   }
 }

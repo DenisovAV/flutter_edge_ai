@@ -342,7 +342,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [generic](https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/blob/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m.litertlm)<br>485&nbsp;MB | GPU&nbsp;⛔ CPU&nbsp;📝 | GPU&nbsp;⛔ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;📝 | GPU&nbsp;✅ CPU&nbsp;📝 | GPU&nbsp;⛔ CPU&nbsp;⚪ | GPU&nbsp;📝 |
+| [generic](https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/blob/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m.litertlm)<br>485&nbsp;MB | GPU&nbsp;⛔ CPU&nbsp;📝 | GPU&nbsp;⛔ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;📝 | GPU&nbsp;✅ CPU&nbsp;📝 | GPU&nbsp;⛔ CPU&nbsp;⚪ | GPU&nbsp;✅ |
 | [npu-mt6991](https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/blob/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_MediaTek_MT6991.litertlm)<br>895&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  |  |  |
 | [npu-mt6993](https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/blob/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_MediaTek_MT6993.litertlm)<br>865&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  |  |  |
 | [npu-ptl](https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/blob/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Intel_PTL.litertlm)<br>856&nbsp;MB |  |  |  | NPU&nbsp;⚪ |  |  |  |
@@ -357,7 +357,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 - Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L546)).
 - Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Verified on Linux x64: GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
-- Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L544-L546)).
+- Verified on Web: Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Documented: the Embeddings & RAG page ([at da9a3cb](https://github.com/DenisovAV/flutter_edge_ai/blob/da9a3cb1f5803a9c766407bcb8681d9d03affa6f/website/content/docs/embeddings-and-rag.md#L417-L419)).
 
 <a id="embeddinggemma-2-text-270m"></a>
@@ -368,7 +368,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [generic](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m.litertlm)<br>165&nbsp;MB | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;📝 | GPU&nbsp;📝 |
+| [generic](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m.litertlm)<br>165&nbsp;MB | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;📝 | GPU&nbsp;✅ |
 | [npu-mt6991](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_MediaTek_MT6991.litertlm)<br>416&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  |  |  |
 | [npu-mt6993](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_MediaTek_MT6993.litertlm)<br>386&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  |  |  |
 | [npu-ptl](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/blob/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Intel_PTL.litertlm)<br>317&nbsp;MB |  |  |  | NPU&nbsp;📝 |  |  |  |
@@ -388,7 +388,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 - Verified on Linux x64: GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Verified on Linux x64: GCE flutter-gemma-linux (Tesla T4), 2026-11-26, flutter_edge_ai_litertlm 1.22.0.
 - Documented: [PR #688](https://github.com/DenisovAV/flutter_edge_ai/pull/688), device matrix (native-v0.18.0-f).
-- Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L544-L546)).
+- Verified on Web: Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Documented: [PR #702](https://github.com/DenisovAV/flutter_edge_ai/pull/702), Panther Lake run (native-v0.18.0-g).
 - Documented: the Embeddings & RAG page ([at da9a3cb](https://github.com/DenisovAV/flutter_edge_ai/blob/da9a3cb1f5803a9c766407bcb8681d9d03affa6f/website/content/docs/embeddings-and-rag.md#L389-L390)).
 - Documented: the Embeddings & RAG page ([at da9a3cb](https://github.com/DenisovAV/flutter_edge_ai/blob/da9a3cb1f5803a9c766407bcb8681d9d03affa6f/website/content/docs/embeddings-and-rag.md#L388-L389)).
@@ -401,7 +401,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [generic](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m.litertlm)<br>388&nbsp;MB | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;📝 | GPU&nbsp;📝 |
+| [generic](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m.litertlm)<br>388&nbsp;MB | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⛔ CPU&nbsp;📝 | GPU&nbsp;✅ |
 | [npu-mt6991](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_MediaTek_MT6991.litertlm)<br>798&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  |  |  |
 | [npu-mt6993](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_MediaTek_MT6993.litertlm)<br>768&nbsp;MB | NPU&nbsp;⚪ |  |  |  |  |  |  |
 | [npu-ptl](https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/blob/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Intel_PTL.litertlm)<br>752&nbsp;MB |  |  |  | NPU&nbsp;⚪ |  |  |  |
@@ -420,7 +420,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 - Verified on Linux x64: GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Verified on Linux x64: GCE flutter-gemma-linux (Tesla T4), 2026-11-26, flutter_edge_ai_litertlm 1.22.0.
 - Documented: [PR #688](https://github.com/DenisovAV/flutter_edge_ai/pull/688), device matrix (native-v0.18.0-f).
-- Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L544-L546)).
+- Verified on Web: Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Documented: the Embeddings & RAG page ([at da9a3cb](https://github.com/DenisovAV/flutter_edge_ai/blob/da9a3cb1f5803a9c766407bcb8681d9d03affa6f/website/content/docs/embeddings-and-rag.md#L389-L390)).
 - Documented: the Embeddings & RAG page ([at da9a3cb](https://github.com/DenisovAV/flutter_edge_ai/blob/da9a3cb1f5803a9c766407bcb8681d9d03affa6f/website/content/docs/embeddings-and-rag.md#L388-L389)).
 

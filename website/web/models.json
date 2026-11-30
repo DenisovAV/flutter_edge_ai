@@ -204,8 +204,9 @@
       },
       "web": {
        "gpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:544-546"
+        "status": "verified",
+        "source": "evidence/2026-11-30_web_chrome-158-on-mac-mini-m5-pro-mac17-16.json",
+        "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       }
      }
@@ -558,8 +559,9 @@
       },
       "web": {
        "gpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:544-546"
+        "status": "verified",
+        "source": "evidence/2026-11-30_web_chrome-158-on-mac-mini-m5-pro-mac17-16.json",
+        "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       }
      }
@@ -916,8 +918,9 @@
       },
       "web": {
        "gpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:544-546"
+        "status": "verified",
+        "source": "evidence/2026-11-30_web_chrome-158-on-mac-mini-m5-pro-mac17-16.json",
+        "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       }
      }

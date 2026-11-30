@@ -522,9 +522,9 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-26_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu-2.json",
-        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-26, litertlm_dart 0.20.0, native-v0.20.0"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu-2.json",
+        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
         "status": "verified",
@@ -2998,8 +2998,9 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:261"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
+        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
         "status": "untested"
@@ -4637,9 +4638,9 @@
      "cells": {
       "windows_x64": {
        "npu": {
-        "status": "stale",
-        "source": "evidence/2026-11-19_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
-        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-19, flutter_edge_ai_litertlm 1.21.0"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu-2.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       }
      }
@@ -4991,8 +4992,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:531"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
+        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_x64": {
@@ -5443,12 +5445,14 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
+        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-27_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
-        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-27, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
+        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_x64": {
@@ -5525,8 +5529,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:495-496"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
+        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_x64": {
@@ -6258,11 +6263,14 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:497"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_x64": {
@@ -7167,11 +7175,14 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:269"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_x64": {
@@ -7323,11 +7334,14 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:263"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_x64": {
@@ -7806,7 +7820,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_x64": {
@@ -7880,11 +7896,14 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:266-267"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_x64": {
@@ -8426,8 +8445,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:495-496"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
+        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_x64": {
@@ -8513,11 +8533,14 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
+        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:495-496"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
+        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_x64": {
@@ -8592,8 +8615,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:495-496"
+        "status": "verified",
+        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
+        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_x64": {

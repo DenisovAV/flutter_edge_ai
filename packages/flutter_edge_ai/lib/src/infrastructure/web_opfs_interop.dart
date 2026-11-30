@@ -65,7 +65,7 @@ extension type OPFSInterop._(JSObject _) implements JSObject {
   ///
   /// @param filename Model filename to delete
   /// @returns `Promise<void>`
-  external JSPromise<JSAny> deleteModel(JSString filename);
+  external JSPromise<JSAny?> deleteModel(JSString filename);
 
   /// Get current storage statistics
   ///

@@ -25,6 +25,10 @@ import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service_stub.dart'
     if (dart.library.js_interop) 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
+import 'package:flutter_edge_ai/src/api/install_expectations.dart'
+    show activeModelsOf;
+import 'package:flutter_edge_ai/src/model_management/web_stored_bytes_stub.dart'
+    if (dart.library.js_interop) 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:flutter_edge_ai/src/model.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/multi_model_engine.dart'
@@ -1352,7 +1356,9 @@ class FlutterEdgeAi {
   /// Uninstall a model
   ///
   /// Removes the model's metadata and core's copy of its file. A file the app
-  /// installed with `fromFile` is the app's own and stays where it is.
+  /// installed with `fromFile` is the app's own and stays where it is. On the
+  /// web core's copy is the file's Cache API entry or OPFS file, kept while
+  /// another installed file or an active model still uses it.
   ///
   /// When the file is one of the active inference model's (the model or its
   /// LoRA), the active inference identity is cleared too, in memory and
@@ -1419,9 +1425,22 @@ class FlutterEdgeAi {
       // file is gone, and while the record still exists: a failure up to
       // here leaves both the identity and a retryable uninstall.
       final active = manager.activeInferenceModel;
-      if (active != null && active.files.any((f) => f.filename == modelId)) {
-        await manager.clearActiveInferenceIdentity();
+      final readsIt =
+          active != null && active.files.any((f) => f.filename == modelId);
+
+      // On the web the file is the bytes the browser stores for it, kept
+      // while another active model still reads them.
+      if (kIsWeb) {
+        await deleteWebStoredBytes(
+          modelInfo,
+          removing: {modelId},
+          readers: activeModelsOf(
+            manager,
+          ).where((m) => !(readsIt && identical(m, active))),
+        );
       }
+
+      if (readsIt) await manager.clearActiveInferenceIdentity();
 
       // Delete metadata last.
       await repository.deleteModel(modelId);

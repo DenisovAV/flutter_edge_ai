@@ -1,0 +1,67 @@
+{
+  "schema_version": 2,
+  "date": "2026-11-30",
+  "host": "macos_arm64",
+  "device": "Mac mini (M5 Pro, Mac17,16)",
+  "commit": "211c69e2ffce9320b9995231de3bca522ac18c65",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.1",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "e820e3acc547edbbb11380c02958d1c95160a79147b437ec3f2b1a5f9f361fa6",
+  "log_sha256": "81e4b896cc511158b97db06ebacf88f2ef18349de584014432dd95b032b44d4a",
+  "log_url": null,
+  "cells": {
+    "gemma-3-1b-it/q4-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "gemma-3n-e2b-it/generic": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "gpu": [
+        "text"
+      ]
+    },
+    "phi-4-mini-reasoning/generic": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "qwen2.5-1.5b-instruct/q8-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "smollm3-3b/q4-block32-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "translategemma-4b-it/int4": {
+      "cpu": [
+        "translates"
+      ]
+    }
+  }
+}

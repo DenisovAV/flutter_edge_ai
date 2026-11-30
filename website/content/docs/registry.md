@@ -85,7 +85,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [q4-ekv4096](https://huggingface.co/litert-community/Gemma3-1B-IT/blob/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm)<br>584&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;✅ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [q4-ekv4096](https://huggingface.co/litert-community/Gemma3-1B-IT/blob/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm)<br>584&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 | [npu-mt6989](https://huggingface.co/litert-community/Gemma3-1B-IT/blob/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm)<br>1.03&nbsp;GB · context&nbsp;1280 | NPU&nbsp;📝 |  |  |  |  |  |  |
 | [npu-mt6991](https://huggingface.co/litert-community/Gemma3-1B-IT/blob/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q4_ekv1280_mt6991.litertlm)<br>1.03&nbsp;GB · context&nbsp;1280 | NPU&nbsp;⚪ |  |  |  |  |  |  |
 | [npu-mt6993](https://huggingface.co/litert-community/Gemma3-1B-IT/blob/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q4_ekv1280_mt6993.litertlm)<br>1.02&nbsp;GB · context&nbsp;1280 | NPU&nbsp;⚪ |  |  |  |  |  |  |
@@ -93,8 +93,8 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 | [npu-tensor-g5](https://huggingface.co/litert-community/Gemma3-1B-IT/blob/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q8_ekv1280_Google_Tensor_G5.litertlm)<br>1.68&nbsp;GB · context&nbsp;1280 | NPU&nbsp;⚪ |  |  |  |  |  |  |
 | [npu-tensor-g6](https://huggingface.co/litert-community/Gemma3-1B-IT/blob/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q8_ekv1280_Google_Tensor_G6.litertlm)<br>2.04&nbsp;GB · context&nbsp;1280 | NPU&nbsp;⚪ |  |  |  |  |  |  |
 
-- Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L259-L260)).
 - Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
+- Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L259-L260)).
 - Documented: [PR #697](https://github.com/DenisovAV/flutter_edge_ai/pull/697) (LiteRT-LM 0.18), run on a DDP Galaxy Tab S10+ (MT6989); on LiteRT-LM 0.19 through the dispatch adapter with the AAR 2.3.2 dispatch staged by hand, the same device on 2026-11-01 (doc/research/mediatek-dispatch-0.19.md).
 - Documented: [PR #701](https://github.com/DenisovAV/flutter_edge_ai/pull/701), Gemma 3 NPU prefill chunks (LiteRT-LM#3508).
 
@@ -120,11 +120,12 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [generic](https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/blob/c03b6f60b8da6c5400b6838a2cf26420f80c0a01/gemma-3n-E2B-it-int4.litertlm)<br>3.66&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [generic](https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/blob/c03b6f60b8da6c5400b6838a2cf26420f80c0a01/gemma-3n-E2B-it-int4.litertlm)<br>3.66&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 | [web](https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/blob/c03b6f60b8da6c5400b6838a2cf26420f80c0a01/gemma-3n-E2B-it-int4-Web.litertlm)<br>3.04&nbsp;GB |  |  |  |  |  |  | GPU&nbsp;📝 |
 | [npu-mt6993](https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/blob/c03b6f60b8da6c5400b6838a2cf26420f80c0a01/gemma-3n-E2B-it-int4.mediatek.mt6993.litertlm)<br>4.33&nbsp;GB · context&nbsp;2048 | NPU&nbsp;⚪ |  |  |  |  |  |  |
 
 - Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L252-L253)).
+- Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 
 <a id="gemma-3n-e4b-it"></a>
 
@@ -160,6 +161,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 - Verified on Android: Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-11-26, flutter_edge_ai_litertlm 1.22.0.
 - Verified on iOS: iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-11-26, flutter_edge_ai_litertlm 1.22.0.
+- Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-26, flutter_edge_ai_litertlm 1.22.0.
 - Verified on Windows x64: Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-26, flutter_edge_ai_litertlm 1.22.0.
 - Verified on Linux x64: GCE flutter-gemma-linux (Tesla T4), 2026-11-26, flutter_edge_ai_litertlm 1.22.0.
@@ -233,9 +235,10 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [generic](https://huggingface.co/litert-community/Phi-4-mini-reasoning/blob/62a183af7b3d3d46f8df17dde9bf8381988bbf68/model.litertlm)<br>2.78&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [generic](https://huggingface.co/litert-community/Phi-4-mini-reasoning/blob/62a183af7b3d3d46f8df17dde9bf8381988bbf68/model.litertlm)<br>2.78&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 
 - Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L269)).
+- Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Verified on Windows x64: Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 
 <a id="qwen2-vl-2b"></a>
@@ -258,11 +261,12 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [q8-ekv4096](https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/blob/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm)<br>1.60&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [q8-ekv4096](https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/blob/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm)<br>1.60&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 | [f32-ekv4096](https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/blob/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_f32_ekv4096.litertlm)<br>6.18&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 
-- Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L263)).
+- Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Verified on Windows x64: Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
+- Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L263)).
 
 <a id="qwen3-0.6b"></a>
 
@@ -289,10 +293,11 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [q4-block32-ekv4096](https://huggingface.co/litert-community/SmolLM3-3B/blob/7621a4f099a00b0518e0a6e7c5628af08ab4184e/SmolLM3-3B_q4_block32_ekv4096.litertlm)<br>2.00&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [q4-block32-ekv4096](https://huggingface.co/litert-community/SmolLM3-3B/blob/7621a4f099a00b0518e0a6e7c5628af08ab4184e/SmolLM3-3B_q4_block32_ekv4096.litertlm)<br>2.00&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 | [standard](https://huggingface.co/litert-community/SmolLM3-3B/blob/7621a4f099a00b0518e0a6e7c5628af08ab4184e/SmolLM3-3B.litertlm)<br>3.13&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 
 - Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L266-L267)).
+- Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Verified on Windows x64: Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 
 <a id="smolvlm2-500m"></a>
@@ -315,12 +320,13 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [int4](https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized/blob/a45b06a66177e5cbc6d95babe2f89c1df75c0219/artifacts/int4-generic/translategemma-4b-it-int4-generic.litertlm)<br>2.01&nbsp;GB | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;⚪ |  |
+| [int4](https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized/blob/a45b06a66177e5cbc6d95babe2f89c1df75c0219/artifacts/int4-generic/translategemma-4b-it-int4-generic.litertlm)<br>2.01&nbsp;GB | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;✅ | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;⚪ |  |
 | [int8](https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized/blob/a45b06a66177e5cbc6d95babe2f89c1df75c0219/artifacts/dynamic_int8-generic/translategemma-4b-it-dynamic_int8-generic.litertlm)<br>3.92&nbsp;GB | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;⚪ |  |
 | [int4-multimodal](https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized/blob/a45b06a66177e5cbc6d95babe2f89c1df75c0219/artifacts/int4-multimodal/translategemma-4b-it-int4-multimodal.litertlm)<br>2.76&nbsp;GB | GPU&nbsp;❌ CPU&nbsp;⚪ | GPU&nbsp;❌ CPU&nbsp;⚪ | GPU&nbsp;❌ CPU&nbsp;⚪ | GPU&nbsp;❌ CPU&nbsp;⚪ | GPU&nbsp;❌ CPU&nbsp;⚪ | GPU&nbsp;❌ CPU&nbsp;⚪ |  |
 
 - Broken: On GPU the model emits only &lt;pad&gt; tokens. [Issue](https://github.com/google-ai-edge/LiteRT-LM/issues/1748).
 - Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L271)).
+- Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 
 ## Embedding models
 

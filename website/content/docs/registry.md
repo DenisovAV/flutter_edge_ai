@@ -46,10 +46,11 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [generic](https://huggingface.co/litert-community/FastVLM-0.5B/blob/460013246392191f8532e45e518576bb6513eace/FastVLM-0.5B.litertlm)<br>1.16&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;✅ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [generic](https://huggingface.co/litert-community/FastVLM-0.5B/blob/460013246392191f8532e45e518576bb6513eace/FastVLM-0.5B.litertlm)<br>1.16&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;✅ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 | [npu-sm8750](https://huggingface.co/litert-community/FastVLM-0.5B/blob/460013246392191f8532e45e518576bb6513eace/FastVLM-0.5B.qualcomm.sm8750.litertlm)<br>943&nbsp;MB · context&nbsp;1280 | NPU&nbsp;⚪ |  |  |  |  | NPU&nbsp;⚪ |  |
 | [npu-sm8850](https://huggingface.co/litert-community/FastVLM-0.5B/blob/460013246392191f8532e45e518576bb6513eace/FastVLM-0.5B.qualcomm.sm8850.litertlm)<br>942&nbsp;MB · context&nbsp;1280 | NPU&nbsp;⚪ |  |  |  |  | NPU&nbsp;⚪ |  |
 
+- Verified on Android: Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L254)).
 - Verified on Windows x64: Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 
@@ -71,8 +72,9 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [generic](https://huggingface.co/sasha-denisov/function-gemma-270M-it/blob/5576af584d75618cdf0cd07b5e79c6fd9ac0ace5/functiongemma-270M-it.litertlm)<br>284&nbsp;MB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [generic](https://huggingface.co/sasha-denisov/function-gemma-270M-it/blob/5576af584d75618cdf0cd07b5e79c6fd9ac0ace5/functiongemma-270M-it.litertlm)<br>284&nbsp;MB | GPU&nbsp;✅ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 
+- Verified on Android: Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L261)).
 - Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Verified on Windows x64: Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
@@ -264,9 +266,10 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [q8-ekv4096](https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/blob/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm)<br>1.60&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [q8-ekv4096](https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/blob/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm)<br>1.60&nbsp;GB | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 | [f32-ekv4096](https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/blob/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_f32_ekv4096.litertlm)<br>6.18&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 
+- Verified on Android: Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Verified on Windows x64: Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
 - Verified on Linux x64: GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1.
@@ -500,8 +503,8 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [f32](https://huggingface.co/litert-community/moonshine-tiny/blob/eb73d789d7eebcd4d3d5f1a851692923a8e76763/moonshine_tiny_5s_f32.tflite)<br>109&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;📝 |  |
-| [i8](https://huggingface.co/litert-community/moonshine-tiny/blob/eb73d789d7eebcd4d3d5f1a851692923a8e76763/moonshine_tiny_5s_i8.tflite)<br>52&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [f32](https://huggingface.co/litert-community/moonshine-tiny/blob/eb73d789d7eebcd4d3d5f1a851692923a8e76763/moonshine_tiny_5s_f32.tflite)<br>109&nbsp;MB | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;📝 |  |
+| [i8](https://huggingface.co/litert-community/moonshine-tiny/blob/eb73d789d7eebcd4d3d5f1a851692923a8e76763/moonshine_tiny_5s_i8.tflite)<br>52&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 | [f32-npu-mt6877](https://huggingface.co/litert-community/moonshine-tiny/blob/eb73d789d7eebcd4d3d5f1a851692923a8e76763/moonshine_tiny_5s_f32_MediaTek_MT6877.tflite)<br>102&nbsp;MB | NPU&nbsp;⛔ |  |  |  |  |  |  |
 | [f32-npu-mt6878](https://huggingface.co/litert-community/moonshine-tiny/blob/eb73d789d7eebcd4d3d5f1a851692923a8e76763/moonshine_tiny_5s_f32_MediaTek_MT6878.tflite)<br>98&nbsp;MB | NPU&nbsp;⛔ |  |  |  |  |  |  |
 | [f32-npu-mt6879](https://huggingface.co/litert-community/moonshine-tiny/blob/eb73d789d7eebcd4d3d5f1a851692923a8e76763/moonshine_tiny_5s_f32_MediaTek_MT6879.tflite)<br>102&nbsp;MB | NPU&nbsp;⛔ |  |  |  |  |  |  |
@@ -522,6 +525,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 | [f32-npu-sm8750](https://huggingface.co/litert-community/moonshine-tiny/blob/eb73d789d7eebcd4d3d5f1a851692923a8e76763/moonshine_tiny_5s_f32_Qualcomm_SM8750.tflite)<br>77&nbsp;MB | NPU&nbsp;⛔ |  |  |  |  | NPU&nbsp;⛔ |  |
 | [f32-npu-sm8850](https://huggingface.co/litert-community/moonshine-tiny/blob/eb73d789d7eebcd4d3d5f1a851692923a8e76763/moonshine_tiny_5s_f32_Qualcomm_SM8850.tflite)<br>78&nbsp;MB | NPU&nbsp;⛔ |  |  |  |  | NPU&nbsp;⛔ |  |
 
+- Verified on Android: Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0.
 - Verified on Android: Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-27, flutter_edge_ai_speech 0.7.0.
 - Verified on iOS: iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-11-27, flutter_edge_ai_speech 0.7.0.
 - Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0.
@@ -575,8 +579,9 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | [f32](https://huggingface.co/litert-community/whisper-base/blob/ba2c613646edc2b72f5a51fa0b5b0b322e436101/whisper_base_30s_f32.tflite)<br>290&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
-| [i8](https://huggingface.co/litert-community/whisper-base/blob/ba2c613646edc2b72f5a51fa0b5b0b322e436101/whisper_base_30s_i8.tflite)<br>77&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [i8](https://huggingface.co/litert-community/whisper-base/blob/ba2c613646edc2b72f5a51fa0b5b0b322e436101/whisper_base_30s_i8.tflite)<br>77&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 
+- Verified on Android: Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0.
 - Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L495-L496)).
 - Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0.
 - Verified on Windows x64: Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0.
@@ -590,8 +595,8 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [f32](https://huggingface.co/litert-community/whisper-tiny/blob/d0662bbcb13106e6f740632b9ff961c8e22f7a13/whisper_tiny_30s_f32.tflite)<br>151&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
-| [i8](https://huggingface.co/litert-community/whisper-tiny/blob/d0662bbcb13106e6f740632b9ff961c8e22f7a13/whisper_tiny_30s_i8.tflite)<br>41&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [f32](https://huggingface.co/litert-community/whisper-tiny/blob/d0662bbcb13106e6f740632b9ff961c8e22f7a13/whisper_tiny_30s_f32.tflite)<br>151&nbsp;MB | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [i8](https://huggingface.co/litert-community/whisper-tiny/blob/d0662bbcb13106e6f740632b9ff961c8e22f7a13/whisper_tiny_30s_i8.tflite)<br>41&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 | [f32-npu-mt6877](https://huggingface.co/litert-community/whisper-tiny/blob/d0662bbcb13106e6f740632b9ff961c8e22f7a13/whisper_tiny_30s_f32_MediaTek_MT6877.tflite)<br>158&nbsp;MB | NPU&nbsp;⛔ |  |  |  |  |  |  |
 | [f32-npu-mt6878](https://huggingface.co/litert-community/whisper-tiny/blob/d0662bbcb13106e6f740632b9ff961c8e22f7a13/whisper_tiny_30s_f32_MediaTek_MT6878.tflite)<br>156&nbsp;MB | NPU&nbsp;⛔ |  |  |  |  |  |  |
 | [f32-npu-mt6879](https://huggingface.co/litert-community/whisper-tiny/blob/d0662bbcb13106e6f740632b9ff961c8e22f7a13/whisper_tiny_30s_f32_MediaTek_MT6879.tflite)<br>158&nbsp;MB | NPU&nbsp;⛔ |  |  |  |  |  |  |
@@ -612,6 +617,7 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 | [f32-npu-sm8750](https://huggingface.co/litert-community/whisper-tiny/blob/d0662bbcb13106e6f740632b9ff961c8e22f7a13/whisper_tiny_30s_f32_Qualcomm_SM8750.tflite)<br>120&nbsp;MB | NPU&nbsp;⛔ |  |  |  |  | NPU&nbsp;⛔ |  |
 | [f32-npu-sm8850](https://huggingface.co/litert-community/whisper-tiny/blob/d0662bbcb13106e6f740632b9ff961c8e22f7a13/whisper_tiny_30s_f32_Qualcomm_SM8850.tflite)<br>120&nbsp;MB | NPU&nbsp;⛔ |  |  |  |  | NPU&nbsp;⛔ |  |
 
+- Verified on Android: Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0.
 - Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L495-L496)).
 - Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0.
 - Verified on Windows x64: Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0.
@@ -627,8 +633,9 @@ A blank cell is a combination that does not exist: a build compiled for one NPU 
 
 | Build | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [bundle](https://huggingface.co/sasha-denisov/inflect-nano-v2-litert/tree/4f03cf68b5447ab22cdfa8bd052a78c6c9763891)<br>36&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
+| [bundle](https://huggingface.co/sasha-denisov/inflect-nano-v2-litert/tree/4f03cf68b5447ab22cdfa8bd052a78c6c9763891)<br>36&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  |
 
+- Verified on Android: Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0.
 - Documented: the Models page ([at 0c626b2](https://github.com/DenisovAV/flutter_edge_ai/blob/0c626b2995555fdd76e920b2a51697215c80976b/website/content/docs/models.md#L531)).
 - Verified on macOS: Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0.
 - Verified on Windows x64: Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0.

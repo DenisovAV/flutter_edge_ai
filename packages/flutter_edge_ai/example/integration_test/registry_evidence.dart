@@ -242,6 +242,15 @@ void _printEvidence(
   required PreferredBackend backend,
   required String check,
 }) {
+  if (!variant.backendsHere.contains(backend)) {
+    // A withheld variant (backendsHere is empty), or a backend this host is
+    // not offered for it: the registry refuses such a cell, and one such line
+    // would make `registry.dart evidence` refuse the whole run.
+    print(
+      'FEA_EVIDENCE_SKIP ${jsonEncode({'variant': variant.id, 'check': check, 'reason': 'not offered on ${backend.name} here (withheld or refused)'})}',
+    );
+    return;
+  }
   final simulator = _isSimulator;
   if (simulator == null) {
     // Neither a device nor an emulator for sure: a run that cannot say

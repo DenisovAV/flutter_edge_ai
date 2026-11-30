@@ -1,6 +1,6 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
-    show LiteRtEmbedders;
+    show LiteRtEmbedders, LiteRtLmModels;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../integration_test/registry_evidence_web.dart';
@@ -20,7 +20,7 @@ void main() {
       webEvidenceProblem(
         variant,
         installedFrom(NetworkSource(pinned.url)),
-        PreferredBackend.gpu,
+        PreferredBackend.cpu,
       ),
       isNull,
     );
@@ -33,9 +33,27 @@ void main() {
       webEvidenceProblem(
         variant,
         installedFrom(NetworkSource(main)),
-        PreferredBackend.gpu,
+        PreferredBackend.cpu,
       ),
       contains('not installed from the pinned catalog URLs'),
+    );
+  });
+
+  test('a withheld variant is not, even from its pinned URL', () {
+    final withheld = LiteRtLmModels.gemma4E2bIt.web;
+    expect(withheld.backendsHere, isEmpty);
+    expect(
+      webEvidenceProblem(
+        withheld,
+        InferenceModelSpec(
+          name: 'g4',
+          modelSource: NetworkSource(withheld.files.first.url),
+          modelType: ModelType.gemma4,
+          fileType: ModelFileType.litertlm,
+        ),
+        PreferredBackend.gpu,
+      ),
+      contains('withheld or refused'),
     );
   });
 
@@ -44,12 +62,12 @@ void main() {
       webEvidenceProblem(
         variant,
         installedFrom(NetworkSource('http://localhost:8000/eg2.litertlm')),
-        PreferredBackend.gpu,
+        PreferredBackend.cpu,
       ),
       contains('not installed from the pinned catalog URLs'),
     );
     expect(
-      webEvidenceProblem(variant, null, PreferredBackend.gpu),
+      webEvidenceProblem(variant, null, PreferredBackend.cpu),
       'no active model',
     );
     expect(

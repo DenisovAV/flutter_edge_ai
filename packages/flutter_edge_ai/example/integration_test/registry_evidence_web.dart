@@ -46,8 +46,9 @@ void recordWebCatalogEvidence(
 }
 
 /// Why a web run of [variant] is not evidence, or null when it is: no
-/// [backend], nothing [installed], or files that are not the variant's
-/// pinned catalog URLs.
+/// [backend], nothing [installed], a backend the variant is not offered on
+/// here (a withheld variant is offered on none), or files that are not the
+/// variant's pinned catalog URLs.
 String? webEvidenceProblem(
   CatalogVariant variant,
   ModelSpec? installed,
@@ -55,6 +56,9 @@ String? webEvidenceProblem(
 ) {
   if (backend == null) return 'the model reports no backend';
   if (installed == null) return 'no active model';
+  if (!variant.backendsHere.contains(backend)) {
+    return 'not offered on ${backend.name} here (withheld or refused)';
+  }
   final urls = <String>{
     for (final file in installed.files)
       switch (file.source) {

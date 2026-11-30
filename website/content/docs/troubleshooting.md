@@ -73,7 +73,7 @@ final model = await FlutterEdgeAi.getActiveModel(maxTokens: 1024); // context wi
 final chat = await model.openChat(maxOutputTokens: 100);        // reply cap
 ```
 
-(`maxOutputTokens` is honored on `.litertlm` and ONNX; the MediaPipe `.task` path has no session-level output cap and ignores it.)
+(`maxOutputTokens` is honored on `.litertlm`, ONNX, `.gguf` and built-in AI on Android, iOS and macOS; the MediaPipe `.task` path has no session-level output cap and ignores it, and so does built-in AI on Windows and the Web.)
 
 ## iOS
 
@@ -82,7 +82,7 @@ final chat = await model.openChat(maxOutputTokens: 100);        // reply cap
 
 ## macOS
 
-- **`Library not loaded: @rpath/GemmaModelConstraintProvider.framework/…`** (or `@rpath/libGemmaModelConstraintProvider.dylib` before `flutter_edge_ai_litertlm` 1.19.0; inside an error that says `LiteRT-LM did not load on macOS` and names this cause): LiteRT-LM's companion libraries are not in the app. Every LiteRT feature fails to load (LLM, embeddings, speech), on every backend, and the build itself succeeds. With Swift Package Manager on, `flutter_edge_ai_litertlm` 1.19.0 and later bring them through its Swift package: upgrade, then run `flutter clean` and build again. With it off, replace the `post_install` block of `macos/Podfile` with ours, see [Desktop → macOS](/docs/desktop#macos); if the block is already there, run `flutter clean` and build again.
+- **`Library not loaded: @rpath/GemmaModelConstraintProvider.framework/…`** (or `@rpath/libGemmaModelConstraintProvider.dylib` before `flutter_edge_ai_litertlm` 1.19.0; inside an error that says `LiteRT-LM did not load on macOS` and names this cause): LiteRT-LM's companion libraries are not in the app (up to `flutter_edge_ai_litertlm` 1.21.3; from 1.22.0 there are none, so upgrade). Every LiteRT feature fails to load (LLM, embeddings, speech), on every backend, and the build itself succeeds. With Swift Package Manager on, `flutter_edge_ai_litertlm` 1.19.0 and later bring them through its Swift package: upgrade, then run `flutter clean` and build again. With it off, replace the `post_install` block of `macos/Podfile` with ours, see [Desktop → macOS](/docs/desktop#macos); if the block is already there, run `flutter clean` and build again.
 - **`The package product 'flutter-edge-ai-litertlm-product' requires minimum platform version 14.0 for the macOS platform`**, or CocoaPods' `required a higher minimum deployment target` naming `flutter_edge_ai_litertlm`: raise the Runner target's macOS deployment target to 14.0 in Xcode, and `platform :osx, '14.0'` in `macos/Podfile` if the app has one. LiteRT-LM's companion libraries are built for macOS 14.
 - **Flutter 3.44 with Xcode 27: `The macOS deployment target 'MACOSX_DEPLOYMENT_TARGET' is set to 10.15, but the range of supported deployment target versions is 12.0 to …`.** Flutter 3.44's template targets macOS 10.15, which Xcode 27 refuses, for any app. Raise the Runner target to 12.0 in Xcode and `platform :osx, '12.0'` in `macos/Podfile`; with a Podfile, also add `target.build_configurations.each { |c| c.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '12.0' }` inside the `installer.pods_project.targets.each` loop of `post_install`, because 3.44 raises pods only to 10.15. Flutter 3.47's template needs neither (measured on Xcode 27.1, 2026-10-21). With `flutter_edge_ai_litertlm` use 14.0 in all three places instead, because its companion libraries are built for macOS 14 ([Desktop → macOS](/docs/desktop#macos)).
 - **`incompatible architecture (have 'arm64', need 'x86_64')`:** LiteRT-LM ships for Apple silicon only. It does not run on an Intel Mac or in an x86_64 (Rosetta) process.
@@ -95,6 +95,7 @@ final chat = await model.openChat(maxOutputTokens: 100);        // reply cap
 - **`.litertlm` / embeddings / vision are `arm64-v8a` only.** MediaPipe text inference (`.task` / `.bin`) also runs on `x86_64` and `armeabi-v7a`. If you only use arm64-only features, add `ndk { abiFilters 'arm64-v8a' }` (in `build.gradle.kts`: `ndk { abiFilters += listOf("arm64-v8a") }`) so the Play Store doesn't offer broken APKs. See [Installation → Android architecture](/docs/installation#android-architecture-support).
 - **GPU:** nothing to add — the OpenCL `<uses-native-library>` entries come from the core plugin's own manifest (`flutter_gemma` 1.2.0+) through the manifest merger. If the GPU backend still falls back, check that the merged manifest contains `libvndksupport.so` and `libOpenCL.so`. See [Installation → Android](/docs/installation#android).
 - **Which GPU flush ran (`kernel_batch_size`).** On an Adreno GPU (`/dev/kgsl-3d0` exists) the GPU load asks LiteRT-LM to flush every 2 kernels, so the UI keeps drawing during a long prefill ([#364](https://github.com/DenisovAV/flutter_edge_ai/issues/364)); on every other Android GPU it sets nothing and the engine's default applies, which is faster on Mali ([#763](https://github.com/DenisovAV/flutter_edge_ai/issues/763)). Debug builds log the choice (`[LiteRtLmFfi] Android GPU (Adreno): hint_kernel_batch_size=2`). In a release build, create the engine with `LiteRtLmEngine(nativeLogLevel: LiteRtLmLogLevel.verbose)` and look in logcat for the engine's `kernel_batch_size` line at load: `-1` is the engine default (no flush), as reported in #763.
+- **Gemma 4 on an Adreno GPU fails at the first token: `Stream error: INTERNAL … Failed to invoke the compiled model`, with `Invalid work group size` in logcat.** The model loads, then the first decode fails. LiteRT's GPU kernels ask for more work items than some Adreno GPUs allow with the current native build: an Adreno 610 at the default half precision (a Galaxy A05s at `maxTokens` 4096; [LiteRT #12075](https://github.com/google-ai-edge/LiteRT/pull/12075)), and an Adreno 830 at `ActivationDataType.float32` (a Galaxy S25 Ultra). Load the model on the CPU (`preferredBackend: PreferredBackend.cpu`); a future native build is expected to fix it. Since `flutter_edge_ai_litertlm` 1.21.0 the error message says so.
 - **Google Play rejects the release: "Your app does not support 16 KB memory page sizes".** Fixed in `flutter_gemma_litertlm` 1.8.0; every `flutter_edge_ai_litertlm` release includes the fix. Nothing fails at build or run time — the rejection happens at submission. The Qualcomm Hexagon DSP blobs of the NPU path (`libQnnHtpV{73,75,79,81}Skel.so`) come from Qualcomm with a 4 KB `p_align`, and Play scans `lib/**/*.so` without caring that a Hexagon image is loaded by the DSP rather than mapped by the kernel. Since 1.10.0 they ship only in apps that set `qualcomm_npu: true`, and the build hook raises them to 16 KB. Check your own build with Google’s `check_elf_alignment.sh` against the APK. See [#529](https://github.com/DenisovAV/flutter_edge_ai/issues/529).
 - **GPU backend crashes at `engine_create` on Mali GPUs (`SIGSEGV`, `pc 0` in `libLiteRtOpenClAccelerator.so`).** Fixed in `flutter_gemma_litertlm` 1.8.2; every `flutter_edge_ai_litertlm` release includes the fix. In 1.7.0–1.8.1 the OpenCL and GPU accelerators called `AHardwareBuffer_allocate` without declaring `libandroid.so`, so Android bound the call to address 0; only Mali GPUs (Samsung A-series, MediaTek, Google Tensor) take that path, so CPU and Adreno were unaffected. See [#545](https://github.com/DenisovAV/flutter_edge_ai/issues/545).
 - **Zero chunks and `Stream error: <U+FFFD>`, then `SIGABRT`.** Fixed in `flutter_gemma_litertlm` 1.5.2; every `flutter_edge_ai_litertlm` release includes the fix. On Android the first `dlopen` of `libLiteRtLm` decides for the whole process whether its symbols are reachable from the default search scope, and bionic never promotes it afterwards — so an app that embedded or transcribed anything before its first generation left the stream-callback ABI probe blind and the wrong callback shape was registered. If your own or third-party code loads `libLiteRtLm` first, load it with `RTLD_GLOBAL` — the package cannot repair that case, but it raises a `StateError` naming it rather than generating corrupt text. See [#447](https://github.com/DenisovAV/flutter_edge_ai/issues/447).
@@ -102,13 +103,13 @@ final chat = await model.openChat(maxOutputTokens: 100);        // reply cap
 ## Web
 
 - **MediaPipe is GPU-only on web.** The web engine ignores `preferredBackend` and always runs on the browser's GPU (WebGPU). ONNX on web is the exception: `PreferredBackend.cpu` pins WASM there.
-- **Mobile `.task` models often don't work on web** — use the `-web.task` (MediaPipe) or `-web.litertlm` (LiteRT-LM) export; only Gemma 4 and Gemma 3n publish the latter today. A native `.litertlm` installs on web and then fails at the first generation.
+- **Mobile `.task` models often don't work on web** — use the `-web.task` (MediaPipe) export, or for LiteRT-LM a build made for the web: Gemma 4 E2B's GPU export (`LiteRtLmModels.gemma4E2bIt.webGpu`) or Gemma 3n's `-web.litertlm` exports (documented on `@litert-lm/core` 0.18.0, not measured on 0.19.0). A native `.litertlm` installs on web and then fails at the first generation.
 - **Memory / cache limits:**
 
 | Browser | Max Model Size | Notes |
 |---|---|---|
 | **Chrome/Firefox** | ~2 GB | ArrayBuffer limit |
-| **Safari** | ~50 MB | ⚠️ Not suitable |
+| **Safari** | — | ⚠️ Not suitable |
 
 - **Large models (>2GB):** use `WebStorageMode.streaming` (OPFS) to bypass the ~2 GB blob limit. Check support with `await FlutterEdgeAi.isStreamingSupported()`. See [Installation → web storage](/docs/installation#2-initialize-flutter-edge-ai).
 - **Storage modes:** `cacheApi` (default, persists across restarts, <2GB), `streaming` (OPFS, large models, requires Chrome 86+/Edge 86+/Safari 15.2+), `none` (ephemeral, testing only).
@@ -124,24 +125,25 @@ LLM Inference is maintenance-only — see [MediaPipe](/docs/mediapipe).
 **Works on web `.litertlm`:** text generation (sync + streaming), multi-turn chat
 with history, system instruction, **function calling / tool calls** (Gemma 4),
 **thinking mode** (Gemma 4 measured in Chrome; core parses `<think>` tags from
-any model that emits them), concurrent sessions (serialized), large models via
-OPFS streaming.
+any model that emits them), **images and audio** with Gemma 4 E2B's GPU export
+loaded with `supportImage`/`supportAudio` (`maxNumImages` counts a whole
+conversation's images on the web), concurrent sessions (serialized), large
+models via OPFS streaming.
 
 **Not supported on web `.litertlm` yet:**
 
-- ❌ **Vision / image input** (native only) — an image message throws
-  `UnsupportedError`; the JS API creates the LLM engine with no vision executor.
-- ❌ **Audio input** (native only) — an audio message throws `UnsupportedError`;
-  no audio executor either.
-- ❌ **LoRA weights** — `loraPath` throws `UnsupportedError`, as it does on
-  native `.litertlm`; LoRA works only with MediaPipe `.task` models.
+- ❌ **Images or audio without `supportImage`/`supportAudio`** — such a
+  message throws `UnsupportedError` instead of being dropped.
+- ❌ **LoRA weights** — `loraPath` throws `UnsupportedError` on the web; there
+  LoRA works only with MediaPipe `.task` models (natively `.litertlm` takes
+  one, see [LiteRT-LM](/docs/litertlm)).
 
 <Info>
 
-For vision on Web today, use a compatible MediaPipe `.task` build. Neither Web
-engine supports audio. These Web `.litertlm` limits track the upstream
-`@litert-lm/core` early-preview API and will lift as Google extends the JS
-executor surface.
+On Web, `.litertlm` images and audio need Gemma 4 E2B's GPU export on
+`@litert-lm/core` 0.20.0, loaded with `supportImage`/`supportAudio`; a
+compatible MediaPipe `.task` build also takes images. A page on 0.18.0 fails
+the GPU export at load ("Unsupported backend: 2"): import 0.20.0.
 
 </Info>
 
@@ -162,8 +164,16 @@ limitations](/docs/desktop#known-limitations).
 **Gemma 4 copies digits wrongly out of a long prompt on some GPUs**, the same
 way on every run: asked when a delivery arrived (`2026/06/23`), it answers
 `20226/12/17`. It shows from about 2,000 prompt tokens, on Metal and on Adreno.
-The published Gemma 4 `.litertlm` files ask for half-precision activations;
-ask for full precision instead:
+The published Gemma 4 `.litertlm` files ask for half-precision activations,
+and at half precision the rotary positions past about 2,048 tokens stop being
+distinct ([LiteRT-LM #4001](https://github.com/google-ai-edge/LiteRT-LM/issues/4001)).
+Since `flutter_edge_ai_litertlm` 1.20.1 a model installed as `ModelType.gemma4`
+and loaded with `maxTokens` above 2,048 and no `activationDataType` gets full
+precision on its GPU attempt
+by itself, except on Android (litertlm 1.21.0 keeps half precision there and
+prints a WARNING). With an older version, or a smaller `maxTokens`, ask for
+it, but not on an Adreno 8xx GPU (a Galaxy S25, for one): with the current
+native build float32 fails there at the first token, at any `maxTokens`:
 
 ```dart
 final model = await FlutterEdgeAi.getActiveModel(
@@ -272,8 +282,9 @@ floor applies only to the GPU and CPU attempts of a generic bundle.
 **`PreferredBackend.npu` on Android falls back to GPU, or an NPU bundle fails
 to load, after an upgrade.** From `flutter_edge_ai_litertlm` 1.10.0 the
 Qualcomm QNN runtime is not part of the package; the app opts in with
-`qualcomm_npu: true` under `hooks: user_defines: flutter_edge_ai_litertlm:` in
-its pubspec — see [LiteRT-LM](/docs/litertlm). Without it a bundle compiled for
+`qualcomm_npu: true` under `hooks: user_defines: litertlm_dart:` in
+its pubspec (`flutter_edge_ai_litertlm:` before `flutter_edge_ai_litertlm`
+1.21.0) — see [LiteRT-LM](/docs/litertlm). Without it a bundle compiled for
 an NPU is refused with a `BackendInitException` whose
 `NpuDispatchUnavailableException` names it. A generic bundle never runs on the
 NPU, with or without the flag: it has no NPU graph, so `npu` falls back to GPU,
@@ -377,9 +388,12 @@ if you hit it.
 ## Native libraries fetched at build time
 
 Some packages download their native library from a GitHub Release when you first
-build for a platform, then cache it under `~/.cache/flutter_gemma/native/`
-(`~/Library/Caches/…` on macOS, `%LOCALAPPDATA%\…` on Windows). This applies to
-`flutter_edge_ai_litertlm` (always has), `flutter_edge_ai_onnx`, and
+build for a platform, then cache it. LiteRT-LM (`litertlm_dart`, under
+`flutter_edge_ai_litertlm`) caches each release in its own directory under
+`~/.cache/litertlm_dart/native/` (`~/Library/Caches/…` on macOS,
+`%LOCALAPPDATA%\…` on Windows); `flutter_edge_ai_onnx` and
+`flutter_edge_ai_sqlite` cache under `~/.cache/flutter_gemma/native/`. This
+applies to `flutter_edge_ai_litertlm` (always has), `flutter_edge_ai_onnx`, and
 `flutter_edge_ai_sqlite` (every release; as `flutter_gemma_rag_sqlite` from
 1.3.0 — before that it shipped the loadables inside the package).
 
@@ -388,9 +402,10 @@ build for a platform, then cache it under `~/.cache/flutter_gemma/native/`
   `flutter_edge_ai_onnx` also needs `repo1.maven.org`, and the `qualcomm_npu`
   opt-in needs Maven Central (Android) or `softwarecenter.qualcomm.com` (Linux
   arm64). In an air-gapped or proxied CI,
-  copy the whole `flutter_gemma/native` cache directory from a machine that
-  built the same package versions, including its hidden version-marker files —
-  a folder copied without them is discarded and fetched again. Only the
+  copy the cache directories (`litertlm_dart/native` and `flutter_gemma/native`)
+  from a machine that built the same package versions; for
+  `flutter_gemma/native`, include its hidden version-marker files — a folder
+  copied without them is discarded and fetched again. Only the
   Qualcomm NPU stack has settings that point the build at a mirror or a copy
   you vendor yourself (`qualcomm_npu_maven_url`, `qualcomm_npu_aar`,
   `qualcomm_npu_qairt_zip`; see [NPU](#npu)).
@@ -405,12 +420,12 @@ build for a platform, then cache it under `~/.cache/flutter_gemma/native/`
   produced.
 - **Maintainers only:** a local `native/<name>/prebuilt/<target>/` overrides the
   pinned release. `flutter_edge_ai_sqlite` says so on stderr when it takes that
-  path; `flutter_edge_ai_litertlm` and `flutter_edge_ai_onnx` take it silently. If a
+  path; `litertlm_dart` (under `flutter_edge_ai_litertlm`) and `flutter_edge_ai_onnx` take it silently. If a
   new release "did not take", look for that directory first.
 
 ## Another package bundles its own LiteRT-LM
 
-**`The LiteRT-LM library at … is not the one flutter_edge_ai_litertlm ships (it
+**`The LiteRT-LM library at … is not the one litertlm_dart ships (it
 lacks litert_lm_engine_settings_set_kernel_batch_size)`** — a `StateError` (an
 `EmbeddingLoadException` for an embedder) when a `.litertlm` model, an embedder
 or speech loads. Another package in the app ships its own LiteRT-LM under the
@@ -438,8 +453,8 @@ hooks:
 ## Embeddings
 
 - **`EmbeddingLoadException` naming `web/litert_embeddings.js`** on web, at the first `getActiveEmbedder()` after upgrading to `flutter_edge_ai_litertlm` 1.13.0. The LiteRT.js bundle changed its API, and your app's `web/` still holds the copy of an earlier version. Copy all four files again from the package's `web/` (`litert_embeddings.js`, `sentencepiece.js`, `litert.js`, `tensorflow.js`). See [Installation → Web](/docs/installation#web).
-- **`EmbeddingLoadException: window.EmbeddingEngine is not set`** on web, when an EmbeddingGemma 2 (`.litertlm`) embedder loads. Since `flutter_edge_ai_litertlm` 1.13.1 it runs on `@litert-lm/core`'s `EmbeddingEngine`, which your `web/index.html` does not expose yet. Add `window.EmbeddingEngine = m.EmbeddingEngine;` next to `window.Engine = m.Engine;` in the `@litert-lm/core` module script. See [Installation → Web](/docs/installation#web).
-- **`EmbeddingLoadException: EmbeddingGemma 2 on the web needs WebGPU`** on web, when an EmbeddingGemma 2 (`.litertlm`) embedder loads in a browser without WebGPU — no `navigator.gpu`, or no GPU adapter (WebGPU switched off, a blocklisted driver, a headless browser without a GPU). On the web EmbeddingGemma 2 runs on WebGPU only: the CPU (WebAssembly) path of `@litert-lm/core` 0.18.0 fails on these bundles with "Failed to get external weight", so there is nothing to fall back to. Use a browser with WebGPU enabled; check `navigator.gpu` and `await navigator.gpu.requestAdapter()` in its console. See [Embeddings & RAG](/docs/embeddings-and-rag#embeddinggemma-2).
+- **`window.litertLm is not set`** on web (a `StateError`, or an `EmbeddingLoadException` for an EmbeddingGemma 2 embedder), when a `.litertlm` model or embedder loads. The runtime reads `@litert-lm/core` from `window.litertLm`, the whole module, which your `web/index.html` does not hand over. In its `@litert-lm/core` module script, replace `window.Engine = m.Engine;`, `window.EmbeddingEngine = m.EmbeddingEngine;` and `return m.Engine;` with `window.litertLm = m;` and `return m;`. See [Installation → Web](/docs/installation#web) and [Migration](/docs/migration).
+- **`EmbeddingLoadException: EmbeddingGemma 2 on the web needs WebGPU`** on web, when an EmbeddingGemma 2 (`.litertlm`) embedder loads in a browser without WebGPU — no `navigator.gpu`, or no GPU adapter (WebGPU switched off, a blocklisted driver, a headless browser without a GPU). On the web EmbeddingGemma 2 runs on WebGPU only: the CPU (WebAssembly) path of `@litert-lm/core` 0.20.0 loads these bundles but takes 110–225 s to load and 9–12 s per short text (0.19.0 could not load them), so it is refused and there is nothing to fall back to. Use a browser with WebGPU enabled; check `navigator.gpu` and `await navigator.gpu.requestAdapter()` in its console. See [Embeddings & RAG](/docs/embeddings-and-rag#embeddinggemma-2).
 - **`EmbeddingInputTooLongException`** from `embed`, `embedAll` or `RagIndex.add`/`search`. The input is longer than the model's `maxInputTokens`, task prefix, BOS and EOS included; since 2.3.0 it is refused instead of silently truncated. Split the text into smaller chunks — at most 512 tokens for EmbeddingGemma 2, whose limit is 1024. See [Embeddings & RAG](/docs/embeddings-and-rag#embedding-api).
 - **`EmbeddingLoadException` … `No embedding tokenizer is configured`** from `getActiveEmbedder()`, for a `.tflite` or ONNX embedder (an EmbeddingGemma 2 `.litertlm` carries its own and needs none). Since `flutter_gemma` 1.9.0 an embedding backend no longer carries a tokenizer: which family a model needs (Gemma SentencePiece, BERT WordPiece) is a property of the model, not of the engine that runs it, so the app registers it once. Add `flutter_edge_ai_embeddings` to `pubspec.yaml`, import it, and pass `embeddingTokenizers: [GemmaEmbeddingTokenizers()]` to `FlutterEdgeAi.initialize()` beside `embeddingBackends:`. The error text names the package and the parameter. See [Embeddings & RAG](/docs/embeddings-and-rag).
 - **On the old `flutter_gemma_*` packages: `Target of URI doesn't exist: package:flutter_gemma_embeddings/web_embedding_model.dart`** at `flutter build web`. `flutter_gemma_embeddings` 2.2.0 moved that file into `flutter_gemma_litertlm` 1.8.0, alongside the rest of the LiteRT.js bundle it belongs to. A lockfile holding `flutter_gemma_litertlm` at 1.7.x while `flutter_gemma_embeddings` moves to 2.2.0 resolves cleanly and only then fails to compile. Upgrade `flutter_gemma_litertlm` to 1.8.0. Native builds are unaffected — that import sits behind a web-only conditional export.

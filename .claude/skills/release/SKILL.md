@@ -87,7 +87,9 @@ silently do the other thing.
         apps, README, desktop.md and the inference skill's
         references/platform-setup.md; the script prints the count, do not hardcode
         one here) — RUN it, do not eyeball
-[ ] 1f-ter  litertlm or speech in the release → macOS SwiftPM gate (#689), else N/A:
+[ ] 1f-ter  litertlm or speech in the release → macOS SwiftPM gate (#689), else N/A
+        (from litertlm_dart 0.20.0 no companion ships: the gate checks the app
+        runs with Package.swift carrying no companion binary target):
         a fresh `flutter create` app (deployment target 14.0) on litertlm's
         Flutter floor (3.44.0) and on current stable, RUN, not just built, with
         no `macos/flutter_edge_ai_litertlm/Artifacts/` in the package (so
@@ -102,6 +104,24 @@ silently do the other thing.
         `dart tool/check_published_assets.dart` exits 0 — pub never checks that
         runtime files ship, and every agent release up to 0.2.6 passed
         "0 warnings" with no SKILL.md in the archive (#578)
+[ ] 8a  pana → 160/160 for every package being published (full points; any
+        lost point is a release blocker). `dart pub publish --dry-run` and CI's
+        `--no-fatal-infos` analyze both pass an `info` lint that pana charges
+        10 points for: litertlm_dart 0.20.0 shipped at 150/160 over one
+        `use_null_aware_elements` info. Commands in Step 8a.
+[ ] 8w  litertlm_dart or flutter_edge_ai_litertlm in the release? → the web drive
+        suites on the .litertlm web runtime are green AT THIS HEAD
+        (web_function_calling, web_thinking, web_multimodal, web_eg2_test,
+        web_eg2_llm, web_eg2_audio, web_litertlm_runtime_probe). A red one
+        blocks the publish until it is understood. When the release moves
+        @litert-lm/core, a red case is run against the previous runtime too
+        before anyone calls it a known flake: litertlm_dart 0.20.0 shipped with
+        web_function_calling case 5 red, read as the native "empty final"
+        flake, while @litert-lm/core 0.20.0 answered a role-tool message with
+        nothing where 0.19.0 answered (fixed in 0.20.0+2). Commands in Step 8w.
+[ ] 8r  no red test is parked: a failing test seen on the release branch is
+        fixed, or measured and named in the release notes as a known limit,
+        before the publish — never handed to another thread with no deadline
 [ ] 8b  native bundle moved? → litertlm_native_tools_test.dart green on every
         platform in the release (the smoke suite never passes a tool), else N/A
 [ ] 8c  litertlm or speech in the release? → MANDATORY, else N/A. NO PUBLISH of
@@ -114,12 +134,18 @@ silently do the other thing.
         example/integration_test, on every host release_critical.yaml lists;
         they print FEA_EVIDENCE lines), then in tool/model_registry
         `dart run bin/registry.dart evidence --device … <log>` per host,
-        `dart run bin/registry.dart freeze <package>`, `generate`, and commit
-        the evidence, the snapshot and the generated files together. Then
+        `dart run bin/registry.dart freeze <package>`,
+        `dart run bin/registry.dart pin <package>` (model_registry/pub_dev.yaml:
+        the site shows what pub.dev ships, so the pin moves with the release;
+        for the adapter it also moves litertlm_dart and the native build),
+        `generate`, and commit the evidence, the snapshot, the pin and the
+        generated files together. Then
         `dart run bin/registry.dart release-check <package>` must print
         "<package> <version>: ready to publish" on that commit, with nothing
         uncommitted. Nothing enforces this but this step: run it again after
         any later commit, and never skip it
+[ ] 10a  litertlm or speech published? → `(cd tool/model_registry && dart run
+        bin/registry.dart pub-check)` must say pub_dev.yaml matches pub.dev
 [ ] 10b  after publishing: pub.dev actually SERVES the new versions (its API
         lags minutes behind the upload); if a package's web/ changed
         (flutter_edge_ai_litertlm or flutter_edge_ai), sync every codelab copy to
@@ -143,7 +169,7 @@ silently do the other thing.
 come from one of two sources, decided per-platform by `hook/build.dart` (Native
 Assets):
 
-1. **Local prebuilts** at `packages/flutter_edge_ai_litertlm/native/litert_lm/prebuilt/<os>_<arch>/` — populated locally by `packages/flutter_edge_ai_litertlm/native/litert_lm/build_*.sh` scripts. **NOT tracked in git** (gitignored since 0.14.3 — keeps clones lean) and **excluded from the pub package** via `.pubignore`. Maintainers regenerate them on demand and upload to a GitHub Release.
+1. **Local prebuilts** at `packages/litertlm_dart/native/litert_lm/prebuilt/<os>_<arch>/` — populated locally by `packages/litertlm_dart/native/litert_lm/build_*.sh` scripts. **NOT tracked in git** (gitignored since 0.14.3 — keeps clones lean) and **excluded from the pub package** via `.pubignore`. Maintainers regenerate them on demand and upload to a GitHub Release.
 2. **GitHub Release `native-v<NATIVE_VERSION>` archives** (e.g. `native-v0.10.2-a`) — the **canonical source for both end users and CI**. URL pattern: `litertlm-<os>_<arch>.tar.gz` flat archive of the matching `prebuilt/` folder. End users fetch from there at `pub get` time via `hook/build.dart`. Maintainers re-fetch from there too if their local `prebuilt/` is missing (`gh release download native-v<X>` then extract — see Step 5).
 
 Whether to bump `native-v<NATIVE_VERSION>` or re-publish the existing tag is the **central decision** of every release.
@@ -219,6 +245,10 @@ storage providers (`flutter_edge_ai_sqlite`, `flutter_edge_ai_qdrant`). Publish
 and verify each prerequisite on pub.dev before its dependants; workspace
 resolution and dry-run do not prove the declared hosted floor exists.
 
+The same holds for LiteRT-LM: publish `litertlm_dart` → `flutter_edge_ai_litertlm`
+(pins it exactly) → `flutter_edge_ai_speech` (depends on both), each verified on
+pub.dev before the next.
+
 If yes → bump pub plugin version, publish to pub.dev. Always true for a release.
 Then **run 1f** for every satellite whose copy of the touched code is stale — a
 fix is not "done" until every duplicate across all 6 packages is patched or
@@ -226,7 +256,7 @@ shown N/A.
 
 ### 1b. Native dylibs changed (any platform)?
 ```bash
-git diff <last-tag> -- packages/flutter_edge_ai_litertlm/native/litert_lm/prebuilt/
+git diff <last-tag> -- packages/litertlm_dart/native/litert_lm/prebuilt/
 ```
 If **any** dylib changed → must re-publish GitHub Release archives **and** update SHA256 checksums in `hook/build.dart`, otherwise end users will keep getting the stale dylibs.
 
@@ -290,7 +320,7 @@ Shared-code hotspots to sweep, per fix type:
   Sweep `compileSdk`, `minSdkVersion`, the AGP classpath, and the
   `kotlin { compilerOptions { jvmTarget } }` block — which must stay
   byte-identical across all three (#360, #440).
-- **Native hook** — `packages/flutter_edge_ai_litertlm/hook/build.dart` (the only
+- **Native hook** — `packages/litertlm_dart/hook/build.dart` (the only
   hook that owns the LiteRT-LM bundle — `flutter_edge_ai_onnx` owns the ORT one and
   `flutter_edge_ai_sqlite` the sqlite-vec one): the `_litertlmBundle` `version:` and `checksums:`
   fields, `_cacheBaseDir()` cache-busting, `stage()` Apple-only guard.
@@ -310,15 +340,20 @@ Shared-code hotspots to sweep, per fix type:
   ```
   Why this one bites harder than the others: `pod install` freezes the block
   into every app's `project.pbxproj`, and upgrading `flutter_edge_ai_litertlm`
-  never rewrites it. Only apps with Swift Package Manager off need it since
-  #689; an app with it on gets the companions from the package's
-  `macos/flutter_edge_ai_litertlm/Package.swift`. A fix landed in one copy never
+  never rewrites it. Only apps with Swift Package Manager off needed it since
+  #689; an app with it on got the companions from the package's
+  `macos/flutter_edge_ai_litertlm/Package.swift`. From litertlm_dart 0.20.0
+  there are no companions: `stage_macos_companions.sh` is deleted, and the hook
+  writes a no-op stub at the path the block runs, so an app that keeps the block
+  builds and is told it can remove it. Removing the block from the examples,
+  codelabs and docs (and the companion targets from `Package.swift`) is the
+  cleanup that follows. A fix landed in one copy never
   reaches users who pasted another. When the check was added the copies had
   already split into three vintages — the genkit example predated all of the
   #300/#368 fixes, and the README copy was missing `input_paths`, so every app
   built from it carried the #368 incremental-build bug. Keep the block a thin
   shim that only locates and runs
-  `flutter_edge_ai_litertlm/tool/stage_macos_companions.sh`: logic that lives in
+  `litertlm_dart/tool/stage_macos_companions.sh`: logic that lives in
   the snippet cannot be fixed by publishing a package (#457).
 - **FFI / web stubs** — `lib/**/*_stub.dart`: conditional-import signatures that
   `analyze`/`test` can't catch (web stub drift).
@@ -404,10 +439,24 @@ done
 ```
 | `AGENTS.md` | `Current Version:` line | match plugin version |
 
+Every `litertlm_dart` release, whatever changed (the first release on an
+upstream LiteRT-LM version is that version as is, `0.20.0`; `+N` numbers the
+later ones on it, not the native build):
+| File | Field |
+|------|-------|
+| `packages/litertlm_dart/pubspec.yaml` | the build number (`0.20.0` → `0.20.0+1` → `0.20.0+2`; a new upstream LiteRT-LM version starts bare: `0.20.1`). |
+| `packages/flutter_edge_ai_litertlm/pubspec.yaml` | the exact `litertlm_dart` pin, to that version: the adapter imports litertlm_dart's internal libraries (`internal.dart`, `internal_web.dart`), which carry no compatibility promise, so an adapter never publishes against an older litertlm_dart (one built on `0.19.1+2` does not compile against `0.19.1+1`, which has no `internal_web.dart`). |
+| `packages/litertlm_dart/README.md` | the `>=` version in its install line. |
+
+Publish order: `litertlm_dart` → `flutter_edge_ai_litertlm` → `flutter_edge_ai`
+(its package skills name the adapter's catalog and web setup) →
+`genkit_flutter_edge_ai`.
+
 Only if (1b) bumps `NATIVE_VERSION`:
 | File | Field |
 |------|-------|
-| `packages/flutter_edge_ai_litertlm/hook/build.dart` | the `version:` field of `_litertlmBundle` (a `_NativeBundle`) — bump (e.g. `'0.16.0'` → `'0.16.1'`). There is **no** `_nativeVersion` identifier; grep for `version:` inside `const _litertlmBundle`. The cache dir helper is `_cacheBaseDir()`. |
+| `packages/litertlm_dart/lib/src/runtime/native_release.dart` | `liteRtLmNativeVersion` — bump (e.g. `'0.19.1-b'` → `'0.19.1-c'`). The hook's `_litertlmBundle` takes `version:` from it; the host dev lookup reads it too. Up to native-v0.19.1 also `nativeTag` in `flutter_edge_ai_litertlm`'s `macos/flutter_edge_ai_litertlm/Package.swift` (and `package_macos_spm_companions.sh`, deleted with the companions). The first native build on an upstream version is the bare `native-v<upstream>` (`native-v0.20.0`); `-a`, `-b` mark rebuilds on it. The cache is per tag (`_cacheBaseDir()/<tag>/<platform>`). |
+| `packages/litertlm_dart/hook/build.dart` | the per-archive SHA256 `checksums` of `_litertlmBundle`. |
 
 For App Store / breaking platform fixes prefer **bumping NATIVE_VERSION** rather than overwriting `native-v0.10.2` assets — keeps consumers on `0.14.0` reproducible. Overwrite only for emergency hotfixes where downstream version pinning is acceptable.
 
@@ -421,7 +470,7 @@ Per-platform rebuild scripts. `bazelisk clean --expunge` between rebuilds **only
 # defaulted to a v0.14.0-era commit during the v0.15.0 migration. Get the SHA
 # with: gh api repos/google-ai-edge/LiteRT-LM/git/ref/tags/<tag> --jq '.object.sha'
 SHA=<pinned tag SHA>
-N=packages/flutter_edge_ai_litertlm/native/litert_lm
+N=packages/litertlm_dart/native/litert_lm
 
 # macOS arm64
 "$N/build_macos.sh" "$SHA"
@@ -451,7 +500,7 @@ strings prebuilt/ios_arm64/libLiteRtLm.dylib | grep '@executable_path'
 Each archive is a flat tar of the matching `prebuilt/` directory. Naming: `litertlm-<os>_<arch>.tar.gz`.
 
 ```bash
-PREBUILT=packages/flutter_edge_ai_litertlm/native/litert_lm/prebuilt
+PREBUILT=packages/litertlm_dart/native/litert_lm/prebuilt
 DIST=$(mktemp -d)
 # All SEVEN platforms the hook has checksums for. linux_arm64 was missing from
 # this list for six native releases: the loop silently skipped it (`if -d`
@@ -473,7 +522,7 @@ Only archive platforms whose dylibs actually changed since the previous release.
 
 ```bash
 # Count what you packed against what the hook demands.
-want=$(grep -cE "'litertlm-[a-z0-9_]+\.tar\.gz'" packages/flutter_edge_ai_litertlm/hook/build.dart)
+want=$(grep -cE "'litertlm-[a-z0-9_]+\.tar\.gz'" packages/litertlm_dart/hook/build.dart)
 got=$(ls "$DIST"/litertlm-*.tar.gz 2>/dev/null | wc -l | tr -d ' ')
 [ "$got" -eq "$want" ] || { echo "packed $got, hook expects $want"; exit 1; }
 ```
@@ -500,7 +549,7 @@ the gate can still save you. It diffs each new tarball's file list against the
 same archive in the previous tag and fails on any file that disappeared.
 
 ```bash
-packages/flutter_edge_ai_litertlm/native/litert_lm/verify_tarball_manifest.sh \
+packages/litertlm_dart/native/litert_lm/verify_tarball_manifest.sh \
   "$DIST" native-v<PREVIOUS>     # e.g. native-v0.14.0
 ```
 
@@ -557,11 +606,15 @@ gh release create "$RELEASE" "$DIST"/litertlm-*.tar.gz "$DIST"/checksums_litertl
   --target main
 ```
 
-Then the macOS Swift Package Manager companions (#689), built from the macOS
+Up to native-v0.19.1 only — from native-v0.20.0 there are no macOS companions,
+`package_macos_spm_companions.sh` is deleted, and `verify_tarball_manifest.sh`
+fails a release that carries `*LiteRtLmMetalAccelerator*`,
+`*GemmaModelConstraintProvider*` or `checksums_spm_macos.txt`. For an old tag:
+the macOS Swift Package Manager companions (#689), built from the macOS
 tarball just published — the same bytes the hook pins — and uploaded to the
 same tag:
 ```bash
-bash packages/flutter_edge_ai_litertlm/native/litert_lm/package_macos_spm_companions.sh \
+bash packages/litertlm_dart/native/litert_lm/package_macos_spm_companions.sh \
   "$DIST"/litertlm-macos_arm64.tar.gz "$DIST"/spm
 gh release upload "$RELEASE" "$DIST"/spm/*.xcframework.zip "$DIST"/spm/checksums_spm_macos.txt
 ```
@@ -585,7 +638,7 @@ done
 
 `checksums_litertlm.txt` is informational (the build hook does NOT read it —
 it verifies against the `_checksums` map baked into
-`packages/flutter_edge_ai_litertlm/hook/build.dart`). But a STALE txt is
+`packages/litertlm_dart/hook/build.dart`). But a STALE txt is
 dangerous: in #316 a user (`@remingtonc`) hand-verified against the txt during a
 checksum-mismatch debug, the txt said `e24804d9…` while the actual asset was
 `f809c5a2…`, and it sent them down the wrong path. **For every tag you touch,
@@ -594,7 +647,7 @@ the same SHA must appear in all THREE places** — the uploaded `.tar.gz`,
 Verify after upload:
 
 ```bash
-HOOK=packages/flutter_edge_ai_litertlm/hook/build.dart
+HOOK=packages/litertlm_dart/hook/build.dart
 for f in "$DIST"/litertlm-*.tar.gz; do
   name=$(basename "$f")
   # 1. actual asset bytes served by GitHub
@@ -670,6 +723,55 @@ dart tool/check_published_assets.dart   # from the repo root: every file apps re
 
 **NEVER publish without dry-run first.** Publishing is IRREVERSIBLE.
 
+### 8a. pana — full pub points BEFORE publishing (every package in the release)
+
+pub.dev scores each version with pana right after upload; points lost there
+stay on that version. Run the same analysis locally first:
+
+```bash
+dart pub global activate pana          # once; keep it current
+cd packages/<pkg>
+dart pub global run pana --flutter-sdk "$(dirname "$(dirname "$(which flutter)")")" .
+# fast pass without dartdoc (its 10 points are checked separately):
+dart pub global run pana --no-dartdoc --flutter-sdk ... .   # expect "Points: 150/150."
+```
+
+- Required: every section full (`Points: 160/160`, or 150/150 with
+  `--no-dartdoc`). Read the `Pass static analysis` section: pana analyzes
+  with the current stable SDK's lints and counts INFO-level issues, which
+  `flutter analyze --no-fatal-infos` and `dart pub publish --dry-run` both
+  let through. Fix every reported item, then rerun pana.
+- Use the same SDK as the publish (`~/fvm/versions/<stable>/bin`) — a newer
+  stable SDK adds lints; after a Flutter stable bump, rerun pana.
+- After the publish, confirm on pub.dev: `curl -s https://pub.dev/api/packages/<pkg>/score`
+  → `grantedPoints == maxPoints` once the analysis finishes (a few minutes).
+  If it is lower, read `https://pub.dev/packages/<pkg>/score`, fix, and
+  ship a `+1` release — do not leave a version below full points.
+
+### 8w. Web drive suites — required when litertlm_dart or the adapter ships
+
+Rule 6 in AGENTS.md: on the web `flutter drive` is the runner, and Rule 6b
+applies (a throwing setUp reads as "All tests passed": check that every suite
+ran its tests).
+
+Run each suite from `packages/flutter_edge_ai/example` with the exact
+command in its file header — they differ (the EG2 suites and the runtime
+probe use `test_driver/web_embeddings_driver.dart`, the others
+`test_driver/integration_test.dart`; `web_multimodal` needs
+`--dart-define=WEB_MODEL_URL=…`; all run on `-d web-server` with
+chromedriver on port 4444). The header also names the models to stage.
+A case that fails:
+
+1. Run it again on the previous `@litert-lm/core` (or the previous
+   litertlm_dart release) before calling it flaky. If the old runtime passes,
+   it is a regression of this release — fix or work around it here, or hold
+   the release.
+2. If it fails on the old runtime too, measure how often (seeds, greedy) and
+   put the limit in the release notes.
+
+"Known flake" is a conclusion from that comparison, not a label for a red
+test.
+
 ### 8b. One tool call on a device — required whenever the native bundle moved
 
 ```bash
@@ -678,11 +780,13 @@ flutter test integration_test/litertlm_native_tools_test.dart -d macos   # and e
 ```
 
 Host tests cannot see this, and neither can the litertlm smoke suite: it never
-passes a tool, so it never loads `libGemmaModelConstraintProvider`. A mismatch
-between that Google prebuilt and the runtime we build segfaults on the first
-tool call — `CompositeLogitMask::Apply`, no Dart error, every other gate green.
-native-v0.17.0 shipped that way and broke tool calling for everyone on
-litertlm 1.7.0.
+passes a tool, so it never builds a tool-call constraint. From native-v0.20.0
+those are LLGuidance's, compiled into libLiteRtLm (`patch_c_api.sh` §29, §31);
+up to native-v0.19.1 they came from Google's prebuilt
+`libGemmaModelConstraintProvider`, and a mismatch between it and the runtime we
+build segfaulted on the first tool call — `CompositeLogitMask::Apply`, no Dart
+error, every other gate green. native-v0.17.0 shipped that way and broke tool
+calling for everyone on litertlm 1.7.0.
 
 The suite asserts the text that follows the tool result, not just that a call
 was parsed. The weaker assertion is why a second bug — tool results sent as role
@@ -1019,7 +1123,7 @@ A manual `./deploy.sh` exists in `website/` for local one-off deploys (it does t
   accelerators had been broken on every Mali GPU since v0.17.0, and upstream
   #3575 said so six days before our first release. A hotfix tag ships every
   byte in the bundle, not just the bytes it changed, so it gets the full matrix.
-- **`packages/flutter_edge_ai_litertlm/native/litert_lm/prebuilt/` excluded from pub package** (`.pubignore`) — end users get dylibs from GitHub Release, NOT from the pub package. Updating local prebuilts without re-uploading them is invisible to users.
+- **`packages/litertlm_dart/native/litert_lm/prebuilt/` excluded from pub package** (`.pubignore`) — end users get dylibs from GitHub Release, NOT from the pub package. Updating local prebuilts without re-uploading them is invisible to users.
 - **The iOS `5e0d86b` pin is obsolete** — modern tags ship their own `prebuilt/ios_arm64/`, and `build_ios.sh` already defaults to the current tag SHA. Always pass the pinned SHA explicitly anyway: every script's `DEFAULT_REF` lags whatever release you are migrating to. The real invariant is that source and accelerator prebuilts come from one tree — see the `build-native` skill, which owns this.
 - **`bazelisk clean --expunge` is NOT free** — it forces a full rebuild (~25 min for one platform). Only do it when WORKSPACE patch_cmds changed; otherwise incremental rebuild.
 - **Linux/Windows builds run on remote VMs** — see `project_gcloud_vm_workflow` memory.

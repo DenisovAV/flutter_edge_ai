@@ -11,17 +11,15 @@ import 'dart:math' show max;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_client.dart'
-    show LiteRtLmFfiClient;
-import 'package:flutter_edge_ai_litertlm/src/ffi/ffi_inference_model.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/npu_stack_manifest.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/open_session_backing.dart';
+import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
+import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
+import 'package:flutter_edge_ai_litertlm/src/adapter/tool_calls.dart'
+    show liteRtLmToolCallsOf;
 import 'package:flutter_edge_ai_litertlm/src/litert_lm_engine_host.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/npu_vendor_host.dart'
-    show NpuDispatch;
-import 'package:flutter_edge_ai_litertlm/src/npu_stacks.dart' show NpuStack;
+import 'package:litertlm_dart/internal.dart' show NpuStack;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'litertlm_container_fixture.dart';
@@ -32,7 +30,7 @@ typedef _Attempt = ({
   String audioBackend,
 });
 
-class _FakeHost extends LiteRtLmEngineHost {
+class _FakeHost extends EngineHost implements LiteRtLmNpuHost {
   _FakeHost({
     this.os = 'macos',
     this.abiName = 'macos_arm64',
@@ -65,15 +63,21 @@ class _FakeHost extends LiteRtLmEngineHost {
   final npuDispatches = <NpuDispatch?>[];
   final nativeLogLevels = <LiteRtLmLogLevel?>[];
 
-  /// The client's thinking budget at each attempt.
-  final thinkingBudgets = <int?>[];
+  /// The activation type (wire value) handed to each attempt.
+  final activationDataTypes = <int?>[];
+  final gpuActivationReasons = <GpuActivationReason?>[];
 
   /// Creates running at this moment, and the most there ever were.
   int creating = 0;
   int mostCreatingAtOnce = 0;
 
-  @override
   Future<String> cacheDir() async => Directory.systemTemp.path;
+
+  @override
+  LiteRtLmNpuHost npuHost(NpuPlatform? platform) => this;
+
+  /// The adapter's view of this host.
+  late final LiteRtLmEngineHost adapter = _AdapterHost(this);
 
   /// What the device's GPU family probe answers.
   AndroidGpuFamily? gpuFamily;
@@ -112,21 +116,31 @@ class _FakeHost extends LiteRtLmEngineHost {
     LiteRtLmFfiClient client, {
     required String modelPath,
     required String backend,
-    required int maxTokens,
-    required String cacheDir,
+    required int? maxTokens,
+    int? contextWindow,
+    required String? cacheDir,
     required bool enableVision,
     required String visionBackend,
     required int maxNumImages,
     required bool enableAudio,
     required String audioBackend,
     required bool? enableSpeculativeDecoding,
+    required int? speculativeDecodingMode,
+    double? speculativeDecodingLenience,
+    List<String>? selectedSignatures,
+    int? loraRank,
+    int? audioLoraRank,
+    required int? numThreads,
     required int? activationDataType,
+    required GpuActivationReason? gpuActivationReason,
     required NpuDispatch? npuDispatch,
-    LiteRtLmLogLevel? nativeLogLevel,
-    required int? thinkingTokenBudget,
+    required LiteRtLmLogLevel? nativeLogLevel,
+    BenchmarkTokens? benchmarkTokens,
+    int? maxVisionTokensPerImage,
   }) async {
+    gpuActivationReasons.add(gpuActivationReason);
     nativeLogLevels.add(nativeLogLevel);
-    thinkingBudgets.add(thinkingTokenBudget);
+    activationDataTypes.add(activationDataType);
     mostCreatingAtOnce = max(mostCreatingAtOnce, ++creating);
     // A create takes time; another one started meanwhile would overlap it.
     await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -141,16 +155,41 @@ class _FakeHost extends LiteRtLmEngineHost {
   }
 }
 
+/// The adapter's host over a [_FakeHost]: its ABI, cache directory and GPU
+/// family.
+class _AdapterHost extends LiteRtLmEngineHost {
+  _AdapterHost(this.fake);
+
+  final _FakeHost fake;
+
+  @override
+  Future<String> cacheDir() => fake.cacheDir();
+
+  @override
+  String get abi => fake.abi;
+
+  @override
+  AndroidGpuFamily? androidGpuFamily() => fake.androidGpuFamily();
+}
+
+/// Puts [host] under both the adapter's load and litertlm_dart's.
+void _install(_FakeHost? host) {
+  debugLiteRtLmEngineHost = host?.adapter;
+  debugEngineHost = host;
+}
+
 /// Records what [LiteRtLmFfiClient.initialize] is given; creates no engine.
 class _InitCapturingClient extends LiteRtLmFfiClient {
   LiteRtLmLogLevel? nativeLogLevel;
+  GpuActivationReason? gpuActivationReason;
   int? budget;
 
   @override
   Future<void> initialize({
     required String modelPath,
     String backend = 'gpu',
-    int maxTokens = 2048,
+    int? maxTokens = 2048,
+    int? contextWindow,
     String? cacheDir,
     bool enableVision = false,
     String visionBackend = 'cpu',
@@ -158,11 +197,21 @@ class _InitCapturingClient extends LiteRtLmFfiClient {
     bool enableAudio = false,
     String audioBackend = 'cpu',
     bool? enableSpeculativeDecoding,
+    int? speculativeDecodingMode,
+    double? speculativeDecodingLenience,
+    List<String>? selectedSignatures,
+    int? loraRank,
+    int? audioLoraRank,
+    int? numThreads,
     int? activationDataType,
+    GpuActivationReason? gpuActivationReason,
     NpuDispatch? npuDispatch,
     LiteRtLmLogLevel? nativeLogLevel,
     int? thinkingTokenBudget,
+    BenchmarkTokens? benchmarkTokens,
+    int? maxVisionTokensPerImage,
   }) async {
+    this.gpuActivationReason = gpuActivationReason;
     this.nativeLogLevel = nativeLogLevel;
     budget = thinkingTokenBudget;
   }
@@ -179,6 +228,8 @@ Uint8List _bundle({
   String? audio,
   bool encoders = true,
   bool aux = false,
+  (String, String)? auxStamp,
+  int? llmModelType,
 }) => litertlmContainer(
   [
     (
@@ -204,11 +255,18 @@ Uint8List _bundle({
         bytes: tfliteModel({}),
       ),
     ],
-    if (aux)
+    // An `LlmMetadata` naming the family: `llm_model_type` (6) holding the
+    // oneof case [llmModelType] (gemma4 = 8, function_gemma = 3).
+    if (llmModelType != null)
+      (type: 5, modelType: null, bytes: [0x32, 2, (llmModelType << 3) | 2, 0]),
+    if (aux || auxStamp != null)
       (
         type: sectionTfliteModel,
         modelType: 'tf_lite_aux',
-        bytes: tfliteModel({}),
+        bytes: tfliteModel({
+          if (auxStamp != null)
+            'LiteRtStamp': liteRtStamp(auxStamp.$1, auxStamp.$2),
+        }),
       ),
   ],
   items: {
@@ -227,11 +285,12 @@ void main() {
   setUp(() {
     root = Directory.systemTemp.createTempSync('engine_load_');
     host = _FakeHost();
-    debugLiteRtLmEngineHost = host;
+    _install(host);
   });
 
   tearDown(() {
-    debugLiteRtLmEngineHost = null;
+    _install(null);
+    debugIntelBrokenNpuMaskAux = null;
     root.deleteSync(recursive: true);
   });
 
@@ -252,6 +311,9 @@ void main() {
     bool backendFallback = true,
     LiteRtLmLogLevel? nativeLogLevel,
     int? thinkingTokenBudget,
+    ModelType modelType = ModelType.gemmaIt,
+    int maxTokens = 1024,
+    ActivationDataType? activationDataType,
   }) =>
       LiteRtLmEngine(
         backendFallback: backendFallback,
@@ -261,12 +323,13 @@ void main() {
         InferenceModelSpec(
           name: 'test',
           modelSource: FileSource(path),
-          modelType: ModelType.gemmaIt,
+          modelType: modelType,
           fileType: ModelFileType.litertlm,
         ),
         RuntimeConfig(
-          maxTokens: 1024,
+          maxTokens: maxTokens,
           modelPath: path,
+          activationDataType: activationDataType,
           preferredBackend: preferredBackend,
           supportImage: supportImage,
           supportAudio: supportAudio,
@@ -309,6 +372,26 @@ void main() {
     }
   });
 
+  test(
+    "the model's conversations replay tool calls with core's parser",
+    () async {
+      host = _FakeHost(abiName: 'ios_arm64');
+      _install(host);
+      final path = write('m.litertlm', _bundle(text: 'gpu,cpu'));
+      final model =
+          await load(path, preferredBackend: PreferredBackend.cpu)
+              as FfiInferenceModel;
+      final conversation = await model.engine.createConversation();
+      expect(
+        (conversationHandle(conversation) as VirtualConversationHandle)
+            .toolCallsOf,
+        same(liteRtLmToolCallsOf),
+      );
+      await conversation.close();
+      await model.close();
+    },
+  );
+
   test('nativeLogLevel reaches every attempt; unset stays null', () async {
     final path = write('gpu.litertlm', _bundle(text: 'gpu,cpu'));
     final quiet = await load(path, nativeLogLevel: LiteRtLmLogLevel.silent);
@@ -318,24 +401,206 @@ void main() {
     await plain.close();
   });
 
-  test('thinkingTokenBudget reaches the client of every attempt, a fallback '
-      'included; unset stays null', () async {
+  test('thinkingTokenBudget reaches the model whatever backend loaded, a '
+      'fallback included; unset stays null', () async {
     final path = write('gpu.litertlm', _bundle(text: 'gpu,cpu'));
     host = _FakeHost(
       failures: const {'gpu': LiteRtLmEngineCreateException('no GPU')},
     );
-    debugLiteRtLmEngineHost = host;
+    _install(host);
     final budgeted = await load(path, thinkingTokenBudget: 2048);
     final plain = await load(path);
     expect(host.attempts.map((a) => a.backend), ['gpu', 'cpu', 'gpu', 'cpu']);
-    expect(host.thinkingBudgets, [2048, 2048, null, null]);
+    // The budget goes with every send that thinks (per send, not per engine).
+    expect((budgeted as FfiInferenceModel).thinkingTokenBudget, 2048);
+    expect((plain as FfiInferenceModel).thinkingTokenBudget, isNull);
     await budgeted.close();
     await plain.close();
   });
 
-  test('the real host hands the client the budget and the log level', () async {
+  test('Gemma 4: maxTokens reaches the activation default, and only the GPU '
+      'attempt takes it (LiteRT-LM #4001)', () async {
+    // The bundle names its family; the runtime's rule decides from it.
+    final path = write(
+      'g4.litertlm',
+      _bundle(text: 'gpu,cpu', llmModelType: 8),
+    );
+    final unnamed = write('unnamed.litertlm', _bundle(text: 'gpu,cpu'));
+    host = _FakeHost(
+      failures: const {'gpu': LiteRtLmEngineCreateException('no GPU')},
+    );
+    _install(host);
+    final long = await load(path, modelType: ModelType.gemma4, maxTokens: 4096);
+    final short = await load(
+      path,
+      modelType: ModelType.gemma4,
+      maxTokens: 2048,
+    );
+    final pinned = await load(
+      path,
+      modelType: ModelType.gemma4,
+      maxTokens: 4096,
+      activationDataType: ActivationDataType.float16,
+    );
+    // A bundle that names no family is judged by the type the app declared.
+    final otherFamily = await load(unnamed, maxTokens: 4096);
+    final onCpu = await load(
+      path,
+      modelType: ModelType.gemma4,
+      maxTokens: 4096,
+      preferredBackend: PreferredBackend.cpu,
+    );
+    expect(host.attempts.map((a) => a.backend), [
+      ...['gpu', 'cpu'],
+      ...['gpu', 'cpu'],
+      ...['gpu', 'cpu'],
+      ...['gpu', 'cpu'],
+      'cpu',
+    ]);
+    // float32 = 0, float16 = 1 (`activationDataTypeWireValue`).
+    expect(host.activationDataTypes, [
+      ...[0, null],
+      ...[null, null],
+      ...[1, 1],
+      ...[null, null],
+      null,
+    ]);
+    // Why, for a failed create's message: only the GPU attempt that took the
+    // engine's float32 carries a reason; a caller's float16 carries none.
+    expect(host.gpuActivationReasons, [
+      ...[GpuActivationReason.gemma4LongContext, null],
+      ...[null, null],
+      ...[null, null],
+      ...[null, null],
+      null,
+    ]);
+    for (final model in [long, short, pinned, otherFamily, onCpu]) {
+      await model.close();
+    }
+  });
+
+  test('a CPU-only FunctionGemma load reads no activation header and warns '
+      'about no GPU attempt; a GPU load of an unreadable one does', () async {
+    // Not a .litertlm container: the activation header cannot be read.
+    final path = write('fg.litertlm', Uint8List.fromList(List.filled(64, 7)));
+    host = _FakeHost();
+    _install(host);
+    Future<List<String>> printed(Future<void> Function() body) async {
+      final lines = <String>[];
+      await runZoned(
+        body,
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => lines.add(line),
+        ),
+      );
+      return lines;
+    }
+
+    bool warns(List<String> lines) =>
+        lines.any((l) => l.contains('could not read which activation type'));
+    final cpu = await printed(() async {
+      final m = await load(
+        path,
+        modelType: ModelType.functionGemma,
+        preferredBackend: PreferredBackend.cpu,
+      );
+      await m.close();
+    });
+    expect(warns(cpu), isFalse, reason: '$cpu');
+    final gpu = await printed(() async {
+      final m = await load(
+        path,
+        modelType: ModelType.functionGemma,
+        preferredBackend: PreferredBackend.gpu,
+      );
+      await m.close();
+    });
+    expect(warns(gpu), isTrue, reason: '$gpu');
+  });
+
+  test('the GPU activation follows the model type the app declared, not the '
+      "bundle's: a Gemma 4 bundle declared gemmaIt stays at the GPU default "
+      'above 2,048 tokens (FP32 on Adreno 830 fails to invoke)', () async {
+    final path = write(
+      'g4.litertlm',
+      _bundle(text: 'gpu,cpu', llmModelType: 8),
+    );
+    host = _FakeHost(
+      failures: const {'gpu': LiteRtLmEngineCreateException('no GPU')},
+    );
+    _install(host);
+    final model = await load(
+      path,
+      modelType: ModelType.gemmaIt,
+      maxTokens: 4096,
+    );
+    expect(host.activationDataTypes.first, isNull);
+    await model.close();
+  });
+
+  test('a Gemma 4 bundle that names no family keeps the rule by the type the '
+      'app declared', () async {
+    final path = write('unnamed_g4.litertlm', _bundle(text: 'gpu,cpu'));
+    host = _FakeHost(
+      failures: const {'gpu': LiteRtLmEngineCreateException('no GPU')},
+    );
+    _install(host);
+    final model = await load(
+      path,
+      modelType: ModelType.gemma4,
+      maxTokens: 4096,
+    );
+    expect(host.attempts.map((a) => a.backend), ['gpu', 'cpu']);
+    expect(host.activationDataTypes, [0, null]);
+    await model.close();
+  });
+
+  test('on an Android GPU, a declared gemma4 above 2,048 tokens keeps the '
+      "bundle's float16 and says so once, in release builds too; float32 "
+      'asked for is honoured', () async {
+    final path = write('g4.litertlm', _bundle(text: 'gpu,cpu'));
+    host = _FakeHost(os: 'android', abiName: 'android_arm64');
+    _install(host);
+    resetAndroidGemma4Float16Note();
+    addTearDown(resetAndroidGemma4Float16Note);
+    final printed = <String>[];
+    final models = await runZoned(
+      () async => [
+        await load(
+          path,
+          modelType: ModelType.gemma4,
+          maxTokens: 4096,
+          preferredBackend: PreferredBackend.gpu,
+        ),
+        await load(
+          path,
+          modelType: ModelType.gemma4,
+          maxTokens: 4096,
+          preferredBackend: PreferredBackend.gpu,
+          activationDataType: ActivationDataType.float32,
+        ),
+      ],
+      zoneSpecification: ZoneSpecification(
+        print: (_, _, _, line) => printed.add(line),
+      ),
+    );
+    expect(host.activationDataTypes, [null, 0]);
+    expect(host.gpuActivationReasons, [
+      GpuActivationReason.gemma4LongContextAndroid,
+      null,
+    ]);
+    final notes = printed.where((l) => l.contains('#4001')).toList();
+    expect(notes, hasLength(1), reason: printed.join('\n'));
+    expect(notes.single, contains('ActivationDataType.float32'));
+    for (final model in models) {
+      await model.close();
+    }
+  });
+
+  test('the real host hands the client the activation reason and the log '
+      'level', () async {
     final client = _InitCapturingClient();
-    await const LiteRtLmEngineHost().initializeClient(
+    await const EngineHost().initializeClient(
       client,
       modelPath: 'm',
       backend: 'cpu',
@@ -347,13 +612,19 @@ void main() {
       enableAudio: false,
       audioBackend: 'cpu',
       enableSpeculativeDecoding: null,
-      activationDataType: null,
+      speculativeDecodingMode: null,
+      numThreads: null,
+      activationDataType: 0,
+      gpuActivationReason: GpuActivationReason.functionGemmaWithoutKey,
       npuDispatch: null,
       nativeLogLevel: LiteRtLmLogLevel.silent,
-      thinkingTokenBudget: 2048,
+    );
+    expect(
+      client.gpuActivationReason,
+      GpuActivationReason.functionGemmaWithoutKey,
     );
     expect(client.nativeLogLevel, LiteRtLmLogLevel.silent);
-    expect(client.budget, 2048);
+    expect(client.budget, isNull, reason: 'the budget goes with each send');
   });
 
   test('a thinkingTokenBudget LiteRT-LM cannot take is refused before any '
@@ -391,7 +662,7 @@ void main() {
     'for, and an unreadable file that of the vendor this host reaches',
     () async {
       host = _FakeHost(os: 'android', abiName: 'android_arm64', npuShips: true);
-      debugLiteRtLmEngineHost = host;
+      _install(host);
       final stamped = await load(
         write('sm8750.litertlm', _bundle(textStamp: ('Qualcomm', 'SM8750'))),
       );
@@ -400,13 +671,13 @@ void main() {
       expect(host.preparedFor, [NpuStack.qualcomm]);
       expect(host.npuDispatches.single, (
         dir: '/fake/npu/qualcomm',
-        disableHwMasking: false,
+        useHwMasking: true,
         stagesWeightBanks: false,
       ));
       await stamped.close();
 
       host = _FakeHost(os: 'android', abiName: 'android_arm64', npuShips: true);
-      debugLiteRtLmEngineHost = host;
+      _install(host);
       final unread = await load(
         writeUnread('unread.task'),
         preferredBackend: PreferredBackend.npu,
@@ -429,7 +700,7 @@ void main() {
             'npu': LiteRtLmEngineCreateException('Google NPU create failed'),
           },
         );
-        debugLiteRtLmEngineHost = host;
+        _install(host);
 
         await expectLater(
           load(write('$soc.litertlm', _bundle(textStamp: ('Google', soc)))),
@@ -449,7 +720,7 @@ void main() {
         expect(host.preparedFor, [NpuStack.googleTensor], reason: soc);
         expect(host.npuDispatches.single, (
           dir: '/fake/npu/googleTensor',
-          disableHwMasking: false,
+          useHwMasking: true,
           stagesWeightBanks: false,
         ));
       }
@@ -467,7 +738,7 @@ void main() {
           'npu': LiteRtLmEngineCreateException('MediaTek NPU create failed'),
         },
       );
-      debugLiteRtLmEngineHost = host;
+      _install(host);
 
       await expectLater(
         load(
@@ -486,24 +757,102 @@ void main() {
       expect(host.preparedFor, [NpuStack.mediatek]);
       expect(host.npuDispatches.single, (
         dir: '/fake/npu/mediatek',
-        disableHwMasking: false,
+        useHwMasking: true,
         stagesWeightBanks: false,
       ));
     },
   );
 
+  test('Windows x64: the HW mask update path is turned on only for a bundle '
+      'whose PTL-stamped tf_lite_aux is listed by length and sha256; another '
+      'PTL aux, one whose masks run on the CPU, and a Lunar Lake bundle keep '
+      'it off', () async {
+    const ptl = ('IntelOpenVINO', 'PTL');
+    const lnl = ('IntelOpenVINO', 'LNL');
+    // The aux section the container fixture writes for a PTL stamp.
+    final ptlAux = tfliteModel({'LiteRtStamp': liteRtStamp(ptl.$1, ptl.$2)});
+    final listed = [
+      (
+        length: ptlAux.length,
+        sha256: sha256.convert(ptlAux).toString(),
+        file: 'ptl_npu_aux.litertlm',
+        issue: 'its masks are wrong past ~2,048 tokens',
+      ),
+    ];
+    final sameLengthOtherHash = [
+      (
+        length: ptlAux.length,
+        sha256: '0' * 64,
+        file: 'ptl_npu_aux.litertlm',
+        issue: 'its masks are wrong past ~2,048 tokens',
+      ),
+    ];
+    for (final (name, bytes, broken, expected) in [
+      (
+        'ptl_npu_aux.litertlm',
+        _bundle(textStamp: ptl, auxStamp: ptl, encoders: false),
+        listed,
+        true,
+      ),
+      (
+        'ptl_npu_aux_other_hash.litertlm',
+        _bundle(textStamp: ptl, auxStamp: ptl, encoders: false),
+        sameLengthOtherHash,
+        false,
+      ),
+      (
+        'ptl_npu_aux_shipped_list.litertlm',
+        _bundle(textStamp: ptl, auxStamp: ptl, encoders: false),
+        null,
+        false,
+      ),
+      (
+        'ptl_cpu_aux.litertlm',
+        _bundle(textStamp: ptl, aux: true, encoders: false),
+        listed,
+        false,
+      ),
+      (
+        'lnl.litertlm',
+        _bundle(textStamp: lnl, auxStamp: lnl, encoders: false),
+        listed,
+        false,
+      ),
+    ]) {
+      host = _FakeHost(os: 'windows', abiName: 'windows_x64', npuShips: true);
+      _install(host);
+      debugIntelBrokenNpuMaskAux = broken;
+      late InferenceModel model;
+      final printed = await printedBy(() async {
+        model = await load(write(name, bytes));
+      });
+      expect(host.attempts.map((a) => a.backend), ['npu'], reason: name);
+      expect(host.npuDispatches.single, (
+        dir: '/fake/npu/intel',
+        useHwMasking: expected,
+        stagesWeightBanks: true,
+      ), reason: name);
+      expect(
+        printed.any((line) => line.contains('wrong past ~2,048 tokens')),
+        expected,
+        reason: "$name: the log names the file's known issue",
+      );
+      await model.close();
+    }
+  });
+
   test('Windows x64: the Intel stack is checked before the NPU is tried, and '
       'an Intel attempt turns the HW mask update path off and claims its '
       'weight banks', () async {
     host = _FakeHost(os: 'windows', abiName: 'windows_x64', npuShips: true);
-    debugLiteRtLmEngineHost = host;
+    _install(host);
     final path = writeUnread('unread.task');
     final model = await load(path, preferredBackend: PreferredBackend.npu);
     expect(host.attempts.map((a) => a.backend), ['npu']);
     expect(host.askedVendors, [NpuStack.intel, NpuStack.intel]);
     expect(host.npuDispatches.single, (
       dir: '/fake/npu/intel',
-      disableHwMasking: true,
+      useHwMasking: false,
       stagesWeightBanks: true,
     ));
     await model.close();
@@ -515,7 +864,7 @@ void main() {
       npuShips: true,
       stack: const NpuStackCheck.missing(missing),
     );
-    debugLiteRtLmEngineHost = host;
+    _install(host);
     late InferenceModel fallback;
     final printed = await printedBy(() async {
       fallback = await load(path, preferredBackend: PreferredBackend.npu);
@@ -543,7 +892,7 @@ void main() {
         ),
       },
     );
-    debugLiteRtLmEngineHost = host;
+    _install(host);
     late InferenceModel model;
     final printed = await printedBy(() async {
       model = await load(
@@ -573,7 +922,7 @@ void main() {
       ('windows', 'windows_arm64'),
     ]) {
       host = _FakeHost(os: os, abiName: abi, npuShips: true);
-      debugLiteRtLmEngineHost = host;
+      _install(host);
       late InferenceModel model;
       final printed = await printedBy(() async {
         model = await load(
@@ -596,7 +945,7 @@ void main() {
     'refused for what it is, not for the host, and nothing is probed',
     () async {
       host = _FakeHost(os: 'android', abiName: 'android_arm64', npuShips: true);
-      debugLiteRtLmEngineHost = host;
+      _install(host);
       final path = write(
         'vision_e9955.litertlm',
         // The vision encoder runs on the NPU by its stamp, so the load asks
@@ -632,7 +981,8 @@ void main() {
                       "vision encoder is compiled for the Samsung "
                       'E9955 NPU',
                     ),
-                    contains('load it without supportImage'),
+                    contains('(visionBackend: null)'),
+                    contains('\nIn flutter_edge_ai: without supportImage.'),
                   ),
                 ),
           ),
@@ -648,7 +998,7 @@ void main() {
   test("the plan's encoder backends reach the client and the model", () async {
     // An encoder on the NPU runs only with a text model on the NPU.
     host = _FakeHost(os: 'android', abiName: 'android_arm64', npuShips: true);
-    debugLiteRtLmEngineHost = host;
+    _install(host);
     final model = await load(
       write(
         'enc.litertlm',
@@ -721,7 +1071,7 @@ void main() {
         'this build does not bundle the Qualcomm NPU stack',
       ),
     );
-    debugLiteRtLmEngineHost = host;
+    _install(host);
     final path = write(
       'vision_sm8750.litertlm',
       _bundle(visionStamp: ('Qualcomm', 'SM8750')),
@@ -764,7 +1114,7 @@ void main() {
     // refused: the text model would run on the GPU, which gets no NPU
     // dispatch.
     host = _FakeHost(os: 'android', abiName: 'android_arm64', npuShips: true);
-    debugLiteRtLmEngineHost = host;
+    _install(host);
     await expectLater(
       load(path, supportImage: true),
       throwsA(
@@ -780,7 +1130,7 @@ void main() {
               contains(
                 "$path's vision encoder is compiled for the Qualcomm SM8750 "
                 'NPU and runs only there, and its text model would be tried '
-                'on gpu, then cpu, not on the NPU alone.',
+                'on gpu, not on the NPU alone.',
               ),
             ),
       ),
@@ -839,7 +1189,7 @@ void main() {
         'this build does not bundle the Qualcomm NPU stack',
       ),
     );
-    debugLiteRtLmEngineHost = host;
+    _install(host);
 
     await expectLater(
       load(write('npu.litertlm', _bundle(textStamp: ('Qualcomm', 'SM8750')))),
@@ -898,7 +1248,7 @@ void main() {
         'gpu': const LiteRtLmEngineCreateException('gpu create failed'),
       },
     );
-    debugLiteRtLmEngineHost = host;
+    _install(host);
 
     await expectLater(
       load(
@@ -956,13 +1306,13 @@ void main() {
         'Android', () async {
       host = _FakeHost(os: 'android', abiName: 'android_arm64')
         ..gpuFamily = AndroidGpuFamily.adreno;
-      debugLiteRtLmEngineHost = host;
+      _install(host);
       final path = write('generic.litertlm', _bundle());
       final gpu =
           await load(path, preferredBackend: PreferredBackend.gpu)
               as FfiInferenceModel;
       expect(gpu.activeBackend, PreferredBackend.gpu);
-      expect(gpu.openSessionBacking, OpenSessionBacking.native);
+      expect(engineConversationBacking(gpu.engine), OpenSessionBacking.native);
       await gpu.close();
 
       host = _FakeHost(
@@ -970,22 +1320,22 @@ void main() {
         abiName: 'android_arm64',
         failures: {'gpu': Exception('no OpenCL')},
       )..gpuFamily = AndroidGpuFamily.adreno;
-      debugLiteRtLmEngineHost = host;
+      _install(host);
       final cpu =
           await load(path, preferredBackend: PreferredBackend.gpu)
               as FfiInferenceModel;
       expect(cpu.activeBackend, PreferredBackend.cpu);
-      expect(cpu.openSessionBacking, OpenSessionBacking.virtual);
+      expect(engineConversationBacking(cpu.engine), OpenSessionBacking.virtual);
       await cpu.close();
     });
 
-    test('a file whose model inputs are read: linear attention state false; '
-        'one that cannot be read: unknown, said once in release builds, '
-        'createSession still rewinds and open sessions are rebuilt', () async {
+    test('a file whose model inputs are read: no linear attention state, '
+        'rewound; one that cannot be read: unknown, said once in release '
+        'builds, and every conversation is rebuilt', () async {
       final read =
           await load(write('generic.litertlm', _bundle())) as FfiInferenceModel;
-      expect(read.linearAttentionState, isFalse);
-      expect(read.openSessionNoRewindReason, isNull);
+      expect(read.noRewindReason, isNull);
+      expect(read.filterChannelContent, isTrue);
       await read.close();
 
       final printed = <String>[];
@@ -995,13 +1345,11 @@ void main() {
           print: (self, parent, zone, line) => printed.add(line),
         ),
       );
-      expect(unread.linearAttentionState, isNull);
-      expect(unread.noRewindReason, isNull, reason: 'createSession rewinds');
-      expect(unread.openSessionNoRewindReason, contains('could not be read'));
+      expect(unread.noRewindReason, contains('could not be read'));
+      expect(unread.filterChannelContent, isFalse);
       expect(
         printed.where(
-          (l) =>
-              l.startsWith('[flutter_edge_ai_litertlm] could not read whether'),
+          (l) => l.startsWith('[litertlm_dart] could not read whether'),
         ),
         hasLength(1),
       );
@@ -1022,7 +1370,7 @@ void main() {
             'gpu': Exception('no OpenCL'),
           },
         );
-        debugLiteRtLmEngineHost = host;
+        _install(host);
         final model =
             await load(
                   writeUnread('model.task'),
@@ -1031,7 +1379,10 @@ void main() {
                 as FfiInferenceModel;
         expect(host.attempts.map((a) => a.backend), contains('npu'));
         expect(model.activeBackend, PreferredBackend.cpu);
-        expect(model.openSessionBacking, OpenSessionBacking.virtual);
+        expect(
+          engineConversationBacking(model.engine),
+          OpenSessionBacking.virtual,
+        );
         await model.close();
       },
     );

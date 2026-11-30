@@ -1,3 +1,9 @@
+## Unreleased
+- Android: depends on `tasks-core` instead of `tasks-vision-image-generator`; about 39 MB less per arm64 APK.
+
+## 1.3.1
+- README: the showcase link is in the core package README only.
+
 ## 1.3.0
 - Sessions open through core's `openEngineSession`; `openChat` takes the model's own type and audio.
 - Android: a streamed reply no longer loses chunks while the UI thread is busy.

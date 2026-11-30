@@ -1,11 +1,14 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/ffi_inference_model.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_client.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/native_turns.dart';
+import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
+import 'package:flutter_edge_ai_litertlm/src/reported_engine_turn.dart'
+    show liteRtLmCompletedTurnEnd;
+import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:litertlm_dart/internal.dart' hide ActivationDataType;
+import 'package:litertlm_dart/litertlm_dart.dart' as lm;
+import 'ffi_test_support.dart';
 
 /// A conversation whose native side the test plays: each send is a real
 /// [NativeTurnStream] on [turns], and the test posts its chunks and its end
@@ -16,11 +19,10 @@ class _Handle implements ConversationHandle {
   final sent = Completer<void>();
 
   @override
-  Stream<String> chat(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
+  Stream<String> chatRawMessage(
+    String messageJson, {
     bool enableThinking = false,
+    SendOptions options = SendOptions.none,
   }) {
     send = NativeTurnStream(turns, 'c');
     sent.complete();
@@ -31,13 +33,13 @@ class _Handle implements ConversationHandle {
   void cancelGeneration() => turns.cancel('c');
 
   @override
-  void close() => turns.release('c');
+  Future<void> close() async => turns.release('c');
 
   @override
   Future<int?> tokenCount(String text) async => text.length;
 
   @override
-  SessionMetrics getSessionMetrics() => SessionMetrics();
+  BenchmarkInfo getSessionMetrics() => const BenchmarkInfo();
 
   /// Native's turn-end record, as the test sets it.
   NativeLastTurnEnd? turnEnd;
@@ -53,7 +55,7 @@ class _Handle implements ConversationHandle {
 }
 
 FfiInferenceModelSession _session(_Handle handle, {int? maxOutputTokens}) =>
-    FfiInferenceModelSession(
+    ffiSessionForHandle(
       handle: handle,
       modelType: ModelType.gemmaIt,
       fileType: ModelFileType.litertlm,
@@ -145,7 +147,7 @@ void main() {
     await handle.sent.future;
     await session.close();
     handle.send.cancelled();
-    await expectLater(text, throwsA(isA<LiteRtLmTurnClosedException>()));
+    await expectLater(text, throwsA(isA<LiteRtLmSessionClosedError>()));
   });
 
   for (final (cap, expected) in [
@@ -227,6 +229,145 @@ void main() {
     await handle.sent.future;
     handle.send.failed(Exception('Stream error: INTERNAL'));
     await expectLater(text, throwsException);
+  });
+
+  test('a native failure mid-turn reaches core as the plain Exception a '
+      'session open throws, not as the runtime type', () async {
+    final handle = _Handle()..turnEnd = NativeLastTurnEnd.failed;
+    final turn = startEngineTurnForTest(_session(handle));
+    final text = turn.text.toList();
+    await handle.sent.future;
+    handle.send.failed(
+      const lm.LiteRtLmNativeException(
+        'Failed to create conversation (INTERNAL)',
+      ),
+    );
+    await expectLater(
+      text,
+      throwsA(
+        allOf(
+          isNot(isA<lm.LiteRtLmException>()),
+          isA<Exception>().having(
+            (e) => '$e',
+            'message',
+            contains('Failed to create conversation (INTERNAL)'),
+          ),
+        ),
+      ),
+    );
+  });
+
+  test('a failed GPU turn that names Backend.cpu() reaches core with the '
+      'line in core\'s terms', () async {
+    final handle = _Handle()..turnEnd = NativeLastTurnEnd.failed;
+    final turn = startEngineTurnForTest(_session(handle));
+    final text = turn.text.toList();
+    await handle.sent.future;
+
+    handle.send.failed(
+      const lm.LiteRtLmNativeException(
+        'Stream error: INTERNAL. Load it on the CPU (Backend.cpu()).',
+      ),
+    );
+
+    await expectLater(
+      text,
+      throwsA(
+        isA<Exception>().having(
+          (e) => '$e',
+          'message',
+          allOf(
+            contains('(Backend.cpu())'),
+            contains(
+              'In flutter_edge_ai: preferredBackend: '
+              'PreferredBackend.cpu, or none.',
+            ),
+          ),
+        ),
+      ),
+    );
+  });
+
+  test('a failed turn whose cause is a library that failed to load keeps '
+      'that type and gets the line in core\'s terms', () async {
+    final handle = _Handle()..turnEnd = NativeLastTurnEnd.failed;
+    final turn = startEngineTurnForTest(_session(handle));
+    final text = turn.text.toList();
+    await handle.sent.future;
+
+    handle.send.failed(
+      const LibraryLoadFailedException(
+        "LiteRT-LM's companion libraries are not in the app: …",
+      ),
+    );
+
+    await expectLater(
+      text,
+      throwsA(
+        isA<LibraryLoadFailedException>().having(
+          (e) => e.loadMessage,
+          'message',
+          contains("flutter_edge_ai_litertlm's Swift package embeds them"),
+        ),
+      ),
+    );
+  });
+
+  test('a runtime exception that fails the turn keeps its '
+      'type and gets the line in core\'s terms', () async {
+    final handle = _Handle()..turnEnd = NativeLastTurnEnd.failed;
+    final turn = startEngineTurnForTest(_session(handle));
+    final text = turn.text.toList();
+    await handle.sent.future;
+
+    handle.send.failed(
+      const lm.LiteRtLmEngineCreateException(
+        'The encoder failed. Load it on the CPU (Backend.cpu()).',
+      ),
+    );
+
+    await expectLater(
+      text,
+      throwsA(
+        isA<lm.LiteRtLmEngineCreateException>().having(
+          (e) => e.message,
+          'message',
+          contains(
+            'In flutter_edge_ai: preferredBackend: PreferredBackend.cpu',
+          ),
+        ),
+      ),
+    );
+  });
+
+  test('an Error that is not native keeps its type and gets the line in '
+      'core\'s terms', () async {
+    final handle = _Handle()..turnEnd = NativeLastTurnEnd.failed;
+    final turn = startEngineTurnForTest(_session(handle));
+    final text = turn.text.toList();
+    await handle.sent.future;
+
+    handle.send.failed(
+      UnsupportedError(
+        'No GPU sampler here. Load it on the CPU (Backend.cpu()).',
+      ),
+    );
+
+    await expectLater(
+      text,
+      throwsA(
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('No GPU sampler here.'),
+            contains(
+              'In flutter_edge_ai: preferredBackend: PreferredBackend.cpu',
+            ),
+          ),
+        ),
+      ),
+    );
   });
 
   test('liteRtLmCompletedTurnEnd: each record, and the guess without one', () {

@@ -25,6 +25,20 @@ export 'src/interface.dart'
 export 'src/model_file_manager_interface.dart'
     show ModelFileManager, ModelReplacePolicy;
 
+// Streaming speech: the value types of SpeechRecognizer.transcribeStream and
+// SpeechSynthesizer.synthesizeStream / openTextStream.
+export 'src/streaming_speech.dart'
+    show
+        SpeechChunk,
+        SpeechStreamOverrunException,
+        SpeechTextStream,
+        StreamingKind,
+        StreamingLatency,
+        StreamingSttInfo,
+        TranscribeStreamOptions,
+        TranscriptUpdate,
+        WordTiming;
+
 // Typed responses: openSession/openChat(responseFormat:) and what they throw.
 export 'src/structured/response_format.dart'
     show JsonSchemaResponseFormat, ResponseFormat;
@@ -114,7 +128,15 @@ export 'src/decision/decider_option.dart' show DeciderOption;
 export 'src/media/encoded_media_format.dart'
     show EncodedMediaFormat, sniffEncodedMediaFormat;
 export 'src/message.dart' show Message, MessageType;
-export 'src/model.dart' show ModelFileType, ModelType;
+export 'src/message_codec.dart'
+    show
+        MessageMedia,
+        MessageMediaReader,
+        MessageMediaReference,
+        MessageMediaType,
+        MessageMediaWriter,
+        MessageTranscriptCodec;
+export 'src/model.dart' show ModelFamily, ModelFileType, ModelType;
 // Sampling a session asks for, and the fully resolved set an engine sends.
 export 'src/sampling.dart' show ResolvedSampling, SamplingParams;
 export 'src/model_response.dart'

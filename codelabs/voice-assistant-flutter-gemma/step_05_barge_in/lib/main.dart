@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 import 'package:flutter_edge_ai_speech/flutter_edge_ai_speech.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'chat_page.dart';
 import 'download_page.dart';
@@ -29,7 +29,7 @@ Future<void> main() async {
     sttBackends: [const LiteRtSttBackend()],
     ttsBackends: [const LiteRtTtsBackend()],
     huggingFaceToken: _hfToken.isEmpty ? null : _hfToken,
-    // Kept from the starter, where it is OPFS streaming for the 2.0 GB web
+    // Kept from the starter, where it is OPFS streaming for the 2.34 GB web
     // model. This app has no web target — speech needs dart:ffi — and the
     // platforms it runs on ignore this option.
     webStorageMode: WebStorageMode.streaming,

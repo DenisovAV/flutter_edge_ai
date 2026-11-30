@@ -1,3 +1,20 @@
+## Unreleased
+- `OnnxEmbeddingBackend` declines an `.onnx` embedder without a tokenizer file.
+
+## 0.10.1
+- Response formats on Linux x64 (#858).
+
+## 0.10.0
+- `OnnxHuggingFaceResolver` declares the `inference` role.
+- Bundle ORT-GenAI 0.20.0 and ONNX Runtime 1.32.0 (iOS: 1.30.0, needs iOS 15.1); telemetry off (#810).
+- Response formats on Windows x64.
+
+## 0.9.3
+- Download ONNX Runtime and ORT-GenAI from this repository's mirror while Microsoft's releases are gone.
+
+## 0.9.2
+- Require `flutter_edge_ai` >=2.6.0 <2.7.0.
+
 ## 0.9.1
 - Web: closing a model releases its Transformers.js pipeline (#800).
 

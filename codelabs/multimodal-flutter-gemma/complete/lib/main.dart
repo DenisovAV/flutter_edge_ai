@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'chat_page.dart';
 import 'download_page.dart';
@@ -29,8 +29,8 @@ Future<void> main() async {
   try {
     await FlutterEdgeAi.initialize(
       inferenceEngines: [LiteRtLmEngine()],
-      // OPFS streaming, not the Cache API default: the web build is 2.0 GB,
-      // right on the ~2 GB blob ceiling, so it is not worth buffering.
+      // OPFS streaming, not the Cache API default: the web build is 2.34 GB,
+      // over the ~2 GB blob ceiling, so it is not worth buffering.
       webStorageMode: WebStorageMode.streaming,
     );
   } catch (error) {

@@ -11,13 +11,12 @@ import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
-import 'package:flutter_edge_ai_litertlm/src/bundle/litertlm_load_plan.dart'
+import 'package:litertlm_dart/internal_io.dart'
     show textBackendsAllowedForTesting;
 import 'package:flutter_edge_ai_litertlm/src/catalog/litert_catalog.dart'
     show debugLiteRtCatalogHost;
-import 'package:flutter_edge_ai_litertlm/src/npu_stacks.dart'
-    show mediatekNpuRefused;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_edge_ai_litertlm/src/adapter/runtime_mapping.dart';
 
 /// Every host the website shows, `Abi.current()` spelling; null is the web.
 const _hosts = <String, String?>{
@@ -36,6 +35,24 @@ const _withheld = <String, Set<PreferredBackend>>{
   'translategemma-4b-it/int8': {PreferredBackend.gpu},
   'translategemma-4b-it/int4-multimodal': {PreferredBackend.gpu},
   'qwen3-0.6b/standard': {
+    PreferredBackend.cpu,
+    PreferredBackend.gpu,
+    PreferredBackend.npu,
+  },
+  // Its chat template renders typed content as empty (measured 2026-11-29).
+  'qwen3-0.6b/mixed-int4': {
+    PreferredBackend.cpu,
+    PreferredBackend.gpu,
+    PreferredBackend.npu,
+  },
+  // GPU-artisan builds: the loader reads them as gpu,cpu, and LiteRT-LM's
+  // open-source runtime has no engine for them.
+  'gemma-4-e2b-it/gpu': {
+    PreferredBackend.cpu,
+    PreferredBackend.gpu,
+    PreferredBackend.npu,
+  },
+  'gemma-4-e4b-it/gpu': {
     PreferredBackend.cpu,
     PreferredBackend.gpu,
     PreferredBackend.npu,
@@ -74,8 +91,13 @@ void main() {
     });
 
     test('a web bundle runs on the web only, on the GPU', () {
-      expect(_here(gemma.web, null), _gpu);
-      expect(_here(gemma.web, 'android_arm64'), _none);
+      expect(_here(gemma.webGpu, null), _gpu);
+      expect(_here(gemma.webGpu, 'android_arm64'), _none);
+    });
+
+    test('a withheld web bundle runs nowhere, not even on the web', () {
+      // ignore: deprecated_member_use_from_same_package
+      expect(_here(gemma.web, null), _none);
     });
 
     test('an NPU build runs where its vendor\'s dispatch ships', () {
@@ -88,13 +110,11 @@ void main() {
       expect(_here(gemma.npuPtl, 'android_arm64'), _none);
     });
 
-    test('a MediaTek build runs nowhere: the MediaTek NPU is refused in this '
-        'release (decision K)', () {
-      expect(mediatekNpuRefused, isTrue);
+    test('a MediaTek build runs on Android arm64 only', () {
       for (final MapEntry(key: host, value: abi) in _hosts.entries) {
         expect(
           _here(LiteRtLmModels.qwen3_0_6b.npuMt6993, abi),
-          _none,
+          abi == 'android_arm64' ? _npu : _none,
           reason: host,
         );
       }
@@ -195,8 +215,7 @@ void main() {
       expect(_here(eg2.generic, null), _gpu);
       expect(_here(eg2.npuSm8850, 'android_arm64'), _npu);
       expect(_here(eg2.npuSm8850, null), _none);
-      // MediaTek is refused in this release (mediatekNpuRefused).
-      expect(_here(eg2.npuMt6991, 'android_arm64'), _none);
+      expect(_here(eg2.npuMt6991, 'android_arm64'), _npu);
       expect(_here(eg2.npuMt6991, 'linux_arm64'), _none);
     });
 
@@ -225,9 +244,13 @@ void main() {
   group('variantFor on the generated catalog', () {
     final gemma = LiteRtLmModels.gemma4E2bIt;
 
+    test('on the web a model whose web build is withheld has no variant', () {
+      expect(_on(null, LiteRtLmModels.gemma4E4bIt.variantFor), isNull);
+    });
+
     test('natively the generic file, on the web the web bundle', () {
       expect(_on('macos_arm64', gemma.variantFor), same(gemma.generic));
-      expect(_on(null, gemma.variantFor), same(gemma.web));
+      expect(_on(null, gemma.variantFor), same(gemma.webGpu));
     });
 
     test('the NPU build for the device SoC', () {
@@ -248,7 +271,9 @@ void main() {
       for (final v in model.variants) {
         if (v.isWebBundle) continue;
         final info = _bundleInfo(v.file.sha256);
-        final loader = textBackendsAllowedForTesting(info);
+        final loader = {
+          for (final b in textBackendsAllowedForTesting(info.info)) b.toCore,
+        };
         if (v.npuTarget == null) {
           expect(
             _here(v, 'macos_arm64'),

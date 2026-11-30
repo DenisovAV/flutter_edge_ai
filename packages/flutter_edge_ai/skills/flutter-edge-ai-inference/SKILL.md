@@ -1,6 +1,6 @@
 ---
 name: flutter-edge-ai-inference
-description: Use when adding on-device LLM inference with flutter_edge_ai — offline chat, local models, Hugging Face installs, streaming, system prompts, thinking, structured JSON output, ResponseFormat or a schema-constrained reply, image/audio prompts, CPU/GPU/NPU selection, stopping generation, or setting up the recommended .litertlm engine on Android, iOS, macOS, Windows, Linux or web. Also use when a reply is empty or deterministic, maxTokens does not shorten replies, FlutterEdgeAi is undefined, getActiveModel reports no engine, a session is closed, GPU numbers are wrong, or .litertlm fails on Android. For .task or .bin models, use flutter-edge-ai-mediapipe.
+description: Use when adding on-device LLM inference with flutter_edge_ai — offline chat, local models, Hugging Face installs, streaming, system prompts, thinking, structured JSON output, ResponseFormat or a schema-constrained reply, image/audio prompts, CPU/GPU/NPU selection, stopping generation, saving and restoring a chat history, or setting up the recommended .litertlm engine on Android, iOS, macOS, Windows, Linux or web. Also use when a reply is empty or deterministic, maxTokens does not shorten replies, FlutterEdgeAi is undefined, getActiveModel reports no engine, a session is closed, GPU numbers are wrong, or .litertlm fails on Android. For .task or .bin models, use flutter-edge-ai-mediapipe.
 ---
 
 # Running a model with flutter_edge_ai
@@ -43,7 +43,7 @@ await FlutterEdgeAi.installModelFromCatalog(LiteRtLmModels.gemma4E2bIt.generic)
 final InferenceModel model = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
 ```
 
-Gemma 4 E2B is 2.6 GB and needs no token. On web install `LiteRtLmModels.gemma4E2bIt.web` (2.0 GB). `installModelFromCatalog` needs `flutter_edge_ai` 2.5.5; `FlutterEdgeAi.catalog` lists every build the registered engines offer, and `CatalogModel.variantFor` picks one this runtime runs (by platform and processor; for an NPU build the app names the SoC). On web, a file over 2 GiB needs `initialize(webStorageMode: WebStorageMode.streaming)`. Every build and where it has been run: https://flutteredge.ai/docs/registry. For your own file, `FlutterEdgeAi.installModel(modelType:, fileType:)` with `fromNetwork`, `fromAsset` or `fromFile`.
+Gemma 4 E2B is 2.6 GB and needs no token. On web install `LiteRtLmModels.gemma4E2bIt.webGpu` (2.34 GB, so with `initialize(webStorageMode: WebStorageMode.streaming)`). `installModelFromCatalog` needs `flutter_edge_ai` 2.5.5 and `flutter_edge_ai_litertlm` 1.19.1; `FlutterEdgeAi.catalog` lists every build the registered engines offer, and `CatalogModel.variantFor` picks one this runtime runs (by platform and processor; for an NPU build the app names the SoC). On web, a file over 2 GiB needs `initialize(webStorageMode: WebStorageMode.streaming)`; since core 2.7.0 a `--wasm` build installs files over 1 GiB (downloads stream into the Cache API). Every build and where it has been run: https://flutteredge.ai/docs/registry. For your own file, `FlutterEdgeAi.installModel(modelType:, fileType:)` with `fromNetwork`, `fromAsset` or `fromFile`.
 
 Supported models, their file types and engines: https://flutteredge.ai/docs/models.
 
@@ -72,6 +72,8 @@ final install = await FlutterEdgeAi.installModel(
 
 final model = await FlutterEdgeAi.getActiveModel(defaults: install.runtime);
 ```
+
+Embedders have the same call from core 2.7.0, `FlutterEdgeAi.installEmbedder().fromHuggingFace(repo, fileType: ...)`, but no published engine package carries an embedding resolver: the app passes its own `HuggingFaceResolver` whose `type` is `ModelManagementType.embedding` to `initialize(huggingFaceResolvers: [...])`, or `install()` throws `StateError`.
 
 Other sources on the same builder: `.fromAsset(path)` for a model bundled in the app, `.fromFile(path)` for one already on disk, `.fromBundled(name)` for a platform-bundled resource. A `fromFile` file is used in place and stays the app's: uninstalling leaves it, and it is active again after a restart. Installing the same file name again from another source replaces the install.
 
@@ -190,7 +192,7 @@ Current support: LiteRT-LM enforces the whole dialect on macOS and iOS arm64
 CPU/Metal, Linux x64 CPU/Vulkan, Windows x64 CPU/D3D12, and Android arm64 CPU
 plus Adreno/Mali/PowerVR GPU. Every NPU, Web, and unlisted row is refused.
 MediaPipe refuses every format. ONNX accepts
-only native macOS arm64 with `tokenizer.json`; a qualified GGUF runtime accepts
+native macOS arm64, Linux x64 and Windows x64 with `tokenizer.json`; a qualified GGUF runtime accepts
 macOS arm64 CPU/Metal and Chrome on macOS with dart2wasm + WebGPU, subject to
 `refusalFor`; built-in AI has no qualified platform yet.
 
@@ -228,6 +230,22 @@ committed, so shorten it or reopen with less history. Do not treat every
 and end cleanly after producing text, in which case the partial exchange is
 kept.
 
+## Saving a conversation
+
+`MessageTranscriptCodec` turns `chat.fullHistory` into versioned JSON and back; decoded messages are `==` to the saved ones when tool-call arguments are JSON values. It does not save the system instruction, tools or response format: reopen the chat with the app's own configuration and pass the decoded list to `clearHistory(replayHistory:)`.
+
+```dart
+import 'dart:convert';
+
+const codec = MessageTranscriptCodec();
+final json = jsonEncode(await codec.encode(chat.fullHistory));
+// later, on a chat opened with the same system instruction and tools:
+final messages = await codec.decode(jsonDecode(json));
+await chat.clearHistory(replayHistory: messages);
+```
+
+Replay what `fullHistory` returned, not a display list: `systemInfo` and `thinking` messages are not model input, and llama refuses `systemInfo`. Numbers come back as JSON numbers (compiled to JavaScript, `1.0` reads as `1`; integers past 2^53 lose precision). Media goes inline as base64 unless `writeMedia` stores it and returns a reference (`readMedia` resolves it on decode). The writer gets the media `type` and a `path` such as `messages[3].images[0]`, which changes when a message is deleted: build the reference from a content hash of the bytes such as SHA-256 (not `bytes.hashCode`), or the path plus an id new for each save. Decoding is strict: another version, a missing or an extra key throws `FormatException`. `encode` throws `ArgumentError` for a tool-call argument JSON cannot hold (a `BigInt`, `DateTime`, NaN, a non-string key or a cycle).
+
 ## Two conversations at once
 
 Every `openSession` and `openChat` owns a conversation and counts against `maxConcurrentSessions`. Keep each returned handle and close it when done.
@@ -240,7 +258,8 @@ Linux and Windows CPU, Android Adreno/Mali, Qualcomm or Google Tensor NPUs on
 Android, and Intel NPUs on Windows. Linux Vulkan, Windows D3D12, iOS, Android
 CPU/PowerVR/MediaTek, and unverified Linux arm64 accelerators use virtual
 sessions that replay full messages, including media, into one shared
-conversation. The `.litertlm` web engine is also virtual but text-only and uses
+conversation. The `.litertlm` web engine has one runtime conversation per
+session, takes images and audio with Gemma 4 E2B's GPU export, and uses
 core's defaults, so pass `modelType:` for a non-Gemma model. Hybrid models such
 as LFM2 rebuild from full messages when recovery is needed and never rewind.
 Native sessions cost memory while idle: Gemma 4 E2B on an M5 Pro added 36.8 MiB
@@ -335,7 +354,7 @@ try {
 }
 ```
 
-On web, images need a MediaPipe `.task` build such as `gemma-4-E2B-it-web.task` (same Hugging Face repo as the `.litertlm`, `ModelFileType.task`, the flutter-edge-ai-mediapipe skill). On that build Gemma 4 has no thinking, and its tools never reach the model. The `.litertlm` web engine is text-only: `supportImage: true` loads without error, but `addQueryChunk` with an image throws `UnsupportedError`.
+On web, the `.litertlm` engine takes images and audio with Gemma 4 E2B's GPU export (`LiteRtLmModels.gemma4E2bIt.webGpu`, `@litert-lm/core` 0.20.0, installed with `WebStorageMode.streaming`) when the model loads with `supportImage`/`supportAudio`; a conversation reserves one image unless `maxNumImages` says more. A MediaPipe `.task` build such as `gemma-4-E2B-it-web.task` (the flutter-edge-ai-mediapipe skill) also takes images, but on it Gemma 4 has no thinking, and its tools go through the chat's JSON prompt, not the runtime: measured on Gemma 4 E2B `-web.task` in Chrome (WebGPU) with the example app's three tools: three prompts that each need one tool, sync and streamed, greedy (topK 1) and the example entry's sampling (temperature 1.0, topK 64, seed 1, three runs each) on separate model loads — every call had the right name and arguments, the turn after the tool result was a text answer, and a question that needs no tool called none; an earlier run with other tools once wrote a sentence after the call claiming the outcome before the tool ran. No Gemma 4 mobile `.task` is published; E4B web and ONNX are not measured; `.litertlm` stays the recommended path.
 
 ## Audio
 
@@ -352,7 +371,7 @@ try {
 }
 ```
 
-`audioBytes` is a whole WAV file — 16 kHz mono, header included. The speech package is the opposite: `transcribe` takes raw PCM with no header. Audio input needs Gemma 4 or Gemma 3n, on Android, iOS or desktop (VibeVoice-ASR also takes audio, for transcription only; measured on Android and macOS); on the `.litertlm` web engine an audio message throws `UnsupportedError`.
+`audioBytes` is a whole WAV file — 16 kHz mono, header included. The speech package is the opposite: `transcribe` takes raw PCM with no header. Audio input needs Gemma 4 or Gemma 3n, on Android, iOS or desktop (VibeVoice-ASR also takes audio, for transcription only; measured on Android and macOS), or on the web Gemma 4 E2B's GPU export loaded with `supportAudio: true`; without it an audio message throws `UnsupportedError`.
 
 The `.litertlm` engine sends a Gemma 4 message as images, text, then audio, as the Gemma 4 model card asks, and every other model type as images, audio, then text (`flutter_edge_ai` 2.4.0 with `flutter_edge_ai_litertlm` 1.14.0; litertlm 1.13.x ignores `multimodalOrder`). A model whose chat template expects another order takes `getActiveModel(multimodalOrder: MultimodalOrder.imagesAudioText)` or `MultimodalOrder.imagesTextAudio`.
 
@@ -398,7 +417,7 @@ Read `activeBackend` rather than assuming the requested one loaded; the web `.li
 
 On NPU, run a **Gemma 4** bundle (none is published for MediaTek: there Gemma 3 1B `…_mt6989` ran on a Galaxy Tab S10+, and whether it keeps its prefill chunks is not measured). Most Gemma 3 bundles on the Qualcomm or the Intel NPU (Google Tensor and MediaTek not measured) drop every prefill chunk after the first — no error, no log line, and a fluent reply that answers from the opening of the prompt and ignores the rest (LiteRT-LM#3508; of the published Qualcomm 1B files only `…_sm8850` keeps them). `maxTokens` is also not clamped up to 1024 on the NPU attempt the way it is on CPU and GPU, because the safe context is baked into the compiled bundle: pass the `cache_length` it was built for. A bundle compiled for no NPU never runs on one, whatever its `backend_constraint` says: it has no NPU graph, and LiteRT would try to compile it on the device with a compiler plugin, which no NPU stack here ships, and run it on the CPU while reporting `npu` — so `PreferredBackend.npu` falls back to GPU, then CPU, for it (refused with `backendFallback: false`), and the floor applies to those attempts. A bundle compiled for an NPU (`…_qualcomm_sm8750.litertlm`, read from the file before any engine exists) runs on the NPU only: it is the default when `preferredBackend` is unset, `gpu`/`cpu` throw `LiteRtLmBundleException`, and an unreachable NPU throws `BackendInitException` at once. Unset `preferredVisionBackend`/`preferredAudioBackend` follow the file (the encoder's declared `backend_constraint`, the CPU when it allows the CPU; else the NPU it is compiled for; else CPU): Gemma 4 vision and audio run on the CPU, Gemma 3n vision on the GPU, because its section allows gpu only. Set one only where the section allows it (the published Gemma 4 and Gemma 3n audio encoders declare cpu, so `gpu` is refused; `preferredVisionBackend: cpu` is refused on Gemma 3n), or the load throws `LiteRtLmBundleException`; read `activeVisionBackend`/`activeAudioBackend` (filled by `flutter_edge_ai_litertlm` 1.14.0, null when the model has no such encoder). Its `problem` is `wrongBackend` for a backend the file rules out, `incomplete` for a download that stopped early, and `unsupportedNpu` for a text model, or an encoder that is on, compiled for an NPU this package has no dispatch for here (a Qualcomm bundle on Windows, a Google Tensor or MediaTek bundle off Android), for sections the load turns on that are compiled for two different NPUs, or for an NPU encoder next to a text model that is not on the NPU. `LiteRtLmEngine(backendFallback: false)` (1.14.0) makes one attempt and reports LiteRT-LM's reason (`LiteRtLmEngineCreateException.nativeMessage`); `readLiteRtLmBundleInfo(path)` (1.14.0) shows what the file declares. The NPU candidate is attempted only for a bundle compiled for an NPU, and only on Windows, on Android phones with Qualcomm FastRPC, on Qualcomm Linux arm64 boards with `/dev/fastrpc-cdsp`, and on Google Tensor G5/G6 Pixels with Android 16 or later (not a BP2A build; LiteRT itself refuses a bundle of the other Tensor generation when the engine is created), and on MediaTek Android 12+ devices whose NeuroPilot adapters open in the app (NeuroPilot refuses a bundle compiled for another MediaTek SoC when the engine is created), the last four only when the app sets `qualcomm_npu`, `google_tensor_npu` or `mediatek_npu`; on other Android phones, macOS, other Linux machines and iOS it is skipped, because nothing there can run it — and on macOS the native runtime was measured accepting `npu` anyway, which made `activeBackend` report an NPU the machine does not have. Windows has no device probe: a bundle compiled for the Intel NPU is not refused on a PC without one, and what LiteRT does then is not measured.
 
-On GPU, Gemma 4 can copy numbers wrongly from a long prompt: `2026/06/23` comes back as `20226/12/17`, the same way on every run (LiteRT-LM#3012 on Adreno, #2814 on Metal). The published Gemma 4 `.litertlm` files ask for half-precision activations. Ask for full precision when the answers carry figures, dates or amounts:
+On GPU, Gemma 4 can copy numbers wrongly from a long prompt: `2026/06/23` comes back as `20226/12/17`, the same way on every run (LiteRT-LM#3012 on Adreno, #2814 on Metal). The published Gemma 4 `.litertlm` files ask for half-precision activations. Ask for full precision when the answers carry figures, dates or amounts — except on Android, where with this native build (`native-v0.19.1-c`) `float32` fails on Adreno 8xx GPUs at the first token (OpenCL "Invalid work group size"; the stream error says so):
 
 ```dart
 final model = await FlutterEdgeAi.getActiveModel(
@@ -407,7 +426,7 @@ final model = await FlutterEdgeAi.getActiveModel(
 );
 ```
 
-Prefill gets slower (about 3× on a Snapdragon 8 Elite and an iPhone 11, under 1.5× on an Apple M3 Max); decode speed barely changes. Left unset, the model file decides, with one exception: a FunctionGemma bundle that declares no `prefer_activation_type` gets `float32` on its GPU attempt, because at `float16` it answers with nothing. A plain Gemma 3 270M (`ModelType.gemmaIt`) answers with `<pad>` on the GPU too (LiteRT-LM#3280) but is not covered: pass `float32` for it. A value you pass always wins. It applies to the text decoder of `.litertlm` models on Android, iOS and desktop — not to the vision or audio encoders, which keep what the model file asks for; MediaPipe, ONNX, built-in AI and the web engines ignore it entirely.
+Prefill gets slower (about 3× on an iPhone 11, under 1.5× on an Apple M3 Max); decode speed barely changes. Left unset, the model file decides, with two exceptions. A model installed as `ModelType.gemma4` with `maxTokens` above 2048 gets `float32` on its GPU attempt on iOS, macOS, Windows and Linux, because at `float16` its rotary positions stop being distinct past about 2,048 tokens and a long prompt degrades (LiteRT-LM#4001); on Android it keeps the file's `float16` and the engine prints one WARNING saying so. And a FunctionGemma bundle that declares no `prefer_activation_type` gets `float32` on its GPU attempt, because at `float16` it answers with nothing. On a low-end Adreno GPU Gemma 4 E2B can fail at `float16` as well (measured on a Galaxy A05s, Adreno 610: "Invalid work group size" at the first token); use the CPU there. A plain Gemma 3 270M (`ModelType.gemmaIt`) answers with `<pad>` on the GPU too (LiteRT-LM#3280) but is not covered: pass `float32` for it. A value you pass always wins. It applies to the text decoder of `.litertlm` models on Android, iOS and desktop — not to the vision or audio encoders, which keep what the model file asks for; MediaPipe, ONNX, built-in AI and the web engines ignore it entirely.
 
 `float32` needs more GPU memory than the default, and by default a GPU engine that cannot be created falls back to CPU without an exception, only a WARNING line in the log — right digits, a much slower run; with `LiteRtLmEngine(backendFallback: false)` the load throws `BackendInitException` instead. After loading, check `model.activeBackend == PreferredBackend.gpu` before concluding the setting did anything. On Android the GPU shares system memory, so on a 4–6 GB phone running out of it at `float32` can end the app rather than fall back to CPU. Both precisions share one compiled GPU program cache per model, so switching recompiles the GPU programs (about 600 MB for Gemma 4 E2B): pick one precision per install rather than per request. Every `flutter_edge_ai_litertlm` release supports the setting; the legacy `flutter_gemma_litertlm` package needs 1.8.3 or later.
 

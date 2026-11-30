@@ -1,0 +1,44 @@
+name: litertlm_dart
+description: "LiteRT-LM in pure Dart for Flutter apps and plain Dart programs (CLI, servers): dart:ffi bindings, a build hook, NPU stacks, EmbeddingGemma 2, and web via @litert-lm/core."
+# The upstream LiteRT-LM version this is built from: the first release on an
+# upstream version carries it as is (0.20.0), each later one adds its number
+# (0.20.0+1, 0.20.0+2); the releases on 0.19.1 started at 0.19.1+1. The native
+# build (native-v0.20.0 for 0.20.0) and the web runtime (@litert-lm/core
+# 0.20.0) each release carries are in the README. Breaking Dart API changes
+# ride an upstream version change, except EmbeddingEngineConfig.cacheDir
+# (String? in 0.19.1+2).
+version: 0.20.0+3
+homepage: https://flutteredge.ai
+repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/litertlm_dart
+topics: [litert, llm, ffi, on-device, gemma]
+
+# Natively the runtime is dart:ffi over libLiteRtLm; on the web the same API
+# runs over the page's @litert-lm/core (dart:js_interop).
+platforms:
+  android:
+  ios:
+  macos:
+  windows:
+  linux:
+  web:
+
+resolution: workspace
+
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+
+dependencies:
+  code_assets: ">=1.2.0 <3.0.0"
+  crypto: ^3.0.6
+  ffi: ^2.1.0
+  hooks: ^2.0.0
+  meta: ^1.16.0
+  mutex: ^3.1.0
+  yaml: ^3.1.0
+
+dev_dependencies:
+  # The member golden (test/public_surface/) resolves the public library
+  # with the analyzer; the range is the workspace's.
+  analyzer: '>=13.0.0 <15.0.0'
+  lints: ^6.0.0
+  test: ^1.25.0

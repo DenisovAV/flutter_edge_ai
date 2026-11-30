@@ -1,5 +1,4 @@
-import 'package:flutter_edge_ai_litertlm/src/ffi/native_turns.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_bindings.dart';
+import 'package:litertlm_dart/bindings.dart';
 import 'package:flutter_edge_ai/engine.dart';
 import 'dart:ffi';
 import 'dart:async';
@@ -7,8 +6,9 @@ import 'dart:async';
 // rebuild of the shared conversation after a failed turn (decision W: a
 // failed turn is taken back on both sides).
 
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_client.dart';
+import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_edge_ai_litertlm/src/adapter/runtime_mapping.dart';
 
 void main() {
   group('virtual turn ends', () {
@@ -87,9 +87,10 @@ void main() {
               sampling: SamplingParams.resolve(
                 const SamplingParams(),
                 modelType: ModelType.gemmaIt,
-              ),
+              ).toRuntime,
               samplingExplicit: false,
               thinking: false,
+              filterChannelContent: true,
             )
             .toList(),
         throwsStateError,
@@ -141,7 +142,7 @@ void main() {
       final sampling = SamplingParams.resolve(
         const SamplingParams(),
         modelType: ModelType.gemmaIt,
-      );
+      ).toRuntime;
       Stream<String> turn(Object token) => client.startVirtualTurn(
         conversationToken: token,
         messageJson: '{}',
@@ -149,6 +150,7 @@ void main() {
         sampling: sampling,
         samplingExplicit: false,
         thinking: false,
+        filterChannelContent: true,
       );
       final a = Object();
       final b = Object();

@@ -15,28 +15,29 @@ formats and features you need.
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.6.0                      # Core — always required (no engine on its own)
+  flutter_edge_ai: ^2.8.0                      # Core — always required (no engine on its own)
 
   # Inference engines — add at least one:
-  flutter_edge_ai_litertlm: ^1.20.0            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
-  flutter_edge_ai_mediapipe: ^1.3.0            # .task / .bin models (MediaPipe; mobile + web)
-  flutter_edge_ai_builtin_ai: ^0.4.1           # OS system models — Gemini Nano (Android) / Apple FM (iOS 26+/macOS 26+) / Windows AI Foundry / Chrome Prompt API (Web)
-  flutter_edge_ai_onnx: ^0.9.1                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
-  flutter_edge_ai_llama: ^0.1.0                # .gguf models — llama.cpp through llamadart, + LlamaEmbeddingBackend (EmbeddingGemma 2 text, native) (see /docs/llama)
+  flutter_edge_ai_litertlm: ^1.22.1            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
+  flutter_edge_ai_mediapipe: ^1.3.1            # .task / .bin models (MediaPipe; mobile + web)
+  flutter_edge_ai_builtin_ai: ^0.4.3           # OS system models — Gemini Nano (Android) / Apple FM (iOS 26+/macOS 26+) / Windows AI Foundry / Chrome Prompt API (Web)
+  flutter_edge_ai_onnx: ^0.10.1                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
+  flutter_edge_ai_llama: ^0.2.0                # .gguf models — llama.cpp through llamadart, + LlamaEmbeddingBackend (EmbeddingGemma 2 text, native) (see /docs/llama)
 
   # Optional — text-embedding tokenizer implementations (.tflite / .onnx models; an EmbeddingGemma 2 .litertlm needs none):
-  flutter_edge_ai_embeddings: ^2.3.2           # embedding tokenizer implementations (Gemma SentencePiece, BERT WordPiece), registered via embeddingTokenizers: (needs a backend, e.g. LiteRtEmbeddingBackend above)
+  flutter_edge_ai_embeddings: ^2.3.3           # embedding tokenizer implementations (Gemma SentencePiece, BERT WordPiece), registered via embeddingTokenizers: (needs a backend, e.g. LiteRtEmbeddingBackend above)
 
   # Optional — independent RAG orchestration plus one storage provider:
-  flutter_edge_ai_rag: ^1.1.2               # RagIndex, profiles, filters
-  flutter_edge_ai_qdrant: ^2.1.1            # qdrant-edge; fastest on native
-  flutter_edge_ai_sqlite: ^2.1.1            # sqlite-vec / vec0; all platforms incl. web — needs Flutter 3.47
+  flutter_edge_ai_rag: ^1.3.0               # RagIndex, profiles, filters
+  flutter_edge_ai_qdrant: ^2.3.0            # qdrant-edge; fastest on native
+  flutter_edge_ai_sqlite: ^2.3.0            # sqlite-vec / vec0; all platforms incl. web — needs Flutter 3.47
+  # flutter_edge_ai_any: ^0.1.0             # experimental: any-sync store synced between a user's devices; native only, LAN for now
 
   # Optional — on-device speech (STT + TTS):
-  flutter_edge_ai_speech: ^0.6.1               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop
+  flutter_edge_ai_speech: ^0.7.0               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop
 
   # Optional — on-device agent skills:
-  flutter_edge_ai_agent: ^0.4.2                # agent skills the model runs itself (text / JS / native-intent / MCP)
+  flutter_edge_ai_agent: ^0.4.4                # agent skills the model runs itself (text / JS / native-intent / MCP)
 
   # Optional — memory diagnostics (Android + iOS + macOS + Linux + Windows):
   flutter_edge_ai_diagnostics: ^0.6.1          # what a model costs in memory the OS cannot reclaim, read from the OS
@@ -160,7 +161,9 @@ model to the engine that handles its file type. For RAG, register
 - `huggingFaceToken`: authentication token for gated models (Gemma3n, Gemma 3 1B / 270M, EmbeddingGemma 1).
 - `maxDownloadRetries`: number of retry attempts for failed downloads (default: 10).
 - `webStorageMode` **(Web only)**: storage strategy for model files (default: `cacheApi`).
-  - `WebStorageMode.cacheApi`: Cache API with Blob URLs (for models <2GB).
+  - `WebStorageMode.cacheApi`: Cache API with Blob URLs (for models <2GB). Since
+    core 2.7.0 a download streams into the Cache API without a Dart copy, so
+    a `--wasm` build installs files over 1 GiB too.
   - `WebStorageMode.streaming`: OPFS streaming (for large models >2GB like E4B, 7B).
   - `WebStorageMode.none`: no caching (ephemeral mode for testing). Restore
     notices about model files that are gone stay in the debug log in this
@@ -189,8 +192,9 @@ Required by any engine package: `flutter_edge_ai_litertlm`, `flutter_edge_ai_med
 `flutter_edge_ai_speech`.
 
 **Set the minimum iOS version to 15.0** — or **16.0** if your app depends on
-`flutter_edge_ai_mediapipe`, which needs MediaPipe GenAI, and **16.4** with
-`flutter_edge_ai_llama`, whose llama.cpp companion needs it. Core,
+`flutter_edge_ai_mediapipe`, which needs MediaPipe GenAI, **16.4** with
+`flutter_edge_ai_llama`, whose llama.cpp companion needs it, and **15.1** with
+`flutter_edge_ai_onnx`, whose iOS ONNX Runtime is built for it. Core,
 `flutter_edge_ai_litertlm` and embeddings build from 15.0. (`flutter_gemma` before 1.6.4 declared
 16.0.)
 
@@ -200,8 +204,7 @@ its native layer is `flutter_local_ai`, which builds from **iOS 13.0 / macOS
 raises the floor from 10.15 to 12.0**, and a lower deployment target fails
 resolution with a message naming the `flutter_local_ai` pod rather than the
 package you added. `flutter_edge_ai_litertlm` (and so speech) needs **macOS
-14.0**, from 1.19.0 by declaration; its companion libraries are built for
-macOS 14.
+14.0**, from 1.19.0 by declaration.
 
 **Where you set it depends on the dependency manager.** Swift Package Manager is the
 default since Flutter 3.44 (opt-in before that), and an SPM-only app has no `Podfile` at all.
@@ -317,10 +320,12 @@ workspace member):
 ```
 hooks:
   user_defines:
-    flutter_edge_ai_litertlm:
+    litertlm_dart:
       qualcomm_npu: true
 ```
 
+The `litertlm_dart:` key is read from `flutter_edge_ai_litertlm` 1.21.0;
+earlier versions read the same flags under `flutter_edge_ai_litertlm:`.
 The build hook then fetches the runtime — from Maven Central for Android, from
 Qualcomm's QAIRT SDK for Linux arm64 boards. Without the flag a bundle
 compiled for an NPU is refused with a `BackendInitException` that says why; a
@@ -340,7 +345,8 @@ starts with `BP2A`, which LiteRT does not run the NPU on. Run so far on Tensor G
 (`…_MediaTek_MT6991.litertlm`, `…_mt6991.litertlm`) needs `mediatek_npu: true`
 in the same `user_defines` block (`flutter_edge_ai_litertlm` 1.17.0). The build
 then fetches Google's `litert-npu-runtime-mediatek` AAR from Google Maven and
-bundles its dispatch; the NeuroPilot runtime it drives is part of the phone.
+bundles its dispatch behind this package's adapter (needed by LiteRT-LM 0.19);
+the NeuroPilot runtime it drives is part of the phone.
 It runs on a phone with that SoC and Android 12 or later whose vendor exposes
 NeuroPilot to apps. Offline, download the AAR and set
 `mediatek_npu_aar: <path>`. See [LiteRT-LM](/docs/litertlm).
@@ -460,29 +466,34 @@ window.LlmInference = LlmInference;
 </script>
 ```
 
-**`flutter_edge_ai_litertlm`** (`.litertlm` web models — early preview, text
-only). Only dedicated web exports (`-web.litertlm`) load — Gemma 4 and Gemma 3n
-today; a native `.litertlm` installs on web and then fails at the first
-generation. The
+**`flutter_edge_ai_litertlm`** (`.litertlm` web models — early preview, on
+`@litert-lm/core` 0.20.0). Only builds made for the web load: Gemma 4 E2B's GPU
+export (`LiteRtLmModels.gemma4E2bIt.webGpu`, text, images and audio; 2.34 GB,
+so install it with `WebStorageMode.streaming`) and Gemma 3n's `-web.litertlm`
+exports (documented on 0.18.0, not measured since); a native `.litertlm`
+installs on web and then fails at the first generation. The
 `@litert-lm/core` ESM doesn't assign window globals and module scripts are
 deferred, so Dart must await `window.litertLmReady` before any static interop:
 
 ```
 <script type="module">
 window.litertLmReady = (async () => {
-  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.18.0/+esm');
-  window.Engine = m.Engine;
-  window.EmbeddingEngine = m.EmbeddingEngine;
-  return m.Engine;
+  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm');
+  window.litertLm = m;
+  return m;
 })();
 </script>
 ```
 
-`window.Engine` runs `.litertlm` LLMs. `window.EmbeddingEngine` (litertlm
-1.13.1+) runs EmbeddingGemma 2 `.litertlm` embedders on WebGPU — text and
-images, and from 1.13.2 audio and combined inputs; without that line such an embedder fails to load with an
-`EmbeddingLoadException` that names it. Both need a browser with WebGPU: the
-CPU (WebAssembly) path of `@litert-lm/core` 0.18.0 cannot read the EmbeddingGemma
+`window.litertLm` is the whole module: its `Engine` runs `.litertlm` LLMs, its
+`EmbeddingEngine` runs EmbeddingGemma 2 `.litertlm` embedders on WebGPU (text,
+images, audio and combined inputs), and its `Backend` enum gives the backend
+ids sent. Each is read when it is used, so a later release that uses more of
+the module needs no new line. A page without `window.litertLm` fails the
+model's or the embedder's load with an error that quotes the line; a page
+that still sets the old `window.Engine` global is told what to replace (see
+[Migration](/docs/migration)). Both need a browser with WebGPU: the
+CPU (WebAssembly) path of `@litert-lm/core` cannot read the EmbeddingGemma
 2 bundles' external weights, so without WebGPU the embedder's load fails with an
 `EmbeddingLoadException` that says so — there is no CPU fallback.
 
@@ -529,8 +540,8 @@ changed the bundle's API, and a copy from an earlier version fails
 `getActiveEmbedder()` with an `EmbeddingLoadException` that names
 `litert_embeddings.js`. These four files serve `.tflite` embedding models;
 EmbeddingGemma 2 `.litertlm` embedders (flutter_edge_ai_litertlm 1.13.1+) need
-none of them, only the `window.EmbeddingEngine` line in the `@litert-lm/core`
-script above.
+none of them, only the `@litert-lm/core` module script above
+(`window.litertLm = m;`).
 
 The WASM runtime underneath comes from a pinned CDN copy by default
 (`flutter_edge_ai_litertlm`) — nothing else to install. To serve it
@@ -551,9 +562,10 @@ Cross-Origin-Embedder-Policy: require-corp
 <Info>
 
 **Model compatibility:** mobile `.task` models often don't work on web, and
-native `.litertlm` models never do — use the `-web.task` (MediaPipe) or
-`-web.litertlm` (LiteRT-LM) web variant. Check the model repo for
-web-compatible builds.
+native `.litertlm` models never do — use the `-web.task` (MediaPipe) build, or
+for LiteRT-LM a build made for the web: `LiteRtLmModels.gemma4E2bIt.webGpu`
+for Gemma 4 E2B. The older `-web.litertlm` exports of Gemma 4 E2B and E4B are
+withheld (see [Migration](/docs/migration)).
 
 </Info>
 
@@ -573,20 +585,20 @@ a packaged app); not on Linux. What
 holds across all of desktop: there is no MediaPipe engine on desktop — `.task` /
 `.bin` models are **NOT compatible** with desktop.
 
-**macOS:** a deployment target of 14.0. With Swift Package Manager on
-(Flutter's default) that is all, from `flutter_edge_ai_litertlm` 1.19.0. With it
-off (`enable-swift-package-manager: false`), replace the `post_install` block of
-`macos/Podfile` — see [Desktop → macOS](/docs/desktop#macos). Without it the
-build succeeds and the first model load fails.
+**macOS:** a deployment target of 14.0. From `flutter_edge_ai_litertlm` 1.22.0
+that is all, with Swift Package Manager on or off; a `macos/Podfile` block
+from an earlier release keeps building and can be removed — see
+[Desktop → macOS](/docs/desktop#macos).
 
 See [Desktop Support](/docs/desktop) for the full per-platform reference (macOS
-companion libraries, entitlements, Windows DLL loading — no VC++
+deployment target, entitlements, Windows DLL loading — no VC++
 redistributable needed — Linux Vulkan driver, and known limitations).
 
 ## Platform & architecture support
 
-The native packages ship prebuilts only for the architectures below. Other ABIs
-fail at native load with a typed error.
+`flutter_edge_ai_litertlm`, `flutter_edge_ai_speech` and the LiteRT embedders
+ship prebuilts only for the architectures below. Other ABIs fail at native load
+with a typed error.
 
 | Platform | Supported architecture | Not supported |
 |---|---|---|
@@ -599,6 +611,11 @@ fail at native load with a typed error.
 
 ¹ MediaPipe text inference also works on Android `x86_64` / `armeabi-v7a` (see
 the Android section above).
+
+`flutter_edge_ai_onnx` also runs on Windows ARM64 (and has no Linux arm64
+build), and `flutter_edge_ai_llama` follows llamadart's targets (its Android
+build includes `x86_64`) — see
+[ONNX](/docs/onnx) and [llama.cpp](/docs/llama).
 
 For development, prefer an Apple Silicon Mac — the Android emulator runs
 `arm64-v8a` natively, and macOS / iOS Simulator builds are arm64.

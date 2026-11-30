@@ -1,3 +1,48 @@
+## Unreleased
+- `LiteRtLmModels.qwen3_0_6b.mixedInt4` is withheld: its chat template renders messages empty.
+
+## 1.22.1
+- Allows `flutter_edge_ai` 2.8.0.
+- On `litertlm_dart` 0.20.0+3: Gemma 4 with thinking answers tool results in text.
+
+## 1.22.0
+- Requires `litertlm_dart` 0.20.0+2 (LiteRT-LM 0.20.0, `native-v0.20.0`).
+- Web: import `@litert-lm/core@0.20.0` and `window.litertLm = m;` replaces the `window.Engine` lines.
+- Native `.litertlm` sessions take `loraPath` on models exported with LoRA inputs.
+- `ToolChoice.required` (native) and `none` take effect on Gemma 4 and FunctionGemma `.litertlm`.
+- macOS needs no companion libraries; the Podfile block now does nothing.
+
+## 1.21.3
+- Requires `litertlm_dart` 0.19.1+4.
+
+## 1.21.2
+- Requires `litertlm_dart` 0.19.1+3; tool calls still reach core unexecuted.
+
+## 1.21.1
+- Requires `litertlm_dart` 0.19.1+2.
+- Web: the message after a stopped reply no longer fails with "Task cancelled".
+- Web: maxTokens now reaches the runtime; the default context is 1024 tokens, as on native.
+- Web: needs `@litert-lm/core` 0.19.0 and Gemma 4 E2B `webGpu`; images and audio ([migration](https://flutteredge.ai/docs/migration)).
+
+## 1.21.0
+- Android GPU keeps Gemma 4 at FP16 above 2,048 tokens; Adreno GPU failures name the CPU.
+- A stopped, paused turn that ends after the next one no longer reorders replayed history.
+- The runtime and the native build hook move to `litertlm_dart`; `user_defines` key is now `litertlm_dart:`.
+- `LitertlmManifestResolver` declares the `inference` role and returns `family`.
+- Native: a message sends `images` when non-empty, else `imageBytes`; no duplicate photo.
+
+## 1.20.2
+- MediaTek NPU runs again on LiteRT-LM 0.19 (#848).
+
+## 1.20.1
+- Fix tool calls and thinking on NPU failing with a multi-token rollback error.
+- Fix a Windows crash on thinking turns with tools (native-v0.19.1-b, LiteRT-LM v0.19.1).
+- Load Intel's public Gemma 4 12B NPU bundle for Panther Lake on Windows.
+- Gemma 4 on the GPU defaults to FP32 activations above a 2,048-token context (LiteRT-LM #4001).
+- GPU-artisan `-gpu.litertlm` builds fail natively with a clear error; the catalog withholds them.
+- Fix Intel's public Gemma 4 26B for Panther Lake losing track past 2,048 tokens (runtime masks).
+- Require `flutter_edge_ai` >=2.6.0 <2.7.0.
+
 ## 1.20.0
 - Enforce response formats with native LiteRT-LM constrained decoding.
 - Sessions open through core's `openEngineSession`; `openChat` takes the model's own type and media.

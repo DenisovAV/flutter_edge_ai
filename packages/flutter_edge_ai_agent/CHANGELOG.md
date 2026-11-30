@@ -1,3 +1,10 @@
+## 0.4.4
+- Removes a stray line from the `kitchen-adventure` example skill.
+
+## 0.4.3
+- The UI widgets work in a `package:material_ui` app under `MaterialUiCompatibilityBridge`.
+- `McpManagerView` no longer throws on "Add server" without a `clientFactory`.
+
 ## 0.4.2
 - `AgentSession.fromModel` opens its owned chat through `openChat`.
 

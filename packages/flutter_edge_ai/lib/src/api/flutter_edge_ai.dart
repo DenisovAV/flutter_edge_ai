@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart'
         TargetPlatform,
         visibleForTesting;
 import 'package:flutter_edge_ai/src/api/inference_installation_builder.dart';
+import 'package:flutter_edge_ai/src/api/install_expectations.dart'
+    show activeModelsOf, refuseRemovingActive, refuseRemovingFor;
 import 'package:flutter_edge_ai/src/api/embedding_installation_builder.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart'
     show noActiveEmbedderError;
@@ -20,11 +22,17 @@ import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
 import 'package:flutter_edge_ai/src/api/stt_installation_builder.dart';
 import 'package:flutter_edge_ai/src/api/tts_installation_builder.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/model_file_manager_interface.dart'
+    show ModelFileManager;
 import 'package:flutter_edge_ai/src/services/file_system_service.dart';
+import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart'
+    show WebFileSystemService;
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service_stub.dart'
     if (dart.library.js_interop) 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
+import 'package:flutter_edge_ai/src/model_management/web_stored_bytes_stub.dart'
+    if (dart.library.js_interop) 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:flutter_edge_ai/src/model.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/multi_model_engine.dart'
@@ -197,9 +205,11 @@ class FlutterEdgeAi {
     List<SkillExecutorProvider> skillExecutors = const [],
     // Opt-in resolvers that turn a Hugging Face repo id into a
     // [ResolvedHfModel] by reading that repo's deployment metadata (e.g.
-    // flutter_edge_ai_litertlm reads `litertlm_manifest.json`). Consumed by
-    // [resolveHuggingFace]; empty default is a no-op (that call then throws a
-    // clear "no resolver registered" error).
+    // flutter_edge_ai_litertlm reads `litertlm_manifest.json`), for any role
+    // (each declares its own `type`). Consumed by [resolveHuggingFace] and the
+    // installers' `fromHuggingFace`; registered BEFORE the resolvers the
+    // providers above carry (HuggingFaceResolverSource), so one here wins the
+    // equal-priority tie within its role. Empty default is a no-op.
     List<HuggingFaceResolver> huggingFaceResolvers = const [],
 
     /// Optional host-provided broadcast of download task updates (mobile).
@@ -225,6 +235,26 @@ class FlutterEdgeAi {
     /// implementation from your app or tests.
     FileSystemService? fileSystemService,
   }) async {
+    // Read (and checked) before anything registers: a provider whose resolver
+    // serves another role refuses the whole initialize, not half of it.
+    final providerResolvers = [
+      ...engineHuggingFaceResolvers(inferenceEngines),
+      ..._providerHuggingFaceResolvers(
+        embeddingBackends,
+        ModelManagementType.embedding,
+        'embeddingBackends',
+      ),
+      ..._providerHuggingFaceResolvers(
+        sttBackends,
+        ModelManagementType.stt,
+        'sttBackends',
+      ),
+      ..._providerHuggingFaceResolvers(
+        ttsBackends,
+        ModelManagementType.tts,
+        'ttsBackends',
+      ),
+    ];
     await ServiceRegistry.initialize(
       huggingFaceToken: huggingFaceToken,
       maxDownloadRetries: maxDownloadRetries,
@@ -254,15 +284,15 @@ class FlutterEdgeAi {
     if (huggingFaceResolvers.isNotEmpty) {
       HuggingFaceResolverRegistry.instance.registerAll(huggingFaceResolvers);
     }
-    // Auto-register resolvers that ride on the engines themselves (an engine
+    // Auto-register resolvers that ride on the providers themselves (one
     // that `implements HuggingFaceResolverSource` — LiteRtLmEngine, OnnxEngine,
-    // BuiltInAiEngine). Registered AFTER the explicit list so an app-supplied
-    // resolver wins the equal-priority tie (findFor: first-registered). Dedup
-    // is handled by registerAll (a `const` resolver passed both explicitly and
-    // via its engine is the same instance → registered once).
-    final engineResolvers = engineHuggingFaceResolvers(inferenceEngines);
-    if (engineResolvers.isNotEmpty) {
-      HuggingFaceResolverRegistry.instance.registerAll(engineResolvers);
+    // BuiltInAiEngine, or an embedding/STT/TTS backend). Registered AFTER the
+    // explicit list so an app-supplied resolver wins the equal-priority tie
+    // within its role (findFor: first-registered). Dedup is handled by
+    // registerAll (a `const` resolver passed both explicitly and via its
+    // provider is the same instance → registered once).
+    if (providerResolvers.isNotEmpty) {
+      HuggingFaceResolverRegistry.instance.registerAll(providerResolvers);
     }
 
     // Single-flight model-manager init: restore the previously-active model
@@ -484,8 +514,11 @@ class FlutterEdgeAi {
   /// [preferredVisionBackend] (optional)
   /// - [supportImage]: Enable multimodal image support (default: false)
   /// - [supportAudio]: Enable audio input, for a model with an audio encoder,
-  ///   e.g. Gemma 4 or Gemma 3n `.litertlm` (E2B, E4B); native only (default: false)
-  /// - [maxNumImages]: Maximum number of images if supportImage is true
+  ///   e.g. Gemma 4 or Gemma 3n `.litertlm` (E2B, E4B); on the web Gemma 4 E2B's
+  ///   GPU export (default: false)
+  /// - [maxNumImages]: Maximum number of images if supportImage is true: per
+  ///   message natively, per conversation on the web, where the model
+  ///   reserves their space up front (unset: 1)
   /// - [multimodalOrder]: the order in which a user message's images, audio
   ///   and text reach the model. Null picks the order of the active model's
   ///   type ([MultimodalOrder.forModelType]): images, text, audio for
@@ -698,7 +731,7 @@ class FlutterEdgeAi {
     // Merge precedence: explicit argument > manifest [defaults] > SDK default.
     // maxTokens keeps its historical 1024 fallback, so an omitted arg with no
     // defaults behaves exactly as before. The .litertlm engine still clamps
-    // this value downstream (clampLitertlmContextTokens) — a manifest cannot
+    // this value downstream (litertlm_dart's contextTokensFor) — a manifest cannot
     // set a context window the engine rejects (guards #318).
     final merged = (
       maxTokens: mergeRuntimeDefault(maxTokens, defaults?.maxTokens, 1024),
@@ -737,23 +770,49 @@ class FlutterEdgeAi {
   /// [initialize] registers these AFTER the explicit `huggingFaceResolvers:`
   /// list, so an app's explicit resolver wins the equal-priority tie. An engine
   /// that does not implement [HuggingFaceResolverSource] contributes nothing.
+  /// Throws [StateError] for an engine whose resolver's
+  /// [HuggingFaceResolver.type] is not [ModelManagementType.inference].
   /// Extracted so the derivation is unit-testable without a full [initialize].
   @visibleForTesting
   static List<HuggingFaceResolver> engineHuggingFaceResolvers(
     List<InferenceEngineProvider> engines,
+  ) => _providerHuggingFaceResolvers(
+    engines,
+    ModelManagementType.inference,
+    'inferenceEngines',
+  );
+
+  /// The resolvers [providers] (passed to [initialize] as [listName]) carry
+  /// through [HuggingFaceResolverSource], each checked to serve [type], the
+  /// role of that list.
+  static List<HuggingFaceResolver> _providerHuggingFaceResolvers(
+    List<Object> providers,
+    ModelManagementType type,
+    String listName,
   ) {
     final resolvers = <HuggingFaceResolver>[];
-    for (final e in engines) {
-      // Bind via pattern: HuggingFaceResolverSource is not a subtype of
-      // InferenceEngineProvider, so a plain `is` check would not promote `e`.
-      if (e case final HuggingFaceResolverSource source) {
-        resolvers.add(source.huggingFaceResolver);
+    for (final p in providers) {
+      // Bind via pattern: HuggingFaceResolverSource is not a subtype of the
+      // provider types, so a plain `is` check would not promote `p`.
+      if (p case final HuggingFaceResolverSource source) {
+        final resolver = source.huggingFaceResolver;
+        if (resolver.type != type) {
+          throw StateError(
+            '${p.runtimeType} was passed in $listName, but the Hugging Face '
+            'resolver it carries ("${resolver.name}") serves '
+            '${resolver.type.name} models, not ${type.name} ones. A provider '
+            'carries a resolver of its own role; pass a resolver for another '
+            'role in FlutterEdgeAi.initialize(huggingFaceResolvers: [...]).',
+          );
+        }
+        resolvers.add(resolver);
       }
     }
     return resolvers;
   }
 
-  /// Three-tier runtime-default merge used by [getActiveModel] and [openModel]: an explicit
+  /// Three-tier runtime-default merge used by [getActiveModel], [openModel] and
+  /// [getActiveEmbedder]: an explicit
   /// argument wins over a manifest [ModelRuntimeDefaults] value, which wins over
   /// the SDK default. Extracted so the precedence rule is stated — and tested —
   /// in one place.
@@ -773,12 +832,19 @@ class FlutterEdgeAi {
   /// revision-pinned variant, and returns the runtime defaults on
   /// `InferenceInstallation.runtime`.
   ///
-  /// [fileType] tells the registry which resolver to pick (the litertlm
-  /// resolver claims `ModelFileType.litertlm`); it is the only deterministic
-  /// selection signal a resolver has before it fetches the manifest.
+  /// [type] is the role to resolve for: only resolvers whose
+  /// [HuggingFaceResolver.type] is [type] are asked, so an `.onnx` language
+  /// model and an `.onnx` embedder each reach their own resolver. The default
+  /// is [ModelManagementType.inference]; `installEmbedder().fromHuggingFace`
+  /// resolves with [ModelManagementType.embedding].
   ///
-  /// The result carries install identity ([ResolvedHfModel.modelType] /
-  /// [ResolvedHfModel.fileType] for [installModel], and [ResolvedHfModel.url]
+  /// [fileType] then tells the registry which resolver of that role to pick
+  /// (the litertlm resolver claims `ModelFileType.litertlm`); it is the only
+  /// deterministic selection signal a resolver has before it fetches the
+  /// manifest.
+  ///
+  /// The result carries install identity ([ResolvedHfModel.family] /
+  /// [ResolvedHfModel.fileType] for the installer, and [ResolvedHfModel.url]
   /// for the download) plus overridable [ResolvedHfModel.runtime] defaults.
   /// Apply the model-level defaults with `getActiveModel(defaults:)`; forward
   /// the two session-level fields to `createSession` yourself. Install from
@@ -790,7 +856,7 @@ class FlutterEdgeAi {
   /// final r = await FlutterEdgeAi.resolveHuggingFace(
   ///     repo, fileType: ModelFileType.litertlm);
   /// await FlutterEdgeAi.installModel(
-  ///       modelType: r.modelType ?? ModelType.general,
+  ///       modelType: r.family as ModelType? ?? ModelType.general,
   ///       fileType: r.fileType,
   ///     )
   ///     .fromNetwork(r.url)
@@ -805,33 +871,69 @@ class FlutterEdgeAi {
   /// ```
   ///
   /// [token] defaults to the token passed to [initialize]. Throws [StateError]
-  /// if no registered resolver handles [repo] — add the engine package that
-  /// provides one (e.g. flutter_edge_ai_litertlm for `.litertlm` manifests).
+  /// if no registered resolver of role [type] handles [repo] — add the engine
+  /// or backend package that provides one (e.g. flutter_edge_ai_litertlm for
+  /// `.litertlm` manifests); the message names any resolver of another role
+  /// that claims [repo] and [fileType]. Also throws [StateError] when the
+  /// resolver's result names a [ResolvedHfModel.tokenizerFile] that is not
+  /// among its [ResolvedHfModel.files], or that is its
+  /// [ResolvedHfModel.file].
   static Future<ResolvedHfModel> resolveHuggingFace(
     String repo, {
+    ModelManagementType type = ModelManagementType.inference,
     ModelFileType? fileType,
     String? token,
     PreferredBackend? preferredBackend,
   }) async {
     final resolver = HuggingFaceResolverRegistry.instance.findFor(
       repo,
+      type: type,
       fileType: fileType,
     );
     if (resolver == null) {
+      // A resolver of another role that claims this repo is the likeliest
+      // mistake (a resolver declaring the wrong `type`): name it.
+      final otherRoles = [
+        for (final r in HuggingFaceResolverRegistry.instance.registered)
+          if (r.type != type && r.canResolve(repo, fileType: fileType))
+            '"${r.name}" claims ${fileType?.name ?? 'this repo'} but serves '
+                '${r.type.name}; check its `type`',
+      ];
       throw StateError(
-        'No Hugging Face resolver registered for "$repo" (fileType: $fileType). '
-        'Register the engine that provides one — its resolver auto-registers via '
-        'HuggingFaceResolverSource (e.g. LiteRtLmEngine ships the litertlm '
-        'manifest resolver) — or pass one explicitly to '
-        'FlutterEdgeAi.initialize(huggingFaceResolvers: [...]).',
+        'No ${type.name} Hugging Face resolver registered for "$repo" '
+        '(fileType: $fileType). '
+        '${otherRoles.isEmpty ? '' : '${otherRoles.join('. ')}. '}'
+        'Register the engine or backend that provides '
+        'one — its resolver auto-registers via HuggingFaceResolverSource (e.g. '
+        'LiteRtLmEngine ships the litertlm manifest resolver) — or pass one '
+        'explicitly to FlutterEdgeAi.initialize(huggingFaceResolvers: [...]).',
       );
     }
-    return resolver.resolve(
+    final resolved = await resolver.resolve(
       repo,
       token: token ?? ServiceRegistry.instance.huggingFaceToken,
       platform: _currentPlatformKey(),
       preferredBackend: preferredBackend,
     );
+    if (resolved.tokenizerFile case final tokenizer?
+        when tokenizer == resolved.file ||
+            tokenizer == resolved.file.split('/').last) {
+      throw StateError(
+        'The Hugging Face resolver "${resolver.name}" resolved "$repo" with '
+        'tokenizerFile "$tokenizer", which is its model file "${resolved.file}" '
+        'itself; a tokenizer file is a separate file, and a model that '
+        'carries its own tokenizer has tokenizerFile null.',
+      );
+    }
+    if (resolved.tokenizerFile case final tokenizer?
+        when !(resolved.files?.any((f) => f.name == tokenizer) ?? false)) {
+      throw StateError(
+        'The Hugging Face resolver "${resolver.name}" resolved "$repo" with '
+        'tokenizerFile "$tokenizer", which is not among its files '
+        '(${resolved.files?.map((f) => f.name).join(', ') ?? 'none'}).',
+      );
+    }
+    return resolved;
   }
 
   /// Lowercase platform key passed to [HuggingFaceResolver.resolve] so a
@@ -907,11 +1009,23 @@ class FlutterEdgeAi {
   ///   explicit load falls back, including an NPU request; reuse is quiet.
   ///   Read [EmbeddingModel.activeBackend] for the actual placement; null is
   ///   unknown, not CPU. Provider constructors own any strict fallback policy.
+  /// - [defaults]: overridable runtime defaults, e.g. a catalog variant's
+  ///   `EmbedderVariant.runtimeDefaults` or `EmbeddingInstallation.runtime`.
+  ///   Its `preferredBackend`, `supportImage` and `supportAudio` apply where
+  ///   the matching argument above is not given (explicit argument > default
+  ///   > SDK default: no backend preference, no images, no audio); its other
+  ///   fields are not read here. Only this call reads them: RAG's
+  ///   `FlutterEdgeAiActiveEmbedder` and genkit's runtime load the active
+  ///   embedder without `defaults`, so pass the same `preferredBackend`
+  ///   (and media flags) to them yourself.
   ///
   /// Fails (as a failed future) with:
-  /// - [StateError] if no active embedding model is set
+  /// - [StateError] if no active embedding model is set, no registered
+  ///   embedding backend can run it, or a backend's `canHandle` throws (the
+  ///   error names that backend)
   /// - `EmbeddingLoadException` if the model fails to load, or the engine
-  ///   cannot serve a declared medium
+  ///   cannot serve a declared medium, or the model was installed without a
+  ///   tokenizer file and the backend selected now needs one or fails to say
   /// - `EmbedderCloseTimeoutException` if the previous embedder is still
   ///   closing after 60 s; its close keeps running, and a later call succeeds
   ///   once it ends.
@@ -939,9 +1053,10 @@ class FlutterEdgeAi {
   /// debugPrint('embedding on ${embedder.activeBackend}');
   /// ```
   static Future<EmbeddingModel> getActiveEmbedder({
+    ModelRuntimeDefaults? defaults,
     PreferredBackend? preferredBackend,
-    bool supportImage = false,
-    bool supportAudio = false,
+    bool? supportImage,
+    bool? supportAudio,
   }) async {
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final activeSpec = manager.activeEmbeddingModel;
@@ -957,9 +1072,17 @@ class FlutterEdgeAi {
 
     // Create EmbeddingModel using active spec (paths resolved automatically)
     return await FlutterEdgeAiPlugin.instance.createEmbeddingModel(
-      preferredBackend: preferredBackend,
-      supportImage: supportImage,
-      supportAudio: supportAudio,
+      preferredBackend: preferredBackend ?? defaults?.preferredBackend,
+      supportImage: mergeRuntimeDefault(
+        supportImage,
+        defaults?.supportImage,
+        false,
+      ),
+      supportAudio: mergeRuntimeDefault(
+        supportAudio,
+        defaults?.supportAudio,
+        false,
+      ),
     );
   }
 
@@ -994,6 +1117,10 @@ class FlutterEdgeAi {
   ///   exists, so it takes effect on every call and not just the first.
   ///   Override a single transcription with
   ///   [SpeechRecognizer.transcribe]'s own `language` instead.
+  /// - [defaults]: overridable runtime defaults, e.g. a catalog variant's
+  ///   `SttVariant.runtimeDefaults`. Its `preferredBackend` and `language`
+  ///   apply where the matching argument above is not given (explicit
+  ///   argument > default > SDK default); its other fields are not read here.
   ///
   /// Throws:
   /// - [StateError] if no active STT model is set
@@ -1019,6 +1146,7 @@ class FlutterEdgeAi {
   /// final french = await de.transcribe(frenchPcm, language: 'fr');
   /// ```
   static Future<SpeechRecognizer> getActiveStt({
+    ModelRuntimeDefaults? defaults,
     PreferredBackend? preferredBackend,
     String? language,
   }) async {
@@ -1040,8 +1168,8 @@ class FlutterEdgeAi {
 
     // Create SpeechRecognizer using active spec (paths resolved automatically)
     return await FlutterEdgeAiPlugin.instance.createSttModel(
-      preferredBackend: preferredBackend,
-      language: language,
+      preferredBackend: preferredBackend ?? defaults?.preferredBackend,
+      language: language ?? defaults?.language,
     );
   }
 
@@ -1067,6 +1195,10 @@ class FlutterEdgeAi {
   ///   loads. A previously-created synthesizer for the same active model is
   ///   reused across calls (create-time singleton) — to pick up a new
   ///   [language], [close][SpeechSynthesizer.close] it first.
+  /// - [defaults]: overridable runtime defaults, e.g. a catalog variant's
+  ///   `TtsVariant.runtimeDefaults`. Its `preferredBackend` and `language`
+  ///   apply where the matching argument above is not given (explicit
+  ///   argument > default > SDK default); its other fields are not read here.
   ///
   /// Throws:
   /// - [StateError] if no active TTS model is set
@@ -1083,6 +1215,7 @@ class FlutterEdgeAi {
   /// final synthesizer = await FlutterEdgeAi.getActiveTts();
   /// ```
   static Future<SpeechSynthesizer> getActiveTts({
+    ModelRuntimeDefaults? defaults,
     PreferredBackend? preferredBackend,
     String? language,
   }) async {
@@ -1104,8 +1237,8 @@ class FlutterEdgeAi {
 
     // Create SpeechSynthesizer using active spec (paths resolved automatically)
     return await FlutterEdgeAiPlugin.instance.createTtsModel(
-      preferredBackend: preferredBackend,
-      language: language,
+      preferredBackend: preferredBackend ?? defaults?.preferredBackend,
+      language: language ?? defaults?.language,
     );
   }
 
@@ -1227,12 +1360,34 @@ class FlutterEdgeAi {
   /// Uninstall a model
   ///
   /// Removes the model's metadata and core's copy of its file. A file the app
-  /// installed with `fromFile` is the app's own and stays where it is.
+  /// installed with `fromFile` is the app's own and stays where it is. On the
+  /// web core's copy is the file's Cache API entry or OPFS file, kept while
+  /// another installed file or an active model still uses it.
   ///
   /// When the file is one of the active inference model's (the model or its
   /// LoRA), the active inference identity is cleared too, in memory and
   /// persisted, as [clearActiveInferenceIdentity] does: [getActiveModel] then
   /// throws [NoActiveModelError] instead of loading a file that is gone.
+  ///
+  /// A file the active embedding, speech-to-text or text-to-speech model
+  /// reads is refused with a [StateError] naming the model and the call that
+  /// uninstalls it ([uninstallEmbedder], [uninstallStt], [uninstallTts]), and
+  /// no file or record is deleted. Checked before the model below is closed
+  /// and again after: when that model became active while the close ran, the
+  /// inference model is already closed.
+  ///
+  /// An embedder, recognizer or synthesizer that is no longer the active one
+  /// (another install replaced it, or its identity was cleared) but that
+  /// [getActiveEmbedder], [getActiveStt] or [getActiveTts] built from the
+  /// file and still holds is closed before the file goes, with the app's
+  /// handle, as [uninstallEmbedder], [uninstallStt] and [uninstallTts] close
+  /// theirs. Core's copy that another record names too (Android's one copy
+  /// of a bundled resource) counts as that record's file: refused when an
+  /// active model reads it, its cached model closed otherwise. When only
+  /// the record goes (the app's own file), an embedder reading the file
+  /// under another installed record stays open. An install that activates a
+  /// model on the same file while the uninstall runs is not coordinated
+  /// with it.
   ///
   /// The model [getActiveModel] built from the file is closed first, with its
   /// sessions and chats: a generation running on it stops early, with or
@@ -1265,23 +1420,80 @@ class FlutterEdgeAi {
       // files is recorded as `<modelId>/<file>`.
       final directory = await _installedDirectoryModel(modelId);
       if (directory == null) throw Exception('Model not found: $modelId');
+      // Another role's file can be named `<modelId>/<file>` too: a URL's last
+      // segment is decoded, so `%2F` gives it a slash.
+      refuseRemovingActive([
+        for (final f in directory.files) f.filename,
+      ], activeModelsOf(manager));
       return _uninstallDirectoryModel(directory);
     }
+    // What the uninstall deletes: core's copy, not a file named after the
+    // record. None for the app's file and a resource the iOS bundle reads in
+    // place; Android copies a bundled resource under its resource name,
+    // which a namespaced LoRA or tokenizer record id is not.
+    final copy = switch (modelInfo.source) {
+      FileSource() => null,
+      BundledSource() => await coreCopyLocation(modelInfo),
+      _ => await fileSystem.getReadTargetPath(modelId),
+    };
+    // The records whose copy that is too (two records of one Android
+    // bundled resource, or a resource named as a download): their models
+    // read the file this deletes.
+    final names = {modelId, ...await _sharingCopy(copy, except: modelId)};
 
-    Future<void> remove() async {
+    // Before anything is closed or deleted: another role's active model
+    // would be left reading a file that is gone.
+    refuseRemovingActive(names, activeModelsOf(manager));
+    _refuseInferenceSharingCopy(names, modelId, manager);
+    // Whether the file goes. On the web its bytes stay while another
+    // installed record stores them under the same cache key: then only this
+    // record goes, as for the app's own file.
+    final deletesFiles =
+        copy != null &&
+        !await webStoredBytesSharedByAnother(modelId, modelInfo.source);
+
+    Future<void> delete() async {
+      // Again, after the closes, which can wait up to 60 seconds each: a
+      // record sharing the copy may have been installed meanwhile, and a
+      // model that reads it made active.
+      final sharing = {modelId, ...await _sharingCopy(copy, except: modelId)};
+      refuseRemovingActive(sharing, activeModelsOf(manager));
+      _refuseInferenceSharingCopy(sharing, modelId, manager);
+      final active = manager.activeInferenceModel;
+      final readsIt =
+          active != null && active.files.any((f) => f.filename == modelId);
+      // Another role's active model reading this file was refused above;
+      // on the web one may still read a file of the same cache key (installed
+      // from the same URL under another name), and keeps the stored bytes.
+      // Fileless models (built-in OS models, ONNX web text generation)
+      // read no stored file: their spec's name is a carrier.
+      final readers = kIsWeb
+          ? activeModelsOf(manager)
+                .where(
+                  (m) =>
+                      !(readsIt && identical(m, active)) &&
+                      !(m is InferenceModelSpec &&
+                          (m.fileType == ModelFileType.builtIn ||
+                              m.fileType == ModelFileType.onnx)),
+                )
+                .toList()
+          : const <ModelSpec>[];
+
+      // On the web the file is the bytes the browser stores for it: deleted
+      // first, so a failure leaves the URL the active model opens registered,
+      // with the record, and the uninstall retryable.
+      if (kIsWeb) {
+        await deleteWebStoredBytes(
+          modelId,
+          modelInfo.source,
+          removing: {modelId},
+          readers: readers,
+        );
+      }
       // Delete files first (if not external/protected) so a file-delete
       // failure leaves the metadata intact and the uninstall retryable —
       // mirrors the safe order used by uninstallEmbedder/Stt/Tts (delete then
-      // clear).
-      final copy = switch (modelInfo.source) {
-        FileSource() => null,
-        // Core's copy, not a file named after the record: the iOS bundle's
-        // resource is read in place, and Android copies one under its
-        // resource name, which a namespaced LoRA or tokenizer record id is
-        // not.
-        BundledSource() => await coreCopyLocation(modelInfo),
-        _ => await fileSystem.getReadTargetPath(modelId),
-      };
+      // clear). On the web this unregisters the file's URL.
       if (copy != null) await fileSystem.deleteFile(copy);
 
       // Forget what a fromFile install registered — or what an older release
@@ -1293,20 +1505,175 @@ class FlutterEdgeAi {
       // The active model cannot load without this file. Cleared once the
       // file is gone, and while the record still exists: a failure up to
       // here leaves both the identity and a retryable uninstall.
-      final active = manager.activeInferenceModel;
-      if (active != null && active.files.any((f) => f.filename == modelId)) {
-        await manager.clearActiveInferenceIdentity();
-      }
+      if (readsIt) await manager.clearActiveInferenceIdentity();
 
       // Delete metadata last.
       await repository.deleteModel(modelId);
+    }
+
+    Future<void> remove() async {
+      // Again here: closing the inference model can take up to 60 seconds,
+      // and meanwhile a record sharing the copy may have been installed, and
+      // another role's model made active, or built and cached from it.
+      final current = {modelId, ...await _sharingCopy(copy, except: modelId)};
+      refuseRemovingActive(current, activeModelsOf(manager));
+      await _closingRoleModelsOf(
+        current,
+        delete,
+        deletesFiles: deletesFiles,
+        refresh: () async => {
+          modelId,
+          ...await _sharingCopy(copy, except: modelId),
+        },
+      );
     }
 
     // Closed before the file goes: left open, the model keeps answering from
     // a file that is gone (measured on macOS and Windows).
     final cache = inferenceModelCacheOf(FlutterEdgeAiPlugin.instance);
     if (cache == null) return remove();
-    return cache.closeForRemoval(modelId, remove);
+    // Every record sharing the copy: a model built from another of them
+    // reads the file this deletes.
+    return cache.closeForRemovalOfAny(names, remove);
+  }
+
+  /// Runs [delete] once the embedder, recognizer and synthesizer the shell
+  /// still holds open from any of [filenames] are closed, as
+  /// [uninstallEmbedder], [uninstallStt] and [uninstallTts] close theirs: a
+  /// model of another role that is no longer the active one (another install
+  /// replaced it, or its identity was cleared) but that the cache, and the
+  /// app's handle, still read from.
+  ///
+  /// When nothing is deleted ([deletesFiles] false: the app's own file), an
+  /// embedder that also reads the file under another name keeps it, and is
+  /// left open.
+  ///
+  /// [refresh] finds the names again (the records sharing a copy) before
+  /// each role's close: a close can wait up to 60 seconds, and a record
+  /// sharing the copy may be installed, and a model built from it, meanwhile.
+  static Future<void> _closingRoleModelsOf(
+    Set<String> filenames,
+    Future<void> Function() delete, {
+    bool deletesFiles = true,
+    Future<Set<String>> Function()? refresh,
+  }) async {
+    final plugin = FlutterEdgeAiPlugin.instance;
+    var current = filenames;
+    // Before each role's close, and last right before the delete: another
+    // role's model may have become active on the file meanwhile; refused
+    // before its model would be closed for nothing.
+    Future<void> again() async {
+      if (refresh != null) current = await refresh();
+      refuseRemovingActive(current, activeModelsOf(plugin.modelManager));
+    }
+
+    Future<void> checkedDelete() async {
+      await again();
+      await delete();
+    }
+
+    Future<void> synthesizers() async {
+      await again();
+      final removal = ttsRemovalOf(plugin);
+      return removal == null
+          ? checkedDelete()
+          : removal(current, checkedDelete);
+    }
+
+    Future<void> recognizers() async {
+      await again();
+      final removal = sttRemovalOf(plugin);
+      return removal == null ? synthesizers() : removal(current, synthesizers);
+    }
+
+    final cache = embedderCacheOf(plugin);
+    if (cache == null) return recognizers();
+    // Where each installed record's file is now: an alias counts only
+    // while its record still names the path the embedder opened (it may
+    // have been installed again from elsewhere since).
+    final installed = deletesFiles
+        ? const <String, String>{}
+        : await _currentLocations();
+    // By name, as the speech caches match theirs: a path would have to be
+    // resolved (a bundled resource that is gone cannot be), and a reinstall
+    // of the same name from elsewhere changes it under a cached embedder.
+    return cache.closeForRemovalOfFiles(
+      filenames,
+      recognizers,
+      label: filenames.join(', '),
+      // Only the record goes (no copy is deleted): an embedder that opens
+      // the same path under another name still installed (two records
+      // naming one file) still has its file, and stays open. A file two
+      // embedders merely both have (one tokenizer) is no such alias.
+      shouldClose: (builtFrom) {
+        if (deletesFiles) return true;
+        final removedPaths = {for (final name in filenames) ?builtFrom[name]};
+        return !builtFrom.entries.any(
+          (e) =>
+              !filenames.contains(e.key) &&
+              installed[e.key] == e.value &&
+              removedPaths.contains(e.value),
+        );
+      },
+    );
+  }
+
+  /// Each installed record's file location now, as an engine opens it
+  /// (natively the record's location; on the web the URL the web manager's
+  /// `getModelFilePaths` hands out); a record whose location cannot be
+  /// resolved (a bundled resource that is gone) is left out.
+  static Future<Map<String, String>> _currentLocations() async {
+    final fileSystem = ServiceRegistry.instance.fileSystemService;
+    final locations = <String, String>{};
+    for (final record
+        in await ServiceRegistry.instance.modelRepository.listInstalled()) {
+      try {
+        locations[record.id] = fileSystem is WebFileSystemService
+            ? switch (record.source) {
+                NetworkSource(:final url) =>
+                  fileSystem.getUrl(record.id) ?? url,
+                BundledSource(:final resourceName) =>
+                  await fileSystem.getBundledResourcePath(resourceName),
+                AssetSource(:final normalizedPath) =>
+                  fileSystem.getUrl(record.id) ?? normalizedPath,
+                FileSource(:final path) => fileSystem.getUrl(record.id) ?? path,
+              }
+            : await recordedFileLocation(record);
+      } on Object {
+        // Not a file this run can open: no alias of anything.
+      }
+    }
+    return locations;
+  }
+
+  /// The installed records other than [except] whose core copy is [copy].
+  static Future<Set<String>> _sharingCopy(
+    String? copy, {
+    required String except,
+  }) async {
+    if (copy == null) return const {};
+    return {
+      for (final record
+          in await ServiceRegistry.instance.modelRepository.listInstalled())
+        if (record.id != except && await coreCopyLocation(record) == copy)
+          record.id,
+    };
+  }
+
+  /// Refuses the uninstall of [modelId] when the active inference model
+  /// reads another of [names], a record sharing its copy: the inference
+  /// cache closes a model by its own file name, which that one is not.
+  static void _refuseInferenceSharingCopy(
+    Set<String> names,
+    String modelId,
+    ModelFileManager manager,
+  ) {
+    final active = manager.activeInferenceModel;
+    if (active == null) return;
+    for (final file in active.files) {
+      if (file.filename == modelId || !names.contains(file.filename)) continue;
+      refuseRemovingFor(modelId, active, reads: file.filename);
+    }
   }
 
   /// The directory model [modelId] as its install records describe it, or
@@ -1351,16 +1718,20 @@ class FlutterEdgeAi {
     final names = {for (final f in spec.files) f.filename};
 
     Future<void> remove() async {
-      // Cleared before the records go: a delete that fails part-way leaves
-      // the remaining members recorded, so the uninstall can be retried by
-      // the same name, while a model with some of its files gone is no
-      // longer the active one.
-      final active = manager.activeInferenceModel;
-      if (active != null &&
-          active.files.any((f) => names.contains(f.filename))) {
-        await manager.clearActiveInferenceIdentity();
-      }
-      await manager.deleteModel(spec);
+      // Again here, after the close the cache may have waited on.
+      refuseRemovingActive(names, activeModelsOf(manager));
+      await _closingRoleModelsOf(names, () async {
+        // Cleared before the records go: a delete that fails part-way leaves
+        // the remaining members recorded, so the uninstall can be retried by
+        // the same name, while a model with some of its files gone is no
+        // longer the active one.
+        final active = manager.activeInferenceModel;
+        if (active != null &&
+            active.files.any((f) => names.contains(f.filename))) {
+          await manager.clearActiveInferenceIdentity();
+        }
+        await manager.deleteModel(spec);
+      });
     }
 
     final cache = inferenceModelCacheOf(FlutterEdgeAiPlugin.instance);

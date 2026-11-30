@@ -1,10 +1,193 @@
 ---
 title: Migration
-description: Upgrade to Flutter Edge AI 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to the next Flutter Edge AI minor (nullable EmbedderVariant.maxInputTokens, uninstallModel and another role's files), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
+
+## flutter_edge_ai (next minor): nullable `EmbedderVariant.maxInputTokens`
+
+**`EmbedderVariant.maxInputTokens` is `int?`.** An image-only embedder has no
+token bound, and its catalog variant may say so with null instead of a
+number. Code
+that reads it from a variant must handle null (`variant.maxInputTokens ?? …`).
+A class that extends `EmbedderVariant` and declares `int get maxInputTokens`
+keeps compiling: returning `int` still overrides it. The loaded model's limit,
+`EmbeddingModel.maxInputTokens`, was already `int?` and is unchanged.
+
+**Rolling back.** An embedder installed without a tokenizer file (a file that
+is not a `.litertlm` or `.gguf` container, which the backend that loads it
+reads without one) is stored as identity schema 3, which 2.8 does not read:
+after a downgrade no embedder is active until it is installed again.
+`EmbeddingModelSpec.isSelfContained` is true for such a spec as well, not only
+for a container: it means "no tokenizer file".
+
+## flutter_edge_ai (next minor): `uninstallModel` and another role's files
+
+**`uninstallModel` refuses a file another role's active model reads.** Given a
+file the active embedder, speech-to-text or text-to-speech model reads (its
+model file, its tokenizer, a bundle file), `uninstallModel` now throws a
+`StateError` and removes nothing; before, it deleted the file and left that
+model active on it. Remove such a file with `uninstallEmbedder()`,
+`uninstallStt()` or `uninstallTts()`, which close the model first. A file no
+active model of those roles reads uninstalls as before, and so does the active
+inference model's.
+
+## flutter_edge_ai 2.8.0: streaming speech members
+
+`SpeechRecognizer` gains `streaming`, `transcribeStream` and `flush`;
+`SpeechSynthesizer` gains `supportsStreaming`, `synthesizeStream` and
+`openTextStream`. Each has a default body that reports "cannot stream", so a
+class that `extends` either one compiles unchanged and callers see the
+non-streaming answer (`streaming` null, `supportsStreaming` false; the streams
+end with an `UnsupportedError`, `openTextStream` throws one, `flush` fails with
+a `StateError`). A class that `implements` either one must add its three
+members: return those defaults, or extend the class instead. Apps that
+only call `installStt`/`installTts` and their models change nothing;
+`flutter_edge_ai_speech` 0.7.0 implements the streaming members for Parakeet CTC
+and needs core 2.8.0, and `flutter_edge_ai_litertlm` 1.22.1 is the first adapter
+that resolves with it.
+
+## flutter_edge_ai_litertlm 1.22.0 and litertlm_dart 0.20.0: one web shim line
+
+**Web: one shim line replaces three.** `flutter_edge_ai_litertlm` 1.22.0 (on `litertlm_dart` 0.20.0, LiteRT-LM 0.20.0) reads `@litert-lm/core` from `window.litertLm`, the whole module, instead of `window.Engine` and `window.EmbeddingEngine`. The backend ids it sends now come from the module's own `Backend` enum, because 0.20.0 renumbered them. In `web/index.html`, inside the `litertLmReady` module script, replace
+```
+window.Engine = m.Engine;
+window.EmbeddingEngine = m.EmbeddingEngine;
+return m.Engine;
+```
+with
+```
+window.litertLm = m;
+return m;
+```
+and import `@litert-lm/core@0.20.0`. A 0.19.0 page with the new line still runs, with a one-time version note. A page without the line is refused at create, quoting the line to add: a language model with a `StateError`, an EmbeddingGemma 2 embedder with an `EmbeddingLoadException`. Later releases that use more of the module need no further page edit.
+
+**macOS: no companion libraries.** `libLiteRtLm` now carries the tool-call constraints (LLGuidance) and the Metal accelerator itself, so nothing is staged next to it. A `macos/Podfile` with the `[flutter_gemma] Setup LiteRT-LM macOS` block that runs the stager keeps building: the stager is now a no-op that says the block can be removed. An older inline block of the same name, which copies `libGemmaModelConstraintProvider.dylib` itself, fails the build: delete that build phase from the Podfile's `post_install` and from the Runner target. Apps still target macOS 14.0.
+
+**`user_defines`:** an NPU define under the old `flutter_edge_ai_litertlm:` key now fails the build; put it under `hooks: user_defines: litertlm_dart:`.
+
+## flutter_edge_ai_litertlm 1.21.1: web on `@litert-lm/core` 0.19.0
+
+`.litertlm` models on the web now run on `@litert-lm/core` 0.19.0. Native
+apps change nothing.
+
+- **Import 0.19.0 in `web/index.html`.** 0.18.0 fails the engine create
+  with "Unsupported backend: 2", and the error names the page's version when
+  the page fetched `@litert-lm/core` by a versioned URL
+  (`@litert-lm/core@X.Y.Z`); a copy hosted under a URL without its version
+  is not recognised. Change the version in the handshake's import:
+
+  ```
+  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.19.0/+esm');
+  ```
+- **Gemma 4 E2B on the web is `LiteRtLmModels.gemma4E2bIt.webGpu`.** The
+  catalog no longer offers `gemma4E2bIt.web` or `gemma4E4bIt.web` (the
+  `-web.litertlm` exports) on the web. An app that installed one of them
+  keeps loading it. On 0.19.0 the E2B one answers a tool result with an
+  empty reply; the E4B one is not measured there. The new E2B build is
+  2.34 GB, more than the 2 GiB a `WebStorageMode.cacheApi` install holds.
+  The storage mode is read once per page load (a second `initialize` with
+  another mode only logs a warning), so the move takes two runs:
+  1. In a run that still initializes with the storage mode the old file was
+     installed under (`cacheApi` unless the app chose another), uninstall it:
+
+     ```
+     await FlutterEdgeAi.uninstallModel('gemma-4-E2B-it-web.litertlm');
+     // or 'gemma-4-E4B-it-web.litertlm'
+     ```
+
+     What an uninstall under `streaming` removes of a file installed under
+     `cacheApi` is not measured: uninstall first.
+  2. In the next run (after a reload), initialize with
+     `webStorageMode: WebStorageMode.streaming`.
+  3. Install the new build:
+
+     ```
+     await FlutterEdgeAi.installModelFromCatalog(
+       LiteRtLmModels.gemma4E2bIt.webGpu,
+     ).install();
+     ```
+- **`maxTokens` reaches the web runtime.** The default context is 1024
+  tokens, as on native. Before, the web arm did not send it, and the runtime
+  used the model's own context. A prompt longer than 1024 tokens needs a
+  larger `maxTokens`.
+- **`maxNumImages` counts a whole conversation on the web** (natively, one
+  message), 1 when unset. An image past it is refused with an
+  `UnsupportedError` before it is sent. To send more images in one chat,
+  pass a larger `maxNumImages` to `getActiveModel`.
+
+## flutter_edge_ai 2.7.0: Hugging Face resolvers per role
+
+- A `HuggingFaceResolver` implementation adds the role it serves:
+  `@override ModelManagementType get type => ModelManagementType.inference;`
+  for a language-model resolver (`embedding`, `stt` or `tts` for the others).
+  `initialize` throws `StateError` for a provider whose
+  `HuggingFaceResolverSource` resolver serves another role than the list it
+  is passed in.
+- `ResolvedHfModel.modelType` is `family`, a `ModelFamily` (`ModelType`,
+  `SttModelType` or `TtsModelType`). A resolver passes `family:`; an app that
+  read the language-model family casts it:
+  `r.family as ModelType? ?? ModelType.general`. The installer of
+  `installModel` throws `StateError` for a family that is not a `ModelType`.
+- `resolveHuggingFace` takes `type:` (default `inference`); apps that call it
+  for a language model change nothing.
+- `getActiveEmbedder`'s `supportImage` and `supportAudio` are `bool?`: an
+  omitted argument takes the `defaults:` value, then `false` as before. A
+  subclass of `EmbedderVariant`, `SttVariant` or `TtsVariant` inherits a
+  `runtimeDefaults` it may override.
+- A language-model directory install (`installModel(...).fromHuggingFace`)
+  checks each member's size when the resolver gives one, as catalog and
+  embedder installs do, and then also refuses to write over the files of the
+  active model: close and `uninstallModel` the active model before installing
+  another revision into the same directory. The ONNX resolver gives no sizes
+  yet, so its installs are unchanged.
+
+## flutter_edge_ai_litertlm 1.21.0: the LiteRT-LM runtime is `litertlm_dart`
+
+```
+dependencies:
+  flutter_edge_ai: ^2.7.0
+  flutter_edge_ai_litertlm: ^1.21.0   # requires flutter_edge_ai 2.7.x
+```
+
+`flutter_edge_ai_litertlm` 1.21.0 accepts core 2.7.x only, and
+`flutter_edge_ai_onnx` 0.10.0 and `flutter_edge_ai_builtin_ai` 0.4.3 also
+require core 2.7.0: upgrade them together.
+
+The native library, its build hook and the Dart runtime under the engine moved
+to a new pure-Dart package, `litertlm_dart`, which `flutter_edge_ai_litertlm`
+depends on.
+
+- **NPU flags move to the `litertlm_dart:` key.** `qualcomm_npu`,
+  `google_tensor_npu`, `mediatek_npu` and their settings
+  (`qualcomm_npu_maven_url` / `qualcomm_npu_aar` / `qualcomm_npu_qairt_zip`,
+  `mediatek_npu_maven_url` / `mediatek_npu_aar`) now go under
+  `hooks: user_defines: litertlm_dart:` (the workspace root's pubspec, if the
+  app is a workspace member):
+
+  ```
+  hooks:
+    user_defines:
+      litertlm_dart:
+        qualcomm_npu: true
+  ```
+
+  1.21.0 still reads them under `flutter_edge_ai_litertlm:` and prints a
+  warning naming each one; a key set under both takes the `litertlm_dart:`
+  value. The old key is to be dropped with the next upstream LiteRT-LM version.
+- **The native cache moved.** The hook caches each release in its own
+  directory, `litertlm_dart/native/<release tag>/<platform>` (`native-v0.19.1-c`
+  for 1.21.0) under
+  `~/Library/Caches` (macOS), `~/.cache` (Linux) or `%LOCALAPPDATA%` (Windows).
+  To force a fresh download, delete `litertlm_dart/native` there and run
+  `flutter clean`. The macOS Podfile `post_install` block still reads
+  `~/Library/Caches/flutter_gemma/native/macos_arm64`, which the hook keeps
+  filled; keep the block as it is.
+- **`flutter_edge_ai_speech` 0.6.2 needs `flutter_edge_ai_litertlm` 1.21.0.**
+  An older `flutter_edge_ai_litertlm` beside `litertlm_dart` would bundle
+  `libLiteRtLm` a second time.
 
 ## flutter_edge_ai 2.6.0: engine SPI
 
@@ -430,7 +613,7 @@ A location now binds one embedding profile **and** one document modality
 | `open(spec:, activeEmbedderProfileId: id)`, profile bound on the first text operation | `open(spec:, embedder: FlutterEdgeAiActiveEmbedder(profileId: id))` — or `.forActiveModel(namespace:)` — resolves the profile (loading the model) and binds the location at once: install the embedder before `open()` |
 | `open(spec:, embeddingProfile: p)` for precomputed vectors | `openVectors(spec:, profile: p)` |
 | `index.addText(id:, content: c)` | `index.add(id:, document: EmbeddingInput.text(c))` |
-| `index.searchText(query: q)` | `index.search(query: EmbeddingInput.text(q))` |
+| `index.searchText(query: q)` | `index.search(query: EmbeddingInput.text(q))` (rag 1.2.0's `searchText(text:)` is a different call: keyword search over an index opened with `enableTextSearch`, see [Text and hybrid search](/docs/embeddings-and-rag#text-and-hybrid-search)) |
 | `index.embeddingProfile` could be null | never null; `index.documents` names the modality |
 | `RagEmbedder { profile, embedDocument(String), embedQuery(String) }` | `{ resolveProfile(), modalities, embedDocument(EmbeddingInput), embedQuery(EmbeddingInput, documentModality:) }`: wrap strings in `EmbeddingInput.text`, return `{EmbeddingModality.text}` from `modalities` |
 | a filter on an undeclared field was ignored | `ArgumentError`: declare every filtered field in `VectorStoreSpec.filterSchema` |
@@ -506,11 +689,13 @@ on the device. An app that wants the Qualcomm NPU asks for it in its
 ```
 hooks:
   user_defines:
-    flutter_edge_ai_litertlm:
+    litertlm_dart:
       qualcomm_npu: true
 ```
 
-The build hook downloads `com.qualcomm.qti:qnn-runtime` from Maven Central once
+The key shown is the one `flutter_edge_ai_litertlm` 1.21.0 and later read;
+from 1.10.0 to 1.20.x it is `flutter_edge_ai_litertlm:`. The build hook
+downloads `com.qualcomm.qti:qnn-runtime` from Maven Central once
 per machine and caches it; offline builds set `qualcomm_npu_maven_url` to a
 mirror or `qualcomm_npu_aar` to the AAR itself. Setting the flag accepts
 Qualcomm's AI Stack License. It needs `flutter_edge_ai` 2.1.1. Without the flag
@@ -703,11 +888,14 @@ that release; RAG later changed in 2.0 as documented above.
 
 1. Add the opt-in packages for the formats/features you use (see table below).
 2. Call `await FlutterEdgeAi.initialize(inferenceEngines: [...], ...)` once in `main()`, passing the engines/backends from the packages you added.
-3. Then apply the 2.0–2.4 sections above: RAG moved to `flutter_edge_ai_rag`
+3. Then apply the 2.0–2.7 sections above: RAG moved to `flutter_edge_ai_rag`
    (2.0), `isThinking` became `enableThinking` (2.1), sampling defaults come
    from the model (2.2), the embedding API changed (2.3), backends follow the
-   `.litertlm` file (2.4, litertlm 1.14 and 1.15), and, if you use the agent,
-   `schedule_notification` is opt-in (`flutter_edge_ai_agent` 0.4).
+   `.litertlm` file (2.4, litertlm 1.14 and 1.15), members were removed and
+   deprecated (2.5), sessions and chats come from `openSession`/`openChat`
+   (2.6), NPU flags go under `litertlm_dart:` (litertlm 1.21.0), and, if you
+   use the agent, `schedule_notification` is opt-in
+   (`flutter_edge_ai_agent` 0.4).
 
 ## 1. pubspec.yaml
 
@@ -718,17 +906,17 @@ dependencies:
   flutter_gemma: ^0.16.3
 ```
 
-**After (current 2.6 set):**
+**After (current 2.8 set):**
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.6.0                 # core — always required
-  flutter_edge_ai_litertlm: ^1.20.0       # add if you run .litertlm models (also provides LiteRtEmbeddingBackend)
-  flutter_edge_ai_mediapipe: ^1.3.0       # add if you run .task / .bin models
-  flutter_edge_ai_embeddings: ^2.3.2      # add if you compute embeddings with a tokenizer file (needs a backend, see above)
-  flutter_edge_ai_rag: ^1.1.2             # add for on-device RAG (RagIndex) + one store below
-  flutter_edge_ai_qdrant: ^2.1.1          # native on-device RAG store (qdrant)
-  flutter_edge_ai_sqlite: ^2.1.1          # RAG store (sqlite-vec; all platforms incl. web) — needs Flutter 3.47
+  flutter_edge_ai: ^2.8.0                 # core — always required
+  flutter_edge_ai_litertlm: ^1.22.1       # add if you run .litertlm models (also provides LiteRtEmbeddingBackend)
+  flutter_edge_ai_mediapipe: ^1.3.1       # add if you run .task / .bin models
+  flutter_edge_ai_embeddings: ^2.3.3      # add if you compute embeddings with a tokenizer file (needs a backend, see above)
+  flutter_edge_ai_rag: ^1.3.0             # add for on-device RAG (RagIndex) + one store below
+  flutter_edge_ai_qdrant: ^2.3.0          # native on-device RAG store (qdrant)
+  flutter_edge_ai_sqlite: ^2.3.0          # RAG store (sqlite-vec; all platforms incl. web) — needs Flutter 3.47
 ```
 
 Pick by what you actually used in 0.16.x:
@@ -759,8 +947,8 @@ file type.
 > from the OS),
 > `flutter_edge_ai_onnx` (ONNX Runtime — ORT-GenAI text generation +
 > plain-ORT embeddings via `dart:ffi` on native, + Web via Transformers.js /
-> onnxruntime-web), and `flutter_edge_ai_llama` (GGUF chat models through
-> llama.cpp, via llamadart; see [llama.cpp](/docs/llama)). Add any of them only
+> onnxruntime-web), and `flutter_edge_ai_llama` (GGUF chat models and
+> EmbeddingGemma 2 GGUF text embeddings through llama.cpp, via llamadart; see [llama.cpp](/docs/llama)). Add any of them only
 > if you want that feature. See
 > [Getting Started](/docs/getting-started).
 
@@ -1109,7 +1297,7 @@ await FlutterEdgeAi.dispose(); // resets core's registries; closes no model
 Native setup moved to the package that owns it:
 
 - **MediaPipe Gradle / Pod deps + the `@mediapipe/tasks-genai` web CDN** are now in `flutter_edge_ai_mediapipe` (bundled automatically on Android/iOS; add the CDN `<script>` for web).
-- **The `.litertlm` native library + the `@litert-lm/core` web CDN** are in `flutter_edge_ai_litertlm`.
+- **The `.litertlm` native library + the `@litert-lm/core` web CDN** are in `flutter_edge_ai_litertlm` (the native library through its `litertlm_dart` dependency from 1.21.0).
 - **The sqlite-vec web loader** (`sqlite3.wasm` with `sqlite-vec` statically linked) is in `flutter_edge_ai_sqlite`.
 
 The iOS/Android entitlements and manifest entries still apply when you ship an
@@ -1120,7 +1308,10 @@ inference engine. See the full [Installation guide](/docs/installation).
 **`dlopen` "library not found" after upgrading from `flutter_gemma_*`:** run
 `flutter clean` and delete `~/Library/Caches/flutter_gemma/native` (Linux:
 `~/.cache/flutter_gemma/native`, Windows: `%LOCALAPPDATA%\flutter_gemma\native`),
-then `flutter pub get`.
-`flutter_edge_ai_litertlm` owns the native LiteRT library;
-`flutter_edge_ai_speech` consumes it transitively — it has no Native-Assets hook
-of its own. `flutter_edge_ai_embeddings` has no native code at all.
+then `flutter pub get`. Since LiteRT-LM moved to `litertlm_dart` (the
+`flutter_edge_ai_litertlm` released with core 2.7.0), its own cache is
+`litertlm_dart/native` in the same places.
+`litertlm_dart` (under `flutter_edge_ai_litertlm` from that release) owns the
+native LiteRT library; `flutter_edge_ai_litertlm` and `flutter_edge_ai_speech`
+consume it through it — neither has a Native-Assets hook of its own.
+`flutter_edge_ai_embeddings` has no native code at all.

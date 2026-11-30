@@ -7,9 +7,8 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_edge_ai/engine.dart';
 
-import '../bundle/litertlm_bundle_info.dart' show LiteRtLmNpuTarget;
-import '../native_hosts.dart';
-import '../npu_stacks.dart' show NpuStack, mediatekNpuRefused;
+import '../adapter/bundle_info.dart' show LiteRtLmNpuTarget;
+import 'package:litertlm_dart/internal.dart' hide ActivationDataType;
 import 'catalog_host_web.dart'
     if (dart.library.ffi) 'catalog_host_io.dart'
     as host;
@@ -86,12 +85,11 @@ final class LiteRtLmVariant extends InferenceVariant {
     required this.supportsFunctionCalls,
     required this.supportsThinking,
     required this.isWebBundle,
-    required Set<PreferredBackend> textBackends,
+    required this._textBackends,
     this.npuTarget,
     this.requiredMaxTokens,
-    Set<PreferredBackend> withheld = const {},
-  }) : _textBackends = textBackends,
-       _withheld = withheld;
+    this._withheld = const {},
+  });
 
   /// Backends the registry withholds this variant from (all of them for a
   /// withheld variant, which stays in the catalog, deprecated, so code that
@@ -222,8 +220,10 @@ final class LiteRtEmbedderVariant extends EmbedderVariant {
     this.tokenizer,
     this.imageRagProfileId,
     this.npuTarget,
-    Set<PreferredBackend> withheld = const {},
-  }) : _withheld = withheld;
+    // The registry's generator sets it for a withheld embedder; none is yet.
+    // ignore: unused_element_parameter
+    this._withheld = const {},
+  });
 
   /// Backends the registry withholds this variant from (see
   /// [LiteRtLmVariant]).
@@ -312,9 +312,6 @@ final class LiteRtEmbedderVariant extends EmbedderVariant {
 Set<PreferredBackend>? _npuRuns(LiteRtLmNpuTarget? target, String abi) {
   if (target == null) return null;
   final stack = NpuStack.forStamp(target.vendor);
-  // MediaTek is refused in this release ([mediatekNpuRefused]): its bundles
-  // run nowhere.
-  if (stack == NpuStack.mediatek && mediatekNpuRefused) return const {};
   return stack != null && stack.abis.contains(abi)
       ? const {PreferredBackend.npu}
       : const {};

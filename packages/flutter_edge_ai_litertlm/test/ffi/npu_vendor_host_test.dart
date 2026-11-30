@@ -2,19 +2,19 @@
 // the LLM engine and the EmbeddingGemma 2 placement alike. The host is a fake:
 // every answer it gives is a property of a device a test host is not.
 
-import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
-    show LiteRtLmNpuTarget;
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_client.dart'
-    show NpuDispatchUnavailableException;
-import 'package:flutter_edge_ai_litertlm/src/ffi/npu_stack_manifest.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/npu_vendor_host.dart';
-import 'package:flutter_edge_ai_litertlm/src/npu_stacks.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'dart:async';
+import 'dart:io';
 
-const _sm8850 = LiteRtLmNpuTarget(vendor: 'Qualcomm', soc: 'SM8850');
-const _tensorG5 = LiteRtLmNpuTarget(vendor: 'Google', soc: 'Tensor_G5');
-const _mt6991 = LiteRtLmNpuTarget(vendor: 'MediaTek', soc: 'mt6991');
-const _ptl = LiteRtLmNpuTarget(vendor: 'IntelOpenVINO', soc: 'PTL');
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
+import 'package:flutter_edge_ai_litertlm/src/flutter_npu_platform.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:litertlm_dart/internal.dart' hide ActivationDataType;
+
+const _sm8850 = NpuStamp(vendor: 'Qualcomm', soc: 'SM8850');
+const _tensorG5 = NpuStamp(vendor: 'Google', soc: 'Tensor_G5');
+const _mt6991 = NpuStamp(vendor: 'MediaTek', soc: 'mt6991');
+const _ptl = NpuStamp(vendor: 'IntelOpenVINO', soc: 'PTL');
 
 void main() {
   test('a stamped bundle asks only its own vendor, a generic one the vendors '
@@ -38,7 +38,7 @@ void main() {
     // so the reason names the vendor that is missing.
     for (final (target, vendor) in const [
       (_ptl, 'Intel'),
-      (LiteRtLmNpuTarget(vendor: 'Samsung', soc: 'E9955'), 'Samsung'),
+      (NpuStamp(vendor: 'Samsung', soc: 'E9955'), 'Samsung'),
     ]) {
       final host = _FakeHost('android_arm64');
       final choice = await chooseNpuVendor(target: target, host: host);
@@ -149,9 +149,11 @@ void main() {
     // No binding here, as in a background isolate without
     // BackgroundIsolateBinaryMessenger: the channel throws an Error.
     await expectLater(
-      prepareAndroidNpuDispatchDir(const [
-        'LiteRtDispatch_Qualcomm',
-      ], NpuStack.qualcomm),
+      prepareAndroidNpuDispatchDir(
+        const ['LiteRtDispatch_Qualcomm'],
+        NpuStack.qualcomm,
+        const FlutterNpuPlatform(),
+      ),
       throwsA(
         isA<NpuDispatchUnavailableException>().having(
           (e) => e.message,
@@ -162,11 +164,262 @@ void main() {
     );
   });
 
-  test('each vendor says whether it turns the HW mask update path off', () {
-    expect(npuDisablesHwMasking(NpuStack.qualcomm), isFalse);
-    expect(npuDisablesHwMasking(NpuStack.googleTensor), isFalse);
-    expect(npuDisablesHwMasking(NpuStack.mediatek), isFalse);
-    expect(npuDisablesHwMasking(NpuStack.intel), isTrue);
+  group('npuHwMasking', () {
+    // The aux stamps and hashes read from the files on the Panther Lake PC
+    // (2026-11-13): Intel's public 26B A4B and 12B, the private 12B and
+    // Google's E2B `_intel_PTL` stamp tf_lite_aux IntelOpenVINO/PTL; the
+    // private 26B's aux carries no stamp (CPU); E2B `_intel_LNL` stamps
+    // IntelOpenVINO/LNL. Only the public 26B's aux is listed.
+    const ptl = NpuStamp(vendor: 'IntelOpenVINO', soc: 'PTL');
+    const lnl = NpuStamp(vendor: 'IntelOpenVINO', soc: 'LNL');
+    const public26b =
+        '17accf36c4da07fcdf50abdcc43bd00f6b05d9f2eaee95fa18aaf73e67ebfe28';
+    const public26bAuxLength = 5806310;
+    const auxBegin = 13249101824;
+
+    BundleInfo bundle({
+      NpuStamp? text,
+      NpuStamp? aux,
+      bool hasAux = true,
+      int auxLength = public26bAuxLength,
+    }) => BundleInfo(
+      majorVersion: 1,
+      minorVersion: 5,
+      patchVersion: 0,
+      systemMetadata: const {},
+      sections: [
+        BundleSection(
+          dataType: 'TFLiteModel',
+          begin: 32,
+          end: 64,
+          items: const {'model_type': 'tf_lite_prefill_decode'},
+          npuTarget: text,
+        ),
+        if (hasAux)
+          BundleSection(
+            dataType: 'TFLiteModel',
+            begin: auxBegin,
+            end: auxBegin + auxLength,
+            items: const {'model_type': 'tf_lite_aux'},
+            npuTarget: aux,
+          ),
+      ],
+      fileLength: auxBegin + auxLength,
+    );
+
+    late List<(String, int, int)> hashed;
+    Future<String> Function(String, int, int) hashing(String digest) =>
+        (path, begin, end) async {
+          hashed.add((path, begin, end));
+          return digest;
+        };
+    Future<String> unreadable(String path, int begin, int end) async {
+      hashed.add((path, begin, end));
+      throw FileSystemException('cannot read', path);
+    }
+
+    setUp(() => hashed = []);
+
+    test('the public 26B is listed by its aux length and sha256', () {
+      expect(intelBrokenNpuMaskAux.single.length, public26bAuxLength);
+      expect(intelBrokenNpuMaskAux.single.sha256, public26b);
+    });
+
+    test('Intel, a PTL-stamped aux whose hash is listed: on, explicitly, and '
+        'only the aux range is hashed', () async {
+      final printed = await printedBy(() async {
+        expect(
+          await npuHwMasking(
+            NpuStack.intel,
+            bundle(text: ptl, aux: ptl),
+            path: 'pub26b.litertlm',
+            sha256OfRange: hashing(public26b),
+          ),
+          isTrue,
+        );
+      });
+      expect(hashed, [
+        ('pub26b.litertlm', auxBegin, auxBegin + public26bAuxLength),
+      ]);
+      expect(
+        printed.where((l) => l.contains('wrong past ~2,048 tokens')),
+        hasLength(1),
+        reason: 'the log names the file and its known issue',
+      );
+      expect(
+        printed.any((l) => l.contains('gemma4-26B-A4B-it-Intel_PTL_NPU')),
+        isTrue,
+      );
+      // The stamp's case is the compiler's.
+      expect(
+        await npuHwMasking(
+          NpuStack.intel,
+          bundle(
+            aux: const NpuStamp(vendor: 'IntelOpenVINO', soc: 'ptl'),
+          ),
+          path: 'pub26b.litertlm',
+          sha256OfRange: hashing(public26b),
+        ),
+        isTrue,
+      );
+    });
+
+    test('Intel, a PTL-stamped aux of the listed length with another hash: '
+        'off', () async {
+      expect(
+        await npuHwMasking(
+          NpuStack.intel,
+          bundle(text: ptl, aux: ptl),
+          path: 'other.litertlm',
+          sha256OfRange: hashing('0' * 64),
+        ),
+        isFalse,
+      );
+      expect(hashed, hasLength(1));
+    });
+
+    test('Intel, a PTL-stamped aux of another length (the 12Bs, E2B '
+        '_intel_PTL): off, nothing hashed', () async {
+      for (final length in [3888812, 862675, 384432]) {
+        expect(
+          await npuHwMasking(
+            NpuStack.intel,
+            bundle(text: ptl, aux: ptl, auxLength: length),
+            path: 'x.litertlm',
+            sha256OfRange: hashing(public26b),
+          ),
+          isFalse,
+          reason: '$length',
+        );
+      }
+      expect(hashed, isEmpty);
+    });
+
+    test('Intel, a Panther Lake bundle whose mask graphs run on the CPU: '
+        'off, nothing hashed', () async {
+      for (final b in [bundle(text: ptl), bundle(text: ptl, hasAux: false)]) {
+        expect(
+          await npuHwMasking(
+            NpuStack.intel,
+            b,
+            path: 'x.litertlm',
+            sha256OfRange: hashing(public26b),
+          ),
+          isFalse,
+        );
+      }
+      expect(hashed, isEmpty);
+    });
+
+    test('Intel, a Lunar Lake bundle: off, nothing hashed', () async {
+      expect(
+        await npuHwMasking(
+          NpuStack.intel,
+          bundle(text: lnl, aux: lnl),
+          path: 'x.litertlm',
+          sha256OfRange: hashing(public26b),
+        ),
+        isFalse,
+      );
+      expect(hashed, isEmpty);
+    });
+
+    test('Intel, a non-Intel stamp named PTL: off, nothing hashed', () async {
+      expect(
+        await npuHwMasking(
+          NpuStack.intel,
+          bundle(
+            aux: const NpuStamp(vendor: 'Qualcomm', soc: 'PTL'),
+          ),
+          path: 'x.litertlm',
+          sha256OfRange: hashing(public26b),
+        ),
+        isFalse,
+      );
+      expect(hashed, isEmpty);
+    });
+
+    test('Intel, a file that could not be read: off, nothing hashed', () async {
+      expect(
+        await npuHwMasking(
+          NpuStack.intel,
+          null,
+          path: 'x.litertlm',
+          sha256OfRange: hashing(public26b),
+        ),
+        isFalse,
+      );
+      expect(hashed, isEmpty);
+    });
+
+    test(
+      'Intel, an aux section that cannot be hashed: off, and said',
+      () async {
+        final printed = await printedBy(() async {
+          expect(
+            await npuHwMasking(
+              NpuStack.intel,
+              bundle(aux: ptl),
+              path: 'gone.litertlm',
+              sha256OfRange: unreadable,
+            ),
+            isFalse,
+          );
+        });
+        expect(hashed, hasLength(1));
+        expect(
+          printed.any((l) => l.contains('could not hash the tf_lite_aux')),
+          isTrue,
+        );
+      },
+    );
+
+    test('the other vendors set it on, as LiteRT-LM v0.19.1 defaulted it, '
+        'whatever the file says, nothing hashed', () async {
+      for (final vendor in [
+        NpuStack.qualcomm,
+        NpuStack.googleTensor,
+        NpuStack.mediatek,
+      ]) {
+        for (final b in [
+          null,
+          bundle(
+            aux: const NpuStamp(vendor: 'Qualcomm', soc: 'SM8850'),
+          ),
+          // A stamp the vendor does not run cannot reach it (the reader and
+          // the vendor choice refuse it first); even so it changes nothing.
+          bundle(aux: ptl),
+        ]) {
+          expect(
+            await npuHwMasking(
+              vendor,
+              b,
+              path: 'x.litertlm',
+              sha256OfRange: hashing(public26b),
+            ),
+            isTrue,
+            reason: vendor.name,
+          );
+        }
+      }
+      expect(hashed, isEmpty);
+    });
+
+    test('sha256OfFileRange hashes exactly [begin, end) and refuses a file '
+        'that ends early', () async {
+      final dir = Directory.systemTemp.createTempSync('aux_hash');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/b.litertlm')
+        ..writeAsBytesSync(List.generate(100, (i) => i));
+      expect(
+        await sha256OfFileRange(file.path, 10, 40),
+        sha256.convert(List.generate(30, (i) => i + 10)).toString(),
+      );
+      await expectLater(
+        sha256OfFileRange(file.path, 90, 120),
+        throwsA(isA<FileSystemException>()),
+      );
+    });
   });
 }
 
@@ -202,4 +455,15 @@ final class _FakeHost implements LiteRtLmNpuHost {
   @override
   Future<String> prepareDispatchDir(NpuStack vendor) =>
       throw StateError('choosing a vendor prepares nothing');
+}
+
+Future<List<String>> printedBy(Future<void> Function() body) async {
+  final printed = <String>[];
+  await runZoned(
+    body,
+    zoneSpecification: ZoneSpecification(
+      print: (_, _, _, line) => printed.add(line),
+    ),
+  );
+  return printed;
 }

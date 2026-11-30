@@ -6,6 +6,8 @@ import 'package:flutter_edge_ai/src/model.dart' show ModelFileType;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/registry/hugging_face_resolver.dart'
+    show ResolvedHfFile;
 import 'package:flutter_edge_ai/src/services/file_system_service.dart';
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
@@ -35,6 +37,22 @@ final class FileExpectation {
   /// Whether there is anything to check.
   bool get isEmpty => size == null;
 }
+
+/// What each member of a DIRECTORY model resolved from Hugging Face must be
+/// once installed, keyed by its installed file name (`<directoryName>/<name>`,
+/// as `DirectoryBundleFile.member` names it): its [ResolvedHfFile.sizeBytes]
+/// when the resolver gave one, nothing to check otherwise. A negative size is
+/// refused with [ArgumentError] before anything downloads. A single-file
+/// model's size is not checked.
+Map<String, FileExpectation> directoryMemberExpectations(
+  String directoryName,
+  List<ResolvedHfFile> files,
+) => {
+  for (final f in files)
+    '$directoryName/${f.name}': f.sizeBytes == null
+        ? const FileExpectation()
+        : FileExpectation.checked(size: f.sizeBytes),
+};
 
 /// The largest file the web holds outside `WebStorageMode.streaming`: a file
 /// is read whole into one `ArrayBuffer`, which browsers cap near 2 GiB.
@@ -103,17 +121,63 @@ void refuseReplacingActive(
 /// over a file the active [model] reads.
 @visibleForTesting
 String activeFileRefusal(String filename, ModelSpec model) {
-  final kind = switch (model.type) {
-    ModelManagementType.inference => 'inference',
-    ModelManagementType.embedding => 'embedding',
-    ModelManagementType.stt => 'speech-to-text',
-    ModelManagementType.tts => 'text-to-speech',
-  };
+  final kind = _kindOf(model);
   final uninstall = _uninstallCall(filename, model);
   return 'This install would write $filename over the file the active $kind '
       'model ${model.name} reads, and checks it only afterwards. Uninstall '
       'that model first ($uninstall), or install under another file name.';
 }
+
+/// Refuses an uninstall of [filenames] (`uninstallModel`'s record, or every
+/// member of a directory model) when the active embedding, speech-to-text or
+/// text-to-speech model reads one of them: `uninstallModel` closes and
+/// clears only the inference model, and would leave that one live on a file
+/// that is gone. The active inference model is not refused: the uninstall
+/// closes it and clears its identity, as documented.
+void refuseRemovingActive(Iterable<String> filenames, List<ModelSpec> active) {
+  final names = filenames.toSet();
+  for (final model in active) {
+    if (model.type == ModelManagementType.inference) continue;
+    for (final file in model.files) {
+      if (!names.contains(file.filename)) continue;
+      throw StateError(activeFileRemovalRefusal(file.filename, model));
+    }
+  }
+}
+
+/// Refuses, as [refuseRemovingActive] does, an uninstall of [filename] that
+/// the active [model] would be left without, found otherwise than by its
+/// own file names (an alias of its files, a copy it shares).
+/// [reads] is the model's own file that shares [filename]'s data, which the
+/// refusal's call names.
+Never refuseRemovingFor(
+  String filename,
+  ModelSpec model, {
+  required String reads,
+}) => throw StateError(activeFileRemovalRefusal(filename, model, reads: reads));
+
+/// What [refuseRemovingActive] says when `uninstallModel` would delete
+/// [filename], which the active [model] reads.
+@visibleForTesting
+String activeFileRemovalRefusal(
+  String filename,
+  ModelSpec model, {
+  String? reads,
+}) {
+  final kind = _kindOf(model);
+  final uninstall = _uninstallCall(reads ?? filename, model);
+  return 'FlutterEdgeAi.uninstallModel would delete $filename, which the '
+      'active $kind model ${model.name} reads; nothing was removed. Uninstall '
+      'that model instead ($uninstall).';
+}
+
+/// The kind of [model], as the refusals name it.
+String _kindOf(ModelSpec model) => switch (model.type) {
+  ModelManagementType.inference => 'inference',
+  ModelManagementType.embedding => 'embedding',
+  ModelManagementType.stt => 'speech-to-text',
+  ModelManagementType.tts => 'text-to-speech',
+};
 
 /// The call that uninstalls the active [model] reading [filename]: for an
 /// inference model the file itself (its main file or its LoRA:

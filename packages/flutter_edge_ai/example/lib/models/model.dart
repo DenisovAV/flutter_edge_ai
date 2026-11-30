@@ -35,9 +35,8 @@ LiteRtLmVariant _gemma4E2bItNpuLnl() => LiteRtLmModels.gemma4E2bIt.npuLnl;
 LiteRtLmVariant _gemma4E2bItNpuPtl() => LiteRtLmModels.gemma4E2bIt.npuPtl;
 LiteRtLmVariant _gemma4E2bItNpuTensorG6() =>
     LiteRtLmModels.gemma4E2bIt.npuTensorG6;
-LiteRtLmVariant _gemma4E2bItWeb() => LiteRtLmModels.gemma4E2bIt.web;
+LiteRtLmVariant _gemma4E2bItWeb() => LiteRtLmModels.gemma4E2bIt.webGpu;
 LiteRtLmVariant _gemma4E4bItGeneric() => LiteRtLmModels.gemma4E4bIt.generic;
-LiteRtLmVariant _gemma4E4bItWeb() => LiteRtLmModels.gemma4E4bIt.web;
 LiteRtLmVariant _lfm2_5_230mInt4() => LiteRtLmModels.lfm2_5_230m.int4;
 LiteRtLmVariant _llavaOnevision0_5bGeneric() =>
     LiteRtLmModels.llavaOnevision0_5b.generic;
@@ -58,12 +57,12 @@ enum Model implements InferenceModelInterface {
   // === GEMMA MODELS (Top Priority) ===
 
   // Gemma 4 (Next-gen multimodal: text + image + audio) — LiteRT-LM builds are
-  // the primary entries (litertlm everywhere incl. web -web.litertlm). The
+  // the primary entries (on the web E2B's GPU export, -gpu.litertlm). The
   // web-only MediaPipe (.task) twins live further down as *_web.
 
-  // Gemma 4 E2B LiteRT-LM. On web, uses the `-web.litertlm` build optimised for
-  // WebGPU/WASM via @litert-lm/core. Text-only on web; full
-  // multimodal on native.
+  // Gemma 4 E2B LiteRT-LM. On web, the GPU export (`-gpu.litertlm` of
+  // 2026-11-11) via @litert-lm/core 0.20.0, with images and audio; 2.34 GB,
+  // which the app's WebStorageMode.streaming installs.
   gemma4_E2B_litertlm(
     catalog: _gemma4E2bItGeneric,
     catalogWeb: _gemma4E2bItWeb,
@@ -84,10 +83,10 @@ enum Model implements InferenceModelInterface {
     agentic: true,
   ),
 
-  // Gemma 4 E4B LiteRT-LM.
+  // Gemma 4 E4B LiteRT-LM. Not on web: its web export is withheld (not
+  // measured on @litert-lm/core 0.19.0); gemma4_E4B_web (.task) runs there.
   gemma4_E4B_litertlm(
     catalog: _gemma4E4bItGeneric,
-    catalogWeb: _gemma4E4bItWeb,
     displayName: 'Gemma 4 E4B IT',
     size: '3.7GB',
     licenseUrl: '',
@@ -187,8 +186,16 @@ enum Model implements InferenceModelInterface {
     maxTokens: 4096,
     maxNumImages: 4,
     isThinking: false, // MediaPipe web has no thinking API
-    // Gemma 4 tool calls come from the runtime (LiteRT-LM); MediaPipe has none.
-    supportsFunctionCalls: false,
+    // MediaPipe has no native tools: the chat's JSON tools prompt and parser.
+    // Measured on this file in Chrome (WebGPU) with chat_screen's tools,
+    // greedy and this entry's sampling (temperature 1.0, topK 64; seed 1, three
+    // runs) on separate loads: every call named and filled right, sync and
+    // streamed, a text answer after the tool result, no call on a question
+    // (web_mediapipe_gemma4_tools_test.dart). An earlier run with other tools
+    // once wrote a sentence claiming the outcome before the tool ran. On the
+    // web only: no Gemma 4 mobile .task is published.
+    supportsFunctionCalls: true,
+    functionCallsOnWebOnly: true,
   ),
   gemma4_E4B_web(
     baseUrl:
@@ -211,7 +218,8 @@ enum Model implements InferenceModelInterface {
     maxTokens: 4096,
     maxNumImages: 4,
     isThinking: false, // MediaPipe web has no thinking API
-    // Gemma 4 tool calls come from the runtime (LiteRT-LM); MediaPipe has none.
+    // MediaPipe has no native tools, and Gemma 4 E4B's calls on this build
+    // are not measured, so it stays off.
     supportsFunctionCalls: false,
   ),
 
@@ -892,30 +900,38 @@ enum Model implements InferenceModelInterface {
   final int topK;
   @override
   final double topP;
-  // Raw capability flags from the enum literal. The public [supportImage] /
-  // [supportAudio] getters below suppress these on web for .litertlm models,
-  // where @litert-lm/core@0.18.0 creates the LLM engine with no vision or
-  // audio executor — so an image/audio message throws UnsupportedError.
-  // Advertising them in the UI would offer a picker that only produces that
-  // error. Native and web MediaPipe (.task) keep the declared value.
+  // Raw capability flags from the enum literal. On the web a .litertlm model
+  // takes images or audio only when its web build does (the registry's
+  // capabilities: Gemma 4 E2B's GPU export does on @litert-lm/core 0.20.0;
+  // a text-only web build does not), so the public [supportImage] /
+  // [supportAudio] getters below follow the web variant there. Native and
+  // web MediaPipe (.task) keep the declared value.
   final bool _supportImageRaw;
   final bool _supportAudioRaw;
 
   @override
-  bool get supportImage =>
-      _webLitertlmMultimodalBlocked ? false : _supportImageRaw;
+  bool get supportImage => _onWebLitertlm
+      ? _supportImageRaw && (catalogVariant?.supportsImage ?? false)
+      : _supportImageRaw;
 
-  bool get supportAudio =>
-      _webLitertlmMultimodalBlocked ? false : _supportAudioRaw;
+  bool get supportAudio => _onWebLitertlm
+      ? _supportAudioRaw && (catalogVariant?.supportsAudio ?? false)
+      : _supportAudioRaw;
 
-  bool get _webLitertlmMultimodalBlocked =>
-      kIsWeb && fileType == ModelFileType.litertlm;
+  bool get _onWebLitertlm => kIsWeb && fileType == ModelFileType.litertlm;
   @override
   final int maxTokens;
   @override
   final int? maxNumImages;
+  final bool _supportsFunctionCallsRaw;
+
+  /// Function calling measured on the web only: the entry's file is a
+  /// `-web.task`, and no phone has run it with tools.
+  final bool _functionCallsOnWebOnly;
+
   @override
-  final bool supportsFunctionCalls;
+  bool get supportsFunctionCalls =>
+      _supportsFunctionCallsRaw && (!_functionCallsOnWebOnly || kIsWeb);
   final bool isThinking;
 
   /// Whether this model is a good fit for the Agent Skills demo — it must do
@@ -982,7 +998,8 @@ enum Model implements InferenceModelInterface {
     bool supportAudio = false,
     this.maxTokens = 1024,
     this.maxNumImages,
-    this.supportsFunctionCalls = false,
+    bool supportsFunctionCalls = false,
+    bool functionCallsOnWebOnly = false,
     this.isThinking = false,
     this.agentic = false,
     ModelFileType fileType = ModelFileType.task,
@@ -1000,7 +1017,9 @@ enum Model implements InferenceModelInterface {
        _fileType = fileType,
        _preferredBackendRaw = preferredBackend,
        _supportImageRaw = supportImage,
-       _supportAudioRaw = supportAudio;
+       _supportAudioRaw = supportAudio,
+       _supportsFunctionCallsRaw = supportsFunctionCalls,
+       _functionCallsOnWebOnly = functionCallsOnWebOnly;
 
   // BaseModel interface implementation
   @override

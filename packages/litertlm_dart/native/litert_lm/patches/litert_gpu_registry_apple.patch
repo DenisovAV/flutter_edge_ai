@@ -1,0 +1,57 @@
+flutter_edge_ai (patch_c_api.sh section 10b): on Apple, LiteRT's GPU registry
+registers only the accelerator linked into libLiteRtLm and never dlopens one.
+Up to native-v0.19.1 this patch put our LiteRtLmMetalAccelerator.framework
+first and turned off the default lookup; from native-v0.20.0 no Metal
+framework ships (0.20 migration decision D1), so the whole library loop is
+compiled out on Apple. An unregistered static accelerator is an error, not a
+search: flutter_litert's accelerator in the same app crashed when registered
+into this environment. Non-Apple targets are unchanged.
+
+diff --git a/litert/runtime/accelerators/gpu_registry.cc b/litert/runtime/accelerators/gpu_registry.cc
+index eaa177547..211c97c06 100644
+--- a/litert/runtime/accelerators/gpu_registry.cc
++++ b/litert/runtime/accelerators/gpu_registry.cc
+@@ -44,6 +44,7 @@ namespace litert::internal {
+ 
+ LiteRtStatus RegisterGpuAccelerator(LiteRtEnvironment environment) {
+ #if !defined(LITERT_DISABLE_GPU)
++#if !defined(__APPLE__)
+   static constexpr absl::string_view kGpuAcceleratorLibs[] = {
+       "libLiteRtGpuAccelerator" SO_EXT,
+ #ifdef __ANDROID__
+@@ -85,6 +86,7 @@ LiteRtStatus RegisterGpuAccelerator(LiteRtEnvironment environment) {
+       "libLiteRtVulkanAccelerator" SO_EXT,
+ #endif  // LITERT_HAS_VULKAN_SUPPORT
+   };
++#endif  // !defined(__APPLE__)
+ 
+   bool gpu_accelerator_registered = false;
+   auto gpu_handle_option =
+@@ -125,6 +127,19 @@ LiteRtStatus RegisterGpuAccelerator(LiteRtEnvironment environment) {
+     }
+   }
+ 
++#if defined(__APPLE__)
++  // flutter_edge_ai: on Apple the GPU accelerator is the one linked into
++  // libLiteRtLm (LiteRtStaticLinkedAcceleratorGpuDef). No library is tried:
++  // in an app that also carries flutter_litert, a dlopen by name or the
++  // default lookup after a failed one finds that runtime's accelerator, whose
++  // registration into this environment crashed (litertlm 1.10.0, iOS).
++  if (!gpu_accelerator_registered) {
++    LITERT_LOG(LITERT_ERROR,
++               "No statically linked GPU accelerator was registered; this "
++               "build loads no GPU accelerator library on Apple.");
++    return kLiteRtStatusErrorUnsupported;
++  }
++#else   // !defined(__APPLE__)
+   if (!gpu_accelerator_registered) {
+     std::filesystem::path runtime_lib_path;
+     auto option = environment->GetOption(kLiteRtEnvOptionTagRuntimeLibraryDir);
+@@ -165,6 +180,7 @@ LiteRtStatus RegisterGpuAccelerator(LiteRtEnvironment environment) {
+       }
+     }
+   }
++#endif  // !defined(__APPLE__)
+ 
+   if (!gpu_accelerator_registered) {
+     LITERT_LOG(LITERT_WARNING,

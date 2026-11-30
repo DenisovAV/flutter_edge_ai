@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
@@ -175,8 +175,10 @@ class _ChatPageState extends State<ChatPage> {
       await _speak(buffer.toString());
     } catch (error) {
       // The half-written reply becomes the error, so the empty bubble never
-      // just sits there. The chat's own history now holds a user turn the model
-      // never answered; a production app would reset it with `clearHistory`.
+      // just sits there. Engine errors and ContextLimitException roll the
+      // staged turn back. A clean stop before text also rolls it back; a clean
+      // stop, output limit, or context limit after text keeps the partial
+      // exchange.
       if (mounted) {
         setState(
           () => _turns[_turns.length - 1] = _Turn('⚠️ $error', fromUser: false),

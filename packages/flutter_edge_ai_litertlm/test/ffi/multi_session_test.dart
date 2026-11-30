@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter_edge_ai_litertlm/src/ffi/ffi_inference_model.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_client.dart';
+import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
+import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:litertlm_dart/litertlm_dart.dart' as lm;
+import 'package:litertlm_dart/internal.dart' hide ActivationDataType;
+import 'ffi_test_support.dart';
 
 /// Fake [ConversationHandle] that echoes scripted responses without touching
 /// native code. Each fake owns its own response script, so two fakes model
@@ -12,7 +15,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// preserve. Mirrors the injectable-fake pattern from
 /// `backend_preference_test.dart` (PR #288).
 class _FakeConversationHandle implements ConversationHandle {
-  _FakeConversationHandle(this._scriptedChunks);
+  _FakeConversationHandle(this._scriptedChunks, {this.rawChunks});
+
+  /// When set, what chatRawMessage() yields verbatim, as native writes it.
+  final List<String>? rawChunks;
 
   /// Chunks this handle yields on each chat()/chatRaw() call.
   final List<String> _scriptedChunks;
@@ -64,8 +70,20 @@ class _FakeConversationHandle implements ConversationHandle {
   Stream<String> chatRawMessage(
     String messageJson, {
     bool enableThinking = false,
+    SendOptions options = SendOptions.none,
   }) async* {
-    sentMessages.add(messageJson);
+    // The session sends every turn as a prebuilt message: a user message's
+    // text is what chat()/chatRaw() staged, a tool result is a message.
+    final message = sentMessage(messageJson);
+    if (message.role == 'user') {
+      sentTexts.add(message.text);
+    } else {
+      sentMessages.add(messageJson);
+    }
+    if (rawChunks case final raw?) {
+      yield* Stream.fromIterable(raw);
+      return;
+    }
     for (final c in _scriptedChunks) {
       yield '{"role":"assistant","content":[{"type":"text","text":"$c"}]}';
     }
@@ -80,7 +98,10 @@ class _FakeConversationHandle implements ConversationHandle {
   ) async => StoppedTurnRewind.unsupported;
 
   @override
-  SessionMetrics getSessionMetrics() => SessionMetrics();
+  BenchmarkInfo getSessionMetrics() => const BenchmarkInfo();
+
+  @override
+  NativeBenchmark? getNativeBenchmark() => null;
 
   @override
   NativeLastTurnEnd? get lastTurnEnd => null;
@@ -89,14 +110,14 @@ class _FakeConversationHandle implements ConversationHandle {
   int? get lastTurnCode => null;
 
   @override
-  void close() => isClosed = true;
+  Future<void> close() async => isClosed = true;
 }
 
 void main() {
   group('FfiInferenceModelSession with fake handle', () {
     test('routes getResponse through its own handle (non-Gemma4)', () async {
       final handle = _FakeConversationHandle(['Hello', ' world']);
-      final session = FfiInferenceModelSession(
+      final session = ffiSessionForHandle(
         handle: handle,
         modelType: ModelType.gemmaIt,
         fileType: ModelFileType.litertlm,
@@ -113,9 +134,34 @@ void main() {
       expect(session.lastRawResponse, isNull);
     });
 
+    test('the raw response is what native wrote: a call id, a flat call and '
+        'arguments that are not JSON reach chat.dart as on main', () async {
+      const withId =
+          '{"role":"assistant","tool_calls":[{"id":"call_7","type":"function",'
+          '"function":{"name":"get_weather","arguments":"not json"}}]}';
+      const flat =
+          '{"role":"assistant","tool_calls":[{"name":"get_time",'
+          '"arguments":{"zone":"UTC"}}]}';
+      final handle = _FakeConversationHandle(
+        const [],
+        rawChunks: [withId, flat],
+      );
+      final session = ffiSessionForHandle(
+        handle: handle,
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+        supportImage: false,
+        supportAudio: false,
+        onClose: () {},
+      );
+      await session.addQueryChunk(const Message(text: 'hi', isUser: true));
+      await session.getResponse();
+      expect(session.lastRawResponse, '$withId$flat');
+    });
+
     test('captures raw response for Gemma 4 tool-call path', () async {
       final handle = _FakeConversationHandle(['Hi']);
-      final session = FfiInferenceModelSession(
+      final session = ffiSessionForHandle(
         handle: handle,
         modelType: ModelType.gemma4,
         fileType: ModelFileType.litertlm,
@@ -137,12 +183,18 @@ void main() {
     FfiInferenceModelSession nativeToolSession(
       _FakeConversationHandle handle, {
       ModelType modelType = ModelType.functionGemma,
-    }) => FfiInferenceModelSession(
+    }) => ffiSessionForHandle(
       handle: handle,
       modelType: modelType,
       fileType: ModelFileType.litertlm,
       supportImage: false,
       supportAudio: false,
+      // A conversation that declares tools: a tool result on one that
+      // declares none is refused before anything is sent.
+      tools: [
+        lm.Tool(name: 'multiply'),
+        lm.Tool(name: 'get_time'),
+      ],
       onClose: () {},
     );
 
@@ -193,6 +245,31 @@ void main() {
           expect(session.lastRawResponse, contains('7006652'));
         },
       );
+    }
+
+    for (final modelType in [ModelType.functionGemma, ModelType.gemma4]) {
+      test('$modelType: a tool result on a session opened without tools goes '
+          'as user text, as for a model whose tools run in Dart', () async {
+        final handle = _FakeConversationHandle(['ok']);
+        final session = ffiSessionForHandle(
+          handle: handle,
+          modelType: modelType,
+          fileType: ModelFileType.litertlm,
+          supportImage: false,
+          supportAudio: false,
+          onClose: () {},
+        );
+
+        await session.addQueryChunk(
+          Message.toolResponse(toolName: 'multiply', response: {'result': 7}),
+        );
+        expect(await session.getResponse(), 'ok');
+
+        // A user message (chatRaw), not a role-tool one (chatRawMessage).
+        expect(handle.sentMessages, isEmpty);
+        expect(handle.sentTexts.single, contains('<tool_response>'));
+        expect(handle.sentTexts.single, contains('multiply'));
+      });
     }
 
     test('streaming sends tool results the same way', () async {
@@ -260,7 +337,7 @@ void main() {
 
     test('a model without native tools keeps tool results in text', () async {
       final handle = _FakeConversationHandle(['ok']);
-      final session = FfiInferenceModelSession(
+      final session = ffiSessionForHandle(
         handle: handle,
         modelType: ModelType.gemmaIt,
         fileType: ModelFileType.litertlm,
@@ -284,7 +361,7 @@ void main() {
         final handleA = _FakeConversationHandle(['I am A']);
         final handleB = _FakeConversationHandle(['I am B']);
 
-        final sessionA = FfiInferenceModelSession(
+        final sessionA = ffiSessionForHandle(
           handle: handleA,
           modelType: ModelType.gemmaIt,
           fileType: ModelFileType.litertlm,
@@ -292,7 +369,7 @@ void main() {
           supportAudio: false,
           onClose: () {},
         );
-        final sessionB = FfiInferenceModelSession(
+        final sessionB = ffiSessionForHandle(
           handle: handleB,
           modelType: ModelType.gemmaIt,
           fileType: ModelFileType.litertlm,
@@ -319,7 +396,7 @@ void main() {
         final handleB = _FakeConversationHandle(['b']);
         var onCloseACalled = false;
 
-        final sessionA = FfiInferenceModelSession(
+        final sessionA = ffiSessionForHandle(
           handle: handleA,
           modelType: ModelType.gemmaIt,
           fileType: ModelFileType.litertlm,
@@ -327,7 +404,7 @@ void main() {
           supportAudio: false,
           onClose: () => onCloseACalled = true,
         );
-        final sessionB = FfiInferenceModelSession(
+        final sessionB = ffiSessionForHandle(
           handle: handleB,
           modelType: ModelType.gemmaIt,
           fileType: ModelFileType.litertlm,
@@ -348,7 +425,7 @@ void main() {
     );
 
     test('methods throw StateError after close', () async {
-      final session = FfiInferenceModelSession(
+      final session = ffiSessionForHandle(
         handle: _FakeConversationHandle(['x']),
         modelType: ModelType.gemmaIt,
         fileType: ModelFileType.litertlm,
@@ -367,7 +444,7 @@ void main() {
 
     test('stopGeneration cancels via the handle', () async {
       final handle = _FakeConversationHandle(['x']);
-      final session = FfiInferenceModelSession(
+      final session = ffiSessionForHandle(
         handle: handle,
         modelType: ModelType.gemmaIt,
         fileType: ModelFileType.litertlm,
@@ -387,7 +464,7 @@ void main() {
       // cap=0 means the very first openSession exceeds the cap. The check
       // runs before any native call, so a bare (uninitialized) client never
       // gets touched. Proves the cap gates openSession.
-      final model = FfiInferenceModel(
+      final model = ffiModelForClient(
         ffiClient: LiteRtLmFfiClient(),
         maxTokens: 256,
         modelType: ModelType.gemmaIt,
@@ -412,7 +489,7 @@ void main() {
       // With no cap, the cap check never trips. We can't drive the native
       // path here, but constructing with a null cap and reading the field
       // confirms the default is unlimited (backward-compatible).
-      final model = FfiInferenceModel(
+      final model = ffiModelForClient(
         ffiClient: LiteRtLmFfiClient(),
         maxTokens: 256,
         modelType: ModelType.gemmaIt,
@@ -426,7 +503,7 @@ void main() {
 
   group('sizeInTokens', () {
     FfiInferenceModelSession sessionWith(ConversationHandle handle) =>
-        FfiInferenceModelSession(
+        ffiSessionForHandle(
           handle: handle,
           modelType: ModelType.gemmaIt,
           fileType: ModelFileType.litertlm,

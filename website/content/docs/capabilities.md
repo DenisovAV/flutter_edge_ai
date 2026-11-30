@@ -20,8 +20,9 @@ add brings its own capabilities. This page shows what you can swap for what.
 
 All means Android, iOS, macOS, Windows, Linux and Web; Native means all of
 them except Web; Mobile means Android and iOS. On the Web, LiteRT-LM text
-generation runs only dedicated `-web.litertlm` exports (Gemma 4 and Gemma 3n
-today). MediaPipe's LLM Inference API is maintenance-only upstream, so new apps
+generation runs the builds made for it: Gemma 4 E2B's GPU export, measured on
+`@litert-lm/core` 0.20.0, and the Gemma 3n `-web.litertlm` exports, documented
+on 0.18.0 and not measured since. MediaPipe's LLM Inference API is maintenance-only upstream, so new apps
 should use LiteRT-LM (`.litertlm`). The packages are
 `flutter_edge_ai_litertlm` (plus `flutter_edge_ai_speech` for speech),
 `flutter_edge_ai_onnx`, `flutter_edge_ai_mediapipe` and
@@ -29,8 +30,8 @@ should use LiteRT-LM (`.litertlm`). The packages are
 
 So text generation has five interchangeable runtimes (the fifth is llama.cpp through `flutter_edge_ai_llama`, for GGUF models, with image and audio input through a compatible GGUF projector; see [llama.cpp](/docs/llama)), embeddings have three
 (LiteRT and ONNX on every platform, and llama.cpp for EmbeddingGemma 2 GGUF text
-natively through `flutter_edge_ai_llama` 0.0.3, measured on macOS, Linux and
-Windows; Android and iOS not qualified), and speech has one (LiteRT, on
+natively through `flutter_edge_ai_llama` 0.0.3, measured on macOS, Linux,
+Windows and an Android emulator; Android phones and iOS not qualified), and speech has one (LiteRT, on
 native platforms).
 
 - **Embeddings**: LiteRT runs `.tflite` models (EmbeddingGemma 1, Gecko) and
@@ -49,23 +50,27 @@ native platforms).
 - **Built-in AI** uses the model the OS ships: Gemini Nano on Android, Apple
   Foundation Models on iOS and macOS 26+, Phi Silica on Windows, and the Chrome
   Prompt API on the Web.
-- Native libraries are built for arm64 on Android, iOS and macOS, for x64 on
-  Windows, and for x64 and arm64 on Linux (ONNX Runtime: Linux x64 only).
+- LiteRT-LM's native libraries are built for arm64 on Android, iOS and macOS,
+  for x64 on Windows, and for x64 and arm64 on Linux; ONNX Runtime adds
+  Windows ARM64 and has no Linux arm64 build; llama.cpp follows llamadart's
+  targets.
 
 ## What each engine supports for text generation
 
 | | LiteRT-LM | MediaPipe | ONNX | Built-in AI |
 |---|---|---|---|---|
-| **Vision** | ✅ Native | ✅ | — | ✅ Android |
-| **Audio** | ✅ Native | — | — | — |
+| **Vision** | ✅ Native, Web | ✅ | — | ✅ Android |
+| **Audio** | ✅ Native, Web | — | — | — |
 | **Function calling** | ✅ Native/Prompt | ✅ Prompt | ✅ Prompt | ✅ Prompt |
 | **Thinking** | ✅ Full | ✅ Tags | ✅ Tags | — |
-| **Structured output (`responseFormat`)** | ✅ qualified native CPU/GPU rows | ❌ refused | ✅ native macOS arm64 only | ❌ no qualified platform yet |
+| **Structured output (`responseFormat`)** | ✅ qualified native CPU/GPU rows | ❌ refused | ✅ native macOS arm64, Linux x64 and Windows x64 | ❌ no qualified platform yet |
 
 `flutter_edge_ai_llama` also supports response formats on macOS arm64 CPU/Metal
 and in Chrome on macOS with dart2wasm + WebGPU; other GGUF hosts/backends are
-refused until qualified. ONNX requires native macOS arm64 and a model directory
-containing `tokenizer.json`; ONNX Web refuses formats. LiteRT-LM currently
+refused until qualified. ONNX requires native macOS arm64 or Windows x64 and a
+model directory containing `tokenizer.json`; the Linux x64 and Windows ARM64
+runtimes are refused until they have run, and ONNX on iOS, Android and the Web
+refuses formats. LiteRT-LM currently
 enforces the whole dialect on macOS and iOS arm64 CPU/Metal, Linux x64
 CPU/Vulkan, Windows x64 CPU/D3D12, and Android arm64 CPU plus
 Adreno/Mali/PowerVR GPU. NPU, Web, and every unlisted row are refused.
@@ -76,8 +81,17 @@ Adreno/Mali/PowerVR GPU. NPU, Web, and every unlisted row are refused.
   the prompt path. *Prompt*: `InferenceChat` describes the tools in the prompt
   and parses the call out of the reply, so it works with any model that follows
   the format.
-- **Gemma 4 function calling** needs LiteRT-LM (`.litertlm`). On MediaPipe and
-  ONNX the tools do not reach a Gemma 4 model.
+- **Gemma 4 function calling** is native on LiteRT-LM (`.litertlm`) only. On a
+  MediaPipe `.task` and on ONNX a Gemma 4 chat takes the prompt path: measured
+  on Gemma 4 E2B `-web.task` in Chrome (WebGPU) with the example app's three
+  tools: three prompts that each need one tool, sync and streamed, greedy (topK
+  1) and the example entry's sampling (temperature 1.0, topK 64, seed 1, three
+  runs each) on separate model loads — every call had the right name and
+  arguments, the turn after the tool result was a text answer, and a question
+  that needs no tool called none; an earlier run with other tools once wrote a
+  sentence after the call claiming the outcome before the tool ran. No Gemma 4
+  mobile `.task` is published; E4B web and ONNX are not measured; `.litertlm`
+  stays the recommended path. A Gemma 4 `.bin` has no function calling.
 - **Audio on MediaPipe**: the engine passes audio on Android and iOS, but the
   `.task` files carry no audio encoder (Gemma 3n included); use a `.litertlm`
   model for audio.
@@ -143,8 +157,10 @@ final canOpen = rag.canOpen(spec);
 `getActiveModel`, `supportsFunctionCalls` and `enableThinking` on `openChat`
 (a MediaPipe chat on Android or iOS also needs `supportImage: true` on
 `openChat`, or the image is dropped).
-ONNX and Built-in AI, and LiteRT-LM on web, throw `UnsupportedError` for image
-or audio input they cannot take.
+ONNX and Built-in AI throw `UnsupportedError` for image or audio input they
+cannot take, and so does LiteRT-LM on web for a model loaded without
+`supportImage`/`supportAudio`. LiteRT-LM on web takes images and audio with
+Gemma 4 E2B's GPU export.
 
 After a model loads, `InferenceModel.activeBackend` and
 `EmbeddingModel.activeBackend` report the accelerator it actually runs on, and

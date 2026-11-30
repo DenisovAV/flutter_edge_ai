@@ -21,7 +21,7 @@ Packages, engine and model install are in the flutter-edge-ai-inference skill. T
    (FastVLM, Qwen2-VL, SmolVLM2, LLaVA-OneVision) cannot — they describe the
    action in prose instead. A GGUF model through `flutter_edge_ai_llama` can
    call tools when its chat template supports them.
-9. Never combine tools with `responseFormat`. `openChat(tools: ..., responseFormat: ...)` throws `ArgumentError` before the engine is called because a tool call is not a value of the requested format. Use a separate structured chat/session for the final typed answer, or request JSON in the prompt and validate it in the app.
+7. Never combine tools with `responseFormat`. `openChat(tools: ..., responseFormat: ...)` throws `ArgumentError` before the engine is called because a tool call is not a value of the requested format. Use a separate structured chat/session for the final typed answer, or request JSON in the prompt and validate it in the app.
 
 ## Declare a tool
 
@@ -76,7 +76,7 @@ try {
 }
 ```
 
-Gemma 4 often writes a sentence, then calls a tool. The sentence streams as `TextResponse`, so the snippet clears the buffer when a call arrives, as `flutter_edge_ai_agent` does; the chat's history keeps only the call (its `tool_calls` objects), not the sentence. Without `supportsFunctionCalls: true`, or with `toolChoice: ToolChoice.none`, the call's JSON stays in the text instead.
+Gemma 4 often writes a sentence, then calls a tool. The sentence streams as `TextResponse`, so the snippet clears the buffer when a call arrives, as `flutter_edge_ai_agent` does; the chat's history keeps only the call (its `tool_calls` objects), not the sentence. Without `supportsFunctionCalls: true` the call's JSON stays in the text instead; so does a call made under `toolChoice: ToolChoice.none` where the model still sees the tools (a `.litertlm` before `flutter_edge_ai_litertlm` 1.22.0). From 1.22.0 a `.litertlm` Gemma 4 or FunctionGemma session under `none` is opened without the tools, and `required` makes it call one natively (not on the web, where it behaves as `auto`); `required` without tools is an `ArgumentError`, and on an NPU, Linux arm64 or an unknown Android GPU it is refused at open.
 
 `onToolCall` receives a `FunctionCallResponse` with `name` and `args`, and returns the map the model reads back. `args` keeps the JSON types the model wrote — numbers, booleans, null, nested maps and lists, not only strings — so read a number as `num`. Its `id` is null on the `.litertlm`, MediaPipe, ONNX and built-in AI engines; `flutter_edge_ai_llama` gives every call one, and genai `callId`s and Genkit `ref`s carry theirs. The stream carries `TextResponse` and `ThinkingResponse`. Reaching `maxToolTurns` ends the stream without an error — `onMaxToolTurns` is the only signal. An exception from `onToolCall` is answered to the model as `{"error": …}`, and a result `jsonEncode` cannot write (a `DateTime`, say) as `{"status": "ran", …}`, because the tool did run — do not run it again. The turn's other calls are answered as not run, and the error is rethrown on the stream. When an answer cannot be fed (a session closed by a barge-in), that failure is printed and the tool's own error is still the one rethrown; recreate the chat, or `clearHistory(replayHistory:)`, before the next turn.
 
@@ -135,7 +135,7 @@ await chat.clearHistory(replayHistory: [
 ]);
 ```
 
-`Message.toolCall` with `calls` alone writes `text` as `{"tool_calls":[{"id","name","arguments"}]}`. Only `flutter_edge_ai_llama` reads `toolCallId` — pass it there when two calls share a name and their results go back out of order; the other engines pair a result with its call by `toolName`, in order.
+`Message.toolCall` with `calls` alone writes `text` as `{"tool_calls":[{"id","name","arguments"}]}`. Only `flutter_edge_ai_llama` reads `toolCallId` — pass it there when two calls share a name and their results go back out of order; the other engines pair a result with its call by `toolName`, in order. `MessageTranscriptCodec` saves a history with both fields and the ids as JSON (see the inference skill).
 
 ## Errors are results
 
@@ -154,7 +154,7 @@ The model can recover from an error it can read. An exception thrown out of a to
 
 **Model answers in prose**
 - Symptom: "I would change the colour to red" instead of a call.
-- Fix: check `supportsFunctionCalls: true`, pass `modelType` on web and ONNX, then check the model is tool-capable.
+- Fix: check `supportsFunctionCalls: true`, pass `modelType` on the `.litertlm` web engine (or when it differs from the installed type), then check the model is tool-capable.
 
 **Raw markers in the text**
 - Symptom: `<|tool_call>` or `<tool_call|>` appears in `TextResponse` tokens.

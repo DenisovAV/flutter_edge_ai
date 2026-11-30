@@ -47,9 +47,9 @@ void main() {
       }
     });
 
-    test('the native hosts are flutter_edge_ai_litertlm\'s', () {
+    test('the native hosts are litertlm_dart\'s', () {
       final source = File(
-        '../flutter_edge_ai_litertlm/lib/src/native_hosts.dart',
+        '../litertlm_dart/lib/src/runtime/native_hosts.dart',
       ).readAsStringSync();
       final table = RegExp(
         r'const liteRtLmNativeAbis = \{([^}]*)\}',
@@ -84,6 +84,19 @@ void main() {
     test('variantFor picks the first file that is not an NPU build', () {
       expect(_on(false, moonshine.variantFor), same(moonshine.f32));
     });
+  });
+
+  test('Parakeet streams where it runs; on the web, where nothing runs, '
+      'nothing streams', () {
+    final parakeet = LiteRtSpeechModels.stt
+        .expand((m) => m.variants)
+        .where((v) => v.type == SttModelType.parakeet && v.npuTarget == null)
+        .toList();
+    expect(parakeet, isNotEmpty);
+    for (final v in parakeet) {
+      expect(_on(false, () => v.supportsStreaming), isTrue, reason: v.id);
+      expect(_on(true, () => v.supportsStreaming), isFalse, reason: v.id);
+    }
   });
 
   test('the package hides its test hooks', () {

@@ -195,6 +195,14 @@ class InferenceModelCache {
   Future<void> closeForRemoval(
     String filename,
     Future<void> Function() remove,
+  ) => closeForRemovalOfAny({filename}, remove);
+
+  /// [closeForRemoval] for a model built from any of [filenames]: records
+  /// that name one file (Android's one copy of a bundled resource), all
+  /// removed in one pass.
+  Future<void> closeForRemovalOfAny(
+    Set<String> filenames,
+    Future<void> Function() remove,
   ) async {
     while (true) {
       final other = _removal;
@@ -208,7 +216,7 @@ class InferenceModelCache {
       // resident: it is closed like a cached one once it ends.
       while (true) {
         final building = _building;
-        if (building == null || !_builtFrom(building.identity, filename)) {
+        if (building == null || !_builtFrom(building.identity, filenames)) {
           break;
         }
         try {
@@ -218,7 +226,7 @@ class InferenceModelCache {
         }
       }
       if (_cached case final cached?
-          when _builtFrom(cached.identity, filename)) {
+          when _builtFrom(cached.identity, filenames)) {
         // Forgotten first, as for a rebuild: nothing gets the closing model.
         _cached = null;
         await _closeGate.closeAndWait(
@@ -227,7 +235,7 @@ class InferenceModelCache {
           tag: cached.identity,
         );
       } else if (_closeGate.isClosingWhere(
-        (tag) => tag is InferenceModelIdentity && _builtFrom(tag, filename),
+        (tag) => tag is InferenceModelIdentity && _builtFrom(tag, filenames),
       )) {
         // A rebuild started closing this file's model and forgot it. A close
         // of another file's model is not waited for: it has nothing to do
@@ -241,8 +249,10 @@ class InferenceModelCache {
     }
   }
 
-  static bool _builtFrom(InferenceModelIdentity identity, String filename) =>
-      identity.spec.files.any((file) => file.filename == filename);
+  static bool _builtFrom(
+    InferenceModelIdentity identity,
+    Set<String> filenames,
+  ) => identity.spec.files.any((file) => filenames.contains(file.filename));
 
   Future<InferenceModel> _build(
     InferenceModelIdentity identity,

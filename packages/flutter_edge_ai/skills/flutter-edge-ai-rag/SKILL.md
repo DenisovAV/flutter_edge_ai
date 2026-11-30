@@ -1,6 +1,6 @@
 ---
 name: flutter-edge-ai-rag
-description: Use when adding or debugging on-device RAG, semantic search, embeddings (EmbeddingGemma 2 .litertlm or .gguf through flutter_edge_ai_llama, EmbeddingGemma 1 or Gecko .tflite, ONNX models such as MiniLM), metadata filters, embedding profiles, image or audio document indexes, or pluggable sqlite-vec/qdrant-edge storage in a flutter_edge_ai app with flutter_edge_ai_rag, flutter_edge_ai_sqlite or flutter_edge_ai_qdrant. Also use when moving RAG code to flutter_edge_ai 2.0 or to flutter_edge_ai_rag 1.1 — FlutterEdgeAi.rag is undefined, initialize(vectorStore:) was removed, addText/searchText/activeEmbedderProfileId are undefined, or open() throws "No vector-store provider can handle providerId" or "is bound to" — and when QdrantLegacyStoreException or an embedding-profile mismatch is thrown.
+description: Use when adding or debugging on-device RAG, semantic search, embeddings (EmbeddingGemma 2 .litertlm or .gguf through flutter_edge_ai_llama, EmbeddingGemma 1 or Gecko .tflite, ONNX models such as MiniLM), metadata filters, embedding profiles, image or audio document indexes, or pluggable sqlite-vec/qdrant-edge storage in a flutter_edge_ai app with flutter_edge_ai_rag, flutter_edge_ai_sqlite or flutter_edge_ai_qdrant. Also use when moving RAG code to flutter_edge_ai 2.0 or to flutter_edge_ai_rag 1.1 — FlutterEdgeAi.rag is undefined, initialize(vectorStore:) was removed, addText/activeEmbedderProfileId are undefined or searchText(query:) no longer compiles, or open() throws "No vector-store provider can handle providerId" or "is bound to" — and when QdrantLegacyStoreException or an embedding-profile mismatch is thrown.
 ---
 
 # On-device RAG with Flutter Edge AI
@@ -136,10 +136,12 @@ for another task, e.g. `TaskType.questionAnswering`.
 ## GGUF embeddings (`flutter_edge_ai_llama` 0.0.3+)
 
 `LlamaEmbeddingBackend` in `flutter_edge_ai_llama` 0.0.3 (core 2.5.0, llamadart
-0.15.1) runs EmbeddingGemma 2 GGUF text embeddings natively. 0.0.6 moves to
-llamadart 0.17.5: measured there on macOS CPU/Metal (#764); Linux/Windows CPU were
-measured on 0.15.1 only; Android (CPU only) and iOS are not qualified, and only
-the Q8_0 file below is numerically qualified. An explicit GPU request on
+0.15.1) runs EmbeddingGemma 2 GGUF text embeddings natively. 0.0.6 moved to
+llamadart 0.17.5 and 0.2.0 (core 2.6.0) to llamadart `^0.20.1`: macOS CPU/Metal
+was measured on 0.17.5 (#764) and 0.20.1; Linux/Windows CPU on 0.15.1 only;
+Android has a CPU gate on an arm64 emulator (0.20.1) and no physical-phone
+qualification; iOS is not qualified, and only the Q8_0 file below is
+numerically qualified. An explicit GPU request on
 Android, iOS simulators and, from 0.0.6, macOS x64 loads on the CPU, or fails
 with `backendFallback: false`. A `.gguf` carries its own
 tokenizer: a `tokenizerFrom…()` makes `install()` throw `ArgumentError`.
@@ -147,7 +149,7 @@ tokenizer: a `tokenizerFrom…()` makes `install()` throw `ArgumentError`.
 App setup (that package's README, *Add it to your app*, and `doc/platforms.md`):
 `hooks: user_defines: llamadart: llamadart_native_runtimes: [llama_cpp]` in the
 app's pubspec, or the workspace root's; on iOS/macOS also
-`llamadart_llama_cpp_flutter: 0.17.3` (0.15.0 before 0.0.6) in the app's own dependencies,
+`llamadart_llama_cpp_flutter: 0.20.1` (0.17.3 with 0.0.6 and 0.1.0, 0.15.0 before 0.0.6) in the app's own dependencies,
 `flutter config --enable-swift-package-manager`, and iOS 16.4 / macOS 14
 deployment targets; on Android arm64-v8a and x86_64 only. From
 `flutter_edge_ai_litertlm` 1.19.0 LiteRT-LM keeps Swift Package Manager on too,
@@ -261,12 +263,12 @@ final eg2Index = await rag.open(
 - Android, iOS, macOS, Linux, Windows (`flutter_edge_ai_litertlm` 1.13.0 for
   text, 1.13.1 for images and audio), and Web on WebGPU through
   `@litert-lm/core`'s EmbeddingEngine (1.13.1 for text and images, 1.13.2 for
-  audio and combined inputs). The Web page needs
-  `window.EmbeddingEngine = m.EmbeddingEngine;` next to `window.Engine =
-  m.Engine;` in its `@litert-lm/core` module script; without it the load fails
-  with an `EmbeddingLoadException` naming that line. The browser needs WebGPU:
-  the CPU (WebAssembly) path of `@litert-lm/core` 0.18.0 cannot read these
-  bundles' external weights, so there is no CPU fallback, and a browser
+  audio and combined inputs). The Web page's `@litert-lm/core` module script
+  hands over the whole module with `window.litertLm = m;`; without it the load
+  fails with an `EmbeddingLoadException` quoting that line. The browser needs WebGPU:
+  the CPU (WebAssembly) path of `@litert-lm/core` 0.20.0 loads these
+  bundles but takes minutes to load and seconds per text, so there is no CPU
+  fallback, and a browser
   without WebGPU (no `navigator.gpu`, or no adapter) fails the load with an
   `EmbeddingLoadException` that says so.
 - The 270m is text only: `getActiveEmbedder(supportImage: true)` throws
@@ -290,7 +292,9 @@ final eg2Index = await rag.open(
   270m, 440m and 740m; Windows x64 for the 270m; macOS arm64 for the 270m and
   740m. Other bundle combinations on those GPU hosts throw
   `EmbeddingLoadException` as unmeasured. The Linux rows were measured on an
-  NVIDIA L4, 2026-10-26 ([PR #714](https://github.com/DenisovAV/flutter_edge_ai/pull/714));
+  NVIDIA L4, 2026-10-26 (text 13–14 ms on the GPU vs 84–91 ms on the CPU, min
+  cosine 0.99709) and on a Tesla T4 (32–64 ms vs 232–308 ms, cosine 0.99691),
+  both in [PR #714](https://github.com/DenisovAV/flutter_edge_ai/pull/714);
   the Windows 270m passed on Panther Lake Arc B390 and Lunar Lake Arc 140V,
   2026-11-04
   ([0.19 paid-run report](https://github.com/DenisovAV/flutter_edge_ai/blob/main/doc/research/litertlm-0.19-l1-paid-runs.md));
@@ -417,8 +421,8 @@ The same repos hold each bundle compiled for one SoC's NPU
 `embeddinggemma-2-text-vision-440m_Qualcomm_QCS8275.litertlm`, …). It runs on
 Qualcomm Android (arm64) and Qualcomm Linux arm64, in an app whose pubspec (the
 workspace root's, for a workspace member) sets
-`hooks: user_defines: flutter_edge_ai_litertlm: qualcomm_npu: true` (the flag
-the LLM NPU path uses), loaded with `preferredBackend: PreferredBackend.npu`:
+`hooks: user_defines: litertlm_dart: qualcomm_npu: true` (the flag
+the LLM NPU path uses; `flutter_edge_ai_litertlm:` before 1.21.0), loaded with `preferredBackend: PreferredBackend.npu`:
 
 ```dart
 const eg2Revision = '9be6e8b90982095dc05c2bd162e4b954ee4dbac7';
@@ -494,7 +498,7 @@ final npuIndex = await rag.open(
   `…_Google_Tensor_G5.litertlm` / `…_Google_Tensor_G6.litertlm` (270m, 440m)
   load the same way with `preferredBackend: PreferredBackend.npu`, in an app
   whose pubspec (the workspace root's, for a workspace member) sets
-  `hooks: user_defines: flutter_edge_ai_litertlm: google_tensor_npu: true` (the
+  `hooks: user_defines: litertlm_dart: google_tensor_npu: true` (the
   flag the LLM path uses), on
   a Pixel with that Tensor generation and Android 16 or later, not a BP2A
   build. Profile id: the CPU text id plus the SoC, e.g. `-npu-tensor_g6`,
@@ -504,7 +508,7 @@ final npuIndex = await rag.open(
   `…_MediaTek_MT6991.litertlm` / `…_MediaTek_MT6993.litertlm` are accepted the
   same way with `preferredBackend: PreferredBackend.npu`, in an app whose pubspec
   (the workspace root's, for a workspace member) sets
-  `hooks: user_defines: flutter_edge_ai_litertlm: mediatek_npu: true`, on a phone with that SoC, Android 12 or later, whose
+  `hooks: user_defines: litertlm_dart: mediatek_npu: true`, on a phone with that SoC, Android 12 or later, whose
   vendor exposes NeuroPilot to apps. Profile id: the CPU text id plus the SoC,
   e.g. `-npu-mt6991`. Not run on an MT6991/MT6993 phone yet; the LLM path
   runs on an MT6989.
@@ -605,11 +609,11 @@ page itself: there are no isolates there.
   fidelity (min cos 0.970); give its image indexes their own id (`…-vis70`). Any other value throws `EmbeddingLoadException`. Text vectors
   do not depend on it. `forActiveModel` ids follow file names only, so an app
   that changes the budget puts it in the namespace (`'photos-vis70'`).
-- On Web the vision encoder does not fit next to a loaded `.litertlm` LLM:
-  the page's `@litert-lm/core` module has 4 GB of WebAssembly memory, and the
-  440m's vision engine (about 3.3 GB) and Gemma 4 E2B do not share it —
-  whichever loads second fails, the embedder with an `EmbeddingLoadException`
-  that says to close the LLM first. Text-only embedding loads next to the LLM.
+- On Web the page's `@litert-lm/core` module has 4 GB of WebAssembly memory,
+  shared with a loaded `.litertlm` LLM. On 0.19.0 the 440m's vision engine
+  loads next to Gemma 4 E2B's GPU export and embeds while a reply streams
+  (measured 2026-11-23). Should a load not fit, the `EmbeddingLoadException`
+  says to close the LLM first.
 - Cost (CPU, measured): 388 MB on disk plus a 218 MB vision weight cache
   written every time the model loads — also when it only embeds text. The
   first image adds RAM: about 385 MB on an M4 Pro Mac, about 500 MB on a
@@ -758,6 +762,15 @@ batch: it is required for qdrant durability, a Web SQLite durability fence,
 and a no-op on native SQLite. Every field a `Filter` names must be declared in
 `filterSchema`; an undeclared one throws `ArgumentError`.
 
+`removeWhere(filter)` (rag 1.3.0, sqlite 2.3.0, qdrant 2.3.0) removes every
+document the filter matches and returns the count; it also drops them from the
+text index. To re-index a file, declare a field such as `source`, set it on
+every chunk, and remove by it before adding the new chunks. An empty filter,
+or one that constrains nothing (an unbounded range, a range on a
+non-number field, excluding an empty set), throws `ArgumentError` (that is
+`clear()`); a store without it (`supportsRemoveWhere` false) throws
+`UnsupportedError`.
+
 Chunk text below the embedder's input limit,
 `(await FlutterEdgeAi.getActiveEmbedder()).maxInputTokens` — 256 tokens for the
 EmbeddingGemma seq256 file above, task prefix, BOS and EOS included. A longer
@@ -765,6 +778,50 @@ chunk or query is never truncated: `add` and `search` throw
 `EmbeddingInputTooLongException`, whose `maxInputTokens` and `actualTokens`
 say by how much. A null `maxInputTokens` means the loaded pass cannot establish
 an effective limit, not that input is unlimited.
+
+## Text and hybrid search (`flutter_edge_ai_rag` 1.2.0, `flutter_edge_ai_sqlite` 2.2.0)
+
+```dart
+import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
+import 'package:flutter_edge_ai_sqlite/flutter_edge_ai_sqlite.dart';
+
+final rag = FlutterEdgeAiRag(
+  providers: const [SqliteVectorStoreProvider()],
+);
+final index = await rag.open(
+  spec: VectorStoreSpec(
+    providerId: SqliteVectorStoreProvider.providerId,
+    location: 'notes.db', // as in "Index and search": a full path on native
+    enableTextSearch: true, // text documents only
+  ),
+  embedder: FlutterEdgeAiActiveEmbedder.forActiveModel(namespace: 'knowledge'),
+);
+final byWords = await index.searchText(text: 'invoice 2024-117');
+final hybrid = await index.searchHybrid(text: 'unpaid invoice'); // RRF, k 60
+```
+
+- Only stores whose `supportsTextSearch` is true can open with the flag:
+  SQLite (FTS5, all six platforms) and qdrant (its own BM25 index, from
+  `flutter_edge_ai_qdrant` 2.2.0) can; any other store fails the open with
+  `VectorStoreException`. Never fall back to vector-only search silently.
+- `text` is plain user text. `TextSearchResult.relevanceScore` (SQLite:
+  `-bm25()`) is higher-is-better and comparable within one call only; never
+  compare it with cosine `similarity`. No `threshold` on text or hybrid search.
+- `HybridSearchResult`: `rrfScore`, `vectorSimilarity`/`vectorRank`,
+  `relevanceScore`/`textRank`; a null leg field = outside that leg's
+  candidates (`max(4 × topK, 20)` each), not "no match". The vector leg keeps
+  negative similarities. `searchHybridVector` for `openVectors` indexes.
+- `filter` applies to both legs. The SQLite tokenizer is
+  `SqliteVectorStoreProvider(textTokenizer: SqliteTextTokenizer.unicode61 |
+  porter | trigram)`, fixed when the index is created; `null` uses the stored
+  one.
+- Once a location has a text index, every open keeps it in step (with or
+  without the flag). SQLite also repairs writes made without it.
+- qdrant splits text at every non-alphanumeric character and matches any
+  term (`2024-117` is `2024` OR `117`); SQLite matches each whitespace chunk
+  as a phrase.
+- qdrant stores written by `flutter_edge_ai_qdrant` 2.2.0 or later must not be
+  written by 2.1.1 or earlier: both versions then fail to read the shard.
 
 ## Image and audio documents
 
@@ -1038,14 +1095,14 @@ await FlutterEdgeAi.dispose(); // resets core's registries; closes no model
 | `open(spec:, embeddingProfile: p)` (vectors only) | `openVectors(spec:, profile: p)` |
 | `open()` bound the profile on the first text operation | `open()` resolves the profile and binds the location at once; install the embedder first |
 | `index.addText(id:, content: c)` | `index.add(id:, document: EmbeddingInput.text(c))` |
-| `index.searchText(query: q)` | `index.search(query: EmbeddingInput.text(q))` |
+| `index.searchText(query: q)` | `index.search(query: EmbeddingInput.text(q))` — `searchText(text:)` in rag 1.2 is a different method, keyword (FTS5/BM25) search; see Text and hybrid search |
 | `index.embeddingProfile` could be null | never null; `index.documents` names the modality |
 | `RagEmbedder` with a `profile` getter, `embedDocument(String)`, `embedQuery(String)` | `resolveProfile()`, `modalities`, `embedDocument(EmbeddingInput)`, `embedQuery(EmbeddingInput, documentModality:)` |
 | a filter on an undeclared field was ignored | `ArgumentError` |
 | `VectorStoreRepository` (`implements`), `readEmbeddingProfile`/`bindEmbeddingProfile` | `abstract base class` (`extends`), `readBinding()`/`bind(VectorStoreBinding)` |
 
 Upgrade every flutter_edge_ai package together: the stores of this release
-need flutter_edge_ai_rag 1.1.
+need flutter_edge_ai_rag 1.1 (`flutter_edge_ai_sqlite` 2.2 needs 1.2).
 
 ## Moving from 1.x core RAG to 2.0
 
@@ -1078,8 +1135,8 @@ location.
   again after upgrading it: a stale `litert_embeddings.js` fails
   `getActiveEmbedder()` with an `EmbeddingLoadException` that names the file.
   EmbeddingGemma 2 (`.litertlm`) needs none of those files, only
-  `window.EmbeddingEngine = m.EmbeddingEngine;` in the `@litert-lm/core`
-  module script of `web/index.html`, and a browser with WebGPU.
+  `window.litertLm = m;` in the `@litert-lm/core` module script of
+  `web/index.html`, and a browser with WebGPU.
 - `EmbeddingLoadException` starting "EmbeddingGemma 2 on the web needs
   WebGPU": the browser has no `navigator.gpu` or no GPU adapter. There is no
   CPU path for these bundles on Web; use a browser with WebGPU enabled.

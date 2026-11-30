@@ -23,8 +23,8 @@ inference model and is not initialized through **FlutterEdgeAi.initialize()**.
 Core accepts self-contained `.gguf` files without a separate tokenizer. When
 backends are registered, installation checks that one can serve the file; with
 none registered, installation can still proceed. The opt-in
-`LlamaEmbeddingBackend` in `flutter_edge_ai_llama` 0.1.0 (backend added in 0.0.3;
-llamadart 0.17.5 since 0.0.6) runs native EmbeddingGemma 2 GGUF text embeddings
+`LlamaEmbeddingBackend` in `flutter_edge_ai_llama` 0.2.0 (backend added in 0.0.3;
+llamadart `^0.20.1` in 0.2.0, `0.17.5` in 0.0.6/0.1.0) runs native EmbeddingGemma 2 GGUF text embeddings
 with core 2.6.0+ (`flutter_edge_ai: ^2.6.0`). The 0.0.x releases are the
 historical core 2.5.x line. Register it in
 `FlutterEdgeAi.initialize(embeddingBackends:)`; GGUF needs
@@ -53,27 +53,27 @@ larger chunk just because the model file declares a larger context.
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.6.0
-  flutter_edge_ai_litertlm: ^1.20.0
-  flutter_edge_ai_embeddings: ^2.3.2 # tokenizers for .tflite / .onnx models
-  flutter_edge_ai_rag: ^1.1.2
-  flutter_edge_ai_sqlite: ^2.1.1 # all six platforms, including Web
-  # flutter_edge_ai_qdrant: ^2.1.1 # native alternative
+  flutter_edge_ai: ^2.8.0
+  flutter_edge_ai_litertlm: ^1.22.1
+  flutter_edge_ai_embeddings: ^2.3.3 # tokenizers for .tflite / .onnx models
+  flutter_edge_ai_rag: ^1.3.0
+  flutter_edge_ai_sqlite: ^2.3.0 # all six platforms, including Web
+  # flutter_edge_ai_qdrant: ^2.3.0 # native alternative
 ```
 
 <Warning>
 
-Upgrade every flutter_edge_ai package together. With core 2.3.0 the minimum
-versions are litertlm 1.13.0, embeddings 2.3.0, onnx 0.5.8, rag 1.1.0, sqlite
-and qdrant 2.1.0 (the full list is in [Migration](/docs/migration)). An older
-engine or store fails to compile against 2.3.0.
+Upgrade every flutter_edge_ai package together: flutter_edge_ai_litertlm 1.21.0
+and flutter_edge_ai_onnx 0.10.0 need core 2.7.0, text search needs rag
+1.2.0 with sqlite 2.2.0, and `removeWhere` needs rag 1.3.0 with sqlite or
+qdrant 2.3.0. The full list is in [Migration](/docs/migration).
 
 </Warning>
 
 **flutter_edge_ai_sqlite** needs Flutter 3.47 or later. On Web, `.tflite`
 embeddings and SQLite RAG need files copied into your app's **web/** — the
 LiteRT.js loader and **rag/sqlite3.wasm**; EmbeddingGemma 2 needs only the
-`@litert-lm/core` module script, with its **window.EmbeddingEngine** line, in
+`@litert-lm/core` module script, with its **window.litertLm = m;** line, in
 `web/index.html`; see
 [Installation → Web](/docs/installation#web).
 
@@ -132,7 +132,7 @@ final vector = await embedder.embed(
   (flutter_edge_ai_litertlm 1.13.0 for text, 1.13.1 for images and audio),
   and the Web (1.13.1 for text and images, 1.13.2 for audio and combined
   inputs), where it runs through `@litert-lm/core`'s EmbeddingEngine on
-  WebGPU and needs **window.EmbeddingEngine = m.EmbeddingEngine;** in
+  WebGPU and needs the module script with **window.litertLm = m;** in
   `web/index.html` ([Installation](/docs/installation#web)).
 - **Text on every bundle, images on the 440m and the 740m, audio on the
   740m.** On the 270m, **getActiveEmbedder(supportImage: true)** throws
@@ -152,7 +152,8 @@ final vector = await embedder.embed(
 - **CPU by default natively, WebGPU on the Web.** `activeBackend` reports the
   backend that actually loaded.
 - **GPU text tower on Linux x64, Windows x64 and macOS arm64 when asked
-  (LiteRT-LM 0.19 / litertlm 1.20.0).** `preferredBackend:
+  (Linux x64 from litertlm 1.19.0; Windows x64 and macOS arm64 from 1.20.0,
+  LiteRT-LM 0.19).** `preferredBackend:
   PreferredBackend.gpu` is enabled in code (`native_hosts.dart`) for all three
   bundles on Linux x64, the 270m on Windows x64, and the 270m and 740m on
   macOS arm64. Other bundle/host combinations on those three hosts are not
@@ -160,6 +161,8 @@ final vector = await embedder.embed(
   - The Linux rows were measured on an NVIDIA L4, 2026-10-26; the three text
     towers took 13–14 ms on the GPU versus 84–91 ms on its CPU, with minimum
     cosine 0.99709 to the CPU vectors ([PR #714](https://github.com/DenisovAV/flutter_edge_ai/pull/714)).
+    The same PR records a Tesla T4 run: 32–64 ms on the GPU versus 232–308 ms
+    on its CPU, cosine 0.99691.
     The 270m also passed on a GCE Tesla T4, 2026-11-04
     ([0.19 paid-run report](https://github.com/DenisovAV/flutter_edge_ai/blob/main/doc/research/litertlm-0.19-l1-paid-runs.md)).
   - The Windows 270m passed on a Panther Lake Arc B390 and a Lunar Lake Arc
@@ -168,6 +171,12 @@ final vector = await embedder.embed(
   - The macOS rows were measured on an M5 Pro, 2026-11-04; the 270m and 740m
     text towers ran on Metal in 24 ms
     ([0.19 phase-1 report](https://github.com/DenisovAV/flutter_edge_ai/blob/main/doc/research/litertlm-0.19-phase1.md)).
+  - On LiteRT-LM 0.20 (litertlm_dart 0.20.0, `native-v0.20.0`) the 270m's
+    GPU vectors measured min cosine 0.9969–0.9991 to the CPU ones on a Tesla T4
+    (Vulkan, 2026-11-26), 0.9959–0.9988 on a Panther Lake Arc B390 (D3D12,
+    from the released archive, 2026-11-26) and at least 0.9970 on Metal
+    (M5 Pro, 2026-11-25). On the T4 a text takes 14–25 ms on the GPU versus
+    188–204 ms on its CPU.
   - Only the text tower runs on the GPU. The 440m and 740m vision and audio
     towers remain on CPU.
   - A GPU that cannot create the engine fails the load, and every GPU load
@@ -190,11 +199,14 @@ final vector = await embedder.embed(
 - The NPU runs the per-SoC bundles
   ([below](#embeddinggemma-2-on-a-qualcomm-npu)); this bundle refuses
   **PreferredBackend.npu**. The Web has no CPU path for these bundles — the
-  CPU (WebAssembly) backend of `@litert-lm/core` 0.18.0 cannot read their
-  external weights — so a browser without WebGPU (no **navigator.gpu**, or no
-  GPU adapter) throws **EmbeddingLoadException** saying so before anything
-  loads. Web vectors come from WebGPU and differ slightly from the native CPU
-  ones (measured min cos about 0.995 for text, 0.998 for images); retrieval
+  CPU (WebAssembly) backend of `@litert-lm/core` 0.20.0 loads them but takes
+  110–225 s to load and 9–12 s per short text — so a browser without WebGPU
+  (no **navigator.gpu**, or no GPU adapter) throws **EmbeddingLoadException**
+  saying so before anything loads. Web vectors come from WebGPU and differ
+  slightly from the native CPU ones (on `@litert-lm/core` 0.20.0, Chrome 158 on
+  an Apple GPU, 2026-11-25: min cos 0.99713 for text, 0.99642 for images,
+  0.973–0.990 per audio clip; on 0.19, Chrome 155 on a Tesla T4: about 0.995
+  for text, 0.998 for images); retrieval
   across platforms holds — web text queries find natively embedded images and
   native queries find web-embedded images, top-1 10/10 on the example's ten
   scenes.
@@ -370,11 +382,12 @@ the Web, where the browser decodes (CanvasKit or skwasm) on the page itself.
   fidelity (min cos 0.970). Any other value throws **EmbeddingLoadException**.
   Text vectors do not depend on it; image stores do, so their profile id names
   it (`-vis140`, `-vis70`).
-- **On the Web, not next to an LLM:** the page's `@litert-lm/core` module has
-  4 GB of WebAssembly memory, and the vision encoder does not fit in it next
-  to Gemma 4 E2B (measured) — **getActiveEmbedder(supportImage: true)** then
-  throws **EmbeddingLoadException** saying to close the LLM first. Text-only
-  embedding loads next to the LLM. On WebGPU an image takes about 0.33 s
+- **On the Web, next to an LLM:** the page's `@litert-lm/core` module has
+  4 GB of WebAssembly memory, shared with a loaded `.litertlm` LLM; on 0.19.0
+  the vision encoder loads next to Gemma 4 E2B's GPU export and embeds while a
+  reply streams (measured 2026-11-23). Should a load not fit,
+  **getActiveEmbedder(supportImage: true)** throws **EmbeddingLoadException**
+  saying to close the LLM first. On WebGPU an image takes about 0.33 s
   (Tesla T4).
 - **Cost** (CPU, measured): a 388 MB bundle; a 218 MB vision weight cache
   written at every load, next to the 71 MB text cache in the app's cache
@@ -479,8 +492,9 @@ print(embedder.activeBackend); // PreferredBackend.npu
 ```
 
 - **The app opts in to Qualcomm's stack** with the flag the LLM NPU path uses,
-  **qualcomm_npu: true** under **hooks: user_defines: flutter_edge_ai_litertlm:**
-  ([LiteRT-LM](/docs/litertlm)).
+  **qualcomm_npu: true** under **hooks: user_defines: litertlm_dart:**
+  (**flutter_edge_ai_litertlm:** before flutter_edge_ai_litertlm 1.21.0;
+  [LiteRT-LM](/docs/litertlm)).
 - **Use the bundle for the device's SoC.** Run on device: SM8850
   (Snapdragon 8 Elite Gen 5), SM8650 (Snapdragon 8 Gen 3) and QCS8275 (Arduino
   VENTUNO Q). Google also publishes SM8550, SM8750, Google Tensor G5/G6,
@@ -523,8 +537,9 @@ Google's `…_Google_Tensor_G5.litertlm` and `…_Google_Tensor_G6.litertlm`
 bundles (270m, 440m, 740m) load from flutter_edge_ai_litertlm 1.15.0 on a **Pixel with
 that Tensor generation and Android 16 or later** (not a BP2A build), with
 **PreferredBackend.npu**, in an app whose pubspec sets **google_tensor_npu:
-true** under **hooks: user_defines: flutter_edge_ai_litertlm:**
-([LiteRT-LM](/docs/litertlm)). Install the bundle from its model's repository at
+true** under **hooks: user_defines: litertlm_dart:**
+(**flutter_edge_ai_litertlm:** before flutter_edge_ai_litertlm 1.21.0;
+[LiteRT-LM](/docs/litertlm)). Install the bundle from its model's repository at
 the revision the [Model Registry](/docs/registry) pins (each size has its own),
 and load it as above.
 
@@ -616,17 +631,20 @@ await FlutterEdgeAi.installEmbedder()
     .install();
 ```
 
-On native, current LiteRT and ONNX embedding paths run on CPU, except the
-EmbeddingGemma 2 per-SoC bundles, which run on a Qualcomm NPU
+On native, the `.tflite` and ONNX embedding paths run on CPU. EmbeddingGemma 2
+runs on CPU by default, its text tower on the GPU when asked on Linux x64,
+Windows x64 and macOS arm64 ([above](#embeddinggemma-2)), and its per-SoC
+bundles on a Qualcomm NPU
 ([above](#embeddinggemma-2-on-a-qualcomm-npu)), a Google Tensor one
 ([above](#embeddinggemma-2-on-a-google-tensor-npu)), a MediaTek one (with
 `mediatek_npu: true`, see [LiteRT-LM](/docs/litertlm); not run on an MT6991/MT6993
 phone yet) or, on Windows, an Intel one
 ([above](#embeddinggemma-2-on-an-intel-npu)). On Web the `.tflite` and ONNX
 paths try WebGPU and can fall back to WASM; EmbeddingGemma 2 runs on WebGPU
-only, with no fallback. **preferredBackend** reaches the embedder only as
-**npu** for the per-SoC bundles; **npu** on a generic EmbeddingGemma 2 bundle
-throws **EmbeddingLoadException**, and any other request is not applied. Inspect
+only, with no fallback. The GGUF embedder takes **cpu** or **gpu**
+([llama.cpp](/docs/llama)). **npu** on a generic EmbeddingGemma 2 bundle throws
+**EmbeddingLoadException**, and a request a backend does not honour is not
+applied. Inspect
 **EmbeddingModel.activeBackend** when the selected backend matters.
 
 ## Embedding API
@@ -886,6 +904,61 @@ match ^[A-Za-z][A-Za-z0-9_]*$ and cannot reuse **id**, **embedding**,
 **content**, **metadata**, **distance**, or **k**; this narrower set is portable
 to Qdrant.
 
+**removeWhere** (rag 1.3.0, sqlite 2.3.0, qdrant 2.3.0) removes every document
+whose metadata matches a filter and returns how many it removed. Only declared
+fields can be used, so re-indexing a file needs a field such as **source** set
+on every chunk added from it:
+
+```dart
+final removed = await index.removeWhere(
+  Filter(must: [FieldEquals(key: 'source', value: 'notes/a.md')]),
+);
+```
+
+An empty filter throws **ArgumentError** (use **clear()** to remove
+everything), and so does one that constrains nothing: a range with no bound,
+a range on a non-number field, excluding an empty set. A removed document also
+leaves the text index, and a store that does not implement it throws
+**UnsupportedError**.
+
+## Text and hybrid search
+
+A text index ranks documents by the words they contain, which finds names,
+codes and rare terms an embedding can miss. Open a text location with
+**enableTextSearch: true**; SQLite supports it with FTS5 on all six platforms
+and qdrant with its own BM25 index from `flutter_edge_ai_qdrant` 2.2.0, and a
+provider without text search fails the open instead of falling back to
+vector-only search:
+
+```dart
+final index = await rag.open(
+  spec: VectorStoreSpec(
+    providerId: 'sqlite',
+    location: location,
+    enableTextSearch: true,
+  ),
+  embedder: embedder,
+);
+
+final byWords = await index.searchText(text: 'invoice 2024-117');
+final hits = await index.searchHybrid(text: 'unpaid invoice from March');
+```
+
+- **searchText** ranks by the store's text relevance (**relevanceScore**,
+  SQLite: BM25), higher first. The text is plain user text, never a query
+  syntax.
+- **searchHybrid** runs a vector search and a text search and fuses them with
+  Reciprocal Rank Fusion (**RrfFusion(k: 60)**). Each result carries
+  **rrfScore**, plus **vectorSimilarity**/**vectorRank** and
+  **relevanceScore**/**textRank**; a null leg field means the document was
+  outside that leg's candidates. **searchHybridVector** takes a precomputed
+  vector.
+- Scores do not mix: there is no **threshold** on text or hybrid search.
+- **filter** applies to both legs, and both legs see the same documents.
+- Text documents only. The SQLite tokenizer (**SqliteTextTokenizer.unicode61**,
+  **porter**, **trigram**) is set on **SqliteVectorStoreProvider** and fixed
+  when the index is created.
+
 ## Ownership and durability
 
 **RagIndex** owns its vector store and must be disposed. It borrows its embedder.
@@ -902,8 +975,8 @@ share its future across widgets. This is mandatory on Web, where the SQLite
 provider holds an exclusive Web Lock for the location until **dispose()**.
 
 **flush()** is required for qdrant-edge, drains IndexedDB for Web SQLite, and is
-a no-op for native SQLite. **clear()** is an exclusive operation and preserves
-the binding.
+a no-op for native SQLite. **clear()** and **removeWhere()** are exclusive
+operations; **clear()** preserves the binding.
 
 ## Choosing a store
 
@@ -911,6 +984,7 @@ the binding.
 |---|---|---|
 | Platforms | Android, iOS, macOS, Linux, Windows | Android, iOS, Web, macOS, Linux, Windows |
 | Search | HNSW approximate | Exact KNN inside SQLite |
+| Text search | BM25 (2.2.0), hybrid with RRF | FTS5 (BM25), hybrid with RRF |
 | Best fit | Native throughput at larger scale | Web, portability, deterministic exact results |
 | Provider ID | qdrant | sqlite |
 
@@ -919,6 +993,51 @@ registered provider and **VectorStoreSpec.providerId**, not the retrieval
 pipeline. Current measurements show qdrant-edge roughly 5–11× faster at
 1k–10k documents; see the
 [benchmark report](https://github.com/DenisovAV/flutter_edge_ai/blob/main/docs/benchmarks/rag_sqlite_vec_vs_qdrant.md).
+
+### Synced store: any-sync (experimental)
+
+`flutter_edge_ai_any` 0.1.0 is a third provider, `AnyVectorStoreProvider`
+(provider ID `any`), over [any-sync](https://github.com/anyproto/any-sync): a
+location's documents live in an end-to-end encrypted space that syncs between
+one user's devices, and each device keeps its own vector + BM25 index of them,
+so search never touches the network. Every public type is experimental.
+
+- **Native only:** Android arm64, iOS arm64 (device and Apple-silicon
+  simulator), macOS arm64, Linux x64 and arm64, Windows x64. On the web
+  `canHandle` is false and `AnySyncAccount.open` throws.
+- **No default network yet.** The app passes a nodeconf; the production
+  any-sync network is refused until its terms for third-party apps are known,
+  and relays are never enabled. What works is LAN sync between devices of one
+  account.
+- **Last writer wins** by a hybrid clock, and a document synced from a device
+  with another embedding profile is found by text search until a vector is
+  written for it.
+- **No `removeWhere`:** it throws `UnsupportedError` on this store; remove
+  documents by id.
+
+```dart
+final account = await AnySyncAccount.open(
+  dataDirectory: '$support/any/sdk',
+  indexDirectory: '$support/any/index',
+  mnemonic: mnemonic,
+  deviceKey: deviceKey,
+  nodeConfYaml: nodeConf,
+);
+final space = await account.createSpace('notes');
+final location = AnySyncLocation(spaceId: space.id, indexName: 'notes');
+final rag = FlutterEdgeAiRag(providers: [AnyVectorStoreProvider(account)]);
+final index = await rag.open(
+  spec: VectorStoreSpec(
+    providerId: AnyVectorStoreProvider.providerId,
+    location: location.value,
+    enableTextSearch: true,
+  ),
+  embedder: embedder,
+);
+```
+
+Its [README](https://pub.dev/packages/flutter_edge_ai_any) lists the sync,
+lifecycle and encryption rules to read before relying on it.
 
 **Writing this with a coding assistant?** **dart run skills@ get --all** installs
 the **flutter-edge-ai-rag** skill with these profile, ownership, and filter rules.

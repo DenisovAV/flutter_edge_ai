@@ -8,11 +8,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/ffi_inference_model.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_bindings.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_client.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/native_turns.dart';
+import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
+import 'package:litertlm_dart/bindings.dart';
+import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 import 'package:flutter_test/flutter_test.dart';
+import 'ffi_test_support.dart';
 
 void main() {
   late LiteRtLmFfiClient client;
@@ -42,7 +42,7 @@ void main() {
         sentOn.add(c);
         return send;
       };
-    model = FfiInferenceModel(
+    model = ffiModelForClient(
       ffiClient: client,
       maxTokens: 1024,
       modelType: ModelType.gemmaIt,
@@ -111,6 +111,46 @@ void main() {
     expect((replay.first as Map)['content'], [
       {'type': 'image', 'blob': 'AQI='},
       {'type': 'audio', 'blob': 'AwQ='},
+      {'type': 'text', 'text': 'remember this'},
+    ]);
+    await other.close();
+  });
+
+  test('a virtual session replays one image for a message whose imageBytes '
+      'and images hold equal copies', () async {
+    await session.addQueryChunk(
+      Message(
+        text: 'remember this',
+        isUser: true,
+        imageBytes: Uint8List.fromList([1, 2]),
+        images: [
+          Uint8List.fromList([1, 2]),
+        ],
+      ),
+    );
+    final firstReply = session.getResponseAsync().join();
+    await pumpEventQueue();
+    sends.last
+      ..chunk('{"role":"assistant","content":[{"type":"text","text":"ok"}]}')
+      ..finished();
+    await firstReply;
+
+    final other = await model.openSession();
+    await other.addQueryChunk(const Message(text: 'switch', isUser: true));
+    final otherReply = other.getResponseAsync().join();
+    await pumpEventQueue();
+    sends.last.finished();
+    await otherReply;
+
+    await session.addQueryChunk(const Message(text: 'recall it', isUser: true));
+    final recalled = session.getResponseAsync().join();
+    await pumpEventQueue();
+    sends.last.finished();
+    await recalled;
+
+    final replay = jsonDecode(seeds.last!) as List<dynamic>;
+    expect((replay.first as Map)['content'], [
+      {'type': 'image', 'blob': 'AQI='},
       {'type': 'text', 'text': 'remember this'},
     ]);
     await other.close();
@@ -203,7 +243,9 @@ void main() {
     client.virtualRewindForTest = (conv, exchange, extraContext) async =>
         StoppedTurnRewind.rewound;
 
-    final handle = (session as FfiInferenceModelSession).handle;
+    final handle = conversationHandle(
+      (session as FfiInferenceModelSession).conversation,
+    );
     final subscription = handle.chat('one').listen((_) {});
     await pumpEventQueue();
     sends.single.chunk(
@@ -315,7 +357,7 @@ void main() {
           queuedSends.add(send);
           return send;
         };
-      final queuedModel = FfiInferenceModel(
+      final queuedModel = ffiModelForClient(
         ffiClient: queuedClient,
         maxTokens: 1024,
         modelType: ModelType.gemmaIt,
@@ -344,7 +386,10 @@ void main() {
       expect(queuedSends, hasLength(1), reason: 'closed B never sends');
       expect(await bText, isEmpty);
       expect(await bTurn.end, TurnEnd.closed);
-      expect(virtualConversationHistoryForTest(b.handle), isEmpty);
+      expect(
+        virtualConversationHistoryForTest(conversationHandle(b.conversation)),
+        isEmpty,
+      );
       expect(
         convs,
         hasLength(1),
@@ -378,7 +423,7 @@ void main() {
         sends++;
         return creatingClient.newTurnForTest(conversation);
       };
-    final creatingModel = FfiInferenceModel(
+    final creatingModel = ffiModelForClient(
       ffiClient: creatingClient,
       maxTokens: 1024,
       modelType: ModelType.gemmaIt,
@@ -398,7 +443,12 @@ void main() {
     expect(await text, isEmpty);
     expect(await turn.end, TurnEnd.closed);
     expect(sends, 0);
-    expect(virtualConversationHistoryForTest(session.handle), isEmpty);
+    expect(
+      virtualConversationHistoryForTest(
+        conversationHandle(session.conversation),
+      ),
+      isEmpty,
+    );
     expect(creatingClient.isConversationLiveForTest(conv), isFalse);
   });
 

@@ -15,8 +15,8 @@ depend on it. Apps ship only the runtimes and vector stores they use.
 
 | Package | What it does | Platforms |
 |---|---|---|
-| **`flutter_edge_ai`** | Core — registry, contracts, model management, sessions, chat. No engine on its own. **Required by every package except `flutter_edge_ai_diagnostics` and `genkit_hybrid`.** | All |
-| **`flutter_edge_ai_litertlm`** | `.litertlm` inference via `dart:ffi` (LiteRT-LM C API), plus `LiteRtEmbeddingBackend` for `.tflite` and EmbeddingGemma 2 embeddings. Owns the shared native library. | Mobile + Desktop + Web |
+| **`flutter_edge_ai`** | Core — registry, contracts, model management, sessions, chat. No engine on its own. **Required by every package except `flutter_edge_ai_diagnostics`, `genkit_hybrid` and `litertlm_dart`.** | All |
+| **`flutter_edge_ai_litertlm`** | `.litertlm` inference via `dart:ffi` (LiteRT-LM C API), plus `LiteRtEmbeddingBackend` for `.tflite` and EmbeddingGemma 2 embeddings. Built on `litertlm_dart`, which owns the shared native library (from 1.21.0). | Mobile + Desktop + Web |
 | **`flutter_edge_ai_mediapipe`** | `.task` / `.bin` inference via MediaPipe. Google's LLM Inference API is maintenance-only — new apps should use `.litertlm`. | Mobile + Web |
 | **`flutter_edge_ai_builtin_ai`** | System OS models — Gemini Nano (Android / AICore), Apple Foundation Models (iOS 26+/macOS 26+), Windows AI Foundry (Phi Silica), and the browser Prompt API (Web — Gemini Nano in Chrome, Phi-4-mini in Edge). No model file to bundle or download. A thin adapter over [`flutter_local_ai`](https://pub.dev/packages/flutter_local_ai), which owns the native layer — not a plugin itself. | Android + iOS + macOS + Windows + Web |
 | **`flutter_edge_ai_llama`** | [GGUF inference](/docs/llama) and native EmbeddingGemma 2 text embeddings (`LlamaEmbeddingBackend`) through llamadart. Native artifacts and the Web bridge remain owned by llamadart. | Android, iOS, macOS, Windows, Linux + Web; see qualification matrix |
@@ -25,6 +25,7 @@ depend on it. Apps ship only the runtimes and vector stores they use.
 | **`flutter_edge_ai_rag`** | Instance-scoped RAG orchestration, `RagIndex`, stable embedding profiles, filters, and vector-store provider contracts. | All |
 | **`flutter_edge_ai_qdrant`** | qdrant-edge provider for `flutter_edge_ai_rag`, via the official qdrant_edge UniFFI SDK. Fastest on native. | Native (no Web) |
 | **`flutter_edge_ai_sqlite`** | SQLite + `sqlite-vec` provider for `flutter_edge_ai_rag`. Exact + portable. | All (incl. Web) |
+| **`flutter_edge_ai_any`** | **Experimental.** [any-sync](https://github.com/anyproto/any-sync) provider for `flutter_edge_ai_rag`: a location's documents sync end-to-end encrypted between one user's devices, and each device keeps its own vector + BM25 index. No default network yet: LAN sync between an account's devices. See [Synced store](/docs/embeddings-and-rag#synced-store-any-sync-experimental). | Android arm64, iOS arm64, macOS arm64, Linux x64/arm64, Windows x64 (no Web) |
 | **`flutter_edge_ai_agent`** | On-device [agent skills](/docs/agent) — SKILL.md catalog + tool-calling loop (text / JS / native-intent / MCP). | Native, no Web (JS skills: no Linux) |
 | **`flutter_edge_ai_speech`** | On-device [speech](/docs/speech) — speech-to-text + text-to-speech + a `VoiceSession` voice loop (moonshine/Whisper/Parakeet STT + Matcha/Qwen3/Inflect TTS) via the LiteRT C API + `dart:ffi`. | Native (no Web) |
 | **`flutter_edge_ai_diagnostics`** | [Memory diagnostics](/docs/diagnostics) — the anonymous footprint (the memory the OS cannot reclaim) and the memory still available, read from the OS. No native code, no dependency on core. | Android + iOS + macOS + Linux + Windows |
@@ -47,17 +48,19 @@ is on the [Capabilities](/docs/capabilities) page.
 - **One app can run both formats.** Register both `LiteRtLmEngine()` and
   `MediaPipeEngine()`, and the registry routes each model to the engine that
   handles its declared `ModelFileType` — not its file extension.
-- **Shared native library.** `flutter_edge_ai_litertlm` owns the native LiteRT
-  library (fetched at build time via its Native-Assets hook), and
-  `flutter_edge_ai_speech` has no hook of its own and consumes that bundle
-  transitively. `flutter_edge_ai_embeddings` touches no native library at all. `flutter_edge_ai_onnx` owns its own separate ORT / ORT-GenAI
+- **Shared native library.** [`litertlm_dart`](https://pub.dev/packages/litertlm_dart),
+  the pure-Dart LiteRT-LM runtime under `flutter_edge_ai_litertlm` (from 1.21.0), owns the native LiteRT library
+  (fetched at build time via its Native-Assets hook);
+  `flutter_edge_ai_litertlm` and `flutter_edge_ai_speech` have no hook of their
+  own and consume that bundle through it. `flutter_edge_ai_embeddings` touches no native library at all. `flutter_edge_ai_onnx` owns its own separate ORT / ORT-GenAI
   native archives.
 - **LiteRT-LM open sessions.** `openSession` / `openChat` use one native
   conversation and KV cache per session on macOS CPU/Metal, Linux and Windows
   CPU, Android Adreno/Mali, Qualcomm or Google Tensor NPUs on Android, and Intel
   NPUs on Windows. Linux Vulkan, Windows D3D12, iOS, Android
-  CPU/PowerVR/MediaTek, unverified Linux arm64 accelerators and the web use
-  virtual replay.
+  CPU/PowerVR/MediaTek and unverified Linux arm64 accelerators use virtual
+  replay; on the web each session has its own `@litert-lm/core` conversation,
+  rebuilt from its history after a stop mid-reply.
   Hybrid models such as LFM2 rebuild from full messages when recovery is needed
   and never rewind. At `maxTokens: 4096`, Gemma 4 E2B measured 36.8 MiB of
   RSS per idle native session from the third session onward on an M5 Pro; use
@@ -80,6 +83,7 @@ is on the [Capabilities](/docs/capabilities) page.
 | Generate text embeddings from ONNX/ORT models | `flutter_edge_ai_embeddings` + `flutter_edge_ai_onnx` (`OnnxEmbeddingBackend`) |
 | On-device RAG on native, fastest (Android/iOS/desktop) | `flutter_edge_ai_rag` + `flutter_edge_ai_qdrant` |
 | On-device RAG on web, or a portable/exact store on any platform | `flutter_edge_ai_rag` + `flutter_edge_ai_sqlite` |
+| A RAG location that syncs between one user's devices (experimental, native, LAN only for now) | `flutter_edge_ai_rag` + `flutter_edge_ai_any` |
 | On-device agent skills the model runs itself (text / JS / native-intent / MCP) | `flutter_edge_ai_agent` |
 | Transcribe audio, synthesize speech, or run a voice loop on-device (STT + TTS + voice) | `flutter_edge_ai_speech` |
 | Measure what a model costs in memory the OS cannot reclaim (Android + iOS + macOS + Linux + Windows) | `flutter_edge_ai_diagnostics` |
@@ -88,7 +92,7 @@ is on the [Capabilities](/docs/capabilities) page.
 
 Desktop is served **primarily** by [`flutter_edge_ai_litertlm`](/docs/litertlm)
 (`.litertlm`). [`flutter_edge_ai_onnx`](/docs/onnx) also runs
-on macOS arm64, Windows x64 and Linux x64, [`flutter_edge_ai_llama`](/docs/llama)
+on macOS arm64, Windows x64, Windows ARM64 and Linux x64, [`flutter_edge_ai_llama`](/docs/llama)
 (`.gguf`) on all three desktops, and the OS built-in model is
 available via [`flutter_edge_ai_builtin_ai`](/docs/builtin-ai) on **macOS** (Apple
 Foundation Models) and on **Windows** (AI Foundry — nothing to configure to
@@ -131,7 +135,8 @@ await FlutterEdgeAi.initialize(
 ```
 
 **Platform support:** device-verified via `dart:ffi` on macOS (Apple Silicon),
-Linux x64, Windows x64, Android (arm64), and iOS (arm64). On **Web**,
+Linux x64, Windows x64, Windows ARM64 (a GitHub-hosted Windows 11 ARM64
+runner), Android (arm64), and iOS (arm64). On **Web**,
 `OnnxEngine` runs generation through Transformers.js v4 and
 `OnnxEmbeddingBackend` runs through onnxruntime-web (WebGPU/WASM) — same
 public API as native, no `if (kIsWeb)` needed in app code.

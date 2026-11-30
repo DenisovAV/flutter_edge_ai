@@ -34,8 +34,8 @@ If you experience or witness unacceptable behavior, please open an issue or cont
 ### Prerequisites
 
 **Required:**
-- Flutter **3.47.0** or higher to work on the monorepo (apps can use 3.44)
-- Dart **3.12.0** or higher
+- Flutter **3.50.0** (`.fvmrc`) to work on the monorepo (apps can use 3.44; 3.47 with `flutter_edge_ai_sqlite`)
+- Dart **3.14.0**, which Flutter 3.50.0 bundles
 - Platform-specific toolchains:
   - **Android**: Android Studio / Android SDK
   - **iOS**: current Xcode, CocoaPods 1.11+
@@ -246,8 +246,8 @@ If you're working on desktop support:
 
 2. **Understand the architecture:**
    - Since 0.14.0 desktop runs LiteRT-LM directly via `dart:ffi` against the C API. No JVM/JRE/gRPC.
-   - The FFI client lives in `flutter_edge_ai_litertlm/lib/src/ffi/litert_lm_client.dart` (used by all five platforms)
-   - Native libs are downloaded by `flutter_edge_ai_litertlm/hook/build.dart` (the sole hook) at build time from the `native-v0.18.0-h` GitHub release; SHA256-verified and bundled by Native Assets
+   - The FFI client lives in `litertlm_dart/lib/src/ffi/litert_lm_client.dart` (used by all five platforms)
+   - Native libs are downloaded by `litertlm_dart/hook/build.dart` (the sole hook) at build time from the `native-v0.20.0` GitHub release; SHA256-verified and bundled by Native Assets
 
 3. **Test your changes:**
    - Test on macOS (Apple Silicon) and/or Windows x64 / Linux x86_64 / Linux arm64

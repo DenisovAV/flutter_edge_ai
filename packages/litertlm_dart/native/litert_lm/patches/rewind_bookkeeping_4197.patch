@@ -1,0 +1,85 @@
+diff --git a/runtime/framework/resource_management/execution_manager_test.cc b/runtime/framework/resource_management/execution_manager_test.cc
+index 0ae7c12f..d3a269eb 100644
+--- a/runtime/framework/resource_management/execution_manager_test.cc
++++ b/runtime/framework/resource_management/execution_manager_test.cc
+@@ -2069,6 +2069,36 @@ TEST_P(ExecutionManagerTest, SetCurrentStep) {
+               testing::status::StatusIs(absl::StatusCode::kInvalidArgument));
+ }
+ 
++TEST_P(ExecutionManagerTest, SetCurrentStepRestoresLastPrefillToken) {
++  CreateExecutionManager(CreateDefaultFakeLlmExecutor());
++  ASSERT_OK_AND_ASSIGN(auto session_config, CreateDefaultSessionConfig());
++  ASSERT_OK_AND_ASSIGN(const SessionId session_id,
++                       execution_manager_->RegisterNewSession(session_config));
++  ASSERT_OK_AND_ASSIGN(auto session_info,
++                       execution_manager_->GetSessionInfo(session_id));
++
++  // Prefill tokens 1, 2, 3.
++  std::vector<InputData> inputs;
++  ASSERT_OK_AND_ASSIGN(auto input_text,
++                       tokenizer_->TokenIdsToTensorBuffer({1, 2, 3}));
++  inputs.push_back(InputText(std::move(input_text)));
++  ASSERT_OK_AND_ASSIGN(const TaskId task_id,
++                       execution_manager_->GetNewTaskId());
++  ASSERT_OK(execution_manager_->AddPrefillTask(
++      session_id, task_id, std::move(inputs), {},
++      std::make_shared<std::atomic<bool>>(false), nullptr));
++  EXPECT_OK(execution_manager_->WaitUntilDone(task_id, absl::Seconds(3)));
++  EXPECT_EQ(session_info->last_prefill_token_id, 3);
++
++  // Decode and scoring feed the last prefill token first, so rewinding to step
++  // 2 must make it the token at step 1, not the last token prefilled.
++  EXPECT_OK(execution_manager_->SetCurrentStep(*session_info, 2));
++  EXPECT_EQ(session_info->last_prefill_token_id, 2);
++
++  EXPECT_OK(execution_manager_->SetCurrentStep(*session_info, 1));
++  EXPECT_EQ(session_info->last_prefill_token_id, 1);
++}
++
+ TEST_P(ExecutionManagerTest, DestructorWaitsForActiveTasks) {
+   if (GetParam() == ExecutionManagerType::kSerial) {
+     GTEST_SKIP() << "Skipping for SerialExecutionManager as it is synchronous";
+diff --git a/runtime/framework/resource_management/serial_execution_manager.cc b/runtime/framework/resource_management/serial_execution_manager.cc
+index 62e59f6c..b4dd2ab0 100644
+--- a/runtime/framework/resource_management/serial_execution_manager.cc
++++ b/runtime/framework/resource_management/serial_execution_manager.cc
+@@ -1180,7 +1180,16 @@ absl::Status SerialExecutionManager::SetCurrentStep(
+     return absl::InvalidArgumentError(absl::StrCat(
+         "Target step is greater than the current step: ", current_step));
+   }
+-  return llm_executor->SetCurrentStep(target_step);
++  ABSL_RETURN_IF_ERROR(llm_executor->SetCurrentStep(target_step));
++  // Decode and scoring feed the last prefill token first, so after a rewind it
++  // must be the token at the new step, not the last one prefilled.
++  ABSL_ASSIGN_OR_RETURN(const ProcessedTokens* processed_tokens,
++                        llm_executor->GetProcessedTokens());
++  std::vector<int> token = processed_tokens->GetTokenAtStep(target_step - 1);
++  if (!token.empty() && token[0] >= 0) {
++    const_cast<SessionInfo&>(session_info).last_prefill_token_id = token[0];
++  }
++  return absl::OkStatus();
+ }
+ 
+ absl::StatusOr<std::unique_ptr<ProcessedContext>>
+diff --git a/runtime/framework/resource_management/threaded_execution_manager.cc b/runtime/framework/resource_management/threaded_execution_manager.cc
+index 1b956748..98f57537 100644
+--- a/runtime/framework/resource_management/threaded_execution_manager.cc
++++ b/runtime/framework/resource_management/threaded_execution_manager.cc
+@@ -1443,7 +1443,16 @@ absl::Status ThreadedExecutionManager::SetCurrentStep(
+     return absl::InvalidArgumentError(absl::StrCat(
+         "Target step is greater than the current step: ", current_step));
+   }
+-  return llm_executor->SetCurrentStep(target_step);
++  ABSL_RETURN_IF_ERROR(llm_executor->SetCurrentStep(target_step));
++  // Decode and scoring feed the last prefill token first, so after a rewind it
++  // must be the token at the new step, not the last one prefilled.
++  ABSL_ASSIGN_OR_RETURN(const ProcessedTokens* processed_tokens,
++                        llm_executor->GetProcessedTokens());
++  std::vector<int> token = processed_tokens->GetTokenAtStep(target_step - 1);
++  if (!token.empty() && token[0] >= 0) {
++    const_cast<SessionInfo&>(session_info).last_prefill_token_id = token[0];
++  }
++  return absl::OkStatus();
+ }
+ 
+ absl::StatusOr<std::unique_ptr<ProcessedContext>>

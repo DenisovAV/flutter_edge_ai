@@ -6,13 +6,13 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/ffi_inference_model.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_bindings.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_client.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/native_turns.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/open_session_backing.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/structured_output_support.dart';
+import 'package:litertlm_dart/bindings.dart';
+import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
+import 'package:flutter_edge_ai_litertlm/src/adapter/structured_output_support.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_edge_ai_litertlm/src/adapter/runtime_mapping.dart';
+import 'package:litertlm_dart/internal.dart' hide ActivationDataType;
+import 'ffi_test_support.dart';
 
 void main() {
   test('the generated C API 1.0 bindings pass both constraint setters', () {
@@ -97,85 +97,85 @@ void main() {
   });
 
   test('only the device-run table advertises the whole dialect', () {
-    const expected = <LiteRtLmStructuredOutputRow>{
+    const expected = <LiteRtLmConstrainedDecodingRow>{
       (
         abi: 'macos_arm64',
-        backend: PreferredBackend.cpu,
+        backend: BackendKind.cpu,
         androidGpu: null,
         npuVendor: null,
       ),
       (
         abi: 'macos_arm64',
-        backend: PreferredBackend.gpu,
+        backend: BackendKind.gpu,
         androidGpu: null,
         npuVendor: null,
       ),
       (
         abi: 'ios_arm64',
-        backend: PreferredBackend.cpu,
+        backend: BackendKind.cpu,
         androidGpu: null,
         npuVendor: null,
       ),
       (
         abi: 'ios_arm64',
-        backend: PreferredBackend.gpu,
+        backend: BackendKind.gpu,
         androidGpu: null,
         npuVendor: null,
       ),
       (
         abi: 'linux_x64',
-        backend: PreferredBackend.cpu,
+        backend: BackendKind.cpu,
         androidGpu: null,
         npuVendor: null,
       ),
       (
         abi: 'linux_x64',
-        backend: PreferredBackend.gpu,
+        backend: BackendKind.gpu,
         androidGpu: null,
         npuVendor: null,
       ),
       (
         abi: 'windows_x64',
-        backend: PreferredBackend.cpu,
+        backend: BackendKind.cpu,
         androidGpu: null,
         npuVendor: null,
       ),
       (
         abi: 'windows_x64',
-        backend: PreferredBackend.gpu,
+        backend: BackendKind.gpu,
         androidGpu: null,
         npuVendor: null,
       ),
       (
         abi: 'android_arm64',
-        backend: PreferredBackend.cpu,
+        backend: BackendKind.cpu,
         androidGpu: null,
         npuVendor: null,
       ),
       (
         abi: 'android_arm64',
-        backend: PreferredBackend.gpu,
+        backend: BackendKind.gpu,
         androidGpu: AndroidGpuFamily.adreno,
         npuVendor: null,
       ),
       (
         abi: 'android_arm64',
-        backend: PreferredBackend.gpu,
+        backend: BackendKind.gpu,
         androidGpu: AndroidGpuFamily.mali,
         npuVendor: null,
       ),
       (
         abi: 'android_arm64',
-        backend: PreferredBackend.gpu,
+        backend: BackendKind.gpu,
         androidGpu: AndroidGpuFamily.powerVr,
         npuVendor: null,
       ),
     };
-    expect(liteRtLmStructuredOutputRows, expected);
-    for (final row in liteRtLmStructuredOutputCandidateRows) {
+    expect(liteRtLmConstrainedDecodingRows, expected);
+    for (final row in liteRtLmConstrainedDecodingCandidateRows) {
       final support = liteRtLmStructuredOutputSupport(
         abi: row.abi,
-        backend: row.backend,
+        backend: row.backend.toCore,
         androidGpu: row.androidGpu,
         npuVendor: row.npuVendor,
       );
@@ -224,14 +224,14 @@ void main() {
         schema,
         'Failed to create LLGuidance constraint: unsupported schema',
       ),
-      isA<ResponseFormatUnsupportedException>(),
+      isA<ConstraintUnsupportedException>(),
     );
     expect(
       liteRtLmConstraintFailure(
         schema,
         'INTERNAL: Failed to create LLGuidance constraint: incompatible types',
       ),
-      isA<ResponseFormatUnsupportedException>(),
+      isA<ConstraintUnsupportedException>(),
     );
     expect(
       liteRtLmConstraintFailure(null, 'Failed to create LLGuidance constraint'),
@@ -315,7 +315,7 @@ void main() {
     final sampling = SamplingParams.resolve(
       const SamplingParams(),
       modelType: ModelType.gemmaIt,
-    );
+    ).toRuntime;
     final structured = Object();
     final plain = Object();
 
@@ -333,7 +333,10 @@ void main() {
             sampling: sampling,
             samplingExplicit: false,
             thinking: false,
-            jsonSchema: jsonSchema,
+            constraint: jsonSchema == null
+                ? null
+                : Constraint.jsonSchema(jsonSchema),
+            filterChannelContent: true,
           )
           .toList();
       await pumpEventQueue();
@@ -410,8 +413,8 @@ void main() {
         sends.add(send);
         return send;
       }
-      ..metricsForTest = (_) => SessionMetrics(tokensPerSecond: 51);
-    final model = FfiInferenceModel(
+      ..metricsForTest = (_) => const BenchmarkInfo(tokensPerSecond: 51);
+    final model = ffiModelForClient(
       ffiClient: client,
       maxTokens: 1024,
       modelType: ModelType.gemmaIt,
@@ -481,7 +484,7 @@ void main() {
       sends.add(send);
       return send;
     };
-    final model = FfiInferenceModel(
+    final model = ffiModelForClient(
       ffiClient: client,
       maxTokens: 1024,
       modelType: ModelType.gemmaIt,
@@ -575,7 +578,7 @@ void main() {
 
   test('the loaded model reports the support supplied by its engine', () {
     const support = StructuredOutputSupport(keywords: ResponseFormat.dialect);
-    final model = FfiInferenceModel(
+    final model = ffiModelForClient(
       ffiClient: LiteRtLmFfiClient(),
       maxTokens: 1024,
       modelType: ModelType.gemmaIt,
@@ -588,11 +591,12 @@ void main() {
   });
 
   test('a model loaded with a thinking budget refuses formats', () {
-    final model = FfiInferenceModel(
-      ffiClient: _BudgetClient(),
+    final model = ffiModelForClient(
+      ffiClient: LiteRtLmFfiClient(),
       maxTokens: 1024,
       modelType: ModelType.gemma4,
       activeBackend: PreferredBackend.cpu,
+      thinkingTokenBudget: 64,
       structuredOutput: const StructuredOutputSupport(
         keywords: ResponseFormat.dialect,
       ),
@@ -608,11 +612,6 @@ void main() {
       ),
     );
   });
-}
-
-class _BudgetClient extends LiteRtLmFfiClient {
-  @override
-  int? get thinkingTokenBudget => 64;
 }
 
 class _SchemaClient extends LiteRtLmFfiClient {
@@ -635,7 +634,7 @@ _ConstraintRecorder _installConstraintRecorder(LiteRtLmFfiClient client) {
   final recorder = _ConstraintRecorder();
   client
     ..bindingsForTest = recorder.bindings
-    ..metricsForTest = (_) => SessionMetrics();
+    ..metricsForTest = (_) => const BenchmarkInfo();
   addTearDown(recorder.close);
   return recorder;
 }
@@ -671,6 +670,17 @@ class _ConstraintRecorder {
           return 0;
         }, exceptionalReturn: 1),
       ),
+      // A model whose linear attention state is unread keeps channel content
+      // (channel_content_filter.dart), so its conversations set the filter.
+      'litert_lm_conversation_config_set_filter_channel_content_from_kv_cache':
+          _retain(
+            NativeCallable<
+              UnsignedInt Function(Pointer<LiteRtLmConversationConfig>, Bool)
+            >.isolateLocal(
+              (Pointer<LiteRtLmConversationConfig> _, bool _) => 0,
+              exceptionalReturn: 1,
+            ),
+          ),
       'litert_lm_conversation_delete': _retain(
         NativeCallable<
           Void Function(Pointer<LiteRtLmConversation>)

@@ -12,8 +12,8 @@ no separate process, no IPC.
 
 LiteRT-LM (`.litertlm`) is the **primary** desktop engine (core registers no
 engine, so register `LiteRtLmEngine()`), but not the only one. **`flutter_edge_ai_onnx`** ([ONNX Runtime](/docs/onnx) — ORT-GenAI
-generation + ORT embeddings) also runs on desktop (macOS arm64, Linux x64 and
-Windows x64), **`flutter_edge_ai_llama`** ([llama.cpp](/docs/llama), `.gguf`)
+generation + ORT embeddings) also runs on desktop (macOS arm64, Linux x64,
+Windows x64 and Windows ARM64), **`flutter_edge_ai_llama`** ([llama.cpp](/docs/llama), `.gguf`)
 runs on all three desktops, and the OS built-in model is available through
 **`flutter_edge_ai_builtin_ai`** ([Built-in AI](/docs/builtin-ai)) on **macOS**
 (Apple Foundation Models) and, since 0.3.0, on **Windows** (AI Foundry / Phi
@@ -34,12 +34,12 @@ statement: **there is no MediaPipe engine on desktop.** See
 │   │  FlutterEdgeAiDesktop (lib/src/desktop/)       │ │
 │   │           ↓                                    │ │
 │   │  LiteRtLmFfiClient                            │ │
-│   │  (flutter_edge_ai_litertlm/lib/src/ffi/)        │ │
+│   │  (litertlm_dart/lib/src/ffi/)                   │ │
 │   │           ↓ dart:ffi                           │ │
 │   │  ───────────────────────────────────           │ │
 │   │  libLiteRtLm.{dylib,dll,so}                    │ │
 │   │  + libLiteRt.{dll,so} (Linux/Windows)          │ │
-│   │  + libLiteRtLmMetalAccelerator.dylib (macOS)   │ │
+│   │  + LiteRtLmMetalAccelerator.framework (macOS)  │ │
 │   │  + libLiteRtWebGpuAccelerator.{dll,so}         │ │
 │   │  + libwebgpu_dawn.{dll,so} (Linux/Windows GPU) │ │
 │   │  + dxil.dll + dxcompiler.dll (Windows GPU)     │ │
@@ -123,8 +123,8 @@ and was measured on a Panther Lake PC, 2026-10-21; see
 ## Requirements
 
 - **Flutter** ≥ 3.44.0
-- **macOS**: Apple Silicon (arm64); 12.0 with `flutter_edge_ai_builtin_ai`, 14.0 with `flutter_edge_ai_llama`
-- **Windows**: 10/11 64-bit. LiteRT-LM needs no Visual C++ Redistributable (see below); `flutter_edge_ai_llama` 0.0.6's llama.cpp Windows x64 archive carries the Visual C++ runtime DLLs app-local (Windows arm64 not checked).
+- **macOS**: Apple Silicon (arm64); 14.0 with `flutter_edge_ai_litertlm` (and so `flutter_edge_ai_speech`) or `flutter_edge_ai_llama`, 12.0 with `flutter_edge_ai_builtin_ai`
+- **Windows**: 10/11 64-bit. LiteRT-LM needs no Visual C++ Redistributable (see below); `flutter_edge_ai_llama`'s Windows runtime comes from llamadart; whether its current archive carries the Visual C++ runtime is not checked (see [llama.cpp](/docs/llama)).
 - **Linux**: glibc ≥ 2.34, libstdc++ ≥ 6.0.30 (Ubuntu 22.04+, Debian 12+, Fedora 36+, RHEL 10+ — RHEL 9 ships GCC 11's libstdc++, which is too old)
 - **GPU drivers**: any vendor driver with WebGPU/Vulkan/Metal/DX12 support; falls back to CPU if not available (`LiteRtLmEngine(backendFallback: false)` turns the fallback off)
 
@@ -176,33 +176,31 @@ For the high-level chat API with history + thinking + tool calling, use
 
 ### macOS
 
-**macOS 14 or later.** LiteRT-LM's companion libraries are built for macOS 14,
-so the app's deployment target must be 14.0: in Xcode, Runner target → General
+**macOS 14 or later.** `flutter_edge_ai_litertlm` declares macOS 14.0, so the
+app's deployment target must be 14.0: in Xcode, Runner target → General
 → Minimum Deployments (`MACOSX_DEPLOYMENT_TARGET = 14.0` in
 `macos/Runner.xcodeproj/project.pbxproj`), and `platform :osx, '14.0'` in
 `macos/Podfile` if the app has one. Below it the build stops with `The package
 product 'flutter-edge-ai-litertlm-product' requires minimum platform version
 14.0`, or CocoaPods' `required a higher minimum deployment target`.
 
-Native libs are fetched and bundled via Native Assets, except two companion
-libraries: `GemmaModelConstraintProvider`, which `LiteRtLm` links, and the
-Metal accelerator `LiteRtLmMetalAccelerator`. Native Assets cannot relocate
-them ([#247](https://github.com/DenisovAV/flutter_edge_ai/issues/247)), so they
-reach the app one of two ways:
+Native libs are fetched and bundled via Native Assets. Since
+`flutter_edge_ai_litertlm` 1.22.0 (`litertlm_dart` 0.20.0) that is all there
+is: `libLiteRtLm` carries the tool-call constraints and the Metal accelerator
+itself, so there are no companion libraries to stage, with Swift Package
+Manager on or off.
 
-- **Swift Package Manager on** (Flutter's default since 3.44): nothing to set
-  up. `flutter_edge_ai_litertlm`'s Swift package brings them from the native
-  release, and Xcode embeds them and signs them with the app's identity. An app
-  that also has a `macos/Podfile` (another plugin uses CocoaPods) needs no
-  block in it.
-- **Swift Package Manager off** (`enable-swift-package-manager: false` under
-  `flutter: config:` in `pubspec.yaml`): a `post_install` block in
-  `macos/Podfile` copies them. Replace that Podfile's `post_install` block with
-  the one below, keeping any lines of your own inside it; the next build runs
-  `pod install` itself.
-
-Without them the first model load fails with `LiteRT-LM did not load on
-macOS`, naming the missing library.
+Up to 1.21.3 two companion libraries, `GemmaModelConstraintProvider` and
+`LiteRtLmMetalAccelerator`, reached the app outside Native Assets
+([#247](https://github.com/DenisovAV/flutter_edge_ai/issues/247)): with Swift
+Package Manager on from this package's Swift package, with it off from a
+`post_install` block in `macos/Podfile`, the one below. An app that has that
+block keeps building on 1.22.0: the build replaces the script it runs with
+one that does nothing and says the block can be removed. Delete the block, and
+the `[flutter_gemma] Setup LiteRT-LM macOS` build phase from the Runner target,
+when convenient. An older inline block of the same name, which copies
+`libGemmaModelConstraintProvider.dylib` itself, fails the build on 1.22.0:
+delete it.
 
 ```
 post_install do |installer|
@@ -309,7 +307,7 @@ Runner target's Build Phases.
 
 `network.client` lets the sandboxed app download a model.
 
-With Swift Package Manager off, also add:
+Up to 1.21.3, with Swift Package Manager off, also add:
 
 ```
 <key>com.apple.security.cs.disable-library-validation</key>
@@ -317,10 +315,10 @@ With Swift Package Manager off, also add:
 ```
 
 It takes effect once Hardened Runtime is on, which notarization requires: the
-Podfile block signs the companion libraries ad hoc, and library validation
+Podfile block signed the companion libraries ad hoc, and library validation
 refuses code not signed by Apple or by the app's own team. With Swift Package
-Manager on, Xcode signs them with the app's team, and a team-signed build with
-Hardened Runtime loads them without it.
+Manager on, Xcode signed them with the app's team. From 1.22.0 there are no
+companion libraries to sign.
 
 Do not add the iOS `com.apple.developer.kernel.*` memory entitlements — they are
 iOS-only. Without a signing team the build fails with `"Runner" has entitlements
@@ -333,7 +331,7 @@ drops them. A `.litertlm` model loads on macOS without them.
 includes:
 
 - `LiteRtLm.dll`, `LiteRt.dll`, `libGemmaModelConstraintProvider.dll`, `StreamProxy.dll`
-- `libLiteRtWebGpuAccelerator.dll`, `libLiteRtTopKWebGpuSampler.dll`
+- `libLiteRtWebGpuAccelerator.dll`
 - `webgpu_dawn.dll` (Dawn WebGPU backend — split into a shared lib in LiteRT-LM v0.14.0; the accelerator DLL imports it, so GPU fails without it)
 - `dxil.dll` + `dxcompiler.dll` (DirectX Shader Compiler runtime — required for WebGPU/DX12 shader compilation; from [microsoft/DirectXShaderCompiler v1.9.2602](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.9.2602))
 - `LiteRtDispatch.dll`, the OpenVINO runtime (`openvino*.dll`) and TBB (`tbb*.dll`) — the Intel NPU dispatch behind `PreferredBackend.npu` on Lunar Lake / Panther Lake
@@ -343,14 +341,14 @@ so on): Native Assets drops the `lib` prefix on Windows, while `LiteRtLm.dll`
 imports them with it.
 
 `StreamProxy.dll` exposes a `LoadLibraryExA(LOAD_WITH_ALTERED_SEARCH_PATH)` helper
-that `flutter_edge_ai_litertlm` uses to pre-load `LiteRt.dll`, `libLiteRtTopKWebGpuSampler.dll`
-and `libLiteRtWebGpuAccelerator.dll`, then `LiteRtLm.dll` itself. Without this,
+that `litertlm_dart` uses to pre-load `LiteRt.dll` and
+`libLiteRtWebGpuAccelerator.dll`, then `LiteRtLm.dll` itself. Without this,
 modern Windows DLL search order doesn't always include the application directory
 for secondary `LoadLibrary` calls — they would fail to find the GPU accelerator
 DLL and silently fall back to CPU.
 
 End-users need nothing installed. `LiteRtLm.dll` is linked against the static CRT and imports no C++ runtime at all;
-measured on `native-v0.19.0-a`, 15 of its 23 DLLs import none.
+measured on `native-v0.20.0`, 12 of its 20 DLLs import none.
 
 The other eight are the Intel NPU stack behind `PreferredBackend.npu`: our own
 `LiteRtDispatch.dll`, which links OpenVINO's C++ API and keeps the dynamic CRT, plus
@@ -369,7 +367,7 @@ them at all.
 The bundle includes:
 
 - `libLiteRtLm.so`, `libLiteRt.so`, `libGemmaModelConstraintProvider.so`
-- `libLiteRtWebGpuAccelerator.so`, `libLiteRtTopKWebGpuSampler.so`, `libStreamProxy.so`
+- `libLiteRtWebGpuAccelerator.so`, `libStreamProxy.so`
 - `libwebgpu_dawn.so` (Dawn WebGPU backend — split into a shared lib in LiteRT-LM v0.14.0; the accelerator loads it via `$ORIGIN` rpath, so GPU fails without it)
 
 `libStreamProxy.so` exposes `stream_proxy_load_global` (an `RTLD_GLOBAL`
@@ -484,9 +482,7 @@ await cpu.close();
   engines, and both created at the same time on an empty cache. On Windows
   Lunar Lake, CPU, GPU and NPU engines ran together in the Intel NPU demo
   (LiteRT-LM clients on `native-v0.18.0-f`). Not measured: Android, iOS,
-  Linux, and two GPU engines on Windows, which preloads LiteRT-LM's WebGPU
-  sampler: it keeps one `wgpu::Instance` per process, and a second one fails
-  with `wgpu::Instance already set`.
+  Linux, and two GPU engines on Windows.
 
 To swap the active model, call `model.close()` first, then
 `getActiveModel(...)` again. Switching its backend (CPU ↔ GPU) works the same way.
@@ -501,7 +497,7 @@ was linked statically and conflicted with the separately shipped WebGPU
 accelerator. Fixed in 1.4.0, before the rename — every
 `flutter_edge_ai_litertlm` release has the fix.
 
-### Per-token sampler: GPU on Windows, CPU on macOS and Linux
+### Per-token sampler: CPU on Linux and Windows
 
 When `preferredBackend: PreferredBackend.gpu`, the **forward pass** (prefill +
 decode) runs on the GPU accelerator (Metal, DX12, Vulkan). Where the **per-token
@@ -514,9 +510,8 @@ delegate can't prepare the vision encoder's ops); set
 only where the section allows it
 (`(await readLiteRtLmBundleInfo(path)).audioEncoder?.backendConstraint`).
 
-- **Windows** — GPU. `flutter_edge_ai_litertlm` preloads `libLiteRtTopKWebGpuSampler.dll`, which in `native-v0.18.0` exports its full C ABI (7 of 7 functions).
-- **macOS** — CPU. The bundle does not ship `libLiteRtTopKMetalSampler`: upstream opens it by bare file name, which cannot reach a library inside the app bundle, so the factory uses the CPU chain.
-- **Linux** — CPU. The sampler `.so` exports its full C ABI, but it holds a process-static `wgpu::Instance` that any second `engine_create` rejects. Since runtime model swap matters more than the few ms saved, `flutter_edge_ai_litertlm` doesn't preload it and lets the factory fall back to CPU.
+- **Linux and Windows** — CPU. From `native-v0.19.0-a` no GPU sampler ships there (our build of the fused WebGPU sampler crashed the first GPU decode), so LiteRT-LM samples on the CPU while the logits stay on the GPU.
+- **macOS** — LiteRT-LM's samplers are linked into `libLiteRtLm` (from `native-v0.19.0-a`).
 
 ### `randomSeed` / `temperature` / `topK` / `topP` — only the first session's values apply
 
@@ -578,7 +573,7 @@ has. The released Linux bundle needs glibc 2.34, so this is a stale copy in the
 build cache. Clear it and let `hook/build.dart` re-fetch the release:
 
 ```
-rm -rf ~/.cache/flutter_gemma/native
+rm -rf ~/.cache/litertlm_dart/native
 flutter clean && flutter run
 ```
 

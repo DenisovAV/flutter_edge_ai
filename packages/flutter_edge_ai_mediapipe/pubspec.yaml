@@ -1,6 +1,6 @@
 name: flutter_edge_ai_mediapipe
 description: "MediaPipe (.task) on-device inference engine for flutter_edge_ai (Android/iOS/Web). Opt-in package; provides an InferenceEngineProvider. Bundles Google's MediaPipe Pod/Gradle deps."
-version: 1.3.0
+version: 1.3.1
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_mediapipe
 topics: [gemma, llm, mediapipe, on-device, ai]
@@ -25,7 +25,9 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  pigeon: ^26.0.0
+  # 27.3.1 is the first pigeon on analyzer 13, which core's dev dependency
+  # needs. lib/pigeon.g.dart is still the v26.3.4 output.
+  pigeon: ^27.3.1
 
 flutter:
   plugin:

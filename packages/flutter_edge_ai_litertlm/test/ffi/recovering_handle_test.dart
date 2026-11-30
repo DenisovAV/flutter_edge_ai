@@ -2,11 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter_edge_ai/flutter_edge_ai.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/ffi_inference_model.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_client.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/native_turns.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 
 /// A conversation that answers with scripted text chunks, one turn at a time,
 /// and can be held open mid-turn so a test can stop it there.
@@ -102,6 +99,7 @@ class _Conversation implements ConversationHandle {
   Stream<String> chatRawMessage(
     String messageJson, {
     bool enableThinking = false,
+    SendOptions options = SendOptions.none,
   }) => _reply(messageJson);
 
   @override
@@ -129,7 +127,10 @@ class _Conversation implements ConversationHandle {
   }
 
   @override
-  SessionMetrics getSessionMetrics() => SessionMetrics();
+  BenchmarkInfo getSessionMetrics() => BenchmarkInfo();
+
+  @override
+  NativeBenchmark? getNativeBenchmark() => null;
 
   /// How native's last send ended, as the handle would read it.
   NativeLastTurnEnd? turnEnd;
@@ -145,7 +146,7 @@ class _Conversation implements ConversationHandle {
 
   /// Like the native handle: closing cancels a turn that still runs.
   @override
-  void close() {
+  Future<void> close() async {
     closed = true;
     cancels++;
   }
@@ -166,6 +167,7 @@ void main() {
     reopenGate = null;
     handle = RecoveringConversationHandle(
       first,
+      toolCallsOf: nativeToolCalls,
       reopen: (messagesJson) async {
         await reopenGate?.future;
         final c = _Conversation(
@@ -224,6 +226,57 @@ void main() {
     // The stopped turn's reply is what the model had written when stopped.
     expect(textOf(seed[3] as Map<String, dynamic>), 'Hello');
   });
+
+  test('a tool-call reader that throws neither jams the stopped turn nor '
+      'the next one: the reply is replayed as its text', () async {
+    final throwing = RecoveringConversationHandle(
+      first,
+      toolCallsOf: (_) => throw StateError('bad reader'),
+      reopen: (messagesJson) async {
+        final c = _Conversation('rebuilt', seed: messagesJson);
+        reopened.add(c);
+        return c;
+      },
+    );
+    final gate = first.hold = Completer<void>();
+    await for (final _ in throwing.chat('two')) {
+      if (!gate.isCompleted) {
+        throwing.cancelGeneration();
+        gate.complete();
+      }
+    }
+
+    expect(
+      await throwing.chat('three').join().timeout(const Duration(seconds: 5)),
+      'Hello there.',
+    );
+    final seed = jsonDecode(reopened.single.seed!) as List<dynamic>;
+    expect(seed.last, {
+      'role': 'assistant',
+      'content': [
+        {'type': 'text', 'text': 'Hello'},
+      ],
+    });
+  });
+
+  test(
+    'a rebuild is logged under the tag the device suites filter on',
+    () async {
+      // open_sessions_native_test, litertlm_stop_rewind_test and
+      // litertlm_open_sessions_test keep only `[FfiInferenceModel]` lines to
+      // count rewinds and rebuilds; another tag makes their checks vacuous.
+      final logged = <String>[];
+      runtimeLogSink = (message, {verbose = false}) => logged.add(message);
+      addTearDown(resetRuntimeLogSink);
+      expect(await handle.chat('one').join(), 'Hello there.');
+      await stopMidTurn('two', first);
+      expect(await handle.chat('three').join(), 'Hello there.');
+      expect(
+        logged.where((m) => m.startsWith('[FfiInferenceModel] rebuilt')),
+        hasLength(1),
+      );
+    },
+  );
 
   test('a rebuilt conversation is kept until the next stop', () async {
     await stopMidTurn('one', first);
@@ -357,6 +410,7 @@ void main() {
       'block the next turn forever', () async {
     handle = RecoveringConversationHandle(
       first,
+      toolCallsOf: nativeToolCalls,
       reopen: (messagesJson) async {
         final c = _Conversation('rebuilt', seed: messagesJson);
         reopened.add(c);
@@ -382,6 +436,39 @@ void main() {
     await sub.cancel();
   });
 
+  test('a stopped turn that winds down after the next one took over writes '
+      'nothing: the history a rebuild replays keeps its order', () async {
+    handle = RecoveringConversationHandle(
+      first,
+      toolCallsOf: nativeToolCalls,
+      reopen: (messagesJson) async {
+        final c = _Conversation(
+          'rebuilt ${reopened.length}',
+          seed: messagesJson,
+        );
+        reopened.add(c);
+        return c;
+      },
+      windDownTimeout: const Duration(milliseconds: 100),
+    );
+    final sub = handle.chat('one').listen(null)..pause();
+    await pumpEventQueue();
+    handle.cancelGeneration();
+    expect(await handle.chat('two').join(), 'Hello there.');
+    // The stopped turn ends only now, long after 'two' took over.
+    sub.resume();
+    await pumpEventQueue();
+    await stopMidTurn('three', reopened.single);
+    await handle.chat('four').join();
+    final seed = reopened.last.seed!;
+    final users = [
+      for (final m in jsonDecode(seed) as List<Object?>)
+        if ((m as Map)['role'] == 'user') jsonEncode(m['content']),
+    ];
+    expect(users.where((u) => u.contains('one')), isEmpty, reason: seed);
+    expect(users.first, contains('two'), reason: seed);
+  });
+
   test('closing closes the live conversation, rebuilt or not', () async {
     await stopMidTurn('one', first);
     await handle.chat('two').join();
@@ -389,12 +476,180 @@ void main() {
     expect(reopened.single.closed, isTrue);
   });
 
+  group('fresh conversation each turn (MediaTek NPU, LiteRT-LM #4256)', () {
+    setUp(() {
+      handle = RecoveringConversationHandle(
+        first,
+        reopen: (messagesJson) async {
+          await reopenGate?.future;
+          final c = _Conversation(
+            'fresh ${reopened.length}',
+            seed: messagesJson,
+          );
+          reopened.add(c);
+          return c;
+        },
+        noRewindReason: 'the NPU executor rolls back one token at most',
+        toolCallsOf: nativeToolCalls,
+        freshConversationEachTurn: true,
+      );
+    });
+
+    String textOf(Object? m) =>
+        ((m! as Map<String, dynamic>)['content'] as List).single['text']
+            as String;
+
+    test('no conversation is sent a second message: each turn after the '
+        'first runs on a new one that replays every turn before it', () async {
+      expect(await handle.chat('one').join(), 'Hello there.');
+      expect(await handle.chat('two').join(), 'Hello there.');
+      expect(await handle.chat('three').join(), 'Hello there.');
+
+      expect(first.sent, ['one']);
+      expect(first.closed, isTrue);
+      expect(
+        [for (final c in reopened) c.sent],
+        [
+          ['two'],
+          ['three'],
+        ],
+      );
+      expect(reopened.first.closed, isTrue);
+      expect(reopened.last.closed, isFalse);
+
+      final seed = jsonDecode(reopened.last.seed!) as List<dynamic>;
+      expect(
+        [for (final m in seed) m['role']],
+        ['user', 'assistant', 'user', 'assistant'],
+      );
+      expect(
+        [for (final m in seed) textOf(m)],
+        ['one', 'Hello there.', 'two', 'Hello there.'],
+      );
+    });
+
+    test(
+      'the first turn runs on the conversation the session opened with',
+      () async {
+        await handle.chat('one').join();
+        expect(first.sent, ['one']);
+        expect(reopened, isEmpty);
+      },
+    );
+
+    test('a stopped turn is replayed with its partial reply, and the turn '
+        'after it still gets a conversation of its own', () async {
+      await stopMidTurn('one', first);
+      await handle.chat('two').join();
+      await handle.chat('three').join();
+      expect(first.rewinds, isEmpty);
+      expect(
+        [for (final c in reopened) c.sent],
+        [
+          ['two'],
+          ['three'],
+        ],
+      );
+      final seed = jsonDecode(reopened.first.seed!) as List<dynamic>;
+      expect([for (final m in seed) textOf(m)], ['one', 'Hello']);
+    });
+
+    test('a turn stopped before it reached the model leaves the conversation '
+        'unused, so the next one runs on it', () async {
+      await handle.chat('one').join();
+      final gate = Completer<void>();
+      reopenGate = gate;
+      final second = handle.chat('two').join();
+      await pumpEventQueue();
+      handle.cancelGeneration();
+      gate.complete();
+      expect(await second, isEmpty);
+      await handle.chat('three').join();
+      expect(
+        [for (final c in reopened) c.sent],
+        [
+          ['three'],
+        ],
+      );
+    });
+
+    RecoveringConversationHandle freshWithBound() =>
+        RecoveringConversationHandle(
+          first,
+          reopen: (messagesJson) async {
+            final c = _Conversation('fresh', seed: messagesJson);
+            reopened.add(c);
+            return c;
+          },
+          noRewindReason: 'the NPU executor rolls back one token at most',
+          toolCallsOf: nativeToolCalls,
+          freshConversationEachTurn: true,
+          windDownTimeout: const Duration(milliseconds: 50),
+        );
+
+    test('a turn queued behind a healthy, long one waits for it past the '
+        'bound: the long one is not cut off, and the next conversation '
+        'replays it', () async {
+      handle = freshWithBound();
+      final gate = first.hold = Completer<void>();
+      final a = handle.chat('one').join();
+      await pumpEventQueue();
+      final b = handle.chat('two').join();
+      // Several bounds long: the first turn is still generating.
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(first.closed, isFalse, reason: 'the healthy turn is not cut off');
+      expect(reopened, isEmpty);
+      gate.complete();
+      expect(await a, 'Hello there.');
+      expect(await b, 'Hello there.');
+      expect(first.sent, ['one']);
+      expect(reopened.single.sent, ['two']);
+      final seed = jsonDecode(reopened.single.seed!) as List<dynamic>;
+      expect([for (final m in seed) textOf(m)], ['one', 'Hello there.']);
+    });
+
+    test(
+      'a long turn stopped while the next one waits still gets the bound',
+      () async {
+        handle = freshWithBound();
+        first.hold = Completer<void>();
+        // A consumer that pauses the first stream and never resumes it.
+        final sub = handle.chat('one').listen((_) {})..pause();
+        await pumpEventQueue();
+        final b = handle.chat('two').join();
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        handle.cancelGeneration();
+        await b.timeout(const Duration(seconds: 2));
+        expect(
+          reopened,
+          isNotEmpty,
+          reason: 'rebuilt without the stopped turn',
+        );
+        await sub.cancel();
+      },
+    );
+
+    test(
+      'off, as on every other backend, turns share one conversation',
+      () async {
+        final shared = RecoveringConversationHandle(
+          _Conversation('shared'),
+          reopen: (_) async => throw StateError('no rebuild expected'),
+          toolCallsOf: nativeToolCalls,
+        );
+        expect(shared.freshConversationEachTurn, isFalse);
+        await shared.chat('one').join();
+        await shared.chat('two').join();
+      },
+    );
+  });
+
   group('rewind', () {
     // Debug logging goes through print in tests too; only the warnings meant
     // for release builds carry the package name.
     List<String> releaseLines(List<String> printed) => [
       for (final line in printed)
-        if (line.startsWith('[flutter_edge_ai_litertlm]')) line,
+        if (line.startsWith('[litertlm_dart]')) line,
     ];
 
     Map<String, Object?> textReply(String text) => {
@@ -503,6 +758,7 @@ void main() {
     test('on the NPU a stop rebuilds without trying to rewind', () async {
       handle = RecoveringConversationHandle(
         first,
+        toolCallsOf: nativeToolCalls,
         reopen: (messagesJson) async {
           final c = _Conversation('rebuilt', seed: messagesJson);
           reopened.add(c);
@@ -564,6 +820,7 @@ void main() {
         'rebuilt, not rewound: its reply is not known in time', () async {
       handle = RecoveringConversationHandle(
         first,
+        toolCallsOf: nativeToolCalls,
         reopen: (messagesJson) async {
           final c = _Conversation('rebuilt', seed: messagesJson);
           reopened.add(c);
@@ -683,6 +940,7 @@ void main() {
         'one is not cut off and nothing is rebuilt', () async {
       handle = RecoveringConversationHandle(
         first,
+        toolCallsOf: nativeToolCalls,
         reopen: (messagesJson) async {
           final c = _Conversation('rebuilt', seed: messagesJson);
           reopened.add(c);
@@ -759,6 +1017,7 @@ void main() {
         'wind-down bound, instead of rebuilding under it', () async {
       handle = RecoveringConversationHandle(
         first,
+        toolCallsOf: nativeToolCalls,
         reopen: (messagesJson) async {
           final c = _Conversation('rebuilt', seed: messagesJson);
           reopened.add(c);
@@ -865,6 +1124,7 @@ void main() {
         'refused input is not in', () async {
       handle = RecoveringConversationHandle(
         first,
+        toolCallsOf: nativeToolCalls,
         reopen: (messagesJson) async {
           final c = _Conversation('rebuilt', seed: messagesJson);
           reopened.add(c);
@@ -912,6 +1172,7 @@ void main() {
       () async {
         handle = RecoveringConversationHandle(
           first,
+          toolCallsOf: nativeToolCalls,
           reopen: (messagesJson) async {
             final c = _Conversation(
               'rebuilt ${reopened.length}',

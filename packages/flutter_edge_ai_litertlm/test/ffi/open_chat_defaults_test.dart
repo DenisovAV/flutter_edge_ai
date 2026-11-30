@@ -1,15 +1,17 @@
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/ffi_inference_model.dart';
-import 'package:flutter_edge_ai_litertlm/src/ffi/litert_lm_client.dart';
+import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
+import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:litertlm_dart/internal.dart' hide ActivationDataType;
+import 'ffi_test_support.dart';
 
 /// No native layer: openSession on the FFI engine makes no native call.
 class _Client extends LiteRtLmFfiClient {
   @override
-  SamplingParams get bundleSampler => const SamplingParams();
+  BundleSampler get bundleSampler => const BundleSampler();
 }
 
-FfiInferenceModel _model() => FfiInferenceModel(
+FfiInferenceModel _model() => ffiModelForClient(
   ffiClient: _Client(),
   maxTokens: 1024,
   modelType: ModelType.qwen3,
@@ -44,7 +46,7 @@ void main() {
   });
 
   test('openSession still counts against maxConcurrentSessions', () async {
-    final model = FfiInferenceModel(
+    final model = ffiModelForClient(
       ffiClient: _Client(),
       maxTokens: 1024,
       modelType: ModelType.qwen3,

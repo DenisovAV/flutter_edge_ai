@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_example/chat_screen.dart';
@@ -7,6 +6,7 @@ import 'package:flutter_edge_ai_example/services/downloaded_model_deleter.dart';
 import 'package:flutter_edge_ai_example/services/downloaded_model_loader.dart';
 import 'package:flutter_edge_ai_example/utils/installed_model_lookup.dart';
 import 'package:flutter_edge_ai_example/utils/platform_io_helper.dart';
+import 'package:material_ui/material_ui.dart';
 
 class _DownloadedModelEntry {
   const _DownloadedModelEntry({
@@ -114,6 +114,8 @@ class _DownloadedModelsScreenState extends State<DownloadedModelsScreen> {
 
     final deletesTokenizerToo =
         await DownloadedModelDeleter.willUninstallTokenizer(entry.id);
+    final deletesModelToo =
+        DownloadedModelDeleter.willUninstallModelWithTokenizer(entry.id);
     if (!mounted) return;
 
     final confirmed = await showDialog<bool>(
@@ -121,7 +123,10 @@ class _DownloadedModelsScreenState extends State<DownloadedModelsScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Delete model?'),
         content: Text(
-          deletesTokenizerToo
+          deletesModelToo
+              ? 'Remove ${entry.displayName} and the active embedding model '
+                    'that uses it from this device?'
+              : deletesTokenizerToo
               ? 'Remove ${entry.displayName} and its tokenizer from this device?'
               : 'Remove ${entry.displayName} from this device?',
         ),

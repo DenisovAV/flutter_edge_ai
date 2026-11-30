@@ -43,6 +43,39 @@ only the engines, stores and features your app uses — see
   storage. See [Embeddings & RAG](/docs/embeddings-and-rag).
 - **Web Persistent Caching:** Models persist across browser restarts using the Cache API (Web only).
 
+## What's new in 2.7
+
+- **Saving a conversation** (`flutter_edge_ai` 2.7.0): `MessageTranscriptCodec`
+  writes a list of `Message`s as versioned JSON and reads it back. See
+  [Saving a conversation](#saving-a-conversation).
+- **Hugging Face resolvers per role** (`flutter_edge_ai` 2.7.0): a resolver
+  declares the role it serves, and `installEmbedder().fromHuggingFace` installs
+  an embedder. See [Migration](/docs/migration).
+- **Web downloads** (`flutter_edge_ai` 2.7.0): downloads stream into the Cache
+  API, and `--wasm` builds install models over 1 GiB.
+- **Text and hybrid search** (`flutter_edge_ai_rag` 1.2.0,
+  `flutter_edge_ai_sqlite` 2.2.0): `searchText`, `searchHybrid` (RRF) and
+  `VectorStoreSpec.enableTextSearch`, with SQLite FTS5 on every platform. See
+  [Text and hybrid search](/docs/embeddings-and-rag#text-and-hybrid-search).
+- **Remove documents by filter** (`flutter_edge_ai_rag` 1.3.0,
+  `flutter_edge_ai_sqlite` 2.3.0, `flutter_edge_ai_qdrant` 2.3.0):
+  `RagIndex.removeWhere(filter)` removes every matching document and returns
+  the count. See [Embeddings & RAG](/docs/embeddings-and-rag).
+- **A synced RAG store** (`flutter_edge_ai_any` 0.1.0, experimental, native
+  only): a `flutter_edge_ai_rag` location that syncs end-to-end encrypted
+  between one user's devices over any-sync, LAN only for now. See
+  [Synced store](/docs/embeddings-and-rag#synced-store-any-sync-experimental).
+- **`litertlm_dart`** (`flutter_edge_ai_litertlm` 1.21.0): the LiteRT-LM
+  runtime and its native build hook moved to this package, so NPU flags go
+  under `hooks: user_defines: litertlm_dart:`. On Android, Gemma 4 on the GPU
+  stays at FP16 above 2,048 tokens, and a GPU turn that fails names the CPU
+  (see [Troubleshooting](/docs/troubleshooting#android)). See
+  [Migration](/docs/migration).
+- **ONNX response formats on Windows x64** (`flutter_edge_ai_onnx` 0.10.0, on
+  ORT-GenAI 0.20.0) and on Linux x64 (0.10.1). See [ONNX](/docs/onnx).
+- **llama.cpp** (`flutter_edge_ai_llama` 0.2.0): llamadart `^0.20.1` with
+  Apple companion 0.20.1. See [llama.cpp](/docs/llama).
+
 ## What's new in 2.6
 
 - **Typed JSON replies** (`flutter_edge_ai` 2.6.0): `openSession` and
@@ -85,8 +118,8 @@ only the engines, stores and features your app uses — see
   otherwise. ORT-GenAI 0.17.0. See [ONNX](/docs/onnx).
 - **Windows memory diagnostics** (`flutter_edge_ai_diagnostics` 0.6.0):
   `memorySnapshot()` on Windows. See [Diagnostics](/docs/diagnostics).
-- **llama.cpp on llamadart 0.17.5** (`flutter_edge_ai_llama` 0.0.6), with
-  Apple companion 0.17.3. See [llama.cpp](/docs/llama).
+- **llama.cpp on llamadart 0.17.5** (`flutter_edge_ai_llama` 0.0.6; superseded by
+  0.2.0 on `^0.20.1`), with Apple companion 0.17.3. See [llama.cpp](/docs/llama).
 
 ## What's new in 2.4
 
@@ -142,7 +175,8 @@ Upgrading from 2.3: see [Migration](/docs/migration).
   `flutter_edge_ai_llama`, on pub.dev since 0.0.1.
 - **EmbeddingGemma 2 on an Intel NPU** (`flutter_edge_ai_litertlm` 1.13.2): the
   Panther Lake bundles load on Windows x64 with
-  `preferredBackend: PreferredBackend.npu` (not yet run on an Intel NPU). See
+  `preferredBackend: PreferredBackend.npu` (not run on an Intel NPU at that
+  release; the 270m has since run on a Panther Lake PC). See
   [Embeddings & RAG](/docs/embeddings-and-rag#embeddinggemma-2-on-an-intel-npu).
 - **Audio turns** (`flutter_edge_ai_speech` 0.5.7, `flutter_edge_ai_agent`
   0.2.10): `VoiceSession.runAudioTurn` gives the model the recording itself,
@@ -165,7 +199,8 @@ Upgrading from 2.3: see [Migration](/docs/migration).
   [Embeddings & RAG](/docs/embeddings-and-rag#embeddinggemma-2-audio-and-combined-inputs).
 - **EmbeddingGemma 2 on the Web** (`flutter_edge_ai_litertlm` 1.13.1): text
   and images in the browser through `@litert-lm/core`, on WebGPU (the
-  browser needs it), and from 1.13.2 audio and combined inputs; add `window.EmbeddingEngine = m.EmbeddingEngine;` to
+  browser needs it), and from 1.13.2 audio and combined inputs; add the
+  `@litert-lm/core` module script (`window.litertLm = m;`) to
   `web/index.html`. See
   [Installation → Web](/docs/installation#web).
 - **EmbeddingGemma 2 images** (`flutter_edge_ai_litertlm` 1.13.1): the 440m
@@ -207,7 +242,8 @@ Upgrading from 2.3: see [Migration](/docs/migration).
   (breaking); `ModelRuntimeDefaults.isThinking` is
   `thinkingDeclared`. New `ModelType.qwen35`. See [Migration](/docs/migration).
 - **Qualcomm NPU is opt-in** (`flutter_edge_ai_litertlm` 1.10.0): set
-  `qualcomm_npu: true` under `hooks: user_defines: flutter_edge_ai_litertlm:`,
+  `qualcomm_npu: true` under `hooks: user_defines: litertlm_dart:`
+  (`flutter_edge_ai_litertlm:` before 1.21.0),
   and the build hook fetches Qualcomm's QNN runtime. The same flag now covers
   **Qualcomm Linux arm64** boards. See [LiteRT-LM](/docs/litertlm).
 - **LiteRT-LM v0.18.0** (`native-v0.18.0-d`). Apple's Metal accelerator ships as
@@ -530,8 +566,9 @@ each on macOS CPU/Metal, Linux and Windows CPU, Android Adreno/Mali, Qualcomm or
 Google Tensor NPUs on Android, and Intel NPUs on Windows. Linux Vulkan, Windows
 D3D12, iOS, Android CPU/PowerVR/MediaTek, and unverified Linux arm64
 accelerators instead use virtual sessions that replay full messages, including
-media, into one shared conversation. The web runtime is also virtual but
-remains text-only.
+media, into one shared conversation. On the web each session has its own
+`@litert-lm/core` conversation, rebuilt from its history after a stop
+mid-reply.
 Hybrid models such as LFM2 rebuild from full messages when recovery is needed
 and never rewind.
 
@@ -620,6 +657,41 @@ A reported close keeps partial text, then a plain core-managed chat throws
 `IncompleteStructuredOutputException`, including `outputLimit`, a clean
 `contextLimit`, `stopped`, and `closed`.
 
+### Saving a conversation
+
+`MessageTranscriptCodec` writes a list of messages, such as `chat.fullHistory`,
+as versioned JSON and reads it back; a decoded message is `==` to the one saved
+when its tool-call arguments are JSON values. It saves the messages only, not
+the chat's system instruction, tools or response format: open the chat with
+your own configuration and replay the messages. The model's context is rebuilt
+from them, not restored.
+
+```dart
+import 'dart:convert';
+
+const codec = MessageTranscriptCodec();
+final json = jsonEncode(await codec.encode(chat.fullHistory));
+// later, on a chat opened with the same system instruction and tools:
+final messages = await codec.decode(jsonDecode(json));
+await chat.clearHistory(replayHistory: messages);
+```
+
+Replay what `fullHistory` returned, not a display list: `systemInfo` and
+`thinking` messages are not model input, and the llama engine refuses
+`systemInfo`. Numbers come back as JSON numbers: compiled to JavaScript, `1.0`
+reads as `1`, and integers past 2^53 lose precision. `encode` throws
+`ArgumentError` for a tool-call argument JSON cannot hold (a `BigInt`, a
+`DateTime`, NaN, a non-string key, a cycle).
+
+Media is written inline as base64, which makes the JSON about a third larger
+than the media. Pass `writeMedia` to store each buffer yourself and return a
+reference, and `readMedia` to resolve it on decode. The writer gets the media
+type and the field's path, such as `messages[3].images[0]`; the path changes
+when a message is deleted, so build the reference from a content hash of the
+bytes such as SHA-256 (not `bytes.hashCode`, which hashes the object), or the
+path plus an id new for each save. Decoding is strict: another format version,
+a missing or an extra key is a `FormatException`.
+
 ## Managing Installed Models
 
 ### Installing again
@@ -650,8 +722,11 @@ request already running finishes, and later calls on it throw. The next
 `getActive*()` call throws until a model is installed again, and then builds a
 new one.
 
-To delete an inference model, or any model by filename, use `uninstallModel()`.
-When the file belongs to the active inference model (the model or its LoRA), it
+To delete an inference model, or a file no active embedder, speech-to-text or
+text-to-speech model reads, use `uninstallModel()`; a file one of those reads is
+refused with a `StateError` (use `uninstallEmbedder()`, `uninstallStt()` or
+`uninstallTts()`). When the file belongs to the active inference model (the
+model or its LoRA), it
 also clears the active inference identity: `hasActiveModel()` is false and
 `getActiveModel()` throws `NoActiveModelError` instead of handing out the model
 of a deleted file. A directory model (ORT-GenAI, installed with

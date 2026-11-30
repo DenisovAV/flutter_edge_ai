@@ -1,3 +1,28 @@
+## Unreleased
+- Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`; such a spec is `isSelfContained`), and may run on the caller's isolate.
+- **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
+- **Breaking:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.
+- `InferenceChat` counts the user's text and every image, and trims before a turn too (#821).
+- Web uninstalls delete the model's Cache API entry or OPFS file, not only its record.
+- **Breaking:** `uninstallModel` refuses another active role's file; use `uninstallEmbedder`/`Stt`/`Tts`.
+
+## 2.8.0
+- **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.
+
+## 2.7.2
+- `DeciderAnswer.confidence` docs: it equals Jev's confidence for Choice answers only.
+- Package skills: web `.litertlm` on `@litert-lm/core` 0.19.0 with `gemma4E2bIt.webGpu`.
+
+## 2.7.1
+- Package skills match 2.7.0: llamadart companion 0.20.1, catalog installs, web cacheApi, EG2 GPU measurements.
+
+## 2.7.0
+- Hugging Face resolvers per role: `type`, `family`, `tokenizerFile`, `installEmbedder().fromHuggingFace`, runtime defaults for every role.
+- `Message.hashCode` hashes media by content like `==`, which now compares `images` by content too (#823).
+- Qwen3's ` /no_think` stays out of `fullHistory`; a replayed chat sends it once per turn.
+- `MessageTranscriptCodec` saves a list of `Message`s as versioned JSON and reads it back (#824).
+- Web: downloads stream into the Cache API; `--wasm` installs models over 1 GiB.
+
 ## 2.6.0
 - `createSession`, `createChat`, `session` and `chat` are deprecated until 3.0.0.
 - Engine SPI owns sessions, chat resolution, turn hooks and failed-turn rollback (#770).

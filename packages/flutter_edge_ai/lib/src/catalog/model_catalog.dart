@@ -194,8 +194,9 @@ abstract base class EmbedderVariant extends CatalogVariant {
   /// The vector dimension.
   int get dimension;
 
-  /// The longest input in tokens.
-  int get maxInputTokens;
+  /// The longest input in tokens; null when the model has no token bound
+  /// (an image-only model). Never a sentinel number.
+  int? get maxInputTokens;
 
   /// What the variant embeds.
   Set<EmbeddingModality> get modalities;
@@ -203,6 +204,14 @@ abstract base class EmbedderVariant extends CatalogVariant {
   /// The backend to open it on: [PreferredBackend.npu] for a build compiled
   /// for an NPU, null otherwise.
   PreferredBackend? get preferredBackend => null;
+
+  /// What to open the model with: pass it as `defaults:` to
+  /// `FlutterEdgeAi.getActiveEmbedder`. By default [preferredBackend] and
+  /// nothing else; a subclass may say more. To change the backend, override
+  /// [preferredBackend], not the backend inside this getter, so the two
+  /// never disagree.
+  ModelRuntimeDefaults get runtimeDefaults =>
+      ModelRuntimeDefaults(preferredBackend: preferredBackend);
 
   /// [model] and [tokenizer], which is what the installer downloads; not
   /// overridable.
@@ -225,6 +234,18 @@ abstract base class SttVariant extends CatalogVariant {
   /// The tokenizer file.
   ModelArtifact get tokenizer;
 
+  /// What to open the model with: pass it as `defaults:` to
+  /// `FlutterEdgeAi.getActiveStt`. Empty by default (the SDK defaults); a
+  /// subclass may say more.
+  ModelRuntimeDefaults get runtimeDefaults => const ModelRuntimeDefaults();
+
+  /// Whether the recognizer this build loads into streams (its
+  /// `SpeechRecognizer.streaming` is not null) on every backend it runs on here
+  /// ([backendsHere], this platform), so an app can pick a model for
+  /// streaming before installing it. False when any of them cannot stream;
+  /// false unless a subclass says so.
+  bool get supportsStreaming => false;
+
   /// [model] and [tokenizer], which is what the installer downloads; not
   /// overridable.
   @nonVirtual
@@ -246,6 +267,18 @@ abstract base class TtsVariant extends CatalogVariant {
 
   /// The pinned URL the bundle's files are fetched under.
   String get baseUrl;
+
+  /// What to open the model with: pass it as `defaults:` to
+  /// `FlutterEdgeAi.getActiveTts`. Empty by default (the SDK defaults); a
+  /// subclass may say more.
+  ModelRuntimeDefaults get runtimeDefaults => const ModelRuntimeDefaults();
+
+  /// Whether the synthesizer this build loads into streams (its
+  /// `SpeechSynthesizer.supportsStreaming`) on every backend it runs on here
+  /// ([backendsHere], this platform), so an app can pick a voice for
+  /// streaming before installing it. False when any of them cannot stream;
+  /// false unless a subclass says so.
+  bool get supportsStreaming => false;
 }
 
 /// A list of models, as one package or `FlutterEdgeAi.catalog` offers them.

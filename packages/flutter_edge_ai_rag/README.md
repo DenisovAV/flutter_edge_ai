@@ -14,10 +14,10 @@ Add this package and at least one storage provider:
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.6.0
-  flutter_edge_ai_rag: ^1.1.2
-  flutter_edge_ai_sqlite: ^2.1.1   # all six platforms; needs Flutter 3.47
-  # or flutter_edge_ai_qdrant: ^2.1.1 (native only)
+  flutter_edge_ai: ^2.7.0
+  flutter_edge_ai_rag: ^1.3.0
+  flutter_edge_ai_sqlite: ^2.3.0   # all six platforms; needs Flutter 3.47
+  # or flutter_edge_ai_qdrant: ^2.3.0 (native only)
 ```
 
 > **1.1.0 needs `flutter_edge_ai` 2.3.0 and the 2.1.0 stores.** Upgrade every
@@ -156,6 +156,71 @@ final vectors = await rag.openVectors(
 
 `addVector` and `searchVector` also work on an index opened with an embedder.
 
+## Removing documents by filter
+
+`removeWhere` (rag 1.3.0, sqlite 2.3.0, qdrant 2.3.0) removes every document
+whose metadata matches a `Filter` and returns how many it removed. Only fields
+declared in `filterSchema` can be used, so re-indexing a file needs a field
+such as `source` set on every chunk added from it:
+
+```dart
+final removed = await index.removeWhere(
+  Filter(must: [FieldEquals(key: 'source', value: 'notes/a.md')]),
+);
+```
+
+An empty filter throws `ArgumentError` (use `clear()` to remove everything),
+and so does one that constrains nothing: a range with no bound, a range on a
+non-number field, excluding an empty set.
+It runs with no other operation on the index, so the count is exactly what was
+removed, and a removed document also leaves the text index. A store that does
+not implement it throws `UnsupportedError`.
+
+## Text and hybrid search
+
+A text index ranks documents by the words they contain, which finds names,
+codes and rare terms an embedding can miss. Open a text location with
+`enableTextSearch: true` (the provider must support it: `flutter_edge_ai_sqlite`
+and `flutter_edge_ai_qdrant` from 2.2.0 do; with one that does not, the open
+fails rather than dropping to vector-only search):
+
+```dart
+final index = await rag.open(
+  spec: VectorStoreSpec(
+    providerId: 'sqlite',
+    location: await ragLocation('notes.db'),
+    enableTextSearch: true,
+  ),
+  embedder: embedder,
+);
+
+// Text only: ranked by the store's text relevance (higher is better).
+final byWords = await index.searchText(text: 'invoice 2024-117');
+
+// Hybrid: a vector search and a text search, fused with Reciprocal Rank Fusion.
+final hits = await index.searchHybrid(text: 'unpaid invoice from March');
+for (final hit in hits) {
+  print('${hit.id} rrf=${hit.rrfScore} '
+      'vector=#${hit.vectorRank} text=#${hit.textRank}');
+}
+```
+
+- `text` is plain user text, never a query syntax.
+- `relevanceScore` has no fixed scale and is comparable only within one call;
+  it is not a cosine similarity. Text and hybrid search take no `threshold`:
+  filter on `vectorSimilarity` or `relevanceScore` yourself.
+- `searchHybrid` ranks `max(4 × topK, 20)` candidates per leg, keeps every
+  vector candidate whatever its similarity, and orders by `rrfScore`
+  (`RrfFusion(k: 60)` by default), then by id. A null `vectorRank` or
+  `textRank` means "outside that leg's candidates", not "no match".
+- `filter` applies to both legs. Both legs see the same documents: no `add` or
+  `remove` of the index runs between them.
+- `searchText` and `searchHybridVector` (with a precomputed vector) also work
+  on an `openVectors` index.
+- Text documents only. The flag is a property of the location: once its text
+  index exists, every later open keeps it up to date, with or without the
+  flag.
+
 ## A custom embedder
 
 An independent text pipeline supplies its own borrowed embedder. It maps the
@@ -262,8 +327,8 @@ final migrated = await rag.openVectors(
 ## Ownership and durability
 
 `RagIndex` owns and closes its vector store. The embedder is always borrowed.
-Normal reads and writes may overlap; `flush`, `clear`, and `dispose` are
-exclusive barriers. Dispose rejects new work immediately and waits for work
+Normal reads and writes may overlap; `flush`, `clear`, `removeWhere`, and
+`dispose` are exclusive barriers. Dispose rejects new work immediately and waits for work
 already accepted by the index. `clear()` removes documents but intentionally
 keeps the persistent binding: one location remains one embedding space and one
 document modality for its lifetime.
@@ -310,3 +375,18 @@ The binding is stored so that every version, old and new, reads it safely:
 "Corrupt" and "newer version" are `VectorStoreException`s. The
 `VectorStoreBinding` dartdoc carries the same table and the one accepted limit
 of the encoding.
+
+Text search is optional. A store that implements it overrides
+`supportsTextSearch` (true for the store type; it is read before
+`initialize`, so a store without it creates nothing for a spec it cannot
+serve) and `searchText`. It reads `VectorStoreSpec.enableTextSearch` in
+`createStore`, creates the location's text index when the flag is set, and
+keeps an existing text index in step with every write either way. Hybrid
+search and fusion live in `RagIndex`, so the store implements only the text
+leg.
+
+Removing by filter is optional too. A store that implements it overrides
+`supportsRemoveWhere` and `removeDocumentsWhere`, which returns the number of
+documents removed and drops them from the text index as well. `RagIndex`
+passes it only a non-empty filter whose fields are all declared, with no other
+operation running; the default throws `UnsupportedError`.

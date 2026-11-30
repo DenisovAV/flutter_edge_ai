@@ -49,8 +49,9 @@ class RuntimeConfig {
 
   /// Resolved on-disk path to the tokenizer. Used by embedding and STT
   /// backends; null for inference, and null for a self-contained embedder
-  /// (`EmbeddingModelSpec.isSelfContained`, e.g. a `.litertlm` bundle that
-  /// carries its own tokenizer). The spec carries source *identities*
+  /// (`EmbeddingModelSpec.isSelfContained`: a `.litertlm` or `.gguf` bundle
+  /// that carries its own tokenizer, or a file its backend reads without
+  /// one). The spec carries source *identities*
   /// (network/asset/file); core resolves them to on-disk paths via the model
   /// manager and passes the resolved tokenizer path here (install-vs-runtime
   /// separation).

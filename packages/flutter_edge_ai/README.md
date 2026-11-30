@@ -32,7 +32,7 @@ runtimes and stores your app uses.
 - **Embeddings and on-device RAG:** text, image and audio embeddings (EmbeddingGemma 2 and 1, Gecko, ONNX models — [models](https://flutteredge.ai/docs/models)) with nine task types, stored in Qdrant Edge or SQLite + `sqlite-vec`, payload filters included.
 - **Speech:** on-device STT, TTS and a push-to-talk voice loop.
 - **Agent skills:** `SKILL.md` tools the model invokes through function calling.
-- **Model management:** installs from the network, assets, bundled files or local paths; Hugging Face installs in one call; retries, typed download errors, LoRA weights (MediaPipe `.task` models, and GGUF models through llama.cpp on native platforms).
+- **Model management:** installs from the network, assets, bundled files or local paths; Hugging Face installs in one call; retries, typed download errors, LoRA weights (MediaPipe `.task` models; natively also `.litertlm` models exported with LoRA inputs, and GGUF models through llama.cpp).
 - **Genkit** integration for on-device and hybrid cloud flows.
 
 ## Packages
@@ -63,7 +63,7 @@ Core registers no engine. Add `flutter_edge_ai` plus what your app needs:
 | llama.cpp (`.gguf`) ³ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ |
 | Built-in AI | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 
-¹ Web `.litertlm` takes text input only — an image or audio message throws `UnsupportedError`; function calling and thinking work.
+¹ Web `.litertlm` runs on `@litert-lm/core` 0.20.0: text, function calling and thinking, and images and audio with Gemma 4 E2B's GPU export loaded with `supportImage`/`supportAudio` (without them an image or audio message throws `UnsupportedError`).
 
 ² CPU only: a GPU `.task` does not load on iOS; use a `.litertlm` for the iOS GPU.
 
@@ -80,8 +80,8 @@ ONNX is `x86_64` only. Details, GPU backends and per-feature limits:
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.6.0
-  flutter_edge_ai_litertlm: ^1.20.0   # or any other engine from the table
+  flutter_edge_ai: ^2.8.0
+  flutter_edge_ai_litertlm: ^1.22.1   # or any other engine from the table
 ```
 
 > **Upgrade every flutter_edge_ai package together.** Minimum versions with
@@ -153,15 +153,15 @@ macOS 14 or later: set the app's deployment target to 14.0 (Xcode → Runner
 target → General → Minimum Deployments, and `platform :osx, '14.0'` in
 `macos/Podfile` if the app has one).
 
-With Flutter's default Swift Package Manager on, that is all: from
-`flutter_edge_ai_litertlm` 1.19.0 its Swift package brings LiteRT-LM's companion
-libraries into the app ([why](https://flutteredge.ai/docs/desktop#macos)).
+From `flutter_edge_ai_litertlm` 1.22.0 that is all, with Swift Package
+Manager on or off: `libLiteRtLm` carries the tool-call constraints and the
+Metal accelerator itself, so no companion library is staged ([details](https://flutteredge.ai/docs/desktop#macos)).
 
-An app with Swift Package Manager off (`enable-swift-package-manager: false`
-under `flutter: config:` in `pubspec.yaml`) gets them from `macos/Podfile`:
-replace its `post_install` block with the one below, keeping any lines of your
-own inside it; the next build runs `pod install` itself. Without it the first
-model load fails with `LiteRT-LM did not load on macOS`.
+Up to 1.21.3 an app with Swift Package Manager off
+(`enable-swift-package-manager: false` under `flutter: config:` in
+`pubspec.yaml`) got them from the `post_install` block of `macos/Podfile`
+below. An app that has it keeps building on 1.22.0, its script now a no-op,
+and can remove it.
 
 ```ruby
 post_install do |installer|
@@ -251,8 +251,8 @@ Add to `macos/Runner/DebugProfile.entitlements` and `Release.entitlements`:
 <true/>
 ```
 
-With Swift Package Manager off, also add
-`com.apple.security.cs.disable-library-validation`: the Podfile block signs the
+Up to 1.21.3, with Swift Package Manager off, also add
+`com.apple.security.cs.disable-library-validation`: the Podfile block signed the
 companion libraries ad hoc, which Hardened Runtime refuses without it.
 
 ### Windows and Linux
@@ -432,6 +432,41 @@ ships, else the defaults its family publishes (`SamplingParams.forModelType`),
 else `topK: 40`. Pass `topK: 1` for greedy decoding. What each engine reads,
 and why `.litertlm` keeps the first session's values:
 [Sampling](https://flutteredge.ai/docs/getting-started#sampling).
+
+### Saving a conversation
+
+`MessageTranscriptCodec` writes a list of messages, such as `chat.fullHistory`,
+as versioned JSON and reads it back; a decoded message is `==` to the one saved
+when its tool-call arguments are JSON values. It saves the messages only, not
+the chat's system instruction, tools or response format: open the chat with
+your own configuration and replay the messages. The model's context is rebuilt
+from them, not restored.
+
+```dart
+import 'dart:convert';
+
+const codec = MessageTranscriptCodec();
+final json = jsonEncode(await codec.encode(chat.fullHistory));
+// later, on a chat opened with the same system instruction and tools:
+final messages = await codec.decode(jsonDecode(json));
+await chat.clearHistory(replayHistory: messages);
+```
+
+Replay what `fullHistory` returned, not a display list: `systemInfo` and
+`thinking` messages are not model input, and the llama engine refuses
+`systemInfo`. Numbers come back as JSON numbers: compiled to JavaScript, `1.0`
+reads as `1`, and integers past 2^53 lose precision. `encode` throws
+`ArgumentError` for a tool-call argument JSON cannot hold (a `BigInt`, a
+`DateTime`, NaN, a non-string key, a cycle).
+
+Media is written inline as base64, which makes the JSON about a third larger
+than the media. Pass `writeMedia` to store each buffer yourself and return a
+reference, and `readMedia` to resolve it on decode. The writer gets the media
+type and the field's path, such as `messages[3].images[0]`; the path changes
+when a message is deleted, so build the reference from a content hash of the
+bytes such as SHA-256 (not `bytes.hashCode`, which hashes the object), or the
+path plus an id new for each save. Decoding is strict: another format version,
+a missing or an extra key is a `FormatException`.
 
 ### Decide (experimental)
 

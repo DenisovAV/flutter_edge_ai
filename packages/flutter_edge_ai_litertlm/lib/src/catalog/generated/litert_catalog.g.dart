@@ -412,9 +412,6 @@ final class LiteRtLmGemma3_1bIt extends LiteRtLmModel {
   LiteRtLmVariant get q4Ekv4096 => _gemma3_1bIt$q4Ekv4096;
 
   /// `Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm`, 1.03 GB.
-  @Deprecated(
-    'Withheld: MediaTek NPU is refused from flutter_edge_ai_litertlm 1.20.0 on LiteRT-LM 0.19 because the vendor dispatch does not export LiteRtDispatchQueryInterface and an MT6989 conversation returned an empty second message (decision K). Version 1.19.x ran this build. (https://github.com/google-ai-edge/LiteRT-LM/issues/4256) It runs nowhere (backendsHere is empty); kept so code that names it still compiles.',
-  )
   LiteRtLmVariant get npuMt6989 => _gemma3_1bIt$npuMt6989;
 
   /// `Gemma3-1B-IT_q4_ekv1280_mt6991.litertlm`, 1.03 GB.
@@ -487,7 +484,6 @@ const _gemma3_1bIt$npuMt6989 = LiteRtLmVariant._(
   textBackends: {PreferredBackend.npu},
   npuTarget: LiteRtLmNpuTarget(vendor: 'MediaTek', soc: 'mt6989'),
   requiredMaxTokens: 1280,
-  withheld: {PreferredBackend.cpu, PreferredBackend.gpu, PreferredBackend.npu},
 );
 
 const _gemma3_1bIt$npuMt6991 = LiteRtLmVariant._(
@@ -945,6 +941,7 @@ final class LiteRtLmGemma4E2bIt extends LiteRtLmModel {
           _gemma4E2bIt$generic,
           _gemma4E2bIt$gpu,
           _gemma4E2bIt$web,
+          _gemma4E2bIt$webGpu,
           _gemma4E2bIt$npuTensorG5,
           _gemma4E2bIt$npuTensorG6,
           _gemma4E2bIt$npuLnl,
@@ -958,10 +955,19 @@ final class LiteRtLmGemma4E2bIt extends LiteRtLmModel {
   LiteRtLmVariant get generic => _gemma4E2bIt$generic;
 
   /// `gemma-4-E2B-it-gpu.litertlm`, 2.01 GB.
+  @Deprecated(
+    'Withheld: A GPU-artisan build, for LiteRT-LM\'s Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it ("No available engine for backend GPU_ARTISAN"). Use the generic variant. (https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212) It runs nowhere (backendsHere is empty); kept so code that names it still compiles.',
+  )
   LiteRtLmVariant get gpu => _gemma4E2bIt$gpu;
 
   /// `gemma-4-E2B-it-web.litertlm`, 2.01 GB.
+  @Deprecated(
+    'Withheld: On @litert-lm/core 0.19.0 this web export (uploaded 2026-05-19) answers a tool result with an empty reply (web_function_calling_test.dart case 5, run with --dart-define=WEB_MODEL_URL set to this file\'s URL, 2 of 2 runs, 2026-11-23; the suite\'s default is the web-gpu file; measured in pull request 872, no issue records it). Use the web-gpu variant. (https://github.com/DenisovAV/flutter_edge_ai/pull/872) It runs nowhere (backendsHere is empty); kept so code that names it still compiles.',
+  )
   LiteRtLmVariant get web => _gemma4E2bIt$web;
+
+  /// `gemma-4-E2B-it-gpu.litertlm`, 2.34 GB.
+  LiteRtLmVariant get webGpu => _gemma4E2bIt$webGpu;
 
   /// `gemma-4-E2B-it_Google_Tensor_G5.litertlm`, 3.11 GB.
   LiteRtLmVariant get npuTensorG5 => _gemma4E2bIt$npuTensorG5;
@@ -1032,6 +1038,7 @@ const _gemma4E2bIt$gpu = LiteRtLmVariant._(
   supportsThinking: true,
   isWebBundle: false,
   textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.cpu, PreferredBackend.gpu, PreferredBackend.npu},
 );
 
 const _gemma4E2bIt$web = LiteRtLmVariant._(
@@ -1054,6 +1061,33 @@ const _gemma4E2bIt$web = LiteRtLmVariant._(
   ),
   supportsImage: false,
   supportsAudio: false,
+  supportsFunctionCalls: true,
+  supportsThinking: true,
+  isWebBundle: true,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.cpu, PreferredBackend.gpu, PreferredBackend.npu},
+);
+
+const _gemma4E2bIt$webGpu = LiteRtLmVariant._(
+  id: 'gemma-4-e2b-it/web-gpu',
+  modelId: 'gemma-4-e2b-it',
+  file: ModelArtifact(
+    repo: 'litert-community/gemma-4-E2B-it-litert-lm',
+    revision: 'cccc664ea93091c52eeb7867ad4e5466357e14f3',
+    path: 'gemma-4-E2B-it-gpu.litertlm',
+    sha256: 'd3cfec6ae2e027a994e51366d44dbf522ec7531a4a35fbbfcd3e9cc9b927afc1',
+    sizeBytes: 2340870772,
+    installFilename: 'gemma-4-E2B-it-gpu__rev-cccc664ea930.litertlm',
+  ),
+  modelType: ModelType.gemma4,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: true,
+    supportAudio: true,
+  ),
+  supportsImage: true,
+  supportsAudio: true,
   supportsFunctionCalls: true,
   supportsThinking: true,
   isWebBundle: true,
@@ -1249,9 +1283,15 @@ final class LiteRtLmGemma4E4bIt extends LiteRtLmModel {
   LiteRtLmVariant get generic => _gemma4E4bIt$generic;
 
   /// `gemma-4-E4B-it-gpu.litertlm`, 2.97 GB.
+  @Deprecated(
+    'Withheld: A GPU-artisan build, for LiteRT-LM\'s Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it ("No available engine for backend GPU_ARTISAN"). Use the generic variant. (https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212) It runs nowhere (backendsHere is empty); kept so code that names it still compiles.',
+  )
   LiteRtLmVariant get gpu => _gemma4E4bIt$gpu;
 
   /// `gemma-4-E4B-it-web.litertlm`, 2.97 GB.
+  @Deprecated(
+    'Withheld: Untested on @litert-lm/core 0.19.0, not known to be broken. The Gemma 4 E2B web export uploaded the same day (2026-05-19) answers a tool result with an empty reply on 0.19.0 (measured 2026-11-23), so this one is withheld until a newer E4B web export is measured. (https://github.com/DenisovAV/flutter_edge_ai/pull/872) It runs nowhere (backendsHere is empty); kept so code that names it still compiles.',
+  )
   LiteRtLmVariant get web => _gemma4E4bIt$web;
 }
 
@@ -1305,6 +1345,7 @@ const _gemma4E4bIt$gpu = LiteRtLmVariant._(
   supportsThinking: true,
   isWebBundle: false,
   textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.cpu, PreferredBackend.gpu, PreferredBackend.npu},
 );
 
 const _gemma4E4bIt$web = LiteRtLmVariant._(
@@ -1331,6 +1372,7 @@ const _gemma4E4bIt$web = LiteRtLmVariant._(
   supportsThinking: true,
   isWebBundle: true,
   textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.cpu, PreferredBackend.gpu, PreferredBackend.npu},
 );
 
 /// LFM2.5 230M (`lfm2.5-230m`), other.
@@ -1684,6 +1726,9 @@ final class LiteRtLmQwen3_0_6b extends LiteRtLmModel {
   LiteRtLmVariant get standard => _qwen3_0_6b$standard;
 
   /// `qwen3_0_6b_mixed_int4.litertlm`, 498 MB.
+  @Deprecated(
+    'Withheld: Its chat template renders message content as empty, because LiteRT-LM passes content as a list of parts and the template reads it only as a string. Measured on macOS CPU (litertlm_dart 0.20.0+3, native-v0.20.0, 2026-11-29) - a user turn rendered as an empty user block and the model answered something else; with a system instruction the turn failed (the template adds a string to a sequence). The dynamic INT4 build, on another template, answered both. (https://github.com/DenisovAV/flutter_edge_ai/pull/903) It runs nowhere (backendsHere is empty); kept so code that names it still compiles.',
+  )
   LiteRtLmVariant get mixedInt4 => _qwen3_0_6b$mixedInt4;
 
   /// `Qwen3-0.6B.mediatek.mt6993.litertlm`, 1.20 GB.
@@ -1767,6 +1812,7 @@ const _qwen3_0_6b$mixedInt4 = LiteRtLmVariant._(
   supportsThinking: true,
   isWebBundle: false,
   textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.cpu, PreferredBackend.gpu, PreferredBackend.npu},
 );
 
 const _qwen3_0_6b$npuMt6993 = LiteRtLmVariant._(

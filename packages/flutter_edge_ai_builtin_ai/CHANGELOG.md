@@ -1,3 +1,6 @@
+## Unreleased
+- On the web, a chat's context window start is unknown: Chrome's Prompt API evicts by itself (#821).
+
 ## 0.4.3
 - `BuiltInAiHuggingFaceResolver` declares the `inference` role.
 

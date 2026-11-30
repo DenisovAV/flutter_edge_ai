@@ -1,5 +1,7 @@
 // These tests cover the legacy singleton lane alongside open sessions.
 // ignore_for_file: deprecated_member_use
+// The experimental context window is what these tests read.
+// ignore_for_file: experimental_member_use
 
 // The model is where the two flutter_edge_ai session lanes meet flutter_local_ai:
 // `createSession` keeps a singleton (replacing and closing its predecessor)
@@ -12,11 +14,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_edge_ai/engine.dart'
-    show ModelType, RuntimeConfig, Tool;
+    show ChatRequest, ChatTurnHooks, Message, ModelType, RuntimeConfig, Tool;
 import 'package:flutter_edge_ai_builtin_ai/flutter_edge_ai_builtin_ai.dart'
     show BuiltInAiEngine;
 import 'package:flutter_edge_ai_builtin_ai/src/builtin_ai_model.dart'
-    show BuiltInAiModel, resetSamplingWarnings;
+    show BuiltInAiChatTurnHooks, BuiltInAiModel, resetSamplingWarnings;
 import 'package:flutter_local_ai/flutter_local_ai.dart'
     show LocalAiModel, LocalAiTool, debugLocalAiHost;
 import 'package:flutter_local_ai/testing.dart' show FakeLocalAiHost;
@@ -245,6 +247,31 @@ void main() {
         expect(chat.supportImage, isTrue);
       },
     );
+
+    test('openChat reports core\'s own context window start, except on the '
+        'web, where Chrome evicts by itself', () async {
+      final model = await newModel();
+      final chat = await model.openChat();
+      await chat.addQuery(const Message(text: 'hi', isUser: true));
+      expect(chat.contextWindow.start, 0);
+      expect(chat.contextWindow.messages, hasLength(1));
+
+      final session = model.sessions.single;
+      expect(
+        BuiltInAiChatTurnHooks().contextWindowStart(session, coreStart: 3),
+        3,
+      );
+      final web = BuiltInAiChatTurnHooks(web: true);
+      expect(web.contextWindowStart(session, coreStart: 3), isNull);
+      expect(web.contextWindowStart(session, coreStart: 0), isNull);
+      expect(web, isA<ChatTurnHooks>());
+      // The model hands them to every chat it opens.
+      expect(
+        // ignore: invalid_use_of_protected_member
+        model.createChatTurnHooks(model.resolveChatRequest(ChatRequest())),
+        isA<BuiltInAiChatTurnHooks>(),
+      );
+    });
 
     test('openChat refuses audio, as createChat does', () async {
       final model = await newModel();

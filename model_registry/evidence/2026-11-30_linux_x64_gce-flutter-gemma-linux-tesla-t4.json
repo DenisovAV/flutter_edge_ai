@@ -1,0 +1,129 @@
+{
+  "schema_version": 2,
+  "date": "2026-11-30",
+  "host": "linux_x64",
+  "device": "GCE flutter-gemma-linux (Tesla T4)",
+  "commit": "6624844f3c0729dc72d2cc9d1371c5e4ce38ffb1",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.1",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "207691315ba167e894c784db489ab740a7e3b86b8e378fa83740af263270727e",
+  "log_sha256": "e028788b541398da59dcc37a267b4859c36c0050bcf2d7026032a5b6d3c60c87",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-740m/generic": {
+      "gpu": [
+        "golden text ranking"
+      ]
+    },
+    "embeddinggemma-2-text-270m/generic": {
+      "gpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "gpu": [
+        "golden text ranking"
+      ]
+    },
+    "functiongemma-270m-it/generic": {
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "gemma-3-1b-it/q4-ekv4096": {
+      "cpu": [
+        "text"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "gpu": [
+        "text",
+        "thinking"
+      ],
+      "cpu": [
+        "audio",
+        "text",
+        "vision"
+      ]
+    },
+    "inflect-nano-v2/bundle": {
+      "cpu": [
+        "synthesizes",
+        "synthesizes non-silent audio"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes",
+        "transcribes the bundled clip"
+      ],
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "moonshine-tiny/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "parakeet-ctc-0.6b/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ],
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "phi-4-mini-reasoning/generic": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "qwen2.5-1.5b-instruct/q8-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "qwen3-tts-0.6b/bundle": {
+      "cpu": [
+        "synthesizes"
+      ]
+    },
+    "smollm3-3b/q4-block32-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "whisper-base/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "whisper-tiny/f32": {
+      "cpu": [
+        "transcribes per-call language",
+        "transcribes the bundled clip"
+      ],
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "whisper-tiny/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

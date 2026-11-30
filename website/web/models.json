@@ -184,7 +184,9 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
         "status": "documented",
@@ -534,7 +536,9 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
         "status": "verified",
@@ -890,7 +894,9 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
         "status": "verified",
@@ -3010,8 +3016,9 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:261"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
         "status": "untested"
@@ -3794,7 +3801,9 @@
         "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:259-260"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_arm64": {
@@ -4399,13 +4408,13 @@
       "linux_x64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
-        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
-        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_arm64": {
@@ -5008,8 +5017,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:531"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_arm64": {
@@ -5463,12 +5473,14 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-27_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
-        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-27, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_arm64": {
@@ -5545,8 +5557,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:495-496"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_arm64": {
@@ -6281,11 +6294,14 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:497"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_arm64": {
@@ -7196,11 +7212,14 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:269"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_arm64": {
@@ -7358,11 +7377,14 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:263"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_arm64": {
@@ -7842,7 +7864,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_arm64": {
@@ -7923,11 +7947,14 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:266-267"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_arm64": {
@@ -8471,8 +8498,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:495-496"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_arm64": {
@@ -8561,11 +8589,14 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:495-496"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_arm64": {
@@ -8641,8 +8672,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:495-496"
+        "status": "verified",
+        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
+        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_arm64": {

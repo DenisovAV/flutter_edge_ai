@@ -230,11 +230,14 @@ nor do benchmarks, memory and lifecycle suites, MediaPipe and ONNX runs.
 On the web no file is hashed: the bytes live in the browser's Cache API or
 OPFS. A web check counts only for a build installed with
 `installModelFromCatalog` or `fromCatalog`, every file of it from the
-variant's catalog URL, pinned to a Hugging Face commit, and each file's
-install record naming that URL (`integration_test/registry_evidence_web.dart`).
-A local copy or any other URL records nothing, and so does a file an earlier
-install left under the same name: the next install reuses it, whatever URL it
-came from, so the spec alone does not say where the bytes came from. Its line says so:
+variant's catalog URL, pinned to a Hugging Face commit, and downloaded by
+this run (`integration_test/registry_evidence_web.dart`). Core reuses bytes
+already on the page (an OPFS file is found by its name alone, whatever URL it
+came from), so a recording suite uninstalls the variant's files and removes
+any OPFS file of their names and Cache API entry of their URLs before the
+install, fails when a copy is left, and records only when the install stored
+every file again (`integration_test/web_fresh_install.dart`). A local copy,
+any other URL, or bytes the page already held record nothing. Its line says so:
 
 ```
 FEA_EVIDENCE v2 {"variant":"gemma-4-e2b-it/web-gpu","host":"web","backend":"gpu","check":"text","pinned_by":"catalog_url"}

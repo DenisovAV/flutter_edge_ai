@@ -9,10 +9,6 @@ void main() {
   final variant = LiteRtEmbedders.embeddinggemma2Text270m.generic;
   final pinned = variant.files.single;
 
-  /// The install record of the pinned file: what a download from its pinned
-  /// URL saves.
-  final pinnedRecord = {pinned.installFilename: pinned.url};
-
   EmbeddingModelSpec installedFrom(ModelSource source) => EmbeddingModelSpec(
     name: 'eg2',
     modelSource: source,
@@ -25,7 +21,7 @@ void main() {
         variant,
         installedFrom(NetworkSource(pinned.url)),
         PreferredBackend.cpu,
-        recorded: pinnedRecord,
+        downloadedThisRun: true,
       ),
       isNull,
     );
@@ -39,7 +35,7 @@ void main() {
         variant,
         installedFrom(NetworkSource(main)),
         PreferredBackend.cpu,
-        recorded: pinnedRecord,
+        downloadedThisRun: true,
       ),
       contains('not installed from the pinned catalog URLs'),
     );
@@ -58,33 +54,23 @@ void main() {
           fileType: ModelFileType.litertlm,
         ),
         PreferredBackend.gpu,
-        recorded: const {},
+        downloadedThisRun: true,
       ),
       contains('withheld or refused'),
     );
   });
 
-  test('a file an earlier install left under the same name is not, though the '
-      'spec names the pinned URL', () {
-    final spec = installedFrom(NetworkSource(pinned.url));
-    final elsewhere = pinned.url.replaceFirst(pinned.revision, 'main');
+  test('bytes this run did not download are not, though the spec names the '
+      'pinned URL: the page may hold a file an earlier install left under the '
+      'same name', () {
     expect(
       webEvidenceProblem(
         variant,
-        spec,
+        installedFrom(NetworkSource(pinned.url)),
         PreferredBackend.cpu,
-        recorded: {pinned.installFilename: elsewhere},
+        downloadedThisRun: false,
       ),
-      contains('holds the bytes of an earlier install from $elsewhere'),
-    );
-    expect(
-      webEvidenceProblem(
-        variant,
-        spec,
-        PreferredBackend.cpu,
-        recorded: const {},
-      ),
-      contains('no install record'),
+      contains('this run did not download'),
     );
   });
 
@@ -94,7 +80,7 @@ void main() {
         variant,
         installedFrom(NetworkSource('http://localhost:8000/eg2.litertlm')),
         PreferredBackend.cpu,
-        recorded: pinnedRecord,
+        downloadedThisRun: true,
       ),
       contains('not installed from the pinned catalog URLs'),
     );
@@ -103,7 +89,7 @@ void main() {
         variant,
         null,
         PreferredBackend.cpu,
-        recorded: pinnedRecord,
+        downloadedThisRun: true,
       ),
       'no active model',
     );
@@ -112,7 +98,7 @@ void main() {
         variant,
         installedFrom(NetworkSource(pinned.url)),
         null,
-        recorded: pinnedRecord,
+        downloadedThisRun: true,
       ),
       'the model reports no backend',
     );

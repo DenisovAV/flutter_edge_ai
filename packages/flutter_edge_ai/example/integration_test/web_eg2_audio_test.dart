@@ -81,6 +81,7 @@ import 'package:litertlm_dart/internal_web.dart'
 import 'goldens/eg2_audio_golden.dart';
 import 'goldens/eg2_text_golden.dart';
 import 'registry_evidence_web.dart';
+import 'web_fresh_install.dart';
 import 'web_embeddings_support.dart';
 
 /// Every test in this file, in order; the last one checks they all started.
@@ -141,8 +142,10 @@ final _verified = <catalog.EmbeddingModel>{};
 /// and, once per run, checks the installed bytes against its pinned SHA-256.
 Future<void> _ensure(catalog.EmbeddingModel model, String urlOverride) async {
   await ensureInitialized(WebStorageMode.cacheApi);
-  // The pinned catalog build, so a passing check is evidence; a URL override
-  // (a local copy) installs that file and records nothing.
+  // The pinned catalog build, downloaded by this run, so a passing check is
+  // evidence; a URL override (a local copy) installs that file and records
+  // nothing.
+  if (urlOverride.isEmpty) await clearForFreshWebInstall(_variantOf(model));
   await (urlOverride.isEmpty
           ? FlutterEdgeAi.installEmbedder().fromCatalog(_variantOf(model))
           : FlutterEdgeAi.installEmbedder().modelFromNetwork(
@@ -150,6 +153,7 @@ Future<void> _ensure(catalog.EmbeddingModel model, String urlOverride) async {
               filename: model.filename,
             ))
       .install();
+  if (urlOverride.isEmpty) await confirmFreshWebInstall(_variantOf(model));
   if (_verified.contains(model)) return;
   final digest = await _sha256(await _installedUrl());
   expect(

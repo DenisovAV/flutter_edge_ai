@@ -47,6 +47,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'inference_test_helpers.dart' show kWebGemma4E2bUrl, registerTestEngines;
 import 'registry_evidence_web.dart';
+import 'web_fresh_install.dart';
 
 // A local copy keeps back-to-back runs off the network, e.g.
 // --dart-define=WEB_MODEL_URL=http://127.0.0.1:8765/gemma-4-E2B-it-gpu.litertlm
@@ -96,10 +97,13 @@ Future<InferenceModel> _ensureModel() async {
   // WEB_MODEL_URL of another file installs that file and records nothing.
   final token = _hfToken.isEmpty ? null : _hfToken;
   if (_webModelUrl == _webGpu.files.first.url) {
+    // Downloaded by this run, or its checks record nothing.
+    await clearForFreshWebInstall(_webGpu);
     await FlutterEdgeAi.installModelFromCatalog(
       _webGpu,
       token: token,
     ).install();
+    await confirmFreshWebInstall(_webGpu);
   } else {
     await FlutterEdgeAi.installModel(
       modelType: ModelType.gemma4,

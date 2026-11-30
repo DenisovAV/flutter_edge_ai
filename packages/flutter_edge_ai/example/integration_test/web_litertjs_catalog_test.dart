@@ -31,6 +31,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'registry_evidence_web.dart';
+import 'web_fresh_install.dart';
 import 'web_embeddings_support.dart';
 
 /// Every test in this file, in order; the last one checks they all started.
@@ -71,9 +72,12 @@ PreferredBackend? _bundleBackend() {
 /// the three pairs and checks each query finds its document; then records.
 Future<void> _check(EmbedderVariant variant) async {
   await ensureInitialized(WebStorageMode.cacheApi);
+  // Downloaded by this run, or its checks record nothing.
+  await clearForFreshWebInstall(variant);
   await FlutterEdgeAi.installEmbedder()
       .fromCatalog(variant, token: hfToken.isEmpty ? null : hfToken)
       .install();
+  await confirmFreshWebInstall(variant);
   final model = await FlutterEdgeAi.getActiveEmbedder();
   try {
     expect(model.dimension, 768);

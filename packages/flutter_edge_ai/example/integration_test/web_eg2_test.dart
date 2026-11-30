@@ -174,7 +174,7 @@ EmbedderVariant _variantOf(catalog.EmbeddingModel model) => switch (model) {
 };
 
 /// Records that [check] passed on [model] as [embedder] ran it.
-void _record(
+Future<void> _record(
   catalog.EmbeddingModel model,
   EmbeddingModel embedder,
   String check,
@@ -552,7 +552,7 @@ void main() {
       ];
       expect(scores.indexOf(scores.reduce(math.max)), i, reason: '$scores');
     }
-    _record(_eg2, model, 'golden text vectors and ranking');
+    await _record(_eg2, model, 'golden text vectors and ranking');
   }, timeout: const Timeout(Duration(minutes: 30)));
 
   testWidgets('the 9 TaskTypes give 9 different vectors', (tester) async {
@@ -841,7 +841,7 @@ void main() {
         greaterThanOrEqualTo(_vsNativeCpu),
         reason: 'the web WebGPU image vectors against the native CPU golden',
       );
-      _record(_eg2Vision, model, 'text to image retrieval');
+      await _record(_eg2Vision, model, 'text to image retrieval');
     }, timeout: const Timeout(Duration(minutes: 30)));
 
     testWidgets('across platforms: web captions find the native image vectors, '

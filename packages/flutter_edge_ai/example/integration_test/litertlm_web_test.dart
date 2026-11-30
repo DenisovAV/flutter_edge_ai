@@ -229,7 +229,7 @@ void main() {
         );
         final response = await chat.generateChatResponse();
         expect(response.toString().toLowerCase(), contains('blue'));
-        recordWebCatalogEvidence(
+        await recordWebCatalogEvidence(
           _webGpu,
           installed: FlutterEdgeAi.activeModelSpec,
           backend: model.activeBackend,

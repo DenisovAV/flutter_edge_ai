@@ -102,7 +102,7 @@ Future<void> _check(EmbedderVariant variant) async {
       );
     }
     report('${variant.id}_accelerator', bundleAccelerator());
-    recordWebCatalogEvidence(
+    await recordWebCatalogEvidence(
       variant,
       installed: FlutterEdgeAi.activeEmbedderSpec,
       backend: _bundleBackend(),

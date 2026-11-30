@@ -1095,6 +1095,22 @@ void main() {
       );
       expect(lines.single.pinnedBy, webFileCheck);
     });
+
+    test('a pinned_by that is not a string is an error, on any host', () {
+      final errors = <String>[];
+      final lines = parseEvidenceLog(
+        'FEA_EVIDENCE v2 {"variant":"a/web","host":"web","backend":"gpu",'
+        '"check":"text","pinned_by":1}\n'
+        'FEA_EVIDENCE v2 {"variant":"a/b","host":"macos_arm64",'
+        '"backend":"gpu","check":"text","pinned_by":null}\n',
+        (line, m) => errors.add('$line: $m'),
+      );
+      expect(lines, isEmpty);
+      expect(errors, [
+        '1: pinned_by must be a string, not 1',
+        '2: pinned_by must be a string, not null',
+      ]);
+    });
   });
 
   group('release', () {

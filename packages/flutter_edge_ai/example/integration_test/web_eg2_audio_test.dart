@@ -124,7 +124,7 @@ EmbedderVariant _variantOf(catalog.EmbeddingModel model) => switch (model) {
 };
 
 /// Records that [check] passed on [model] as [embedder] ran it.
-void _record(
+Future<void> _record(
   catalog.EmbeddingModel model,
   EmbeddingModel embedder,
   String check,
@@ -461,7 +461,7 @@ void main() {
     );
     expect(raw.top1, names.length, reason: '${raw.misses}');
     expect(query.top1, names.length, reason: '${query.misses}');
-    _record(_eg2Audio, model, 'text to audio retrieval');
+    await _record(_eg2Audio, model, 'text to audio retrieval');
   }, timeout: const Timeout(Duration(minutes: 30)));
 
   testWidgets('across platforms: web text queries find the native audio '

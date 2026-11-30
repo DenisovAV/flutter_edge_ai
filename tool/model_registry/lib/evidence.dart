@@ -350,16 +350,20 @@ List<EvidenceLine> parseEvidenceLog(
       'backend': final String backend,
       'check': final String check,
     }) {
+      final pinnedBy = json['pinned_by'];
+      if (json.containsKey('pinned_by') && pinnedBy is! String) {
+        // Read as absent, it would pass on a native host and fail on the web
+        // for the wrong reason; malformed is its own error on either.
+        error(i + 1, 'pinned_by must be a string, not ${jsonEncode(pinnedBy)}');
+        continue;
+      }
       out.add((
         variant: variant,
         host: host,
         backend: backend,
         check: check,
         simulator: json['simulator'] == true,
-        pinnedBy: switch (json['pinned_by']) {
-          final String v => v,
-          _ => null,
-        },
+        pinnedBy: pinnedBy as String?,
       ));
     } else {
       error(i + 1, 'needs variant, host, backend and check');

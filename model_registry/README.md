@@ -175,6 +175,9 @@ bundled fixtures hold and record nothing for a staged file of unknown content.
 
 Today, every native suite whose expectations show a `.litertlm` or `.tflite`
 model working records each check it passed, on the backend the model reports.
+A line means "this check passed", not "the whole run passed": a suite records
+right after a check's expectations, before its teardown (`close()`), so a run
+whose later test or teardown fails keeps the lines of the checks that passed.
 A build of several files (a `.tflite` embedder or speech model and its
 tokenizer, a TTS bundle) counts only when every file the test loaded is pinned.
 A suite that downloads a model takes its URL from the catalog
@@ -227,9 +230,11 @@ nor do benchmarks, memory and lifecycle suites, MediaPipe and ONNX runs.
 On the web no file is hashed: the bytes live in the browser's Cache API or
 OPFS. A web check counts only for a build installed with
 `installModelFromCatalog` or `fromCatalog`, every file of it from the
-variant's catalog URL, pinned to a Hugging Face commit
-(`integration_test/registry_evidence_web.dart`; a local copy or any other URL
-records nothing). Its line says so:
+variant's catalog URL, pinned to a Hugging Face commit, and each file's
+install record naming that URL (`integration_test/registry_evidence_web.dart`).
+A local copy or any other URL records nothing, and so does a file an earlier
+install left under the same name: the next install reuses it, whatever URL it
+came from, so the spec alone does not say where the bytes came from. Its line says so:
 
 ```
 FEA_EVIDENCE v2 {"variant":"gemma-4-e2b-it/web-gpu","host":"web","backend":"gpu","check":"text","pinned_by":"catalog_url"}

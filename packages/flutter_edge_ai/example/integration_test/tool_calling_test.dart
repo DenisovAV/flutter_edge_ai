@@ -437,11 +437,20 @@ void main() {
             debugPrint(
               '[${model.name}/parallel] Text response: "${_truncate(rawText)}"',
             );
-            // Verify parseAll on raw text to confirm no calls were missed
-            final manualParse = FunctionCallParser.parseAll(
-              rawText,
-              modelType: model.modelType,
-            );
+            // Verify parseAll on raw text to confirm no calls were missed. On
+            // a passthrough model (Gemma 4 or FunctionGemma on .litertlm) the
+            // calls come structured from the runtime, so its text holds none
+            // to miss; FunctionCallParser.parseAll takes no file type.
+            final manualParse =
+                FunctionCallParser.usesSdkPassthrough(
+                  model.modelType,
+                  fileType: model.fileType,
+                )
+                ? const <FunctionCallResponse>[]
+                : FunctionCallParser.parseAll(
+                    rawText,
+                    modelType: model.modelType,
+                  );
             debugPrint(
               '[${model.name}/parallel] Manual parseAll: found ${manualParse.length} calls',
             );

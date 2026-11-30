@@ -1,0 +1,3 @@
+FlutterEdgeAi.uninstallModel would delete t.model, which the active embedding model emb reads; nothing was removed. Uninstall that model instead (FlutterEdgeAi.uninstallEmbedder()).
+FlutterEdgeAi.uninstallModel would delete stt.tflite, which the active speech-to-text model stt reads; nothing was removed. Uninstall that model instead (FlutterEdgeAi.uninstallStt()).
+FlutterEdgeAi.uninstallModel would delete matcha__a.tflite, which the active text-to-speech model matcha reads; nothing was removed. Uninstall that model instead (FlutterEdgeAi.uninstallTts()).

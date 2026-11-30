@@ -116,7 +116,7 @@ kotlin {
 
 dependencies {
     // MediaPipe (.task) inference moved to the flutter_edge_ai_mediapipe package
-    // (com.google.mediapipe:tasks-genai + tasks-vision-image-generator live in
+    // (com.google.mediapipe:tasks-genai + tasks-core live in
     // its android/build.gradle). Core only hosts the bundled file-ops +
     // litertlm NPU dispatch channel.
 
@@ -131,7 +131,7 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.7.0'
     testImplementation 'org.jetbrains.kotlin:kotlin-test'
-    testImplementation 'org.mockito:mockito-core:5.0.0'
+    testImplementation 'org.mockito:mockito-core:5.25.0'
     testImplementation 'junit:junit:4.13.2'
     // junit-vintage-engine lets JUnit 5 platform run JUnit 4 tests (used by
     // testOptions.unitTests.useJUnitPlatform()). Without this, our

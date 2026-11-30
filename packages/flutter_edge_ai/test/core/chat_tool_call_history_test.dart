@@ -47,11 +47,13 @@ Future<InferenceChat> _chat(
   ModelType type,
   List<String> tokens, {
   String? raw,
+  ModelFileType fileType = ModelFileType.task,
 }) async {
   final chat = InferenceChat(
     sessionCreator: () async => _Session(tokens, raw),
     maxTokens: 1024,
     modelType: type,
+    fileType: fileType,
     supportsFunctionCalls: true,
     tools: const [_tool],
   );
@@ -80,7 +82,12 @@ void main() {
         args: {'intent': 'x'},
         id: 'c1',
       );
-      final chat = await _chat(ModelType.gemma4, const [withId], raw: withId);
+      final chat = await _chat(
+        ModelType.gemma4,
+        const [withId],
+        raw: withId,
+        fileType: ModelFileType.litertlm,
+      );
 
       expect(await chat.generateChatResponse(), expected);
       expect(_recorded(chat).toolCalls, [expected]);
@@ -88,7 +95,12 @@ void main() {
   );
 
   test('SDK response, generateChatResponse', () async {
-    final chat = await _chat(ModelType.gemma4, const [raw], raw: raw);
+    final chat = await _chat(
+      ModelType.gemma4,
+      const [raw],
+      raw: raw,
+      fileType: ModelFileType.litertlm,
+    );
 
     expect(await chat.generateChatResponse(), _call);
     expect(_recorded(chat).text, raw);
@@ -96,7 +108,12 @@ void main() {
   });
 
   test('SDK response, end of stream', () async {
-    final chat = await _chat(ModelType.gemma4, const [raw], raw: raw);
+    final chat = await _chat(
+      ModelType.gemma4,
+      const [raw],
+      raw: raw,
+      fileType: ModelFileType.litertlm,
+    );
 
     expect(await chat.generateChatResponseAsync().toList(), [_call]);
     expect(_recorded(chat).text, raw);
@@ -165,7 +182,12 @@ void main() {
         '{"role":"assistant","tool_calls":['
         '{"type":"function","function":{"name":"runIntent","arguments":{"intent":"x"}}},'
         '{"type":"function","function":{"name":"runIntent","arguments":{"intent":"y"}}}]}';
-    final chat = await _chat(ModelType.gemma4, const [parallel], raw: parallel);
+    final chat = await _chat(
+      ModelType.gemma4,
+      const [parallel],
+      raw: parallel,
+      fileType: ModelFileType.litertlm,
+    );
 
     final response = await chat.generateChatResponse();
 

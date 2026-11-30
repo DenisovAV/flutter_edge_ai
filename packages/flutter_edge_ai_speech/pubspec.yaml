@@ -1,6 +1,6 @@
 name: flutter_edge_ai_speech
 description: "On-device speech for flutter_edge_ai: STT, TTS and voice activity detection via the LiteRT C API + dart:ffi. Opt-in Stt/TtsBackendProvider."
-version: 0.6.3
+version: 0.7.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_speech
 topics: [speech, stt, gemma, litert, on-device]
@@ -32,15 +32,20 @@ dependencies:
   # Whisper's output language, and only core 1.8.0's
   # `getActiveStt(language:)` sets it.)
   # 2.6.0 supplies the catalog and registry contracts used by this release.
-  flutter_edge_ai: ^2.6.0
+  # 2.8.0 brought the streaming speech members this version implements
+  # (`SpeechRecognizer.streaming`, `transcribeStream`, `flush`) and their
+  # value types (`TranscriptUpdate` and the rest).
+  flutter_edge_ai: ^2.8.0
   # The LiteRT C API bindings (litert_bindings.dart) and the native bundle
   # that carries libLiteRt / libLiteRtLm.
   litertlm_dart: '>=0.20.0 <0.20.1'
   # LiteRtLmNpuTarget, the core NpuTarget the speech catalog names. 1.22.0 is
   # the first release on litertlm_dart 0.20.0; 1.21.x pin 0.19.1, which the
   # line above excludes. (The 1.20.x releases carry a build hook of their own,
-  # which would bundle libLiteRtLm a second time.)
-  flutter_edge_ai_litertlm: ^1.22.0
+  # which would bundle libLiteRtLm a second time.) 1.22.1 is the first that
+  # allows flutter_edge_ai 2.8.0, which the line above requires; with 1.22.0
+  # as the floor the lowest versions do not resolve.
+  flutter_edge_ai_litertlm: ^1.22.1
   ffi: ^2.1.0
   # The bundled VAD model is copied to the app's support directory for
   # LiteRT, which opens models by path, and checked against its SHA-256.

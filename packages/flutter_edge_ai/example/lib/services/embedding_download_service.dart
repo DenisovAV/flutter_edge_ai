@@ -6,6 +6,8 @@ import 'package:flutter_edge_ai_example/models/embedding_model.dart'
 import 'package:flutter_edge_ai_example/services/auth_token_service.dart';
 import 'package:flutter_edge_ai_example/services/embedding_catalog_install.dart';
 import 'package:flutter_edge_ai_example/services/embedding_catalog_provenance.dart';
+import 'package:flutter_edge_ai_example/utils/installed_model_lookup.dart'
+    show isEmbeddingTokenizerStillNeeded;
 import 'package:path_provider/path_provider.dart';
 
 class EmbeddingModelDownloadService {
@@ -146,18 +148,35 @@ class EmbeddingModelDownloadService {
             (file) => file.filename == model.filename,
           ) ??
           false;
+      if (wasActive) {
+        // The active embedder's files go through uninstallEmbedder, which
+        // closes the embedder first; uninstallModel refuses a file it reads.
+        // Its tokenizer goes too, even one another model shares (no two
+        // catalog models share one today).
+        await FlutterEdgeAi.uninstallEmbedder();
+        await clearEmbeddingCatalogProvenance();
+        return;
+      }
       // Use Modern API to properly uninstall (deletes metadata + files)
       await FlutterEdgeAi.uninstallModel(model.filename);
       final tokenizer = model.tokenizerFilename;
-      if (tokenizer != null) await FlutterEdgeAi.uninstallModel(tokenizer);
-      if (wasActive) {
-        await FlutterEdgeAi.clearActiveEmbeddingIdentity();
-        await clearEmbeddingCatalogProvenance();
+      // Kept while another installed model shares it (the active embedder
+      // among them: uninstallModel refuses a file that one reads).
+      if (tokenizer != null &&
+          tokenizer != model.filename &&
+          await FlutterEdgeAi.isModelInstalled(tokenizer) &&
+          !await isEmbeddingTokenizerStillNeeded(
+            tokenizerFilename: tokenizer,
+            removedModelFilename: model.filename,
+          )) {
+        await FlutterEdgeAi.uninstallModel(tokenizer);
       }
     } catch (e) {
       if (kDebugMode) {
         debugPrint('Error deleting embedding model: $e');
       }
+      // The screen must not report a delete that did not happen.
+      rethrow;
     }
   }
 

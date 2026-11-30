@@ -575,9 +575,7 @@ abstract class InferenceModel {
   /// The sessions this engine holds open: the legacy [session] and each
   /// session [openEngineSession] returned that is not closed yet.
   @protected
-  List<InferenceModelSession> get engineSessions => [
-    if (session != null) session!,
-  ];
+  List<InferenceModelSession> get engineSessions => [?session];
 
   /// Creates a chat in the legacy singleton lane, closing its prior session.
   ///
@@ -613,7 +611,7 @@ abstract class InferenceModel {
         systemInstruction: systemInstruction,
         enableThinking: enableThinking,
         // Load-bearing, and it was missing: for a format whose
-        // `runtimeInjectsToolDeclarations` is true (Gemma 4 ->
+        // `runtimeInjectsToolDeclarations` is true (Gemma 4 on .litertlm ->
         // SdkPassthroughFunctionCallFormat), `InferenceChat` deliberately does
         // NOT weave a text tools prompt — it expects the runtime to have the
         // declarations. Without this line they reached neither path, so tools
@@ -757,7 +755,8 @@ abstract class InferenceModel {
       fileType: fileType,
       toolChoice: resolved.toolChoice,
       // false means "not forced": the chat then derives it from the model's
-      // function-call format, which is true for Gemma 4 and FunctionGemma.
+      // function-call format, which is true for Gemma 4 and FunctionGemma on
+      // .litertlm.
       runtimeInjectsToolDeclarations: resolved.runtimeInjectsToolDeclarations
           ? true
           : null,

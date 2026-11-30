@@ -67,9 +67,9 @@ void main() {
 
     test('a schema this version does not read', () {
       final result = ActiveEmbeddingIdentityRecord.decode(
-        '{"schemaVersion":3,"active":true}',
+        '{"schemaVersion":4,"active":true}',
       );
-      expect(result.rejection, contains('schema version 3'));
+      expect(result.rejection, contains('schema version 4'));
     });
 
     test('not JSON', () {

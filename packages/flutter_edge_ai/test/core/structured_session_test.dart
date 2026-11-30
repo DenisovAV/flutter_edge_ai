@@ -876,10 +876,18 @@ void main() {
   });
 
   group('a structured chat turn\'s failures', () {
+    // Queuing the message counts its text too; these tests are about the
+    // reply's count, so the queue runs without [sizeError] and [sizeCalls]
+    // starts after it.
     Future<(_Model, InferenceChat)> chatOver(_Session engine) async {
       final model = _Model(support: _all)..nextSession = () => engine;
       final chat = await model.openChat(responseFormat: _order);
+      final sizeError = engine.sizeError;
+      engine.sizeError = null;
       await chat.addQueryChunk(const Message(text: 'Hi', isUser: true));
+      engine
+        ..sizeError = sizeError
+        ..sizeCalls = 0;
       return (model, chat);
     }
 
@@ -1198,6 +1206,33 @@ void main() {
         ),
       ),
     );
+    await expectLater(
+      chat.addQueryChunk(const Message(text: 'Again', isUser: true)),
+      throwsA(same(rebuildError)),
+    );
+  });
+
+  test('a single-turn model whose trim failed creates no session for its '
+      'reset', () async {
+    final engine = _Session(tokens: ['{"id": 1}'])..sizeOverride = 2000;
+    final model = _Model(support: _all)..nextSession = () => engine;
+    final chat = await model.openChat(
+      responseFormat: _order,
+      modelType: ModelType.functionGemma,
+    );
+    await chat.addQueryChunk(const Message(text: 'Hi', isUser: true));
+    final rebuildError = StateError('rebuild failed');
+    var created = 0;
+    // The trim's rebuild fails; a reset after it would succeed.
+    model.nextSession = () {
+      if (created++ == 0) throw rebuildError;
+      return _Session(tokens: ['{"id": "A"}']);
+    };
+    await expectLater(
+      chat.generateChatResponse(),
+      throwsA(isA<NonConformingStructuredOutputException>()),
+    );
+    expect(created, 1, reason: 'a second session after the failed rebuild');
     await expectLater(
       chat.addQueryChunk(const Message(text: 'Again', isUser: true)),
       throwsA(same(rebuildError)),

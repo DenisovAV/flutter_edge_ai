@@ -12,6 +12,7 @@
 //
 // Run: flutter test test/core/api/uninstall_loaded_embedder_speech_test.dart
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -23,11 +24,16 @@ import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_pass.dart';
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
+import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
+    show debugBundledResourcesAreCopies;
+import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
+    show activateInstalledModel;
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
 import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 
 // Clears FileSourceHandler's size floors: 1 MB for model files, 1 KB for
@@ -182,8 +188,748 @@ void main() {
         expect(backend.built.length, 2);
         await again.close();
       });
+
+      // uninstallModel takes any file's record. One the active embedder,
+      // STT or TTS model reads is refused: deleting it would leave that
+      // model live on a file that is gone, and uninstallModel clears only
+      // the inference identity.
+      for (final role in _Role.values) {
+        test('uninstallModel refuses a file the active ${role.name} model '
+            'reads', () async {
+          await role.register();
+          await role.install();
+          final live = await role.getActive();
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          final spec = role.active(manager)!;
+          expect(spec.files.length, greaterThan(1));
+          // The main file, and a second one (a tokenizer, a bundle file).
+          for (final file in [spec.files[0].filename, spec.files[1].filename]) {
+            final repository = ServiceRegistry.instance.modelRepository;
+            final path = await ServiceRegistry.instance.fileSystemService
+                .getReadTargetPath(file);
+            expect(File(path).existsSync(), isTrue, reason: 'installed');
+
+            await expectLater(
+              FlutterEdgeAi.uninstallModel(file),
+              throwsA(
+                isA<StateError>().having(
+                  (e) => e.message,
+                  'message',
+                  allOf(
+                    contains(file),
+                    contains(role.kind),
+                    contains(role.call),
+                  ),
+                ),
+              ),
+            );
+
+            expect(File(path).existsSync(), isTrue, reason: 'file kept');
+            expect(
+              await repository.loadModel(file),
+              isNotNull,
+              reason: 'record',
+            );
+            expect(role.active(manager), isNotNull, reason: 'still active');
+            expect(
+              await role.getActive(),
+              same(live),
+              reason: 'the live model was not closed',
+            );
+          }
+        });
+      }
+
+      // A model of another role that is no longer active (replaced by an
+      // install, or its identity cleared) stays cached and open until the
+      // next getActive*; uninstallModel closes it before its file goes, as
+      // that role's own uninstall closes the active one.
+      for (final role in _Role.values) {
+        for (final replaced in [true, false]) {
+          final how = replaced
+              ? 'replaced by another install'
+              : 'whose identity was cleared';
+          test('uninstallModel closes the cached ${role.name} model $how '
+              'before its file goes', () async {
+            await role.register();
+            await role.install();
+            final live = await role.getActive();
+            final manager = FlutterEdgeAiPlugin.instance.modelManager;
+            final file = role.active(manager)!.files.first.filename;
+            final repository = ServiceRegistry.instance.modelRepository;
+            final path = await ServiceRegistry.instance.fileSystemService
+                .getReadTargetPath(file);
+            if (replaced) {
+              await role.installOther();
+            } else {
+              await role.clear();
+            }
+            expect(
+              role.active(manager)?.files.map((f) => f.filename) ?? const [],
+              isNot(contains(file)),
+              reason: 'no longer the active model',
+            );
+            expect(role.isClosed(live), isFalse, reason: 'still cached');
+
+            await FlutterEdgeAi.uninstallModel(file);
+
+            expect(role.isClosed(live), isTrue, reason: 'closed first');
+            expect(File(path).existsSync(), isFalse);
+            expect(await repository.loadModel(file), isNull);
+          });
+        }
+      }
+
+      test('a file another role starts reading while a cached model closes '
+          'is refused right before the delete', () async {
+        final backend = _FakeSttBackend();
+        SttRegistry.instance.registerAll([backend]);
+        await _installStt();
+        await FlutterEdgeAi.getActiveStt();
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        final spec = manager.activeSttModel!;
+        final file = spec.files.first.filename;
+        final path = await ServiceRegistry.instance.fileSystemService
+            .getReadTargetPath(file);
+        await FlutterEdgeAi.clearActiveSttIdentity();
+        final closing = Completer<void>();
+        final release = Completer<void>();
+        backend.built.single.onClose = () {
+          closing.complete();
+          return release.future;
+        };
+
+        final refused = expectLater(
+          FlutterEdgeAi.uninstallModel(file),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('FlutterEdgeAi.uninstallStt()'),
+            ),
+          ),
+        );
+        await closing.future;
+        await activateInstalledModel(manager, spec);
+        release.complete();
+        await refused;
+
+        expect(File(path).existsSync(), isTrue, reason: 'file kept');
+        expect(
+          await ServiceRegistry.instance.modelRepository.loadModel(file),
+          isNotNull,
+          reason: 'record kept',
+        );
+        await FlutterEdgeAi.uninstallStt();
+      });
+
+      for (final replaced in [true, false]) {
+        test(
+          'uninstallModel closes the cached embedder after its file was '
+          'installed again from elsewhere, '
+          '${replaced ? 'then replaced' : 'then its identity cleared'}',
+          () async {
+            EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+            Future<void> fromFile(String dir) {
+              final d = Directory('${documents.path}/$dir')..createSync();
+              final model = File('${d.path}/emb.tflite')
+                ..writeAsBytesSync(_fixtureBytes);
+              final tokenizer = File('${d.path}/tok.json')
+                ..writeAsBytesSync(_fixtureBytes);
+              return FlutterEdgeAi.installEmbedder()
+                  .modelFromFile(model.path, filename: 'emb.tflite')
+                  .tokenizerFromFile(tokenizer.path, filename: 'tok.json')
+                  .install();
+            }
+
+            await fromFile('first');
+            final live = await FlutterEdgeAi.getActiveEmbedder();
+            await fromFile('second');
+            if (replaced) {
+              await FlutterEdgeAi.installEmbedder()
+                  .modelFromNetwork('https://example.com/b89/other.tflite')
+                  .tokenizerFromNetwork('https://example.com/b89/other.json')
+                  .install();
+            } else {
+              await FlutterEdgeAi.clearActiveEmbeddingIdentity();
+            }
+            expect(live.isClosed, isFalse, reason: 'still cached');
+
+            await FlutterEdgeAi.uninstallModel('emb.tflite');
+
+            expect(live.isClosed, isTrue, reason: 'closed by the uninstall');
+            expect(
+              await ServiceRegistry.instance.modelRepository.loadModel(
+                'emb.tflite',
+              ),
+              isNull,
+            );
+          },
+        );
+      }
+
+      // Two records naming one file (`filename:` aliases of the app's own
+      // file): uninstalling one deletes only its record, so the embedder
+      // reading the file under the other stays open, active or not, until
+      // no record of it is left.
+      Future<EmbeddingModel> Function(String) fileAliases() {
+        final dir = Directory('${documents.path}/picked')..createSync();
+        final model = File('${dir.path}/emb.tflite')
+          ..writeAsBytesSync(_fixtureBytes);
+        final tokenizer = File('${dir.path}/tok.json')
+          ..writeAsBytesSync(_fixtureBytes);
+        EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+        return (name) async {
+          await FlutterEdgeAi.installEmbedder()
+              .modelFromFile(model.path, filename: '$name.tflite')
+              .tokenizerFromFile(tokenizer.path, filename: '$name.json')
+              .install();
+          return FlutterEdgeAi.getActiveEmbedder();
+        };
+      }
+
+      Future<void> installOtherEmbedder() => FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://example.com/b89/other.tflite')
+          .tokenizerFromNetwork('https://example.com/b89/other.json')
+          .install();
+
+      test('an alias of the active embedder\'s file loses its record, and the '
+          'active embedder stays open', () async {
+        final alias = fileAliases();
+        final live = await alias('first');
+        expect(await alias('second'), same(live), reason: 'same paths: reused');
+
+        await FlutterEdgeAi.uninstallModel('first.tflite');
+
+        expect(live.isClosed, isFalse, reason: 'second still reads the file');
+        final repository = ServiceRegistry.instance.modelRepository;
+        expect(await repository.loadModel('first.tflite'), isNull);
+        expect(await repository.loadModel('second.tflite'), isNotNull);
+        await live.close();
+      });
+
+      test('an embedder reused under a second name is closed once neither '
+          'name is installed', () async {
+        final alias = fileAliases();
+        final live = await alias('first');
+        expect(await alias('second'), same(live), reason: 'same paths: reused');
+        await installOtherEmbedder();
+
+        await FlutterEdgeAi.uninstallModel('first.tflite');
+        expect(live.isClosed, isFalse, reason: 'second still reads the file');
+        await FlutterEdgeAi.uninstallModel('second.tflite');
+
+        expect(live.isClosed, isTrue, reason: 'no record of its file left');
+      });
+
+      test('a file the cached embedder shares with the active one only '
+          'through another file (one tokenizer) is not refused, and the '
+          'cached embedder is closed', () async {
+        EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+        Future<void> install(String model) => FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://example.com/b89/$model')
+            .tokenizerFromNetwork(
+              'https://example.com/b89/tokenizer.json',
+              filename: 'shared.json',
+            )
+            .install();
+
+        await install('old.tflite');
+        final old = await FlutterEdgeAi.getActiveEmbedder();
+        await install('new.tflite');
+
+        await FlutterEdgeAi.uninstallModel('old.tflite');
+
+        expect(old.isClosed, isTrue, reason: 'built from old.tflite');
+        final repository = ServiceRegistry.instance.modelRepository;
+        expect(await repository.loadModel('old.tflite'), isNull);
+        expect(await repository.loadModel('shared.json'), isNotNull);
+        expect(
+          FlutterEdgeAiPlugin.instance.modelManager.activeEmbeddingModel?.name,
+          isNotNull,
+        );
+      });
+
+      test('a role activated on the file while an earlier role\'s model '
+          'closes is refused before its own model is closed', () async {
+        final stt = _FakeSttBackend();
+        final tts = _FakeTtsBackend();
+        SttRegistry.instance.registerAll([stt]);
+        TtsRegistry.instance.registerAll([tts]);
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        await _installTts();
+        final ttsSpec = manager.activeTtsModel!;
+        final file = ttsSpec.files.first.filename;
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        // A recognizer on the same file name, no longer active.
+        await FlutterEdgeAi.installStt()
+            .modelFromNetwork('https://example.com/b89/$file')
+            .tokenizerFromNetwork('https://example.com/b89/shared_stt.json')
+            .ofType(SttModelType.moonshine)
+            .install();
+        await FlutterEdgeAi.getActiveStt();
+        await FlutterEdgeAi.clearActiveSttIdentity();
+        final closing = Completer<void>();
+        final release = Completer<void>();
+        stt.built.single.onClose = () {
+          closing.complete();
+          return release.future;
+        };
+
+        final refused = expectLater(
+          FlutterEdgeAi.uninstallModel(file),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('FlutterEdgeAi.uninstallTts()'),
+            ),
+          ),
+        );
+        await closing.future;
+        await activateInstalledModel(manager, ttsSpec);
+        await FlutterEdgeAi.getActiveTts();
+        release.complete();
+        await refused;
+
+        expect(
+          tts.built.single.closeCalls,
+          0,
+          reason: 'the synthesizer of the active TTS model stays open',
+        );
+        await FlutterEdgeAi.uninstallTts();
+      });
+
+      test('an alias installed again from elsewhere no longer keeps the '
+          'embedder open', () async {
+        final alias = fileAliases();
+        final live = await alias('first');
+        expect(await alias('second'), same(live), reason: 'same paths: reused');
+        // second now names another file, and nothing loaded it.
+        final elsewhere = Directory('${documents.path}/elsewhere')
+          ..createSync();
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromFile(
+              (File(
+                '${elsewhere.path}/emb.tflite',
+              )..writeAsBytesSync(_fixtureBytes)).path,
+              filename: 'second.tflite',
+            )
+            .tokenizerFromFile(
+              (File(
+                '${elsewhere.path}/tok.json',
+              )..writeAsBytesSync(_fixtureBytes)).path,
+              filename: 'second.json',
+            )
+            .install();
+        await installOtherEmbedder();
+
+        await FlutterEdgeAi.uninstallModel('first.tflite');
+
+        expect(live.isClosed, isTrue, reason: 'no record names its file now');
+      });
+
+      test('an embedder rebuilt on the same files keeps the names it was '
+          'reused under', () async {
+        final alias = fileAliases();
+        final first = await alias('first');
+        expect(await alias('second'), same(first));
+        // The same paths, another request: a new embedder, under second.
+        final rebuilt = await FlutterEdgeAi.getActiveEmbedder(
+          supportImage: true,
+        );
+        expect(rebuilt, isNot(same(first)));
+        await installOtherEmbedder();
+
+        await FlutterEdgeAi.uninstallModel('second.tflite');
+        expect(rebuilt.isClosed, isFalse, reason: 'first still reads it');
+        await FlutterEdgeAi.uninstallModel('first.tflite');
+
+        expect(rebuilt.isClosed, isTrue, reason: 'it reads first\'s files');
+      });
+
+      // A core copy that two records name: Android copies a bundled
+      // resource under its resource name, which a download of that name is
+      // too. Removing one record deletes the copy the other's model reads.
+      Future<File> sharedCopy(String resourceName) async {
+        debugBundledResourcesAreCopies = true;
+        addTearDown(() => debugBundledResourcesAreCopies = null);
+        await ServiceRegistry.instance.modelRepository.saveModel(
+          repo.ModelInfo(
+            id: 'alias.bin',
+            source: BundledSource(resourceName),
+            installedAt: DateTime(2026),
+            sizeBytes: _fixtureBytes.length,
+            type: repo.ModelType.inference,
+            hasLoraWeights: false,
+          ),
+        );
+        return File(
+          await ServiceRegistry.instance.fileSystemService.getReadTargetPath(
+            resourceName,
+          ),
+        );
+      }
+
+      test('a record sharing the active embedder\'s core copy is refused, '
+          'and the copy kept', () async {
+        EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+        await _installEmbedder();
+        final live = await FlutterEdgeAi.getActiveEmbedder();
+        final copy = await sharedCopy('embedder.tflite');
+        expect(copy.existsSync(), isTrue);
+
+        await expectLater(
+          FlutterEdgeAi.uninstallModel('alias.bin'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('FlutterEdgeAi.uninstallEmbedder()'),
+            ),
+          ),
+        );
+
+        expect(copy.existsSync(), isTrue);
+        expect(live.isClosed, isFalse);
+        await live.close();
+      });
+
+      test('a record sharing the copy installed and made active while a '
+          'model closes is refused right before the delete', () async {
+        final stt = _FakeSttBackend();
+        SttRegistry.instance.registerAll([stt]);
+        await _installStt();
+        await FlutterEdgeAi.getActiveStt();
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        final file = manager.activeSttModel!.files.first.filename;
+        await FlutterEdgeAi.clearActiveSttIdentity();
+        final copy = await sharedCopy(file);
+        final closing = Completer<void>();
+        final release = Completer<void>();
+        stt.built.single.onClose = () {
+          closing.complete();
+          return release.future;
+        };
+
+        final refused = expectLater(
+          FlutterEdgeAi.uninstallModel('alias.bin'),
+          throwsA(isA<StateError>()),
+        );
+        await closing.future;
+        // Another record of the same copy, read by the active model now.
+        await ServiceRegistry.instance.modelRepository.saveModel(
+          repo.ModelInfo(
+            id: 'late.bin',
+            source: BundledSource(file),
+            installedAt: DateTime(2026),
+            sizeBytes: _fixtureBytes.length,
+            type: repo.ModelType.inference,
+            hasLoraWeights: false,
+          ),
+        );
+        await activateInstalledModel(
+          manager,
+          InferenceModelSpec(
+            name: 'late',
+            modelSource: BundledSource('late.bin'),
+            modelType: ModelType.general,
+            fileType: ModelFileType.task,
+          ),
+        );
+        release.complete();
+        await refused;
+
+        expect(copy.existsSync(), isTrue, reason: 'the active model reads it');
+        await FlutterEdgeAi.clearActiveInferenceIdentity();
+      });
+
+      test('a record sharing the copy that appears while an earlier role\'s '
+          'model closes has its later role\'s cached model closed', () async {
+        final stt = _FakeSttBackend();
+        final tts = _FakeTtsBackend();
+        SttRegistry.instance.registerAll([stt]);
+        TtsRegistry.instance.registerAll([tts]);
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        await _installStt();
+        await FlutterEdgeAi.getActiveStt();
+        final sttFile = manager.activeSttModel!.files.first.filename;
+        await FlutterEdgeAi.clearActiveSttIdentity();
+        await sharedCopy(sttFile);
+        final closing = Completer<void>();
+        final release = Completer<void>();
+        stt.built.single.onClose = () {
+          closing.complete();
+          return release.future;
+        };
+
+        final uninstall = FlutterEdgeAi.uninstallModel('alias.bin');
+        await closing.future;
+        // Meanwhile: a synthesizer built and cached, no longer active, and
+        // one of its records now a bundled resource of the same copy.
+        await _installTts();
+        await FlutterEdgeAi.getActiveTts();
+        final ttsFile = manager.activeTtsModel!.files.first.filename;
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        await ServiceRegistry.instance.modelRepository.saveModel(
+          repo.ModelInfo(
+            id: ttsFile,
+            source: BundledSource(sttFile),
+            installedAt: DateTime(2026),
+            sizeBytes: _fixtureBytes.length,
+            type: repo.ModelType.tts,
+            hasLoraWeights: false,
+          ),
+        );
+        release.complete();
+        await uninstall;
+
+        expect(
+          tts.built.single.closeCalls,
+          1,
+          reason: 'it reads the copy the uninstall deleted',
+        );
+      });
+
+      for (final role in [_Role.embedder, _Role.stt]) {
+        test('a cached ${role.name} model reading a core copy another record '
+            'shares is closed when that record is removed', () async {
+          await role.register();
+          await role.install();
+          final live = await role.getActive();
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          final file = role.active(manager)!.files.first.filename;
+          await role.clear();
+          final copy = await sharedCopy(file);
+          expect(copy.existsSync(), isTrue);
+
+          await FlutterEdgeAi.uninstallModel('alias.bin');
+
+          expect(role.isClosed(live), isTrue, reason: 'its copy is deleted');
+          expect(copy.existsSync(), isFalse);
+        });
+      }
+
+      test('uninstallEmbedder leaves a file the active inference model '
+          'reads, with its record', () async {
+        EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+        const url = 'https://example.com/b89/shared.tflite';
+        await FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+          fileType: ModelFileType.task,
+        ).fromNetwork(url).install();
+        // The same file, so the same record: now also the active embedder's.
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork(url)
+            .tokenizerFromNetwork('https://example.com/b89/shared.json')
+            .install();
+        final file = File(
+          await ServiceRegistry.instance.fileSystemService.getReadTargetPath(
+            'shared.tflite',
+          ),
+        );
+        final tokenizer = FlutterEdgeAi.activeEmbedderSpec!.files[1].filename;
+
+        await FlutterEdgeAi.uninstallEmbedder();
+
+        expect(file.existsSync(), isTrue, reason: 'the LLM reads it');
+        expect(await FlutterEdgeAi.isModelInstalled('shared.tflite'), isTrue);
+        expect(
+          await ServiceRegistry.instance.modelRepository.loadModel(tokenizer),
+          isNull,
+          reason: 'the tokenizer only the embedder read',
+        );
+
+        await FlutterEdgeAi.uninstallModel('shared.tflite');
+
+        expect(file.existsSync(), isFalse);
+        expect(await FlutterEdgeAi.isModelInstalled('shared.tflite'), isFalse);
+      });
+
+      test('a built-in OS model, which reads no file, does not keep the '
+          'embedder\'s file its carrier name matches', () async {
+        EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+        await _installEmbedder();
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        await activateInstalledModel(
+          manager,
+          InferenceModelSpec(
+            name: 'nano',
+            modelSource: NetworkSource(
+              'https://example.com/b89/embedder.tflite',
+            ),
+            modelType: ModelType.general,
+            fileType: ModelFileType.builtIn,
+          ),
+        );
+        addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+        final file = File(
+          await ServiceRegistry.instance.fileSystemService.getReadTargetPath(
+            'embedder.tflite',
+          ),
+        );
+
+        await FlutterEdgeAi.uninstallEmbedder();
+
+        expect(file.existsSync(), isFalse);
+        expect(
+          await FlutterEdgeAi.isModelInstalled('embedder.tflite'),
+          isFalse,
+        );
+      });
+
+      test(
+        'deleteModel of the active embedder held as another spec object '
+        'deletes its files: this role\'s active model is no reader',
+        () async {
+          EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+          await _installEmbedder();
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          final another = EmbeddingModelSpec(
+            name: manager.activeEmbeddingModel!.name,
+            modelSource: NetworkSource(
+              'https://example.com/b89/embedder.tflite',
+            ),
+            tokenizerSource: NetworkSource(
+              'https://example.com/b89/tokenizer.json',
+            ),
+          );
+          expect(another, isNot(same(manager.activeEmbeddingModel)));
+
+          await manager.deleteModel(another);
+
+          expect(
+            await FlutterEdgeAi.isModelInstalled('embedder.tflite'),
+            isFalse,
+          );
+        },
+      );
+
+      test('a bundled record whose resource is gone is still uninstalled '
+          'while an embedder is cached', () async {
+        EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+        await _installEmbedder();
+        final live = await FlutterEdgeAi.getActiveEmbedder();
+        final repository = ServiceRegistry.instance.modelRepository;
+        await repository.saveModel(
+          repo.ModelInfo(
+            id: 'gone.task',
+            source: BundledSource('gone.task'),
+            installedAt: DateTime(2026),
+            sizeBytes: _fixtureBytes.length,
+            type: repo.ModelType.inference,
+            hasLoraWeights: false,
+          ),
+        );
+
+        await FlutterEdgeAi.uninstallModel('gone.task');
+
+        expect(await repository.loadModel('gone.task'), isNull);
+        expect(live.isClosed, isFalse, reason: 'built from other files');
+        await live.close();
+      });
+
+      test(
+        'uninstallModel still removes an inactive embedder\'s file',
+        () async {
+          EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+          await _installEmbedder();
+          await FlutterEdgeAi.installEmbedder()
+              .modelFromNetwork('https://example.com/b89/other.tflite')
+              .tokenizerFromNetwork('https://example.com/b89/other.json')
+              .install();
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          final repository = ServiceRegistry.instance.modelRepository;
+          expect(
+            manager.activeEmbeddingModel!.files.map((f) => f.filename),
+            isNot(contains('embedder.tflite')),
+            reason: 'the second install is the active embedder',
+          );
+          expect(await repository.loadModel('embedder.tflite'), isNotNull);
+
+          await FlutterEdgeAi.uninstallModel('embedder.tflite');
+
+          expect(await repository.loadModel('embedder.tflite'), isNull);
+          expect(manager.activeEmbeddingModel, isNotNull);
+        },
+      );
     });
   }
+}
+
+/// A role whose active model uninstallModel must not take a file from.
+enum _Role {
+  embedder('embedding', 'FlutterEdgeAi.uninstallEmbedder()'),
+  stt('speech-to-text', 'FlutterEdgeAi.uninstallStt()'),
+  tts('text-to-speech', 'FlutterEdgeAi.uninstallTts()');
+
+  const _Role(this.kind, this.call);
+
+  /// The model's kind, as the refusal names it.
+  final String kind;
+
+  /// The call the refusal points to.
+  final String call;
+
+  Future<void> register() async => switch (this) {
+    _Role.embedder => EmbeddingRegistry.instance.registerAll([
+      _FakeEmbeddingBackend(),
+    ]),
+    _Role.stt => SttRegistry.instance.registerAll([_FakeSttBackend()]),
+    _Role.tts => TtsRegistry.instance.registerAll([_FakeTtsBackend()]),
+  };
+
+  Future<void> install() => switch (this) {
+    _Role.embedder => _installEmbedder(),
+    _Role.stt => _installStt(),
+    _Role.tts => _installTts(),
+  };
+
+  Future<Object> getActive() async => switch (this) {
+    _Role.embedder => await FlutterEdgeAi.getActiveEmbedder(),
+    _Role.stt => await FlutterEdgeAi.getActiveStt(),
+    _Role.tts => await FlutterEdgeAi.getActiveTts(),
+  };
+
+  /// Installs another model of this role, which becomes the active one.
+  Future<void> installOther() => switch (this) {
+    _Role.embedder =>
+      FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://example.com/b89/other.tflite')
+          .tokenizerFromNetwork('https://example.com/b89/other.json')
+          .install(),
+    _Role.stt =>
+      FlutterEdgeAi.installStt()
+          .modelFromNetwork('https://example.com/b89/other_stt.tflite')
+          .tokenizerFromNetwork('https://example.com/b89/other_stt.json')
+          .ofType(SttModelType.moonshine)
+          .install(),
+    // Another type: two bundles of one type share their file names.
+    _Role.tts =>
+      FlutterEdgeAi.installTts()
+          .fromNetwork('https://example.com/b89/inflect/')
+          .ofType(TtsModelType.inflect)
+          .install(),
+  };
+
+  Future<void> clear() => switch (this) {
+    _Role.embedder => FlutterEdgeAi.clearActiveEmbeddingIdentity(),
+    _Role.stt => FlutterEdgeAi.clearActiveSttIdentity(),
+    _Role.tts => FlutterEdgeAi.clearActiveTtsIdentity(),
+  };
+
+  bool isClosed(Object model) => switch (model) {
+    EmbeddingModel() => model.isClosed,
+    _FakeSpeechRecognizer() => model.closeCalls > 0,
+    _FakeSpeechSynthesizer() => model.closeCalls > 0,
+    _ => throw StateError('not a fake: ${model.runtimeType}'),
+  };
+
+  ModelSpec? active(ModelFileManager manager) => switch (this) {
+    _Role.embedder => manager.activeEmbeddingModel,
+    _Role.stt => manager.activeSttModel,
+    _Role.tts => manager.activeTtsModel,
+  };
 }
 
 enum _Shell {
@@ -248,8 +994,12 @@ EmbeddingPass _buildFakePass(String _) => _FakePass();
 
 final class _FakePass extends EmbeddingPass {
   @override
-  Future<EmbeddingPassInfo> load() async =>
-      const EmbeddingPassInfo(dimension: 3);
+  // Images too, so a request for them rebuilds on the same files.
+  Future<EmbeddingPassInfo> load() async => EmbeddingPassInfo(
+    dimension: 3,
+    modalities: {EmbeddingModality.text, EmbeddingModality.image},
+    imageFormats: {EncodedMediaFormat.jpeg},
+  );
 
   /// a… → x, b… → y, anything else → z: enough for a decider to tell two
   /// options apart.
@@ -293,6 +1043,9 @@ class _FakeSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
 
   int closeCalls = 0;
 
+  /// Awaited by [close] before it ends, when set.
+  Future<void> Function()? onClose;
+
   @override
   String? language;
 
@@ -303,6 +1056,7 @@ class _FakeSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
   @override
   Future<void> close() async {
     closeCalls++;
+    await onClose?.call();
     fireCloseListeners();
   }
 }

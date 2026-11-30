@@ -17,6 +17,9 @@ import 'package:flutter_edge_ai_litertlm/src/embedding/litert_lm_npu.dart';
 import 'package:flutter_edge_ai_litertlm/src/embedding/weight_cache_notice.dart';
 import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 import 'package:flutter_edge_ai_litertlm/src/flutter_npu_platform.dart';
+// ignore: implementation_imports — builds the tokenizer-less spec only core builds
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
+    show embeddingSpecWithoutTokenizerFile;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'litertlm_container_fixture.dart';
@@ -122,11 +125,33 @@ void main() {
     expect(backend.priority, 0);
   });
 
+  test('needsTokenizerFile: a .tflite needs one, a .litertlm bundle does '
+      'not, by the file name', () {
+    expect(backend.needsTokenizerFile(_tflite()), isTrue);
+    expect(backend.needsTokenizerFile(_tflite(model: 'gecko.TFLITE')), isTrue);
+    expect(backend.needsTokenizerFile(_bundle()), isFalse);
+    expect(backend.needsTokenizerFile(_bundle(model: 'EG2.LiteRtLm')), isFalse);
+  });
+
   group('canHandle', () {
     test('claims a two-file spec and a .litertlm bundle, any case', () {
       expect(backend.canHandle(_tflite()), isTrue);
       expect(backend.canHandle(_bundle()), isTrue);
       expect(backend.canHandle(_bundle(model: 'EG2.LiteRTLM')), isTrue);
+    });
+
+    test('leaves a .tflite without a tokenizer file to its own engine', () {
+      expect(
+        backend.canHandle(
+          embeddingSpecWithoutTokenizerFile(
+            name: 'mobilenet',
+            modelSource: ModelSource.network(
+              'https://h/mobilenet_v3_small.tflite',
+            ),
+          ),
+        ),
+        isFalse,
+      );
     });
   });
 

@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart'
         TargetPlatform,
         visibleForTesting;
 import 'package:flutter_edge_ai/src/api/inference_installation_builder.dart';
+import 'package:flutter_edge_ai/src/api/install_expectations.dart'
+    show activeModelsOf, refuseRemovingActive, refuseRemovingFor;
 import 'package:flutter_edge_ai/src/api/embedding_installation_builder.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart'
     show noActiveEmbedderError;
@@ -20,11 +22,17 @@ import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
 import 'package:flutter_edge_ai/src/api/stt_installation_builder.dart';
 import 'package:flutter_edge_ai/src/api/tts_installation_builder.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/model_file_manager_interface.dart'
+    show ModelFileManager;
 import 'package:flutter_edge_ai/src/services/file_system_service.dart';
+import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart'
+    show WebFileSystemService;
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service_stub.dart'
     if (dart.library.js_interop) 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
+import 'package:flutter_edge_ai/src/model_management/web_stored_bytes_stub.dart'
+    if (dart.library.js_interop) 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:flutter_edge_ai/src/model.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/multi_model_engine.dart'
@@ -1022,9 +1030,12 @@ class FlutterEdgeAi {
   ///   (and media flags) to them yourself.
   ///
   /// Fails (as a failed future) with:
-  /// - [StateError] if no active embedding model is set
+  /// - [StateError] if no active embedding model is set, no registered
+  ///   embedding backend can run it, or a backend's `canHandle` throws (the
+  ///   error names that backend)
   /// - `EmbeddingLoadException` if the model fails to load, or the engine
-  ///   cannot serve a declared medium
+  ///   cannot serve a declared medium, or the model was installed without a
+  ///   tokenizer file and the backend selected now needs one or fails to say
   /// - `EmbedderCloseTimeoutException` if the previous embedder is still
   ///   closing after 60 s; its close keeps running, and a later call succeeds
   ///   once it ends.
@@ -1359,12 +1370,34 @@ class FlutterEdgeAi {
   /// Uninstall a model
   ///
   /// Removes the model's metadata and core's copy of its file. A file the app
-  /// installed with `fromFile` is the app's own and stays where it is.
+  /// installed with `fromFile` is the app's own and stays where it is. On the
+  /// web core's copy is the file's Cache API entry or OPFS file, kept while
+  /// another installed file or an active model still uses it.
   ///
   /// When the file is one of the active inference model's (the model or its
   /// LoRA), the active inference identity is cleared too, in memory and
   /// persisted, as [clearActiveInferenceIdentity] does: [getActiveModel] then
   /// throws [NoActiveModelError] instead of loading a file that is gone.
+  ///
+  /// A file the active embedding, speech-to-text or text-to-speech model
+  /// reads is refused with a [StateError] naming the model and the call that
+  /// uninstalls it ([uninstallEmbedder], [uninstallStt], [uninstallTts]), and
+  /// no file or record is deleted. Checked before the model below is closed
+  /// and again after: when that model became active while the close ran, the
+  /// inference model is already closed.
+  ///
+  /// An embedder, recognizer or synthesizer that is no longer the active one
+  /// (another install replaced it, or its identity was cleared) but that
+  /// [getActiveEmbedder], [getActiveStt] or [getActiveTts] built from the
+  /// file and still holds is closed before the file goes, with the app's
+  /// handle, as [uninstallEmbedder], [uninstallStt] and [uninstallTts] close
+  /// theirs. Core's copy that another record names too (Android's one copy
+  /// of a bundled resource) counts as that record's file: refused when an
+  /// active model reads it, its cached model closed otherwise. When only
+  /// the record goes (the app's own file), an embedder reading the file
+  /// under another installed record stays open. An install that activates a
+  /// model on the same file while the uninstall runs is not coordinated
+  /// with it.
   ///
   /// The model [getActiveModel] built from the file is closed first, with its
   /// sessions and chats: a generation running on it stops early, with or
@@ -1397,23 +1430,80 @@ class FlutterEdgeAi {
       // files is recorded as `<modelId>/<file>`.
       final directory = await _installedDirectoryModel(modelId);
       if (directory == null) throw Exception('Model not found: $modelId');
+      // Another role's file can be named `<modelId>/<file>` too: a URL's last
+      // segment is decoded, so `%2F` gives it a slash.
+      refuseRemovingActive([
+        for (final f in directory.files) f.filename,
+      ], activeModelsOf(manager));
       return _uninstallDirectoryModel(directory);
     }
+    // What the uninstall deletes: core's copy, not a file named after the
+    // record. None for the app's file and a resource the iOS bundle reads in
+    // place; Android copies a bundled resource under its resource name,
+    // which a namespaced LoRA or tokenizer record id is not.
+    final copy = switch (modelInfo.source) {
+      FileSource() => null,
+      BundledSource() => await coreCopyLocation(modelInfo),
+      _ => await fileSystem.getReadTargetPath(modelId),
+    };
+    // The records whose copy that is too (two records of one Android
+    // bundled resource, or a resource named as a download): their models
+    // read the file this deletes.
+    final names = {modelId, ...await _sharingCopy(copy, except: modelId)};
 
-    Future<void> remove() async {
+    // Before anything is closed or deleted: another role's active model
+    // would be left reading a file that is gone.
+    refuseRemovingActive(names, activeModelsOf(manager));
+    _refuseInferenceSharingCopy(names, modelId, manager);
+    // Whether the file goes. On the web its bytes stay while another
+    // installed record stores them under the same cache key: then only this
+    // record goes, as for the app's own file.
+    final deletesFiles =
+        copy != null &&
+        !await webStoredBytesSharedByAnother(modelId, modelInfo.source);
+
+    Future<void> delete() async {
+      // Again, after the closes, which can wait up to 60 seconds each: a
+      // record sharing the copy may have been installed meanwhile, and a
+      // model that reads it made active.
+      final sharing = {modelId, ...await _sharingCopy(copy, except: modelId)};
+      refuseRemovingActive(sharing, activeModelsOf(manager));
+      _refuseInferenceSharingCopy(sharing, modelId, manager);
+      final active = manager.activeInferenceModel;
+      final readsIt =
+          active != null && active.files.any((f) => f.filename == modelId);
+      // Another role's active model reading this file was refused above;
+      // on the web one may still read a file of the same cache key (installed
+      // from the same URL under another name), and keeps the stored bytes.
+      // Fileless models (built-in OS models, ONNX web text generation)
+      // read no stored file: their spec's name is a carrier.
+      final readers = kIsWeb
+          ? activeModelsOf(manager)
+                .where(
+                  (m) =>
+                      !(readsIt && identical(m, active)) &&
+                      !(m is InferenceModelSpec &&
+                          (m.fileType == ModelFileType.builtIn ||
+                              m.fileType == ModelFileType.onnx)),
+                )
+                .toList()
+          : const <ModelSpec>[];
+
+      // On the web the file is the bytes the browser stores for it: deleted
+      // first, so a failure leaves the URL the active model opens registered,
+      // with the record, and the uninstall retryable.
+      if (kIsWeb) {
+        await deleteWebStoredBytes(
+          modelId,
+          modelInfo.source,
+          removing: {modelId},
+          readers: readers,
+        );
+      }
       // Delete files first (if not external/protected) so a file-delete
       // failure leaves the metadata intact and the uninstall retryable —
       // mirrors the safe order used by uninstallEmbedder/Stt/Tts (delete then
-      // clear).
-      final copy = switch (modelInfo.source) {
-        FileSource() => null,
-        // Core's copy, not a file named after the record: the iOS bundle's
-        // resource is read in place, and Android copies one under its
-        // resource name, which a namespaced LoRA or tokenizer record id is
-        // not.
-        BundledSource() => await coreCopyLocation(modelInfo),
-        _ => await fileSystem.getReadTargetPath(modelId),
-      };
+      // clear). On the web this unregisters the file's URL.
       if (copy != null) await fileSystem.deleteFile(copy);
 
       // Forget what a fromFile install registered — or what an older release
@@ -1425,20 +1515,175 @@ class FlutterEdgeAi {
       // The active model cannot load without this file. Cleared once the
       // file is gone, and while the record still exists: a failure up to
       // here leaves both the identity and a retryable uninstall.
-      final active = manager.activeInferenceModel;
-      if (active != null && active.files.any((f) => f.filename == modelId)) {
-        await manager.clearActiveInferenceIdentity();
-      }
+      if (readsIt) await manager.clearActiveInferenceIdentity();
 
       // Delete metadata last.
       await repository.deleteModel(modelId);
+    }
+
+    Future<void> remove() async {
+      // Again here: closing the inference model can take up to 60 seconds,
+      // and meanwhile a record sharing the copy may have been installed, and
+      // another role's model made active, or built and cached from it.
+      final current = {modelId, ...await _sharingCopy(copy, except: modelId)};
+      refuseRemovingActive(current, activeModelsOf(manager));
+      await _closingRoleModelsOf(
+        current,
+        delete,
+        deletesFiles: deletesFiles,
+        refresh: () async => {
+          modelId,
+          ...await _sharingCopy(copy, except: modelId),
+        },
+      );
     }
 
     // Closed before the file goes: left open, the model keeps answering from
     // a file that is gone (measured on macOS and Windows).
     final cache = inferenceModelCacheOf(FlutterEdgeAiPlugin.instance);
     if (cache == null) return remove();
-    return cache.closeForRemoval(modelId, remove);
+    // Every record sharing the copy: a model built from another of them
+    // reads the file this deletes.
+    return cache.closeForRemovalOfAny(names, remove);
+  }
+
+  /// Runs [delete] once the embedder, recognizer and synthesizer the shell
+  /// still holds open from any of [filenames] are closed, as
+  /// [uninstallEmbedder], [uninstallStt] and [uninstallTts] close theirs: a
+  /// model of another role that is no longer the active one (another install
+  /// replaced it, or its identity was cleared) but that the cache, and the
+  /// app's handle, still read from.
+  ///
+  /// When nothing is deleted ([deletesFiles] false: the app's own file), an
+  /// embedder that also reads the file under another name keeps it, and is
+  /// left open.
+  ///
+  /// [refresh] finds the names again (the records sharing a copy) before
+  /// each role's close: a close can wait up to 60 seconds, and a record
+  /// sharing the copy may be installed, and a model built from it, meanwhile.
+  static Future<void> _closingRoleModelsOf(
+    Set<String> filenames,
+    Future<void> Function() delete, {
+    bool deletesFiles = true,
+    Future<Set<String>> Function()? refresh,
+  }) async {
+    final plugin = FlutterEdgeAiPlugin.instance;
+    var current = filenames;
+    // Before each role's close, and last right before the delete: another
+    // role's model may have become active on the file meanwhile; refused
+    // before its model would be closed for nothing.
+    Future<void> again() async {
+      if (refresh != null) current = await refresh();
+      refuseRemovingActive(current, activeModelsOf(plugin.modelManager));
+    }
+
+    Future<void> checkedDelete() async {
+      await again();
+      await delete();
+    }
+
+    Future<void> synthesizers() async {
+      await again();
+      final removal = ttsRemovalOf(plugin);
+      return removal == null
+          ? checkedDelete()
+          : removal(current, checkedDelete);
+    }
+
+    Future<void> recognizers() async {
+      await again();
+      final removal = sttRemovalOf(plugin);
+      return removal == null ? synthesizers() : removal(current, synthesizers);
+    }
+
+    final cache = embedderCacheOf(plugin);
+    if (cache == null) return recognizers();
+    // Where each installed record's file is now: an alias counts only
+    // while its record still names the path the embedder opened (it may
+    // have been installed again from elsewhere since).
+    final installed = deletesFiles
+        ? const <String, String>{}
+        : await _currentLocations();
+    // By name, as the speech caches match theirs: a path would have to be
+    // resolved (a bundled resource that is gone cannot be), and a reinstall
+    // of the same name from elsewhere changes it under a cached embedder.
+    return cache.closeForRemovalOfFiles(
+      filenames,
+      recognizers,
+      label: filenames.join(', '),
+      // Only the record goes (no copy is deleted): an embedder that opens
+      // the same path under another name still installed (two records
+      // naming one file) still has its file, and stays open. A file two
+      // embedders merely both have (one tokenizer) is no such alias.
+      shouldClose: (builtFrom) {
+        if (deletesFiles) return true;
+        final removedPaths = {for (final name in filenames) ?builtFrom[name]};
+        return !builtFrom.entries.any(
+          (e) =>
+              !filenames.contains(e.key) &&
+              installed[e.key] == e.value &&
+              removedPaths.contains(e.value),
+        );
+      },
+    );
+  }
+
+  /// Each installed record's file location now, as an engine opens it
+  /// (natively the record's location; on the web the URL the web manager's
+  /// `getModelFilePaths` hands out); a record whose location cannot be
+  /// resolved (a bundled resource that is gone) is left out.
+  static Future<Map<String, String>> _currentLocations() async {
+    final fileSystem = ServiceRegistry.instance.fileSystemService;
+    final locations = <String, String>{};
+    for (final record
+        in await ServiceRegistry.instance.modelRepository.listInstalled()) {
+      try {
+        locations[record.id] = fileSystem is WebFileSystemService
+            ? switch (record.source) {
+                NetworkSource(:final url) =>
+                  fileSystem.getUrl(record.id) ?? url,
+                BundledSource(:final resourceName) =>
+                  await fileSystem.getBundledResourcePath(resourceName),
+                AssetSource(:final normalizedPath) =>
+                  fileSystem.getUrl(record.id) ?? normalizedPath,
+                FileSource(:final path) => fileSystem.getUrl(record.id) ?? path,
+              }
+            : await recordedFileLocation(record);
+      } on Object {
+        // Not a file this run can open: no alias of anything.
+      }
+    }
+    return locations;
+  }
+
+  /// The installed records other than [except] whose core copy is [copy].
+  static Future<Set<String>> _sharingCopy(
+    String? copy, {
+    required String except,
+  }) async {
+    if (copy == null) return const {};
+    return {
+      for (final record
+          in await ServiceRegistry.instance.modelRepository.listInstalled())
+        if (record.id != except && await coreCopyLocation(record) == copy)
+          record.id,
+    };
+  }
+
+  /// Refuses the uninstall of [modelId] when the active inference model
+  /// reads another of [names], a record sharing its copy: the inference
+  /// cache closes a model by its own file name, which that one is not.
+  static void _refuseInferenceSharingCopy(
+    Set<String> names,
+    String modelId,
+    ModelFileManager manager,
+  ) {
+    final active = manager.activeInferenceModel;
+    if (active == null) return;
+    for (final file in active.files) {
+      if (file.filename == modelId || !names.contains(file.filename)) continue;
+      refuseRemovingFor(modelId, active, reads: file.filename);
+    }
   }
 
   /// The directory model [modelId] as its install records describe it, or
@@ -1483,16 +1728,20 @@ class FlutterEdgeAi {
     final names = {for (final f in spec.files) f.filename};
 
     Future<void> remove() async {
-      // Cleared before the records go: a delete that fails part-way leaves
-      // the remaining members recorded, so the uninstall can be retried by
-      // the same name, while a model with some of its files gone is no
-      // longer the active one.
-      final active = manager.activeInferenceModel;
-      if (active != null &&
-          active.files.any((f) => names.contains(f.filename))) {
-        await manager.clearActiveInferenceIdentity();
-      }
-      await manager.deleteModel(spec);
+      // Again here, after the close the cache may have waited on.
+      refuseRemovingActive(names, activeModelsOf(manager));
+      await _closingRoleModelsOf(names, () async {
+        // Cleared before the records go: a delete that fails part-way leaves
+        // the remaining members recorded, so the uninstall can be retried by
+        // the same name, while a model with some of its files gone is no
+        // longer the active one.
+        final active = manager.activeInferenceModel;
+        if (active != null &&
+            active.files.any((f) => names.contains(f.filename))) {
+          await manager.clearActiveInferenceIdentity();
+        }
+        await manager.deleteModel(spec);
+      });
     }
 
     final cache = inferenceModelCacheOf(FlutterEdgeAiPlugin.instance);

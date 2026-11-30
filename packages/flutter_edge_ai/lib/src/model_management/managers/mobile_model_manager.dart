@@ -491,8 +491,8 @@ class MobileModelManager extends ModelFileManager
         // Each file is found through its own repository record, as for
         // inference and STT. An uninstall keeps a `fromFile` file, so the file
         // being there does not mean the embedder still is; its records do.
-        // A self-contained record (schema v2, a .litertlm bundle) has no
-        // tokenizer file to find.
+        // A record with no tokenizer file (schema v2, a container; schema v3,
+        // a file its backend reads without one) has no tokenizer file to find.
         final modelPath = await _installedFileLocation(record.modelFilename!);
         if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
         String? tokenizerPath;
@@ -507,9 +507,9 @@ class MobileModelManager extends ModelFileManager
         if (modelPath == null ||
             (!record.isSelfContained && tokenizerPath == null)) {
           restoreNotice(
-            '[ModelManager] active embedding record: ${record.modelFilename} '
-            'or ${record.tokenizerFilename} is not installed or missing — '
-            'skipping',
+            '[ModelManager] active embedding record: '
+            '${record.isSelfContained ? record.modelFilename : '${record.modelFilename} or ${record.tokenizerFilename}'} '
+            'is not installed or missing — skipping',
           );
           return;
         }
@@ -1151,6 +1151,17 @@ class MobileModelManager extends ModelFileManager
     final record = await repository.loadModel(filename);
     if (record != null && record.source is! FileSource) {
       await ModelFileSystemManager.deleteModelFile(filename);
+      // A directory model's member, kept for another active model by that
+      // model's directory's uninstall: the last one out removes the
+      // directory too.
+      if (filename.contains('/')) {
+        final parent = File(
+          await ModelFileSystemManager.getModelFilePath(filename),
+        ).parent;
+        if (await parent.exists() && await parent.list().isEmpty) {
+          await parent.delete();
+        }
+      }
     }
     await ModelFileSystemManager.forgetExternalFile(filename);
     if (record != null) await repository.deleteModel(filename);
@@ -1168,14 +1179,37 @@ class MobileModelManager extends ModelFileManager
       final registry = ServiceRegistry.instance;
       final repository = registry.modelRepository;
 
+      // A file another active model reads (an LLM and an embedder installed
+      // from one URL share its record) stays, with its record: that model's
+      // own uninstall removes it later.
+      final read = {
+        for (final model in [
+          ?activeInferenceModel,
+          ?activeEmbeddingModel,
+          ?activeSttModel,
+          ?activeTtsModel,
+        ])
+          // Another role's: this role's active model is the one going. A
+          // built-in OS model reads no file: its spec's name is a carrier.
+          if (model.type != spec.type &&
+              !(model is InferenceModelSpec &&
+                  model.fileType == ModelFileType.builtIn))
+            for (final file in model.files) file.filename,
+      };
+      var kept = false;
       for (final file in spec.files) {
+        if (read.contains(file.filename)) {
+          kept = true;
+          continue;
+        }
         await _uninstallFile(file.filename, repository);
       }
 
       // Directory (ORT-GenAI) model: its members lived in a per-model
       // subdirectory. Remove the now-empty subdir so it doesn't accumulate
-      // (deleteModelFile only removes the individual files inside it).
-      if (spec is InferenceModelSpec && spec.directoryFiles != null) {
+      // (deleteModelFile only removes the individual files inside it). Not
+      // when a member another active model reads was kept: it is in there.
+      if (!kept && spec is InferenceModelSpec && spec.directoryFiles != null) {
         final dirName = spec.directoryFiles!.first.filename.split('/').first;
         final dirPath = await ModelFileSystemManager.getModelFilePath(dirName);
         final dir = Directory(dirPath);

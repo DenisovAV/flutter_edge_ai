@@ -57,6 +57,7 @@ EmbeddingModelSpec class final
 EmbeddingOutputContract enum
 EmbeddingPass class abstract base
 EmbeddingPassDescriptor class final
+EmbeddingPassHost class final
 EmbeddingPassInfo class final
 EmbeddingTokenizer class abstract
 EmbeddingTokenizerFactory typedef

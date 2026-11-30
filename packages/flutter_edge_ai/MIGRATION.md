@@ -1,5 +1,48 @@
 # Migration guide
 
+## flutter_edge_ai (next minor): nullable `EmbedderVariant.maxInputTokens`
+
+**`EmbedderVariant.maxInputTokens` is `int?`.** An image-only embedder has no
+token bound, and its catalog variant may say so with null instead of a
+number. Code
+that reads it from a variant must handle null (`variant.maxInputTokens ?? …`).
+A class that extends `EmbedderVariant` and declares `int get maxInputTokens`
+keeps compiling: returning `int` still overrides it. The loaded model's limit,
+`EmbeddingModel.maxInputTokens`, was already `int?` and is unchanged.
+
+**Rolling back.** An embedder installed without a tokenizer file (a file that
+is not a `.litertlm` or `.gguf` container, which the backend that loads it
+reads without one) is stored as identity schema 3, which 2.8 does not read:
+after a downgrade no embedder is active until it is installed again.
+`EmbeddingModelSpec.isSelfContained` is true for such a spec as well, not only
+for a container: it means "no tokenizer file".
+
+## flutter_edge_ai (next minor): `uninstallModel` and another role's files
+
+**`uninstallModel` refuses a file another role's active model reads.** Given a
+file the active embedder, speech-to-text or text-to-speech model reads (its
+model file, its tokenizer, a bundle file), `uninstallModel` now throws a
+`StateError` and removes nothing; before, it deleted the file and left that
+model active on it. Remove such a file with `uninstallEmbedder()`,
+`uninstallStt()` or `uninstallTts()`, which close the model first. A file no
+active model of those roles reads uninstalls as before, and so does the active
+inference model's.
+
+## flutter_edge_ai 2.8.0: streaming speech members
+
+`SpeechRecognizer` gains `streaming`, `transcribeStream` and `flush`;
+`SpeechSynthesizer` gains `supportsStreaming`, `synthesizeStream` and
+`openTextStream`. Each has a default body that reports "cannot stream", so a
+class that `extends` either one compiles unchanged and callers see the
+non-streaming answer (`streaming` null, `supportsStreaming` false; the streams
+end with an `UnsupportedError`, `openTextStream` throws one, `flush` fails with
+a `StateError`). A class that `implements` either one must add its three
+members: return those defaults, or extend the class instead. Apps that
+only call `installStt`/`installTts` and their models change nothing;
+`flutter_edge_ai_speech` 0.7.0 implements the streaming members for Parakeet CTC
+and needs core 2.8.0, and `flutter_edge_ai_litertlm` 1.22.1 is the first adapter
+that resolves with it.
+
 ## flutter_edge_ai_litertlm 1.22.0 and litertlm_dart 0.20.0: one web shim line
 
 **Web: one shim line replaces three.** `flutter_edge_ai_litertlm` 1.22.0 (on `litertlm_dart` 0.20.0, LiteRT-LM 0.20.0) reads `@litert-lm/core` from `window.litertLm`, the whole module, instead of `window.Engine` and `window.EmbeddingEngine`. The backend ids it sends now come from the module's own `Backend` enum, because 0.20.0 renumbered them. In `web/index.html`, inside the `litertLmReady` module script, replace

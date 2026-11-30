@@ -722,8 +722,11 @@ request already running finishes, and later calls on it throw. The next
 `getActive*()` call throws until a model is installed again, and then builds a
 new one.
 
-To delete an inference model, or any model by filename, use `uninstallModel()`.
-When the file belongs to the active inference model (the model or its LoRA), it
+To delete an inference model, or a file no active embedder, speech-to-text or
+text-to-speech model reads, use `uninstallModel()`; a file one of those reads is
+refused with a `StateError` (use `uninstallEmbedder()`, `uninstallStt()` or
+`uninstallTts()`). When the file belongs to the active inference model (the
+model or its LoRA), it
 also clears the active inference identity: `hasActiveModel()` is false and
 `getActiveModel()` throws `NoActiveModelError` instead of handing out the model
 of a deleted file. A directory model (ORT-GenAI, installed with

@@ -11,6 +11,9 @@ import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.d
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart';
 import 'package:flutter_edge_ai/src/model_management/restored_filename.dart';
+import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
+import 'package:flutter_edge_ai/src/api/install_expectations.dart'
+    show activeModelsOf;
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 
@@ -299,8 +302,8 @@ class WebModelManager extends ModelFileManager
           record.modelFilename!,
         );
         if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
-        // A self-contained record (schema v2, a .litertlm bundle) has no
-        // tokenizer file.
+        // A record with no tokenizer file (schema v2, a container; schema v3,
+        // a file its backend reads without one).
         final tokenizerInstalled =
             record.isSelfContained ||
             await repository.isInstalled(record.tokenizerFilename!);
@@ -645,20 +648,50 @@ class WebModelManager extends ModelFileManager
     }
   }
 
-  /// Deletes a model
-  ///
-  /// Phase 5.5: Delegates to Modern API (ModelRepository) instead of
-  /// manually removing from state maps.
+  /// Deletes a model: for each file, the bytes the browser stores for it
+  /// (kept while another installed file or active model still reads them),
+  /// then its record, so a failure leaves the uninstall retryable.
   @override
   Future<void> deleteModel(ModelSpec spec) async {
     await _ensureInitialized();
 
-    // Phase 5: Delegate to Modern API
     final registry = ServiceRegistry.instance;
     final repository = registry.modelRepository;
+    final fileSystem = registry.fileSystemService as WebFileSystemService;
+    final removing = {for (final file in spec.files) file.filename};
+    // The caller closed the model built from [spec] and clears its identity
+    // after this; the active models of the other roles still read their
+    // files. This role's is told apart by role, not identity (a restored
+    // spec is another object), and fileless models (built-in OS models,
+    // ONNX web text generation) read no stored file: their spec's name is a
+    // carrier.
+    final readers = activeModelsOf(this).where(
+      (m) =>
+          m.type != spec.type &&
+          !(m is InferenceModelSpec &&
+              (m.fileType == ModelFileType.builtIn ||
+                  m.fileType == ModelFileType.onnx)),
+    );
+    final read = {
+      for (final model in readers)
+        for (final file in model.files) file.filename,
+    };
 
-    // Delete all files in the spec from repository
     for (final file in spec.files) {
+      // Freed from the spec's own source, its cache key: another record of
+      // that key may be gone already, its uninstallModel having kept these
+      // bytes for this model (a file of the same name another role reads is
+      // refused there, so only a shared cache key gets here that way).
+      await deleteWebStoredBytes(
+        file.filename,
+        file.source,
+        removing: removing,
+        readers: readers,
+      );
+      // A file another active model reads keeps its URL and its record:
+      // that model's own uninstall frees them, and its bytes, later.
+      if (read.contains(file.filename)) continue;
+      fileSystem.unregisterUrl(file.filename);
       await repository.deleteModel(file.filename);
     }
 
@@ -1154,8 +1187,8 @@ class WebModelManager extends ModelFileManager
   /// Clear browser cache for models
   ///
   /// Deletes all cached model data from browser Cache API.
-  /// This is separate from deleteModel() which only removes
-  /// installation records.
+  /// deleteModel() deletes one model's entries; this deletes every entry,
+  /// installed models' included.
   Future<void> clearCache() async {
     await _ensureInitialized();
 

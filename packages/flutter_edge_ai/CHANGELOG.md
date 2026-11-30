@@ -1,4 +1,12 @@
 ## Unreleased
+- Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`; such a spec is `isSelfContained`), and may run on the caller's isolate.
+- **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
+- **Breaking:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.
+- `InferenceChat` counts the user's text and every image, and trims before a turn too (#821).
+- Web uninstalls delete the model's Cache API entry or OPFS file, not only its record.
+- **Breaking:** `uninstallModel` refuses another active role's file; use `uninstallEmbedder`/`Stt`/`Tts`.
+
+## 2.8.0
 - **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.
 - Android: a model download that finished while the app was closed is not downloaded again (#873).
 

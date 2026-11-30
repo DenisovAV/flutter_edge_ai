@@ -2,6 +2,7 @@ import 'package:flutter_edge_ai/src/model_response.dart';
 
 import 'function_call_format.dart';
 import 'json_function_call_format.dart';
+import 'json_parsing_utils.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
 /// Llama 3.2 tool call format.
@@ -13,6 +14,8 @@ import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 /// Used by: ModelType.llama
 class LlamaFunctionCallFormat extends FunctionCallFormat {
   final _jsonFallback = JsonFunctionCallFormat();
+
+  static const _pythonTag = '<|python_tag|>';
 
   @override
   bool isFunctionCallStart(String buffer) {
@@ -42,38 +45,120 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     final clean = buffer.trim();
     if (clean.isEmpty) return false;
 
-    // Llama format: <|python_tag|>[func(...)]<|eot_id|> or just ]
-    if (clean.contains('<|python_tag|>') &&
-        (clean.contains('<|eot_id|>') || clean.endsWith(']'))) {
-      return true;
-    }
+    // With the tag, a call ends at <|eot_id|> only: a closed `]` or object
+    // may still be followed by text that makes the reply no call (all or
+    // nothing, [parseAll]). At the end of the stream the buffer is final
+    // ([isFunctionCallCompleteAtEnd]).
+    if (clean.contains(_pythonTag)) return clean.contains('<|eot_id|>');
     return _jsonFallback.isFunctionCallComplete(buffer);
+  }
+
+  /// A tagged call is decided at <|eot_id|> or the end of the stream by the
+  /// all-or-nothing parse, as the sync turn reads it, so a long argument does
+  /// not turn it into text.
+  @override
+  bool holdsUntilEnd(String buffer) => buffer.contains(_pythonTag);
+
+  @override
+  bool isFunctionCallCompleteAtEnd(String buffer) {
+    if (buffer.contains(_pythonTag)) return true;
+    return isFunctionCallComplete(buffer);
   }
 
   @override
   FunctionCallResponse? parse(String text) {
     if (text.trim().isEmpty) return null;
-
-    final llamaResult = _parseLlamaCall(text);
-    if (llamaResult != null) return llamaResult;
-
-    return _jsonFallback.parse(text);
+    // With the tag, the same rule as [parseAll]; without it, JSON.
+    if (_afterTag(text) == null) return _jsonFallback.parse(text);
+    final calls = parseAll(text);
+    return calls.isEmpty ? null : calls.first;
   }
 
+  /// With `<|python_tag|>`, the text after the tag (without `<|eot_id|>`)
+  /// decides alone: `[func(...)]` is the pythonic list, all or nothing; a
+  /// JSON object (Meta's custom-tool form, `{"name": ..., "parameters": ...}`)
+  /// is read as JSON, that object only; anything else is no call. A refused
+  /// call never lets JSON elsewhere in the reply run instead. Without the
+  /// tag, the reply is read as JSON.
   @override
   List<FunctionCallResponse> parseAll(String text) {
     if (text.trim().isEmpty) return [];
-
-    final results = _parseAllLlamaCalls(text);
-    if (results.isNotEmpty) return results;
-
-    return _jsonFallback.parseAll(text);
+    final afterTag = _afterTag(text);
+    if (afterTag == null) return _jsonFallback.parseAll(text);
+    if (afterTag.startsWith('[')) return _parseAllLlamaCalls(text);
+    if (afterTag.startsWith('{')) return _taggedJsonCalls(afterTag) ?? [];
+    return [];
   }
 
-  /// Parse Llama pythonic function calls.
-  FunctionCallResponse? _parseLlamaCall(String text) {
-    final calls = _parseAllLlamaCalls(text);
-    return calls.isNotEmpty ? calls.first : null;
+  /// The calls after the tag in Meta's JSON form: one or more objects
+  /// separated only by whitespace, `;` or `,`, every one a call
+  /// (`{"name": ..., "parameters": ...}`). All or nothing, as the pythonic
+  /// list: null when an object is no call, one is not closed, or other text
+  /// is left over.
+  static List<FunctionCallResponse>? _taggedJsonCalls(String content) {
+    final calls = <FunctionCallResponse>[];
+    var i = 0;
+    while (true) {
+      i = _skipSeparators(content, i);
+      if (i == content.length) break;
+      if (content[i] != '{') return null;
+      final end = _objectEnd(content, i);
+      if (end < 0) return null;
+      final call = JsonParsingUtils.parseJsonString(content.substring(i, end));
+      if (call == null) return null;
+      calls.add(call);
+      i = end;
+    }
+    return calls.isEmpty ? null : calls;
+  }
+
+  static int _skipSeparators(String text, int from) {
+    var i = from;
+    while (i < text.length && ' \t\r\n;,'.contains(text[i])) {
+      i++;
+    }
+    return i;
+  }
+
+  /// The index just past the object that opens at [start], or -1 when it is
+  /// not closed; braces inside strings do not count.
+  static int _objectEnd(String text, int start) {
+    var depth = 0;
+    var inString = false;
+    var escaped = false;
+    for (var i = start; i < text.length; i++) {
+      final c = text[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (c == r'\') {
+          escaped = true;
+        } else if (c == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (c == '"') {
+        inString = true;
+      } else if (c == '{') {
+        depth++;
+      } else if (c == '}') {
+        depth--;
+        if (depth == 0) return i + 1;
+      }
+    }
+    return -1;
+  }
+
+  /// The text after the first `<|python_tag|>`, without `<|eot_id|>` and
+  /// trimmed; null when [text] has no tag.
+  static String? _afterTag(String text) {
+    final index = text.indexOf(_pythonTag);
+    if (index < 0) return null;
+    return text
+        .substring(index + _pythonTag.length)
+        .replaceAll('<|eot_id|>', '')
+        .trim();
   }
 
   /// Parse all Llama pythonic function calls.
@@ -101,6 +186,9 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
       final argsStr = match.group(2)!;
 
       final args = _parsePythonArgs(argsStr);
+      // All or nothing: a call that does not parse in full runs none of the
+      // turn's calls, and the reply stays text.
+      if (args == null) return [];
       edgeAiLog(
         'LlamaFormat: Parsed function: $name($args)',
         level: EdgeAiLogLevel.verbose,
@@ -111,21 +199,37 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     return results;
   }
 
-  /// Parse Python-style keyword arguments: param="value", param2="value2"
-  Map<String, dynamic> _parsePythonArgs(String argsStr) {
+  /// Parse Python-style keyword arguments: param="value", param2='value2'.
+  /// Null when the arguments are not that in full: a value that opens a quote
+  /// and does not close it (`q="`), or text no argument covers (an
+  /// apostrophe that closes a single-quoted value early, `q='don't'`, leaves
+  /// `t'`). Inside a quoted value `\'`, `\"` and `\\` are unescaped.
+  Map<String, dynamic>? _parsePythonArgs(String argsStr) {
     final args = <String, dynamic>{};
     if (argsStr.trim().isEmpty) return args;
 
-    // Match key=value pairs, handling quoted strings
-    final argRegex = RegExp(r'(\w+)\s*=\s*("(?:[^"\\]|\\.)*"|[^,]+)');
+    // Match key=value pairs, handling quoted strings: double- and
+    // single-quoted (Python's two), so a comma inside either stays in it.
+    final argRegex = RegExp(
+      r'''(\w+)\s*=\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,]+)''',
+    );
+    var covered = 0;
     for (final match in argRegex.allMatches(argsStr)) {
+      // Between and around the arguments only separators.
+      if (!_onlySeparators(argsStr.substring(covered, match.start))) {
+        return null;
+      }
+      covered = match.end;
       final key = match.group(1)!;
       var value = match.group(2)!.trim();
 
-      // Remove surrounding quotes
-      if ((value.startsWith('"') && value.endsWith('"')) ||
-          (value.startsWith("'") && value.endsWith("'"))) {
-        value = value.substring(1, value.length - 1);
+      // Remove surrounding quotes. A value that opens a quote must close it
+      // with the same one; a lone quote opens and closes nothing.
+      if (value.startsWith('"') || value.startsWith("'")) {
+        if (value.length < 2 || !value.endsWith(value[0])) return null;
+        value = value
+            .substring(1, value.length - 1)
+            .replaceAllMapped(_escape, (m) => m.group(1)!);
       }
 
       // Try to parse as number
@@ -151,7 +255,13 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
 
       args[key] = value;
     }
+    if (!_onlySeparators(argsStr.substring(covered))) return null;
 
     return args;
   }
+
+  static final _escape = RegExp(r'''\\(['"\\])''');
+
+  static bool _onlySeparators(String text) =>
+      text.trim().replaceAll(',', '').trim().isEmpty;
 }

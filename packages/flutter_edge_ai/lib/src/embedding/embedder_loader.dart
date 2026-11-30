@@ -84,6 +84,13 @@ Future<EmbeddingModel> loadActiveEmbedder({
   // §4.2 step 1: paths. A self-contained spec has no tokenizer, and its
   // tokenizerPath is null — never the model path.
   final paths = await manager.getModelFilePaths(active);
+  // What the cache records the embedder was built from: each installed name
+  // and the path it opened. uninstallModel matches a file by its name (a
+  // reinstall of the same name from elsewhere changes the path, not the
+  // name), and tells an alias of another file by the path.
+  final files = {
+    for (final file in active.files) file.filename: ?paths?[file.prefsKey],
+  };
   if (paths == null || paths.isEmpty) {
     throw StateError(
       'The files of the active embedding model (${active.name}) were not '
@@ -257,12 +264,16 @@ Future<EmbeddingModel> loadActiveEmbedder({
   );
   final reused = decision.reuse;
   if (reused != null) {
+    cache.addFiles(reused, files);
     if (!reportsPlacement) {
       noticeEmbedderNpuNotApplied(preferredBackend, reused.activeBackend);
     }
     return reused;
   }
   final build = decision.build;
+  // The new embedder's names: the request's, over the closed one's when it
+  // opened the same paths, so the current spec's paths win.
+  final buildFiles = {...decision.carriedFiles, ...files};
   final descriptor =
       described ??
       (throw StateError(
@@ -295,7 +306,7 @@ Future<EmbeddingModel> loadActiveEmbedder({
         supportAudio: build.media.contains(EmbeddingModality.audio),
       ),
       onFailedLoadCleanup: (cleanup) =>
-          cache.trackFailedLoadCleanup(cleanup, build),
+          cache.trackFailedLoadCleanup(cleanup, build, files: buildFiles),
     );
 
     // Core owns the lifecycle: the cache tracks the model, forgets it when it
@@ -309,7 +320,12 @@ Future<EmbeddingModel> loadActiveEmbedder({
             media: build.media,
           )
         : build;
-    await cache.adopt(model, recorded, requestedBackend: preferredBackend);
+    await cache.adopt(
+      model,
+      recorded,
+      requestedBackend: preferredBackend,
+      files: buildFiles,
+    );
     // Warn when a new fallback is established, once for this loaded model.
     // Legacy providers retain their existing debug-only notice.
     if (reportsPlacement) {

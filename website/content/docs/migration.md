@@ -1,6 +1,6 @@
 ---
 title: Migration
-description: Upgrade to the next Flutter Edge AI minor (nullable EmbedderVariant.maxInputTokens), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to the next Flutter Edge AI minor (nullable EmbedderVariant.maxInputTokens, uninstallModel and another role's files), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
@@ -22,6 +22,17 @@ reads without one) is stored as identity schema 3, which 2.8 does not read:
 after a downgrade no embedder is active until it is installed again.
 `EmbeddingModelSpec.isSelfContained` is true for such a spec as well, not only
 for a container: it means "no tokenizer file".
+
+## flutter_edge_ai (next minor): `uninstallModel` and another role's files
+
+**`uninstallModel` refuses a file another role's active model reads.** Given a
+file the active embedder, speech-to-text or text-to-speech model reads (its
+model file, its tokenizer, a bundle file), `uninstallModel` now throws a
+`StateError` and removes nothing; before, it deleted the file and left that
+model active on it. Remove such a file with `uninstallEmbedder()`,
+`uninstallStt()` or `uninstallTts()`, which close the model first. A file no
+active model of those roles reads uninstalls as before, and so does the active
+inference model's.
 
 ## flutter_edge_ai 2.8.0: streaming speech members
 

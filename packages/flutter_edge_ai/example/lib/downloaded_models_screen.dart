@@ -114,6 +114,8 @@ class _DownloadedModelsScreenState extends State<DownloadedModelsScreen> {
 
     final deletesTokenizerToo =
         await DownloadedModelDeleter.willUninstallTokenizer(entry.id);
+    final deletesModelToo =
+        DownloadedModelDeleter.willUninstallModelWithTokenizer(entry.id);
     if (!mounted) return;
 
     final confirmed = await showDialog<bool>(
@@ -121,7 +123,10 @@ class _DownloadedModelsScreenState extends State<DownloadedModelsScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Delete model?'),
         content: Text(
-          deletesTokenizerToo
+          deletesModelToo
+              ? 'Remove ${entry.displayName} and the active embedding model '
+                    'that uses it from this device?'
+              : deletesTokenizerToo
               ? 'Remove ${entry.displayName} and its tokenizer from this device?'
               : 'Remove ${entry.displayName} from this device?',
         ),

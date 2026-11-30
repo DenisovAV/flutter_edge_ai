@@ -9,3 +9,9 @@ Future<void> deleteWebStoredBytes(
   required Set<String> removing,
   required Iterable<ModelSpec> readers,
 }) async {}
+
+/// Native: no browser storage, so no record shares another's stored bytes.
+Future<bool> webStoredBytesSharedByAnother(
+  String id,
+  ModelSource source,
+) async => false;

@@ -6,8 +6,8 @@
 // model change. End-to-end through the real FlutterEdgeAi facade; only the
 // engine is faked.
 //
-// FlutterEdgeAiWeb pulls in dart:js_interop, so this runs in a browser and
-// `tool/test_all.sh` (VM only) does not pick it up:
+// FlutterEdgeAiWeb pulls in dart:js_interop, so this runs in a browser:
+// `tool/test_all.sh` runs it under Chrome, and again with --wasm. Alone:
 //   flutter test test/web/web_model_reuse_test.dart --platform chrome
 @TestOn('browser')
 library;
@@ -203,6 +203,45 @@ void main() {
       FlutterEdgeAi.getActiveModel(maxTokens: 1024),
       throwsA(isA<NoActiveModelError>()),
     );
+  });
+
+  test('uninstallModel refuses a file the active embedder reads', () async {
+    await ServiceRegistry.initialize();
+    final manager =
+        FlutterEdgeAiPlugin.instance.modelManager as WebModelManager;
+    await ServiceRegistry.instance.modelRepository.saveModel(
+      repo.ModelInfo(
+        id: 'emb.tflite',
+        source: ModelSource.network('https://x/emb.tflite'),
+        installedAt: DateTime.now(),
+        sizeBytes: 1,
+        type: repo.ModelType.embedding,
+        hasLoraWeights: false,
+      ),
+    );
+    await manager.activateInstalledModel(
+      EmbeddingModelSpec(
+        name: 'emb',
+        modelSource: ModelSource.network('https://x/emb.tflite'),
+        tokenizerSource: ModelSource.network('https://x/t.json'),
+      ),
+    );
+
+    await expectLater(
+      FlutterEdgeAi.uninstallModel('emb.tflite'),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('FlutterEdgeAi.uninstallEmbedder()'),
+        ),
+      ),
+    );
+    expect(
+      await ServiceRegistry.instance.modelRepository.loadModel('emb.tflite'),
+      isNotNull,
+    );
+    expect(manager.activeEmbeddingModel, isNotNull);
   });
 }
 

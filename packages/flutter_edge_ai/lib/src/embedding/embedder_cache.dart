@@ -14,7 +14,11 @@ import 'package:meta/meta.dart';
 /// What [EmbedderCache.reuseOrInvalidate] decided: hand out [reuse], or —
 /// when it is null — build an embedder from [build].
 final class EmbedderCacheDecision {
-  const EmbedderCacheDecision._(this.reuse, this.build);
+  const EmbedderCacheDecision._(
+    this.reuse,
+    this.build, {
+    this.carriedFiles = const {},
+  });
 
   /// The cached embedder, which serves the request as it is.
   final EmbeddingModel? reuse;
@@ -24,6 +28,11 @@ final class EmbedderCacheDecision {
   /// and the request's, so declarations only ever widen (R5 §4.6 step 3).
   /// When [reuse] is set, the params it was built from.
   final ActiveEmbedderParams build;
+
+  /// For a build on the paths the closed embedder opened (wider media,
+  /// another backend): the installed names it was built and reused under,
+  /// which the new embedder serves too. Empty otherwise.
+  final Map<String, String> carriedFiles;
 }
 
 /// The cached embedder, the rule for reusing it, and the serialisation that
@@ -246,14 +255,25 @@ class EmbedderCache {
     _cached = null;
     edgeAiLog('🔄 Closing old embedding model and creating new one...');
     await _closeAndWait(cached, label);
-    return EmbedderCacheDecision._(null, build);
+    final samePaths =
+        build.modelPath == cached.params.modelPath &&
+        build.tokenizerPath == cached.params.tokenizerPath;
+    return EmbedderCacheDecision._(
+      null,
+      build,
+      carriedFiles: samePaths ? cached.files : const {},
+    );
   }
 
   /// Starts closing [old], records it as the pending close with its deadline,
   /// and waits for it. The pending close clears itself whenever it ends,
   /// waited for or not.
   Future<void> _closeAndWait(_CachedEmbedder old, String label) async {
-    _track(_closeReportingFailure(old.model, old.params, label), old.params);
+    _track(
+      _closeReportingFailure(old.model, old.params, label),
+      old.params,
+      old.files,
+    );
     await _awaitPendingClose(label);
   }
 
@@ -265,15 +285,21 @@ class EmbedderCache {
   /// fails releases the wait (the host has already reported why).
   void trackFailedLoadCleanup(
     Future<void> cleanup,
-    ActiveEmbedderParams params,
-  ) => _track(
+    ActiveEmbedderParams params, {
+    Map<String, String> files = const {},
+  }) => _track(
     cleanup.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
     params,
+    files,
   );
 
   /// Makes [done] the pending close, clearing itself whenever it ends.
-  void _track(Future<void> done, ActiveEmbedderParams params) {
-    final pending = _PendingClose(params);
+  void _track(
+    Future<void> done,
+    ActiveEmbedderParams params,
+    Map<String, String> files,
+  ) {
+    final pending = _PendingClose(params, files);
     pending.done = done;
     _pendingClose = pending;
     unawaited(
@@ -354,11 +380,13 @@ class EmbedderCache {
     }
   }
 
-  /// Records a freshly built [model] and what it was built from.
+  /// Records a freshly built [model] and what it was built from: the paths
+  /// it opened ([params]) and the installed files they are ([files]).
   void record(
     EmbeddingModel model,
     ActiveEmbedderParams params, {
     PreferredBackend? requestedBackend,
+    Map<String, String> files = const {},
   }) {
     // Listener first, cache second. `addCloseListener` is abstract on the
     // published interface, not inherited from `CloseNotifier`, so a third-party
@@ -378,6 +406,23 @@ class EmbedderCache {
       model,
       params,
       requestedBackend: requestedBackend,
+      files: Map.unmodifiable(files),
+    );
+  }
+
+  /// Adds [files] to what the cached [model] was built from: a request
+  /// under other installed names that opens the same paths reuses it, and
+  /// a removal of those names must still find it. Nothing when [model] is
+  /// no longer the cached one.
+  void addFiles(EmbeddingModel model, Map<String, String> files) {
+    final cached = _cached;
+    if (cached == null || !identical(cached.model, model)) return;
+    if (files.keys.every(cached.files.containsKey)) return;
+    _cached = _CachedEmbedder(
+      cached.model,
+      cached.params,
+      requestedBackend: cached.requestedBackend,
+      files: Map.unmodifiable({...cached.files, ...files}),
     );
   }
 
@@ -392,9 +437,10 @@ class EmbedderCache {
     EmbeddingModel model,
     ActiveEmbedderParams params, {
     PreferredBackend? requestedBackend,
+    Map<String, String> files = const {},
   }) async {
     try {
-      record(model, params, requestedBackend: requestedBackend);
+      record(model, params, requestedBackend: requestedBackend, files: files);
     } catch (error, stack) {
       try {
         await model.close();
@@ -426,14 +472,43 @@ class EmbedderCache {
     bool Function(ActiveEmbedderParams params) builtFrom,
     Future<void> Function() remove, {
     required String label,
-  }) => serialize(() async {
+  }) => _closeForRemoval((params, _) => builtFrom(params), remove, label);
+
+  /// [closeForRemoval] for the embedder built from any of the installed
+  /// [filenames], as [record] was told them: matched by name, not by the
+  /// path it opened, which a reinstall of the same name elsewhere changes.
+  ///
+  /// [shouldClose] sees the names and paths of an embedder that matched
+  /// (cached, or one still closing) and says whether it is closed (default:
+  /// yes); it may throw to refuse the removal.
+  Future<void> closeForRemovalOfFiles(
+    Set<String> filenames,
+    Future<void> Function() remove, {
+    required String label,
+    bool Function(Map<String, String> builtFrom)? shouldClose,
+  }) => _closeForRemoval(
+    (_, files) {
+      if (!files.keys.any(filenames.contains)) return false;
+      return shouldClose?.call(files) ?? true;
+    },
+    remove,
+    label,
+  );
+
+  Future<void> _closeForRemoval(
+    bool Function(ActiveEmbedderParams params, Map<String, String> files)
+    builtFrom,
+    Future<void> Function() remove,
+    String label,
+  ) => serialize(() async {
     // A close this cache started or joined for these files: waited for, so
     // the files are not deleted under a teardown still reading them.
-    if (_pendingClose case final pending? when builtFrom(pending.params)) {
+    if (_pendingClose case final pending?
+        when builtFrom(pending.params, pending.files)) {
       await _awaitPendingClose(label);
     }
     final cached = _cached;
-    if (cached != null && builtFrom(cached.params)) {
+    if (cached != null && builtFrom(cached.params, cached.files)) {
       // Dropped before the close is awaited, as for a rebuild.
       _cached = null;
       edgeAiLog('🗑️  Closing the embedder of $label before its files go');
@@ -454,9 +529,10 @@ class EmbedderCache {
 /// not a record, because records have no reliable identity and [EmbedderCache]
 /// compares this one by `identical`.
 class _PendingClose {
-  _PendingClose(this.params);
+  _PendingClose(this.params, this.files);
 
   final ActiveEmbedderParams params;
+  final Map<String, String> files;
   final Stopwatch _since = Stopwatch()..start();
   late final Future<void> done;
 
@@ -470,10 +546,18 @@ class _PendingClose {
 /// A built embedder and the params it was built from, which only ever travel
 /// together.
 class _CachedEmbedder {
-  const _CachedEmbedder(this.model, this.params, {this.requestedBackend});
+  const _CachedEmbedder(
+    this.model,
+    this.params, {
+    this.requestedBackend,
+    this.files = const {},
+  });
 
   final EmbeddingModel model;
   final ActiveEmbedderParams params;
+
+  /// The installed files [params] are: each name, and the path it opened.
+  final Map<String, String> files;
   final PreferredBackend? requestedBackend;
 }
 

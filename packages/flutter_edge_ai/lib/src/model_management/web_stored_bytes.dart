@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
@@ -33,12 +34,23 @@ Future<void> deleteWebStoredBytes(
   final registry = ServiceRegistry.instance;
   if (registry.webStorageMode == WebStorageMode.none) return;
   final download = registry.downloadService;
-  if (download is! WebDownloadService) return;
+  // The web registry builds its source handlers on WebDownloadService, and
+  // its initialize fails with any other; reaching here with another keeps
+  // the record rather than deleting it with its bytes left behind.
+  if (download is! WebDownloadService) {
+    throw StateError(
+      'The web uninstall of $id needs core\'s web download service, not '
+      '${download.runtimeType}.',
+    );
+  }
 
   final read = [for (final model in readers) ...model.files];
   if (read.any((file) => file.filename == id)) return;
 
   final key = _cacheKeyOf(source);
+  // Read before anything is deleted: whether this file's bytes are in the
+  // Cache API, that is whether a cacheApi install stored them.
+  final inCache = key != null && await download.cacheService.hasEntry(key);
   if (key != null) {
     final shared =
         read.any((file) => _cacheKeyOf(file.source) == key) ||
@@ -50,7 +62,7 @@ Future<void> deleteWebStoredBytes(
   }
 
   // A streaming install keeps a network file in OPFS under its file name.
-  if (source is NetworkSource) await _deleteOpfsFile(id);
+  if (source is NetworkSource) await _deleteOpfsFile(id, inCache: inCache);
 }
 
 /// The key a web install of [source] stores its bytes under in the Cache
@@ -77,27 +89,71 @@ extension type _Directory._(JSObject _) implements JSObject {
 /// Deletes [name] from the root of the page's OPFS, where
 /// `opfs_helper.js` writes it, through OPFS itself rather than the helper,
 /// which a page in another mode may not load and which reads every error as
-/// "not there". The file is absent only when the page has no
-/// `navigator.storage.getDirectory` or `removeEntry` answers NotFoundError.
-/// Every other failure throws, so the uninstall keeps the record and can be
-/// retried. That includes a SecurityError from `getDirectory()`: the
-/// Storage Standard fails the storage key with it when the user agent
-/// refuses the context storage, which it can do after a streaming install
-/// wrote the file (storage disabled later), and dropping the record then
-/// would leave the file with nothing to free it.
-Future<void> _deleteOpfsFile(String name) async {
+/// "not there". The file is absent when the page has no
+/// `navigator.storage.getDirectory`, or `removeEntry` answers NotFoundError.
+///
+/// A SecurityError from `getDirectory()` is the user agent refusing the
+/// context storage. It is "no file" only when [inCache] (the Cache API,
+/// read strictly in this uninstall, holds this file): its bytes came from a
+/// cacheApi install, and the Cache API answering shows storage is not
+/// refused; OPFS alone is, as in a private window that offers no OPFS. Any
+/// other SecurityError may follow a streaming install that wrote the file
+/// before storage was refused, so it throws like every other failure, and
+/// the uninstall keeps the record and can be retried.
+Future<void> _deleteOpfsFile(String name, {required bool inCache}) async {
   final storage = _storage;
   if (storage == null || !storage.has('getDirectory')) return;
-  final _Directory root;
-  try {
-    root = await storage.getDirectory().toDart;
-  } catch (e) {
-    throw StateError('OPFS could not be opened to delete $name: $e');
+  final opened = await _settle(storage.getDirectory());
+  if (opened.error case final error?) {
+    if (inCache && error.name == 'SecurityError') return;
+    throw StateError('OPFS could not be opened to delete $name: $error');
   }
-  try {
-    await root.removeEntry(name.toJS).toDart;
-  } catch (e) {
-    if ('$e'.contains('NotFoundError')) return;
-    throw StateError('The OPFS file $name could not be deleted: $e');
+  final removed = await _settle(
+    (opened.value! as _Directory).removeEntry(name.toJS),
+  );
+  if (removed.error case final error?) {
+    if (error.name == 'NotFoundError') return;
+    throw StateError('The OPFS file $name could not be deleted: $error');
   }
+}
+
+/// A rejected promise's reason: a DOMException's `name` and `message`.
+final class _Rejection {
+  const _Rejection(this.name, this.message);
+  final String? name;
+  final String message;
+
+  @override
+  String toString() => name == null ? message : '$name: $message';
+}
+
+/// Waits for [promise] and returns its value or its rejection, read on the
+/// JavaScript side: the reason's `name` is read as a property, the same
+/// under dart2js and dart2wasm, rather than from how a caught error prints.
+Future<({JSAny? value, _Rejection? error})> _settle(JSPromise<JSAny?> promise) {
+  final done = Completer<({JSAny? value, _Rejection? error})>();
+  promise.callMethod<JSAny?>(
+    'then'.toJS,
+    ((JSAny? value) => done.complete((value: value, error: null))).toJS,
+    ((JSAny? reason) => done.complete((
+      value: null,
+      error: _rejectionOf(reason),
+    ))).toJS,
+  );
+  return done.future;
+}
+
+_Rejection _rejectionOf(JSAny? reason) {
+  if (reason == null || !reason.isA<JSObject>()) {
+    return _Rejection(null, '${reason?.dartify()}');
+  }
+  final object = reason as JSObject;
+  String? text(String key) {
+    final value = object.getProperty<JSAny?>(key.toJS);
+    return value != null && value.isA<JSString>()
+        ? (value as JSString).toDart
+        : null;
+  }
+
+  return _Rejection(text('name'), text('message') ?? '$reason');
 }

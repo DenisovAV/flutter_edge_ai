@@ -73,6 +73,12 @@ external void _failNextCacheMatch();
 @JS('__uninstallTest.failNextGetDirectory')
 external void _failNextGetDirectory(JSString errorName);
 
+@JS('__uninstallTest.refuseGetDirectory')
+external void _refuseGetDirectory(JSString errorName);
+
+@JS('__uninstallTest.allowGetDirectory')
+external void _allowGetDirectory();
+
 @JS('__uninstallTest.failNextOpfsRemove')
 external void _failNextOpfsRemove();
 
@@ -121,6 +127,16 @@ window.__uninstallTest = {
   failNextGetDirectory(errorName) {
     failOnce(StorageManager.prototype, 'getDirectory',
       () => new DOMException('getDirectory failed', errorName));
+  },
+  refuseGetDirectory(errorName) {
+    const proto = StorageManager.prototype;
+    if (!proto.__realGetDirectory) proto.__realGetDirectory = proto.getDirectory;
+    proto.getDirectory = () =>
+      Promise.reject(new DOMException('getDirectory refused', errorName));
+  },
+  allowGetDirectory() {
+    const proto = StorageManager.prototype;
+    if (proto.__realGetDirectory) proto.getDirectory = proto.__realGetDirectory;
   },
   failNextOpfsRemove() {
     failOnce(FileSystemDirectoryHandle.prototype, 'removeEntry',
@@ -480,15 +496,39 @@ void main() {
 
     test('a SecurityError keeps the record too: storage can be refused '
         'after a streaming install wrote the file', () async {
-      final url = _url([76, 77]);
+      // A streaming install: the file is in OPFS, not in the Cache API.
+      await start(WebStorageMode.streaming);
       const name = '${_mark}_no_storage.litertlm';
-      await _installLlm(url, name);
+      await _installLlm(_url([76, 77]), name);
+      expect(await _inOpfs(name), isTrue);
 
       _failNextGetDirectory('SecurityError'.toJS);
       await expectLater(FlutterEdgeAi.uninstallModel(name), throwsA(anything));
       expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
+      expect(await _inOpfs(name), isTrue);
 
       await FlutterEdgeAi.uninstallModel(name);
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+      expect(await _inOpfs(name), isFalse);
+    });
+  });
+
+  group('a page whose OPFS never opens', () {
+    // As a page in a private window can be: getDirectory() refused with
+    // SecurityError every time, while the Cache API works.
+    setUp(() async {
+      await start(WebStorageMode.cacheApi);
+      addTearDown(() => _allowGetDirectory());
+    });
+
+    test('a cacheApi install can still be uninstalled', () async {
+      final url = _url([78, 79]);
+      const name = '${_mark}_private.litertlm';
+      await _installLlm(url, name);
+
+      _refuseGetDirectory('SecurityError'.toJS);
+      await FlutterEdgeAi.uninstallModel(name);
+
       expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
       expect(await _cached(url), isFalse);
     });

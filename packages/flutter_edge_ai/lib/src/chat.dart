@@ -1347,42 +1347,43 @@ class InferenceChat {
           );
           return;
         }
+        // Only the parse is guarded: a call that does not parse is text. Its
+        // count and commit are outside, so a failed count fails the turn, as
+        // on every other path, instead of passing the call off as text.
+        List<FunctionCallResponse>? allCalls;
         try {
-          // Try to parse as function call(s)
-          final allCalls = _parseCalls(contentToCheck);
-          if (allCalls.isNotEmpty) {
-            edgeAiLog(
-              'InferenceChat: ${allCalls.length} function call(s) found at end of stream',
-            );
-            emittedFunctionCall = true;
-            // Add function call to history IMMEDIATELY (before yielding)
-            final toolCallMessage = Message.toolCall(
-              text: _functionGemmaText
-                  ? _functionGemmaCallText(contentToCheck)
-                  : contentToCheck,
-              calls: allCalls,
-            );
-            // Counted at its commit, before the yield, as the blocking path
-            // counts it: a consumer may stop at the call (`.first`, a
-            // `break`), and the stream then ends here.
-            final callTokens = await _tokensOf(toolCallMessage);
-            _fullHistory.add(toolCallMessage);
-            _modelHistory.add(toolCallMessage);
-            _currentTokens += callTokens;
-            edgeAiLog(
-              'InferenceChat: Added function call to history at end of stream',
-            );
-            if (allCalls.length == 1) {
-              yield allCalls.first;
-            } else {
-              yield ParallelFunctionCallResponse(calls: allCalls);
-            }
-          } else {
-            yield TextResponse(funcBuffer);
-            response += funcBuffer;
-          }
+          allCalls = _parseCalls(contentToCheck);
         } catch (e) {
           edgeAiLog('InferenceChat: Failed to parse end-of-stream JSON: $e');
+        }
+        if (allCalls != null && allCalls.isNotEmpty) {
+          edgeAiLog(
+            'InferenceChat: ${allCalls.length} function call(s) found at end of stream',
+          );
+          // Add function call to history IMMEDIATELY (before yielding)
+          final toolCallMessage = Message.toolCall(
+            text: _functionGemmaText
+                ? _functionGemmaCallText(contentToCheck)
+                : contentToCheck,
+            calls: allCalls,
+          );
+          // Counted at its commit, before the yield, as the blocking path
+          // counts it: a consumer may stop at the call (`.first`, a
+          // `break`), and the stream then ends here.
+          final callTokens = await _tokensOf(toolCallMessage);
+          emittedFunctionCall = true;
+          _fullHistory.add(toolCallMessage);
+          _modelHistory.add(toolCallMessage);
+          _currentTokens += callTokens;
+          edgeAiLog(
+            'InferenceChat: Added function call to history at end of stream',
+          );
+          if (allCalls.length == 1) {
+            yield allCalls.first;
+          } else {
+            yield ParallelFunctionCallResponse(calls: allCalls);
+          }
+        } else {
           yield TextResponse(funcBuffer);
           response += funcBuffer;
         }

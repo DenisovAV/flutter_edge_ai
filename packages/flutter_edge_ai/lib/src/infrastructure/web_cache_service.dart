@@ -189,14 +189,14 @@ class WebCacheService {
 
   /// Deletes the entry stored under [cacheKey] (the key the install passed to
   /// [getOrCacheAndRegisterWithProgress]) and its metadata. No entry is no
-  /// error. Throws [StateError] when the entry is still there afterwards, so
-  /// an uninstall that calls this before it deletes its record can be
-  /// retried.
+  /// error. A Cache API failure throws, and so does an entry still there
+  /// afterwards ([StateError]), so an uninstall that calls this before it
+  /// deletes its record can be retried.
   Future<void> deleteEntry(String cacheKey) async {
     final normalizedUrl = UrlUtils.normalizeUrl(cacheKey);
-    if (await _cacheInterop.has(cacheName, normalizedUrl)) {
-      await _cacheInterop.delete(cacheName, normalizedUrl);
-      if (await _cacheInterop.has(cacheName, normalizedUrl)) {
+    if (await _cacheInterop.hasStrict(cacheName, normalizedUrl)) {
+      await _cacheInterop.deleteStrict(cacheName, normalizedUrl);
+      if (await _cacheInterop.hasStrict(cacheName, normalizedUrl)) {
         throw StateError(
           'The cached copy of $cacheKey could not be deleted from the '
           'browser cache.',

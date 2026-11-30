@@ -668,14 +668,14 @@ class WebModelManager extends ModelFileManager
     };
 
     for (final file in spec.files) {
-      final record = await repository.loadModel(file.filename);
-      if (record != null) {
-        await deleteWebStoredBytes(
-          record,
-          removing: removing,
-          readers: readers,
-        );
-      }
+      // Freed from the spec's own source: the record is gone already when
+      // an inference model's uninstall kept these bytes for this model.
+      await deleteWebStoredBytes(
+        file.filename,
+        file.source,
+        removing: removing,
+        readers: readers,
+      );
       if (!read.contains(file.filename)) {
         fileSystem.unregisterUrl(file.filename);
       }

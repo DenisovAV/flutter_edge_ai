@@ -73,6 +73,8 @@ extension type _CacheStorage._(JSObject _) implements JSObject {
 
 extension type _Cache._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> put(JSString url, _Response response);
+  external JSPromise<JSAny?> match(JSString url);
+  external JSPromise<JSBoolean> delete(JSString url);
 }
 
 @JS('Response')
@@ -173,6 +175,20 @@ class WebCacheInterop {
       edgeAiLog('[WebCacheInterop] ❌ put failed for $url: $e');
       rethrow;
     }
+  }
+
+  /// Whether [url] has an entry, read from the Cache API itself: a failure
+  /// throws instead of reading as "not cached", as [has] does.
+  Future<bool> hasStrict(String cacheName, String url) async {
+    final cache = await _caches.open(cacheName.toJS).toDart;
+    return await cache.match(url.toJS).toDart != null;
+  }
+
+  /// Deletes [url]'s entry through the Cache API itself: a failure throws
+  /// instead of reading as false, as [delete] does.
+  Future<void> deleteStrict(String cacheName, String url) async {
+    final cache = await _caches.open(cacheName.toJS).toDart;
+    await cache.delete(url.toJS).toDart;
   }
 
   /// Delete cached entry

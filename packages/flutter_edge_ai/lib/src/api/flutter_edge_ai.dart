@@ -1400,6 +1400,20 @@ class FlutterEdgeAi {
     }
 
     Future<void> remove() async {
+      final active = manager.activeInferenceModel;
+      final readsIt =
+          active != null && active.files.any((f) => f.filename == modelId);
+      // On the web another active model (an embedder installed from the same
+      // URL shares this record) may read the same stored file; it keeps it.
+      final readers = kIsWeb
+          ? activeModelsOf(
+              manager,
+            ).where((m) => !(readsIt && identical(m, active))).toList()
+          : const <ModelSpec>[];
+      final stillRead = readers.any(
+        (m) => m.files.any((f) => f.filename == modelId),
+      );
+
       // Delete files first (if not external/protected) so a file-delete
       // failure leaves the metadata intact and the uninstall retryable —
       // mirrors the safe order used by uninstallEmbedder/Stt/Tts (delete then
@@ -1413,7 +1427,7 @@ class FlutterEdgeAi {
         BundledSource() => await coreCopyLocation(modelInfo),
         _ => await fileSystem.getReadTargetPath(modelId),
       };
-      if (copy != null) await fileSystem.deleteFile(copy);
+      if (copy != null && !stillRead) await fileSystem.deleteFile(copy);
 
       // Forget what a fromFile install registered — or what an older release
       // left registered after an uninstall — while the record still exists,
@@ -1421,25 +1435,20 @@ class FlutterEdgeAi {
       await registry.protectedFilesRegistry.unprotect(modelId);
       await registry.protectedFilesRegistry.unregisterExternalPath(modelId);
 
-      // The active model cannot load without this file. Cleared once the
-      // file is gone, and while the record still exists: a failure up to
-      // here leaves both the identity and a retryable uninstall.
-      final active = manager.activeInferenceModel;
-      final readsIt =
-          active != null && active.files.any((f) => f.filename == modelId);
-
       // On the web the file is the bytes the browser stores for it, kept
       // while another active model still reads them.
       if (kIsWeb) {
         await deleteWebStoredBytes(
-          modelInfo,
+          modelId,
+          modelInfo.source,
           removing: {modelId},
-          readers: activeModelsOf(
-            manager,
-          ).where((m) => !(readsIt && identical(m, active))),
+          readers: readers,
         );
       }
 
+      // The active model cannot load without this file. Cleared once the
+      // file is gone, and while the record still exists: a failure up to
+      // here leaves both the identity and a retryable uninstall.
       if (readsIt) await manager.clearActiveInferenceIdentity();
 
       // Delete metadata last.

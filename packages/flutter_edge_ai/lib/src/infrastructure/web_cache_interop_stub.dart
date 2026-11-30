@@ -59,6 +59,14 @@ class WebCacheInterop {
     throw UnsupportedError('WebCacheInterop is only available on web platform');
   }
 
+  Future<bool> hasStrict(String cacheName, String url) {
+    throw UnsupportedError('WebCacheInterop is only available on web platform');
+  }
+
+  Future<void> deleteStrict(String cacheName, String url) {
+    throw UnsupportedError('WebCacheInterop is only available on web platform');
+  }
+
   Future<bool> delete(String cacheName, String url) {
     throw UnsupportedError('WebCacheInterop is only available on web platform');
   }

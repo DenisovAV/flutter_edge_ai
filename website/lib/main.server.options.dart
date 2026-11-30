@@ -36,6 +36,10 @@ import 'package:fluttergemma_website/landing/sections/why_on_device.dart'
     as _why_on_device;
 import 'package:fluttergemma_website/landing/landing_page.dart'
     as _landing_page;
+import 'package:fluttergemma_website/registry/registry_filters.dart'
+    as _registry_filters;
+import 'package:fluttergemma_website/registry/registry_styles.dart'
+    as _registry_styles;
 import 'package:fluttergemma_website/showcase/submit/submit_form.dart'
     as _submit_form;
 import 'package:fluttergemma_website/showcase/submit/submit_page.dart'
@@ -80,6 +84,8 @@ ServerOptions get defaultServerOptions => ServerOptions(
     _play_when_visible.PlayWhenVisible:
         ClientTarget<_play_when_visible.PlayWhenVisible>('play_when_visible'),
     _nav_bar.NavBar: ClientTarget<_nav_bar.NavBar>('nav_bar'),
+    _registry_filters.RegistryFilters:
+        ClientTarget<_registry_filters.RegistryFilters>('registry_filters'),
     _showcase_browser.ShowcaseBrowser:
         ClientTarget<_showcase_browser.ShowcaseBrowser>('showcase_browser'),
     _submit_form.ShowcaseSubmitForm:
@@ -105,6 +111,7 @@ ServerOptions get defaultServerOptions => ServerOptions(
     ),
   },
   styles: () => [
+    ..._registry_styles.registryStyles,
     ..._docs_fixes.docsFixes,
     ..._codelabs_page.CodelabsPage.styles,
     ..._clicker.ClickerState.styles,

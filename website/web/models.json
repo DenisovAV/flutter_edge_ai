@@ -741,7 +741,9 @@
      "cells": {
       "android_arm64": {
        "npu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_arm64": {
@@ -1101,7 +1103,9 @@
      "cells": {
       "android_arm64": {
        "npu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-11-30_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_arm64": {

@@ -15,7 +15,23 @@
 
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:integration_test/integration_test.dart';
+
+/// The response-data key the lines also go under: under `flutter drive` a
+/// browser's `print` reaches only its console, so the drivers in
+/// test_driver/ print these on the host, where the run's log has them.
+const webEvidenceKey = 'fea_evidence';
+
+void _emit(String line) {
+  print(line);
+  final binding = WidgetsBinding.instance;
+  if (binding is IntegrationTestWidgetsFlutterBinding) {
+    final data = binding.reportData ??= <String, dynamic>{};
+    ((data[webEvidenceKey] ??= <String>[]) as List).add(line);
+  }
+}
 
 /// What a web line says names its build; `webFileCheck` in
 /// tool/model_registry/lib/evidence.dart.
@@ -35,12 +51,12 @@ void recordWebCatalogEvidence(
 }) {
   final reason = webEvidenceProblem(variant, installed, backend);
   if (reason != null) {
-    print(
+    _emit(
       'FEA_EVIDENCE_SKIP ${jsonEncode({'variant': variant.id, 'check': check, 'reason': reason})}',
     );
     return;
   }
-  print(
+  _emit(
     'FEA_EVIDENCE v2 ${jsonEncode({'variant': variant.id, 'host': 'web', 'backend': backend!.name, 'check': check, 'pinned_by': webPinnedBy})}',
   );
 }

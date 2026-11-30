@@ -1,8 +1,8 @@
 // EmbeddingGemma 2 270m text on LiteRT-LM's GPU executor, where
-// flutter_edge_ai_litertlm runs it: Linux x64 (the WebGPU accelerator over
-// Vulkan). Linux x64 only; Windows x64 is refused on native-v0.18.0-h
-// (LiteRT-LM accelerator crash), tracked in #744. Skipped on every other
-// host, where a `gpu` request still runs on CPU (or, on Windows, is refused).
+// flutter_edge_ai_litertlm runs it (`liteRtLmEmbeddingGpuAbis`): Linux x64
+// (WebGPU over Vulkan), Windows x64 (WebGPU over D3D12, since LiteRT-LM 0.19)
+// and macOS arm64 (Metal). Skipped on every other host, where a `gpu` request
+// still runs on CPU.
 //
 // What it holds the GPU to, against the same bundle on CPU and the golden
 // (integration_test/goldens/eg2_text_golden.json, through its .dart twin):
@@ -27,12 +27,8 @@
 // wrote no weight cache, or a GPU load that wrote neither ML Drift cache (or
 // could not, its path past MAX_PATH), fails the run.
 //
-// On Windows x64 the one test that runs checks that `gpu` is refused with an
-// EmbeddingLoadException naming preferredBackend: cpu, and that CPU still
-// loads.
-//
 // Run: flutter test integration_test/embeddinggemma2_gpu_test.dart -d linux
-// (under xvfb-run on a headless box), or -d windows for the refusal. EG2_MODEL_FILE or
+// (under xvfb-run on a headless box), -d windows or -d macos. EG2_MODEL_FILE or
 // EG2_MODEL_URL override the catalog download, as in embeddinggemma2_test.
 
 import 'dart:convert';
@@ -57,10 +53,11 @@ const _urlOverride = String.fromEnvironment('EG2_MODEL_URL');
 const _fileOverride = String.fromEnvironment('EG2_MODEL_FILE');
 const _llmFile = String.fromEnvironment('GPU_LLM_MODEL_FILE');
 
-final _gpuHost = Platform.isLinux && Abi.current() == Abi.linuxX64;
-
-/// Windows x64: `gpu` is refused on native-v0.18.0-h (#744).
-final _gpuRefusedHost = Platform.isWindows && Abi.current() == Abi.windowsX64;
+final _gpuHost = const {
+  Abi.linuxX64,
+  Abi.windowsX64,
+  Abi.macosArm64,
+}.contains(Abi.current());
 
 bool _initialized = false;
 
@@ -220,31 +217,6 @@ void main() {
       expect(vector, hasLength(768));
     },
     skip: !_gpuHost,
-  );
-
-  testWidgets(
-    'Windows x64: gpu is refused naming preferredBackend: cpu, and cpu loads',
-    (tester) async {
-      await _ensureEg2();
-      await expectLater(
-        FlutterEdgeAi.getActiveEmbedder(preferredBackend: PreferredBackend.gpu),
-        throwsA(
-          isA<EmbeddingLoadException>().having(
-            (e) => e.message,
-            'message',
-            allOf(
-              contains('not supported on Windows x64'),
-              contains('preferredBackend: cpu'),
-            ),
-          ),
-        ),
-      );
-      final cpu = await FlutterEdgeAi.getActiveEmbedder(
-        preferredBackend: PreferredBackend.cpu,
-      );
-      expect(cpu.activeBackend, PreferredBackend.cpu);
-    },
-    skip: !_gpuRefusedHost,
   );
 
   testWidgets(

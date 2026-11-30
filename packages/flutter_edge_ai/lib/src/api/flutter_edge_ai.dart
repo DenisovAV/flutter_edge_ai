@@ -1462,30 +1462,18 @@ class FlutterEdgeAi {
       final active = manager.activeInferenceModel;
       final readsIt =
           active != null && active.files.any((f) => f.filename == modelId);
-      // On the web another active model (an embedder installed from the same
-      // URL shares this record) may read the same stored file; it keeps it.
+      // Another role's active model reading this file was refused above;
+      // on the web one may still read a file of the same cache key (installed
+      // from the same URL under another name), and keeps the stored bytes.
       final readers = kIsWeb
           ? activeModelsOf(
               manager,
             ).where((m) => !(readsIt && identical(m, active))).toList()
           : const <ModelSpec>[];
-      final stillRead = readers.any(
-        (m) => m.files.any((f) => f.filename == modelId),
-      );
-      // Delete files first (if not external/protected) so a file-delete
-      // failure leaves the metadata intact and the uninstall retryable —
-      // mirrors the safe order used by uninstallEmbedder/Stt/Tts (delete then
-      // clear).
-      if (copy != null && !stillRead) await fileSystem.deleteFile(copy);
 
-      // Forget what a fromFile install registered — or what an older release
-      // left registered after an uninstall — while the record still exists,
-      // so a failure here leaves the uninstall retryable.
-      await registry.protectedFilesRegistry.unprotect(modelId);
-      await registry.protectedFilesRegistry.unregisterExternalPath(modelId);
-
-      // On the web the file is the bytes the browser stores for it, kept
-      // while another active model still reads them.
+      // On the web the file is the bytes the browser stores for it: deleted
+      // first, so a failure leaves the URL the active model opens registered,
+      // with the record, and the uninstall retryable.
       if (kIsWeb) {
         await deleteWebStoredBytes(
           modelId,
@@ -1494,6 +1482,17 @@ class FlutterEdgeAi {
           readers: readers,
         );
       }
+      // Delete files first (if not external/protected) so a file-delete
+      // failure leaves the metadata intact and the uninstall retryable —
+      // mirrors the safe order used by uninstallEmbedder/Stt/Tts (delete then
+      // clear). On the web this unregisters the file's URL.
+      if (copy != null) await fileSystem.deleteFile(copy);
+
+      // Forget what a fromFile install registered — or what an older release
+      // left registered after an uninstall — while the record still exists,
+      // so a failure here leaves the uninstall retryable.
+      await registry.protectedFilesRegistry.unprotect(modelId);
+      await registry.protectedFilesRegistry.unregisterExternalPath(modelId);
 
       // The active model cannot load without this file. Cleared once the
       // file is gone, and while the record still exists: a failure up to
@@ -1510,7 +1509,15 @@ class FlutterEdgeAi {
       // another role's model made active, or built and cached from it.
       final current = {modelId, ...await _sharingCopy(copy, except: modelId)};
       refuseRemovingActive(current, activeModelsOf(manager));
-      await _closingRoleModelsOf(current, delete, deletesFiles: deletesFiles);
+      await _closingRoleModelsOf(
+        current,
+        delete,
+        deletesFiles: deletesFiles,
+        refresh: () async => {
+          modelId,
+          ...await _sharingCopy(copy, except: modelId),
+        },
+      );
     }
 
     // Closed before the file goes: left open, the model keeps answering from
@@ -1532,38 +1539,43 @@ class FlutterEdgeAi {
   /// When nothing is deleted ([deletesFiles] false: the app's own file), an
   /// embedder that also reads the file under another name keeps it, and is
   /// left open.
+  ///
+  /// [refresh] finds the names again (the records sharing a copy) before
+  /// each role's close: a close can wait up to 60 seconds, and a record
+  /// sharing the copy may be installed, and a model built from it, meanwhile.
   static Future<void> _closingRoleModelsOf(
     Set<String> filenames,
     Future<void> Function() delete, {
     bool deletesFiles = true,
+    Future<Set<String>> Function()? refresh,
   }) async {
     final plugin = FlutterEdgeAiPlugin.instance;
-    // Before each role's close, and last right before the delete: each
-    // close can wait up to 60 seconds, and another role's model may have
-    // become active on the file meanwhile; refused before its model would
-    // be closed for nothing.
-    void refuseActive() =>
-        refuseRemovingActive(filenames, activeModelsOf(plugin.modelManager));
+    var current = filenames;
+    // Before each role's close, and last right before the delete: another
+    // role's model may have become active on the file meanwhile; refused
+    // before its model would be closed for nothing.
+    Future<void> again() async {
+      if (refresh != null) current = await refresh();
+      refuseRemovingActive(current, activeModelsOf(plugin.modelManager));
+    }
 
     Future<void> checkedDelete() async {
-      refuseActive();
+      await again();
       await delete();
     }
 
     Future<void> synthesizers() async {
-      refuseActive();
+      await again();
       final removal = ttsRemovalOf(plugin);
       return removal == null
           ? checkedDelete()
-          : removal(filenames, checkedDelete);
+          : removal(current, checkedDelete);
     }
 
     Future<void> recognizers() async {
-      refuseActive();
+      await again();
       final removal = sttRemovalOf(plugin);
-      return removal == null
-          ? synthesizers()
-          : removal(filenames, synthesizers);
+      return removal == null ? synthesizers() : removal(current, synthesizers);
     }
 
     final cache = embedderCacheOf(plugin);

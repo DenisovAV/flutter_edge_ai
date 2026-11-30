@@ -466,11 +466,17 @@ void main() {
           ServiceRegistry.instance.fileSystemService as WebFileSystemService;
       expect(fileSystem.getUrl(name), isNotNull, reason: 'its URL too');
 
-      // The embedder's uninstall takes the record; the active LLM still
-      // reads the bytes, which stay.
+      // The embedder's uninstall leaves the record and the bytes the
+      // active LLM reads; the LLM's own uninstall frees them.
       await FlutterEdgeAi.uninstallEmbedder();
 
       expect(await _cached(url), isTrue, reason: 'the LLM reads it');
+      expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
+
+      await FlutterEdgeAi.uninstallModel(name);
+
+      expect(await _cached(url), isFalse);
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
     });
   });
 
@@ -517,10 +523,19 @@ void main() {
         );
         expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
         expect(await _inOpfs(name), isTrue);
+        // The active model can still be built: its URL stays registered.
+        final fileSystem =
+            ServiceRegistry.instance.fileSystemService as WebFileSystemService;
+        final url = fileSystem.getUrl(name);
+        expect(url, isNotNull, reason: 'the URL the active model opens');
+        final paths = await FlutterEdgeAiPlugin.instance.modelManager
+            .getModelFilePaths(FlutterEdgeAi.activeModelSpec!);
+        expect(paths?.values, contains(url));
 
         await FlutterEdgeAi.uninstallModel(name);
         expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
         expect(await _inOpfs(name), isFalse);
+        expect(fileSystem.getUrl(name), isNull);
       },
     );
   });

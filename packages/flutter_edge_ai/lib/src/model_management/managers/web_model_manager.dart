@@ -661,7 +661,9 @@ class WebModelManager extends ModelFileManager
     final removing = {for (final file in spec.files) file.filename};
     // The caller closed the model built from [spec] and clears its identity
     // after this; every other active model still reads its files.
-    final readers = activeModelsOf(this).where((m) => !identical(m, spec));
+    // Another role's: this role's active model is the one going, whether or
+    // not it is the same object as [spec].
+    final readers = activeModelsOf(this).where((m) => m.type != spec.type);
     final read = {
       for (final model in readers)
         for (final file in model.files) file.filename,
@@ -676,9 +678,10 @@ class WebModelManager extends ModelFileManager
         removing: removing,
         readers: readers,
       );
-      if (!read.contains(file.filename)) {
-        fileSystem.unregisterUrl(file.filename);
-      }
+      // A file another active model reads keeps its URL and its record:
+      // that model's own uninstall frees them, and its bytes, later.
+      if (read.contains(file.filename)) continue;
+      fileSystem.unregisterUrl(file.filename);
       await repository.deleteModel(file.filename);
     }
 

@@ -1142,7 +1142,22 @@ class MobileModelManager extends ModelFileManager
       final registry = ServiceRegistry.instance;
       final repository = registry.modelRepository;
 
+      // A file another active model reads (an LLM and an embedder installed
+      // from one URL share its record) stays, with its record: that model's
+      // own uninstall removes it later.
+      final read = {
+        for (final model in [
+          ?activeInferenceModel,
+          ?activeEmbeddingModel,
+          ?activeSttModel,
+          ?activeTtsModel,
+        ])
+          // Another role's: this role's active model is the one going.
+          if (model.type != spec.type)
+            for (final file in model.files) file.filename,
+      };
       for (final file in spec.files) {
+        if (read.contains(file.filename)) continue;
         await _uninstallFile(file.filename, repository);
       }
 

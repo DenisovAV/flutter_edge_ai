@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
+    show LiteRtLmModels;
 import 'inference_test_helpers.dart' show registerTestEngines;
 import 'registry_evidence.dart';
 
@@ -12,8 +14,7 @@ import 'registry_evidence.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  const modelUrl =
-      'https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm';
+  final modelUrl = LiteRtLmModels.qwen3_0_6b.standard.files.first.url;
 
   testWidgets('Qwen3: thinking tags stripped when isThinking=false', (
     tester,

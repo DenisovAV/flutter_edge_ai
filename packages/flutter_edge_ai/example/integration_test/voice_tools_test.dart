@@ -15,8 +15,9 @@ import 'registry_evidence.dart';
 import 'voice_test_helpers.dart';
 
 const _llmFileName = 'gemma3-1b-it-int4.litertlm';
-const _ttsUrl =
-    'https://huggingface.co/sasha-denisov/inflect-nano-v2-litert/resolve/main/';
+final _ttsUrl = pinnedRepoUrl(
+  LiteRtSpeechModels.inflectNanoV2.bundle.files.first,
+);
 const _tools = [
   Tool(
     name: 'show_alert',

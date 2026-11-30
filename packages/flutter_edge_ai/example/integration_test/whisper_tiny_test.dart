@@ -17,10 +17,8 @@ import 'package:flutter_edge_ai_speech/flutter_edge_ai_speech.dart';
 
 import 'registry_evidence.dart';
 
-const _modelUrl =
-    'https://huggingface.co/litert-community/whisper-tiny/resolve/main/whisper_tiny_30s_f32.tflite';
-const _tokenizerUrl =
-    'https://huggingface.co/openai/whisper-tiny/resolve/main/tokenizer.json';
+final _modelUrl = LiteRtSpeechModels.whisperTiny.f32.model.url;
+final _tokenizerUrl = LiteRtSpeechModels.whisperTiny.f32.tokenizer.url;
 const _token = String.fromEnvironment('HUGGINGFACE_TOKEN');
 
 /// WAV data chunk starts after the 44-byte canonical PCM header.

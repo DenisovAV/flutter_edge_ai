@@ -24,24 +24,22 @@ import 'voice_test_helpers.dart' show stagedModelPath;
 
 // ── STT: moonshine-tiny — same URLs as stt_moonshine_test.dart. Public repos,
 // token is optional there but harmless to pass. ──
-const _sttModelUrl =
-    'https://huggingface.co/litert-community/moonshine-tiny/resolve/main/moonshine_tiny_5s_f32.tflite';
-const _sttTokenizerUrl =
-    'https://huggingface.co/moonshine-ai/moonshine/resolve/main/ctranslate2/tiny/tokenizer.json';
+final _sttModelUrl = LiteRtSpeechModels.moonshineTiny.f32.model.url;
+final _sttTokenizerUrl = LiteRtSpeechModels.moonshineTiny.f32.tokenizer.url;
 
 // ── LLM: Gemma 3 1B IT, .litertlm, gated repo (needsAuth: true in
 // example/lib/models/model.dart Model.gemma3_1B). Same desktopUrl used by
 // active_model_restore_test.dart / litertlm_ffi_test.dart's fromNetwork
 // install pattern, and the exact model VoiceScreen picks for this loop. Small
 // (0.5GB) on purpose — this test is a release gate, not a quality bar. ──
-const _llmModelUrl =
-    'https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm';
+final _llmModelUrl = LiteRtLmModels.gemma3_1bIt.q4Ekv4096.files.first.url;
 
 // ── TTS: Inflect-Nano-v2 (the fastest voice) — 2 tflites from this repo +
 // 4 G2P files fetched cross-repo from Matcha (routed by fetchLocationFor).
 // Public repos, no token needed. ──
-const _ttsModelUrl =
-    'https://huggingface.co/sasha-denisov/inflect-nano-v2-litert/resolve/main/';
+final _ttsModelUrl = pinnedRepoUrl(
+  LiteRtSpeechModels.inflectNanoV2.bundle.files.first,
+);
 
 // The rest of the suite reads HUGGINGFACE_TOKEN (litertlm_ffi_test.dart et al);
 // this file historically read HF_TOKEN. Accept both so the repo's habitual

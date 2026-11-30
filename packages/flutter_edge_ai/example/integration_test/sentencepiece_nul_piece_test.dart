@@ -18,6 +18,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
+    show LiteRtLmModels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -43,9 +45,7 @@ const _fastVlmUrl =
 const _qwen3OldUrl =
     'https://huggingface.co/litert-community/Qwen3-0.6B/resolve/'
     'a6e678a1d43b3d67452aca8b3f4f9aa96e6c750b/Qwen3-0.6B.litertlm';
-const _qwen3NewUrl =
-    'https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/'
-    'Qwen3-0.6B.litertlm';
+final _qwen3NewUrl = LiteRtLmModels.qwen3_0_6b.standard.files.first.url;
 
 String _url(String hfUrl, String localName) =>
     _baseUrl.isEmpty ? hfUrl : '$_baseUrl/$localName';

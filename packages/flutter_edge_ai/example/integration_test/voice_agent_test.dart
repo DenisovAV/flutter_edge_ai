@@ -23,8 +23,9 @@ import 'registry_evidence.dart';
 import 'voice_test_helpers.dart';
 
 const _llmFileName = 'gemma-4-E2B-it.litertlm';
-const _ttsUrl =
-    'https://huggingface.co/sasha-denisov/inflect-nano-v2-litert/resolve/main/';
+final _ttsUrl = pinnedRepoUrl(
+  LiteRtSpeechModels.inflectNanoV2.bundle.files.first,
+);
 const _sha1OfHello = 'aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d';
 
 /// JS skills (calculate-hash) require a real webview host — same mechanism

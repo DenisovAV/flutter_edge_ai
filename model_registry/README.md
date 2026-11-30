@@ -177,6 +177,10 @@ Today, every native suite whose expectations show a `.litertlm` or `.tflite`
 model working records each check it passed, on the backend the model reports.
 A build of several files (a `.tflite` embedder or speech model and its
 tokenizer, a TTS bundle) counts only when every file the test loaded is pinned.
+A suite that downloads a model takes its URL from the catalog
+(`LiteRtLmModels.….files.first.url`, `pinnedRepoUrl` for a bundle), never
+`resolve/main`: once a repository moves, `main` serves other bytes and the run
+records nothing. A staged file counts only if it holds the pinned bytes.
 Speech reports no backend; its suites run on `--dart-define=SPEECH_BACKEND=cpu|gpu`
 (default `cpu`), which it uses or fails, and record that:
 

@@ -21,12 +21,13 @@ import 'package:integration_test/integration_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart'
     show FlutterEdgeAi, PreferredBackend, TtsModelType;
 import 'package:flutter_edge_ai_speech/flutter_edge_ai_speech.dart'
-    show LiteRtTtsBackend;
+    show LiteRtTtsBackend, LiteRtSpeechModels;
 
 import 'registry_evidence.dart';
 
-const _modelUrl =
-    'https://huggingface.co/litert-community/Matcha-TTS/resolve/main/';
+final _modelUrl = pinnedRepoUrl(
+  LiteRtSpeechModels.matchaTts.bundle.files.first,
+);
 
 double _rms(Uint8List pcm) {
   final samples = Int16List.sublistView(pcm);

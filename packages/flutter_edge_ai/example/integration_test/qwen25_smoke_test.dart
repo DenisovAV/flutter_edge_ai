@@ -8,12 +8,13 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
+    show LiteRtLmModels;
 import 'inference_test_helpers.dart' show registerTestEngines;
 import 'registry_evidence.dart';
 
 const _file = 'Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm';
-const _url =
-    'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/$_file';
+final _url = LiteRtLmModels.qwen2_5_1_5bInstruct.q8Ekv4096.files.first.url;
 
 InferenceModel? _model;
 

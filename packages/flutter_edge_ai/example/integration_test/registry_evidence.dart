@@ -40,6 +40,14 @@ CatalogVariant? variantWithSha256(String hex, Iterable<CatalogModel> models) {
   return null;
 }
 
+/// The download base of [file]'s repository at its pinned commit,
+/// `https://huggingface.co/<repo>/resolve/<revision>/`: what a bundle
+/// installer (`installTts().fromNetwork`) appends each file name to. A suite
+/// that downloads from `main` gets whatever the repository holds today, and
+/// records nothing once the repository moves.
+String pinnedRepoUrl(ModelArtifact file) =>
+    'https://huggingface.co/${file.repo}/resolve/${file.revision}/';
+
 /// Records that [check] passed on the model file at [path], run on
 /// [backend] — the backend that ran (`activeBackend`), not the one asked for.
 /// A null [backend] (the model does not say) prints FEA_EVIDENCE_SKIP.

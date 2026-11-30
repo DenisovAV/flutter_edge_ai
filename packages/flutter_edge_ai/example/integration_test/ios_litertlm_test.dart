@@ -7,12 +7,13 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
+    show LiteRtLmModels;
 
 import 'inference_test_helpers.dart';
 import 'registry_evidence.dart';
 
-const _litertlmUrl =
-    'https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/resolve/main/gemma-3n-E2B-it-int4.litertlm';
+final _litertlmUrl = LiteRtLmModels.gemma3nE2bIt.generic.files.first.url;
 const _hfToken = String.fromEnvironment('HF_TOKEN');
 
 Future<Uint8List> _loadTestImage() async {

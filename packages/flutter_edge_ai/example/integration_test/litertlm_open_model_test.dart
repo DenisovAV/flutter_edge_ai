@@ -28,8 +28,7 @@ import 'local_model_file_io.dart' show macosStagedFilePath;
 import 'registry_evidence.dart';
 
 const _gemma4File = 'gemma-4-E2B-it.litertlm';
-const _gemma4Url =
-    'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/$_gemma4File';
+final _gemma4Url = LiteRtLmModels.gemma4E2bIt.generic.files.first.url;
 const _token = String.fromEnvironment('HUGGINGFACE_TOKEN');
 const _order = String.fromEnvironment('ORDER', defaultValue: 'cpu,gpu');
 const _npuModel = String.fromEnvironment('NPU_MODEL');

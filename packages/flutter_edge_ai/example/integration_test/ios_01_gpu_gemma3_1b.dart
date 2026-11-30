@@ -1,11 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
+    show LiteRtLmModels;
 import 'inference_test_helpers.dart' show registerTestEngines;
 import 'registry_evidence.dart';
 
-const _url =
-    'https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm';
+final _url = LiteRtLmModels.gemma3_1bIt.q4Ekv4096.files.first.url;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();

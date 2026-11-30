@@ -18,10 +18,8 @@ import 'package:flutter_edge_ai_speech/flutter_edge_ai_speech.dart';
 
 import 'registry_evidence.dart';
 
-const _modelUrl =
-    'https://huggingface.co/litert-community/parakeet-ctc-0.6b/resolve/main/parakeet_ctc_0.6b_5s_f32.tflite';
-const _tokenizerUrl =
-    'https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/main/tokenizer.json';
+final _modelUrl = LiteRtSpeechModels.parakeetCtc0_6b.f32.model.url;
+final _tokenizerUrl = LiteRtSpeechModels.parakeetCtc0_6b.f32.tokenizer.url;
 const _token = String.fromEnvironment('HUGGINGFACE_TOKEN');
 
 /// WAV data chunk starts after the 44-byte canonical PCM header.

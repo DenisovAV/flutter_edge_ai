@@ -22,6 +22,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
+    show LiteRtLmModels;
 
 import 'inference_test_helpers.dart' show registerTestEngines;
 import 'local_model_file_io.dart' show macosStagedFilePath;
@@ -143,8 +145,7 @@ void main() {
     setUpAll(() async {
       await _install(
         localPath: _localPath('SmolLM3-3B_q4_block32_ekv4096.litertlm'),
-        networkUrl:
-            'https://huggingface.co/litert-community/SmolLM3-3B/resolve/main/SmolLM3-3B_q4_block32_ekv4096.litertlm',
+        networkUrl: LiteRtLmModels.smollm3_3b.q4Block32Ekv4096.files.first.url,
       );
       await _open();
     });
@@ -156,8 +157,7 @@ void main() {
       expect(r.trim(), isNotEmpty);
       await _evidence(
         localPath: _localPath('SmolLM3-3B_q4_block32_ekv4096.litertlm'),
-        networkUrl:
-            'https://huggingface.co/litert-community/SmolLM3-3B/resolve/main/SmolLM3-3B_q4_block32_ekv4096.litertlm',
+        networkUrl: LiteRtLmModels.smollm3_3b.q4Block32Ekv4096.files.first.url,
         check: 'text',
       );
     });
@@ -167,8 +167,7 @@ void main() {
     setUpAll(() async {
       await _install(
         localPath: _localPath('Phi-4-mini-reasoning.litertlm'),
-        networkUrl:
-            'https://huggingface.co/litert-community/Phi-4-mini-reasoning/resolve/main/model.litertlm',
+        networkUrl: LiteRtLmModels.phi4MiniReasoning.generic.files.first.url,
       );
       await _open();
     });
@@ -183,8 +182,7 @@ void main() {
       expect(r.trim(), isNotEmpty);
       await _evidence(
         localPath: _localPath('Phi-4-mini-reasoning.litertlm'),
-        networkUrl:
-            'https://huggingface.co/litert-community/Phi-4-mini-reasoning/resolve/main/model.litertlm',
+        networkUrl: LiteRtLmModels.phi4MiniReasoning.generic.files.first.url,
         check: 'text',
       );
     });
@@ -194,8 +192,7 @@ void main() {
     setUpAll(() async {
       await _install(
         localPath: _localPath('Qwen2-VL-2B.litertlm'),
-        networkUrl:
-            'https://huggingface.co/litert-community/Qwen2-VL-2B/resolve/main/Qwen2-VL-2B.litertlm',
+        networkUrl: LiteRtLmModels.qwen2Vl2b.generic.files.first.url,
       );
       await _open(supportImage: true);
     });

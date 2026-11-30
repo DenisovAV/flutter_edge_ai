@@ -35,7 +35,7 @@ void main() {
       const hfToken = String.fromEnvironment('HF_TOKEN');
       await FlutterEdgeAi.installTts()
           .fromNetwork(
-            'https://huggingface.co/sasha-denisov/inflect-nano-v2-litert/resolve/main/',
+            pinnedRepoUrl(LiteRtSpeechModels.inflectNanoV2.bundle.files.first),
             token: hfToken.isEmpty ? null : hfToken,
           )
           .ofType(TtsModelType.inflect)

@@ -30,6 +30,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
+    show LiteRtLmModels;
 import 'package:flutter_edge_ai_agent/flutter_edge_ai_agent.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -39,8 +41,7 @@ import 'local_model_file_io.dart' show macosStagedFilePath;
 import 'registry_evidence.dart';
 
 // ── Model URL (iOS downloads; macOS/Android/Desktop use local files) ──
-const _gemma4Url =
-    'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm';
+final _gemma4Url = LiteRtLmModels.gemma4E2bIt.generic.files.first.url;
 const _gemma4File = 'gemma-4-E2B-it.litertlm';
 
 const _token = String.fromEnvironment('HUGGINGFACE_TOKEN');

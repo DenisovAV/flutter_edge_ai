@@ -50,29 +50,23 @@ class _Int8Case {
   final SttModelType sttModelType;
 }
 
-const _cases = [
+final _cases = [
   _Int8Case(
     label: 'moonshine-tiny-i8',
-    modelUrl:
-        'https://huggingface.co/litert-community/moonshine-tiny/resolve/main/moonshine_tiny_5s_i8.tflite',
-    tokenizerUrl:
-        'https://huggingface.co/moonshine-ai/moonshine/resolve/main/ctranslate2/tiny/tokenizer.json',
+    modelUrl: LiteRtSpeechModels.moonshineTiny.i8.model.url,
+    tokenizerUrl: LiteRtSpeechModels.moonshineTiny.i8.tokenizer.url,
     sttModelType: SttModelType.moonshine,
   ),
   _Int8Case(
     label: 'whisper-tiny-i8',
-    modelUrl:
-        'https://huggingface.co/litert-community/whisper-tiny/resolve/main/whisper_tiny_30s_i8.tflite',
-    tokenizerUrl:
-        'https://huggingface.co/openai/whisper-tiny/resolve/main/tokenizer.json',
+    modelUrl: LiteRtSpeechModels.whisperTiny.i8.model.url,
+    tokenizerUrl: LiteRtSpeechModels.whisperTiny.i8.tokenizer.url,
     sttModelType: SttModelType.whisper,
   ),
   _Int8Case(
     label: 'whisper-base-i8',
-    modelUrl:
-        'https://huggingface.co/litert-community/whisper-base/resolve/main/whisper_base_30s_i8.tflite',
-    tokenizerUrl:
-        'https://huggingface.co/openai/whisper-base/resolve/main/tokenizer.json',
+    modelUrl: LiteRtSpeechModels.whisperBase.i8.model.url,
+    tokenizerUrl: LiteRtSpeechModels.whisperBase.i8.tokenizer.url,
     sttModelType: SttModelType.whisper,
   ),
 ];

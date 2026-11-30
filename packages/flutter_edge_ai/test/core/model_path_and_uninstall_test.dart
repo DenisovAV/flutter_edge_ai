@@ -33,6 +33,7 @@ import 'package:flutter_edge_ai/src/infrastructure/platform_file_system_service.
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
+import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
@@ -622,6 +623,53 @@ void main() {
       expect(await records().isInstalled('alias.task'), isFalse);
     });
 
+    test('a record sharing the copy installed while the inference model '
+        'closes has its cached model closed too', () async {
+      final plugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      SttRegistry.instance
+        ..reset()
+        ..registerAll([_Stt()]);
+      addTearDown(SttRegistry.instance.reset);
+      final closing = Completer<void>();
+      final release = Completer<void>();
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([
+          _Engine(
+            onClose: () {
+              closing.complete();
+              return release.future;
+            },
+          ),
+        ]);
+      addTearDown(EngineRegistry.instance.reset);
+      // An inference model built from alias.bin, whose record is a bundled
+      // resource Android copies to shared.task's path.
+      await downloaded('alias.bin');
+      await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+      debugBundledResourcesAreCopies = true;
+      await saveRecord('alias.bin', BundledSource('shared.task'));
+
+      final uninstall = FlutterEdgeAi.uninstallModel('alias.bin');
+      await closing.future;
+      // Meanwhile: a download of shared.task, a recognizer built from it,
+      // then not active any more.
+      await FlutterEdgeAi.installStt()
+          .modelFromNetwork('https://a.example/m/shared.task')
+          .tokenizerFromNetwork('https://a.example/m/stt_tok.json')
+          .ofType(SttModelType.moonshine)
+          .install();
+      final recognizer = await FlutterEdgeAi.getActiveStt() as _Recognizer;
+      await FlutterEdgeAi.clearActiveSttIdentity();
+      release.complete();
+      await uninstall;
+
+      expect(recognizer.closeCalls, 1, reason: 'its copy was deleted');
+    });
+
     test('a model built from another file stays open', () async {
       final plugin = FlutterEdgeAiPlugin.instance;
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
@@ -935,4 +983,35 @@ class _FixedPathProviderPlatform extends PathProviderPlatform {
 
   @override
   Future<String?> getTemporaryPath() async => Directory.systemTemp.path;
+}
+
+class _Stt implements SttBackendProvider {
+  @override
+  String get name => 'FakeSTT';
+  @override
+  int get priority => 0;
+  @override
+  bool canHandle(SttModelSpec spec) => true;
+  @override
+  Future<SpeechRecognizer> createModel(
+    SttModelSpec spec,
+    RuntimeConfig config,
+  ) async => _Recognizer();
+}
+
+class _Recognizer extends SpeechRecognizer with CloseNotifier {
+  int closeCalls = 0;
+
+  @override
+  String? language;
+
+  @override
+  Future<String> transcribe(Uint8List pcm16kMono, {String? language}) async =>
+      '';
+
+  @override
+  Future<void> close() async {
+    closeCalls++;
+    fireCloseListeners();
+  }
 }

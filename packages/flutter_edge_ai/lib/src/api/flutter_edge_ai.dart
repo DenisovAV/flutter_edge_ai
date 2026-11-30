@@ -1385,7 +1385,9 @@ class FlutterEdgeAi {
   /// of a bundled resource) counts as that record's file: refused when an
   /// active model reads it, its cached model closed otherwise. When only
   /// the record goes (the app's own file), an embedder reading the file
-  /// under another installed record stays open.
+  /// under another installed record stays open. An install that activates a
+  /// model on the same file while the uninstall runs is not coordinated
+  /// with it.
   ///
   /// The model [getActiveModel] built from the file is closed first, with its
   /// sessions and chats: a generation running on it stops early, with or
@@ -1504,9 +1506,11 @@ class FlutterEdgeAi {
 
     Future<void> remove() async {
       // Again here: closing the inference model can take up to 60 seconds,
-      // and another role's model may have become active meanwhile.
-      refuseRemovingActive(names, activeModelsOf(manager));
-      await _closingRoleModelsOf(names, delete, deletesFiles: deletesFiles);
+      // and meanwhile a record sharing the copy may have been installed, and
+      // another role's model made active, or built and cached from it.
+      final current = {modelId, ...await _sharingCopy(copy, except: modelId)};
+      refuseRemovingActive(current, activeModelsOf(manager));
+      await _closingRoleModelsOf(current, delete, deletesFiles: deletesFiles);
     }
 
     // Closed before the file goes: left open, the model keeps answering from

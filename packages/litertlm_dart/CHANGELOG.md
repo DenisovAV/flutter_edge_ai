@@ -1,4 +1,4 @@
-## Unreleased
+## 0.20.0+4
 - `native-v0.20.0-a`: Android GPU no longer fails with "Invalid work group size" on Adreno 830 FP32 and Adreno 610.
 
 ## 0.20.0+3

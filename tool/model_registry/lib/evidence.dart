@@ -33,6 +33,16 @@ const _v1Prefix = 'FEA_EVIDENCE v1 ';
 /// backend instead of their encoder's.
 const _towerChecks = {'vision', 'audio'};
 
+/// How a web line names its build: the catalog URL, pinned to a Hugging Face
+/// commit, that `installModelFromCatalog` installed. No file is hashed on the
+/// web (the bytes live in the browser's storage, and a multi-GB hash there is
+/// not practical), so a web line and a web run say so, and neither is
+/// accepted for a native host, where the file's sha256 names the build.
+const webFileCheck = 'catalog_url';
+
+/// Whether [host] is the web, whose runs carry [webFileCheck].
+bool isWebHost(String host) => host == 'web';
+
 /// The evidence file schema [runFromLines] writes.
 const evidenceSchemaVersion = 2;
 
@@ -66,6 +76,7 @@ final class EvidenceRun {
     required this.logSha256,
     required this.logUrl,
     this.logLocation,
+    this.fileCheck,
     required this.cells,
     this.schemaVersion = evidenceSchemaVersion,
   });
@@ -93,6 +104,10 @@ final class EvidenceRun {
   /// the imported log bytes.
   final String? logLocation;
 
+  /// [webFileCheck] for a web run, whose lines name no file hash; null for a
+  /// native run, whose lines name the file by its sha256.
+  final String? fileCheck;
+
   /// Variant id → backend → the checks that passed.
   final Map<String, Map<String, List<String>>> cells;
 
@@ -107,6 +122,7 @@ final class EvidenceRun {
     'log_sha256': logSha256,
     'log_url': logUrl,
     if (logLocation != null) 'log_location': logLocation,
+    if (fileCheck != null) 'file_check': fileCheck,
     'cells': {
       for (final MapEntry(key: v, value: byBackend)
           in (cells.entries.toList()..sort((a, b) => a.key.compareTo(b.key))))
@@ -137,6 +153,7 @@ final class EvidenceRun {
       'log_sha256',
       'log_url',
       'log_location',
+      'file_check',
       'cells',
     };
     for (final k in json.keys) {
@@ -190,6 +207,14 @@ final class EvidenceRun {
     }
     if (rawLogSha == null && logLocation == null) {
       error('log_location is required when log_sha256 is unavailable');
+    }
+    final rawFileCheck = json['file_check'];
+    if (host != null) {
+      if (isWebHost(host) && rawFileCheck != webFileCheck) {
+        error('file_check: a web run must say "$webFileCheck"');
+      } else if (!isWebHost(host) && rawFileCheck != null) {
+        error('file_check: only a web run names one; $host hashes its files');
+      }
     }
     final packages = json['packages'];
     if (packages is! Map<String, Object?> ||
@@ -247,6 +272,7 @@ final class EvidenceRun {
       logSha256: logSha,
       logUrl: logUrl as String?,
       logLocation: logLocation,
+      fileCheck: rawFileCheck as String?,
       cells: cells,
     );
   }
@@ -287,6 +313,10 @@ typedef EvidenceLine = ({
   String backend,
   String check,
   bool simulator,
+
+  /// [webFileCheck] when the line says its build is named by a pinned
+  /// catalog URL, not by a file hash.
+  String? pinnedBy,
 });
 
 /// The FEA_EVIDENCE lines of [log]; a malformed one is reported by line.
@@ -326,6 +356,10 @@ List<EvidenceLine> parseEvidenceLog(
         backend: backend,
         check: check,
         simulator: json['simulator'] == true,
+        pinnedBy: switch (json['pinned_by']) {
+          final String v => v,
+          _ => null,
+        },
       ));
     } else {
       error(i + 1, 'needs variant, host, backend and check');
@@ -364,6 +398,21 @@ EvidenceRun? runFromLines(
     error('a simulator is not the host it reports; run on the device');
     return null;
   }
+  final web = isWebHost(hosts.single);
+  if (web && lines.any((l) => l.pinnedBy != webFileCheck)) {
+    error(
+      'a web line must say "pinned_by":"$webFileCheck": the web hashes no '
+      'file, so only a pinned catalog install names its build',
+    );
+    return null;
+  }
+  if (!web && lines.any((l) => l.pinnedBy != null)) {
+    error(
+      'a ${hosts.single} line says "pinned_by": a native run names its '
+      'build by the file\'s sha256, never by a URL',
+    );
+    return null;
+  }
   if (native == null) {
     error('no native build named for host ${hosts.single}');
     return null;
@@ -383,6 +432,7 @@ EvidenceRun? runFromLines(
     native: native,
     logSha256: logSha256,
     logUrl: logUrl,
+    fileCheck: web ? webFileCheck : null,
     cells: cells,
   );
 }

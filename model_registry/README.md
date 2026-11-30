@@ -222,7 +222,30 @@ Speech reports no backend; its suites run on `--dart-define=SPEECH_BACKEND=cpu|g
   `qwen3_tts_test.dart`.
 
 A vision or audio check that only asserts a non-empty answer records nothing,
-nor do benchmarks, memory and lifecycle suites, MediaPipe, ONNX and web runs.
+nor do benchmarks, memory and lifecycle suites, MediaPipe and ONNX runs.
+
+On the web no file is hashed: the bytes live in the browser's Cache API or
+OPFS. A web check counts only for a build installed with
+`installModelFromCatalog` or `fromCatalog`, every file of it from the
+variant's catalog URL, pinned to a Hugging Face commit
+(`integration_test/registry_evidence_web.dart`; a local copy or any other URL
+records nothing). Its line says so:
+
+```
+FEA_EVIDENCE v2 {"variant":"gemma-4-e2b-it/web-gpu","host":"web","backend":"gpu","check":"text","pinned_by":"catalog_url"}
+```
+
+and its evidence file says `"file_check": "catalog_url"`. `evidence` refuses
+a web line without `pinned_by` and a native line with one, and `check`
+refuses a web file without `file_check` and a native file with one, so a web
+run never stands in for a native one. The web suites that record:
+`litertlm_web_test.dart` (Gemma 4 E2B `web-gpu`), `web_eg2_test.dart`
+(EmbeddingGemma 2 270m and 440m), `web_eg2_audio_test.dart` (the 740m) and
+`web_litertjs_catalog_test.dart` (EmbeddingGemma 300M and Gecko on LiteRT.js,
+whose backend is what the page's bundle reports: WebGPU with the whole graph
+on it is `gpu`, WASM is `cpu`). They run under `flutter drive`; Rule 6b of
+the repository's AGENTS.md applies (nothing that can fail in `setUp`).
+
 Turn a run's log into an evidence file at the commit that ran, then generate:
 
 ```sh

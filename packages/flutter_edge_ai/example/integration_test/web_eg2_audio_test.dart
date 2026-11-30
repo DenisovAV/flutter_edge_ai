@@ -63,6 +63,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
+    show LiteRtEmbedders;
 import 'package:flutter_edge_ai_example/models/embedding_model.dart' as catalog;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -78,6 +80,7 @@ import 'package:litertlm_dart/internal_web.dart'
 
 import 'goldens/eg2_audio_golden.dart';
 import 'goldens/eg2_text_golden.dart';
+import 'registry_evidence_web.dart';
 import 'web_embeddings_support.dart';
 
 /// Every test in this file, in order; the last one checks they all started.
@@ -109,17 +112,43 @@ final _audioFormats = {
 
 // ── Guarded set-up (Rule 6b: called first thing in every test body) ────────
 
+/// The registry build of [model].
+EmbedderVariant _variantOf(catalog.EmbeddingModel model) => switch (model) {
+  catalog.EmbeddingModel.embeddingGemma2Text270m =>
+    LiteRtEmbedders.embeddinggemma2Text270m.generic,
+  catalog.EmbeddingModel.embeddingGemma2TextVision440m =>
+    LiteRtEmbedders.embeddinggemma2TextVision440m.generic,
+  catalog.EmbeddingModel.embeddingGemma2TextVisionAudio740m =>
+    LiteRtEmbedders.embeddinggemma2_740m.generic,
+  _ => throw ArgumentError.value(model, 'model', 'not an EmbeddingGemma 2'),
+};
+
+/// Records that [check] passed on [model] as [embedder] ran it.
+void _record(
+  catalog.EmbeddingModel model,
+  EmbeddingModel embedder,
+  String check,
+) => recordWebCatalogEvidence(
+  _variantOf(model),
+  installed: FlutterEdgeAi.activeEmbedderSpec,
+  backend: embedder.activeBackend,
+  check: check,
+);
+
 final _verified = <catalog.EmbeddingModel>{};
 
 /// Installs [model] (a no-op once installed), makes it the active embedder
 /// and, once per run, checks the installed bytes against its pinned SHA-256.
 Future<void> _ensure(catalog.EmbeddingModel model, String urlOverride) async {
   await ensureInitialized(WebStorageMode.cacheApi);
-  await FlutterEdgeAi.installEmbedder()
-      .modelFromNetwork(
-        urlOverride.isEmpty ? model.url : urlOverride,
-        filename: model.filename,
-      )
+  // The pinned catalog build, so a passing check is evidence; a URL override
+  // (a local copy) installs that file and records nothing.
+  await (urlOverride.isEmpty
+          ? FlutterEdgeAi.installEmbedder().fromCatalog(_variantOf(model))
+          : FlutterEdgeAi.installEmbedder().modelFromNetwork(
+              urlOverride,
+              filename: model.filename,
+            ))
       .install();
   if (_verified.contains(model)) return;
   final digest = await _sha256(await _installedUrl());
@@ -432,6 +461,7 @@ void main() {
     );
     expect(raw.top1, names.length, reason: '${raw.misses}');
     expect(query.top1, names.length, reason: '${query.misses}');
+    _record(_eg2Audio, model, 'text to audio retrieval');
   }, timeout: const Timeout(Duration(minutes: 30)));
 
   testWidgets('across platforms: web text queries find the native audio '

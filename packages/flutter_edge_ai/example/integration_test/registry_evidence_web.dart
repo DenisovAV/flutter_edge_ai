@@ -1,0 +1,73 @@
+// Evidence for the model registry from a browser run (model_registry/README.md,
+// "Evidence"). The native recorder, registry_evidence.dart, names a build by
+// the sha256 of the installed file; the web has no file to hash (the bytes
+// live in the browser's Cache API or OPFS, and hashing a multi-GB model there
+// is not practical), so a web line names its build by how it was installed:
+// every file of the active model came from that variant's catalog URL, pinned
+// to a Hugging Face commit (`installModelFromCatalog`, `fromCatalog`).
+//
+//   FEA_EVIDENCE v2 {"variant":"gemma-4-e2b-it/web-gpu","host":"web",
+//     "backend":"gpu","check":"text","pinned_by":"catalog_url"}
+//
+// `registry.dart evidence` accepts such a line only for the web host and
+// refuses one without `pinned_by`, so a web run never stands in for a native
+// one. Call this only after a check's expectations have passed.
+
+import 'dart:convert';
+
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+
+/// What a web line says names its build; `webFileCheck` in
+/// tool/model_registry/lib/evidence.dart.
+const webPinnedBy = 'catalog_url';
+
+/// Records that [check] passed on [variant] in this browser, run on
+/// [backend] (the backend the model reports; null prints FEA_EVIDENCE_SKIP).
+/// [installed] is the active spec (`FlutterEdgeAi.activeModelSpec`,
+/// `activeEmbedderSpec`): it counts only when its files are exactly the
+/// variant's, each from its pinned catalog URL. A file staged on a local
+/// server, or installed from any other URL, prints FEA_EVIDENCE_SKIP.
+void recordWebCatalogEvidence(
+  CatalogVariant variant, {
+  required ModelSpec? installed,
+  required PreferredBackend? backend,
+  required String check,
+}) {
+  final reason = webEvidenceProblem(variant, installed, backend);
+  if (reason != null) {
+    print(
+      'FEA_EVIDENCE_SKIP ${jsonEncode({'variant': variant.id, 'check': check, 'reason': reason})}',
+    );
+    return;
+  }
+  print(
+    'FEA_EVIDENCE v2 ${jsonEncode({'variant': variant.id, 'host': 'web', 'backend': backend!.name, 'check': check, 'pinned_by': webPinnedBy})}',
+  );
+}
+
+/// Why a web run of [variant] is not evidence, or null when it is: no
+/// [backend], nothing [installed], or files that are not the variant's
+/// pinned catalog URLs.
+String? webEvidenceProblem(
+  CatalogVariant variant,
+  ModelSpec? installed,
+  PreferredBackend? backend,
+) {
+  if (backend == null) return 'the model reports no backend';
+  if (installed == null) return 'no active model';
+  final urls = <String>{
+    for (final file in installed.files)
+      switch (file.source) {
+        NetworkSource(:final url) => url,
+        final other => '${other.runtimeType}',
+      },
+  };
+  final pinned = {for (final file in variant.files) file.url};
+  if (urls.length != installed.files.length ||
+      urls.length != pinned.length ||
+      !urls.containsAll(pinned)) {
+    return 'not installed from the pinned catalog URLs of ${variant.id} '
+        '(installed from ${urls.join(', ')})';
+  }
+  return null;
+}

@@ -863,6 +863,33 @@ void main() {
       expect(await records().isInstalled('nano.task'), isFalse);
     });
 
+    test('a record sharing the copy of the active built-in model\'s carrier '
+        'name is not refused: that model reads no file', () async {
+      final plugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+      final manager = FlutterEdgeAiPlugin.instance.modelManager;
+      await manager.ensureInitialized();
+      await downloaded('nano.task');
+      await activateInstalledModel(
+        manager,
+        InferenceModelSpec(
+          name: 'nano',
+          modelSource: NetworkSource('https://a.example/m/nano.task'),
+          modelType: ModelType.general,
+          fileType: ModelFileType.builtIn,
+        ),
+      );
+      // A bundled resource Android copies to nano.task's path.
+      debugBundledResourcesAreCopies = true;
+      await saveRecord('other.task', BundledSource('nano.task'));
+
+      await FlutterEdgeAi.uninstallModel('other.task');
+
+      expect(await records().isInstalled('other.task'), isFalse);
+      expect(FlutterEdgeAi.activeModelSpec?.fileType, ModelFileType.builtIn);
+    });
+
     test('a model built from another file stays open', () async {
       final plugin = FlutterEdgeAiPlugin.instance;
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();

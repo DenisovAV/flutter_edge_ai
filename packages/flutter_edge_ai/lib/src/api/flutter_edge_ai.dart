@@ -1773,7 +1773,8 @@ class FlutterEdgeAi {
     ModelFileManager manager,
   ) {
     final active = manager.activeInferenceModel;
-    if (active == null) return;
+    // A fileless model reads no copy: its spec's file name is a carrier.
+    if (active == null || readsNoFile(active)) return;
     for (final file in active.files) {
       if (file.filename == modelId || !names.contains(file.filename)) continue;
       refuseRemovingFor(modelId, active, reads: file.filename);

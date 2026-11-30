@@ -187,11 +187,6 @@ class WebCacheService {
     }
   }
 
-  /// Whether an entry is stored under [cacheKey], read from the Cache API
-  /// itself: a failure throws instead of reading as "not cached".
-  Future<bool> hasEntry(String cacheKey) =>
-      _cacheInterop.hasStrict(cacheName, UrlUtils.normalizeUrl(cacheKey));
-
   /// Deletes the entry stored under [cacheKey] (the key the install passed to
   /// [getOrCacheAndRegisterWithProgress]) and its metadata. No entry is no
   /// error. A Cache API failure throws, and so does an entry still there

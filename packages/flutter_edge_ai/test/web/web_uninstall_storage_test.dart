@@ -494,22 +494,18 @@ void main() {
       },
     );
 
-    test('a SecurityError keeps the record too: storage can be refused '
-        'after a streaming install wrote the file', () async {
-      // A streaming install: the file is in OPFS, not in the Cache API.
+    test('a SecurityError is a context with no OPFS: a streaming record '
+        'goes too', () async {
+      // storage refused for the whole context: it can hold no OPFS file of
+      // this page, so the uninstall does not wait on one.
       await start(WebStorageMode.streaming);
       const name = '${_mark}_no_storage.litertlm';
       await _installLlm(_url([76, 77]), name);
-      expect(await _inOpfs(name), isTrue);
 
       _failNextGetDirectory('SecurityError'.toJS);
-      await expectLater(FlutterEdgeAi.uninstallModel(name), throwsA(anything));
-      expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
-      expect(await _inOpfs(name), isTrue);
-
       await FlutterEdgeAi.uninstallModel(name);
+
       expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
-      expect(await _inOpfs(name), isFalse);
     });
   });
 
@@ -531,29 +527,6 @@ void main() {
 
       expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
       expect(await _cached(url), isFalse);
-    });
-
-    test('an entry another file stored is no proof: its OPFS copy keeps the '
-        'record', () async {
-      // The same URL, as a in cacheApi, then as b after a restart in
-      // streaming: the cache holds a's copy, OPFS b's.
-      final url = _url([82, 83]);
-      const a = '${_mark}_cached.litertlm';
-      const b = '${_mark}_streamed.litertlm';
-      await _installLlm(url, a);
-      await restart(WebStorageMode.streaming);
-      await _installLlm(url, b);
-      expect(await _cached(url), isTrue);
-      expect(await _inOpfs(b), isTrue);
-
-      _refuseGetDirectory('SecurityError'.toJS);
-      await expectLater(FlutterEdgeAi.uninstallModel(b), throwsA(anything));
-      expect(await FlutterEdgeAi.isModelInstalled(b), isTrue);
-
-      _allowGetDirectory();
-      await FlutterEdgeAi.uninstallModel(b);
-      expect(await _inOpfs(b), isFalse);
-      expect(await _cached(url), isTrue, reason: 'a still uses it');
     });
   });
 

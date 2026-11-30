@@ -1031,9 +1031,13 @@ void _modelCard(
     '<article class="rg-model" data-caps="${modelCaps.join(' ')}" '
     'data-search="${_h(search)}">',
   );
-  // The heading carries the registry id, which the models page links to.
+  // The heading carries the registry id, which the models page links to;
+  // the markdown page this replaced also had the display name's heading
+  // anchor, kept so links to it still land here.
+  final legacy = legacyAnchor('${e.data['display_name']}');
   w(
     '<header class="rg-mh"><div class="rg-mt">'
+    '${legacy == e.id ? '' : '<span class="rg-alias" id="${_h(legacy)}"></span>'}'
     '<h3 id="${_h(e.id)}">${_h(e.data['display_name'])}</h3>'
     '<p class="rg-meta"><code>${_h(e.id)}</code>'
     '<span>${_h(e.data['family'])}</span>'
@@ -1164,7 +1168,7 @@ void _buildRow(
     w(
       '<div><dt>$role</dt><dd><a href="https://huggingface.co/${_h(f['repo'])}'
       '/blob/${f['revision']}/${_h(f['path'])}">${_h(f['path'])}</a> '
-      '<span class="rg-dim">${_size(f['size']! as int)}'
+      '<span class="rg-dim">${_artifactSize(f['size']! as int)}'
       '${f['gated'] != null ? ' · gated' : ''}</span>'
       '<span class="rg-prov"><a href="https://huggingface.co/${_h(f['repo'])}'
       '/tree/${f['revision']}">${_h(f['repo'])}</a> at '
@@ -1246,6 +1250,18 @@ String _sourceHtml(SiteInputs inputs, String source) {
   }
   return _h(source);
 }
+
+/// The id markdown gave a heading with [text] (package:markdown's
+/// `generateAnchorHash`), which the registry page's model headings had.
+String legacyAnchor(String text) => text
+    .toLowerCase()
+    .trim()
+    .replaceAll(RegExp(r'[^a-z0-9 _-]'), '')
+    .replaceAll(RegExp(r'\s'), '-');
+
+/// An artifact's size; a config or a tokenizer is often under a megabyte.
+String _artifactSize(int bytes) =>
+    bytes >= 1000 * 1000 ? _size(bytes) : '${(bytes / 1e3).ceil()} KB';
 
 String _size(int bytes) => bytes >= 1000 * 1000 * 1000
     ? '${(bytes / 1e9).toStringAsFixed(2)} GB'

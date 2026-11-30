@@ -403,7 +403,6 @@ List<StyleRule> get registryStyles => [
       'background': 'var(--rg-surface)',
       'padding': '1rem 1.1rem 0.6rem',
       'margin': '0 0 1rem',
-      'scroll-margin-top': '15rem',
     },
   ),
   css('.rg .rg-mh').styles(
@@ -741,6 +740,17 @@ List<StyleRule> get registryStyles => [
       'margin': '0',
       'min-width': '0',
       'overflow-wrap': 'anywhere',
+    },
+  ),
+  // A model's anchors land below the fixed header and the stuck search row.
+  css('.rg h3[id], .rg .rg-alias').styles(
+    raw: {
+      'scroll-margin-top': '9rem',
+    },
+  ),
+  css('.rg .rg-alias').styles(
+    raw: {
+      'display': 'block',
     },
   ),
   css('.rg .rg-prov').styles(

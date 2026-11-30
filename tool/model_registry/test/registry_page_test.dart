@@ -188,4 +188,30 @@ void main() {
       }
     },
   );
+
+  test(
+    'links to the old page still land: every id is unique, and each model keeps its heading anchor',
+    () {
+      final ids = [
+        for (final m in RegExp(r'\sid="([^"]+)"').allMatches(body)) m.group(1)!,
+      ];
+      expect(ids.toSet(), hasLength(ids.length));
+      for (final e in entries) {
+        // The old page had both: an anchor by registry id and the markdown
+        // heading's id (gemma-3-1b for "Gemma 3 1B").
+        expect(ids, contains(e.id));
+        expect(ids, contains(legacyAnchor('${e.data['display_name']}')));
+      }
+      expect(legacyAnchor('Gemma 3 1B'), 'gemma-3-1b');
+      expect(legacyAnchor('Qwen 2.5 1.5B Instruct'), 'qwen-25-15b-instruct');
+      for (final section in [
+        'language-models',
+        'embedding-models',
+        'speech-to-text',
+        'text-to-speech',
+      ]) {
+        expect(ids, contains(section));
+      }
+    },
+  );
 }

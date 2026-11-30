@@ -317,6 +317,9 @@ void main() {
         // LiteRT-LM v0.20.0 (LiteRT bf49eb62): the Qualcomm dispatch is built
         // against QAIRT 2.52.0, the QNN runtime the hook fetches (decision D3).
         '0.20.0': '2.52.0',
+        // Android archive changes libLiteRtLm.so only; the Qualcomm dispatch
+        // is 0.20.0's, byte for byte.
+        '0.20.0-a': '2.52.0',
       };
       const bundle = liteRtLmNativeVersion;
       expect(

@@ -1,3 +1,6 @@
+## Unreleased
+- `native-v0.20.0-a`: Android GPU no longer fails with "Invalid work group size" on Adreno 830 FP32 and Adreno 610.
+
 ## 0.20.0+3
 - Gemma 4 with thinking answers tool results in text: canonical chat template, thoughts kept with tools.
 

@@ -166,13 +166,23 @@ final _litertlmBundle = _NativeBundle(
   releaseTagPrefix: 'native-v',
   archivePrefix: 'litertlm',
   mainLibName: 'LiteRtLm',
-  // One directory per release tag (`<cacheBase>/native-v0.20.0/<platform>`),
+  // One directory per release tag (`<cacheBase>/native-v0.20.0-a/<platform>`),
   // so two tags never share files. Up to litertlm_dart 0.19.1+4 the hook also
   // mirrored the macOS companions and their stager into the old flat
   // `flutter_gemma/native/macos_arm64` for the Podfile block apps pasted;
   // from native-v0.20.0 there is no macOS companion, and nothing is put
   // there.
   useFlatLayout: true,
+  // 0.20.0-a changes the Android archive and nothing else: patch_c_api.sh
+  // section 34. An OpenCL kernel whose work group exceeds what the driver
+  // allows for the compiled kernel (Adreno lowers CL_KERNEL_WORK_GROUP_SIZE
+  // by register use) failed at the first decode with "Invalid work group
+  // size" (Gemma 4 E2B FP32 on Adreno 830, any precision on Adreno 610); it
+  // now fails at engine create, and litert_lm_engine_create creates the
+  // engine again with a lower OpenCL work-group limit. libLiteRtLm.so
+  // changes; the other four Android files and the six other archives are
+  // byte-identical to 0.20.0.
+  //
   // 0.20.0: LiteRT-LM v0.20.0 (95df4c2a, LiteRT bf49eb62), C API 1.1, built
   // from branch feat/litertlm-0.20 at c603c38b5 (Linux and Windows: CI run
   // 45767868141; Apple and Android: local builds of the same commit). Tool
@@ -332,7 +342,7 @@ final _litertlmBundle = _NativeBundle(
     'litertlm-ios_sim_arm64.tar.gz':
         '5d9c7129fb60f32f7671f65c2a5f978e69a22ee9df0029b5b363e29c14f97bef',
     'litertlm-android_arm64.tar.gz':
-        'dbce6e6d333fcc4aa3dce086a832dc2ed5df7eeeb9b06e2a863f1d535c006bf3',
+        'f8a53d144f5e515dfb9689ed99411da39da4eee9371f188431476ba686dfb25d',
   },
   // Up to native-v0.19.1 also Google's prebuilt GemmaModelConstraintProvider
   // (every platform) and, on Apple, the Metal accelerator as

@@ -1,0 +1,27 @@
+{
+  "schema_version": 2,
+  "date": "2026-11-30",
+  "host": "windows_x64",
+  "device": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU)",
+  "commit": "2df92b1bc40f344cbe8cc05a3feca052c664f958",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.1",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "ff8da8c4c7757b4d0bbcd40206e6866bcd8fb6fb92dd4a44b0199ebea5b9b95e",
+  "log_sha256": "d437654ef3711c097bee8b93d3fd0b5babc6de80b5c009ac090a1e36ac7d3c7a",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/generic": {
+      "gpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "gemma-4-e2b-it/npu-ptl": {
+      "npu": [
+        "deterministic text"
+      ]
+    }
+  }
+}

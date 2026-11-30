@@ -1,0 +1,54 @@
+{
+  "schema_version": 2,
+  "date": "2026-11-30",
+  "host": "windows_x64",
+  "device": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU)",
+  "commit": "d3c747474284269b779a77976d5a283f411ba15b",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.1",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "ff8da8c4c7757b4d0bbcd40206e6866bcd8fb6fb92dd4a44b0199ebea5b9b95e",
+  "log_sha256": "9ca709e76eea555a1f53ad64ef05640695872bc2b882826839773332985247d0",
+  "log_url": null,
+  "cells": {
+    "parakeet-ctc-0.6b/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ],
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "phi-4-mini-reasoning/generic": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "qwen2.5-1.5b-instruct/q8-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "qwen3-tts-0.6b/bundle": {
+      "cpu": [
+        "synthesizes"
+      ]
+    },
+    "smollm3-3b/q4-block32-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    }
+  }
+}

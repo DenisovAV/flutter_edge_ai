@@ -115,6 +115,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'goldens/eg2_image_golden.dart';
 import 'goldens/eg2_text_golden.dart';
+import 'registry_evidence_web.dart';
+import 'web_fresh_install.dart';
 import 'web_embeddings_support.dart';
 
 /// Every test in this file, in order; the last one checks they all started.
@@ -161,18 +163,47 @@ final _imageFormats = {
 
 // ── Guarded set-up (Rule 6b: called first thing in every test body) ────────
 
+/// The registry build of [model].
+EmbedderVariant _variantOf(catalog.EmbeddingModel model) => switch (model) {
+  catalog.EmbeddingModel.embeddingGemma2Text270m =>
+    LiteRtEmbedders.embeddinggemma2Text270m.generic,
+  catalog.EmbeddingModel.embeddingGemma2TextVision440m =>
+    LiteRtEmbedders.embeddinggemma2TextVision440m.generic,
+  catalog.EmbeddingModel.embeddingGemma2TextVisionAudio740m =>
+    LiteRtEmbedders.embeddinggemma2_740m.generic,
+  _ => throw ArgumentError.value(model, 'model', 'not an EmbeddingGemma 2'),
+};
+
+/// Records that [check] passed on [model] as [embedder] ran it.
+Future<void> _record(
+  catalog.EmbeddingModel model,
+  EmbeddingModel embedder,
+  String check,
+) => recordWebCatalogEvidence(
+  _variantOf(model),
+  installed: FlutterEdgeAi.activeEmbedderSpec,
+  backend: embedder.activeBackend,
+  check: check,
+);
+
 final _verified = <catalog.EmbeddingModel>{};
 
 /// Installs [model] (a no-op once installed), makes it the active embedder
 /// and, once per run, checks the installed bytes against its pinned SHA-256.
 Future<void> _ensure(catalog.EmbeddingModel model, String urlOverride) async {
   await ensureInitialized(WebStorageMode.cacheApi);
-  await FlutterEdgeAi.installEmbedder()
-      .modelFromNetwork(
-        urlOverride.isEmpty ? model.url : urlOverride,
-        filename: model.filename,
-      )
+  // The pinned catalog build, downloaded by this run, so a passing check is
+  // evidence; a URL override (a local copy) installs that file and records
+  // nothing.
+  if (urlOverride.isEmpty) await clearForFreshWebInstall(_variantOf(model));
+  await (urlOverride.isEmpty
+          ? FlutterEdgeAi.installEmbedder().fromCatalog(_variantOf(model))
+          : FlutterEdgeAi.installEmbedder().modelFromNetwork(
+              urlOverride,
+              filename: model.filename,
+            ))
       .install();
+  if (urlOverride.isEmpty) await confirmFreshWebInstall(_variantOf(model));
   if (_verified.contains(model)) return;
   final digest = await _sha256(await _installedUrl());
   expect(
@@ -525,6 +556,7 @@ void main() {
       ];
       expect(scores.indexOf(scores.reduce(math.max)), i, reason: '$scores');
     }
+    await _record(_eg2, model, 'golden text vectors and ranking');
   }, timeout: const Timeout(Duration(minutes: 30)));
 
   testWidgets('the 9 TaskTypes give 9 different vectors', (tester) async {
@@ -813,6 +845,7 @@ void main() {
         greaterThanOrEqualTo(_vsNativeCpu),
         reason: 'the web WebGPU image vectors against the native CPU golden',
       );
+      await _record(_eg2Vision, model, 'text to image retrieval');
     }, timeout: const Timeout(Duration(minutes: 30)));
 
     testWidgets('across platforms: web captions find the native image vectors, '

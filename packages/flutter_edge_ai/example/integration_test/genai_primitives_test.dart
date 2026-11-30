@@ -14,15 +14,17 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
+    show LiteRtLmModels;
 import 'package:flutter_edge_ai/genai.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'inference_test_helpers.dart' show registerTestEngines;
 import 'local_model_file_io.dart' show macosStagedFilePath;
+import 'registry_evidence.dart';
 
-const _gemma4Url =
-    'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm';
+final _gemma4Url = LiteRtLmModels.gemma4E2bIt.generic.files.first.url;
 
 const _token = String.fromEnvironment('HUGGINGFACE_TOKEN');
 
@@ -163,6 +165,11 @@ void main() {
     expect(
       reply.parts.whereType<TextPart>().map((p) => p.text).join(),
       isNotEmpty,
+    );
+    await recordEvidence(
+      path: await FlutterEdgeAi.getModelPath('gemma-4-E2B-it.litertlm'),
+      backend: model.activeBackend,
+      check: 'text',
     );
     await chat.session.close();
   });

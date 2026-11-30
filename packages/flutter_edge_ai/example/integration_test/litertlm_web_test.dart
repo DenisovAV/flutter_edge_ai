@@ -41,9 +41,13 @@ library;
 import 'dart:async';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
+    show LiteRtLmModels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'inference_test_helpers.dart' show kWebGemma4E2bUrl, registerTestEngines;
+import 'registry_evidence_web.dart';
+import 'web_fresh_install.dart';
 
 // A local copy keeps back-to-back runs off the network, e.g.
 // --dart-define=WEB_MODEL_URL=http://127.0.0.1:8765/gemma-4-E2B-it-gpu.litertlm
@@ -87,15 +91,25 @@ Future<InferenceModel> _ensureModel() async {
 
   if (_model != null) return _model!;
 
-  // Install via the network path — `WebStorageMode.cacheApi` (default) puts
-  // the blob into IndexedDB, so subsequent runs are instant.
-  final installer = FlutterEdgeAi.installModel(
-    modelType: ModelType.gemma4,
-    fileType: ModelFileType.litertlm,
-  );
-  await installer
-      .fromNetwork(_webModelUrl, token: _hfToken.isEmpty ? null : _hfToken)
-      .install();
+  // `WebStorageMode.cacheApi` (default) puts the blob into the Cache API, so
+  // later runs are instant. The default URL is the registry's web-gpu build,
+  // installed from the catalog so a passing check is evidence; a
+  // WEB_MODEL_URL of another file installs that file and records nothing.
+  final token = _hfToken.isEmpty ? null : _hfToken;
+  if (_webModelUrl == _webGpu.files.first.url) {
+    // Downloaded by this run, or its checks record nothing.
+    await clearForFreshWebInstall(_webGpu);
+    await FlutterEdgeAi.installModelFromCatalog(
+      _webGpu,
+      token: token,
+    ).install();
+    await confirmFreshWebInstall(_webGpu);
+  } else {
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemma4,
+      fileType: ModelFileType.litertlm,
+    ).fromNetwork(_webModelUrl, token: token).install();
+  }
 
   final model = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
   _model = model;
@@ -106,6 +120,9 @@ Future<void> _disposeModel() async {
   await _model?.close();
   _model = null;
 }
+
+/// The registry's web build of Gemma 4 E2B, what [kWebGemma4E2bUrl] names.
+final _webGpu = LiteRtLmModels.gemma4E2bIt.webGpu;
 
 /// The tests that started (Rule 6b).
 final _started = <int>{};
@@ -216,6 +233,12 @@ void main() {
         );
         final response = await chat.generateChatResponse();
         expect(response.toString().toLowerCase(), contains('blue'));
+        await recordWebCatalogEvidence(
+          _webGpu,
+          installed: FlutterEdgeAi.activeModelSpec,
+          backend: model.activeBackend,
+          check: 'text',
+        );
       } finally {
         await chat.close();
       }

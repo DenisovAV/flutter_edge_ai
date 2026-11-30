@@ -981,12 +981,17 @@ void main() {
     });
 
     test('a run is one host, on a device, with a native build', () {
-      EvidenceLine line(String host, {bool simulator = false}) => (
+      EvidenceLine line(
+        String host, {
+        bool simulator = false,
+        String? pinnedBy,
+      }) => (
         variant: 'tiny/generic',
         host: host,
         backend: 'gpu',
         check: 'text',
         simulator: simulator,
+        pinnedBy: pinnedBy,
       );
       String? why(List<EvidenceLine> lines, {String? native = 'n'}) {
         String? error;
@@ -1013,6 +1018,98 @@ void main() {
       expect(why([line('ios_arm64', simulator: true)]), contains('simulator'));
       expect(why([line('macos_arm64')], native: null), contains('no native'));
       expect(why([line('macos_arm64')]), isNull);
+    });
+
+    test('a web run names its builds by the pinned catalog URL, and only a '
+        'web run does', () {
+      EvidenceLine line(String host, String? pinnedBy) => (
+        variant: 'tiny/web',
+        host: host,
+        backend: 'gpu',
+        check: 'text',
+        simulator: false,
+        pinnedBy: pinnedBy,
+      );
+      EvidenceRun? run(List<EvidenceLine> lines, List<String> errors) =>
+          runFromLines(
+            lines,
+            file: 'f.json',
+            date: '2026-11-30',
+            device: 'd',
+            commit: 'c' * 40,
+            packages: const {},
+            native: 'n',
+            logSha256: 'd' * 64,
+            logUrl: null,
+            error: errors.add,
+          );
+
+      final errors = <String>[];
+      final web = run([line('web', webFileCheck)], errors)!;
+      expect(errors, isEmpty);
+      expect(web.toJson()['file_check'], webFileCheck);
+
+      expect(run([line('web', null)], errors), isNull);
+      expect(errors.last, contains('a web line must say'));
+      expect(run([line('macos_arm64', webFileCheck)], errors), isNull);
+      expect(errors.last, contains('never by a URL'));
+      final native = run([line('macos_arm64', null)], errors)!;
+      expect(native.toJson().containsKey('file_check'), isFalse);
+    });
+
+    test('a web evidence file must say file_check, a native one must not', () {
+      List<String> problems(Map<String, Object?> json) {
+        final found = <String>[];
+        EvidenceRun.fromJson('f.json', json, found.add);
+        return found;
+      }
+
+      expect(
+        problems({..._run(), 'host': 'web'}),
+        contains(contains('a web run must say')),
+      );
+      expect(
+        problems({..._run(), 'host': 'web', 'file_check': webFileCheck}),
+        isEmpty,
+      );
+      expect(
+        problems({..._run(), 'file_check': webFileCheck}),
+        contains(contains('only a web run names one')),
+      );
+      // Malformed, not a string: reported, never a TypeError.
+      expect(
+        problems({..._run(), 'host': 'web', 'file_check': 1}),
+        contains(contains('a web run must say')),
+      );
+      expect(
+        problems({..._run(), 'file_check': 1}),
+        contains(contains('only a web run names one')),
+      );
+    });
+
+    test('a log line carries pinned_by when it has one', () {
+      final lines = parseEvidenceLog(
+        'FEA_EVIDENCE v2 {"variant":"a/web","host":"web","backend":"gpu",'
+        '"check":"text","pinned_by":"catalog_url"}\n',
+        (_, m) => fail(m),
+      );
+      expect(lines.single.pinnedBy, webFileCheck);
+    });
+
+    test('a pinned_by that is not a string is an error, on any host', () {
+      final errors = <String>[];
+      final lines = parseEvidenceLog(
+        'FEA_EVIDENCE v2 {"variant":"a/web","host":"web","backend":"gpu",'
+        '"check":"text","pinned_by":1}\n'
+        'FEA_EVIDENCE v2 {"variant":"a/b","host":"macos_arm64",'
+        '"backend":"gpu","check":"text","pinned_by":null}\n',
+        (line, m) => errors.add('$line: $m'),
+      );
+      expect(lines, isEmpty);
+      expect(errors, [
+        '1: pinned_by must be a string, not 1',
+        '2: pinned_by must be a string, not null',
+      ]);
     });
   });
 

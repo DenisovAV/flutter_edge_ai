@@ -1,0 +1,69 @@
+{
+  "schema_version": 2,
+  "date": "2026-11-30",
+  "host": "android_arm64",
+  "device": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750)",
+  "commit": "678d10cac3fc71a047d0f9fed1da790091820afb",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.1",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "dbce6e6d333fcc4aa3dce086a832dc2ed5df7eeeb9b06e2a863f1d535c006bf3",
+  "log_sha256": "d180956a1a2854a6a27a5944d129b16d68c05a3d0f08c7585030e9df41e0da8d",
+  "log_url": null,
+  "cells": {
+    "fastvlm-0.5b/generic": {
+      "cpu": [
+        "text",
+        "vision"
+      ]
+    },
+    "functiongemma-270m-it/generic": {
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "inflect-nano-v2/bundle": {
+      "cpu": [
+        "synthesizes non-silent audio"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "moonshine-tiny/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "qwen2.5-1.5b-instruct/q8-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "whisper-base/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "whisper-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ],
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "whisper-tiny/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

@@ -16,10 +16,10 @@ import 'package:integration_test/integration_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_speech/flutter_edge_ai_speech.dart';
 
-const _modelUrl =
-    'https://huggingface.co/litert-community/parakeet-ctc-0.6b/resolve/main/parakeet_ctc_0.6b_5s_f32.tflite';
-const _tokenizerUrl =
-    'https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/main/tokenizer.json';
+import 'registry_evidence.dart';
+
+final _modelUrl = LiteRtSpeechModels.parakeetCtc0_6b.f32.model.url;
+final _tokenizerUrl = LiteRtSpeechModels.parakeetCtc0_6b.f32.tokenizer.url;
 const _token = String.fromEnvironment('HUGGINGFACE_TOKEN');
 
 /// WAV data chunk starts after the 44-byte canonical PCM header.
@@ -31,6 +31,7 @@ void main() {
   testWidgets(
     'parakeet transcribes the bundled clip via the public STT API',
     (_) async {
+      final speechBackend = speechBackendFromDefine();
       await FlutterEdgeAi.initialize(
         huggingFaceToken: _token.isEmpty ? null : _token,
         sttBackends: const [LiteRtSttBackend()],
@@ -45,7 +46,9 @@ void main() {
           .ofType(SttModelType.parakeet)
           .install();
 
-      final recognizer = await FlutterEdgeAi.getActiveStt();
+      final recognizer = await FlutterEdgeAi.getActiveStt(
+        preferredBackend: speechBackend,
+      );
 
       // Bundled 16 kHz mono 16-bit PCM WAV (2.9 s -- well under parakeet's
       // 5 s window; zero-padded by SttCore.padOrTrimToWindow).
@@ -86,6 +89,15 @@ void main() {
         reason:
             'expected at least 2 of $groundTruthWords in transcript, '
             'got: "$transcript"',
+      );
+      // Speech ran on SPEECH_BACKEND: it fails rather than fall back.
+      await recordEvidence(
+        path: await FlutterEdgeAi.getModelPath(
+          'parakeet_ctc_0.6b_5s_f32.tflite',
+        ),
+        backend: speechBackend,
+        check: 'transcribes the bundled clip',
+        companions: await installedFilePaths(FlutterEdgeAi.activeSttSpec),
       );
 
       await recognizer.close();

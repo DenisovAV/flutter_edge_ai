@@ -161,7 +161,11 @@ void main() {
           chat.fullHistory.map((m) => m.text),
           isNot(contains(contains('"name"'))),
         );
-        expect(chat.currentTokens, lessThanOrEqualTo(countBefore));
+        // A count failure is not an engine failure: the staged message stays,
+        // and nothing of the call was counted.
+        expect(chat.currentTokens, countBefore);
+        expect(chat.fullHistory.last.text, 'go');
+        expect(chat.fullHistory.last.isUser, isTrue);
       });
     }
   }

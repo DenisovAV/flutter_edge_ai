@@ -3,7 +3,6 @@
 - **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
 - **Breaking:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.
 - `InferenceChat` counts the user's text and every image, and trims before a turn too (#821).
-- A streamed tool call whose token count fails ends the turn with that error, not as text.
 
 ## 2.8.0
 - **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.

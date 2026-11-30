@@ -134,13 +134,32 @@ class InferenceChat {
     try {
       return _callFormat.parseAll(text);
     } on FormatException catch (e) {
-      edgeAiLog('InferenceChat: Error parsing function calls: $e');
+      _noteUnparsedCall(e);
       return const [];
     } on TypeError catch (e) {
       // Model output of the wrong shape (a string where a map was expected).
-      edgeAiLog('InferenceChat: Error parsing function calls: $e');
+      _noteUnparsedCall(e);
       return const [];
     }
+  }
+
+  /// Whether [_noteUnparsedCall] has printed for this chat.
+  bool _unparsedCallNoted = false;
+
+  /// Says, once per chat and in release builds too (edgeAiLog is silent
+  /// there), that the model wrote a call its format could not read, so the
+  /// reply went out as text. Names the format and the error's type only,
+  /// never the model's text.
+  void _noteUnparsedCall(Object error) {
+    edgeAiLog('InferenceChat: Error parsing function calls: $error');
+    if (_unparsedCallNoted) return;
+    _unparsedCallNoted = true;
+    // ignore: avoid_print
+    print(
+      '[flutter_edge_ai] WARNING: a reply looked like a tool call but '
+      '${_callFormat.runtimeType} could not read it '
+      '(${error.runtimeType}); it was treated as text. Shown once per chat.',
+    );
   }
 
   /// Whether the no-tool-path warning has been printed for this chat.
@@ -797,7 +816,8 @@ class InferenceChat {
   /// structured chats report it as [IncompleteStructuredOutputException] as
   /// described below. A failure to count the reply's tokens or to rebuild the
   /// session after a full context is the stream's error too, after the reply has
-  /// been committed to [fullHistory].
+  /// been committed to [fullHistory]. A tool call whose count fails is not
+  /// committed; the staged message stays.
   ///
   /// A turn the engine fails commits nothing: the messages staged for it, and
   /// any tool call it had committed, are taken back out of [fullHistory]
@@ -1347,16 +1367,11 @@ class InferenceChat {
           );
           return;
         }
-        // Only the parse is guarded: a call that does not parse is text. Its
-        // count and commit are outside, so a failed count fails the turn, as
-        // on every other path, instead of passing the call off as text.
-        List<FunctionCallResponse>? allCalls;
-        try {
-          allCalls = _parseCalls(contentToCheck);
-        } catch (e) {
-          edgeAiLog('InferenceChat: Failed to parse end-of-stream JSON: $e');
-        }
-        if (allCalls != null && allCalls.isNotEmpty) {
+        // _parseCalls turns a call that does not parse into none, as on every
+        // other path; the count and the commit are not guarded, so a failed
+        // count fails the turn instead of passing the call off as text.
+        final allCalls = _parseCalls(contentToCheck);
+        if (allCalls.isNotEmpty) {
           edgeAiLog(
             'InferenceChat: ${allCalls.length} function call(s) found at end of stream',
           );

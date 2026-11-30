@@ -478,20 +478,20 @@ void main() {
       },
     );
 
-    test(
-      'a SecurityError is a page with no OPFS: the uninstall goes on',
-      () async {
-        final url = _url([76, 77]);
-        const name = '${_mark}_no_storage.litertlm';
-        await _installLlm(url, name);
+    test('a SecurityError keeps the record too: storage can be refused '
+        'after a streaming install wrote the file', () async {
+      final url = _url([76, 77]);
+      const name = '${_mark}_no_storage.litertlm';
+      await _installLlm(url, name);
 
-        _failNextGetDirectory('SecurityError'.toJS);
-        await FlutterEdgeAi.uninstallModel(name);
+      _failNextGetDirectory('SecurityError'.toJS);
+      await expectLater(FlutterEdgeAi.uninstallModel(name), throwsA(anything));
+      expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
 
-        expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
-        expect(await _cached(url), isFalse);
-      },
-    );
+      await FlutterEdgeAi.uninstallModel(name);
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+      expect(await _cached(url), isFalse);
+    });
   });
 
   group('WebStorageMode.none', () {

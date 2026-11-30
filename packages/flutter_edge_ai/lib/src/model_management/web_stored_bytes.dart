@@ -77,15 +77,14 @@ extension type _Directory._(JSObject _) implements JSObject {
 /// Deletes [name] from the root of the page's OPFS, where
 /// `opfs_helper.js` writes it, through OPFS itself rather than the helper,
 /// which a page in another mode may not load and which reads every error as
-/// "not there". Only a page that cannot have an OPFS file has none to
-/// delete: one without `navigator.storage.getDirectory`, or one whose
-/// `getDirectory()` rejects with SecurityError. The File System Standard
-/// rejects with SecurityError exactly when it cannot obtain the context's
-/// local storage bottle (https://fs.spec.whatwg.org/, `getDirectory()` step
-/// 2): the user agent gives this context no storage, so no install in it
-/// could have written there, and the records it reads are its own. No file
-/// (NotFoundError) is no error either. Any other failure throws, so the
-/// uninstall keeps the record and can be retried.
+/// "not there". The file is absent only when the page has no
+/// `navigator.storage.getDirectory` or `removeEntry` answers NotFoundError.
+/// Every other failure throws, so the uninstall keeps the record and can be
+/// retried. That includes a SecurityError from `getDirectory()`: the
+/// Storage Standard fails the storage key with it when the user agent
+/// refuses the context storage, which it can do after a streaming install
+/// wrote the file (storage disabled later), and dropping the record then
+/// would leave the file with nothing to free it.
 Future<void> _deleteOpfsFile(String name) async {
   final storage = _storage;
   if (storage == null || !storage.has('getDirectory')) return;
@@ -93,7 +92,6 @@ Future<void> _deleteOpfsFile(String name) async {
   try {
     root = await storage.getDirectory().toDart;
   } catch (e) {
-    if ('$e'.contains('SecurityError')) return;
     throw StateError('OPFS could not be opened to delete $name: $e');
   }
   try {

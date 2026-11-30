@@ -13,6 +13,9 @@ Future<FileIdentity> compareFiles(String a, String b) async =>
 /// A URL does not move.
 Future<String> appFileLocationNow(String recordedPath) async => recordedPath;
 
+/// No model is a file in a directory on web.
+Future<List<String>> filesUnder(String directory) async => const [];
+
 /// A URL does not move.
 Future<String Function(String recordedPath)> appFileLocator() async =>
     (String recordedPath) => recordedPath;

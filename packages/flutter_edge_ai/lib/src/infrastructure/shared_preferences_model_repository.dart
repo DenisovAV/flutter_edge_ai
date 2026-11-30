@@ -104,8 +104,10 @@ class SharedPreferencesModelRepository implements ModelRepository {
   @override
   Future<bool> isInstalled(String id) async {
     final prefs = await _prefsProvider();
-    final key = _makeKey(id);
-    return prefs.containsKey(key);
+    final json = prefs.getString(_makeKey(id));
+    // A later release's record is no model this release can activate: an
+    // activation or a restore that asked would open its file.
+    return json != null && _foreignRecord(id, json) == null;
   }
 
   @override

@@ -111,7 +111,10 @@ void main() {
     test('of an unknown type is kept, byte for byte, and indexed', () async {
       final prefs = await _store({_unknownId: _futureRecord()});
       await expectKept(prefs, _unknownId);
-      expect(await repository().isInstalled(_unknownId), isTrue);
+      // Not a model of this release: the repository does not count it as
+      // installed. The public check still answers that the name is taken.
+      expect(await repository().isInstalled(_unknownId), isFalse);
+      expect(await FlutterEdgeAi.isModelInstalled(_unknownId), isTrue);
     });
 
     test('of a known type with an unknown source type is kept', () async {
@@ -792,6 +795,101 @@ void main() {
       final withFour = paths.documentsLookups - before;
 
       expect(withFour - withNone, lessThanOrEqualTo(1));
+    });
+
+    test('is no installed model to activate: the spec is not ready, has no '
+        'paths, and making it ready is refused', () async {
+      // Codex on #910: activation asked the repository whether the file is
+      // installed, and a foreign record answered yes.
+      await _store({'future.bin': _futureRecord(id: 'future.bin')});
+      final file = File(path.join(await storage(), 'future.bin'))
+        ..writeAsBytesSync(List.filled(2 * 1024 * 1024, 1));
+      final spec = InferenceModelSpec(
+        name: 'future',
+        modelSource: ModelSource.network('https://example.com/future.bin'),
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.binary,
+      );
+      final manager = MobileModelManager();
+
+      expect(await manager.isModelInstalled(spec), isFalse);
+      expect(await manager.getModelFilePaths(spec), isNull);
+      await expectLater(
+        manager.ensureModelReadyFromSpec(spec),
+        throwsA(
+          isA<ModelStorageException>().having(
+            (e) => e.message,
+            'message',
+            contains('newer version of the app'),
+          ),
+        ),
+      );
+      expect(file.lengthSync(), 2 * 1024 * 1024, reason: 'its file untouched');
+      expect(downloads.requestedUrls, isEmpty);
+    });
+
+    test('stops the uninstall of a directory model holding a foreign file '
+        'under another case, on a case-insensitive volume', () async {
+      // Codex on #910: MODEL/future.bin is in the directory model's own
+      // directory on APFS, but not by the string.
+      final dir = Directory(path.join(await storage(), 'model'))..createSync();
+      if (!Directory(path.join(await storage(), 'MODEL')).existsSync()) {
+        markTestSkipped('the volume is case-sensitive');
+        return;
+      }
+      final prefs = await _store({
+        'model/a.onnx': {
+          'id': 'model/a.onnx',
+          'source': {'type': 'network', 'url': 'https://example.com/a.onnx'},
+          'installedAt': '2026-01-01T00:00:00.000',
+          'sizeBytes': 3,
+          'type': 'ModelType.inference',
+          'hasLoraWeights': false,
+        },
+        'MODEL/future.bin': _futureRecord(id: 'MODEL/future.bin'),
+      });
+      final member = File(path.join(dir.path, 'a.onnx'))..writeAsBytesSync([1]);
+      final foreign = File(path.join(dir.path, 'future.bin'))
+        ..writeAsBytesSync([2]);
+
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('model'),
+        throwsA(isA<ModelStorageException>()),
+      );
+      expect(foreign.existsSync(), isTrue);
+      expect(member.existsSync(), isTrue);
+      expect(prefs.getString('model_model/a.onnx'), isNotNull);
+    });
+
+    test('stops the uninstall of a directory model holding a file a foreign '
+        'record reads through a linked directory', () async {
+      final dir = Directory(path.join(await storage(), 'model'))..createSync();
+      final link = Link(path.join(sources.path, 'linked'))
+        ..createSync(dir.path);
+      final prefs = await _store({
+        'model/a.onnx': {
+          'id': 'model/a.onnx',
+          'source': {'type': 'network', 'url': 'https://example.com/a.onnx'},
+          'installedAt': '2026-01-01T00:00:00.000',
+          'sizeBytes': 3,
+          'type': 'ModelType.inference',
+          'hasLoraWeights': false,
+        },
+        'reader.bin': _futureRecord(
+          id: 'reader.bin',
+          filePath: path.join(link.path, 'future.bin'),
+        ),
+      });
+      File(path.join(dir.path, 'a.onnx')).writeAsBytesSync([1]);
+      final foreign = File(path.join(dir.path, 'future.bin'))
+        ..writeAsBytesSync([2]);
+
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('model'),
+        throwsA(isA<ModelStorageException>()),
+      );
+      expect(foreign.existsSync(), isTrue);
+      expect(prefs.getString('model_model/a.onnx'), isNotNull);
     });
 
     test('counts a fromFile model in protectedFiles once', () async {

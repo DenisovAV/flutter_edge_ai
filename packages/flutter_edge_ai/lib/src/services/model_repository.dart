@@ -31,7 +31,9 @@ abstract interface class ModelRepository {
   /// Lists all installed models
   Future<List<ModelInfo>> listInstalled();
 
-  /// Checks if a model is installed by ID
+  /// Whether a model of this release is installed under [id]: a foreign
+  /// record ([isUnknownRecord]) is not one, since this release can neither
+  /// activate nor load it.
   Future<bool> isInstalled(String id);
 
   /// The file names that foreign records (see [ModelInfo.isForeignRecord])

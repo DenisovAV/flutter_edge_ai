@@ -42,6 +42,8 @@ void main() {
     expect(prefs.getString('model_index'), jsonEncode([id]));
     expect(await repository.listUnknownRecordFileNames(), contains(id));
     expect(await repository.isUnknownRecord(id), isTrue);
+    // No model of this release to activate or restore.
+    expect(await repository.isInstalled(id), isFalse);
   });
 
   test('a known type with an unknown source type is kept too', () async {

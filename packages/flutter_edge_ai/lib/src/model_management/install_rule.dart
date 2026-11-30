@@ -65,12 +65,15 @@ Future<Set<String>> _storagePaths(List<String> names) async {
   final root = kIsWeb
       ? null
       : await registry.fileSystemService.getModelStorageDirectory();
+  // An absolute name is taken where it is now: one recorded in an earlier
+  // iOS app container lies in the current one.
+  final locate = await appFileLocator();
   return {
     for (final name in names)
       if (!path.isAbsolute(name))
         path.normalize(name)
-      else if (root != null && path.isWithin(root, name))
-        path.relative(name, from: root),
+      else if (root != null && path.isWithin(root, locate(name)))
+        path.relative(locate(name), from: root),
   };
 }
 

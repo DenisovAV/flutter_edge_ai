@@ -164,6 +164,48 @@ void main() {
       expect(await FlutterEdgeAi.getModelPath('picked.task'), now.path);
     });
 
+    test('an install over a file a foreign record recorded in an earlier '
+        'container is refused', () async {
+      // Codex on #910: the foreign path names the earlier container; rebased,
+      // it is this file in storage.
+      debugAppContainerCanMove = true;
+      final containers = '${root.path}/Containers/Data/Application';
+      final current = '$containers/$_currentContainer';
+      PathProviderPlatform.instance = _FixedPathProviderPlatform(
+        documentsPath: '$current/Documents',
+        appSupportPath: '$current/Library/Application Support',
+      );
+      await useServices();
+      final storage = await ServiceRegistry.instance.fileSystemService
+          .getModelStorageDirectory();
+      expect(path.isWithin(current, storage), isTrue, reason: 'the premise');
+      final recorded = path.join(
+        storage.replaceFirst(_currentContainer, _earlierContainer),
+        'target.task',
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'model_reader.bin',
+        jsonEncode({
+          'id': 'reader.bin',
+          'source': {'type': 'file', 'path': recorded},
+          'installedAt': '2026-12-01T10:00:00.000',
+          'sizeBytes': 1,
+          'type': 'ModelType.imageGen',
+          'hasLoraWeights': false,
+        }),
+      );
+      await prefs.setString('model_index', jsonEncode(['reader.bin']));
+
+      await expectLater(
+        FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+          fileType: ModelFileType.task,
+        ).fromNetwork('https://a.example/m/target.task').install(),
+        throwsA(isA<ModelStorageException>()),
+      );
+    });
+
     test('a fromFile model is the app\'s file, where it lies', () async {
       final picked = userFile('picked/model.task');
       await fromFile(picked.path);

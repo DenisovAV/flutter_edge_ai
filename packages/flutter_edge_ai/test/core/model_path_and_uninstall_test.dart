@@ -20,6 +20,7 @@
 // Run: flutter test test/core/model_path_and_uninstall_test.dart
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -668,6 +669,59 @@ void main() {
       await uninstall;
 
       expect(recognizer.closeCalls, 1, reason: 'its copy was deleted');
+    });
+
+    test('an uninstall a foreign record refuses leaves the model built from '
+        'the file open', () async {
+      // Panel on #910: the refusal comes before the cached model is closed
+      // for the removal, not from inside it.
+      final plugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      final copy = await downloaded('model.task');
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_Engine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+      addTearDown(built.close);
+      var closeListenerFired = false;
+      built.addCloseListener(() => closeListenerFired = true);
+      // A later release's record reads the copy through a link: only the
+      // check of the copy the uninstall deletes finds it.
+      final alias = Link('${user.path}/alias.task')..createSync(copy.path);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'model_reader.bin',
+        jsonEncode({
+          'id': 'reader.bin',
+          'source': {'type': 'file', 'path': alias.path},
+          'installedAt': '2026-12-01T10:00:00.000',
+          'sizeBytes': 1,
+          'type': 'ModelType.imageGen',
+          'hasLoraWeights': false,
+        }),
+      );
+      final index = (jsonDecode(prefs.getString('model_index') ?? '[]') as List)
+          .cast<String>();
+      await prefs.setString(
+        'model_index',
+        jsonEncode([...index, 'reader.bin']),
+      );
+
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('model.task'),
+        throwsA(isA<ModelStorageException>()),
+      );
+      expect(built.isClosed, isFalse, reason: 'closed by a refused uninstall');
+      expect(closeListenerFired, isFalse);
+      expect(copy.existsSync(), isTrue);
+      expect(
+        identical(await FlutterEdgeAi.getActiveModel(maxTokens: 1024), built),
+        isTrue,
+        reason: 'still the cached model',
+      );
     });
 
     test('a model built from another file stays open', () async {

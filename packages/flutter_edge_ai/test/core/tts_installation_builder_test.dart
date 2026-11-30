@@ -288,6 +288,15 @@ class _ThrowingRepository implements ModelRepository {
   Future<void> deleteModel(String id) async {}
   @override
   Future<bool> isInstalled(String id) async => false;
+
+  @override
+  Future<List<String>> listUnknownRecordFileNames() async => const [];
+
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() async => const [];
+
+  @override
+  Future<bool> isUnknownRecord(String id) async => false;
 }
 
 /// PathProviderPlatform stub mirroring

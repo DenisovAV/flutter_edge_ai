@@ -69,6 +69,16 @@ Future<String> appFileLocationNow(String recordedPath) async {
   return now;
 }
 
+/// [appFileLocationNow] for many paths: the app's container (on iOS a
+/// platform-channel round trip) is looked up once, here.
+Future<String Function(String recordedPath)> appFileLocator() async {
+  if (!(debugAppContainerCanMove ?? Platform.isIOS)) return (String p) => p;
+  final container = path.dirname(
+    (await getApplicationDocumentsDirectory()).path,
+  );
+  return (recordedPath) => rebaseIntoAppContainer(recordedPath, container);
+}
+
 /// Stands in for "this run is on iOS" in [appFileLocationNow], so a test on
 /// a desktop host can move the app's container. Null outside tests.
 @visibleForTesting

@@ -13,6 +13,10 @@ Future<FileIdentity> compareFiles(String a, String b) async =>
 /// A URL does not move.
 Future<String> appFileLocationNow(String recordedPath) async => recordedPath;
 
+/// A URL does not move.
+Future<String Function(String recordedPath)> appFileLocator() async =>
+    (String recordedPath) => recordedPath;
+
 /// There are no bundled resources to copy.
 bool get bundledResourcesAreCopies => false;
 

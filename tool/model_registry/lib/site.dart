@@ -884,7 +884,8 @@ String registryPage(SiteInputs inputs, List<Entry> entries) {
     for (final MapEntry(:key, :value) in inputs.shipped.entries)
       '<code>${_h(key)}</code> ${_h(value)}',
   ].join(', ');
-  w('<div class="rg">');
+  // The platform columns of the matrices and the build rows: one per host.
+  w('<div class="rg" style="--rg-hosts: ${inputs.hosts.length}">');
   w(
     '<p class="rg-lead">Install any build by name, with no URL to copy. '
     'The same data is in <a href="/models.json">models.json</a>.</p>',

@@ -456,7 +456,7 @@ List<StyleRule> get registryStyles => [
   css('.rg .rg-matrix').styles(
     raw: {
       'display': 'grid',
-      'grid-template-columns': 'repeat(7, minmax(0, 1fr))',
+      'grid-template-columns': 'repeat(var(--rg-hosts), minmax(0, 1fr))',
       'gap': '1px',
       'margin': '0.9rem 0 0.6rem',
       'background': 'var(--rg-line)',
@@ -630,7 +630,7 @@ List<StyleRule> get registryStyles => [
   css('.rg .rg-strip').styles(
     raw: {
       'display': 'grid',
-      'grid-template-columns': 'repeat(7, minmax(0, 1fr))',
+      'grid-template-columns': 'repeat(var(--rg-hosts), minmax(0, 1fr))',
       'gap': '0.25rem',
     },
   ),

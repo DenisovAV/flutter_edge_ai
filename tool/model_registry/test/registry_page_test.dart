@@ -17,7 +17,7 @@ void main() {
   final entries = result.entries;
   final page = registryPage(inputs, entries);
   final all = cells(inputs, entries);
-  final body = page.substring(page.indexOf('<div class="rg">'));
+  final body = page.substring(page.indexOf('<div class="rg"'));
 
   test('the page is one HTML block: no blank line inside it', () {
     // Markdown ends an HTML block at a blank line and reads the rest as
@@ -214,4 +214,17 @@ void main() {
       }
     },
   );
+
+  test('the grids have one column per host of hosts.yaml', () {
+    // The stylesheet reads the count; a host added to hosts.yaml adds a
+    // column instead of wrapping.
+    expect(
+      body,
+      startsWith('<div class="rg" style="--rg-hosts: ${inputs.hosts.length}">'),
+    );
+    final columns = RegExp(
+      r'<div class="rg-mc" role="row"',
+    ).allMatches(body).length;
+    expect(columns, entries.length * inputs.hosts.length);
+  });
 }

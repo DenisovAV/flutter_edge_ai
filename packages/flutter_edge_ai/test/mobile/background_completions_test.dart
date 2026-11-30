@@ -286,6 +286,21 @@ void main() {
       );
     });
 
+    test('a released claim: later completions for the id are kept again (a '
+        'reset closed the download listener while the task ran on)', () async {
+      final h = _harness([]);
+      await h.completions.reconcile();
+      h.completions
+        ..claim('model')
+        ..release('model');
+      h.stream().add(_complete());
+      await pumpEventQueue();
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        isNotNull,
+      );
+    });
+
     test('moves to the new stream when core\'s changes', () async {
       final h = _harness([]);
       await h.completions.reconcile();
@@ -539,6 +554,101 @@ void main() {
         ),
         isNull,
       );
+    });
+
+    test('cancelled while the lookup ran: not used, and kept for the next '
+        'install', () async {
+      final h = _harness([_complete()]);
+      var cancelled = false;
+      expect(
+        await h.completions.takeFor(
+          'model',
+          _url,
+          isActive: (_) async {
+            cancelled = true;
+            return false;
+          },
+          isCancelled: () => cancelled,
+        ),
+        isNull,
+      );
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        isNotNull,
+      );
+    });
+
+    test('cancelled while it waited for the replay: not looked up, and kept '
+        'for the next install', () async {
+      final gate = Completer<void>();
+      final h = _harness([_complete()], resumeGate: gate.future);
+      var cancelled = false;
+      final asked = <String>[];
+      final take = h.completions.takeFor(
+        'model',
+        _url,
+        isActive: (id) async {
+          asked.add(id);
+          return false;
+        },
+        isCancelled: () => cancelled,
+      );
+      cancelled = true;
+      gate.complete();
+      expect(await take, isNull);
+      expect(asked, isEmpty);
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        isNotNull,
+      );
+    });
+
+    test('after one install gave up on the replay, later ones do not wait for '
+        'it; once it answers, they use it', () {
+      final lines = <String>[];
+      fakeAsync((async) {
+        runZoned(
+          () {
+            final gate = Completer<void>();
+            final h = _harness([_complete()], resumeGate: gate.future);
+            (bool, BackgroundCompletion?) take() {
+              var done = false;
+              BackgroundCompletion? completion;
+              h.completions
+                  .takeFor('model', _url, isActive: _inactive)
+                  .then((c) => (done, completion) = (true, c));
+              async.flushMicrotasks();
+              return (done, completion);
+            }
+
+            // The first waits its 30 s ...
+            var first = false;
+            h.completions
+                .takeFor('model', _url, isActive: _inactive)
+                .then((_) => first = true);
+            async.elapse(const Duration(seconds: 29));
+            expect(first, isFalse);
+            async.elapse(const Duration(seconds: 1));
+            expect(first, isTrue);
+
+            // ... the next does not wait at all ...
+            expect(take(), (true, null));
+
+            // ... and once the replay answers, its completion is used.
+            gate.complete();
+            async.elapse(Duration.zero);
+            final (done, completion) = take();
+            expect(done, isTrue);
+            expect(completion, isNotNull);
+          },
+          zoneSpecification: ZoneSpecification(
+            print: (_, _, _, line) => lines.add(line),
+          ),
+        );
+      });
+      expect(lines, hasLength(2));
+      expect(lines.first, contains('did not answer within 30 s'));
+      expect(lines.last, contains('has still not answered'));
     });
 
     test('an install waits up to 30 s for the replay by default', () {

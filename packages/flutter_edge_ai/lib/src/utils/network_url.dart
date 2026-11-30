@@ -1,7 +1,9 @@
 /// Whether [a] and [b] fetch the same file as the install rule sees it:
 /// compared without their query, fragment and credentials, so a refreshed
-/// signed link, or `?download=true`, is the same model — and a version told
-/// apart only by the query is not.
+/// signed link, or `?download=true`, is the same model — and so is a version
+/// told apart only by the query (`…/uc?id=A` and `…/uc?id=B`). Whether a
+/// finished download may stand for a requested one is the stricter
+/// [sameDownloadSource].
 ///
 /// Internal to core.
 bool sameNetworkUrl(String a, String b) => _withoutQuery(a) == _withoutQuery(b);

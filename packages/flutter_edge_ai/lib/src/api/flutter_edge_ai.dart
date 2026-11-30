@@ -227,6 +227,13 @@ class FlutterEdgeAi {
     /// the exact conflict this option once existed to work around. Pass a hub
     /// only if you genuinely synthesise task updates from somewhere else.
     ///
+    /// Each update must carry the [Task] the download enqueued: forward it
+    /// unchanged, or as a `copyWith` of it, which keeps its `taskId` and
+    /// `creationTime`. On iOS and Android a download takes only the updates of
+    /// its own task, by both; an update whose task was rebuilt (a new
+    /// `creationTime`) is ignored with a warning, and that download waits for
+    /// its watchdog.
+    ///
     /// A hub must forward each update as it arrives, not after a timer or
     /// other I/O. On Android flutter_edge_ai calls
     /// `FileDownloader().resumeFromBackground()` at startup and keeps the

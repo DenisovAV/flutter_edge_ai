@@ -12,11 +12,14 @@ import 'package:background_downloader/background_downloader.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_edge_ai/src/mobile/background_completions.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/handlers/network_source_handler.dart';
 import 'package:flutter_edge_ai/src/infrastructure/background_completed_downloads.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager;
 import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
+import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +66,31 @@ void _deliver(TaskUpdate update) => update is TaskStatusUpdate
 
 Future<bool> _inactive(String _) async => false;
 
+/// The tasks core enqueues, from here to the end of the test. The native side
+/// takes each task and does nothing with it; no task exists before.
+List<Task> _captureEnqueues() {
+  final enqueued = <Task>[];
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(_nativeChannel, (call) async {
+    if (call.method == 'enqueue') {
+      final [json, _] = call.arguments as List<Object?>;
+      enqueued.add(Task.createFromJsonString(json! as String));
+      return true;
+    }
+    return null;
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(_nativeChannel, null));
+  return enqueued;
+}
+
+/// Lets core's download run until it has enqueued its task.
+Future<void> _untilEnqueued(List<Task> enqueued) async {
+  for (var i = 0; i < 50 && enqueued.isEmpty; i++) {
+    await pumpEventQueue();
+  }
+}
+
 /// The lines [body] prints in every build: core's, not its debug log.
 Future<List<String>> _printed(Future<void> Function() body) async {
   final lines = <String>[];
@@ -78,6 +106,31 @@ Future<List<String>> _printed(Future<void> Function() body) async {
 }
 
 class _Downloads extends Mock implements DownloadService {}
+
+/// Core's [CompletedDownloads] as on Android: the lookup with
+/// `FileDownloader().taskForId`, past the platform gate.
+final class _OnAndroid implements CompletedDownloads {
+  const _OnAndroid();
+
+  @override
+  Future<({int totalBytes, String statedBy})?> completedWhileAway(
+    String url,
+    String targetPath, {
+    CancelToken? cancelToken,
+  }) async {
+    final completion = await SmartDownloader.debugCompletedWhileAway(
+      url,
+      targetPath,
+      isAndroid: true,
+      isActive: (taskId) async =>
+          await FileDownloader().taskForId(taskId) != null,
+      cancelToken: cancelToken,
+    );
+    return completion == null
+        ? null
+        : (totalBytes: completion.totalBytes, statedBy: completion.statedBy);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -221,6 +274,38 @@ void main() {
           isActive: _inactive,
         ),
         isNull,
+      );
+    });
+
+    test('an install cancelled while it looked: nothing used, and the '
+        'completion kept for the next install', () async {
+      final target = '$support/model.litertlm';
+      final taskId = await SmartDownloader.taskIdFor(target);
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => _deliver(_complete(taskId)),
+      );
+      final token = CancelToken();
+      expect(
+        await SmartDownloader.debugCompletedWhileAway(
+          _url,
+          target,
+          isAndroid: true,
+          isActive: (_) async {
+            token.cancel('user');
+            return false;
+          },
+          cancelToken: token,
+        ),
+        isNull,
+      );
+      expect(
+        await SmartDownloader.debugCompletedWhileAway(
+          _url,
+          target,
+          isAndroid: true,
+          isActive: _inactive,
+        ),
+        isNotNull,
       );
     });
 
@@ -400,6 +485,58 @@ void main() {
       );
     });
 
+    test('FlutterEdgeAi.reset() during a download: the task completes after '
+        're-initialisation, and the next install of that URL records it '
+        'without enqueuing', () async {
+      await SmartDownloader.backgroundCompletions.reconcile();
+      await ServiceRegistry.initialize();
+      // The registry's handler, but past the Android gate: these tests run
+      // on the host.
+      NetworkSourceHandler handler() {
+        final registry = ServiceRegistry.instance;
+        return NetworkSourceHandler(
+          downloadService: registry.downloadService,
+          fileSystem: registry.fileSystemService,
+          repository: registry.modelRepository,
+          completedDownloads: const _OnAndroid(),
+        );
+      }
+
+      final source = NetworkSource(_url);
+      final target = await ServiceRegistry.instance.fileSystemService
+          .getWriteTargetPath('model.litertlm');
+      final enqueued = _captureEnqueues();
+
+      // An install is downloading ...
+      Object? error;
+      final first = handler()
+          .installWithProgress(source)
+          .listen((_) {}, onError: (Object e) => error = e);
+      addTearDown(first.cancel);
+      await _untilEnqueued(enqueued);
+      expect(enqueued, hasLength(1));
+
+      // ... when the host resets (FlutterEdgeAi.reset() resets the registry)
+      // and initialises again. The native task runs on.
+      ServiceRegistry.reset();
+      await pumpEventQueue();
+      expect(error, isA<DownloadUpdatesReleasedException>());
+      await ServiceRegistry.initialize();
+
+      // It finishes, with nobody listening to it.
+      File(target).writeAsBytesSync(List.filled(2048, 0));
+      _deliver(_completeOf(enqueued.single));
+      await pumpEventQueue();
+
+      // The next install of that URL records it.
+      await handler().install(source);
+      expect(enqueued, hasLength(1));
+      final record = await ServiceRegistry.instance.modelRepository.loadModel(
+        'model.litertlm',
+      );
+      expect(record?.sizeBytes, 2048);
+    });
+
     test('after a release, listens again to the next fan-out core makes, '
         'and not before', () async {
       await SmartDownloader.backgroundCompletions.reconcile();
@@ -449,22 +586,8 @@ void main() {
       });
       expect(lines.single, contains('did not answer within'));
 
-      // ... and downloads: a new task under the same id. The native side
-      // takes the task and does nothing with it; no task exists before.
-      final enqueued = <Task>[];
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(_nativeChannel, (call) async {
-        if (call.method == 'enqueue') {
-          final [json, _] = call.arguments as List<Object?>;
-          enqueued.add(Task.createFromJsonString(json! as String));
-          return true;
-        }
-        return null;
-      });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(_nativeChannel, null),
-      );
+      // ... and downloads: a new task under the same id.
+      final enqueued = _captureEnqueues();
       final progress = <int>[];
       var done = false;
       Object? error;
@@ -478,9 +601,7 @@ void main() {
             onDone: () => done = true,
           );
       addTearDown(subscription.cancel);
-      for (var i = 0; i < 50 && enqueued.isEmpty; i++) {
-        await pumpEventQueue();
-      }
+      await _untilEnqueued(enqueued);
       expect(enqueued.single.taskId, taskId);
 
       // The replay comes late, with the earlier task's stored complete.
@@ -498,12 +619,70 @@ void main() {
         isNull,
       );
 
-      // The new task's own complete finishes it.
+      // The new task's own complete finishes it, and the download it
+      // finished keeps its claim: the capture does not keep that complete.
       _deliver(_completeOf(enqueued.single));
       await pumpEventQueue();
       expect(error, isNull);
       expect(progress.last, 100);
       expect(done, isTrue);
+      _deliver(_completeOf(enqueued.single));
+      await pumpEventQueue();
+      expect(
+        await SmartDownloader.backgroundCompletions.takeFor(
+          taskId,
+          _url,
+          isActive: _inactive,
+        ),
+        isNull,
+      );
+    });
+
+    test('an update whose task a hub rebuilt is dropped, with one warning '
+        'naming the cause', () async {
+      final target = '$support/model.litertlm';
+      final hub = StreamController<TaskUpdate>.broadcast();
+      addTearDown(hub.close);
+      SmartDownloader.configureDownloadUpdatesStream(hub.stream);
+      final enqueued = _captureEnqueues();
+      final progress = <int>[];
+      var done = false;
+      // In the zone the warning is printed from: the download's own.
+      final lines = await _printed(() async {
+        final subscription = SmartDownloader.downloadWithProgress(
+          url: _url,
+          targetPath: target,
+        ).listen(progress.add, onError: (_) {}, onDone: () => done = true);
+        addTearDown(subscription.cancel);
+        await _untilEnqueued(enqueued);
+        final own = enqueued.single;
+        final rebuilt = DownloadTask(
+          taskId: own.taskId,
+          url: own.url,
+          filename: own.filename,
+          group: own.group,
+          updates: Updates.statusAndProgress,
+          creationTime: own.creationTime.add(const Duration(seconds: 1)),
+        );
+        hub
+          ..add(_completeOf(rebuilt))
+          ..add(_completeOf(rebuilt));
+        await pumpEventQueue();
+        expect(progress, isNot(contains(100)));
+        expect(done, isFalse);
+        hub.add(_completeOf(own));
+        await pumpEventQueue();
+      });
+      expect(done, isTrue);
+      expect(
+        lines.single,
+        allOf(
+          startsWith('[flutter_edge_ai] WARNING: '),
+          contains('ignored an update for download'),
+          contains('a download hub that forwards a Task it rebuilt'),
+          contains('downloadUpdatesStream'),
+        ),
+      );
     });
 
     test('isUpdateOf: same id and creation time, at millisecond precision', () {

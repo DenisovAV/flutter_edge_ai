@@ -1,4 +1,5 @@
 import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
+import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 
 /// [CompletedDownloads] over background_downloader (#873): the completions
@@ -9,11 +10,13 @@ final class BackgroundCompletedDownloads implements CompletedDownloads {
   @override
   Future<({int totalBytes, String statedBy})?> completedWhileAway(
     String url,
-    String targetPath,
-  ) async {
+    String targetPath, {
+    CancelToken? cancelToken,
+  }) async {
     final completion = await SmartDownloader.completedWhileAway(
       url,
       targetPath,
+      cancelToken: cancelToken,
     );
     return completion == null
         ? null

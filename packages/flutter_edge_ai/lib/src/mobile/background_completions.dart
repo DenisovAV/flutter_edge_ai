@@ -125,6 +125,13 @@ final class BackgroundCompletions {
 
   Future<bool>? _reconciled;
 
+  /// True once the replay has answered, either way.
+  bool _replayAnswered = false;
+
+  /// True once an install gave up waiting for the replay: later installs do
+  /// not wait for it again until it answers.
+  bool _replayTimedOut = false;
+
   /// True from the first [reconcile] on: the subscription is kept for the
   /// life of the isolate.
   bool _listening = false;
@@ -138,7 +145,8 @@ final class BackgroundCompletions {
   /// False matters beyond this class: a replay that failed has not written the
   /// resume records back to storage, so the startup temp sweep must not run
   /// (it would delete a resumable partial download).
-  Future<bool> reconcile() => _reconciled ??= _capture();
+  Future<bool> reconcile() =>
+      _reconciled ??= _capture().whenComplete(() => _replayAnswered = true);
 
   Future<bool> _capture() async {
     try {
@@ -191,6 +199,12 @@ final class BackgroundCompletions {
     _claimed.add(taskId);
     _byTaskId.remove(taskId);
   }
+
+  /// The last download listener for [taskId] stopped before its task reached
+  /// a final state — `FlutterEdgeAi.reset()`/`dispose()` closed the stream it
+  /// listened to — while the native task may still finish: its completion is
+  /// kept again, for the next install.
+  void release(String taskId) => _claimed.remove(taskId);
 
   /// Whether a stream is listened to now.
   @visibleForTesting
@@ -270,18 +284,33 @@ final class BackgroundCompletions {
   ///
   /// A completion is used once [isActive] has answered: it is removed
   /// whatever the answer. When the lookup times out or throws, it is kept;
-  /// [isActive]'s error is thrown on.
+  /// [isActive]'s error is thrown on. When [isCancelled] says the install was
+  /// cancelled meanwhile, null, and the completion is kept for the next one.
+  ///
+  /// Once an install has given up waiting for the replay, later ones do not
+  /// wait for it again: until it answers, they download straight away.
   Future<BackgroundCompletion?> takeFor(
     String taskId,
     String url, {
     required Future<bool> Function(String taskId) isActive,
+    bool Function()? isCancelled,
   }) async {
+    bool cancelled() => isCancelled?.call() ?? false;
+    final replay = reconcile();
+    if (_replayTimedOut && !_replayAnswered) {
+      warnInRelease(
+        'replaying the downloads that finished while the app was closed has '
+        'still not answered; downloading the model.',
+      );
+      return null;
+    }
     final bool replayed;
     try {
       // The timeout is on this wait only: the replay itself carries on, and
       // the startup sweep still waits for its real outcome.
-      replayed = await reconcile().timeout(_replayWaitLimit);
+      replayed = await replay.timeout(_replayWaitLimit);
     } on TimeoutException {
+      _replayTimedOut = true;
       warnInRelease(
         'replaying the downloads that finished while the app was closed did '
         'not answer within ${_replayWaitLimit.inSeconds} s; downloading the '
@@ -289,7 +318,7 @@ final class BackgroundCompletions {
       );
       return null;
     }
-    if (!replayed) return null;
+    if (!replayed || cancelled()) return null;
     final completion = _byTaskId[taskId];
     if (completion == null) return null;
     final bool active;
@@ -304,6 +333,7 @@ final class BackgroundCompletions {
     }
     // Another install took it, or core claimed the id, while this one waited.
     if (!identical(_byTaskId[taskId], completion)) return null;
+    if (cancelled()) return null;
     _byTaskId.remove(taskId);
     if (active) return null;
     return sameDownloadSource(completion.url, url) ? completion : null;

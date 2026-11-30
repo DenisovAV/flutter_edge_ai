@@ -1,3 +1,5 @@
+import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+
 /// Downloads that finished while the app was not running (#873).
 ///
 /// A background download can finish while the app is dead. The file is then at
@@ -14,8 +16,12 @@ abstract interface class CompletedDownloads {
   /// The evidence is the size of the whole file as the download's final
   /// response stated it, and the header that stated it. Reusing the file
   /// still needs its size to match; that is the caller's check.
+  ///
+  /// Evidence is not used up for an install whose [cancelToken] was cancelled
+  /// meanwhile; it stays for the next install.
   Future<({int totalBytes, String statedBy})?> completedWhileAway(
     String url,
-    String targetPath,
-  );
+    String targetPath, {
+    CancelToken? cancelToken,
+  });
 }

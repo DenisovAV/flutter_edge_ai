@@ -499,6 +499,11 @@ class SmartDownloader {
   /// wrapped with [Stream.asBroadcastStream] so concurrent downloads can
   /// each call [Stream.listen].
   ///
+  /// Each update must carry the [Task] the download enqueued, unchanged or a
+  /// `copyWith` of it: a download takes only the updates of its own task, by
+  /// id and creation time ([isUpdateOf]). One whose task was rebuilt is
+  /// dropped with a warning, and the download waits for its watchdog.
+  ///
   /// The hub should forward each update as it arrives — directly or through
   /// further streams, but not after a timer or other I/O. On Android core
   /// makes background_downloader's `resumeFromBackground()` call at startup
@@ -656,10 +661,20 @@ class SmartDownloader {
   /// The updates of [task] alone, from the stream core's downloads use:
   /// [isUpdateOf], so not those of another task under the same id. Counted in
   /// [_downloadListeners] while listened to.
+  ///
+  /// An update for the same id from a task created at another time is dropped,
+  /// with one warning per download: an earlier task's stored update, or a hub
+  /// that forwards a `Task` it rebuilt (the download then waits for its
+  /// watchdog). When the last listener for the id stops before its task
+  /// reached a final state — `FlutterEdgeAi.reset()`/`dispose()` closed the
+  /// stream — the claim on the id is released, so that a completion of the
+  /// still-running native task is kept for the next install (#873).
   static Stream<TaskUpdate> _updatesOf(Task task) {
     final source = _resolveUpdatesStream();
     StreamSubscription<TaskUpdate>? subscription;
     var counted = false;
+    var finished = false;
+    var warned = false;
     late final StreamController<TaskUpdate> controller;
     controller = StreamController<TaskUpdate>(
       // Synchronous: the update reaches the download listener in the same
@@ -674,7 +689,22 @@ class SmartDownloader {
         );
         subscription = source.listen(
           (update) {
-            if (isUpdateOf(update, task)) controller.add(update);
+            if (isUpdateOf(update, task)) {
+              if (update is TaskStatusUpdate && update.status.isFinalState) {
+                finished = true;
+              }
+              controller.add(update);
+            } else if (!warned && update.task.taskId == task.taskId) {
+              warned = true;
+              warnInRelease(
+                'ignored an update for download ${task.taskId}: its task was '
+                'created at ${update.task.creationTime.toIso8601String()}, '
+                'this download\'s at ${task.creationTime.toIso8601String()}. '
+                'Either an earlier task under the same id, or a download hub '
+                'that forwards a Task it rebuilt: forward the Task the update '
+                'came with (see downloadUpdatesStream).',
+              );
+            }
           },
           onError: controller.addError,
           onDone: controller.close,
@@ -688,6 +718,7 @@ class SmartDownloader {
             _downloadListeners[task.taskId] = left;
           } else {
             _downloadListeners.remove(task.taskId);
+            if (!finished) _backgroundCompletions.release(task.taskId);
           }
         }
         return subscription?.cancel();
@@ -751,16 +782,19 @@ class SmartDownloader {
   /// Android only. iOS finishes a background download only when the system,
   /// not the user, ended the app, and core does not call
   /// `resumeFromBackground()` there; desktop downloads cannot outlive the
-  /// process. Never throws: a failure means no evidence.
+  /// process. Never throws: a failure means no evidence. A completion is not
+  /// used up for an install whose [cancelToken] was cancelled.
   static Future<BackgroundCompletion?> completedWhileAway(
     String url,
-    String targetPath,
-  ) => debugCompletedWhileAway(
+    String targetPath, {
+    CancelToken? cancelToken,
+  }) => debugCompletedWhileAway(
     url,
     targetPath,
     isAndroid: Platform.isAndroid,
     isActive: (taskId) async =>
         await FileDownloader().taskForId(taskId) != null,
+    cancelToken: cancelToken,
   );
 
   /// [completedWhileAway] with [isAndroid] in place of `Platform.isAndroid`
@@ -774,6 +808,7 @@ class SmartDownloader {
     String targetPath, {
     required bool isAndroid,
     required Future<bool> Function(String taskId) isActive,
+    CancelToken? cancelToken,
   }) async {
     if (!isAndroid) return null;
     try {
@@ -781,6 +816,7 @@ class SmartDownloader {
         await taskIdFor(targetPath),
         url,
         isActive: isActive,
+        isCancelled: cancelToken == null ? null : () => cancelToken.isCancelled,
       );
     } catch (error, stackTrace) {
       warnInRelease(

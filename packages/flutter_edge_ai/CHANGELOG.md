@@ -5,10 +5,10 @@
 - `InferenceChat` counts the user's text and every image, and trims before a turn too (#821).
 - Web uninstalls delete the model's Cache API entry or OPFS file, not only its record.
 - **Breaking:** `uninstallModel` refuses another active role's file; use `uninstallEmbedder`/`Stt`/`Tts`.
+- Android: a model download that finished while the app was closed is not downloaded again (#873).
 
 ## 2.8.0
 - **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.
-- Android: a model download that finished while the app was closed is not downloaded again (#873).
 
 ## 2.7.2
 - `DeciderAnswer.confidence` docs: it equals Jev's confidence for Choice answers only.

@@ -175,7 +175,8 @@ class NetworkSourceHandler implements SourceHandler {
   /// completion: a file recorded without a download should leave a trace.
   /// The URL is printed without its query ([urlForLog]), which can carry a
   /// token. Throws [DownloadCancelledException] when [cancelToken] was
-  /// cancelled before the lookup or before the file could be recorded.
+  /// cancelled before the lookup, during it (at once, not when the lookup
+  /// ends), or before the file could be recorded.
   Future<bool> _finishedWhileClosed(
     String url,
     String targetPath, {
@@ -185,7 +186,22 @@ class NetworkSourceHandler implements SourceHandler {
     if (completed == null) return false;
     // Before the lookup too, which can wait for the replay and the task check.
     cancelToken?.throwIfCancelled();
-    final completion = await completed.completedWhileAway(url, targetPath);
+    final lookup = completed.completedWhileAway(
+      url,
+      targetPath,
+      cancelToken: cancelToken,
+    );
+    // A cancel during that wait ends the install at once; the lookup carries
+    // on and leaves the evidence for the next install.
+    final completion = cancelToken == null
+        ? await lookup
+        : await Future.any([
+            lookup,
+            cancelToken.whenCancelled.then((_) {
+              cancelToken.throwIfCancelled();
+              return null;
+            }),
+          ]);
     if (completion == null) return false;
     final size = await fileSystem.getFileSize(targetPath);
     final what =

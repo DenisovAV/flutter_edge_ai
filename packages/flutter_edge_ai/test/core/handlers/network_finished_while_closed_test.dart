@@ -25,18 +25,28 @@ typedef _Completion = ({int totalBytes, String statedBy});
 
 /// One stored completion (or none) for one URL and path.
 final class _Completed implements CompletedDownloads {
-  _Completed(this.completion, {this.whileAsked});
+  _Completed(this.completion, {this.whileAsked, this.answer});
 
   final _Completion? completion;
 
   /// Runs while the lookup is in progress.
   final void Function()? whileAsked;
+
+  /// When given, the lookup answers only once it completes.
+  final Future<void>? answer;
   final asked = <(String, String)>[];
+  final tokens = <CancelToken?>[];
 
   @override
-  Future<_Completion?> completedWhileAway(String url, String targetPath) async {
+  Future<_Completion?> completedWhileAway(
+    String url,
+    String targetPath, {
+    CancelToken? cancelToken,
+  }) async {
     asked.add((url, targetPath));
+    tokens.add(cancelToken);
     whileAsked?.call();
+    if (answer != null) await answer;
     return completion;
   }
 }
@@ -306,6 +316,28 @@ void main() {
       );
       expect(saved, isEmpty);
       expectNoDownload();
+    });
+
+    test('cancelled while the lookup waits: ends at once, not when the lookup '
+        'does; the lookup has the token, to keep its evidence', () async {
+      final token = CancelToken();
+      final answer = Completer<void>();
+      final completed = _Completed(_stated, answer: answer.future);
+      when(() => files.getFileSize(_path)).thenAnswer((_) async => 2048);
+      final install = NetworkSourceHandler(
+        downloadService: downloads,
+        fileSystem: files,
+        repository: repository,
+        completedDownloads: completed,
+      ).install(_source, cancelToken: token);
+      await pumpEventQueue();
+      expect(completed.tokens.single, same(token));
+      token.cancel('user');
+      await expectLater(install, throwsA(isA<DownloadCancelledException>()));
+      expect(answer.isCompleted, isFalse);
+      expect(saved, isEmpty);
+      expectNoDownload();
+      answer.complete();
     });
 
     test('installWithProgress cancelled during the lookup: an error, no 100, '

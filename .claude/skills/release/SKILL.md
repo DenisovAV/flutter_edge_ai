@@ -76,6 +76,8 @@ silently do the other thing.
         and list in the PR body the ones that touch us by number, or
         "none as of <date>" — plus the tag date the search started from
 [ ] 5b  manifest gate RUN and printed "N platform(s) compared" — N == number of tarballs
+[ ] 5c  device runs (8b + the release's DDP/iPhone/VM runs) green on the LOCAL archives
+        in $DIST, before any upload; loaded library sha256 recorded (Rule 8)
 [ ] 1d-bis  any packages/*/README.md changed since its published version? → that
         package needs a version bump EVEN IF its lib/ did not change; the README
         ships in the archive and is the pub.dev page (`git diff <pkg-last-published>
@@ -571,6 +573,19 @@ is indistinguishable from a check that found nothing wrong.
 > release step ever called it, so it sat unused through native-v0.16.0. That is
 > why it is a numbered step with a checklist line rather than a suggestion.
 
+## Step 5c: ⛔ Device runs on these exact archives BEFORE uploading (AGENTS.md Rule 8)
+
+Order: full review of the code the archives were built from → device runs on
+the bytes in `$DIST` → upload. The release PR's later edits (Step 7 changelogs,
+version bumps, Step 9) get a re-review of that delta on the final head before
+the PR is offered for merge or anything is published (Rule 8). Run Step 8b (and the DDP/iPhone/VM runs the release needs) now, against
+the archives you just packed, not after Step 6: extract each platform's archive
+into `packages/litertlm_dart/native/litert_lm/prebuilt/<platform>/` (the hook
+prefers a local prebuilt over the download) and record the sha256 of the
+library the app actually loaded. Remove the local prebuilt afterwards, or it
+shadows the release for every later build. A rebuild after these runs
+invalidates them: run again on the new bytes before uploading.
+
 ## Step 6: Update GitHub Release assets
 
 ### ⛔ NEVER overwrite a tag referenced by a published plugin version
@@ -773,6 +788,9 @@ A case that fails:
 test.
 
 ### 8b. One tool call on a device — required whenever the native bundle moved
+
+Run it in Step 5c on the local archives, before the upload (Rule 8). Here,
+after the upload, it only confirms that the hook now downloads the same bytes.
 
 ```bash
 cd packages/flutter_edge_ai/example

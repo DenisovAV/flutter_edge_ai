@@ -2,12 +2,16 @@ import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import 'package:flutter_edge_ai/flutter_edge_ai.dart' show FlutterEdgeAiPlugin;
+import 'package:flutter_edge_ai/src/api/install_expectations.dart'
+    show activeModelsOf, activeOpfsFileRefusal;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
 import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 
 /// Deletes the bytes the web install of the file [id] from [source] stored:
 /// its Cache API entry (`WebStorageMode.cacheApi`, and an asset or bundled
@@ -61,6 +65,53 @@ Future<void> deleteWebStoredBytes(
   // A streaming install keeps a network file in OPFS under its file name.
   if (source is NetworkSource) await _deleteOpfsFile(id);
 }
+
+/// Before a streaming install downloads [filename] from [source]: when the
+/// record under that name names another source, deletes the OPFS file the
+/// earlier install wrote. The download keeps an OPFS file already there
+/// (`isModelCached`), so the new record would otherwise name the new source
+/// over the old bytes. The Cache API keys its entries by URL, so a page that
+/// does not stream downloads the new source anyway.
+///
+/// No other record can name the same OPFS file (its name is the record's).
+/// Refuses, before anything changes, when the active model of another kind
+/// than [kind] reads the file; the active model of the same kind is the one
+/// this install replaces.
+Future<void> clearReplacedWebOpfsFile(
+  String filename,
+  NetworkSource source, {
+  required repo.ModelType kind,
+}) async {
+  final registry = ServiceRegistry.instance;
+  final download = registry.downloadService;
+  if (registry.webStorageMode != WebStorageMode.streaming ||
+      download is! WebDownloadService ||
+      download.opfsService == null) {
+    return;
+  }
+  final record = await registry.modelRepository.loadModel(filename);
+  if (record == null) return;
+  if (record.source case NetworkSource(
+    :final url,
+  ) when UrlUtils.normalizeUrl(url) == UrlUtils.normalizeUrl(source.url)) {
+    return;
+  }
+  final manager = FlutterEdgeAiPlugin.instance.modelManager;
+  for (final model in activeModelsOf(manager)) {
+    if (model.type == _managementTypeOf(kind)) continue;
+    if (model.files.any((file) => file.filename == filename)) {
+      throw StateError(activeOpfsFileRefusal(filename, model));
+    }
+  }
+  await _deleteOpfsFile(filename);
+}
+
+ModelManagementType _managementTypeOf(repo.ModelType kind) => switch (kind) {
+  repo.ModelType.inference => ModelManagementType.inference,
+  repo.ModelType.embedding => ModelManagementType.embedding,
+  repo.ModelType.stt => ModelManagementType.stt,
+  repo.ModelType.tts => ModelManagementType.tts,
+};
 
 /// Whether another installed record than [id] stores its bytes under
 /// [source]'s cache key: then an uninstall of [id] leaves them, and only

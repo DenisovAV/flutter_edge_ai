@@ -1,5 +1,6 @@
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 
 /// Native: an uninstall deletes core's copy of the file itself, and there is
 /// no browser storage to free.
@@ -15,3 +16,10 @@ Future<bool> webStoredBytesSharedByAnother(
   String id,
   ModelSource source,
 ) async => false;
+
+/// Native: a new source is copied under the name, never an OPFS file kept.
+Future<void> clearReplacedWebOpfsFile(
+  String filename,
+  NetworkSource source, {
+  required repo.ModelType kind,
+}) async {}

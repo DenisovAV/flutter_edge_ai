@@ -3,6 +3,7 @@ import 'package:flutter_edge_ai/src/domain/download_exception.dart';
 import 'package:flutter_edge_ai/src/domain/download_error.dart';
 import 'package:flutter_edge_ai/src/handlers/source_handler.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
@@ -87,6 +88,10 @@ class WebNetworkSourceHandler implements SourceHandler {
         (_isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
 
     try {
+      // A streaming download keeps an OPFS file already under this name:
+      // one another source wrote goes first.
+      await clearReplacedWebOpfsFile(filename, source, kind: modelType);
+
       // Download with progress tracking (uses unified caching helper internally)
       await for (final progress in downloadService.downloadWithProgress(
         source.url,

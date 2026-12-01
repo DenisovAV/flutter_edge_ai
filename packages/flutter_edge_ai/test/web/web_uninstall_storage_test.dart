@@ -5,6 +5,10 @@
 // keeps the record so the uninstall can be retried, and WebStorageMode.none,
 // which stores nothing, deletes nothing.
 //
+// A streaming install of a new source under an installed name downloads it
+// instead of keeping the old OPFS file, unless an active model of another
+// kind reads that file: then the install is refused.
+//
 // The test page loads neither of the page scripts an app loads, so the suite
 // evaluates web_page_script_stand_ins.js (the calls core makes on
 // cache_api.js and opfs_helper.js; test/core/web_page_script_stand_ins_test.dart
@@ -63,6 +67,9 @@ external JSPromise<JSAny?> _cachePut(
   JSUint8Array bytes,
 );
 
+@JS('__uninstallTest.opfsSize')
+external JSPromise<JSNumber?> _opfsSize(JSString name);
+
 @JS('__uninstallTest.opfsHas')
 external JSPromise<JSBoolean> _opfsHas(JSString name);
 
@@ -115,6 +122,10 @@ window.__uninstallTest = {
   },
   async cachePut(cache, key, bytes) {
     await (await caches.open(cache)).put(key, new Response(bytes));
+  },
+  async opfsSize(name) {
+    const dir = await navigator.storage.getDirectory();
+    try { return (await (await dir.getFileHandle(name)).getFile()).size; } catch (_) { return null; }
   },
   async opfsHas(name) {
     const dir = await navigator.storage.getDirectory();
@@ -178,6 +189,10 @@ Future<void> _seedCache(String key, List<int> bytes) => _cachePut(
   UrlUtils.normalizeUrl(key).toJS,
   Uint8List.fromList(bytes).toJS,
 ).toDart;
+
+/// The size of the OPFS file [name], or null when there is none.
+Future<int?> _opfsBytes(String name) async =>
+    (await _opfsSize(name.toJS).toDart)?.toDartInt;
 
 Future<bool> _inOpfs(String name) async =>
     (await _opfsHas(name.toJS).toDart).toDart;
@@ -622,6 +637,52 @@ void main() {
 
       expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
       expect(await _cached(url), isFalse);
+    });
+  });
+
+  group('WebStorageMode.streaming, a new source under an installed name', () {
+    setUp(() => start(WebStorageMode.streaming));
+
+    test('the new source is downloaded, not the old file kept', () async {
+      const name = '${_mark}_renamed.litertlm';
+      await _installLlm(_url([1, 2, 3]), name);
+      expect(await _opfsBytes(name), 3);
+
+      final newer = _url([9, 9, 9, 9, 9]);
+      await _installLlm(newer, name);
+
+      expect(await _opfsBytes(name), 5, reason: 'the new source\'s bytes');
+      final record = await ServiceRegistry.instance.modelRepository.loadModel(
+        name,
+      );
+      expect((record!.source as NetworkSource).url, newer);
+    });
+
+    test('a file an active model of another kind reads is refused', () async {
+      EmbeddingRegistry.instance.registerAll([const _Backend()]);
+      final first = _url([1, 2, 3], extension: 'tflite');
+      final name = _nameOf(first);
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork(first)
+          .tokenizerFromNetwork(_url([4, 5], extension: 'model'))
+          .install();
+      expect(await _opfsBytes(name), 3);
+
+      await expectLater(
+        _installLlm(_url([9, 9, 9, 9, 9], extension: 'tflite'), name),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('embedding model')),
+          ),
+        ),
+      );
+      expect(await _opfsBytes(name), 3, reason: 'the embedder\'s file');
+      final record = await ServiceRegistry.instance.modelRepository.loadModel(
+        name,
+      );
+      expect((record!.source as NetworkSource).url, first);
     });
   });
 

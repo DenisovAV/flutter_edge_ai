@@ -221,6 +221,29 @@ void main() {
       );
     });
 
+    test(
+      'item 38: read says a value of another type too, the marker key '
+      'included, and reads it as absent; an absent key is said nothing',
+      () async {
+        SharedPreferences.setMockInitialValues({'fea_v2_store': 7});
+        final store = SharedPreferencesInstallStateStore();
+        await store.open();
+        final said = <String>[];
+        final print = debugPrint;
+        debugPrint = (message, {wrapWidth}) => said.add(message ?? '');
+        try {
+          expect(await store.read('store'), isNull);
+          expect(await store.read('store'), isNull);
+          expect(await store.read('inst_absent'), isNull);
+        } finally {
+          debugPrint = print;
+        }
+        expect(said, hasLength(1));
+        expect(said.single, contains('fea_v2_store'));
+        expect(said.single, contains('int'));
+      },
+    );
+
     test('R7: the legacy SharedPreferences API, never SharedPreferencesAsync '
         '(commit() on Android)', () {
       final source = File(

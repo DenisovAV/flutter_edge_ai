@@ -36,11 +36,10 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
     await _store;
   }
 
+  /// A value of another type is said, as by [readPrefix], and read as
+  /// absent; the marker key included.
   @override
-  Future<String?> read(String key) async {
-    final value = (await _store).get(_full(key));
-    return value is String ? value : null;
-  }
+  Future<String?> read(String key) async => _string(await _store, _full(key));
 
   @override
   Future<Map<String, String>> readPrefix(String prefix) async {
@@ -56,13 +55,14 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
   /// Keys already reported by [_string].
   final Set<String> _reported = {};
 
-  /// The value of the full [key], or null for a value of another type: C7
+  /// The value of the full [key]; null when it is absent, or for a value of
+  /// another type: C7
   /// makes the namespace this store's, so such a value was not written by
   /// it. It is said once per key (release builds too) and left as it is;
   /// every other key reads on, so one stray value costs no start.
   String? _string(SharedPreferences prefs, String key) {
     final value = prefs.get(key);
-    if (value is String) return value;
+    if (value == null || value is String) return value as String?;
     if (_reported.add(key)) {
       restoreNotice(
         'install storage: SharedPreferences key $key, in the '

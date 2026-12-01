@@ -388,6 +388,48 @@ void main() {
       await storage().startUp();
       expect(state.snapshot.containsKey('store'), isTrue);
     });
+    test('item 32: a marker that cannot be written is one failed item: the '
+        'session is not degraded, and the next start writes it', () async {
+      InstallStorageTestMode.strict = false;
+      await install28(_embedder);
+      actives = [_embedder];
+      final reference = InMemoryInstallStateStore();
+      final counting = FailingInstallStateStore(reference);
+      await storage(counting).startUp();
+      // The marker is the migration's last write.
+      final failing = FailingInstallStateStore(
+        state,
+        failAtWrite: counting.writes,
+      );
+      final s = storage(failing);
+      final findings = await s.startUp();
+      expect(findings.where((f) => f.kind == ReconcileFindingKind.itemFailed), [
+        isA<ReconcileFinding>().having((f) => f.subject, 'subject', 'marker'),
+      ]);
+      expect(s.degraded, isFalse);
+      expect(state.snapshot.containsKey('store'), isFalse);
+      InstallStorageTestMode.strict = true;
+      await storage().startUp();
+      expect(state.snapshot, reference.snapshot);
+    });
+
+    test('item 32: exactIdOf is null when another writer rewrote a file of '
+        'the spec from another source', () async {
+      await install28(_embedder);
+      final s = storage();
+      await s.startUp();
+      expect(await s.exactIdOf(_embedder), isNotNull);
+      final tokenizer = _embedder.files.last.filename;
+      await records.saveModel(
+        _record(
+          tokenizer,
+          NetworkSource('https://other/tok.model'),
+          type: repo.ModelType.embedding,
+        ),
+      );
+      expect(await s.exactIdOf(_embedder), isNull);
+    });
+
     test('item 25: adoption is one item per record and per directory: one '
         'orphan whose write fails holds back no other, and a retry '
         'converges', () async {

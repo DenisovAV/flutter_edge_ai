@@ -219,9 +219,14 @@ final class InstallStorage {
         if (migrating && complete) {
           // Last: a kill before it, or an item that failed, runs the
           // migration again at the next start, which converges on the same
-          // manifests.
-          await manifests.writeMarker(
-            const StoreMarker(schema: manifestSchema, steps: migrationSteps),
+          // manifests. An item of its own: a marker that cannot be written
+          // leaves a session whose manifests are all reconciled as it is.
+          await _item(
+            'marker',
+            findings,
+            () => manifests.writeMarker(
+              const StoreMarker(schema: manifestSchema, steps: migrationSteps),
+            ),
           );
         }
         _started = true;
@@ -252,8 +257,14 @@ final class InstallStorage {
 
   /// The id of [spec]'s exact manifest, from the records its files have now;
   /// null when one is missing. Read before an uninstall deletes them.
-  Future<String?> exactIdOf(ModelSpec spec) async =>
-      builder.exactId(spec, await _recordsById());
+  /// Null too when another writer rewrote one from another source (4.5):
+  /// no exact manifest of [spec] names them then.
+  Future<String?> exactIdOf(ModelSpec spec) async {
+    final byId = await _recordsById();
+    return builder.recordsAreOf(spec, byId)
+        ? builder.exactId(spec, byId)
+        : null;
+  }
 
   /// After [spec] became the active model of its role: its exact manifest,
   /// in state `installed`, replacing the adopted manifests of the same files.

@@ -423,8 +423,11 @@ LITERT_PATCHES=(
   litert_intel_webgpu_no_dp4a
 )
 # Section 34's LiteRT half (the OpenCL work-group limit in the ML Drift
-# delegate) rides on this list, so a tree patched once queues exactly it.
-if [ "${LITERTLM_KERNEL_WG_PATCH:-1}" != "0" ]; then
+# delegate) rides on this list, so a tree patched once queues exactly it. Only
+# build_android.sh turns it on (LITERTLM_KERNEL_WG_PATCH=1): the delegate and
+# its program-cache key are shared by every platform, and an Apple, Linux or
+# Windows rebuild must stay what native-v0.20.0 shipped.
+if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" = "1" ]; then
   LITERT_PATCHES+=(litert_kernel_work_group_cap)
 fi
 export WORKSPACE_FILE="$DIR/WORKSPACE"
@@ -1228,9 +1231,20 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # The patches are written against ML Drift e9229fa8 and LiteRT bf49eb62: a
 # WORKSPACE that pins anything else fails here, before any fetch.
 # Comes after section 33, which also patches c/engine.cc.
-# LITERTLM_KERNEL_WG_PATCH=0 leaves the section out (and section 10b's entry).
-if [ "${LITERTLM_KERNEL_WG_PATCH:-1}" = "0" ]; then
-  echo "  SKIP: section 34 (LITERTLM_KERNEL_WG_PATCH=0)"
+# On only with LITERTLM_KERNEL_WG_PATCH=1, which build_android.sh sets: the ML
+# Drift and LiteRT halves change platform-neutral code and the program-cache
+# key, so every other platform's build leaves them out (and section 10b's
+# entry), and the check below proves its tree carries none of section 34.
+if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" != "1" ]; then
+  wg_left=""
+  grep -q 'kernel_work_group' "$WORKSPACE_FILE" && wg_left="WORKSPACE"
+  grep -q 'flutter_edge_ai_kernel_work_group' "$DIR/c/engine.cc" && wg_left="$wg_left c/engine.cc"
+  if [ -n "$wg_left" ]; then
+    echo "  ERROR: section 34 is off (not an Android build), but $wg_left already carry it;" \
+      "start from a fresh LiteRT-LM tree" >&2
+    exit 1
+  fi
+  echo "  SKIP: section 34 (Android only: LITERTLM_KERNEL_WG_PATCH=1; delegate and engine.cc untouched)"
 else
 WG_SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 python3 << 'PYEOF' || exit 1

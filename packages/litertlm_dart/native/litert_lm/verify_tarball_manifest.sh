@@ -709,6 +709,63 @@ if [[ $rewind_fail -eq 1 ]]; then
 fi
 
 echo
+echo "==> Checking section 34 (OpenCL work groups) is in Android alone"
+# patch_c_api.sh section 34 is built into Android's libLiteRtLm (its delegate,
+# program-cache key suffix and create retry) and into nothing else: on another
+# platform the same delegate code would change the program-cache key of a
+# release meant to be unchanged. The markers are strings only that code holds.
+# Every file of a non-Android archive is read: there the delegate can live in
+# libLiteRt or an accelerator library, not in libLiteRtLm.
+wg_fail=0
+for d in "$align_tmp"/litertlm-*; do
+  [[ -d "$d" ]] || continue
+  if ! python3 - "$(dirname "$0")" "$d" "$(basename "$d")" <<'PYEOF_WG'
+import os
+import sys
+sys.path.insert(0, sys.argv[1])
+from check_embedding_exports import find_main_library
+root, label = sys.argv[2], sys.argv[3]
+markers = (b"|wgcheck1", b"Creating the engine again")
+if label.startswith("litertlm-android_"):
+    libraries = find_main_library(root)
+    if len(libraries) != 1:
+        print(f"  [FAIL] {label} — expected one main library, found {libraries}")
+        sys.exit(1)
+    data = open(libraries[0], "rb").read()
+    missing = [m.decode() for m in markers if m not in data]
+    if missing:
+        print(f"  [FAIL] {label} — {os.path.relpath(libraries[0], root)} lacks "
+              f"section 34 ({', '.join(missing)})")
+        sys.exit(1)
+    print(f"  [ok]   {label} — section 34 compiled in")
+    sys.exit(0)
+carriers = []
+for folder, _, files in os.walk(root):
+    for name in files:
+        path = os.path.join(folder, name)
+        if os.path.islink(path):
+            continue
+        data = open(path, "rb").read()
+        if any(m in data for m in markers):
+            carriers.append(os.path.relpath(path, root))
+if carriers:
+    print(f"  [FAIL] {label} — section 34 is Android-only, but "
+          f"{', '.join(sorted(carriers))} carry it")
+    sys.exit(1)
+print(f"  [ok]   {label} — no section 34 (Android-only)")
+PYEOF_WG
+  then
+    wg_fail=1
+  fi
+done
+if [[ $wg_fail -eq 1 ]]; then
+  echo
+  echo "❌ SECTION 34 CHECK FAILED — Android must carry it and nothing else may."
+  echo "   build_android.sh sets LITERTLM_KERNEL_WG_PATCH=1; no other build does."
+  exit 1
+fi
+
+echo
 echo "==> Checking the Windows C++ runtime against what the docs promise"
 # The docs tell Windows end-users what they must install. That sentence is a
 # claim about the bundle's import tables, and it drifted for a year: the pages

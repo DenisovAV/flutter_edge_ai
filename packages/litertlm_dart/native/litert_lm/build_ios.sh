@@ -69,7 +69,8 @@ fi
 
 # 3b. Apply C API patch (adds set_max_num_images, set_litert_dispatch_lib_dir, etc).
 # git checkout above resets the source tree, so we re-apply on every build.
-bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
+# Section 34 is Android's alone: never inherit LITERTLM_KERNEL_WG_PATCH=1.
+LITERTLM_KERNEL_WG_PATCH=0 bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
 
 # 4. No prebuilt companion. Up to native-v0.19.1 this fetched Google's prebuilt
 # libGemmaModelConstraintProvider (FST tool-call constraints) for both slices and

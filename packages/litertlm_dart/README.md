@@ -47,7 +47,7 @@ This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.0, our build `native-v0.20.0` |
+| Native | LiteRT-LM 0.20.0, our build `native-v0.20.0-a` |
 | Web | `@litert-lm/core` 0.20.0 |
 
 `dart pub add litertlm_dart` writes `^0.20.0`, which for a 0.x
@@ -824,6 +824,16 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   Google Tensor, and MediaTek's NeuroPilot libraries for MediaTek. For
   `Backend.npu`, pass a `dispatchDir` holding one vendor's dispatch
   libraries, copied out of the APK by the app.
+- **Android GPU work-group limit:** on some Adreno GPUs a compiled GPU kernel
+  allows fewer work items per work group than the device (Galaxy S25 Ultra
+  at float32, Galaxy A05s). `Engine.create` then lowers an OpenCL
+  work-group limit and creates the engine again, which costs one extra load
+  the first time (about 8 s instead of 5 on the S25 Ultra). The limit is
+  process-wide and stays lowered until the process ends: every GPU model
+  built afterwards in the process, speech included, is built with it. Only
+  the native log says so, one WARNING per retry
+  (`Creating the engine again … OpenCL work groups are now limited to N work
+  items`); no API reports it.
 - **macOS and iOS:** nothing. The hook bundles `LiteRtLm` and
   `StreamProxy`, and that is all there is: the tool-call constraints are
   built into `libLiteRtLm` (LLGuidance) and so is the Metal accelerator. A

@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # run_downgrade_harness.sh — install storage v2 (design 18.2, PR 1): the
-# downgrade harness for the four old roles. The train (this checkout, 2.9.0)
-# installs a model of each role; the PUBLISHED flutter_edge_ai 2.8.0 then runs
-# over the same SharedPreferences file and directories, must list, install-
-# check and restore every one of them, uninstall one and clean up as always,
-# delete nothing under the v2 root and leave every fea_v2_ key byte for byte;
-# then the train reopens the state and reconciliation drops only the model
-# 2.8.0 uninstalled.
+# upgrade and downgrade harness for the four old roles, over one
+# SharedPreferences file and one set of directories:
+#   0. the PUBLISHED flutter_edge_ai 2.8.0 installs a model of each role, one
+#      with `fromFile`;
+#   1. the train (this checkout) adopts it all in place;
+#   2. 2.8.0 again lists, install-checks and restores every model, installs,
+#      activates and reinstalls, uninstalls a model and the `fromFile` one,
+#      cleans up, deletes nothing under the v2 root and leaves every fea_v2_
+#      key byte for byte;
+#   3. the train reconciles: only what 2.8.0 uninstalled loses its manifest,
+#      the `fromFile` record is not brought back, the new model is adopted.
 #
 # Needs network the first time (hosted flutter_edge_ai 2.8.0). macOS or Linux
 # host.
@@ -33,7 +37,8 @@ step() {
   (cd "$here/$dir" && flutter pub get >/dev/null && flutter test "$file")
 }
 
-step train test/write_29_state_test.dart
+step published test/write_28_state_test.dart
+step train test/upgrade_29_test.dart
 step published test/downgrade_28_test.dart
 step train test/verify_29_state_test.dart
 

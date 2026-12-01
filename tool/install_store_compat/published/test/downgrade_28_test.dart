@@ -1,6 +1,7 @@
-// Step 2: the published 2.8.0 over the state 2.9.0 wrote. Every model 2.9.0
-// installed is listed, installed and restored as active; an uninstall and
-// the storage cleanup work as always; nothing under the v2 root is deleted,
+// Step 2: the published 2.8.0 over the state 2.9.0 left. Every model is
+// listed, installed and restored as active; it installs and activates a new
+// model, reinstalls one it has, uninstalls one, uninstalls the `fromFile`
+// model and runs the storage cleanup; nothing under the v2 root is deleted,
 // and every fea_v2_ key is left byte for byte.
 import 'dart:convert';
 import 'dart:io';
@@ -33,18 +34,22 @@ void main() {
       tts.files.map((f) => f.filename),
     );
 
+    // Installs, activates and reinstalls while downgraded.
+    await manager.ensureModelReadyFromSpec(inferenceC);
+    await manager.ensureModelReadyFromSpec(inferenceB);
+    expect(manager.activeInferenceModel?.files.first.filename, 'b.task');
+
     await FlutterEdgeAi.uninstallModel('a__lora.bin');
     await FlutterEdgeAi.uninstallModel('a.task');
+    await FlutterEdgeAi.uninstallModel('own.task');
     expect(await manager.isModelInstalled(inferenceA), isFalse);
+    expect(File('${compatDir().path}/own/own.task').existsSync(), isTrue);
     // The orphan cleanup an app can call; performCleanup needs the
     // downloader's native side, which a host test does not have.
     await FlutterEdgeAi.cleanupStorage();
 
     final v2 = File('${compatDir().path}/v2_root.txt').readAsStringSync();
-    expect(
-      File('$v2/installs/decision:0123456789abcdef/l.task').existsSync(),
-      isTrue,
-    );
+    expect(File('$v2/installs/0123456789abcdef/l.task').existsSync(), isTrue);
     final written =
         jsonDecode(
               File(

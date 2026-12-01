@@ -134,6 +134,23 @@ final inferenceA = InferenceModelSpec(
   modelType: ModelType.gemmaIt,
 );
 
+final inferenceC = InferenceModelSpec(
+  name: 'c',
+  modelSource: NetworkSource('https://h/c.task'),
+  modelType: ModelType.general,
+);
+
+/// The app's own file, installed with `fromFile`.
+File ownFile() => File('${compatDir().path}/own/own.task')
+  ..createSync(recursive: true)
+  ..writeAsBytesSync(modelBytes);
+
+InferenceModelSpec ownSpec() => InferenceModelSpec(
+  name: 'own',
+  modelSource: FileSource(ownFile().path),
+  modelType: ModelType.general,
+);
+
 final inferenceB = InferenceModelSpec(
   name: 'b',
   modelSource: NetworkSource('https://h/b.task'),

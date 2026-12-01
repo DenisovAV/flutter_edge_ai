@@ -1,8 +1,9 @@
 # Install-store compatibility harness
 
-Design 18.2 (install storage v2, PR 1): what a downgrade from 2.9.0 to the
-published 2.8.0 does to the state 2.9.0 writes, for the four roles 2.8.0
-knows (inference, embedding, STT, TTS).
+Design 18.2 (install storage v2, PR 1): an upgrade from the published 2.8.0
+to 2.9.0 over a real 2.8.0 state, then a downgrade back and a re-upgrade, for
+the four roles 2.8.0 knows (inference, embedding, STT, TTS). The steps are in
+`run_downgrade_harness.sh`.
 
 - `train/` — this checkout's `flutter_edge_ai`.
 - `published/` — `flutter_edge_ai: 2.8.0` from pub.dev, exactly.

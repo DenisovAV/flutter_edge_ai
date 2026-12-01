@@ -358,6 +358,26 @@ class MobileModelManager extends ModelFileManager
     );
   }
 
+  /// Deletes the plain record a companion migration replaced; false when
+  /// that fails. The restore goes on, as in 2.8, and says so; the caller then
+  /// leaves the persisted name plain, so the next start migrates again and
+  /// deletes it.
+  Future<bool> _deleteMigratedCompanion(
+    repo.ModelRepository repository,
+    String persistedFilename,
+  ) async {
+    try {
+      await repository.deleteModel(persistedFilename);
+      return true;
+    } catch (e) {
+      restoreNotice(
+        '[ModelManager] the migrated companion record "$persistedFilename" '
+        'was not deleted ($e); the next start tries again',
+      );
+      return false;
+    }
+  }
+
   /// One-time migration of a pre-refactor (plain-named) COMPANION file to its
   /// namespaced install identity, run from the active-model restore paths.
   ///
@@ -417,7 +437,9 @@ class MobileModelManager extends ModelFileManager
       if (original != null &&
           original.source.encode() == current.source.encode()) {
         await ModelFileSystemManager.forgetExternalFile(persistedFilename);
-        await repository.deleteModel(persistedFilename);
+        if (!await _deleteMigratedCompanion(repository, persistedFilename)) {
+          return;
+        }
       }
       await prefs.setString(prefsKey, namespaced);
       return;
@@ -450,7 +472,7 @@ class MobileModelManager extends ModelFileManager
       ),
     );
     await ModelFileSystemManager.forgetExternalFile(persistedFilename);
-    await repository.deleteModel(persistedFilename);
+    if (!await _deleteMigratedCompanion(repository, persistedFilename)) return;
     await prefs.setString(prefsKey, namespaced);
     edgeAiLog(
       '[ModelManager] migrated legacy companion "$persistedFilename" -> '

@@ -17,16 +17,24 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final (name, create) in <(String, Future<InstallStateStore> Function())>[
-    ('InMemoryInstallStateStore', () async => InMemoryInstallStateStore()),
-    (
-      'SharedPreferencesInstallStateStore',
-      () async {
-        SharedPreferences.setMockInitialValues({});
-        return SharedPreferencesInstallStateStore();
-      },
-    ),
-  ]) {
+  // Each store starts from [initial] (keys relative to the namespace).
+  for (final (name, create)
+      in <(String, Future<InstallStateStore> Function([Map<String, String>?]))>[
+        (
+          'InMemoryInstallStateStore',
+          ([initial]) async => InMemoryInstallStateStore(initial),
+        ),
+        (
+          'SharedPreferencesInstallStateStore',
+          ([initial]) async {
+            SharedPreferences.setMockInitialValues({
+              for (final MapEntry(:key, :value) in (initial ?? {}).entries)
+                '$installStateNamespace$key': value,
+            });
+            return SharedPreferencesInstallStateStore();
+          },
+        ),
+      ]) {
     group(name, () {
       late InstallStateStore store;
       setUp(() async {
@@ -82,9 +90,33 @@ void main() {
         }
         expect(refused, isNotNull);
         expect(written, maxNamespaceLength ~/ (chunk.length + 20));
-        // Rewriting a stored key with a value of the same size still fits:
-        // its old value does not count twice.
+        // Rewriting a stored key with a value of the same size still fits,
+        // and so does one a little longer: its old value does not count
+        // twice.
         await store.put('inst_0', chunk);
+        await store.put('inst_0', '${chunk}z');
+      });
+
+      test('C8 (item 26): a write no longer than the value it replaces is '
+          'never refused, even in a namespace over its limit', () async {
+        // Over the limit, as a later release or a smaller limit may leave
+        // it.
+        final full = await create({
+          for (var i = 0; i < 10; i++) 'inst_$i': 'y' * (maxValueLength - 64),
+        });
+        await full.open();
+        await full.put('inst_0', 'y' * 100);
+        expect(await full.read('inst_0'), 'y' * 100);
+        await full.put('inst_1', 'y' * (maxValueLength - 64));
+        // A write that grows is still refused.
+        await expectLater(
+          full.put('inst_0', 'y' * 101),
+          throwsA(isA<InstallStateWriteException>()),
+        );
+        await expectLater(
+          full.put('inst_new', 'v'),
+          throwsA(isA<InstallStateWriteException>()),
+        );
       });
     });
   }

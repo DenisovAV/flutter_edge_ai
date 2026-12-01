@@ -18,6 +18,7 @@
 // | a record a handler writes outside a spec      | handler record           |
 // | uninstallEmbedder keeping a file inference    | shared file,             |
 // |   reads (#908 G3)                             |   self-contained         |
+// | uninstallModel whose manifest write fails     | item 26                  |
 //
 // Run: flutter test test/core/storage/mutation_paths_test.dart
 
@@ -27,6 +28,7 @@ import 'dart:typed_data';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/bookkept_model_repository.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager;
@@ -37,6 +39,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../support/failing_install_state_store.dart';
 
 final _bytes = Uint8List(1024 * 1024 + 1);
 
@@ -228,6 +232,51 @@ void main() {
       }
     },
   );
+
+  test('item 26: an uninstall whose manifest write fails throws '
+      'ModelStorageException, keeps the record, and can be retried', () async {
+    final failing = FailingInstallStateStore(
+      SharedPreferencesInstallStateStore(),
+    );
+    ServiceRegistry.reset();
+    await ServiceRegistry.initialize(
+      downloadService: _Downloads(),
+      installStateStore: failing,
+    );
+    await (FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager)
+        .ensureInstallStorageStarted();
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('https://h/a.task').install();
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.general,
+    ).fromNetwork('https://h/b.task').install();
+    failing.failAtWrite = failing.writes + 1;
+    await expectLater(
+      FlutterEdgeAi.uninstallModel('a.task'),
+      throwsA(
+        isA<ModelStorageException>().having(
+          (e) => e.toString(),
+          'message',
+          contains('a.task'),
+        ),
+      ),
+    );
+    final repository = ServiceRegistry.instance.modelRepository;
+    expect(await repository.isInstalled('a.task'), isTrue);
+    expect(
+      (await manifests()).where((m) => m.files.any((f) => f.path == 'a.task')),
+      isNotEmpty,
+    );
+    failing.failAtWrite = null;
+    await FlutterEdgeAi.uninstallModel('a.task');
+    expect(await repository.isInstalled('a.task'), isFalse);
+    expect(
+      (await manifests()).where((m) => m.files.any((f) => f.path == 'a.task')),
+      isEmpty,
+    );
+    await expectClean();
+  });
 
   test('a record of a later release is no manifest of this one', () async {
     final prefs = await SharedPreferences.getInstance();

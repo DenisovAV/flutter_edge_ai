@@ -78,14 +78,19 @@ final class InstallStateWriteException implements Exception {
 
 /// Checks C8 for a write of [value] under [key] into a namespace whose other
 /// keys and values take [othersLength] code units. Throws
-/// [InstallStateWriteException].
+/// [InstallStateWriteException]. A write no longer than the value it
+/// replaces ([previousLength], measured as [storedLength] is) grows nothing
+/// and is never refused: a manifest losing a file must be writable in a
+/// namespace already at its limit.
 void checkInstallStateBudget(
   String key,
   String value,
   int othersLength, {
   int? storedLength,
+  int? previousLength,
 }) {
   final stored = storedLength ?? value.length;
+  if (previousLength != null && stored <= previousLength) return;
   if (stored > maxValueLength) {
     throw InstallStateWriteException(
       key,
@@ -134,7 +139,12 @@ final class InMemoryInstallStateStore implements InstallStateStore {
       if (k == key) continue;
       others += installStateNamespace.length + k.length + v.length;
     }
-    checkInstallStateBudget(key, value, others);
+    checkInstallStateBudget(
+      key,
+      value,
+      others,
+      previousLength: _values[key]?.length,
+    );
     _values[key] = value;
   }
 

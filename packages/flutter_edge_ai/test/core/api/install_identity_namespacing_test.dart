@@ -20,6 +20,8 @@ import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
@@ -1265,6 +1267,76 @@ void main() {
       );
     });
 
+    test(
+      'item 26: a plain record whose deletion fails keeps the restore, '
+      'leaves the persisted name plain, and the next start deletes it',
+      () async {
+        final records = _FailingDeletes(SharedPreferencesModelRepository());
+        await ServiceRegistry.initialize(
+          modelRepository: records,
+          installStateStore: SharedPreferencesInstallStateStore(),
+        );
+        final fs = ServiceRegistry.instance.fileSystemService;
+        final repository = ServiceRegistry.instance.modelRepository;
+        const modelName = 'moonshine_tiny_5s_f32.tflite';
+        const plainTokenizer = 'tokenizer.json';
+        const namespacedTokenizer = 'moonshine_tiny_5s_f32__tokenizer.json';
+        await File(
+          await fs.getWriteTargetPath(modelName),
+        ).writeAsBytes(_fakeModelBytes);
+        await File(
+          await fs.getWriteTargetPath(plainTokenizer),
+        ).writeAsBytes(_fakeCompanionBytes);
+        for (final (id, size) in [
+          (modelName, _fakeModelBytes.length),
+          (plainTokenizer, _fakeCompanionBytes.length),
+        ]) {
+          await repository.saveModel(
+            repo.ModelInfo(
+              id: id,
+              source: ModelSource.network('https://example.com/$id'),
+              installedAt: DateTime(2026),
+              sizeBytes: size,
+              type: repo.ModelType.stt,
+              hasLoraWeights: false,
+            ),
+          );
+        }
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(PreferencesKeys.activeSttFilename, modelName);
+        await prefs.setString(
+          PreferencesKeys.activeSttTokenizerFilename,
+          plainTokenizer,
+        );
+        await prefs.setString(
+          PreferencesKeys.activeSttModelType,
+          SttModelType.moonshine.name,
+        );
+
+        records.failing.add(plainTokenizer);
+        final manager = MobileModelManager();
+        await manager.initialize();
+        // Restored as in 2.8, on the namespaced record.
+        expect(manager.activeSttModel, isNotNull);
+        expect(await repository.isInstalled(namespacedTokenizer), isTrue);
+        expect(await repository.isInstalled(plainTokenizer), isTrue);
+        expect(
+          prefs.getString(PreferencesKeys.activeSttTokenizerFilename),
+          plainTokenizer,
+        );
+
+        records.failing.clear();
+        final next = MobileModelManager();
+        await next.initialize();
+        expect(next.activeSttModel, isNotNull);
+        expect(await repository.isInstalled(plainTokenizer), isFalse);
+        expect(
+          prefs.getString(PreferencesKeys.activeSttTokenizerFilename),
+          namespacedTokenizer,
+        );
+      },
+    );
+
     test('Embedding: a pre-refactor install (plain sentencepiece.model) is '
         'migrated to the namespaced identity on restore', () async {
       await ServiceRegistry.initialize();
@@ -1718,4 +1790,35 @@ final class _ManagerOverrideMobile extends FlutterEdgeAiMobile {
 
   @override
   MobileModelManager get modelManager => _manager;
+}
+
+/// Records whose deletion fails for the ids in [failing], as a write the
+/// platform refuses would.
+final class _FailingDeletes implements repo.ModelRepository {
+  _FailingDeletes(this.inner);
+  final repo.ModelRepository inner;
+  final Set<String> failing = {};
+
+  @override
+  Future<void> deleteModel(String id) async {
+    if (failing.contains(id)) throw StateError('delete of $id refused');
+    await inner.deleteModel(id);
+  }
+
+  @override
+  Future<void> saveModel(repo.ModelInfo info) => inner.saveModel(info);
+  @override
+  Future<repo.ModelInfo?> loadModel(String id) => inner.loadModel(id);
+  @override
+  Future<List<repo.ModelInfo>> listInstalled() => inner.listInstalled();
+  @override
+  Future<bool> isInstalled(String id) => inner.isInstalled(id);
+  @override
+  Future<List<String>> listUnknownRecordFileNames() =>
+      inner.listUnknownRecordFileNames();
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() =>
+      inner.listUnknownRecordOwnedFileNames();
+  @override
+  Future<bool> isUnknownRecord(String id) => inner.isUnknownRecord(id);
 }

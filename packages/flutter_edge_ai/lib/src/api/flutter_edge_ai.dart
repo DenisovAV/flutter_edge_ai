@@ -1611,8 +1611,17 @@ class FlutterEdgeAi {
       // here leaves both the identity and a retryable uninstall.
       if (readsIt) await manager.clearActiveInferenceIdentity();
 
-      // Delete metadata last.
-      await repository.deleteModel(modelId);
+      // Delete metadata last. Its manifests let go of it first; a write
+      // that fails there keeps the record, and the uninstall can be retried.
+      try {
+        await repository.deleteModel(modelId);
+      } catch (e) {
+        throw ModelStorageException(
+          'Failed to uninstall model: $modelId',
+          e,
+          'uninstall',
+        );
+      }
     }
 
     Future<void> remove() async {

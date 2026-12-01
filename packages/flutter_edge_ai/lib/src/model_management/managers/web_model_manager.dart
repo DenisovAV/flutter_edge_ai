@@ -228,6 +228,26 @@ class WebModelManager extends ModelFileManager
     edgeAiLog('[WebModelManager] restored active inference model: $filename');
   }
 
+  /// Deletes the plain record a companion migration replaced; false when
+  /// that fails. The restore goes on, as in 2.8, and says so; the caller then
+  /// leaves the persisted name plain, so the next start migrates again and
+  /// deletes it.
+  Future<bool> _deleteMigratedCompanion(
+    repo.ModelRepository repository,
+    String persistedFilename,
+  ) async {
+    try {
+      await repository.deleteModel(persistedFilename);
+      return true;
+    } catch (e) {
+      restoreNotice(
+        '[ModelManager] the migrated companion record "$persistedFilename" '
+        'was not deleted ($e); the next start tries again',
+      );
+      return false;
+    }
+  }
+
   /// Web mirror of `MobileModelManager._migrateLegacyCompanionForRestore`: on
   /// upgrade, re-key a pre-refactor (plain-named) COMPANION to its namespaced
   /// install identity so the namespaced `.files` lookup in `getModelFilePaths`
@@ -296,7 +316,10 @@ class WebModelManager extends ModelFileManager
         '"$namespaced" (install-identity-namespacing)',
       );
     }
-    if (plainInstalled) await repository.deleteModel(persistedFilename);
+    if (plainInstalled &&
+        !await _deleteMigratedCompanion(repository, persistedFilename)) {
+      return namespaced;
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(prefsKey, namespaced);
     return namespaced;

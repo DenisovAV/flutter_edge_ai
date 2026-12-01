@@ -79,14 +79,18 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
       if (!k.startsWith(installStateNamespace) || k == _full(key)) continue;
       others += _stored(k, _string(prefs, k));
     }
-    final self = _stored(_full(key), value);
+    final overhead = installStateNamespace.length + key.length;
     // checkInstallStateBudget counts namespace + key + value; give it this
-    // backend's measure of the value.
+    // backend's measure of the value, and of the one it replaces.
+    final previous = prefs.get(_full(key));
     checkInstallStateBudget(
       key,
       value,
       others,
-      storedLength: self - installStateNamespace.length - key.length,
+      storedLength: _stored(_full(key), value) - overhead,
+      previousLength: previous is String
+          ? _stored(_full(key), previous) - overhead
+          : null,
     );
     try {
       await checkedSetString(prefs, _full(key), value);

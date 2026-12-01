@@ -4,6 +4,7 @@
 - **Breaking:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.
 - `InferenceChat` counts the user's text and every image, and trims before a turn too (#821).
 - Web uninstalls delete the model's Cache API entry or OPFS file, not only its record.
+- Web streaming installs of a new source under an installed name download it, not reuse the old file.
 - **Breaking:** `uninstallModel` refuses another active role's file; use `uninstallEmbedder`/`Stt`/`Tts`.
 - An install record of a model type added by a later release is kept, and cleanup keeps its files.
 - `uninstallModel` leaves the active built-in model open when a file shares its carrier name.

@@ -39,7 +39,9 @@ window.flutterGemmaOPFS = {
     try { return (await (await dir.getFileHandle(filename)).getFile()).size; } catch (_) { return null; }
   },
   async downloadToOPFS(url, filename, authToken, onProgress, abortSignal) {
-    const body = await (await fetch(url)).arrayBuffer();
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    const body = await response.arrayBuffer();
     const dir = await navigator.storage.getDirectory();
     const w = await (await dir.getFileHandle(filename, {create: true})).createWritable();
     await w.write(body);

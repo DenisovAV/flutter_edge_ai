@@ -7,6 +7,8 @@ import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
 import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
+import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
+import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 
 /// Deletes the bytes the web install of the file [id] from [source] stored:
@@ -60,6 +62,46 @@ Future<void> deleteWebStoredBytes(
 
   // A streaming install keeps a network file in OPFS under its file name.
   if (source is NetworkSource) await _deleteOpfsFile(id);
+}
+
+/// Before a streaming install downloads [filename] from [source]: unless
+/// the record under that name names this same source, deletes that record,
+/// then the OPFS file under the name. The download keeps an OPFS file
+/// already there (`isModelCached`), so it would otherwise take another
+/// source's bytes, or the empty file a failed download leaves (the helper
+/// writes through `createWritable`, whose swap file is dropped on failure,
+/// and the file it created stays), for this source's. A record is written
+/// only once its download completes, so a file no record names is no
+/// completed install. The record goes first, so a delete that fails part-way
+/// never leaves a record over a missing file, and a download that then fails
+/// leaves the name uninstalled. A [cancelToken] already cancelled deletes
+/// nothing. The Cache API keys its entries by URL, so a page that does not
+/// stream downloads the new source anyway.
+Future<void> clearReplacedWebOpfsFile(
+  String filename,
+  NetworkSource source, {
+  CancelToken? cancelToken,
+}) async {
+  final registry = ServiceRegistry.instance;
+  final download = registry.downloadService;
+  if (registry.webStorageMode != WebStorageMode.streaming ||
+      download is! WebDownloadService ||
+      download.opfsService == null) {
+    return;
+  }
+  final record = await registry.modelRepository.loadModel(filename);
+  if (record?.source case NetworkSource(
+    :final url,
+  ) when UrlUtils.normalizeUrl(url) == UrlUtils.normalizeUrl(source.url)) {
+    return;
+  }
+  cancelToken?.throwIfCancelled();
+  if (record != null) await registry.modelRepository.deleteModel(filename);
+  // The URL that named the old file goes with it.
+  if (registry.fileSystemService case final WebFileSystemService files) {
+    files.unregisterUrl(filename);
+  }
+  await _deleteOpfsFile(filename);
 }
 
 /// Whether another installed record than [id] stores its bytes under

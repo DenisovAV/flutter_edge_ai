@@ -26,7 +26,10 @@ for k in "$@"; do
   if grep -q 'v2 root) failed' <<<"$out"; then
     echo "::error::kill point $k: the v2 root failed to open"; rc=1
   fi
-  if ! grep -q 'PD_RESULT.*converged=true clean=true' <<<"$out"; then
+  # C2 (what survived is exactly what was acknowledged) holds on Android,
+  # and the test asserts it there: both the line and the test's pass count.
+  if ! grep -q 'PD_RESULT.*c2=true converged=true clean=true' <<<"$out" ||
+     ! grep -q 'All tests passed' <<<"$out"; then
     echo "::error::kill point $k: verify failed"; rc=1
   fi
   root="$(sed -n 's/^.*PD_ROOT //p' <<<"$out" | head -1)"

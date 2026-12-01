@@ -361,6 +361,31 @@ class MobileModelManager extends ModelFileManager
     );
   }
 
+  /// A plain tokenizer record a companion migration could not delete (item
+  /// 35), still there once the embedder has an identity record of the
+  /// namespaced name: deleted on the record path too, under the migration's
+  /// own condition (the same source). A failure is said, as there.
+  Future<void> _dropLeftoverPlainCompanion(
+    String modelFilename,
+    String tokenizerFilename,
+  ) async {
+    final prefix = '${FileNameUtils.getBaseName(modelFilename)}__';
+    if (!tokenizerFilename.startsWith(prefix)) return;
+    final plain = tokenizerFilename.substring(prefix.length);
+    if (plain.isEmpty) return;
+    final repository = ServiceRegistry.instance.modelRepository;
+    if (await repository.isUnknownRecord(plain)) return;
+    final original = await repository.loadModel(plain);
+    final current = await repository.loadModel(tokenizerFilename);
+    if (original == null ||
+        current == null ||
+        original.source.encode() != current.source.encode()) {
+      return;
+    }
+    await ModelFileSystemManager.forgetExternalFile(plain);
+    await _deleteMigratedCompanion(repository, plain);
+  }
+
   /// Deletes the plain record a companion migration replaced; false when
   /// that fails. The restore goes on, as in 2.8, and says so; the caller then
   /// leaves the persisted name plain, so the next start migrates again and
@@ -528,6 +553,15 @@ class MobileModelManager extends ModelFileManager
             'is not installed or missing — skipping',
           );
           return;
+        }
+        if (!record.isSelfContained) {
+          await _dropLeftoverPlainCompanion(
+            record.modelFilename!,
+            record.tokenizerFilename!,
+          );
+          if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) {
+            return;
+          }
         }
         final restoredSpec = record.toSpec(
           runtimeModelSource: FileSource(modelPath),

@@ -909,6 +909,82 @@ void main() {
       'emb__tok.model',
     );
   });
+  test('item 45: a plain tokenizer record left by item 35, then a '
+      're-activation in the session: the next start, on the identity '
+      'record, deletes it', () async {
+    // Outside strict mode: a strict test gets the failure itself (item 37).
+    InstallStorageTestMode.strict = false;
+    addTearDown(() => InstallStorageTestMode.strict = true);
+    final records = _FailingDeletes(SharedPreferencesModelRepository());
+    await ServiceRegistry.initialize(
+      modelRepository: records,
+      installStateStore: SharedPreferencesInstallStateStore(),
+    );
+    final repository = ServiceRegistry.instance.modelRepository;
+    final modelSource = ModelSource.network('https://x/emb.tflite');
+    final tokenizerSource = ModelSource.network('https://x/tok.model');
+    for (final (id, source) in [
+      ('emb.tflite', modelSource),
+      ('tok.model', tokenizerSource),
+    ]) {
+      await repository.saveModel(
+        repo.ModelInfo(
+          id: id,
+          source: source,
+          installedAt: DateTime(2026),
+          sizeBytes: -1,
+          type: repo.ModelType.embedding,
+          hasLoraWeights: false,
+        ),
+      );
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingFilename,
+      'emb.tflite',
+    );
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingTokenizerFilename,
+      'tok.model',
+    );
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingSource,
+      modelSource.encode(),
+    );
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingTokenizerSource,
+      tokenizerSource.encode(),
+    );
+
+    records.failing.add('tok.model');
+    final manager = WebModelManager();
+    await manager.ensureInitialized();
+    expect(manager.activeEmbeddingModel, isNotNull);
+    expect(await repository.isInstalled('emb__tok.model'), isTrue);
+    expect(await repository.isInstalled('tok.model'), isTrue);
+    expect(
+      prefs.getString(PreferencesKeys.activeEmbeddingTokenizerFilename),
+      'tok.model',
+    );
+    expect(
+      prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
+      isNull,
+    );
+
+    // The same session activates it again: an identity record is written.
+    await manager.setActiveEmbeddingModel(
+      manager.activeEmbeddingModel! as EmbeddingModelSpec,
+    );
+    expect(
+      prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
+      isNotNull,
+    );
+    records.failing.clear();
+    final next = WebModelManager();
+    await next.ensureInitialized();
+    expect(next.activeEmbeddingModel, isNotNull);
+    expect(await repository.isInstalled('tok.model'), isFalse);
+  });
 }
 
 EmbeddingModelSpec _embeddingSpec(String name) => EmbeddingModelSpec(

@@ -1466,6 +1466,74 @@ void main() {
       expect(await repository.isInstalled(plainTokenizer), isFalse);
       expect(await repository.isInstalled(namespacedTokenizer), isTrue);
     });
+    test('item 45: a plain tokenizer record left by item 35, then a '
+        're-activation in the session: the next start, on the identity '
+        'record, deletes it', () async {
+      // Outside strict mode: a strict test gets the failure itself (item 37).
+      InstallStorageTestMode.strict = false;
+      addTearDown(() => InstallStorageTestMode.strict = true);
+      final records = _FailingDeletes(SharedPreferencesModelRepository());
+      await ServiceRegistry.initialize(
+        modelRepository: records,
+        installStateStore: SharedPreferencesInstallStateStore(),
+      );
+      final fs = ServiceRegistry.instance.fileSystemService;
+      final repository = ServiceRegistry.instance.modelRepository;
+      const modelName = 'embeddinggemma-300M_seq1024_mixed-precision.tflite';
+      const plainTokenizer = 'sentencepiece.model';
+      const namespacedTokenizer =
+          'embeddinggemma-300M_seq1024_mixed-precision__sentencepiece.model';
+      await File(
+        await fs.getWriteTargetPath(modelName),
+      ).writeAsBytes(_fakeModelBytes);
+      await File(
+        await fs.getWriteTargetPath(plainTokenizer),
+      ).writeAsBytes(_fakeCompanionBytes);
+      for (final (id, size) in [
+        (modelName, _fakeModelBytes.length),
+        (plainTokenizer, _fakeCompanionBytes.length),
+      ]) {
+        await repository.saveModel(
+          repo.ModelInfo(
+            id: id,
+            source: ModelSource.network('https://example.com/$id'),
+            installedAt: DateTime(2026),
+            sizeBytes: size,
+            type: repo.ModelType.embedding,
+            hasLoraWeights: false,
+          ),
+        );
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(PreferencesKeys.activeEmbeddingFilename, modelName);
+      await prefs.setString(
+        PreferencesKeys.activeEmbeddingTokenizerFilename,
+        plainTokenizer,
+      );
+
+      records.failing.add(plainTokenizer);
+      final manager = MobileModelManager();
+      await manager.initialize();
+      final active = manager.activeEmbeddingModel;
+      expect(active, isNotNull);
+      final paths = await manager.getModelFilePaths(active!);
+      expect(paths, isNotNull);
+      expect(paths!.values.any((p) => p.endsWith(namespacedTokenizer)), isTrue);
+      expect(await repository.isInstalled(plainTokenizer), isTrue);
+
+      // The same session activates it again: an identity record is written.
+      await manager.setActiveEmbeddingModel(active as EmbeddingModelSpec);
+      expect(
+        prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
+        isNotNull,
+      );
+      records.failing.clear();
+      final next = MobileModelManager();
+      await next.initialize();
+      expect(next.activeEmbeddingModel, isNotNull);
+      expect(await repository.isInstalled(plainTokenizer), isFalse);
+      expect(await repository.isInstalled(namespacedTokenizer), isTrue);
+    });
 
     test('Embedding: a pre-refactor install (plain sentencepiece.model) is '
         'migrated to the namespaced identity on restore', () async {

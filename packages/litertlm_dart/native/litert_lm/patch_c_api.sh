@@ -1206,7 +1206,11 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # patches/litert_kernel_work_group_cap.patch (litert archive, queued by
 # section 10b): the delegate lowers a process-wide work-group limit
 # (std::atomic, a power of two, never below 64) and returns the error; every
-# GpuModel built later in the process starts from a GpuInfo with that limit.
+# GpuModel built later in the process starts from a GpuInfo with that limit,
+# whichever engine, model or Dart isolate builds it (speech graphs on the GPU
+# too). What one create attempt found is kept per thread: each isolate creates
+# its engine on its own thread, so creates on several isolates at once each
+# read only their own records.
 # It does not rebuild in place: GraphToGpuModel cannot run twice on one graph
 # (a second run SIGSEGVed in it on the S25, 2026-11-21). The weight-conversion
 # contexts record the limit the same way. The program-cache key carries

@@ -29,13 +29,24 @@ const String _localAppData = '{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}';
 /// The directory under each platform's base that holds the v2 root.
 const String v2RootDirectoryName = 'flutter_edge_ai';
 
+/// The directory under Windows' Local AppData that holds every app's v2
+/// root. Not [v2RootDirectoryName]: an executable with no company name
+/// named `flutter_edge_ai` has path_provider's cache directory at
+/// `<Local AppData>\flutter_edge_ai`, which would contain every root.
+const String windowsV2RootTag = 'flutter_edge_ai.v2';
+
+/// The company segment of a Windows v2 root whose executable names none:
+/// every root has two per-app segments, so a product never lands where
+/// another app's company is.
+const String windowsNoCompany = '_';
+
 /// [V2Root] on Android, iOS, macOS, Linux and Windows (design 4.6, Q9):
 /// - Android: `getNoBackupFilesDir()/flutter_edge_ai`, which no backup,
 ///   cloud or device-to-device, ever copies;
 /// - iOS, macOS: `<Application Support>/flutter_edge_ai`, with
 ///   `NSURLIsExcludedFromBackupKey` set on it at every [open];
 /// - Linux: `<application support>/flutter_edge_ai`;
-/// - Windows: `<Local AppData>\flutter_edge_ai\<company>\<product>`
+/// - Windows: `<Local AppData>\flutter_edge_ai.v2\<company|_>\<product>`
 ///   ([windowsV2RootPath]).
 final class IoV2Root implements V2Root {
   IoV2Root({
@@ -115,12 +126,15 @@ Future<void> setExcludedFromBackup(String path) =>
     _bundledChannel.invokeMethod<void>('setExcludedFromBackup', {'path': path});
 
 /// The Windows v2 root,
-/// `<Local AppData>\flutter_edge_ai\<company>\<product>`.
+/// `<Local AppData>\flutter_edge_ai.v2\<company|_>\<product>`.
 ///
 /// The per-app segments are the ones path_provider derives for
 /// [applicationSupport] (`<Roaming AppData>\<company>\<product>`, from the
 /// executable's version resource), or its last two segments when it is not
-/// under [roamingAppData]. Under Local AppData, never Roaming, which a domain
+/// under [roamingAppData]; an executable with no company name gets
+/// [windowsNoCompany] in its place. The fixed [windowsV2RootTag] keeps every
+/// root apart from each app's own cache directory
+/// (`<Local AppData>\<company>\<product>`, or `<Local AppData>\<product>`). Under Local AppData, never Roaming, which a domain
 /// may sync; and outside path_provider's application cache directory
 /// (`<Local AppData>\<company>\<product>`), which apps and tools empty as a
 /// cache, and where EmbeddingGemma 2 keeps its weight cache. The known
@@ -131,7 +145,7 @@ String windowsV2RootPath({
   required String localAppData,
 }) {
   final win = p.windows;
-  final List<String> segments;
+  List<String> segments;
   if (win.isWithin(roamingAppData, applicationSupport)) {
     segments = win.split(
       win.relative(applicationSupport, from: roamingAppData),
@@ -140,5 +154,6 @@ String windowsV2RootPath({
     final all = win.split(applicationSupport);
     segments = all.length > 2 ? all.sublist(all.length - 2) : all.sublist(1);
   }
-  return win.joinAll([localAppData, v2RootDirectoryName, ...segments]);
+  if (segments.length == 1) segments = [windowsNoCompany, ...segments];
+  return win.joinAll([localAppData, windowsV2RootTag, ...segments]);
 }

@@ -17,59 +17,97 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('Windows: <Local AppData>\\flutter_edge_ai\\<company>\\<product>', () {
-    const roaming = r'C:\Users\me\AppData\Roaming';
-    const local = r'C:\Users\me\AppData\Local';
+  group(
+    'Windows: <Local AppData>\\flutter_edge_ai.v2\\<company|_>\\<product>',
+    () {
+      const roaming = r'C:\Users\me\AppData\Roaming';
+      const local = r'C:\Users\me\AppData\Local';
 
-    test('the per-app segments path_provider derives, under Local, outside '
-        "path_provider's application cache directory", () {
-      final root = windowsV2RootPath(
-        applicationSupport: r'C:\Users\me\AppData\Roaming\Acme\Chat',
-        roamingAppData: roaming,
-        localAppData: local,
-      );
-      expect(root, r'C:\Users\me\AppData\Local\flutter_edge_ai\Acme\Chat');
-      // getApplicationCachePath is <Local AppData>\Acme\Chat.
-      expect(
-        p.windows.isWithin(r'C:\Users\me\AppData\Local\Acme\Chat', root),
-        isFalse,
-      );
-      expect(root.startsWith(roaming), isFalse);
-    });
+      test('the per-app segments path_provider derives, under Local, outside '
+          "path_provider's application cache directory", () {
+        final root = windowsV2RootPath(
+          applicationSupport: r'C:\Users\me\AppData\Roaming\Acme\Chat',
+          roamingAppData: roaming,
+          localAppData: local,
+        );
+        expect(root, r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\Acme\Chat');
+        // getApplicationCachePath is <Local AppData>\Acme\Chat.
+        expect(
+          p.windows.isWithin(r'C:\Users\me\AppData\Local\Acme\Chat', root),
+          isFalse,
+        );
+        expect(root.startsWith(roaming), isFalse);
+      });
 
-    test('an executable with no company name: only the product segment', () {
-      expect(
-        windowsV2RootPath(
+      test('an executable with no company name: the placeholder company, so '
+          'its product never lands on another app\'s company (item 30)', () {
+        final chat = windowsV2RootPath(
           applicationSupport: r'C:\Users\me\AppData\Roaming\Chat',
           roamingAppData: roaming,
           localAppData: local,
-        ),
-        r'C:\Users\me\AppData\Local\flutter_edge_ai\Chat',
-      );
-    });
-
-    test('application support outside Roaming keeps its last two segments', () {
-      expect(
-        windowsV2RootPath(
-          applicationSupport: r'D:\Elsewhere\Acme\Chat',
+        );
+        expect(chat, r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\Chat');
+        // A company named Chat: its products sit beside, never under, it.
+        final other = windowsV2RootPath(
+          applicationSupport: r'C:\Users\me\AppData\Roaming\Chat\Notes',
           roamingAppData: roaming,
           localAppData: local,
-        ),
-        r'C:\Users\me\AppData\Local\flutter_edge_ai\Acme\Chat',
-      );
-    });
+        );
+        expect(p.windows.isWithin(chat, other), isFalse);
+        expect(p.windows.isWithin(other, chat), isFalse);
+      });
 
-    test('a UNC Local AppData stays as it is', () {
-      expect(
-        windowsV2RootPath(
-          applicationSupport: r'\\srv\home\me\Roaming\Acme\Chat',
-          roamingAppData: r'\\srv\home\me\Roaming',
-          localAppData: r'\\srv\home\me\Local',
-        ),
-        r'\\srv\home\me\Local\flutter_edge_ai\Acme\Chat',
+      test('a product named flutter_edge_ai with no company: its cache '
+          'directory holds no root, and its root holds no other (item 30)', () {
+        final root = windowsV2RootPath(
+          applicationSupport: r'C:\Users\me\AppData\Roaming\flutter_edge_ai',
+          roamingAppData: roaming,
+          localAppData: local,
+        );
+        expect(
+          root,
+          r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\flutter_edge_ai',
+        );
+        // path_provider's cache directory of that app.
+        const cache = r'C:\Users\me\AppData\Local\flutter_edge_ai';
+        final acme = windowsV2RootPath(
+          applicationSupport: r'C:\Users\me\AppData\Roaming\Acme\Chat',
+          roamingAppData: roaming,
+          localAppData: local,
+        );
+        for (final r in [root, acme]) {
+          expect(p.windows.isWithin(cache, r), isFalse);
+          expect(p.windows.equals(cache, r), isFalse);
+        }
+        expect(p.windows.isWithin(root, acme), isFalse);
+      });
+
+      test(
+        'application support outside Roaming keeps its last two segments',
+        () {
+          expect(
+            windowsV2RootPath(
+              applicationSupport: r'D:\Elsewhere\Acme\Chat',
+              roamingAppData: roaming,
+              localAppData: local,
+            ),
+            r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\Acme\Chat',
+          );
+        },
       );
-    });
-  });
+
+      test('a UNC Local AppData stays as it is', () {
+        expect(
+          windowsV2RootPath(
+            applicationSupport: r'\\srv\home\me\Roaming\Acme\Chat',
+            roamingAppData: r'\\srv\home\me\Roaming',
+            localAppData: r'\\srv\home\me\Local',
+          ),
+          r'\\srv\home\me\Local\flutter_edge_ai.v2\Acme\Chat',
+        );
+      });
+    },
+  );
 
   group('IoV2Root', () {
     late Directory tmp;

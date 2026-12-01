@@ -1,6 +1,6 @@
 --- a/c/engine.cc
 +++ b/c/engine.cc
-@@ -1132,7 +1132,69 @@
+@@ -1132,7 +1132,75 @@
        advanced_settings);
    return kLiteRtLmStatusOk;
  }
@@ -12,6 +12,10 @@
 +extern "C" void flutter_edge_ai_kernel_work_group_begin_create();
 +extern "C" void flutter_edge_ai_kernel_work_group_begin_attempt();
 +extern "C" int flutter_edge_ai_kernel_work_group_recorded();
++// Bits of flutter_edge_ai_kernel_work_group_recorded(), as the delegate sets
++// them (kLimitLowered, kEntryRefused there).
++constexpr int kFlutterEdgeAiWorkGroupLimitLowered = 1 << 0;
++constexpr int kFlutterEdgeAiWorkGroupEntryRefused = 1 << 1;
 +#endif
  
 +namespace {
@@ -52,12 +56,14 @@
 +    ABSL_LOG(WARNING)
 +        << "Engine create failed: " << engine.status()
 +        << ". Creating the engine again (attempt " << attempt + 1 << "): "
-+        << ((reason & 1) != 0
++        << ((reason & kFlutterEdgeAiWorkGroupLimitLowered) != 0
 +                ? "OpenCL work groups are now limited to " +
 +                      std::to_string(flutter_edge_ai_kernel_work_group_cap()) +
 +                      " work items"
-+                : std::string("a cached program whose work groups do not fit "
-+                              "was refused and is rebuilt"))
++                : (reason & kFlutterEdgeAiWorkGroupEntryRefused) != 0
++                    ? std::string("a cached program whose work groups do not "
++                                  "fit was refused and is rebuilt")
++                    : std::string("reason ") + std::to_string(reason))
 +        << ".";
 +    engine = absl::InternalError("superseded by the next attempt");
 +  }
@@ -70,7 +76,7 @@
  LiteRtLmStatusCode litert_lm_engine_create(
      const LiteRtLmEngineSettings* settings, LiteRtLmEngine** out_engine) {
    LITERT_LM_C_RETURN_IF_NULL(out_engine);
-@@ -1140,9 +1202,8 @@
+@@ -1140,9 +1208,8 @@
    if (!IsValidEngineSettings(settings)) {
      return kLiteRtLmStatusInvalidArgument;
    }

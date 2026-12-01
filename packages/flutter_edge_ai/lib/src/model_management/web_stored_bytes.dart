@@ -2,16 +2,14 @@ import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:flutter_edge_ai/flutter_edge_ai.dart' show FlutterEdgeAiPlugin;
-import 'package:flutter_edge_ai/src/api/install_expectations.dart'
-    show activeModelsOf, activeOpfsFileRefusal;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
 import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
+import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
+import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
-import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 
 /// Deletes the bytes the web install of the file [id] from [source] stored:
 /// its Cache API entry (`WebStorageMode.cacheApi`, and an asset or bundled
@@ -67,25 +65,22 @@ Future<void> deleteWebStoredBytes(
 }
 
 /// Before a streaming install downloads [filename] from [source]: unless
-/// the record under that name names this same source, deletes the OPFS file
-/// under the name, then that record. The download keeps an OPFS file
+/// the record under that name names this same source, deletes that record,
+/// then the OPFS file under the name. The download keeps an OPFS file
 /// already there (`isModelCached`), so it would otherwise take another
-/// source's bytes, or the part a failed download left (`opfs_helper.js`
-/// aborts the write but keeps the file), for this source's. A record is
-/// written only once its download completes, so a file no record names is
-/// no completed install. With the record gone first, a download that then
-/// fails leaves the name uninstalled, not recorded over a file that is gone.
-/// The Cache API keys its entries by URL, so a page that does not stream
-/// downloads the new source anyway.
-///
-/// No other record can name the same OPFS file (its name is the record's).
-/// Refuses, before anything changes, when the active model of another kind
-/// than [kind] reads the file; the active model of the same kind is the one
-/// this install replaces.
+/// source's bytes, or the empty file a failed download leaves (the helper
+/// writes through `createWritable`, whose swap file is dropped on failure,
+/// and the file it created stays), for this source's. A record is written
+/// only once its download completes, so a file no record names is no
+/// completed install. The record goes first, so a delete that fails part-way
+/// never leaves a record over a missing file, and a download that then fails
+/// leaves the name uninstalled. A [cancelToken] already cancelled deletes
+/// nothing. The Cache API keys its entries by URL, so a page that does not
+/// stream downloads the new source anyway.
 Future<void> clearReplacedWebOpfsFile(
   String filename,
   NetworkSource source, {
-  required repo.ModelType kind,
+  CancelToken? cancelToken,
 }) async {
   final registry = ServiceRegistry.instance;
   final download = registry.downloadService;
@@ -100,23 +95,14 @@ Future<void> clearReplacedWebOpfsFile(
   ) when UrlUtils.normalizeUrl(url) == UrlUtils.normalizeUrl(source.url)) {
     return;
   }
-  final manager = FlutterEdgeAiPlugin.instance.modelManager;
-  for (final model in activeModelsOf(manager)) {
-    if (model.type == _managementTypeOf(kind)) continue;
-    if (model.files.any((file) => file.filename == filename)) {
-      throw StateError(activeOpfsFileRefusal(filename, model));
-    }
+  cancelToken?.throwIfCancelled();
+  if (record != null) await registry.modelRepository.deleteModel(filename);
+  // The URL that named the old file goes with it.
+  if (registry.fileSystemService case final WebFileSystemService files) {
+    files.unregisterUrl(filename);
   }
   await _deleteOpfsFile(filename);
-  if (record != null) await registry.modelRepository.deleteModel(filename);
 }
-
-ModelManagementType _managementTypeOf(repo.ModelType kind) => switch (kind) {
-  repo.ModelType.inference => ModelManagementType.inference,
-  repo.ModelType.embedding => ModelManagementType.embedding,
-  repo.ModelType.stt => ModelManagementType.stt,
-  repo.ModelType.tts => ModelManagementType.tts,
-};
 
 /// Whether another installed record than [id] stores its bytes under
 /// [source]'s cache key: then an uninstall of [id] leaves them, and only

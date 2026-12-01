@@ -128,18 +128,6 @@ String activeFileRefusal(String filename, ModelSpec model) {
       'that model first ($uninstall), or install under another file name.';
 }
 
-/// What a streaming web install says when it would replace the OPFS file
-/// [filename], which the active [model] of another kind reads, with another
-/// source's bytes: the browser keeps one OPFS file per name.
-String activeOpfsFileRefusal(String filename, ModelSpec model) {
-  final kind = _kindOf(model);
-  final uninstall = _uninstallCall(filename, model);
-  return 'This install would replace $filename, the file the active $kind '
-      'model ${model.name} reads, with another source: the browser keeps one '
-      'OPFS file per name. Uninstall that model first ($uninstall), or '
-      'install under another file name.';
-}
-
 /// Refuses an uninstall of [filenames] (`uninstallModel`'s record, or every
 /// member of a directory model) when the active embedding, speech-to-text or
 /// text-to-speech model reads one of them: `uninstallModel` closes and

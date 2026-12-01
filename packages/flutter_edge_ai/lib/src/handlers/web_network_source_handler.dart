@@ -89,8 +89,12 @@ class WebNetworkSourceHandler implements SourceHandler {
 
     try {
       // A streaming download keeps an OPFS file already under this name:
-      // one another source wrote goes first.
-      await clearReplacedWebOpfsFile(filename, source, kind: modelType);
+      // one another source wrote, or a failed download left, goes first.
+      await clearReplacedWebOpfsFile(
+        filename,
+        source,
+        cancelToken: cancelToken,
+      );
 
       // Download with progress tracking (uses unified caching helper internally)
       await for (final progress in downloadService.downloadWithProgress(

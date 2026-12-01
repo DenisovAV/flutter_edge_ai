@@ -237,6 +237,10 @@ final class InstallStorage {
           // migration again at the next start, which converges on the same
           // manifests. An item of its own: a marker that cannot be written
           // leaves a session whose manifests are all reconciled as it is.
+          // Accepted (review item 39): an item that fails at every start
+          // (one orphan whose manifest is never writable) keeps the marker
+          // unwritten, so the migration runs again at each start and says
+          // itemFailed each time; every other item is handled each time.
           await _item(
             'marker',
             findings,

@@ -158,6 +158,18 @@ final class InstallStorage {
   /// next start, which migrates and reconciles again.
   bool get degraded => _degraded;
 
+  bool _retired = false;
+
+  /// Whether [retire] was called: its registry was reset or disposed.
+  bool get retired => _retired;
+
+  /// Called by `ServiceRegistry.reset()`: this storage's registry is gone,
+  /// and the next one has its own storage and lane. From now on every hook
+  /// skips, [recordDeleting] included, as when [degraded], and a step
+  /// queued on this lane and not yet started does nothing; only a step
+  /// already running can overlap the new storage's.
+  void retire() => _retired = true;
+
   /// Opens the store and the v2 root, migrates a store whose marker lacks a
   /// step, then reconciles (design 5.3, 10.1, 10.3). Runs once per instance
   /// (once per session); a second call answers the first one's findings.
@@ -356,6 +368,7 @@ final class InstallStorage {
   Future<void> recordDeleting(String id) async {
     if (!await _awaitStart('recordDeleting')) return;
     await lane.run('recordDeleting', () async {
+      if (_retired) return;
       for (final manifest in await _own()) {
         if (manifest.files.any((f) => f.path == id)) {
           await _detach(manifest, {id});
@@ -383,11 +396,15 @@ final class InstallStorage {
   }
 
   /// Waits for a start in flight; false when the storage has not started
-  /// (never asked to, or [degraded]): then the step is skipped, and the next
-  /// start reconciles what it would have written.
+  /// (never asked to, or [degraded]) or is [retired]: then the step is
+  /// skipped, and the next start reconciles what it would have written.
   Future<bool> _awaitStart(String name) async {
     if (!_started && _startOutcome == null && _starting != null) {
       await _starting;
+    }
+    if (_retired) {
+      edgeAiLog('[InstallStorage] $name skipped: the registry was reset');
+      return false;
     }
     if (_started) return true;
     if (_degraded) {
@@ -406,7 +423,9 @@ final class InstallStorage {
   Future<void> _hook(String name, Future<void> Function() step) async {
     try {
       if (!await _awaitStart(name)) return;
-      await lane.run(name, step);
+      await lane.run(name, () async {
+        if (!_retired) await step();
+      });
     } catch (e, st) {
       if (InstallStorageTestMode.strict) rethrow;
       // Bookkeeping only: the install or removal itself has completed, and

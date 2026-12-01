@@ -1,7 +1,8 @@
 import 'dart:async';
 
-/// One FIFO of lifecycle steps (design 8, B125), owned by the install
-/// storage of the app's one `ServiceRegistry`, so one per isolate in an app.
+/// One FIFO of lifecycle steps (design 8, B125), one per `InstallStorage`;
+/// the registry retires the old storage on reset (`InstallStorage.retire`),
+/// so in an app one lane writes at a time.
 ///
 /// A step runs alone: the next starts when the previous has ended. The lane
 /// orders steps and holds no I/O of its own; a step must not wait for

@@ -526,6 +526,9 @@ class ServiceRegistry {
   /// Resets the singleton (primarily for testing)
   static void reset() {
     download_hub.clearDownloadUpdatesStream();
+    // Its hooks skip from now on: the next registry's storage has a lane of
+    // its own, and two storages must not write one store side by side.
+    _instance?._installStorage.retire();
     _instance = null;
   }
 

@@ -5,8 +5,8 @@
 // build their own artifactPaths by directory scan, so they never touch the
 // install path itself).
 //
-// Unlike `tts_matcha_test.dart` (byte-exact against a committed golden,
-// fixed CFM seed), this test asserts PLAUSIBILITY only: the runtime uses the
+// Unlike `tts_matcha_test.dart` (sample by sample against a committed
+// golden within 8 LSB, fixed CFM seed), this test asserts PLAUSIBILITY only: the runtime uses the
 // default int4 talker with `doSample: true`, so exact bytes are not
 // reproducible across runs. The byte-exact / corr~=1.0 oracle for the shared
 // AR pipeline lives in the fp32-greedy unit test (`qwen3_synthesize_test.dart`,

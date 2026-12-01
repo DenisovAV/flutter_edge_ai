@@ -46,6 +46,15 @@ final _downloaded = <String>{};
 void markDownloadedThisRun(CatalogVariant variant) =>
     _downloaded.add(variant.id);
 
+/// Takes the mark off [variant] until the next install confirms its files
+/// again. Only web_fresh_install.dart calls this.
+void unmarkDownloadedThisRun(CatalogVariant variant) =>
+    _downloaded.remove(variant.id);
+
+/// Whether [variant] is marked downloaded by this run.
+bool isDownloadedThisRun(CatalogVariant variant) =>
+    _downloaded.contains(variant.id);
+
 /// What a web line says names its build; `webFileCheck` in
 /// tool/model_registry/lib/evidence.dart.
 const webPinnedBy = 'catalog_url';

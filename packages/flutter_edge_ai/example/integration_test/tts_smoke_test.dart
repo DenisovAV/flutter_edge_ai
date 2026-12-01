@@ -1,13 +1,14 @@
 // Portable cross-platform on-device TTS e2e (Matcha). Runs the full public
 // flow (initialize -> installTts().fromCatalog -> getActiveTts -> synthesize) on the
 // registry's Matcha bundle, pinned to its Hugging Face commit, and asserts a
-// TOLERANCE oracle (non-silent + duration/sample-count/RMS within ±tolerance
-// of the macOS-CPU golden), NOT a byte-exact match: a different arch/libm/
-// accelerator can legitimately differ in the low float bits. Byte-identity to
-// the committed golden is reported informationally. This is the portable
-// counterpart to the byte-exact `tts_matcha_test.dart` (which is macOS-CPU
-// specific) — it is meant to pass on every native platform. A pass prints the
-// registry evidence line.
+// loose TOLERANCE oracle (non-silent + duration/sample-count/RMS within
+// ±tolerance of the macOS-CPU golden): a different arch/libm/accelerator can
+// legitimately differ in the low float bits. Byte-identity to the committed
+// golden is reported informationally. `tts_matcha_test.dart` compares the
+// same golden sample by sample (max 8 LSB, error RMS 3e-5) with the bundle
+// on SPEECH_BACKEND; this test only checks that synthesis runs and sounds
+// plausible, on every native platform. A pass prints the registry evidence
+// line.
 //
 // Run: cd packages/flutter_edge_ai/example && \
 //   flutter test integration_test/tts_smoke_test.dart -d <device>

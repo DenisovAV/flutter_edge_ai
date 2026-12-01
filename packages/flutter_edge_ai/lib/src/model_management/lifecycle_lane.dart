@@ -1,8 +1,7 @@
 import 'dart:async';
 
-import 'package:meta/meta.dart';
-
-/// One FIFO of lifecycle steps per isolate (design 8, B125).
+/// One FIFO of lifecycle steps (design 8, B125), owned by the install
+/// storage of the app's one `ServiceRegistry`, so one per isolate in an app.
 ///
 /// A step runs alone: the next starts when the previous has ended. The lane
 /// orders steps and holds no I/O of its own; a step must not wait for
@@ -16,15 +15,14 @@ import 'package:meta/meta.dart';
 /// manifest bookkeeping after each mutation; the mutations themselves join it
 /// in PR 2.
 final class LifecycleLane {
-  /// A lane of its own, for tests; core uses [instance].
-  @visibleForTesting
   LifecycleLane();
 
-  /// The lane of this isolate.
-  static final LifecycleLane instance = LifecycleLane();
-
   final Object _zoneToken = Object();
-  Future<void> _tail = Future<void>.value();
+  // The step queued last, or null when the lane is idle. Steps are chained
+  // through sync completers, and an idle lane starts a step at once: no step
+  // ever waits on a future made in another caller's zone, which may have
+  // stopped scheduling (a widget test's fake-async zone once it ends).
+  Future<void>? _tail;
   int _pending = 0;
 
   /// Whether the caller runs inside a step of this lane.
@@ -45,16 +43,15 @@ final class LifecycleLane {
       );
     }
     final previous = _tail;
-    final done = Completer<void>();
+    final done = Completer<void>.sync();
     _tail = done.future;
     _pending++;
-    return previous
-        .then((_) {
-          return runZoned(step, zoneValues: {_zoneToken: true});
-        })
-        .whenComplete(() {
-          _pending--;
-          done.complete();
-        });
+    Future<T> body() => runZoned(step, zoneValues: {_zoneToken: true});
+    final result = previous == null ? body() : previous.then((_) => body());
+    return result.whenComplete(() {
+      _pending--;
+      if (identical(_tail, done.future)) _tail = null;
+      done.complete();
+    });
   }
 }

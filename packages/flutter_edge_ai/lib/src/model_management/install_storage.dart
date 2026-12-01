@@ -120,7 +120,7 @@ final class InstallStorage {
     this.rebuildLegacyRecords = true,
   }) : manifests = InstallStateManifestStore(store),
        builder = ManifestBuilder(locator: locator),
-       lane = lane ?? LifecycleLane.instance;
+       lane = lane ?? LifecycleLane();
 
   final InstallStateStore store;
   final InstallationManifestStore manifests;
@@ -146,7 +146,7 @@ final class InstallStorage {
   bool _started = false;
   bool _degraded = false;
   bool _skipSaid = false;
-  Future<List<ReconcileFinding>>? _starting;
+  Future<_Outcome<List<ReconcileFinding>>>? _starting;
 
   /// Whether [startUp] has completed: the hooks run only then.
   bool get started => _started;
@@ -165,7 +165,29 @@ final class InstallStorage {
   /// Never throws outside strict test mode: a failure is said in every
   /// build, the storage is [degraded] for the session, and initialize goes
   /// on (#314).
-  Future<List<ReconcileFinding>> startUp() => _starting ??= _startUp();
+
+  Future<List<ReconcileFinding>> startUp() async {
+    if (_startOutcome case final done?) return done.unwrap();
+    if (_starting case final inFlight?) return (await inFlight).unwrap();
+    final running = Completer<_Outcome<List<ReconcileFinding>>>.sync();
+    _starting = running.future;
+    final _Outcome<List<ReconcileFinding>> outcome;
+    try {
+      outcome = _Outcome(value: await _startUp());
+    } catch (e, st) {
+      _startOutcome = _Outcome(error: e, stackTrace: st);
+      running.complete(_startOutcome);
+      rethrow;
+    }
+    _startOutcome = outcome;
+    running.complete(outcome);
+    return outcome.value!;
+  }
+
+  /// How the start ended, kept so a later caller is answered directly and
+  /// never awaits a future made in an earlier caller's zone, which may have
+  /// stopped scheduling (a widget test's fake-async zone once it ends).
+  _Outcome<List<ReconcileFinding>>? _startOutcome;
 
   Future<List<ReconcileFinding>> _startUp() async {
     try {
@@ -325,7 +347,9 @@ final class InstallStorage {
   /// (never asked to, or [degraded]): then the step is skipped, and the next
   /// start reconciles what it would have written.
   Future<bool> _awaitStart(String name) async {
-    if (!_started && _starting != null) await _starting;
+    if (!_started && _startOutcome == null && _starting != null) {
+      await _starting;
+    }
     if (_started) return true;
     if (_degraded) {
       edgeAiLog('[InstallStorage] $name skipped: startup failed');
@@ -787,4 +811,17 @@ final class InstallStorage {
 
   static bool _jsonEquals(Object? a, Object? b) =>
       canonicalJson(a) == canonicalJson(b);
+}
+
+/// A future's result or error, carried as a value.
+final class _Outcome<T> {
+  const _Outcome({this.value, this.error, this.stackTrace});
+  final T? value;
+  final Object? error;
+  final StackTrace? stackTrace;
+
+  T unwrap() {
+    if (error case final error?) Error.throwWithStackTrace(error, stackTrace!);
+    return value as T;
+  }
 }

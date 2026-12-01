@@ -4,6 +4,8 @@
 
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
+
 import 'package:flutter_edge_ai/src/model_management/lifecycle_lane.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -53,4 +55,19 @@ void main() {
       expect(lane.inStep, isFalse);
     },
   );
+
+  test('a step queued inside a fake-async zone that is then left does not '
+      'hold the next one (a widget test that ends)', () async {
+    final lane = LifecycleLane();
+    fakeAsync((async) {
+      unawaited(lane.run('first', () async => 1));
+      async.flushMicrotasks();
+    });
+    expect(
+      await lane
+          .run('second', () async => 2)
+          .timeout(const Duration(seconds: 2)),
+      2,
+    );
+  });
 }

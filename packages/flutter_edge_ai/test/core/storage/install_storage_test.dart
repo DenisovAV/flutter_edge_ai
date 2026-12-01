@@ -8,6 +8,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:fake_async/fake_async.dart';
+
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/infrastructure/bookkept_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
@@ -731,6 +733,24 @@ void main() {
       await Future.wait([starting, hook]);
       expect(await fresh.check(), isEmpty);
     });
+  });
+
+  test('a start made inside a fake-async zone that is then left still lets '
+      'the hooks of another caller run (a widget test that ends)', () async {
+    final s = storage();
+    fakeAsync((async) {
+      unawaited(s.startUp());
+      async.flushMicrotasks();
+    });
+    // A second start answers the first one's findings, from any zone.
+    await s.startUp().timeout(const Duration(seconds: 2));
+    await s
+        .recordSaved(_record('x.task', NetworkSource('https://h/x.task')))
+        .timeout(const Duration(seconds: 2));
+    await records.saveModel(
+      _record('x.task', NetworkSource('https://h/x.task')),
+    );
+    expect(await s.check().timeout(const Duration(seconds: 2)), isEmpty);
   });
 
   group('outside strict mode', () {

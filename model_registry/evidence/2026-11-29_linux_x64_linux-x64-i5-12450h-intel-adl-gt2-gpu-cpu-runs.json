@@ -2,8 +2,8 @@
   "schema_version": 2,
   "date": "2026-11-29",
   "host": "linux_x64",
-  "device": "Linux x64 i5-12450H, RTX 3050 Laptop + Intel ADL GT2",
-  "commit": "68a4ac6ecf9fc990ddb161155d28c52fc87a50cd",
+  "device": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs",
+  "commit": "4bc566ecf7ae48495f2563cd951ee28697f0f435",
   "packages": {
     "flutter_edge_ai": "2.8.0",
     "flutter_edge_ai_litertlm": "1.22.1",
@@ -11,7 +11,7 @@
   },
   "native": "207691315ba167e894c784db489ab740a7e3b86b8e378fa83740af263270727e",
   "log_sha256": "bea8ada82085d1a5b513b31815e00ca910a98caeaba72e5249e976cd089c3c9c",
-  "log_url": "https://gist.github.com/samarthsinh2660/cc3aaab53c9973d55c153d20161a2854",
+  "log_url": "https://gist.github.com/samarthsinh2660/GIST_ID_PLACEHOLDER",
   "cells": {
     "qwen3.5-0.8b/dynamic-wi8": {
       "cpu": [

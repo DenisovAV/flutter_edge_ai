@@ -1598,15 +1598,15 @@ changes. FP32 costs first-token time (1.5 s against 3.8 s on that Intel
 prompt) and GPU memory; on older versions pass
 `activationDataType: ActivationDataType.float32` to `getActiveModel` yourself.
 
-Android follows the same rule from 1.23.0 (`litertlm_dart` 0.20.0+4). From
+Android follows the same rule from 1.22.2 (`litertlm_dart` 0.20.0+4). From
 1.21.0 to 1.22.1 this package kept Gemma 4 at the file's float16 there and
 printed one WARNING line, because float32 failed at the first token on Adreno
 8xx GPUs (a Galaxy S25 Ultra: `Invalid work group size` in the native log).
-The native build of 1.23.0 loads and answers at float32 on an Adreno 830, an
+The native build of 1.22.2 loads and answers at float32 on an Adreno 830, an
 Adreno 610 and a Mali-G715.
 
 On Android, what `float32` by default costs, measured with Gemma 4 E2B at a
-4096-token context (`flutter_edge_ai_litertlm` 1.23.0):
+4096-token context (`flutter_edge_ai_litertlm` 1.22.2):
 
 - **Decode:** about 2% slower on a Galaxy S25 Ultra (Adreno 830), 25% on a
   Pixel 8a (Mali-G715) and 42% on a Galaxy A05s (Adreno 610: 1.1 against
@@ -1642,7 +1642,7 @@ kernel allows on some Adreno GPUs: an Adreno 610 at the default half precision
 [LiteRT #12075](https://github.com/google-ai-edge/LiteRT/pull/12075)) and an
 Adreno 830 at `ActivationDataType.float32` (a Galaxy S25 Ultra).
 
-Fix: update to 1.23.0 (`litertlm_dart` 0.20.0+4). Its engine create lowers the
+Fix: update to 1.22.2 (`litertlm_dart` 0.20.0+4). Its engine create lowers the
 work-group limit and creates the engine again; both phones then load and
 answer. On an older version, load the model on the CPU
 (`preferredBackend: PreferredBackend.cpu`).

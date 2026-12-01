@@ -365,8 +365,8 @@ FunctionGemma on a Galaxy S24 (Adreno 750) flooded 14 of 20 prompts with
 `<pad>` at float16 and none at float32, at 1.4 s per prompt against 2.5 s on
 the CPU. On Adreno 8xx GPUs `flutter_edge_ai_litertlm` 1.21.0 to 1.22.1 fail
 Gemma 4 E2B at float32 at the first token (measured on a Galaxy S25 Ultra,
-Adreno 830); 1.23.0 runs it. FunctionGemma at float32 there is unmeasured. If
-a turn fails and the stream error names float32, update to 1.23.0 or open the
+Adreno 830); 1.22.2 runs it. FunctionGemma at float32 there is unmeasured. If
+a turn fails and the stream error names float32, update to 1.22.2 or open the
 model with `preferredBackend: PreferredBackend.cpu`.
 
 What changes with tools is not the number but what has to fit under it: the
@@ -1168,7 +1168,7 @@ defaults:
 For Gemma 4 that default depends on the context. Above 2,048 tokens its GPU
 attempt runs float32 activations, because at float16 its positions stop being
 distinct past about 2,048 tokens (LiteRT-LM #4001); on Android since
-`flutter_edge_ai_litertlm` 1.23.0 (1.21.0 to 1.22.1 kept the bundle's float16
+`flutter_edge_ai_litertlm` 1.22.2 (1.21.0 to 1.22.1 kept the bundle's float16
 there, since float32 failed on Adreno 8xx GPUs). An explicit
 `activationDataType` always wins.
 

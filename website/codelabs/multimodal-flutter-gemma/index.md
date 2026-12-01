@@ -431,7 +431,7 @@ the model.
 
 On a GPU, Gemma 4 with a context above 2,048 tokens runs float32 activations,
 because at float16 its positions stop being distinct past about 2,048 tokens
-(LiteRT-LM #4001); on Android since `flutter_edge_ai_litertlm` 1.23.0 (1.21.0
+(LiteRT-LM #4001); on Android since `flutter_edge_ai_litertlm` 1.22.2 (1.21.0
 to 1.22.1 kept the bundle's float16 there, since float32 failed on Adreno 8xx
 GPUs). An explicit `activationDataType` always wins.
 

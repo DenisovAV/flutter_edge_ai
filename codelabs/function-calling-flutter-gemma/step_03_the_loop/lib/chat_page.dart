@@ -96,7 +96,7 @@ class _ChatPageState extends State<ChatPage> {
       // alike, with no exception and no warning, a chat that looks alive and
       // returns filler. Asking for float32 fixes it. On Adreno 8xx GPUs,
       // flutter_edge_ai_litertlm 1.21.0 to 1.22.1 fail Gemma 4 E2B at float32
-      // at the first token (1.23.0 runs it), and FunctionGemma at float32
+      // at the first token (1.22.2 runs it), and FunctionGemma at float32
       // there is unmeasured: if a turn fails and its error names float32,
       // update or open it with `preferredBackend: PreferredBackend.cpu`.
       //

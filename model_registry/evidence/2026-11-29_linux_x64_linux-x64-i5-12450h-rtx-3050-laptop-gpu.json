@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "date": "2026-11-29",
+  "host": "linux_x64",
+  "device": "Linux x64 i5-12450H, RTX 3050 Laptop GPU",
+  "commit": "4bc566ecf7ae48495f2563cd951ee28697f0f435",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.1",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "207691315ba167e894c784db489ab740a7e3b86b8e378fa83740af263270727e",
+  "log_sha256": "8a83cd90a8700067ccab35682130f2a948ed086eb641e8eadd8f6a56dca97b81",
+  "log_url": "https://gist.github.com/samarthsinh2660/GIST_ID_PLACEHOLDER",
+  "cells": {
+    "qwen3.5-0.8b/dynamic-wi8": {
+      "gpu": [
+        "text",
+        "thinking"
+      ]
+    }
+  }
+}

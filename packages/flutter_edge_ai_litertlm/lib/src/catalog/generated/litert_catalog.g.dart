@@ -1962,7 +1962,7 @@ const _qwen3_5_0_8b$dynamicWi8 = LiteRtLmVariant._(
   modelType: ModelType.qwen35,
   runtimeDefaults: ModelRuntimeDefaults(
     maxTokens: 4096,
-    preferredBackend: PreferredBackend.gpu,
+    preferredBackend: PreferredBackend.cpu,
     supportImage: false,
     supportAudio: false,
   ),

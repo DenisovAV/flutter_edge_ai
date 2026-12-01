@@ -8440,7 +8440,7 @@
       "android_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU it answers in unrelated text (Linux Intel ADL GT2 and RTX 3050, vivo Adreno 616); the CPU and the dynamic-wi8 build are right.",
+        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, so it runs FP16.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8453,7 +8453,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU it answers in unrelated text (Linux Intel ADL GT2 and RTX 3050, vivo Adreno 616); the CPU and the dynamic-wi8 build are right.",
+        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, so it runs FP16.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8463,7 +8463,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU it answers in unrelated text (Linux Intel ADL GT2 and RTX 3050, vivo Adreno 616); the CPU and the dynamic-wi8 build are right.",
+        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, so it runs FP16.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8473,7 +8473,7 @@
       "windows_x64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU it answers in unrelated text (Linux Intel ADL GT2 and RTX 3050, vivo Adreno 616); the CPU and the dynamic-wi8 build are right.",
+        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, so it runs FP16.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8483,7 +8483,7 @@
       "linux_x64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU it answers in unrelated text (Linux Intel ADL GT2 and RTX 3050, vivo Adreno 616); the CPU and the dynamic-wi8 build are right.",
+        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, so it runs FP16.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8496,7 +8496,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU it answers in unrelated text (Linux Intel ADL GT2 and RTX 3050, vivo Adreno 616); the CPU and the dynamic-wi8 build are right.",
+        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, so it runs FP16.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8519,7 +8519,10 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "source": "PR #906, vivo_dynwi8_gpu.log",
+        "note": "Qwen3.5 0.8B dynamic-wi8 on the vivo's Adreno 616 GPU answers in repeated words after 650 s (vivo_dynwi8_gpu.log)",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
         "status": "verified",

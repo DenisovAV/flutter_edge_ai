@@ -300,3 +300,10 @@
   source: "PR #701, Gemma 3 NPU prefill chunks (LiteRT-LM#3508)"
 
 # --- Known broken ---------------------------------------------------------------
+- what: Qwen3.5 0.8B dynamic-wi8 on the vivo's Adreno 616 GPU answers in repeated words after 650 s (vivo_dynwi8_gpu.log)
+  variants: [qwen3.5-0.8b/dynamic-wi8]
+  hosts: [android_arm64]
+  backends: [gpu]
+  status: broken
+  source: "PR #906, vivo_dynwi8_gpu.log"
+  issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865

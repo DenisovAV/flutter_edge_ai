@@ -113,4 +113,7 @@ ArtifactBytes createArtifactBytes(
 }
 
 /// Only macOS has a home-directory container (design 4.3).
-String? macHomeDirectory() => null;
+Future<String?> macHomeDirectory() async => null;
+
+/// The web keeps no legacy-root file to rebuild a record for.
+bool rebuildsLegacyRecords() => false;

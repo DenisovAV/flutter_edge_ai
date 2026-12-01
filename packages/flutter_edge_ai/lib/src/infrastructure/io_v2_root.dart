@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/v2_root.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:path_provider_windows/path_provider_windows.dart';
 
 /// The channel core's slim native plugin hosts.
 const MethodChannel _bundledChannel = MethodChannel('flutter_gemma_bundled');
@@ -19,6 +20,12 @@ Future<void> Function(String path)? debugExcludeFromBackup;
 @visibleForTesting
 Future<String> Function()? debugV2RootPath;
 
+/// KNOWNFOLDERID FOLDERID_RoamingAppData and FOLDERID_LocalAppData (the
+/// values of path_provider_windows' `WindowsKnownFolder`, whose library the
+/// analyzer resolves to a stub off Windows).
+const String _roamingAppData = '{3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}';
+const String _localAppData = '{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}';
+
 /// The directory under each platform's base that holds the v2 root.
 const String v2RootDirectoryName = 'flutter_edge_ai';
 
@@ -28,7 +35,7 @@ const String v2RootDirectoryName = 'flutter_edge_ai';
 /// - iOS, macOS: `<Application Support>/flutter_edge_ai`, with
 ///   `NSURLIsExcludedFromBackupKey` set on it at every [open];
 /// - Linux: `<application support>/flutter_edge_ai`;
-/// - Windows: `%LOCALAPPDATA%\<company>\<product>\flutter_edge_ai`
+/// - Windows: `<Local AppData>\flutter_edge_ai\<company>\<product>`
 ///   ([windowsV2RootPath]).
 final class IoV2Root implements V2Root {
   IoV2Root({
@@ -83,13 +90,22 @@ Future<String> defaultV2RootPath() async {
     }
     return p.join(noBackup, v2RootDirectoryName);
   }
-  final support = (await getApplicationSupportDirectory()).path;
   if (Platform.isWindows) {
+    final windows = PathProviderWindows();
+    // The real getPath answers null when the shell does not (the stub the
+    // analyzer reads off Windows says String).
+    final dynamic roaming = await windows.getPath(_roamingAppData);
+    final dynamic local = await windows.getPath(_localAppData);
+    if (roaming is! String || local is! String) {
+      throw StateError('Windows did not answer the AppData known folders');
+    }
     return windowsV2RootPath(
-      applicationSupport: support,
-      environment: Platform.environment,
+      applicationSupport: (await getApplicationSupportDirectory()).path,
+      roamingAppData: roaming,
+      localAppData: local,
     );
   }
+  final support = (await getApplicationSupportDirectory()).path;
   return p.join(support, v2RootDirectoryName);
 }
 
@@ -98,38 +114,31 @@ Future<String> defaultV2RootPath() async {
 Future<void> setExcludedFromBackup(String path) =>
     _bundledChannel.invokeMethod<void>('setExcludedFromBackup', {'path': path});
 
-/// The Windows v2 root: the per-app segments path_provider derives for
-/// [applicationSupport] (`%APPDATA%\<company>\<product>`), under Local
-/// AppData instead of Roaming, which a domain may sync.
+/// The Windows v2 root,
+/// `<Local AppData>\flutter_edge_ai\<company>\<product>`.
 ///
-/// Local AppData is `LOCALAPPDATA` when it is absolute, else
-/// `USERPROFILE\AppData\Local`; the per-app segments are [applicationSupport]
-/// relative to `APPDATA`, or its last two segments when it is not under
-/// `APPDATA`. Without either base the root stays under
-/// [applicationSupport], the last resort of the legacy root's chain too.
+/// The per-app segments are the ones path_provider derives for
+/// [applicationSupport] (`<Roaming AppData>\<company>\<product>`, from the
+/// executable's version resource), or its last two segments when it is not
+/// under [roamingAppData]. Under Local AppData, never Roaming, which a domain
+/// may sync; and outside path_provider's application cache directory
+/// (`<Local AppData>\<company>\<product>`), which apps and tools empty as a
+/// cache, and where EmbeddingGemma 2 keeps its weight cache. The known
+/// folders come from the shell, never from environment variables.
 String windowsV2RootPath({
   required String applicationSupport,
-  required Map<String, String> environment,
+  required String roamingAppData,
+  required String localAppData,
 }) {
   final win = p.windows;
-  String? absolute(String? value) =>
-      value != null && value.isNotEmpty && win.isAbsolute(value) ? value : null;
-  final local =
-      absolute(environment['LOCALAPPDATA']) ??
-      switch (absolute(environment['USERPROFILE'])) {
-        final profile? => win.join(profile, 'AppData', 'Local'),
-        null => null,
-      };
-  if (local == null) {
-    return win.join(applicationSupport, v2RootDirectoryName);
-  }
-  final roaming = absolute(environment['APPDATA']);
   final List<String> segments;
-  if (roaming != null && win.isWithin(roaming, applicationSupport)) {
-    segments = win.split(win.relative(applicationSupport, from: roaming));
+  if (win.isWithin(roamingAppData, applicationSupport)) {
+    segments = win.split(
+      win.relative(applicationSupport, from: roamingAppData),
+    );
   } else {
     final all = win.split(applicationSupport);
     segments = all.length > 2 ? all.sublist(all.length - 2) : all.sublist(1);
   }
-  return win.joinAll([local, ...segments, v2RootDirectoryName]);
+  return win.joinAll([localAppData, v2RootDirectoryName, ...segments]);
 }

@@ -373,7 +373,8 @@ class ServiceRegistry {
             v2Root,
           ),
       v2Root: v2Root,
-      macHome: platform.macHomeDirectory(),
+      macHome: platform.macHomeDirectory,
+      rebuildLegacyRecords: platform.rebuildsLegacyRecords(),
     );
     _modelRepository = BookkeptModelRepository(records, _installStorage);
     _activeIdentities =

@@ -5,6 +5,7 @@ library;
 
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../infrastructure/io_artifact_bytes.dart';
 import '../../infrastructure/io_v2_root.dart';
@@ -59,7 +60,19 @@ ArtifactBytes createArtifactBytes(
   v2Root: v2Root,
 );
 
-/// The home directory on macOS, the container of a non-sandboxed app's
-/// `fromFile` sources in `idv1` (design 4.3); null elsewhere.
-String? macHomeDirectory() =>
-    Platform.isMacOS ? Platform.environment['HOME'] : null;
+/// The home directory of a non-sandboxed macOS app, the container of its
+/// `fromFile` sources in `idv1` (design 4.3); null elsewhere and in a
+/// sandbox (whose container `idv1` recognises by its path). Read from
+/// path_provider's Application Support
+/// (`<home>/Library/Application Support/<bundle id>`), never from `HOME`, which a launcher can set.
+Future<String?> macHomeDirectory() async {
+  if (!Platform.isMacOS) return null;
+  final support = (await getApplicationSupportDirectory()).path;
+  if (support.contains('/Library/Containers/')) return null;
+  final library = support.indexOf('/Library/Application Support');
+  return library > 0 ? support.substring(0, library) : null;
+}
+
+/// Whether a lost record of a file in the legacy root may be rebuilt from
+/// its manifest: not on Windows, whose legacy root every app shares.
+bool rebuildsLegacyRecords() => !Platform.isWindows;

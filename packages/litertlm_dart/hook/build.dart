@@ -181,7 +181,9 @@ final _litertlmBundle = _NativeBundle(
   // now fails at engine create, and litert_lm_engine_create creates the
   // engine again with a lower OpenCL work-group limit. libLiteRtLm.so
   // changes; the other four Android files and the six other archives are
-  // byte-identical to 0.20.0.
+  // byte-identical to 0.20.0. Like 0.20.0, it has no SwiftPM companion zips:
+  // there is no macOS companion from 0.20.0 (the notes on the 0.18 and 0.19
+  // tags below describe those releases).
   //
   // 0.20.0: LiteRT-LM v0.20.0 (95df4c2a, LiteRT bf49eb62), C API 1.1, built
   // from branch feat/litertlm-0.20 at c603c38b5 (Linux and Windows: CI run
@@ -238,8 +240,8 @@ final _litertlmBundle = _NativeBundle(
   // longer (7271 tokens: 21.4-22.7 s -> 31.3-32.2 s), its decode 3-4% less
   // time; E2B and EmbeddingGemma 2 unchanged. The other 23 Windows files and
   // the six other archives are byte-identical to 0.18.0-g.
-  // The release also carries the two macOS SwiftPM companion zips
-  // (macos/flutter_edge_ai_litertlm/Package.swift), packaged for this tag from
+  // That release also carried the two macOS SwiftPM companion zips (then in
+  // macos/flutter_edge_ai_litertlm/Package.swift), packaged for its tag from
   // the same macOS archive.
   //
   // 0.18.0-g changes the Windows archive and nothing else: the Intel NPU

@@ -1598,31 +1598,29 @@ changes. FP32 costs first-token time (1.5 s against 3.8 s on that Intel
 prompt) and GPU memory; on older versions pass
 `activationDataType: ActivationDataType.float32` to `getActiveModel` yourself.
 
-On Android this package does not switch Gemma 4 to float32 by itself (since
-1.21.0; the FunctionGemma rule above still applies):
-with the current native build, float32 fails at the first token on Adreno 8xx
-GPUs (a Galaxy S25 Ultra: `Invalid work group size` in the native log), at
-any `maxTokens`, so a Gemma 4 GPU load above 2,048 tokens keeps the file's
-float16 and prints one WARNING line, in release builds too. `activationDataType:
-ActivationDataType.float32` still asks for it, but do not ask on an Adreno 8xx
-GPU; if a turn then fails with `Stream error: INTERNAL`, the error names
-float32 as the likely cause.
+Android follows the same rule from 1.23.0 (`litertlm_dart` 0.20.0+4). From
+1.21.0 to 1.22.1 this package kept Gemma 4 at the file's float16 there and
+printed one WARNING line, because float32 failed at the first token on Adreno
+8xx GPUs (a Galaxy S25 Ultra: `Invalid work group size` in the native log).
+The native build of 1.23.0 loads and answers at float32 on an Adreno 830, an
+Adreno 610 and a Mali-G715.
 
 ### Gemma 4 on an Adreno GPU fails at the first token
 
-Symptom: an Android GPU load succeeds, then the first turn fails with
-`Stream error: INTERNAL … Failed to invoke the compiled model`, and logcat
-shows `Invalid work group size` from `delegate_opencl.cc`.
+Symptom (1.22.1 and older): an Android GPU load succeeds, then the first turn
+fails with `Stream error: INTERNAL … Failed to invoke the compiled model`, and
+logcat shows `Invalid work group size` from `delegate_opencl.cc`.
 
-Cause: with the current native build, LiteRT's GPU kernels ask for more work
-items than some Adreno GPUs allow: an Adreno 610 at the default half precision
+Cause: some LiteRT GPU kernels ask for more work items than the compiled
+kernel allows on some Adreno GPUs: an Adreno 610 at the default half precision
 (a Galaxy A05s at `maxTokens` 4096;
-[LiteRT #12075](https://github.com/google-ai-edge/LiteRT/pull/12075)) and
-an Adreno 830 at `ActivationDataType.float32` (a Galaxy S25 Ultra). Since 1.21.0
-the error message names this.
+[LiteRT #12075](https://github.com/google-ai-edge/LiteRT/pull/12075)) and an
+Adreno 830 at `ActivationDataType.float32` (a Galaxy S25 Ultra).
 
-Fix: load the model on the CPU (`preferredBackend: PreferredBackend.cpu`). A
-future native build is expected to fix it.
+Fix: update to 1.23.0 (`litertlm_dart` 0.20.0+4). Its engine create lowers the
+work-group limit and creates the engine again; both phones then load and
+answer. On an older version, load the model on the CPU
+(`preferredBackend: PreferredBackend.cpu`).
 
 ### `Qwen3-0.6B.litertlm` fails to load
 

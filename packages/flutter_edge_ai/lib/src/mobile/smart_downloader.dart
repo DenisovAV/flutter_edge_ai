@@ -502,7 +502,8 @@ class SmartDownloader {
   /// Each update must carry the [Task] the download enqueued, unchanged or a
   /// `copyWith` of it: a download takes only the updates of its own task, by
   /// id and creation time ([isUpdateOf]). One whose task was rebuilt is
-  /// dropped with a warning, and the download waits for its watchdog.
+  /// dropped with a warning; a fresh download has no watchdog, so it then
+  /// waits until it is cancelled.
   ///
   /// The hub should forward each update as it arrives — directly or through
   /// further streams, but not after a timer or other I/O. On Android core
@@ -586,7 +587,13 @@ class SmartDownloader {
     unawaited(controller?.close());
   }
 
-  static void _absorb(TaskUpdate update) {}
+  /// The silent sink: nothing reaches the host, but a status update goes to
+  /// the capture of background completions. background_downloader does not
+  /// store an update a callback received, so a download that completes between
+  /// `reset()`/`dispose()` and the next `initialize()` would otherwise be lost
+  /// for good (#873).
+  static void _absorb(TaskUpdate update) =>
+      _backgroundCompletions.keepAbsorbed(update);
 
   @visibleForTesting
   static void resetDownloadUpdatesStreamConfig() => clearConfiguration();
@@ -663,17 +670,23 @@ class SmartDownloader {
   /// [_downloadListeners] while listened to.
   ///
   /// An update for the same id from a task created at another time is dropped,
-  /// with one warning per download: an earlier task's stored update, or a hub
-  /// that forwards a `Task` it rebuilt (the download then waits for its
-  /// watchdog). When the last listener for the id stops before its task
-  /// reached a final state — `FlutterEdgeAi.reset()`/`dispose()` closed the
-  /// stream — the claim on the id is released, so that a completion of the
-  /// still-running native task is kept for the next install (#873).
+  /// with one warning per download: an earlier task's stored update, or —
+  /// when a hub is configured — a hub that forwards a `Task` it rebuilt. A
+  /// fresh download has no watchdog, so with such a hub it waits until it is
+  /// cancelled.
+  ///
+  /// When the last listener for the id stops before it saw its task
+  /// `complete`, the claim on the id is released (#873): the native task may
+  /// still finish, and its completion is then kept for the next install. That
+  /// happens on `FlutterEdgeAi.reset()`/`dispose()` (the stream is closed), a
+  /// user cancel, the watchdog, a failed enqueue, and a download that failed
+  /// for good. A `failed` that core resumes is not the end: the resumed task is
+  /// the same `Task`, under the same listener.
   static Stream<TaskUpdate> _updatesOf(Task task) {
     final source = _resolveUpdatesStream();
     StreamSubscription<TaskUpdate>? subscription;
     var counted = false;
-    var finished = false;
+    var completed = false;
     var warned = false;
     late final StreamController<TaskUpdate> controller;
     controller = StreamController<TaskUpdate>(
@@ -690,19 +703,26 @@ class SmartDownloader {
         subscription = source.listen(
           (update) {
             if (isUpdateOf(update, task)) {
-              if (update is TaskStatusUpdate && update.status.isFinalState) {
-                finished = true;
+              if (update is TaskStatusUpdate &&
+                  update.status == TaskStatus.complete) {
+                completed = true;
               }
               controller.add(update);
             } else if (!warned && update.task.taskId == task.taskId) {
               warned = true;
+              final created =
+                  'its task was created at '
+                  '${update.task.creationTime.toIso8601String()}, this '
+                  'download\'s at ${task.creationTime.toIso8601String()}';
               warnInRelease(
-                'ignored an update for download ${task.taskId}: its task was '
-                'created at ${update.task.creationTime.toIso8601String()}, '
-                'this download\'s at ${task.creationTime.toIso8601String()}. '
-                'Either an earlier task under the same id, or a download hub '
-                'that forwards a Task it rebuilt: forward the Task the update '
-                'came with (see downloadUpdatesStream).',
+                _configuredDownloadUpdatesStream == null
+                    ? 'ignored an update for download ${task.taskId}: '
+                          '$created. It is an earlier task\'s stored update.'
+                    : 'ignored an update for download ${task.taskId}: '
+                          '$created. Either an earlier task under the same '
+                          'id, or the download hub forwards a Task it '
+                          'rebuilt: forward the Task the update came with '
+                          '(see downloadUpdatesStream).',
               );
             }
           },
@@ -718,7 +738,7 @@ class SmartDownloader {
             _downloadListeners[task.taskId] = left;
           } else {
             _downloadListeners.remove(task.taskId);
-            if (!finished) _backgroundCompletions.release(task.taskId);
+            if (!completed) _backgroundCompletions.release(task.taskId);
           }
         }
         return subscription?.cancel();
@@ -796,6 +816,33 @@ class SmartDownloader {
         await FileDownloader().taskForId(taskId) != null,
     cancelToken: cancelToken,
   );
+
+  /// Gives back a completion [completedWhileAway] returned for [url] and
+  /// [targetPath], when the install that took it was cancelled before it
+  /// recorded the file ([BackgroundCompletions.putBack]). Never throws.
+  static Future<void> putBackCompletion(
+    String url,
+    String targetPath, {
+    required int totalBytes,
+    required String statedBy,
+  }) async {
+    try {
+      backgroundCompletions.putBack(
+        await taskIdFor(targetPath),
+        BackgroundCompletion(
+          url: url,
+          totalBytes: totalBytes,
+          statedBy: statedBy,
+        ),
+      );
+    } catch (error, stackTrace) {
+      warnInRelease(
+        'keeping the finished download of ${p.basename(targetPath)} for the '
+        'next install failed (${describeError(error)}).',
+        stackTrace,
+      );
+    }
+  }
 
   /// [completedWhileAway] with [isAndroid] in place of `Platform.isAndroid`
   /// and [isActive] in place of `FileDownloader().taskForId`.

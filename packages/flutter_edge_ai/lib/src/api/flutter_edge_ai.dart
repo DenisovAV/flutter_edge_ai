@@ -231,8 +231,8 @@ class FlutterEdgeAi {
     /// unchanged, or as a `copyWith` of it, which keeps its `taskId` and
     /// `creationTime`. On iOS and Android a download takes only the updates of
     /// its own task, by both; an update whose task was rebuilt (a new
-    /// `creationTime`) is ignored with a warning, and that download waits for
-    /// its watchdog.
+    /// `creationTime`) is ignored with a warning. A fresh download has no
+    /// watchdog, so it then waits until it is cancelled.
     ///
     /// A hub must forward each update as it arrives, not after a timer or
     /// other I/O. On Android flutter_edge_ai calls

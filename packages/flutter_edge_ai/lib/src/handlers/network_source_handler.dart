@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/handlers/source_handler.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
@@ -176,7 +178,8 @@ class NetworkSourceHandler implements SourceHandler {
   /// The URL is printed without its query ([urlForLog]), which can carry a
   /// token. Throws [DownloadCancelledException] when [cancelToken] was
   /// cancelled before the lookup, during it (at once, not when the lookup
-  /// ends), or before the file could be recorded.
+  /// ends), or before the file could be recorded. A completion the lookup
+  /// handed out before the cancel is given back ([CompletedDownloads.putBack]).
   Future<bool> _finishedWhileClosed(
     String url,
     String targetPath, {
@@ -191,19 +194,42 @@ class NetworkSourceHandler implements SourceHandler {
       targetPath,
       cancelToken: cancelToken,
     );
-    // A cancel during that wait ends the install at once; the lookup carries
-    // on and leaves the evidence for the next install.
-    final completion = cancelToken == null
-        ? await lookup
-        : await Future.any([
-            lookup,
-            cancelToken.whenCancelled.then((_) {
-              cancelToken.throwIfCancelled();
-              return null;
-            }),
-          ]);
+    // A cancel during that wait ends the install at once. The lookup carries
+    // on: it keeps the evidence itself, and gives back what it hands out after
+    // the cancel all the same.
+    final ({int totalBytes, String statedBy})? completion;
+    if (cancelToken == null) {
+      completion = await lookup;
+    } else {
+      try {
+        completion = await Future.any([
+          lookup,
+          cancelToken.whenCancelled.then((_) {
+            cancelToken.throwIfCancelled();
+            return null;
+          }),
+        ]);
+      } on DownloadCancelledException {
+        unawaited(
+          lookup.then((handedOut) async {
+            if (handedOut != null) {
+              await completed.putBack(url, targetPath, handedOut);
+            }
+          }),
+        );
+        rethrow;
+      }
+    }
     if (completion == null) return false;
-    final size = await fileSystem.getFileSize(targetPath);
+    final int size;
+    try {
+      size = await fileSystem.getFileSize(targetPath);
+      cancelToken?.throwIfCancelled();
+    } on DownloadCancelledException {
+      // Cancelled after the lookup handed the evidence out: give it back.
+      await completed.putBack(url, targetPath, completion);
+      rethrow;
+    }
     final what =
         '$targetPath (${urlForLog(url)}) finished downloading while '
         'the app was closed; the file is $size bytes, the response stated '
@@ -212,7 +238,6 @@ class NetworkSourceHandler implements SourceHandler {
       _notice('$what: downloading it again.');
       return false;
     }
-    cancelToken?.throwIfCancelled();
     _notice('$what: recording it instead of downloading again.');
     return true;
   }

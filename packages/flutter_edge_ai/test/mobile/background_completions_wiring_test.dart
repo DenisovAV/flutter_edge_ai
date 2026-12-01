@@ -66,16 +66,18 @@ void _deliver(TaskUpdate update) => update is TaskStatusUpdate
 
 Future<bool> _inactive(String _) async => false;
 
-/// The tasks core enqueues, from here to the end of the test. The native side
-/// takes each task and does nothing with it; no task exists before.
+/// The tasks core enqueues, from here to the end of the test, a resume
+/// included (background_downloader resumes through `enqueue` with the resume
+/// data). The native side takes each task and does nothing with it; no task
+/// exists before.
 List<Task> _captureEnqueues() {
   final enqueued = <Task>[];
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(_nativeChannel, (call) async {
     if (call.method == 'enqueue') {
-      final [json, _] = call.arguments as List<Object?>;
-      enqueued.add(Task.createFromJsonString(json! as String));
+      final json = (call.arguments as List<Object?>).first! as String;
+      enqueued.add(Task.createFromJsonString(json));
       return true;
     }
     return null;
@@ -85,8 +87,8 @@ List<Task> _captureEnqueues() {
 }
 
 /// Lets core's download run until it has enqueued its task.
-Future<void> _untilEnqueued(List<Task> enqueued) async {
-  for (var i = 0; i < 50 && enqueued.isEmpty; i++) {
+Future<void> _untilEnqueued(List<Task> enqueued, {int count = 1}) async {
+  for (var i = 0; i < 50 && enqueued.length < count; i++) {
     await pumpEventQueue();
   }
 }
@@ -130,6 +132,18 @@ final class _OnAndroid implements CompletedDownloads {
         ? null
         : (totalBytes: completion.totalBytes, statedBy: completion.statedBy);
   }
+
+  @override
+  Future<void> putBack(
+    String url,
+    String targetPath,
+    ({int totalBytes, String statedBy}) completion,
+  ) => SmartDownloader.putBackCompletion(
+    url,
+    targetPath,
+    totalBytes: completion.totalBytes,
+    statedBy: completion.statedBy,
+  );
 }
 
 void main() {
@@ -309,6 +323,26 @@ void main() {
       );
     });
 
+    test('a completion given back for a path is found by the next install '
+        'of it', () async {
+      final target = '$support/model.litertlm';
+      SmartDownloader.debugResetBackgroundCompletions(resume: () async {});
+      await SmartDownloader.putBackCompletion(
+        _url,
+        target,
+        totalBytes: 2048,
+        statedBy: 'Content-Length',
+      );
+      final completion = await SmartDownloader.debugCompletedWhileAway(
+        _url,
+        target,
+        isAndroid: true,
+        isActive: _inactive,
+      );
+      expect(completion?.totalBytes, 2048);
+      expect(completion?.statedBy, 'Content-Length');
+    });
+
     test('a lookup that fails is printed in release builds, with its stack '
         'trace, and is no evidence', () async {
       final target = '$support/model.litertlm';
@@ -485,56 +519,117 @@ void main() {
       );
     });
 
-    test('FlutterEdgeAi.reset() during a download: the task completes after '
-        're-initialisation, and the next install of that URL records it '
-        'without enqueuing', () async {
+    // FlutterEdgeAi.reset() resets the registry, and initialize() sets it up
+    // again. The handler is the registry's, but past the Android gate: these
+    // tests run on the host.
+    NetworkSourceHandler handler() {
+      final registry = ServiceRegistry.instance;
+      return NetworkSourceHandler(
+        downloadService: registry.downloadService,
+        fileSystem: registry.fileSystemService,
+        repository: registry.modelRepository,
+        completedDownloads: const _OnAndroid(),
+      );
+    }
+
+    final source = NetworkSource(_url);
+
+    /// An install of [source] downloading, its task enqueued: the tasks
+    /// enqueued, the target path, and the error the install ends with.
+    Future<(List<Task>, String, Object? Function())> downloading() async {
       await SmartDownloader.backgroundCompletions.reconcile();
       await ServiceRegistry.initialize();
-      // The registry's handler, but past the Android gate: these tests run
-      // on the host.
-      NetworkSourceHandler handler() {
-        final registry = ServiceRegistry.instance;
-        return NetworkSourceHandler(
-          downloadService: registry.downloadService,
-          fileSystem: registry.fileSystemService,
-          repository: registry.modelRepository,
-          completedDownloads: const _OnAndroid(),
-        );
-      }
-
-      final source = NetworkSource(_url);
       final target = await ServiceRegistry.instance.fileSystemService
           .getWriteTargetPath('model.litertlm');
       final enqueued = _captureEnqueues();
-
-      // An install is downloading ...
       Object? error;
-      final first = handler()
+      final install = handler()
           .installWithProgress(source)
           .listen((_) {}, onError: (Object e) => error = e);
-      addTearDown(first.cancel);
+      addTearDown(install.cancel);
       await _untilEnqueued(enqueued);
       expect(enqueued, hasLength(1));
+      return (enqueued, target, () => error);
+    }
 
-      // ... when the host resets (FlutterEdgeAi.reset() resets the registry)
-      // and initialises again. The native task runs on.
-      ServiceRegistry.reset();
-      await pumpEventQueue();
-      expect(error, isA<DownloadUpdatesReleasedException>());
-      await ServiceRegistry.initialize();
-
-      // It finishes, with nobody listening to it.
-      File(target).writeAsBytesSync(List.filled(2048, 0));
-      _deliver(_completeOf(enqueued.single));
-      await pumpEventQueue();
-
-      // The next install of that URL records it.
+    /// The next install of [source] records the file at [target], with no
+    /// task enqueued beyond [enqueuedSoFar].
+    Future<void> expectRecorded(
+      String target,
+      List<Task> enqueued,
+      int enqueuedSoFar,
+    ) async {
       await handler().install(source);
-      expect(enqueued, hasLength(1));
+      expect(enqueued, hasLength(enqueuedSoFar));
       final record = await ServiceRegistry.instance.modelRepository.loadModel(
         'model.litertlm',
       );
       expect(record?.sizeBytes, 2048);
+    }
+
+    test('FlutterEdgeAi.reset() during a download: the task completes after '
+        're-initialisation, and the next install of that URL records it '
+        'without enqueuing', () async {
+      final (enqueued, target, error) = await downloading();
+      ServiceRegistry.reset();
+      await pumpEventQueue();
+      expect(error(), isA<DownloadUpdatesReleasedException>());
+      await ServiceRegistry.initialize();
+
+      // The native task runs on and finishes, with nobody listening to it.
+      File(target).writeAsBytesSync(List.filled(2048, 0));
+      _deliver(_completeOf(enqueued.single));
+      await pumpEventQueue();
+      await expectRecorded(target, enqueued, 1);
+    });
+
+    test('... and when it completes before initialize(): core\'s silent '
+        'callback hands it to the capture, as background_downloader will not '
+        'store it', () async {
+      final (enqueued, target, error) = await downloading();
+      ServiceRegistry.reset();
+      await pumpEventQueue();
+      expect(error(), isA<DownloadUpdatesReleasedException>());
+
+      File(target).writeAsBytesSync(List.filled(2048, 0));
+      _deliver(_completeOf(enqueued.single));
+      await pumpEventQueue();
+
+      await ServiceRegistry.initialize();
+      await expectRecorded(target, enqueued, 1);
+    });
+
+    test('a failed task that core resumed, then FlutterEdgeAi.reset(): the '
+        'resumed task\'s completion is kept for the next install', () async {
+      final (enqueued, target, error) = await downloading();
+      final task = enqueued.single;
+
+      // It fails, and core resumes the same Task. background_downloader
+      // clears a failed task's resume data while it processes the update, so
+      // the data core's handler finds is stored after that, before the
+      // handler runs.
+      _deliver(TaskStatusUpdate(task, TaskStatus.failed));
+      await FileDownloader().downloaderForTesting.setResumeData(
+        ResumeData(task, 'partial', 1024),
+      );
+      await _untilEnqueued(enqueued, count: 2);
+      expect(enqueued, hasLength(2));
+      expect(
+        isUpdateOf(TaskStatusUpdate(enqueued.last, TaskStatus.running), task),
+        isTrue,
+      );
+      _deliver(TaskStatusUpdate(task, TaskStatus.running));
+      await pumpEventQueue();
+
+      ServiceRegistry.reset();
+      await pumpEventQueue();
+      expect(error(), isA<DownloadUpdatesReleasedException>());
+      await ServiceRegistry.initialize();
+
+      File(target).writeAsBytesSync(List.filled(2048, 0));
+      _deliver(_completeOf(task));
+      await pumpEventQueue();
+      await expectRecorded(target, enqueued, 2);
     });
 
     test('after a release, listens again to the next fan-out core makes, '
@@ -679,8 +774,34 @@ void main() {
         allOf(
           startsWith('[flutter_edge_ai] WARNING: '),
           contains('ignored an update for download'),
-          contains('a download hub that forwards a Task it rebuilt'),
+          contains('the download hub forwards a Task it rebuilt'),
           contains('downloadUpdatesStream'),
+        ),
+      );
+    });
+
+    test('without a hub, the warning names only an earlier task\'s stored '
+        'update', () async {
+      final target = '$support/model.litertlm';
+      final enqueued = _captureEnqueues();
+      final lines = await _printed(() async {
+        final subscription = SmartDownloader.downloadWithProgress(
+          url: _url,
+          targetPath: target,
+        ).listen((_) {}, onError: (_) {});
+        addTearDown(subscription.cancel);
+        await _untilEnqueued(enqueued);
+        _deliver(
+          _complete(enqueued.single.taskId, creationTime: DateTime(2026, 11)),
+        );
+        await pumpEventQueue();
+      });
+      expect(
+        lines.single,
+        allOf(
+          contains('ignored an update for download'),
+          contains("It is an earlier task's stored update."),
+          isNot(contains('hub')),
         ),
       );
     });

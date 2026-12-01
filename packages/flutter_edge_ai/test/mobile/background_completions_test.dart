@@ -301,6 +301,54 @@ void main() {
       );
     });
 
+    test('a completion core\'s silent callback absorbed after a reset is '
+        'kept', () async {
+      final h = _harness([]);
+      await h.completions.reconcile();
+      h.completions.keepAbsorbed(_complete());
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        isNotNull,
+      );
+    });
+
+    test('putBack: a completion given back is there for the next install; '
+        'not when core claimed the id since, nor over a newer one', () async {
+      final h = _harness([_complete()]);
+      final taken = await h.completions.takeFor(
+        'model',
+        _url,
+        isActive: _inactive,
+      );
+      expect(taken, isNotNull);
+      h.completions.putBack('model', taken!);
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        same(taken),
+      );
+
+      h.completions
+        ..claim('model')
+        ..putBack('model', taken);
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        isNull,
+      );
+
+      h.completions.release('model');
+      h.stream().add(_complete(headers: const {'content-length': '4096'}));
+      await pumpEventQueue();
+      h.completions.putBack('model', taken);
+      expect(
+        (await h.completions.takeFor(
+          'model',
+          _url,
+          isActive: _inactive,
+        ))?.totalBytes,
+        4096,
+      );
+    });
+
     test('moves to the new stream when core\'s changes', () async {
       final h = _harness([]);
       await h.completions.reconcile();

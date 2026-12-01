@@ -36,6 +36,14 @@ final class _Completed implements CompletedDownloads {
   final Future<void>? answer;
   final asked = <(String, String)>[];
   final tokens = <CancelToken?>[];
+  final givenBack = <(String, String, _Completion)>[];
+
+  @override
+  Future<void> putBack(
+    String url,
+    String targetPath,
+    _Completion completion,
+  ) async => givenBack.add((url, targetPath, completion));
 
   @override
   Future<_Completion?> completedWhileAway(
@@ -337,7 +345,47 @@ void main() {
       expect(answer.isCompleted, isFalse);
       expect(saved, isEmpty);
       expectNoDownload();
+
+      // What the lookup hands out after the cancel is given back.
+      expect(completed.givenBack, isEmpty);
       answer.complete();
+      await pumpEventQueue();
+      expect(completed.givenBack, [(_url, _path, _stated)]);
+    });
+
+    test('cancelled after the lookup handed the completion out (during the '
+        'size check): given back, not recorded', () async {
+      final token = CancelToken();
+      final completed = _Completed(_stated);
+      when(() => files.getFileSize(_path)).thenAnswer((_) async {
+        token.cancel('user');
+        return 2048;
+      });
+      await expectLater(
+        NetworkSourceHandler(
+          downloadService: downloads,
+          fileSystem: files,
+          repository: repository,
+          completedDownloads: completed,
+        ).install(_source, cancelToken: token),
+        throwsA(isA<DownloadCancelledException>()),
+      );
+      expect(completed.givenBack, [(_url, _path, _stated)]);
+      expect(saved, isEmpty);
+      expectNoDownload();
+    });
+
+    test('not cancelled: nothing given back', () async {
+      final completed = _Completed(_stated);
+      when(() => files.getFileSize(_path)).thenAnswer((_) async => 2048);
+      await NetworkSourceHandler(
+        downloadService: downloads,
+        fileSystem: files,
+        repository: repository,
+        completedDownloads: completed,
+      ).install(_source, cancelToken: CancelToken());
+      expect(completed.givenBack, isEmpty);
+      expect(saved, hasLength(1));
     });
 
     test('installWithProgress cancelled during the lookup: an error, no 100, '

@@ -24,4 +24,13 @@ abstract interface class CompletedDownloads {
     String targetPath, {
     CancelToken? cancelToken,
   });
+
+  /// Gives back [completion], which [completedWhileAway] returned for [url]
+  /// and [targetPath], when the install was cancelled before it recorded the
+  /// file: the next install can still use it. Never throws.
+  Future<void> putBack(
+    String url,
+    String targetPath,
+    ({int totalBytes, String statedBy}) completion,
+  );
 }

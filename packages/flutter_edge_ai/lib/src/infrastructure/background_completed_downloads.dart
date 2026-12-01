@@ -22,4 +22,16 @@ final class BackgroundCompletedDownloads implements CompletedDownloads {
         ? null
         : (totalBytes: completion.totalBytes, statedBy: completion.statedBy);
   }
+
+  @override
+  Future<void> putBack(
+    String url,
+    String targetPath,
+    ({int totalBytes, String statedBy}) completion,
+  ) => SmartDownloader.putBackCompletion(
+    url,
+    targetPath,
+    totalBytes: completion.totalBytes,
+    statedBy: completion.statedBy,
+  );
 }

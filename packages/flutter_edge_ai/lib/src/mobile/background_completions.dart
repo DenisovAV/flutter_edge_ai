@@ -200,11 +200,27 @@ final class BackgroundCompletions {
     _byTaskId.remove(taskId);
   }
 
-  /// The last download listener for [taskId] stopped before its task reached
-  /// a final state — `FlutterEdgeAi.reset()`/`dispose()` closed the stream it
-  /// listened to — while the native task may still finish: its completion is
-  /// kept again, for the next install.
+  /// The last download listener for [taskId] stopped before it saw its task
+  /// complete — `FlutterEdgeAi.reset()`/`dispose()` closed the stream it
+  /// listened to, a user cancelled, the watchdog fired, the enqueue failed, or
+  /// the download failed for good — while the native task may still finish:
+  /// its completion is kept again, for the next install.
   void release(String taskId) => _claimed.remove(taskId);
+
+  /// An update core's silent group callback received after
+  /// `FlutterEdgeAi.reset()`/`dispose()`, when nothing listens and
+  /// background_downloader will not store it: a completion in it is kept as if
+  /// the capture had heard it.
+  void keepAbsorbed(TaskUpdate update) => _keep(update);
+
+  /// Puts back [completion], which [takeFor] gave out for [taskId], when the
+  /// install that took it was cancelled before it could record the file. Not
+  /// when core has enqueued or attached to a download for [taskId] since, or
+  /// a newer completion was kept for it.
+  void putBack(String taskId, BackgroundCompletion completion) {
+    if (_claimed.contains(taskId)) return;
+    _byTaskId.putIfAbsent(taskId, () => completion);
+  }
 
   /// Whether a stream is listened to now.
   @visibleForTesting

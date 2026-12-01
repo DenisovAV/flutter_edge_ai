@@ -108,7 +108,8 @@ Object? _sorted(Object? value) => switch (value) {
 /// (`/Users/<user>/Library/Containers/<bundle id>/Data`), or, on
 /// non-sandboxed macOS, [macHome]. A source inside one is
 /// `container:<relative>`, so it keeps its id when iOS gives the app a new
-/// container. Everything else, App Group paths included, is `abs:<path>`.
+/// container. Everything else, App Group paths included, is `abs:<path>`,
+/// with Android's two spellings of one directory made one.
 /// The relative part is used byte for byte: NFC and NFD spellings of one
 /// name give two ids.
 String canonicalFilePath(String path, {String? macHome}) {
@@ -124,7 +125,23 @@ String canonicalFilePath(String path, {String? macHome}) {
       return 'container:${path.substring(home.length + 1)}';
     }
   }
-  return 'abs:$path';
+  return 'abs:${_androidAlias(path)}';
+}
+
+/// One spelling for each Android path that has two: an app's data
+/// directory (`/data/data/<pkg>` is `/data/user/0/<pkg>` for the primary
+/// user) and the primary shared storage (`/sdcard` is
+/// `/storage/emulated/0`).
+String _androidAlias(String path) {
+  for (final (alias, canonical) in const [
+    ('/data/data/', '/data/user/0/'),
+    ('/sdcard/', '/storage/emulated/0/'),
+  ]) {
+    if (path.startsWith(alias)) {
+      return canonical + path.substring(alias.length);
+    }
+  }
+  return path == '/sdcard' ? '/storage/emulated/0' : path;
 }
 
 String _relativeTail(String path, int end) =>

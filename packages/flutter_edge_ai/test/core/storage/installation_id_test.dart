@@ -175,6 +175,69 @@ void main() {
         ),
       ];
 
+  vectors.addAll([
+    (
+      name: 'inference, ORT-GenAI directory (given out of order)',
+      role: 'inference',
+      family: 'general',
+      fileType: 'onnx',
+      fileless: null,
+      customName: null,
+      files: [
+        IdentityFile(
+          'phi/tokenizer.json',
+          source(NetworkSource('https://h/phi/tokenizer.json')),
+        ),
+        IdentityFile(
+          'phi/genai_config.json',
+          source(NetworkSource('https://h/phi/genai_config.json')),
+        ),
+        IdentityFile(
+          'phi/model.onnx',
+          source(NetworkSource('https://h/phi/model.onnx')),
+        ),
+      ],
+      json:
+          '{"family":"general","fileType":"onnx","fileless":null,"files":[{"path":"phi/genai_config.json","source":"network:https://h:443/phi/genai_config.json"},{"path":"phi/model.onnx","source":"network:https://h:443/phi/model.onnx"},{"path":"phi/tokenizer.json","source":"network:https://h:443/phi/tokenizer.json"}],"role":"inference","v":1}',
+      id: 'inference:2a95c28ff6d9e10f',
+    ),
+    (
+      name: 'tts, a multi-file bundle',
+      role: 'tts',
+      family: 'matcha',
+      fileType: null,
+      fileless: null,
+      customName: null,
+      files: [
+        for (final name in ['vocoder.tflite', 'config.json', 'model.tflite'])
+          IdentityFile(
+            'matcha__$name',
+            source(NetworkSource('https://h/matcha/$name')),
+          ),
+      ],
+      json:
+          '{"family":"matcha","fileType":null,"fileless":null,"files":[{"path":"matcha__config.json","source":"network:https://h:443/matcha/config.json"},{"path":"matcha__model.tflite","source":"network:https://h:443/matcha/model.tflite"},{"path":"matcha__vocoder.tflite","source":"network:https://h:443/matcha/vocoder.tflite"}],"role":"tts","v":1}',
+      id: 'tts:ba21d5d16e88c5a8',
+    ),
+  ]);
+
+  test('files given in reverse order give the same id', () {
+    for (final v in vectors) {
+      expect(
+        installationIdV1(
+          role: v.role,
+          family: v.family,
+          fileType: v.fileType,
+          fileless: v.fileless,
+          files: v.files.reversed.toList(),
+          name: v.customName,
+        ),
+        v.id,
+        reason: v.name,
+      );
+    }
+  });
+
   for (final v in vectors) {
     test('golden: ${v.name}', () {
       expect(
@@ -236,6 +299,23 @@ void main() {
       expect(
         canonicalFilePath('/Users/other/m.task', macHome: '/Users/me'),
         'abs:/Users/other/m.task',
+      );
+    });
+
+    test("Android's two spellings of one directory are one", () {
+      expect(
+        canonicalFilePath('/data/data/dev.app/files/m.task'),
+        canonicalFilePath('/data/user/0/dev.app/files/m.task'),
+      );
+      expect(
+        canonicalFilePath('/sdcard/Download/m.task'),
+        'abs:/storage/emulated/0/Download/m.task',
+      );
+      expect(canonicalFilePath('/sdcard'), 'abs:/storage/emulated/0');
+      expect(
+        canonicalFilePath('/data/user/10/dev.app/m.task'),
+        'abs:/data/user/10/dev.app/m.task',
+        reason: 'another user keeps its own path',
       );
     });
 

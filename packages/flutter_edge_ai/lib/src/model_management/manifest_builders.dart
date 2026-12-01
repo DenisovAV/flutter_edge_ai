@@ -2,15 +2,15 @@
 /// the active models (design 10.1).
 library;
 
+import 'dart:convert';
+
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
-import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
-import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
+import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/artifacts.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
-import 'dart:convert';
 
 /// Builds manifests for the four old roles.
 final class ManifestBuilder {
@@ -18,8 +18,9 @@ final class ManifestBuilder {
 
   final ArtifactLocator locator;
 
-  /// The home directory on non-sandboxed macOS ([canonicalFilePath]).
-  final String? macHome;
+  /// The home directory on non-sandboxed macOS ([canonicalFilePath]); set
+  /// when install storage starts.
+  String? macHome;
 
   String canonical(ModelSource source) =>
       canonicalSource(source, macHome: macHome);
@@ -195,11 +196,52 @@ final class ManifestBuilder {
     _ => 'model',
   };
 
-  /// The identity that rebuilds [spec]: the 2.8 active identity of its role.
-  static Map<String, Object?> identityOf(ModelSpec spec) => switch (spec) {
-    EmbeddingModelSpec() =>
-      jsonDecode(ActiveEmbeddingIdentityRecord.fromSpec(spec).encode())
-          as Map<String, Object?>,
-    _ => activeIdentityFieldsOf(spec),
-  };
+  /// The identity of [spec] in its manifest (4.4, role-typed; frozen with
+  /// schema 1): what rebuilds the spec besides its files' paths and sources,
+  /// which `files[]` holds. No source here, so a spec rebuilt at restore,
+  /// which reads its files through `FileSource`s, has the identity of the
+  /// spec that installed it.
+  /// - inference: `family`, `fileType`, `model`, and `lora` or `directory`;
+  /// - embedding: `model`, `tokenizer` when there is one, and whether each
+  ///   name was given explicitly;
+  /// - STT: `family`, `model`, `tokenizer`;
+  /// - TTS: `family` and `name` (one installation per type, Q8).
+  static Map<String, Object?> identityOf(ModelSpec spec) {
+    String pathOf(String prefsKey) =>
+        spec.files.firstWhere((f) => f.prefsKey == prefsKey).filename;
+    return switch (spec) {
+      InferenceModelSpec() => {
+        'family': spec.modelType.name,
+        'fileType': spec.fileType.name,
+        'model': pathOf(PreferencesKeys.installedModelFileName),
+        if (spec.directoryFiles case final members?)
+          'directory': members.first.filename.split('/').first
+        else if (spec.files
+                .where(
+                  (f) => f.prefsKey == PreferencesKeys.installedLoraFileName,
+                )
+                .firstOrNull
+            case final lora?)
+          'lora': lora.filename,
+      },
+      EmbeddingModelSpec() => {
+        'model': spec.files.first.filename,
+        if (spec.files.length > 1) 'tokenizer': spec.files[1].filename,
+        'modelFilenameExplicit': spec.modelFilename != null,
+        if (spec.files.length > 1)
+          'tokenizerFilenameExplicit': spec.tokenizerFilename != null,
+      },
+      SttModelSpec() => {
+        'family': spec.sttModelType.name,
+        'model': pathOf(PreferencesKeys.sttModelFile),
+        'tokenizer': pathOf(PreferencesKeys.sttTokenizerFile),
+      },
+      TtsModelSpec() => {'family': spec.ttsModelType.name, 'name': spec.name},
+      _ => throw ArgumentError.value(
+        spec,
+        'spec',
+        'is not a spec of the four old roles',
+      ),
+    };
+  }
 }

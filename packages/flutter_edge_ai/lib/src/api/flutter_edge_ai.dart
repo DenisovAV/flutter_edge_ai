@@ -1,3 +1,4 @@
+import 'dart:async' show TimeoutException;
 import 'package:flutter/foundation.dart'
     show
         kIsWeb,
@@ -2104,9 +2105,31 @@ class FlutterEdgeAi {
   /// must be disposed by their owner. This method never closes them. Installed
   /// models and loaded runtimes also survive: they live in the platform plugin
   /// instance and persistent model repository, not the DI singleton.
+  ///
+  /// The install bookkeeping of the services it resets is retired; this
+  /// waits, up to 5 seconds, for the step it may still be running, so the
+  /// next initialize does not write beside it. Past that it says so (in
+  /// every build) and returns; the next start reconciles.
   static Future<void> dispose() async {
+    final retired = ServiceRegistry.isInitialized
+        ? ServiceRegistry.instance.installStorage
+        : null;
     _resetCoreState();
+    if (retired == null) return;
+    try {
+      await retired.lane.drained.timeout(disposeDrainTimeout);
+    } on TimeoutException {
+      restoreNotice(
+        'dispose: the install bookkeeping of the reset services was still '
+        'running after ${disposeDrainTimeout.inSeconds} s; the next start '
+        'reconciles',
+      );
+    }
   }
+
+  /// How long [dispose] waits for the retired install bookkeeping.
+  @visibleForTesting
+  static Duration disposeDrainTimeout = const Duration(seconds: 5);
 
   static void _resetCoreState() {
     _catalog = null;

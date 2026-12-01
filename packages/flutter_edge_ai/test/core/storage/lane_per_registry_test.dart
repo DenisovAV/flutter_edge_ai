@@ -8,6 +8,8 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter_edge_ai/flutter_edge_ai.dart' show FlutterEdgeAi;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
@@ -146,5 +148,103 @@ void main() {
     expect(gated.puts, putsBefore, reason: 'only the running step wrote');
     expect(await b.check(), isEmpty);
     ServiceRegistry.reset();
+  });
+
+  group('item 41', () {
+    late List<String> said;
+    late DebugPrintCallback print;
+    setUp(() {
+      said = [];
+      print = debugPrint;
+      debugPrint = (message, {wrapWidth}) => said.add(message ?? '');
+    });
+    tearDown(() {
+      debugPrint = print;
+      FlutterEdgeAi.disposeDrainTimeout = const Duration(seconds: 5);
+      ServiceRegistry.reset();
+    });
+
+    Future<(_GatedStore, InstallStorage)> runningHook() async {
+      SharedPreferences.setMockInitialValues({});
+      final gated = _GatedStore(SharedPreferencesInstallStateStore());
+      ServiceRegistry.reset();
+      await ServiceRegistry.initialize(installStateStore: gated);
+      final a = ServiceRegistry.instance.installStorage;
+      await a.startUp();
+      gated.gate = Completer<void>();
+      unawaited(
+        ServiceRegistry.instance.modelRepository.saveModel(_record('one.task')),
+      );
+      await gated.reached.future;
+      return (gated, a);
+    }
+
+    test('dispose waits for the retired storage\'s running step', () async {
+      final (gated, a) = await runningHook();
+      var disposed = false;
+      final dispose = FlutterEdgeAi.dispose().then((_) => disposed = true);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(a.retired, isTrue);
+      expect(disposed, isFalse, reason: 'the step still runs');
+      gated.gate!.complete();
+      await dispose;
+      expect(a.lane.pending, 0);
+    });
+
+    test('dispose gives up after its bound, says so, and returns', () async {
+      final (gated, _) = await runningHook();
+      FlutterEdgeAi.disposeDrainTimeout = const Duration(milliseconds: 50);
+      await FlutterEdgeAi.dispose().timeout(const Duration(seconds: 2));
+      expect(
+        said.where((m) => m.startsWith('flutter_edge_ai: dispose:')),
+        hasLength(1),
+      );
+      gated.gate!.complete();
+    });
+
+    test('a retired storage whose start never ends: its hooks return at '
+        'once, and the skip is said once', () async {
+      final a = _storage(_StuckStore());
+      unawaited(a.startUp());
+      a.retire();
+      await a
+          .recordSaved(_record('x.task'))
+          .timeout(const Duration(seconds: 2));
+      await a.recordDeleting('x.task').timeout(const Duration(seconds: 2));
+      expect(
+        said.where((m) => m.contains('install bookkeeping of a reset')),
+        hasLength(1),
+      );
+    });
+
+    test(
+      'a start retired between its items writes no more, nor the marker',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final inner = SharedPreferencesInstallStateStore();
+        final records = InMemoryModelRepository();
+        for (final id in ['a.task', 'b.task', 'c.task']) {
+          await records.saveModel(_record(id));
+        }
+        final gated = _GatedStore(inner)..gate = Completer<void>();
+        final a = InstallStorage(
+          store: gated,
+          records: records,
+          locator: LegacyArtifactLocator.native(
+            bundledResourcesAreCopies: () => false,
+          ),
+          bytes: _NoBytes(),
+        );
+        final start = a.startUp();
+        await gated.reached.future;
+        a.retire();
+        final puts = gated.puts;
+        gated.gate!.complete();
+        gated.gate = null;
+        await start;
+        expect(gated.puts, puts, reason: 'only the item already running');
+        expect(await inner.read('store'), isNull);
+      },
+    );
   });
 }

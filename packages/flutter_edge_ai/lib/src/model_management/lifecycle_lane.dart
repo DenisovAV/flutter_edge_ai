@@ -32,6 +32,10 @@ final class LifecycleLane {
   /// Steps queued or running.
   int get pending => _pending;
 
+  /// Completes when every step queued so far has ended (at once when the
+  /// lane is idle). Never fails.
+  Future<void> get drained => _tail ?? Future<void>.value();
+
   /// Runs [step] after every step queued before it. Throws [StateError] when
   /// called from inside a step.
   Future<T> run<T>(String name, Future<T> Function() step) {

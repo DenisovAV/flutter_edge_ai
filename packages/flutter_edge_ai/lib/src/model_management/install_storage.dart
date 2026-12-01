@@ -232,7 +232,7 @@ final class InstallStorage {
           apply: true,
           migrating: migrating,
         );
-        if (migrating && complete) {
+        if (migrating && complete && !_retired) {
           // Last: a kill before it, or an item that failed, runs the
           // migration again at the next start, which converges on the same
           // manifests. An item of its own: a marker that cannot be written
@@ -418,13 +418,12 @@ final class InstallStorage {
   /// (never asked to, or [degraded]) or is [retired]: then the step is
   /// skipped, and the next start reconciles what it would have written.
   Future<bool> _awaitStart(String name) async {
+    // Before waiting on a start: a retired storage's start may never end.
+    if (_retired) return _retiredSkip(name);
     if (!_started && _startOutcome == null && _starting != null) {
       await _starting;
     }
-    if (_retired) {
-      edgeAiLog('[InstallStorage] $name skipped: the registry was reset');
-      return false;
-    }
+    if (_retired) return _retiredSkip(name);
     if (_started) return true;
     if (_degraded) {
       edgeAiLog('[InstallStorage] $name skipped: startup failed');
@@ -435,6 +434,24 @@ final class InstallStorage {
           'the next start reconciles',
         );
       }
+    }
+    return false;
+  }
+
+  bool _retiredSaid = false;
+
+  /// A hook of a retired storage: skipped, and said once. A record its
+  /// registry's repository still writes after the reset (a late
+  /// `saveModel` or `deleteModel`) gets no manifest bookkeeping; the next
+  /// start's reconciliation repairs it.
+  bool _retiredSkip(String name) {
+    edgeAiLog('[InstallStorage] $name skipped: the registry was reset');
+    if (!_retiredSaid) {
+      _retiredSaid = true;
+      restoreNotice(
+        'install bookkeeping of a reset registry is off; the next start '
+        'reconciles what it did not write',
+      );
     }
     return false;
   }
@@ -702,6 +719,12 @@ final class InstallStorage {
     Future<void> item(String subject, Future<void> Function() work) async {
       if (!apply) {
         await work();
+        return;
+      }
+      // A start still running when its registry was reset writes no more:
+      // the rest is the next start's (no marker either).
+      if (_retired) {
+        complete = false;
         return;
       }
       complete &= await _item(subject, findings, work);

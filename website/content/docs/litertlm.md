@@ -136,8 +136,11 @@ as `ModelType.gemma4` and loaded with `maxTokens` above 2,048 (litertlm 1.20.1,
 `ActivationDataType.float16` to keep half precision. Android is no exception
 since `flutter_edge_ai_litertlm` 1.23.0 (`litertlm_dart` 0.20.0+4): on a Galaxy S25 Ultra, Gemma 4 copied 1
 of 8 records right from a 3,459-token prompt at half precision and 8 of 8 at
-`float32`. `float32` costs decode speed there, about 2% on that phone, 25% on a
-Pixel 8a and 42% on a Galaxy A05s. It applies to the text decoder of `.litertlm` models on Android,
+`float32`. On Android `float32` costs decode speed (about 2% on that phone, 25%
+on a Pixel 8a, 42% on a Galaxy A05s), prefill time, about 3 s on the first load
+on an Adreno 830 and memory on a 4 GB phone; see
+[Troubleshooting](/docs/troubleshooting#wrong-numbers-on-gpu) for the numbers, and pass
+`ActivationDataType.float16` where they matter. It applies to the text decoder of `.litertlm` models on Android,
 iOS and desktop — not on web, and not to the vision or audio encoders, which
 keep what the model file asks for. `float32` also needs more GPU memory, and a
 GPU engine that cannot be created falls back to CPU with only a WARNING line in

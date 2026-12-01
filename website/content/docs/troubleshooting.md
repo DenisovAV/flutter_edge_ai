@@ -183,9 +183,33 @@ final model = await FlutterEdgeAi.getActiveModel(
 ```
 
 Prefill gets slower (about 3× on a Snapdragon 8 Elite and an iPhone 11, under
-1.5× on an Apple M3 Max); decode speed barely changes. Upstream:
+1.5× on an Apple M3 Max); decode speed barely changes on Apple GPUs and on
+flagship Adreno, but not on every Android GPU (below). Upstream:
 [LiteRT-LM#3012](https://github.com/google-ai-edge/LiteRT-LM/issues/3012) (Adreno),
 [LiteRT-LM#2814](https://github.com/google-ai-edge/LiteRT-LM/issues/2814) (Metal).
+
+On Android, what `float32` by default costs, measured with Gemma 4 E2B at a
+4096-token context (`flutter_edge_ai_litertlm` 1.23.0):
+
+- **Decode:** about 2% slower on a Galaxy S25 Ultra (Adreno 830), 25% on a
+  Pixel 8a (Mali-G715) and 42% on a Galaxy A05s (Adreno 610: 1.1 against
+  1.9 tokens/s).
+- **Prefill:** about 3× slower on a Snapdragon 8 Elite, so the first token of a
+  long prompt comes later.
+- **Load:** on an Adreno 830 the first `float32` load lowers an OpenCL
+  work-group limit and creates the engine again: about 3 s more (8.6 s against
+  5.4 s at `float16`, empty cache), and about 2.5 s from the program cache
+  afterwards. The lowered limit holds until the process ends, for every GPU
+  model built after it.
+- **First load after updating:** the GPU programs are compiled again once (a
+  Pixel 8a took 28 s instead of 3 s), and so are they on the first `float32`
+  load of a model that ran at `float16` before: both precisions share one
+  program cache.
+- **Memory:** a Galaxy A05s (4 GB) had 150 MiB available after a `float32`
+  load, against 370–490 MiB at `float16`.
+
+Where that matters, keep half precision with
+`activationDataType: ActivationDataType.float16`.
 
 **Not on web.** The web engine ignores `activationDataType` — it has no such
 setting — and so do MediaPipe, ONNX and built-in AI. On the engines that read

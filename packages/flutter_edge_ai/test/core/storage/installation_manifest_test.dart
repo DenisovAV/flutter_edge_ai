@@ -200,6 +200,33 @@ void main() {
       );
     });
 
+    test('a schema-1 manifest whose record image is of a later release '
+        '(source type future) is foreign, kept byte for byte', () {
+      final file = Map<String, dynamic>.of(
+        (json()['files'] as List).first as Map<String, dynamic>,
+      );
+      file['record'] = {
+        ...file['record'] as Map<String, dynamic>,
+        'source': {'type': 'future', 'blob': 'sha256/abc'},
+      };
+      final raw = jsonEncode({
+        ...json(),
+        'files': [file],
+      });
+      final stored = classifyManifest(_id, raw);
+      expect(stored, isA<ForeignManifest>());
+      expect(stored.raw, raw);
+    });
+
+    for (final schema in [0, -1]) {
+      test('corrupt: schema $schema, which no release wrote', () {
+        expect(
+          classifyManifest(_id, jsonEncode({...json(), 'schema': schema})),
+          isA<CorruptManifest>(),
+        );
+      });
+    }
+
     test('corrupt: not JSON, not an object', () {
       expect(classifyManifest(_id, '{'), isA<CorruptManifest>());
       expect(classifyManifest(_id, '[]'), isA<CorruptManifest>());

@@ -424,10 +424,16 @@ StoredManifest classifyManifest(String installationId, String raw) {
   if (shared == null) {
     return CorruptManifest(installationId, raw, 'not of the manifest shape');
   }
+  final schema = decoded['schema'] as int;
+  // Only a later schema is a later release's: 0 or below never was one.
+  if (schema < manifestSchema) {
+    return CorruptManifest(installationId, raw, 'schema $schema');
+  }
   final known =
-      decoded['schema'] == manifestSchema &&
+      schema == manifestSchema &&
       knownManifestRoles.contains(decoded['role']) &&
-      shared.artifacts.every((a) => _knownArtifactKinds.contains(_kindOf(a)));
+      shared.artifacts.every((a) => _knownArtifactKinds.contains(_kindOf(a))) &&
+      !shared.foreignRecords;
   if (!known) {
     return ForeignManifest(
       installationId,
@@ -447,10 +453,8 @@ StoredManifest classifyManifest(String installationId, String raw) {
 /// `schema` and `rev`, the `installationId` it is stored under, a string
 /// `role`, an optional `catalog` object, and `files` whose entries each have
 /// a grammar-valid `path` and `artifact` and a string `role`.
-({List<String> artifacts, String? ownsDirectory})? _sharedShape(
-  Map<String, dynamic> json,
-  String installationId,
-) {
+({List<String> artifacts, String? ownsDirectory, bool foreignRecords})?
+_sharedShape(Map<String, dynamic> json, String installationId) {
   final files = json['files'];
   final owns = json['ownsDirectory'];
   final catalog = json['catalog'];
@@ -464,6 +468,7 @@ StoredManifest classifyManifest(String installationId, String raw) {
     return null;
   }
   final artifacts = <String>[];
+  var foreignRecords = false;
   for (final file in files) {
     if (file is! Map ||
         file['path'] is! String ||
@@ -474,8 +479,19 @@ StoredManifest classifyManifest(String installationId, String raw) {
       return null;
     }
     artifacts.add(file['artifact'] as String);
+    // A record image of a type or source type this release does not know
+    // is a later release's (#910's rule for the flat records).
+    final record = file['record'];
+    if (record is Map<String, dynamic> &&
+        ModelInfo.isForeignRecord(record, file['path'] as String)) {
+      foreignRecords = true;
+    }
   }
-  return (artifacts: artifacts, ownsDirectory: owns as String?);
+  return (
+    artifacts: artifacts,
+    ownsDirectory: owns as String?,
+    foreignRecords: foreignRecords,
+  );
 }
 
 /// Any `<kind>:<non-empty>` key: the shape a later release's artifact keys

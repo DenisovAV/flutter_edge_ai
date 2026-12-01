@@ -14,6 +14,7 @@ library;
 import 'dart:convert';
 
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart';
 
 /// The manifest schema this release writes and reads.
 const int manifestSchema = 1;
@@ -22,6 +23,10 @@ const int manifestSchema = 1;
 const Set<String> knownManifestRoles = {'inference', 'embedding', 'stt', 'tts'};
 
 /// The state of an installation.
+///
+/// Frozen with [manifestSchema]: a release that adds a state writes a new
+/// schema, so this release classifies its manifests as foreign instead of
+/// corrupt.
 enum InstallationState {
   /// Installed by this release, or adopted from an active identity.
   installed,
@@ -111,7 +116,7 @@ final class ManifestFile {
         !isArtifactKey(artifact) ||
         size is! int ||
         (sha != null && sha is! String) ||
-        (record != null && record is! Map<String, dynamic>)) {
+        (record != null && !_isReadableRecord(record, path))) {
       return null;
     }
     return ManifestFile(
@@ -124,6 +129,18 @@ final class ManifestFile {
       sha256: sha as String?,
       record: record == null ? null : Map.unmodifiable(record as Map),
     );
+  }
+
+  /// A record image this release can rebuild a 2.8 record from: the record
+  /// [path] names, readable by [ModelInfo.fromJson].
+  static bool _isReadableRecord(Object record, String path) {
+    if (record is! Map<String, dynamic> || record['id'] != path) return false;
+    try {
+      ModelInfo.fromJson(record);
+      return true;
+    } on Object {
+      return false;
+    }
   }
 
   ManifestFile copyWith({int? sizeBytes, Map<String, Object?>? record}) =>
@@ -193,6 +210,12 @@ final class InstallationManifest {
 
   /// The installations a legacy holder keeps a companion for (Q4).
   final List<String>? legacyHolderFor;
+
+  /// Whether this manifest adopted 2.8 records no identity named, as a
+  /// `legacy` manifest or one damaged since (Q4 holders aside): what an exact
+  /// manifest of the same files replaces, and what a directory's new member
+  /// joins.
+  bool get adopted => identity == null && legacyHolderFor == null;
 
   Map<String, Object?> toJson() => {
     'schema': manifestSchema,
@@ -313,17 +336,26 @@ final class InstallationManifest {
 /// The store marker, written last by migration (10.1). With it present,
 /// migration has run to its end on this store.
 final class StoreMarker {
-  const StoreMarker({required this.schema});
+  const StoreMarker({required this.schema, required this.steps});
 
   final int schema;
 
-  String encode() => jsonEncode({'schema': schema});
+  /// How many of the migration steps this release knows have run (design
+  /// 13 in the PR 1 clarifications): a later PR adds a step to stores PR 1
+  /// already marked by raising [migrationSteps]; a store whose marker is
+  /// below it runs the steps it lacks.
+  final int steps;
+
+  String encode() => jsonEncode({'schema': schema, 'steps': steps});
 
   static StoreMarker? tryDecode(String? raw) {
     if (raw == null) return null;
     try {
-      if (jsonDecode(raw) case {'schema': final int schema}) {
-        return StoreMarker(schema: schema);
+      if (jsonDecode(raw) case {
+        'schema': final int schema,
+        'steps': final int steps,
+      }) {
+        return StoreMarker(schema: schema, steps: steps);
       }
     } on FormatException {
       return null;
@@ -331,6 +363,10 @@ final class StoreMarker {
     return null;
   }
 }
+
+/// The migration steps this release runs on a store (see [StoreMarker]):
+/// 1, adoption in place of the four old roles (10.1).
+const int migrationSteps = 1;
 
 /// What a manifest key holds (design 4.7).
 sealed class StoredManifest {
@@ -390,7 +426,8 @@ StoredManifest classifyManifest(String installationId, String raw) {
   }
   final known =
       decoded['schema'] == manifestSchema &&
-      knownManifestRoles.contains(decoded['role']);
+      knownManifestRoles.contains(decoded['role']) &&
+      shared.artifacts.every((a) => _knownArtifactKinds.contains(_kindOf(a)));
   if (!known) {
     return ForeignManifest(
       installationId,
@@ -433,13 +470,41 @@ StoredManifest classifyManifest(String installationId, String raw) {
         !isSafeRelativePath(file['path'] as String) ||
         file['role'] is! String ||
         file['artifact'] is! String ||
-        !isArtifactKey(file['artifact'] as String)) {
+        !_isWellFormedKey(file['artifact'] as String)) {
       return null;
     }
     artifacts.add(file['artifact'] as String);
   }
   return (artifacts: artifacts, ownsDirectory: owns as String?);
 }
+
+/// Any `<kind>:<non-empty>` key: the shape a later release's artifact keys
+/// share. Only the kinds this release reads are held to [isArtifactKey].
+bool _isWellFormedKey(String key) {
+  final colon = key.indexOf(':');
+  if (colon <= 0 || colon == key.length - 1) return false;
+  return RegExp(r'^[a-z][a-zA-Z0-9]*$').hasMatch(key.substring(0, colon)) &&
+      (!_knownArtifactKinds.contains(key.substring(0, colon)) ||
+          isArtifactKey(key));
+}
+
+String _kindOf(String key) => key.substring(0, key.indexOf(':'));
+
+const Set<String> _knownArtifactKinds = {
+  'v2',
+  'none',
+  'legacy',
+  'opfs',
+  'bundle',
+  'app',
+  'cache',
+};
+
+/// The directory of an installation under the v2 root's `installs/`, and
+/// the prefix of its `v2:`/`none:` keys: the 16 hex digits of its id, with
+/// no role and no `:`, which Windows refuses in a path segment.
+String installationDirectoryName(String installationId) =>
+    installationId.substring(installationId.indexOf(':') + 1);
 
 /// Whether [path] is a safe relative path: `/`-separated, not empty, no
 /// empty, `.` or `..` segment, no backslash, no NUL, not absolute.
@@ -459,11 +524,13 @@ bool isSafeRelativePath(String path) {
 
 /// Whether [key] is an artifact key of a form this release writes or reads
 /// (design 4.2):
-/// - `v2:<installationId>/<relative path>`, `none:<installationId>/<path>`;
+/// - `v2:<16 hex>/<relative path>`, `none:<16 hex>/<path>`
+///   ([installationDirectoryName]);
 /// - `legacy:<relative path>`;
 /// - `bundle:<resource name>`;
 /// - `app:<absolute path>` (on the web, the URL a `fromFile` names);
-/// - `cache:<cache name>|<key>`, `opfs:<relative path>`.
+/// - `cache:<cache name>|<percent-encoded key>` (B124), `opfs:<relative
+///   path>`.
 bool isArtifactKey(String key) {
   final colon = key.indexOf(':');
   if (colon <= 0) return false;
@@ -474,21 +541,35 @@ bool isArtifactKey(String key) {
     case 'v2' || 'none':
       final slash = rest.indexOf('/');
       return slash > 0 &&
-          isInstallationId(rest.substring(0, slash)) &&
+          RegExp(r'^[0-9a-f]{16}$').hasMatch(rest.substring(0, slash)) &&
           isSafeRelativePath(rest.substring(slash + 1));
     case 'legacy' || 'opfs':
       return isSafeRelativePath(rest);
     case 'bundle':
       return !rest.contains('/') || isSafeRelativePath(rest);
     case 'app':
-      // An absolute path natively; on the web the URL a `fromFile` names.
-      return rest.startsWith('/') ||
-          RegExp(r'^[A-Za-z]:[\\/]').hasMatch(rest) ||
+      // An absolute path natively (POSIX, a drive, UNC or `\\?\`); on the
+      // web the absolute URL a `fromFile` names.
+      return isAbsoluteAppPath(rest) ||
           RegExp(r'^[A-Za-z][A-Za-z0-9+.-]*://').hasMatch(rest);
     case 'cache':
+      // `<cache name>|<percent-encoded key>`.
       final bar = rest.indexOf('|');
-      return bar > 0 && bar < rest.length - 1;
+      if (bar <= 0 || bar == rest.length - 1) return false;
+      try {
+        Uri.decodeComponent(rest.substring(bar + 1));
+        return !rest.substring(bar + 1).contains('|');
+      } on ArgumentError {
+        return false;
+      }
     default:
       return false;
   }
 }
+
+/// Whether [path] is absolute on some platform: POSIX `/…`, a drive
+/// `C:\…`/`C:/…`, a UNC `\\server\share\…` or a `\\?\` path.
+bool isAbsoluteAppPath(String path) =>
+    path.startsWith('/') ||
+    RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path) ||
+    path.startsWith(r'\\');

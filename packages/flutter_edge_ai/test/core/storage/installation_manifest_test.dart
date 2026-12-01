@@ -34,7 +34,14 @@ InstallationManifest _manifest({
       artifact: 'legacy:e.tflite',
       sizeBytes: 123,
       sha256: 'ab',
-      record: {'id': 'e.tflite'},
+      record: {
+        'id': 'e.tflite',
+        'source': {'type': 'network', 'url': 'https://h/e.tflite'},
+        'installedAt': '2026-11-01T00:00:00.000Z',
+        'sizeBytes': 123,
+        'type': 'ModelType.embedding',
+        'hasLoraWeights': false,
+      },
     ),
     ManifestFile(
       path: 'e__tok.model',
@@ -120,11 +127,23 @@ void main() {
             },
           ),
           (
-            'an artifact of no known kind',
+            'an artifact key of no shape',
             (j) => {
               ...j,
               'files': [
-                {...(j['files'] as List).first as Map, 'artifact': 'ftp:x'},
+                {...(j['files'] as List).first as Map, 'artifact': 'no key'},
+              ],
+            },
+          ),
+          (
+            'a known kind breaking its grammar',
+            (j) => {
+              ...j,
+              'files': [
+                {
+                  ...(j['files'] as List).first as Map,
+                  'artifact': 'legacy:../x',
+                },
               ],
             },
           ),
@@ -149,6 +168,37 @@ void main() {
         );
       });
     }
+
+    test('an artifact of a kind this release does not read keeps the '
+        'manifest foreign, not corrupt', () {
+      final raw = jsonEncode({
+        ...json(),
+        'files': [
+          {
+            ...(json()['files'] as List).first as Map,
+            'artifact': 'blob:sha256/abc',
+          },
+        ],
+      });
+      expect(classifyManifest(_id, raw), isA<ForeignManifest>());
+    });
+
+    test('corrupt: a record image this release cannot read back', () {
+      final file = Map<String, dynamic>.of(
+        (json()['files'] as List).first as Map<String, dynamic>,
+      );
+      file['record'] = {'id': 'e.tflite', 'type': 'ModelType.embedding'};
+      expect(
+        classifyManifest(
+          _id,
+          jsonEncode({
+            ...json(),
+            'files': [file],
+          }),
+        ),
+        isA<CorruptManifest>(),
+      );
+    });
 
     test('corrupt: not JSON, not an object', () {
       expect(classifyManifest(_id, '{'), isA<CorruptManifest>());
@@ -177,8 +227,11 @@ void main() {
 
     test('artifact keys', () {
       for (final good in [
-        'v2:inference:0123456789abcdef/m.task',
-        'none:inference:0123456789abcdef/m.task',
+        'v2:0123456789abcdef/m.task',
+        'none:0123456789abcdef/m.task',
+        r'app:\\server\share\m.task',
+        r'app:\\?\C:\m.task',
+        'cache:flutter_gemma_models|https%3A%2F%2Fh%2Fm.task%3Fa%3D1',
         'legacy:dir/m.onnx',
         'bundle:m.task',
         'app:/data/m.task',
@@ -191,7 +244,10 @@ void main() {
       }
       for (final bad in [
         'v2:notanid/m.task',
-        'v2:inference:0123456789abcdef/../m',
+        'v2:0123456789abcdef/../m',
+        // A role in a path segment: Windows refuses `:` there.
+        'v2:inference:0123456789abcdef/m.task',
+        'cache:c|a|b',
         'legacy:/abs',
         'app:relative',
         'cache:nokey',
@@ -216,14 +272,49 @@ void main() {
       'stores each manifest under inst_<id>, the marker under store',
       () async {
         await store.put(_manifest());
-        await store.writeMarker(const StoreMarker(schema: 1));
+        await store.writeMarker(const StoreMarker(schema: 1, steps: 1));
         expect(state.snapshot.keys, unorderedEquals(['inst_$_id', 'store']));
         expect((await store.readMarker())!.schema, 1);
+        expect((await store.readMarker())!.steps, 1);
         expect(await store.read(_id), isA<OwnManifest>());
         await store.delete(_id);
         expect(await store.read(_id), isNull);
       },
     );
+
+    test('put refuses, before any write, a manifest that would read back '
+        'as anything but its own', () async {
+      final bad = InstallationManifest(
+        installationId: _id,
+        role: 'embedding',
+        displayName: 'e',
+        state: InstallationState.legacy,
+        rev: 1,
+        identity: null,
+        installedAt: DateTime.utc(2026),
+        files: const [
+          ManifestFile(
+            path: 'x.task',
+            role: 'model',
+            required: true,
+            source: {'type': 'file', 'path': 'assets/x.task'},
+            artifact: 'app:assets/x.task',
+            sizeBytes: 1,
+          ),
+        ],
+      );
+      await expectLater(
+        store.put(bad),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('x.task -> app:assets/x.task'),
+          ),
+        ),
+      );
+      expect(state.snapshot, isEmpty);
+    });
 
     test('readAll classifies every manifest; deleteCorrupt removes only the '
         'value it read', () async {

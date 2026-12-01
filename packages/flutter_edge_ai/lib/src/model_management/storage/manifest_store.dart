@@ -49,9 +49,24 @@ final class InstallStateManifestStore implements InstallationManifestStore {
     return raw == null ? null : classifyManifest(installationId, raw);
   }
 
+  /// Refuses, before any write, a manifest this release would read back as
+  /// anything but its own: a write that the next read deletes as corrupt
+  /// and adopts again would loop.
   @override
-  Future<void> put(InstallationManifest manifest) =>
-      _store.put(_key(manifest.installationId), manifest.encode());
+  Future<void> put(InstallationManifest manifest) async {
+    final raw = manifest.encode();
+    final back = classifyManifest(manifest.installationId, raw);
+    if (back is! OwnManifest) {
+      throw ArgumentError.value(
+        manifest.installationId,
+        'manifest',
+        'would not read back as a manifest of this release '
+            '(${back is CorruptManifest ? back.reason : 'foreign'}); files '
+            '${manifest.files.map((f) => '${f.path} -> ${f.artifact}').join(', ')}',
+      );
+    }
+    await _store.put(_key(manifest.installationId), raw);
+  }
 
   @override
   Future<void> delete(String installationId) =>

@@ -1,6 +1,8 @@
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
 import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart'
+    show installationDirectoryName, isAbsoluteAppPath;
 import 'package:flutter_edge_ai/src/model_management/storage/artifacts.dart';
 
 /// Where 2.8 put a file of the four old roles, which stays there (adopted in
@@ -42,26 +44,29 @@ final class LegacyArtifactLocator implements ArtifactLocator {
     final mode = webStorageMode;
     if (mode == null) {
       return switch (source) {
-        FileSource(path: final file) when _isAbsolute(file) => 'app:$file',
+        FileSource(path: final file) when isAbsoluteAppPath(file) =>
+          'app:$file',
         BundledSource(:final resourceName) when !bundledResourcesAreCopies() =>
           'bundle:$resourceName',
         _ => 'legacy:$path',
       };
     }
-    if (mode == WebStorageMode.none) return 'none:$installationId/$path';
+    if (mode == WebStorageMode.none) {
+      return 'none:${installationDirectoryName(installationId)}/$path';
+    }
     return switch (source) {
-      FileSource(path: final url) => 'app:$url',
+      // FileSource refuses construction on the web, so no web record has
+      // one; were it read, a relative path is the page's URL.
+      FileSource(path: final url) => 'app:${Uri.base.resolve(url)}',
       NetworkSource(:final url) =>
-        mode == WebStorageMode.streaming
-            ? 'opfs:$path'
-            : 'cache:$legacyCacheName|${UrlUtils.normalizeUrl(url)}',
-      AssetSource(:final normalizedPath) =>
-        'cache:$legacyCacheName|${UrlUtils.normalizeUrl(normalizedPath)}',
-      BundledSource(:final resourceName) =>
-        'cache:$legacyCacheName|${UrlUtils.normalizeUrl(resourceName)}',
+        mode == WebStorageMode.streaming ? 'opfs:$path' : cacheKey(url),
+      AssetSource(:final normalizedPath) => cacheKey(normalizedPath),
+      BundledSource(:final resourceName) => cacheKey(resourceName),
     };
   }
 
-  static bool _isAbsolute(String path) =>
-      path.startsWith('/') || RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path);
+  /// The key of a Cache API entry 2.8 wrote: its normalized URL,
+  /// percent-encoded (B124).
+  static String cacheKey(String url) =>
+      'cache:$legacyCacheName|${Uri.encodeComponent(UrlUtils.normalizeUrl(url))}';
 }

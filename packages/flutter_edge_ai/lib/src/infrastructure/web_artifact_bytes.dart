@@ -18,16 +18,20 @@ final class WebArtifactBytes implements ArtifactBytes {
   Future<void> settle(String key) async {}
 
   @override
-  Future<ArtifactPresence> probe(String key) async {
+  Future<ArtifactProbe> probe(String key) async {
     final colon = key.indexOf(':');
     final kind = key.substring(0, colon);
     final rest = key.substring(colon + 1);
     final found = switch (kind) {
       'app' => true,
-      'cache' => await isCached?.call(rest.substring(rest.indexOf('|') + 1)),
+      'cache' => await isCached?.call(
+        Uri.decodeComponent(rest.substring(rest.indexOf('|') + 1)),
+      ),
       'opfs' => await isOpfsFile?.call(rest),
       _ => null,
     };
-    return found == true ? ArtifactPresence.present : ArtifactPresence.unknown;
+    return found == true
+        ? const ArtifactProbe(ArtifactPresence.present)
+        : ArtifactProbe.unknown;
   }
 }

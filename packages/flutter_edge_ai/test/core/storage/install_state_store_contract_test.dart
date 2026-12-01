@@ -8,6 +8,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -186,16 +187,39 @@ void main() {
       );
     });
 
-    test(
-      'a value of another type under fea_v2_ is reported, not skipped',
-      () async {
-        SharedPreferences.setMockInitialValues({'fea_v2_inst_x': 3});
-        final store = SharedPreferencesInstallStateStore();
-        await store.open();
-        await expectLater(store.readPrefix('inst_'), throwsFormatException);
-        await expectLater(store.put('inst_y', 'v'), throwsFormatException);
-      },
-    );
+    test('item 32: a value of another type under fea_v2_ is said once, read '
+        'as absent, and costs no other key; its text counts in C8', () async {
+      SharedPreferences.setMockInitialValues({
+        'fea_v2_inst_x': 3,
+        'fea_v2_inst_a': 'one',
+      });
+      final store = SharedPreferencesInstallStateStore();
+      await store.open();
+      final said = <String>[];
+      final print = debugPrint;
+      debugPrint = (message, {wrapWidth}) => said.add(message ?? '');
+      try {
+        expect(await store.readPrefix('inst_'), {'inst_a': 'one'});
+        expect(await store.readPrefix('inst_'), {'inst_a': 'one'});
+      } finally {
+        debugPrint = print;
+      }
+      expect(said.where((m) => m.contains('fea_v2_inst_x')), hasLength(1));
+      expect(await store.read('inst_x'), isNull);
+      await store.put('inst_y', 'v');
+      expect(await store.read('inst_y'), 'v');
+
+      // Room a stray value takes: a list of nearly the whole budget.
+      SharedPreferences.setMockInitialValues({
+        'fea_v2_inst_big': <String>['y' * (maxNamespaceLength - 16)],
+      });
+      final full = SharedPreferencesInstallStateStore();
+      await full.open();
+      await expectLater(
+        full.put('inst_y', 'v' * 64),
+        throwsA(isA<InstallStateWriteException>()),
+      );
+    });
 
     test('R7: the legacy SharedPreferences API, never SharedPreferencesAsync '
         '(commit() on Android)', () {

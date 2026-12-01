@@ -1901,6 +1901,18 @@ void main() {
         }, zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}));
       });
 
+      test('a check asks for the engine\'s transcript once', () async {
+        final hooks = _CountingHooks();
+        final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+        _watchOf(chat);
+        hooks.historyCalls = 0;
+        hooks.startCalls = 0;
+        await chat.addQuery(const Message(text: 'u', isUser: true));
+        // One check: the baseline is already read, one sync after the message.
+        expect(hooks.startCalls, 1);
+        expect(hooks.historyCalls, 1);
+      });
+
       test('a hook that throws does not break the turn; reading the window '
           'throws', () async {
         final lines = <String>[];
@@ -2281,6 +2293,27 @@ final class _QueueHooks extends ChatTurnHooks {
 
 /// Hooks for a session that keeps the transcript itself; core still queues
 /// the messages.
+/// Counts how often core asks for the engine's transcript and its start.
+base class _CountingHooks extends ChatTurnHooks {
+  var historyCalls = 0;
+  var startCalls = 0;
+
+  @override
+  List<Message>? history(InferenceModelSession session) {
+    historyCalls++;
+    return null;
+  }
+
+  @override
+  int? contextWindowStart(
+    InferenceModelSession session, {
+    required int? coreStart,
+  }) {
+    startCalls++;
+    return coreStart;
+  }
+}
+
 final class _TranscriptHooks extends ChatTurnHooks {
   @override
   List<Message>? history(InferenceModelSession session) => const [];

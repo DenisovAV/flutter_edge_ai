@@ -313,7 +313,7 @@ class InferenceChat {
     final history = fullHistory;
     return ChatContextWindow._(
       history: history,
-      start: _windowStart(history.length),
+      start: _readWindow().start,
       tokens: currentTokens,
       maxTokens: maxTokens,
       change: null,
@@ -363,23 +363,26 @@ class InferenceChat {
   bool _badStartWarned = false;
 
   /// The first index of [history] the model holds, as the engine says (core's
-  /// own value by default); null when unknown. Throws what the hook throws.
-  int? _windowStart(int historyLength) {
+  /// own value by default; null when unknown), and core's own value. The
+  /// engine's transcript is asked for once. Throws what a hook throws.
+  ({int? start, int? coreStart}) _readWindow() {
     final current = _sessionIfAny;
+    final transcript = current == null
+        ? null
+        : _hooks.history(_engine(current));
+    final historyLength = (transcript ?? _fullHistory).length;
     // Core's value: the messages it dropped from the front. A transcript the
     // engine keeps itself is not the list core drops from.
-    final ownsHistory =
-        current != null && _hooks.history(_engine(current)) != null;
-    final core = ownsHistory
+    final core = transcript != null
         ? null
         : _fullHistory.length - _modelHistory.length;
-    if (current == null) return core;
+    if (current == null) return (start: core, coreStart: core);
     final reported = _hooks.contextWindowStart(
       _engine(current),
       coreStart: core,
     );
     if (reported == null || (reported >= 0 && reported <= historyLength)) {
-      return reported;
+      return (start: reported, coreStart: core);
     }
     if (!_badStartWarned) {
       _badStartWarned = true;
@@ -391,15 +394,7 @@ class InferenceChat {
         'chat.',
       );
     }
-    return null;
-  }
-
-  /// How many messages [fullHistory] holds, without copying them.
-  int _historyLength() {
-    final current = _sessionIfAny;
-    return ((current == null ? null : _hooks.history(_engine(current))) ??
-            _fullHistory)
-        .length;
+    return (start: null, coreStart: core);
   }
 
   /// [currentTokens], or core's own count when the engine cannot be asked
@@ -425,7 +420,8 @@ class InferenceChat {
   }) {
     if (_closed || _windowMuted > 0) return;
     try {
-      final start = _windowStart(_historyLength());
+      final read = _readWindow();
+      final start = read.start;
       // A chat whose baseline read failed has no start to move from: this
       // read becomes the baseline, and nothing is known to have moved.
       if (!_hasLastStart) {
@@ -437,13 +433,7 @@ class InferenceChat {
       _lastStart = start;
       if (start == previous || !_windowController.hasListener) return;
       final history = fullHistory;
-      final ownsHistory =
-          _sessionIfAny != null &&
-          _hooks.history(_engine(_sessionIfAny!)) != null;
-      final coreStart = ownsHistory
-          ? null
-          : _fullHistory.length - _modelHistory.length;
-      final reported = start != coreStart;
+      final reported = start != read.coreStart;
       final effective = reported
           ? ChatContextWindowChangeKind.engineReported
           : (kind ?? ChatContextWindowChangeKind.engineReported);
@@ -480,7 +470,7 @@ class InferenceChat {
     // may drop, so no rebuild runs inside it.
     if (_closed) return;
     try {
-      _lastStart = _windowStart(_historyLength());
+      _lastStart = _readWindow().start;
       _hasLastStart = true;
     } catch (_) {
       // The next ask reads it again and reports its own failure.
@@ -495,7 +485,7 @@ class InferenceChat {
   void _ensureWindowBaseline() {
     if (_closed || _hasLastStart || _sessionIfAny == null) return;
     try {
-      _lastStart = _windowStart(_historyLength());
+      _lastStart = _readWindow().start;
       _hasLastStart = true;
     } catch (_) {
       // Read again by the next call, which reports its own failure.

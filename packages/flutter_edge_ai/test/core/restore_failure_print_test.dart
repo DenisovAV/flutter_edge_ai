@@ -13,6 +13,7 @@ import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager;
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/install_storage.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -58,6 +59,9 @@ void main() {
   };
 
   test('a restore that throws is said, and the start goes on', () async {
+    // The release behaviour: a strict test rethrows the restore's failure.
+    InstallStorageTestMode.strict = false;
+    addTearDown(() => InstallStorageTestMode.strict = true);
     // Not a string: reading the record throws.
     SharedPreferences.setMockInitialValues({
       PreferencesKeys.activeInferenceIdentity: 5,

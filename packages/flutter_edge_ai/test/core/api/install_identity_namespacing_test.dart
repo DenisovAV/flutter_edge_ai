@@ -614,6 +614,9 @@ void main() {
     test(
       'installer fails and does not activate when atomic write is rejected',
       () async {
+        // The release behaviour: a strict test rethrows the restore's failure.
+        InstallStorageTestMode.strict = false;
+        addTearDown(() => InstallStorageTestMode.strict = true);
         final persistence = _RejectedEmbeddingIdentityPersistence();
         final manager = MobileModelManager(
           activeEmbeddingIdentityPersistence: persistence,
@@ -664,6 +667,9 @@ void main() {
     test(
       'reload failure poisons shared persistence and fails closed',
       () async {
+        // The release behaviour: a strict test rethrows the restore's failure.
+        InstallStorageTestMode.strict = false;
+        addTearDown(() => InstallStorageTestMode.strict = true);
         final persistence = _RejectedEmbeddingIdentityPersistence(
           reloadFails: true,
         );
@@ -1385,10 +1391,17 @@ void main() {
       );
       records.failing.add(plainTokenizer);
       expect(InstallStorageTestMode.strict, isTrue);
-      final manager = MobileModelManager();
-      await manager.initialize();
-      // The restore loop reports a failed restore; strict mode made it one.
-      expect(manager.activeSttModel, isNull);
+      // The deletion's own error reaches the test (item 44).
+      await expectLater(
+        MobileModelManager().initialize(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'delete of $plainTokenizer refused',
+          ),
+        ),
+      );
     });
 
     test('item 35: an embedding tokenizer whose plain record cannot be '

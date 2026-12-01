@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/install_storage.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart';
@@ -105,6 +106,9 @@ void main() {
     };
 
     test('a restore that throws is said, and the start goes on', () async {
+      // The release behaviour: a strict test rethrows the restore's failure.
+      InstallStorageTestMode.strict = false;
+      addTearDown(() => InstallStorageTestMode.strict = true);
       // Not a string: reading the record throws.
       SharedPreferences.setMockInitialValues({
         PreferencesKeys.activeInferenceIdentity: 5,
@@ -222,6 +226,9 @@ void main() {
     );
 
     test('EdgeAiLogLevel.none silences it', () async {
+      // The release behaviour: a strict test rethrows the restore's failure.
+      InstallStorageTestMode.strict = false;
+      addTearDown(() => InstallStorageTestMode.strict = true);
       edgeAiLogLevel = EdgeAiLogLevel.none;
       SharedPreferences.setMockInitialValues({
         PreferencesKeys.activeInferenceIdentity: 5,

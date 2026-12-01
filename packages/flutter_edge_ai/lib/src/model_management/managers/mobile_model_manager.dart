@@ -50,6 +50,9 @@ class MobileModelManager extends ModelFileManager
       try {
         await restore();
       } catch (e, st) {
+        // A strict test sees the restore's failure itself (a companion
+        // record that could not be deleted, item 37), not this notice.
+        if (InstallStorage.strictTestMode) rethrow;
         // Said in release builds too; the stack trace is for debug builds.
         restoreNotice(
           'the active $kind model was not restored, starting without one: $e',

@@ -43,6 +43,8 @@ void main() {
   tearDown(ServiceRegistry.reset);
 
   test('awaited activation persists the whole identity', () async {
+    // Its restores read the registry: strict mode fails one that cannot.
+    await ServiceRegistry.initialize();
     // The #468 shape: every web engine builds a FRESH manager per createModel
     // via WebModelSourceResolver.forActiveModel(), which rehydrates from prefs.
     // The old non-awaited activation let a reader in a later microtask catch
@@ -67,6 +69,8 @@ void main() {
   });
 
   test('a re-install is never observable half-applied', () async {
+    // Its restores read the registry: strict mode fails one that cannot.
+    await ServiceRegistry.initialize();
     // The variant the issue never reported and the one that is worse: on a
     // switch, prefs hold the previous identity until each key is overwritten.
     // A reader catching the write half-done sees the NEW filename against the
@@ -648,6 +652,9 @@ void main() {
   );
 
   test('a rejected web atomic write does not activate the embedder', () async {
+    // The release behaviour: a strict test rethrows the restore's failure.
+    InstallStorageTestMode.strict = false;
+    addTearDown(() => InstallStorageTestMode.strict = true);
     final persistence = _RejectedEmbeddingIdentityPersistence();
     final manager = WebModelManager(
       activeEmbeddingIdentityPersistence: persistence,
@@ -669,6 +676,9 @@ void main() {
   test(
     'web reload failure poisons shared persistence and fails closed',
     () async {
+      // The release behaviour: a strict test rethrows the restore's failure.
+      InstallStorageTestMode.strict = false;
+      addTearDown(() => InstallStorageTestMode.strict = true);
       final persistence = _RejectedEmbeddingIdentityPersistence(
         reloadFails: true,
       );
@@ -811,9 +821,17 @@ void main() {
 
     records.failing.add('tok.model');
     expect(InstallStorageTestMode.strict, isTrue);
-    final manager = WebModelManager();
-    await manager.ensureInitialized();
-    expect(manager.activeEmbeddingModel, isNull);
+    // The deletion's own error reaches the test (item 44).
+    await expectLater(
+      WebModelManager().ensureInitialized(),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          'delete of tok.model refused',
+        ),
+      ),
+    );
   });
 
   test('item 35: a pre-namespacing embedding tokenizer whose plain record '

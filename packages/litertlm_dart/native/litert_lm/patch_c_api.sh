@@ -1215,7 +1215,11 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # (a second run SIGSEGVed in it on the S25, 2026-11-21). The weight-conversion
 # contexts record the limit the same way. The program-cache key carries
 # "|wgcheck1", so entries written by native-v0.20.0 and earlier are not looked
-# up at all. An entry whose kernels do not fit the limit (written before a
+# up at all. ML Drift's program-cache file is append-only: those entries stay in
+# it, unread, and the first load after the upgrade adds a full set under the
+# new keys (measured: 15.2 to 30.3 MB on a Galaxy S25 Ultra, 27.8 to 55.7 MB on
+# a Pixel 8a), as would any later change of the suffix or of the limit a
+# key is built at. Only deleting the file (or the app's data) shrinks it. An entry whose kernels do not fit the limit (written before a
 # later lowering) is refused: the limit is recorded, the entry (cache file
 # identity, key) is skipped until a rebuild of it is stored, and the create
 # fails, so the next attempt starts from a clean engine.

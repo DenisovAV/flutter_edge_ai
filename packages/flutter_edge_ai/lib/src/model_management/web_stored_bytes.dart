@@ -68,9 +68,9 @@ Future<void> deleteWebStoredBytes(
 
 /// Before a streaming install downloads [filename] from [source]: when the
 /// record under that name names another source, deletes the OPFS file the
-/// earlier install wrote. The download keeps an OPFS file already there
-/// (`isModelCached`), so the new record would otherwise name the new source
-/// over the old bytes. The Cache API keys its entries by URL, so a page that
+/// earlier install wrote, then that record. The download keeps an OPFS file
+/// already there (`isModelCached`), so the new record would otherwise name
+/// the new source over the old bytes. The Cache API keys its entries by URL, so a page that
 /// does not stream downloads the new source anyway.
 ///
 /// No other record can name the same OPFS file (its name is the record's).
@@ -104,6 +104,10 @@ Future<void> clearReplacedWebOpfsFile(
     }
   }
   await _deleteOpfsFile(filename);
+  // The record goes with its file: a download that then fails or is
+  // cancelled leaves the name uninstalled, not recorded over a file that is
+  // gone (a later install of the old source would be skipped as installed).
+  await registry.modelRepository.deleteModel(filename);
 }
 
 ModelManagementType _managementTypeOf(repo.ModelType kind) => switch (kind) {

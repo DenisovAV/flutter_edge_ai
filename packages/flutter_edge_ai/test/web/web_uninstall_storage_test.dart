@@ -658,6 +658,25 @@ void main() {
       expect((record!.source as NetworkSource).url, newer);
     });
 
+    test('a replacement that fails leaves the name uninstalled, not '
+        'recorded over a deleted file', () async {
+      const name = '${_mark}_failed.litertlm';
+      final older = _url([1, 2, 3]);
+      await _installLlm(older, name);
+
+      // Nothing answers this URL: the download fails.
+      await expectLater(
+        _installLlm('https://models.test/${_mark}_missing.litertlm', name),
+        throwsA(anything),
+      );
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+      expect(await _opfsBytes(name), isNull);
+
+      // The old source installs again: nothing claims it is still there.
+      await _installLlm(older, name);
+      expect(await _opfsBytes(name), 3);
+    });
+
     test('a file an active model of another kind reads is refused', () async {
       EmbeddingRegistry.instance.registerAll([const _Backend()]);
       final first = _url([1, 2, 3], extension: 'tflite');

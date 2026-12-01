@@ -728,6 +728,73 @@ void main() {
       expect(await s.check(), isEmpty);
     });
 
+    test('item 29: a member back under a damaged EXACT directory manifest: '
+        'the active model\'s manifest takes it back; another one\'s is '
+        'adopted alone. The directory keeps one owner', () async {
+      final phi = InferenceModelSpec(
+        name: 'phi',
+        modelSource: NetworkSource('https://h/phi/genai_config.json'),
+        modelType: ModelType.general,
+        fileType: ModelFileType.onnx,
+        directoryFiles: [
+          for (final leaf in ['genai_config.json', 'model.onnx', 'tok.json'])
+            DirectoryBundleFile.member(
+              modelId: 'phi',
+              bareName: leaf,
+              primaryName: 'genai_config.json',
+              source: NetworkSource('https://h/phi/$leaf'),
+            ),
+        ],
+      );
+      await hookedInstall(phi);
+      actives = [phi];
+      await s.recordActivated(phi);
+      final exact = (await manifests(s)).values.single;
+      expect(exact.adopted, isFalse);
+      expect(exact.ownsDirectory, 'phi');
+      final member = _record(
+        'phi/model.onnx',
+        NetworkSource('https://h/phi/model.onnx'),
+      );
+
+      // Active: the exact manifest takes the member back.
+      await kept.deleteModel(member.id);
+      expect(
+        (await manifests(s))[exact.installationId]!.state,
+        InstallationState.damaged,
+      );
+      await kept.saveModel(member);
+      var all = (await manifests(s)).values.toList();
+      expect(all, hasLength(1));
+      expect(all.single.installationId, exact.installationId);
+      expect(all.single.state, InstallationState.installed);
+      expect(all.single.files, hasLength(3));
+      expect(await s.check(), isEmpty);
+
+      // Not active: adopted alone, never a second owner of the directory.
+      actives = [];
+      await kept.deleteModel(member.id);
+      await kept.saveModel(member);
+      all = (await manifests(s)).values.toList();
+      expect(all, hasLength(2));
+      expect(all.where((m) => m.ownsDirectory == 'phi'), hasLength(1));
+      final adopted = all.singleWhere((m) => m.adopted);
+      expect(adopted.files.single.path, member.id);
+      expect(await s.check(), isEmpty);
+
+      // The same at a start: reconciliation adopts it alone too.
+      await records.deleteModel(member.id);
+      await s.manifests.delete(adopted.installationId);
+      await records.saveModel(member);
+      final s2 = storage();
+      await s2.startUp();
+      expect(
+        (await manifests(s2)).values.where((m) => m.ownsDirectory == 'phi'),
+        hasLength(1),
+      );
+      expect(await s2.check(), isEmpty);
+    });
+
     test(
       'strict mode: a record written past the hooks fails the check',
       () async {

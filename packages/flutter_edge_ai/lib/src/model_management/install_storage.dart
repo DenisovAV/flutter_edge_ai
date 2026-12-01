@@ -307,7 +307,20 @@ final class InstallStorage {
         await _detach(manifest, {info.id});
       }
     }
-    if (!referenced) await _adopt([info], await _own(), byId);
+    if (referenced) return;
+    // A file of an active model whose manifest let it go (a damaged exact
+    // manifest): that manifest takes it back, as a start would.
+    final active = [
+      for (final spec in activeSpecs())
+        if (spec.files.any((f) => f.filename == info.id)) spec,
+    ];
+    if (active.isNotEmpty) {
+      for (final spec in active) {
+        await _writeExact(spec, byId, await _own());
+      }
+      if (_referenced(await _own(), info)) return;
+    }
+    await _adopt([info], await _own(), byId);
   });
 
   /// Before the record [id] is deleted: every manifest loses that file
@@ -521,6 +534,18 @@ final class InstallStorage {
         singles.add(record);
       } else {
         (directories[record.id.substring(0, slash)] ??= []).add(record);
+      }
+    }
+    // A directory an exact manifest owns (damaged or not) keeps that one
+    // owner: its members come back as single adopted records.
+    for (final dir in [...directories.keys]) {
+      if (own.any(
+        (m) =>
+            !m.adopted &&
+            m.ownsDirectory == dir &&
+            m.state != InstallationState.removing,
+      )) {
+        singles.addAll(directories.remove(dir)!);
       }
     }
     for (final record in singles) {

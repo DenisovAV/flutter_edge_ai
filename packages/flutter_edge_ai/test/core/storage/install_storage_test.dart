@@ -10,6 +10,7 @@ import 'dart:convert';
 
 import 'package:fake_async/fake_async.dart';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/infrastructure/bookkept_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
@@ -895,6 +896,57 @@ void main() {
 
   group('outside strict mode', () {
     setUp(() => InstallStorageTestMode.strict = false);
+
+    test('item 7: what removes or brings back something is said in every '
+        'build, with its id; a failed step with its stack trace; an adoption '
+        'is not said', () async {
+      final said = <String>[];
+      final print = debugPrint;
+      debugPrint = (message, {wrapWidth}) => said.add(message ?? '');
+      addTearDown(() => debugPrint = print);
+      List<String> notices() => [
+        for (final m in said)
+          if (m.startsWith('flutter_edge_ai: ')) m,
+      ];
+
+      await install28(_embedder);
+      await storage().startUp();
+      final adopted = (await manifests(storage())).keys.toSet();
+      expect(notices(), isEmpty);
+
+      actives = [_embedder];
+      await storage().startUp();
+      expect(notices(), [
+        for (final id in adopted)
+          'flutter_edge_ai: install storage: legacySuperseded $id',
+      ]);
+
+      // A record image that follows a same-source rewrite is not said.
+      said.clear();
+      await records.saveModel(
+        _record(
+          _embedder.files.first.filename,
+          _embedder.modelSource,
+          type: repo.ModelType.embedding,
+          at: DateTime.utc(2027),
+        ),
+      );
+      expect((await storage().startUp()).map((f) => f.kind), [
+        ReconcileFindingKind.recordDrift,
+      ]);
+      expect(notices(), isEmpty);
+
+      said.clear();
+      final failing = FailingInstallStateStore(state);
+      final s = storage(failing);
+      await s.startUp();
+      failing.failAtWrite = failing.writes + 1;
+      await s.recordSaved(_record('x.task', NetworkSource('https://h/x.task')));
+      final failed = notices().single;
+      expect(failed, startsWith('flutter_edge_ai: install bookkeeping '));
+      expect(failed, contains('recordSaved'));
+      expect(failed, contains('#0 '));
+    });
 
     test('a hook whose write fails does not fail the caller; the next start '
         'reconciles', () async {

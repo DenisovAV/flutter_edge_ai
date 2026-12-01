@@ -1611,8 +1611,10 @@ On Android, what `float32` by default costs, measured with Gemma 4 E2B at a
 - **Decode:** about 2% slower on a Galaxy S25 Ultra (Adreno 830), 25% on a
   Pixel 8a (Mali-G715) and 42% on a Galaxy A05s (Adreno 610: 1.1 against
   1.9 tokens/s).
-- **Prefill:** about 3× slower on a Snapdragon 8 Elite, so the first token of a
-  long prompt comes later.
+- **First token:** a Galaxy S25 Ultra took 5.1–6.1 s to the first token of a
+  3,459-token prompt at `float32` against 4.2–4.9 s at `float16` (4,029 tokens:
+  6.8–7.0 s against 5.5–6.1 s); a Galaxy A05s took 6.6 s on a short prompt
+  against 3.9–4.2 s.
 - **Load:** on an Adreno 830 the first `float32` load lowers an OpenCL
   work-group limit and creates the engine again: 8.1 s, against 5.4 s for the
   first `float16` load in the same process (Galaxy S25 Ultra, 4096 tokens), and

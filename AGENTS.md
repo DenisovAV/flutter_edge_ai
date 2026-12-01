@@ -49,6 +49,11 @@
 - Detailed context (what was broken / how it's fixed / migration) goes into the release post (LinkedIn / blog), not CHANGELOG
 - Match the existing 0.15.x entries' brevity
 
+## Rule 8: REVIEW BEFORE ANYTHING SHIPS OR MERGES ⛔
+- Order: full review of the exact head (the `review-pr` panel + `codex review`) → fixes → re-review of the delta → device runs on the exact binaries that ship → only then upload release assets (`gh release upload`, a native tag), publish, or offer the PR for merge
+- A thread's own report, Codex alone, or green CI is not a review
+- A rebuilt binary invalidates earlier device runs: re-run on the bytes that will be uploaded
+
 ---
 
 ## Project Overview

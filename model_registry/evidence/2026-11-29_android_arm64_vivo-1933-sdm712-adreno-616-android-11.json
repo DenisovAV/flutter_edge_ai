@@ -10,8 +10,8 @@
     "flutter_edge_ai_speech": "0.7.0"
   },
   "native": "dbce6e6d333fcc4aa3dce086a832dc2ed5df7eeeb9b06e2a863f1d535c006bf3",
-  "log_sha256": "dab39b0793030048d3cf7e86c0005c75f853eb6c2ace0fd683429625b4fc2d99",
-  "log_url": "https://gist.github.com/samarthsinh2660/cc3aaab53c9973d55c153d20161a2854",
+  "log_sha256": "c2e2bf4f451fc9d21b81f8a46bf0a525968d0459e0d3edc1976621be8ad27e0a",
+  "log_url": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473",
   "cells": {
     "qwen3.5-0.8b/dynamic-wi8": {
       "cpu": [
@@ -46,9 +46,6 @@
       "cpu": [
         "text",
         "vision"
-      ],
-      "gpu": [
-        "text"
       ]
     }
   }

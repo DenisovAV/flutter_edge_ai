@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/install_storage.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
@@ -1271,6 +1272,9 @@ void main() {
       'item 26: a plain record whose deletion fails keeps the restore, '
       'leaves the persisted name plain, and the next start deletes it',
       () async {
+        // Outside strict mode: a strict test gets the failure itself (item 37).
+        InstallStorageTestMode.strict = false;
+        addTearDown(() => InstallStorageTestMode.strict = true);
         final records = _FailingDeletes(SharedPreferencesModelRepository());
         await ServiceRegistry.initialize(
           modelRepository: records,
@@ -1337,9 +1341,62 @@ void main() {
       },
     );
 
+    test('item 37: in strict mode a plain record whose deletion fails is '
+        'the restore\'s failure, not a notice', () async {
+      final records = _FailingDeletes(SharedPreferencesModelRepository());
+      await ServiceRegistry.initialize(
+        modelRepository: records,
+        installStateStore: SharedPreferencesInstallStateStore(),
+      );
+      final fs = ServiceRegistry.instance.fileSystemService;
+      final repository = ServiceRegistry.instance.modelRepository;
+      const modelName = 'moonshine_tiny_5s_f32.tflite';
+      const plainTokenizer = 'tokenizer.json';
+      await File(
+        await fs.getWriteTargetPath(modelName),
+      ).writeAsBytes(_fakeModelBytes);
+      await File(
+        await fs.getWriteTargetPath(plainTokenizer),
+      ).writeAsBytes(_fakeCompanionBytes);
+      for (final (id, size) in [
+        (modelName, _fakeModelBytes.length),
+        (plainTokenizer, _fakeCompanionBytes.length),
+      ]) {
+        await repository.saveModel(
+          repo.ModelInfo(
+            id: id,
+            source: ModelSource.network('https://example.com/$id'),
+            installedAt: DateTime(2026),
+            sizeBytes: size,
+            type: repo.ModelType.stt,
+            hasLoraWeights: false,
+          ),
+        );
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(PreferencesKeys.activeSttFilename, modelName);
+      await prefs.setString(
+        PreferencesKeys.activeSttTokenizerFilename,
+        plainTokenizer,
+      );
+      await prefs.setString(
+        PreferencesKeys.activeSttModelType,
+        SttModelType.moonshine.name,
+      );
+      records.failing.add(plainTokenizer);
+      expect(InstallStorageTestMode.strict, isTrue);
+      final manager = MobileModelManager();
+      await manager.initialize();
+      // The restore loop reports a failed restore; strict mode made it one.
+      expect(manager.activeSttModel, isNull);
+    });
+
     test('item 35: an embedding tokenizer whose plain record cannot be '
         'deleted restores on the namespaced record; the next start deletes '
         'the plain one', () async {
+      // Outside strict mode: a strict test gets the failure itself (item 37).
+      InstallStorageTestMode.strict = false;
+      addTearDown(() => InstallStorageTestMode.strict = true);
       final records = _FailingDeletes(SharedPreferencesModelRepository());
       await ServiceRegistry.initialize(
         modelRepository: records,

@@ -158,6 +158,10 @@ final class InstallStorage {
   /// next start, which migrates and reconciles again.
   bool get degraded => _degraded;
 
+  /// [InstallStorageTestMode.strict], for core's other storage code: a
+  /// failure it would only report is rethrown in a strict test.
+  static bool get strictTestMode => InstallStorageTestMode.strict;
+
   bool _retired = false;
 
   /// Whether [retire] was called: its registry was reset or disposed.

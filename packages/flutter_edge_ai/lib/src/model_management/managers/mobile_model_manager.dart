@@ -370,6 +370,8 @@ class MobileModelManager extends ModelFileManager
       await repository.deleteModel(persistedFilename);
       return true;
     } catch (e) {
+      // A strict test sees the failure itself, not the notice.
+      if (InstallStorage.strictTestMode) rethrow;
       restoreNotice(
         '[ModelManager] the migrated companion record "$persistedFilename" '
         'was not deleted ($e); the next start tries again',

@@ -18,6 +18,7 @@ import 'package:flutter_edge_ai/src/model.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/install_storage.dart';
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
@@ -765,9 +766,62 @@ void main() {
     expect(freshManager.activeEmbeddingModel, isNull);
   });
 
+  test('item 37: in strict mode a plain record whose deletion fails is '
+      'the restore\'s failure, not a notice', () async {
+    final records = _FailingDeletes(SharedPreferencesModelRepository());
+    await ServiceRegistry.initialize(
+      modelRepository: records,
+      installStateStore: SharedPreferencesInstallStateStore(),
+    );
+    final repository = ServiceRegistry.instance.modelRepository;
+    final modelSource = ModelSource.network('https://x/emb.tflite');
+    final tokenizerSource = ModelSource.network('https://x/tok.model');
+    for (final (id, source) in [
+      ('emb.tflite', modelSource),
+      ('tok.model', tokenizerSource),
+    ]) {
+      await repository.saveModel(
+        repo.ModelInfo(
+          id: id,
+          source: source,
+          installedAt: DateTime(2026),
+          sizeBytes: -1,
+          type: repo.ModelType.embedding,
+          hasLoraWeights: false,
+        ),
+      );
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingFilename,
+      'emb.tflite',
+    );
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingTokenizerFilename,
+      'tok.model',
+    );
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingSource,
+      modelSource.encode(),
+    );
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingTokenizerSource,
+      tokenizerSource.encode(),
+    );
+
+    records.failing.add('tok.model');
+    expect(InstallStorageTestMode.strict, isTrue);
+    final manager = WebModelManager();
+    await manager.ensureInitialized();
+    expect(manager.activeEmbeddingModel, isNull);
+  });
+
   test('item 35: a pre-namespacing embedding tokenizer whose plain record '
       'cannot be deleted restores on the namespaced record and writes no '
       'identity record; the next start deletes the plain one', () async {
+    // Outside strict mode: a strict test gets the failure itself (item 37).
+    InstallStorageTestMode.strict = false;
+    addTearDown(() => InstallStorageTestMode.strict = true);
     final records = _FailingDeletes(SharedPreferencesModelRepository());
     await ServiceRegistry.initialize(
       modelRepository: records,

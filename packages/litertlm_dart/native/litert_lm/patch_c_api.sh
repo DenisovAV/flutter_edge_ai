@@ -60,6 +60,11 @@
 set -euo pipefail
 
 DIR="${1:?Usage: patch_c_api.sh <litert_lm_dir>}"
+# Section 34 switch: 1 only from build_android.sh, 0 (or unset) everywhere else.
+case "${LITERTLM_KERNEL_WG_PATCH:-0}" in
+  0|1) ;;
+  *) echo "  ERROR: LITERTLM_KERNEL_WG_PATCH must be 0 or 1, not '$LITERTLM_KERNEL_WG_PATCH'" >&2; exit 1 ;;
+esac
 
 echo "Patching LiteRT-LM C API in $DIR..."
 

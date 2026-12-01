@@ -9,10 +9,21 @@ enum ArtifactPresence {
   present,
   absent,
 
-  /// The probe cannot tell (an iOS bundle resource, a web location this
-  /// release does not open). Counts as present: nothing is ever dropped or
-  /// deleted on doubt.
+  /// The probe cannot tell (an iOS bundle resource, a web location, an I/O
+  /// error). Never read as absent; and never enough to rebuild a record.
   unknown,
+}
+
+/// What a probe found, with the size when the bytes are a file it could
+/// stat.
+final class ArtifactProbe {
+  const ArtifactProbe(this.presence, {this.sizeBytes});
+
+  static const ArtifactProbe absent = ArtifactProbe(ArtifactPresence.absent);
+  static const ArtifactProbe unknown = ArtifactProbe(ArtifactPresence.unknown);
+
+  final ArtifactPresence presence;
+  final int? sizeBytes;
 }
 
 /// The artifact key of a file an installation of the four old roles uses,
@@ -32,5 +43,7 @@ abstract interface class ArtifactBytes {
   /// no-op under Q15 A.
   Future<void> settle(String key);
 
-  Future<ArtifactPresence> probe(String key);
+  /// [ArtifactPresence.absent] only on positive evidence that the bytes are
+  /// not there; any error is [ArtifactPresence.unknown].
+  Future<ArtifactProbe> probe(String key);
 }

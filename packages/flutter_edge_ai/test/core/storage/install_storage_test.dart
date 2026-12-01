@@ -431,6 +431,42 @@ void main() {
       expect(await s.exactIdOf(_embedder), isNull);
     });
 
+    test('item 36: with a record gone, exactIdOf takes the one damaged exact '
+        'manifest of the spec\'s identity holding only its files from their '
+        'sources; another source or two candidates give null', () async {
+      await install28(_stt);
+      actives = [_stt];
+      final s = storage();
+      await s.startUp();
+      final exact = (await manifests(s)).values.single;
+      final kept = BookkeptModelRepository(records, s);
+      final tokenizer = _stt.files.last.filename;
+      final model = _stt.files.first.filename;
+      await kept.deleteModel(tokenizer);
+      expect(await s.exactIdOf(_stt), exact.installationId);
+
+      // A second manifest of the same identity: no candidate is taken.
+      final twin = InstallationManifest.tryParse({
+        ...(await manifests(s))[exact.installationId]!.toJson(),
+        'installationId': 'stt:00000000000000ff',
+      }, 'stt:00000000000000ff')!;
+      await s.manifests.put(twin);
+      expect(await s.exactIdOf(_stt), isNull);
+      await s.manifests.delete(twin.installationId);
+      expect(await s.exactIdOf(_stt), exact.installationId);
+
+      // The file it still names, rewritten from another source: not this
+      // spec's manifest any more.
+      await records.saveModel(
+        _record(
+          model,
+          NetworkSource('https://other/w.tflite'),
+          type: repo.ModelType.stt,
+        ),
+      );
+      expect(await s.exactIdOf(_stt), isNull);
+    });
+
     test('item 25: adoption is one item per record and per directory: one '
         'orphan whose write fails holds back no other, and a retry '
         'converges', () async {

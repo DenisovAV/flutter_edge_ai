@@ -277,16 +277,27 @@ final class InstallStorage {
     final byId = await _recordsById();
     if (spec.files.any((f) => !byId.containsKey(f.filename))) {
       final identity = ManifestBuilder.identityOf(spec);
-      return (await _own())
-          .where(
-            (m) =>
-                !m.adopted &&
-                m.role == spec.type.name &&
-                m.state != InstallationState.removing &&
-                _jsonEquals(m.identity, identity),
-          )
-          .firstOrNull
-          ?.installationId;
+      final ofSpec = {for (final f in spec.files) f.filename: f};
+      // Every file it still names is one of [spec]'s, recorded (when its
+      // record is left) from that file's source: never another install's
+      // manifest of the same names.
+      bool holdsOnlySpecFiles(InstallationManifest m) => m.files.every((f) {
+        final file = ofSpec[f.path];
+        if (file == null) return false;
+        final record = byId[f.path];
+        return record == null || builder.recordIsOf(file, record);
+      });
+      final candidates = [
+        for (final m in await _own())
+          if (!m.adopted &&
+              m.role == spec.type.name &&
+              m.state != InstallationState.removing &&
+              _jsonEquals(m.identity, identity) &&
+              holdsOnlySpecFiles(m))
+            m.installationId,
+      ];
+      // More than one: none is taken; recordRemoved(null) settles the files.
+      return candidates.length == 1 ? candidates.single : null;
     }
     return builder.recordsAreOf(spec, byId)
         ? builder.exactId(spec, byId)

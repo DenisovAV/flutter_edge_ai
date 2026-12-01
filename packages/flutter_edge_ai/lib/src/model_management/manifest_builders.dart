@@ -36,12 +36,15 @@ final class ManifestBuilder {
   bool recordsAreOf(ModelSpec spec, Map<String, ModelInfo> records) {
     for (final file in spec.files) {
       final record = records[file.filename];
-      if (record == null) return false;
-      if (file.source is FileSource && record.source is! FileSource) continue;
-      if (canonical(file.source) != canonical(record.source)) return false;
+      if (record == null || !recordIsOf(file, record)) return false;
     }
     return true;
   }
+
+  /// Whether [record] was written from [file]'s source (see [recordsAreOf]).
+  bool recordIsOf(ModelFile file, ModelInfo record) =>
+      (file.source is FileSource && record.source is! FileSource) ||
+      canonical(file.source) == canonical(record.source);
 
   /// The `idv1` id [spec] has when its files are the ones [records] name.
   /// Null when a file of [spec] has no record, or when [spec] reads no file.

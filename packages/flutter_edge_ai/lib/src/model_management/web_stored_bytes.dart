@@ -96,7 +96,18 @@ Future<void> clearReplacedWebOpfsFile(
     return;
   }
   cancelToken?.throwIfCancelled();
-  if (record != null) await registry.modelRepository.deleteModel(filename);
+  if (record != null) {
+    try {
+      await registry.modelRepository.deleteModel(filename);
+    } catch (e) {
+      throw ModelStorageException(
+        'Failed to replace $filename before its download; nothing was '
+            'changed, retry the install',
+        e,
+        'install',
+      );
+    }
+  }
   // The URL that named the old file goes with it.
   if (registry.fileSystemService case final WebFileSystemService files) {
     files.unregisterUrl(filename);

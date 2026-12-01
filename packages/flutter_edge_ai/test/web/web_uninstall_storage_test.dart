@@ -906,9 +906,20 @@ void main() {
       await _installLlm(older, name);
 
       records.failNextDelete();
+      // Item 40: the install's own error, naming the file and the way out,
+      // with the store's failure as its cause.
       await expectLater(
         _installLlm(_url([9, 9, 9, 9, 9]), name),
-        throwsA(isA<StateError>()),
+        throwsA(
+          isA<ModelStorageException>()
+              .having((e) => e.cause, 'cause', isA<StateError>())
+              .having(
+                (e) => e.message,
+                'message',
+                'Failed to replace $name before its download; nothing was '
+                    'changed, retry the install',
+              ),
+        ),
       );
       expect(((await recordOf(name))!.source as NetworkSource).url, older);
       expect(await _opfsBytes(name), 3, reason: 'the file the record names');

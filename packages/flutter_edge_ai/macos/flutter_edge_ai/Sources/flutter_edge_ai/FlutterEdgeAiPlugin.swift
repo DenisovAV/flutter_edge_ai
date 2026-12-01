@@ -28,9 +28,12 @@ public class FlutterEdgeAiPlugin: NSObject, FlutterPlugin {
         try url.setResourceValues(values)
         result(nil)
       } catch {
+        let nsError = error as NSError
         result(FlutterError(code: "BACKUP_EXCLUSION_FAILED",
                            message: error.localizedDescription,
-                           details: path))
+                           details: ["path": path,
+                                     "domain": nsError.domain,
+                                     "code": nsError.code]))
       }
     }
   }

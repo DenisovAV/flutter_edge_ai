@@ -73,7 +73,10 @@ class FlutterEdgeAiPlugin: FlutterPlugin {
           try {
             result.success(context.noBackupFilesDir.absolutePath)
           } catch (e: Exception) {
-            result.error("NO_BACKUP_DIR_ERROR", e.message, null)
+            // Credential-encrypted storage before the first unlock (direct
+            // boot) or a missing data directory: Dart reports it as a
+            // V2RootException and never picks another directory.
+            result.error("NO_BACKUP_DIR_ERROR", e.message, e.javaClass.name)
           }
         }
         "getNativeLibraryDir" -> {

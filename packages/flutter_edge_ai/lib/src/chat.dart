@@ -426,10 +426,15 @@ class InferenceChat {
     if (_closed || _windowMuted > 0) return;
     try {
       final start = _windowStart(_historyLength());
-      // A chat that never read a baseline has no start to move from.
-      final previous = _hasLastStart ? _lastStart : null;
+      // A chat whose baseline read failed has no start to move from: this
+      // read becomes the baseline, and nothing is known to have moved.
+      if (!_hasLastStart) {
+        _lastStart = start;
+        _hasLastStart = true;
+        return;
+      }
+      final previous = _lastStart;
       _lastStart = start;
-      _hasLastStart = true;
       if (start == previous || !_windowController.hasListener) return;
       final history = fullHistory;
       final ownsHistory =

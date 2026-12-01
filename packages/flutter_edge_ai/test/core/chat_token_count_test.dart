@@ -1880,6 +1880,27 @@ void main() {
         );
       });
 
+      test('a first read that failed: the next good one is the baseline, '
+          'with no event', () async {
+        await runZoned(() async {
+          var calls = 0;
+          final (chat, _) = await _chat(
+            maxTokens: 1000,
+            hooks: _ReportHooks((core) {
+              // The engine cannot answer at initSession or at the first
+              // message's baseline read, then can.
+              if (++calls <= 2) throw StateError('not ready');
+              return core;
+            }),
+          );
+          final watch = _watchOf(chat);
+          await chat.addQuery(const Message(text: 'u', isUser: true));
+          await _reply(chat);
+          expect(chat.contextWindow.start, 0);
+          expect(watch.events, isEmpty, reason: 'the start never moved');
+        }, zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}));
+      });
+
       test('a hook that throws does not break the turn; reading the window '
           'throws', () async {
         final lines = <String>[];

@@ -141,7 +141,7 @@ typedef GpuActivationDecision = ({
 /// [family] is the bundle's `llm_model_type`; [declaresActivation] whether it
 /// declares a type (null: unread). Null leaves the bundle's own.
 ///
-/// Android included since native-v0.20.0-a: float32 used to fail there on
+/// Android included since litertlm_dart 0.20.0+4: float32 used to fail there on
 /// Adreno 8xx (google-ai-edge/LiteRT-LM#4825); at 3,459 and 4,029 prompt
 /// tokens float16 copied 1 and 0 of 8 records right on a Galaxy S25 Ultra,
 /// float32 8 and 7.

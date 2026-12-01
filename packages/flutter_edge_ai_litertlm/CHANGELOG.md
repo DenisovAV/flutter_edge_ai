@@ -2,6 +2,7 @@
 - Gemma 4 above 2,048 tokens runs float32 on the Android GPU too; `float16` keeps half precision.
 - On `litertlm_dart` 0.20.0+4 (`native-v0.20.0-a`): Android GPU no longer fails with "Invalid work group size" on Adreno 830 FP32 and Adreno 610.
 - `LiteRtLmModels.qwen3_0_6b.mixedInt4` is withheld: its chat template renders messages empty.
+- `LiteRtLmModels.qwen3_5_0_8b` and `qwen3_5_2b`: Qwen3.5 0.8B and 2B (#865).
 
 ## 1.22.1
 - Allows `flutter_edge_ai` 2.8.0.

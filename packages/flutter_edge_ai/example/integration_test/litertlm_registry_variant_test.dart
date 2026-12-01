@@ -21,15 +21,21 @@
 //   flutter test integration_test/litertlm_registry_variant_test.dart \
 //     -d <device> --dart-define=VARIANT=qwen3.5-0.8b/mixed48-h1024 \
 //     --dart-define=BACKEND=gpu
-// BACKEND defaults to the variant's own; MAX_TOKENS to its context.
+// BACKEND defaults to the variant's own (the run fails when another backend
+// ran); MAX_TOKENS to its context. ACTIVATION=float16|float32 forces the GPU
+// activation type (unset: the engine's own choice); such a run is a probe and
+// records no evidence, since the registry describes the default. PROBE=true
+// does the same for a backend the registry withholds.
 // THINKING_BUDGET caps the thought (`LiteRtLmEngine.thinkingTokenBudget`):
 // Qwen3.5 0.8B thinks past a 1500-token reply on two of three short prompts
-// without one, and answers all three with 512 (Linux CPU, both 0.20 exports).
+// without one, and answers all three with 512 (Linux CPU, both 0.20 exports):
+// a thinking run of these exports needs it (THINKING_BUDGET=512).
 import 'dart:io';
 import 'dart:math' show min;
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_diagnostics/flutter_edge_ai_diagnostics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -43,6 +49,9 @@ const _variantId = String.fromEnvironment('VARIANT');
 const _backendName = String.fromEnvironment('BACKEND');
 const _maxTokens = int.fromEnvironment('MAX_TOKENS');
 const _thinkingBudget = int.fromEnvironment('THINKING_BUDGET');
+const _activationName = String.fromEnvironment('ACTIVATION');
+const _memory = bool.fromEnvironment('MEMORY');
+const _probe = bool.fromEnvironment('PROBE') || _activationName != '';
 
 /// The model, loaded once by the first test that needs it.
 InferenceModel? _model;
@@ -84,6 +93,7 @@ Future<InferenceVariant> _init() async {
   await FlutterEdgeAi.initialize(
     inferenceEngines: const [
       LiteRtLmEngine(
+        backendFallback: false,
         thinkingTokenBudget: _thinkingBudget > 0 ? _thinkingBudget : null,
       ),
     ],
@@ -97,7 +107,7 @@ Future<InferenceModel> _ensureModel() async {
   final backend = _backendName.isEmpty
       ? variant.runtimeDefaults.preferredBackend
       : PreferredBackend.values.byName(_backendName);
-  if (!variant.backendsHere.contains(backend)) {
+  if (!_probe && !variant.backendsHere.contains(backend)) {
     fail(
       '$_variantId does not run on ${backend?.name} here '
       '(${variant.backendsHere.map((b) => b.name).join(', ')})',
@@ -114,14 +124,25 @@ Future<InferenceModel> _ensureModel() async {
   } else {
     await FlutterEdgeAi.installModelFromCatalog(variant).install();
   }
+  await _printMemory('before load');
   final watch = Stopwatch()..start();
   final model = await FlutterEdgeAi.getActiveModel(
     maxTokens: _maxTokens > 0 ? _maxTokens : variant.runtimeDefaults.maxTokens,
     preferredBackend: backend,
     supportImage: variant.supportsImage,
+    activationDataType: _activationName.isEmpty
+        ? null
+        : ActivationDataType.values.byName(_activationName),
+  );
+  await _printMemory('after load');
+  expect(
+    model.activeBackend,
+    backend,
+    reason: 'asked ${backend?.name}, ran ${model.activeBackend?.name}',
   );
   print(
-    '[variant] $_variantId: asked ${backend?.name}, ran '
+    '[variant] $_variantId: asked ${backend?.name}, activation '
+    '${_activationName.isEmpty ? 'default' : _activationName}, ran '
     '${model.activeBackend?.name}, vision ${model.activeVisionBackend?.name}, '
     'loaded in ${watch.elapsedMilliseconds} ms from '
     '${_stagedPath ?? 'the catalog'}',
@@ -129,8 +150,27 @@ Future<InferenceModel> _ensureModel() async {
   return _model = model;
 }
 
+/// MEMORY=true: one `[memory]` line, the process's own figures.
+Future<void> _printMemory(String when) async {
+  if (!_memory) return;
+  final m = await FlutterEdgeAiDiagnostics.memorySnapshot();
+  const mib = 1024 * 1024;
+  print(
+    '[memory] $when: anonymous ${(m.anonymousBytes ?? 0) / mib} MiB, '
+    'fileBacked ${m.fileBackedBytes == null ? 'n/a' : m.fileBackedBytes! / mib} MiB, '
+    'available ${m.availableBytes == null ? 'n/a' : m.availableBytes! / mib} MiB',
+  );
+}
+
 /// Records that [check] passed, on [backend] (what ran, not what was asked).
 Future<void> _evidence(String check, PreferredBackend? backend) async {
+  if (_activationName.isNotEmpty) {
+    print(
+      '[variant] $check passed with ACTIVATION=$_activationName: probe, '
+      'not recorded',
+    );
+    return;
+  }
   if (backend == null) fail('$check passed, but no backend is reported');
   final path = _stagedPath;
   if (path != null) {

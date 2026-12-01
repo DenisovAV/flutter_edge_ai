@@ -413,7 +413,7 @@ class MobileModelManager extends ModelFileManager
   /// launch restores the namespaced identity directly. A plain name that is
   /// left as it is (nothing recorded, no file to rename) stays persisted; the
   /// restore then finds it not installed.
-  Future<void> _migrateLegacyCompanionForRestore({
+  Future<({String name, bool retry})> _migrateLegacyCompanionForRestore({
     required String modelId,
     required String persistedFilename,
     required repo.ModelType repoType,
@@ -421,14 +421,16 @@ class MobileModelManager extends ModelFileManager
   }) async {
     final namespaced = FileNameUtils.namespaced(modelId, persistedFilename);
     // Already namespaced (post-refactor install) — nothing to migrate.
-    if (namespaced == persistedFilename) return;
+    if (namespaced == persistedFilename) {
+      return (name: persistedFilename, retry: false);
+    }
 
     final repository = ServiceRegistry.instance.modelRepository;
     // A newer version of the app holds either name: adopt nothing, rename
     // nothing, write no record over it.
     if (await repository.isUnknownRecord(persistedFilename) ||
         await repository.isUnknownRecord(namespaced)) {
-      return;
+      return (name: persistedFilename, retry: false);
     }
     final prefs = await SharedPreferences.getInstance();
     final original = await repository.loadModel(persistedFilename);
@@ -438,13 +440,13 @@ class MobileModelManager extends ModelFileManager
           original.source.encode() == current.source.encode()) {
         await ModelFileSystemManager.forgetExternalFile(persistedFilename);
         if (!await _deleteMigratedCompanion(repository, persistedFilename)) {
-          return;
+          return (name: namespaced, retry: true);
         }
       }
       await prefs.setString(prefsKey, namespaced);
-      return;
+      return (name: namespaced, retry: false);
     }
-    if (original == null) return;
+    if (original == null) return (name: persistedFilename, retry: false);
 
     final source = original.source;
     if (source is FileSource) {
@@ -458,7 +460,7 @@ class MobileModelManager extends ModelFileManager
           !File(await fs.getWriteTargetPath(namespaced)).existsSync()) {
         // No namespaced file and no plain file to adopt — leave the plain
         // identity untouched; the restore reports it missing.
-        return;
+        return (name: persistedFilename, retry: false);
       }
     }
     await repository.saveModel(
@@ -472,12 +474,18 @@ class MobileModelManager extends ModelFileManager
       ),
     );
     await ModelFileSystemManager.forgetExternalFile(persistedFilename);
-    if (!await _deleteMigratedCompanion(repository, persistedFilename)) return;
+    // A plain record that could not be deleted keeps the persisted name
+    // plain, so the next start deletes it; this restore already reads the
+    // namespaced record, whose file the plain one no longer names.
+    if (!await _deleteMigratedCompanion(repository, persistedFilename)) {
+      return (name: namespaced, retry: true);
+    }
     await prefs.setString(prefsKey, namespaced);
     edgeAiLog(
       '[ModelManager] migrated legacy companion "$persistedFilename" -> '
       '"$namespaced" (install-identity-namespacing)',
     );
+    return (name: namespaced, retry: false);
   }
 
   /// Mirror of [_restoreActiveInferenceModel] for the embedding pair
@@ -570,18 +578,22 @@ class MobileModelManager extends ModelFileManager
     // Only source-derived tokenizer identities are eligible for the one-time
     // pre-namespacing migration. An explicitly persisted artifact identity is
     // already authoritative and must never be rewritten from its basename.
+    var effectiveTokenizerFilename = tokenizerFilename;
+    // The plain record could not be deleted: the restore reads the
+    // namespaced one, and writes no identity record over the plain keys, so
+    // the next start migrates again and deletes it.
+    var migrationPending = false;
     if (!tokenizerFilenameExplicit) {
-      await _migrateLegacyCompanionForRestore(
+      final migrated = await _migrateLegacyCompanionForRestore(
         modelId: FileNameUtils.getBaseName(modelFilename),
         persistedFilename: tokenizerFilename,
         repoType: repo.ModelType.embedding,
         prefsKey: PreferencesKeys.activeEmbeddingTokenizerFilename,
       );
+      effectiveTokenizerFilename = migrated.name;
+      migrationPending = migrated.retry;
       if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
     }
-    final effectiveTokenizerFilename =
-        prefs.getString(PreferencesKeys.activeEmbeddingTokenizerFilename) ??
-        tokenizerFilename;
     final modelPath = await _installedFileLocation(modelFilename);
     if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
     final tokenizerPath = await _installedFileLocation(
@@ -634,6 +646,14 @@ class MobileModelManager extends ModelFileManager
       return;
     }
     if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
+    if (migrationPending) {
+      _publishCommittedEmbeddingSpec(runtimeSpec, lease.generation);
+      edgeAiLog(
+        '[ModelManager] restored active embedding model: $modelFilename '
+        '(its identity record is written once the migration completes)',
+      );
+      return;
+    }
     final mutation = _activeEmbeddingIdentityCoordinator.enqueueOrThrow(
       ActiveEmbeddingIdentityRecord.fromSpec(identitySpec),
     );

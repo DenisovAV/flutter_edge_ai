@@ -12,6 +12,8 @@ import 'dart:convert';
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/model.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
@@ -762,6 +764,79 @@ void main() {
     await freshManager.ensureInitialized();
     expect(freshManager.activeEmbeddingModel, isNull);
   });
+
+  test('item 35: a pre-namespacing embedding tokenizer whose plain record '
+      'cannot be deleted restores on the namespaced record and writes no '
+      'identity record; the next start deletes the plain one', () async {
+    final records = _FailingDeletes(SharedPreferencesModelRepository());
+    await ServiceRegistry.initialize(
+      modelRepository: records,
+      installStateStore: SharedPreferencesInstallStateStore(),
+    );
+    final repository = ServiceRegistry.instance.modelRepository;
+    final modelSource = ModelSource.network('https://x/emb.tflite');
+    final tokenizerSource = ModelSource.network('https://x/tok.model');
+    for (final (id, source) in [
+      ('emb.tflite', modelSource),
+      ('tok.model', tokenizerSource),
+    ]) {
+      await repository.saveModel(
+        repo.ModelInfo(
+          id: id,
+          source: source,
+          installedAt: DateTime(2026),
+          sizeBytes: -1,
+          type: repo.ModelType.embedding,
+          hasLoraWeights: false,
+        ),
+      );
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingFilename,
+      'emb.tflite',
+    );
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingTokenizerFilename,
+      'tok.model',
+    );
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingSource,
+      modelSource.encode(),
+    );
+    await prefs.setString(
+      PreferencesKeys.activeEmbeddingTokenizerSource,
+      tokenizerSource.encode(),
+    );
+
+    records.failing.add('tok.model');
+    final manager = WebModelManager();
+    await manager.ensureInitialized();
+    expect(manager.activeEmbeddingModel, isNotNull);
+    expect(await repository.isInstalled('emb__tok.model'), isTrue);
+    expect(await repository.isInstalled('tok.model'), isTrue);
+    expect(
+      prefs.getString(PreferencesKeys.activeEmbeddingTokenizerFilename),
+      'tok.model',
+    );
+    expect(
+      prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
+      isNull,
+    );
+
+    records.failing.clear();
+    final next = WebModelManager();
+    await next.ensureInitialized();
+    expect(next.activeEmbeddingModel, isNotNull);
+    expect(await repository.isInstalled('tok.model'), isFalse);
+    // Now the restore writes its identity record, on the namespaced name.
+    expect(
+      ActiveEmbeddingIdentityRecord.tryDecode(
+        prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
+      )?.tokenizerFilename,
+      'emb__tok.model',
+    );
+  });
 }
 
 EmbeddingModelSpec _embeddingSpec(String name) => EmbeddingModelSpec(
@@ -952,4 +1027,34 @@ final class _TrackingModelRepository extends _SuspendingModelRepository {
   Future<void> deleteModel(String id) async {
     deletedIds.add(id);
   }
+}
+
+/// Records whose deletion fails for the ids in [failing].
+final class _FailingDeletes implements repo.ModelRepository {
+  _FailingDeletes(this.inner);
+  final repo.ModelRepository inner;
+  final Set<String> failing = {};
+
+  @override
+  Future<void> deleteModel(String id) async {
+    if (failing.contains(id)) throw StateError('delete of $id refused');
+    await inner.deleteModel(id);
+  }
+
+  @override
+  Future<void> saveModel(repo.ModelInfo info) => inner.saveModel(info);
+  @override
+  Future<repo.ModelInfo?> loadModel(String id) => inner.loadModel(id);
+  @override
+  Future<List<repo.ModelInfo>> listInstalled() => inner.listInstalled();
+  @override
+  Future<bool> isInstalled(String id) => inner.isInstalled(id);
+  @override
+  Future<List<String>> listUnknownRecordFileNames() =>
+      inner.listUnknownRecordFileNames();
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() =>
+      inner.listUnknownRecordOwnedFileNames();
+  @override
+  Future<bool> isUnknownRecord(String id) => inner.isUnknownRecord(id);
 }

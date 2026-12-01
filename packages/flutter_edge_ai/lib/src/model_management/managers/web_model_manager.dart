@@ -264,7 +264,7 @@ class WebModelManager extends ModelFileManager
   /// forward (namespaced if migrated or already namespaced; unchanged plain
   /// when there is nothing to migrate — the caller's `isInstalled` gate then
   /// reports it missing).
-  Future<String> _migrateLegacyCompanionForRestore({
+  Future<({String name, bool retry})> _migrateLegacyCompanionForRestore({
     required String modelId,
     required String persistedFilename,
     required ModelSource source,
@@ -272,7 +272,9 @@ class WebModelManager extends ModelFileManager
     required String prefsKey,
   }) async {
     final namespaced = FileNameUtils.namespaced(modelId, persistedFilename);
-    if (namespaced == persistedFilename) return persistedFilename;
+    if (namespaced == persistedFilename) {
+      return (name: persistedFilename, retry: false);
+    }
 
     final repository = ServiceRegistry.instance.modelRepository;
     // A newer version of the app holds either name: migrate nothing, write no
@@ -280,12 +282,15 @@ class WebModelManager extends ModelFileManager
     // would otherwise read as a free name).
     if (await repository.isUnknownRecord(persistedFilename) ||
         await repository.isUnknownRecord(namespaced)) {
-      return persistedFilename;
+      return (name: persistedFilename, retry: false);
     }
     final plainInstalled = await repository.isInstalled(persistedFilename);
     final namespacedInstalled = await repository.isInstalled(namespaced);
     if (!plainInstalled && !namespacedInstalled) {
-      return persistedFilename; // nothing on record to migrate
+      return (
+        name: persistedFilename,
+        retry: false,
+      ); // nothing on record to migrate
     }
 
     // Re-key the repository entry — skip the write if a prior run already
@@ -318,11 +323,11 @@ class WebModelManager extends ModelFileManager
     }
     if (plainInstalled &&
         !await _deleteMigratedCompanion(repository, persistedFilename)) {
-      return namespaced;
+      return (name: namespaced, retry: true);
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(prefsKey, namespaced);
-    return namespaced;
+    return (name: namespaced, retry: false);
   }
 
   Future<void> _restoreActiveEmbeddingModel() async {
@@ -418,8 +423,8 @@ class WebModelManager extends ModelFileManager
     // Only source-derived tokenizer identities are eligible for the one-time
     // pre-namespacing migration. Explicit artifact identities are already
     // authoritative and must not be re-keyed from their basename.
-    final effectiveTokenizerFilename = tokenizerFilenameExplicit
-        ? tokenizerFilename
+    final migrated = tokenizerFilenameExplicit
+        ? (name: tokenizerFilename, retry: false)
         : await _migrateLegacyCompanionForRestore(
             modelId: FileNameUtils.getBaseName(modelFilename),
             persistedFilename: tokenizerFilename,
@@ -427,6 +432,7 @@ class WebModelManager extends ModelFileManager
             repoType: repo.ModelType.embedding,
             prefsKey: PreferencesKeys.activeEmbeddingTokenizerFilename,
           );
+    final effectiveTokenizerFilename = migrated.name;
     if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
 
     final repository = ServiceRegistry.instance.modelRepository;
@@ -465,6 +471,12 @@ class WebModelManager extends ModelFileManager
       return;
     }
     if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
+    // The plain record could not be deleted: no identity record over the
+    // plain keys, so the next start migrates again and deletes it.
+    if (migrated.retry) {
+      _publishCommittedEmbeddingSpec(restoredSpec, lease.generation);
+      return;
+    }
     final mutation = _activeEmbeddingIdentityCoordinator.enqueueOrThrow(
       ActiveEmbeddingIdentityRecord.fromSpec(restoredSpec),
     );
@@ -532,13 +544,13 @@ class WebModelManager extends ModelFileManager
     // namespaced); migrate a pre-refactor plain tokenizer to its namespaced
     // repo identity so the reconstructed spec's namespaced .files lookup finds
     // it. No-op for post-refactor installs.
-    final effectiveTokenizerFilename = await _migrateLegacyCompanionForRestore(
+    final effectiveTokenizerFilename = (await _migrateLegacyCompanionForRestore(
       modelId: FileNameUtils.getBaseName(modelFilename),
       persistedFilename: tokenizerFilename,
       source: tokenizerSource,
       repoType: repo.ModelType.stt,
       prefsKey: PreferencesKeys.activeSttTokenizerFilename,
-    );
+    )).name;
 
     final repository = ServiceRegistry.instance.modelRepository;
     if (!await repository.isInstalled(modelFilename) ||

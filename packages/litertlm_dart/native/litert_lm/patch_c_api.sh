@@ -1230,7 +1230,9 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # fixed count: the limit only goes down and the entries are finite, so an
 # attempt without progress ends the loop and keeps its error. Each retry logs
 # a WARNING with the error (kernel, both sizes) and its reason. The accessors
-# are hidden.
+# are hidden. The lowered limit stays for the life of the process and is
+# reported only by those WARNING lines in the native log (logcat): no C API
+# call returns it.
 # Not covered, and loud rather than silent: ops that ignore the limit (a
 # retry regenerates the same kernel and the error stands); GPU vision and
 # audio encoders loaded lazily after the create, which get no create retry.

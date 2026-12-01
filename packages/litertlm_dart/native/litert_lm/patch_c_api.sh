@@ -1213,21 +1213,24 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # (std::atomic, a power of two, never below 64) and returns the error; every
 # GpuModel built later in the process starts from a GpuInfo with that limit,
 # whichever engine, model or Dart isolate builds it (speech graphs on the GPU
-# too). What one create attempt found is kept per thread: each isolate creates
-# its engine on its own thread, so creates on several isolates at once each
-# read only their own records.
+# too). What one create attempt found is kept per thread: begin_create,
+# begin_attempt, CreateDefault and recorded all run inside one synchronous FFI
+# call, which stays on one OS thread, so creates on several isolates at once
+# each read only their own records.
 # It does not rebuild in place: GraphToGpuModel cannot run twice on one graph
 # (a second run SIGSEGVed in it on the S25, 2026-11-21). The weight-conversion
 # contexts record the limit the same way. The program-cache key carries
 # "|wgcheck1", so entries written by native-v0.20.0 and earlier are not looked
-# up at all. ML Drift's program-cache file is append-only: those entries stay in
-# it, unread, and the first load after the upgrade adds a full set under the
-# new keys (measured: 15.2 to 30.3 MB on a Galaxy S25 Ultra, 27.8 to 55.7 MB on
-# a Pixel 8a), as would any later change of the suffix or of the limit a
-# key is built at. Only deleting the file (or the app's data) shrinks it. An entry whose kernels do not fit the limit (written before a
-# later lowering) is refused: the limit is recorded, the entry (cache file
-# identity, key) is skipped until a rebuild of it is stored, and the create
-# fails, so the next attempt starts from a clean engine.
+# up at all. ML Drift's program-cache file is append-only: those entries stay
+# in it, unread, and the first load after the upgrade adds a full set under
+# the new keys (measured: 15.2 to 30.3 MB on a Galaxy S25 Ultra, 27.8 to
+# 55.7 MB on a Pixel 8a); a later change of the suffix would add another, and
+# an entry refused and rebuilt adds its rebuild. Only deleting the file (or
+# the app's data) shrinks it. An entry whose kernels do not fit the limit
+# (written before a later lowering) is refused: the limit is recorded, the
+# entry (cache file identity, key) is skipped until a rebuild of it is
+# stored, and the create fails, so the next attempt starts from a clean
+# engine.
 # patches/engine_create_kernel_work_group_retry.patch (c/engine.cc, Android):
 # litert_lm_engine_create creates the engine again while each attempt makes
 # progress: the limit ends below the one the attempt started with, or an entry

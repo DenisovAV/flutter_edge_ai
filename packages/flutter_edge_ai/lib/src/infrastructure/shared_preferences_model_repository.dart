@@ -68,7 +68,7 @@ class SharedPreferencesModelRepository implements ModelRepository {
       // field of the shape every record shares missing or of the wrong type
       // (whatever its type), or a known type and source that fail to read.
       // Remove it.
-      await prefs.remove(key);
+      await checkedRemove(prefs, key);
       await _removeFromIndex(prefs, id);
       return null;
     }
@@ -207,7 +207,7 @@ class SharedPreferencesModelRepository implements ModelRepository {
       return list.cast<String>();
     } catch (e) {
       // Corrupted index, reset
-      await prefs.remove(_indexKey);
+      await checkedRemove(prefs, _indexKey);
       return [];
     }
   }

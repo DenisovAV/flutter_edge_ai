@@ -79,16 +79,22 @@ final class InstallStateWriteException implements Exception {
 /// Checks C8 for a write of [value] under [key] into a namespace whose other
 /// keys and values take [othersLength] code units. Throws
 /// [InstallStateWriteException].
-void checkInstallStateBudget(String key, String value, int othersLength) {
-  if (value.length > maxValueLength) {
+void checkInstallStateBudget(
+  String key,
+  String value,
+  int othersLength, {
+  int? storedLength,
+}) {
+  final stored = storedLength ?? value.length;
+  if (stored > maxValueLength) {
     throw InstallStateWriteException(
       key,
-      'value of ${value.length} code units exceeds the per-value limit of '
+      'value of $stored code units exceeds the per-value limit of '
       '$maxValueLength',
     );
   }
   final total =
-      othersLength + installStateNamespace.length + key.length + value.length;
+      othersLength + installStateNamespace.length + key.length + stored;
   if (total > maxNamespaceLength) {
     throw InstallStateWriteException(
       key,

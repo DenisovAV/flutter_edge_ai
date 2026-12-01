@@ -134,6 +134,37 @@ void main() {
       expect(await store.read('inst_a'), 'v');
     });
 
+    test('C6: a write the platform throws on is typed too', () async {
+      SharedPreferences.setMockInitialValues({});
+      final failing = _FailingStore()..throwInstead = true;
+      SharedPreferencesStorePlatform.instance = failing;
+      SharedPreferences.resetStatic();
+      final store = SharedPreferencesInstallStateStore();
+      await store.open();
+      failing.fail = true;
+      await expectLater(
+        store.put('inst_a', 'v'),
+        throwsA(
+          isA<InstallStateWriteException>().having(
+            (e) => '${e.cause}',
+            'cause',
+            contains('QuotaExceededError'),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'a value of another type under fea_v2_ is reported, not skipped',
+      () async {
+        SharedPreferences.setMockInitialValues({'fea_v2_inst_x': 3});
+        final store = SharedPreferencesInstallStateStore();
+        await store.open();
+        await expectLater(store.readPrefix('inst_'), throwsFormatException);
+        await expectLater(store.put('inst_y', 'v'), throwsFormatException);
+      },
+    );
+
     test('R7: the legacy SharedPreferences API, never SharedPreferencesAsync '
         '(commit() on Android)', () {
       final source = File(
@@ -150,6 +181,7 @@ void main() {
 final class _FailingStore extends SharedPreferencesStorePlatform {
   final Map<String, Object> _values = {};
   bool fail = false;
+  bool throwInstead = false;
   int reloads = 0;
 
   @override
@@ -170,6 +202,7 @@ final class _FailingStore extends SharedPreferencesStorePlatform {
 
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
+    if (fail && throwInstead) throw StateError('QuotaExceededError');
     if (fail) return false;
     _values[key] = value;
     return true;

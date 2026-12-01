@@ -1,42 +1,14 @@
 import 'dart:convert';
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
-import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/infrastructure/checked_prefs_writes.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// A model kind whose active identity is persisted across restarts.
-///
-/// Embedding has its own versioned record (`ActiveEmbeddingIdentityRecord`)
-/// and is not listed here.
-enum ActiveIdentityKind {
-  inference(PreferencesKeys.activeInferenceIdentity, [
-    PreferencesKeys.activeInferenceModelType,
-    PreferencesKeys.activeInferenceFileType,
-    PreferencesKeys.activeInferenceFilename,
-    PreferencesKeys.activeInferenceSource,
-  ]),
-  stt(PreferencesKeys.activeSttIdentity, [
-    PreferencesKeys.activeSttFilename,
-    PreferencesKeys.activeSttTokenizerFilename,
-    PreferencesKeys.activeSttModelType,
-    PreferencesKeys.activeSttSource,
-    PreferencesKeys.activeSttTokenizerSource,
-  ]),
-  tts(PreferencesKeys.activeTtsIdentity, [
-    PreferencesKeys.activeTtsName,
-    PreferencesKeys.activeTtsModelType,
-  ]);
+import 'package:flutter_edge_ai/src/model_management/active_identity_kind.dart';
 
-  const ActiveIdentityKind(this.key, this.fields);
-
-  /// The key the whole identity is stored under.
-  final String key;
-
-  /// The field names, which are also the per-field keys older releases wrote.
-  final List<String> fields;
-}
+export 'package:flutter_edge_ai/src/model_management/active_identity_kind.dart';
 
 /// Reads and writes an active model identity as one JSON object under one
 /// key.
@@ -72,23 +44,20 @@ abstract final class ActiveIdentityStore {
   }
 
   /// Stores [fields] as the identity of [kind] in one write, then drops the
-  /// per-field keys of older releases. Throws [StateError] if the write fails.
+  /// per-field keys of older releases. Throws [PrefsWriteException] (a [StateError]) if the write fails.
   static Future<void> write(
     SharedPreferences prefs,
     ActiveIdentityKind kind,
     Map<String, String> fields,
   ) async {
-    if (!await prefs.setString(kind.key, jsonEncode(fields))) {
-      throw StateError(
-        'Failed to persist the active ${kind.name} model identity.',
-      );
-    }
+    // A failure throws PrefsWriteException, a StateError.
+    await checkedSetString(prefs, kind.key, jsonEncode(fields));
     // The record above is authoritative from now on and a leftover per-field
     // key is never read again, so removing them is cleanup: a failure here
     // must not report the committed identity as unwritten.
     for (final field in kind.fields) {
       try {
-        await prefs.remove(field);
+        await checkedRemove(prefs, field);
       } catch (e) {
         edgeAiLog('[ActiveIdentityStore] old key $field not removed: $e');
       }
@@ -107,11 +76,8 @@ abstract final class ActiveIdentityStore {
     ActiveIdentityKind kind,
   ) async {
     for (final key in [...kind.fields, kind.key]) {
-      if (!await prefs.remove(key)) {
-        throw StateError(
-          'Failed to clear the active ${kind.name} model identity ($key).',
-        );
-      }
+      // A failure throws PrefsWriteException, a StateError.
+      await checkedRemove(prefs, key);
     }
   }
 
@@ -143,48 +109,3 @@ abstract final class ActiveIdentityStore {
     }
   }
 }
-
-/// The fields of [spec]'s active identity, as [ActiveIdentityStore.write]
-/// stores them: inference, STT and TTS. Embedding has its own record
-/// (`ActiveEmbeddingIdentityRecord`). One copy for every manager and for the
-/// manifests, which keep the identity that rebuilds the spec.
-Map<String, String> activeIdentityFieldsOf(ModelSpec spec) => switch (spec) {
-  InferenceModelSpec() => () {
-    final filename = spec.files
-        .firstWhere((f) => f.prefsKey == PreferencesKeys.installedModelFileName)
-        .filename;
-    final lora = spec.files
-        .where((f) => f.prefsKey == PreferencesKeys.installedLoraFileName)
-        .firstOrNull;
-    return {
-      PreferencesKeys.activeInferenceModelType: spec.modelType.name,
-      PreferencesKeys.activeInferenceFileType: spec.fileType.name,
-      PreferencesKeys.activeInferenceFilename: filename,
-      PreferencesKeys.activeInferenceSource: spec.modelSource.encode(),
-      if (lora != null) ...{
-        PreferencesKeys.activeInferenceLoraFilename: lora.filename,
-        PreferencesKeys.activeInferenceLoraSource: lora.source.encode(),
-      },
-    };
-  }(),
-  SttModelSpec() => {
-    PreferencesKeys.activeSttFilename: spec.files
-        .firstWhere((f) => f.prefsKey == PreferencesKeys.sttModelFile)
-        .filename,
-    PreferencesKeys.activeSttTokenizerFilename: spec.files
-        .firstWhere((f) => f.prefsKey == PreferencesKeys.sttTokenizerFile)
-        .filename,
-    PreferencesKeys.activeSttModelType: spec.sttModelType.name,
-    PreferencesKeys.activeSttSource: spec.modelSource.encode(),
-    PreferencesKeys.activeSttTokenizerSource: spec.tokenizerSource.encode(),
-  },
-  TtsModelSpec() => {
-    PreferencesKeys.activeTtsName: spec.name,
-    PreferencesKeys.activeTtsModelType: spec.ttsModelType.name,
-  },
-  _ => throw ArgumentError.value(
-    spec,
-    'spec',
-    'has no active identity of this form (${spec.runtimeType})',
-  ),
-};

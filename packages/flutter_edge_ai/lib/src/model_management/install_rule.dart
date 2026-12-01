@@ -712,25 +712,36 @@ Future<void> _journal(String name, String copyPath) => _inJournalLane(() async {
   await _writeJournal(store, journal);
 });
 
+/// The number of entries [store] holds, for tests.
+@visibleForTesting
+Future<int> copyReleaseJournalLength(CopyReleaseJournal store) async =>
+    (await _readJournal(store)).length;
+
 Future<List<_PendingCopy>> _readJournal(CopyReleaseJournal store) async {
+  // A failed read throws: an empty journal written back over it would lose
+  // the copies it names. Only an unreadable value is dropped.
+  final raw = await store.read();
+  if (raw == null) return [];
+  final Object? entries;
   try {
-    final raw = await store.read();
-    if (raw == null) return [];
-    final entries = jsonDecode(raw);
-    if (entries is! List) throw FormatException('not a list', raw);
-    final journal = <_PendingCopy>[];
-    for (final entry in entries) {
-      if (_PendingCopy.tryParse(entry) case final copy?) {
-        journal.add(copy);
-      } else {
-        edgeAiLog('[Install] unreadable copy journal entry dropped: $entry');
-      }
-    }
-    return journal;
-  } on Object catch (e) {
+    entries = jsonDecode(raw);
+  } on FormatException catch (e) {
     edgeAiLog('[Install] unreadable copy journal dropped: $e');
     return [];
   }
+  if (entries is! List) {
+    edgeAiLog('[Install] copy journal is not a list, dropped: $raw');
+    return [];
+  }
+  final journal = <_PendingCopy>[];
+  for (final entry in entries) {
+    if (_PendingCopy.tryParse(entry) case final copy?) {
+      journal.add(copy);
+    } else {
+      edgeAiLog('[Install] unreadable copy journal entry dropped: $entry');
+    }
+  }
+  return journal;
 }
 
 Future<void> _writeJournal(

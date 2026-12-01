@@ -1,4 +1,4 @@
-import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
+import 'package:flutter_edge_ai/src/model_management/active_identity_kind.dart';
 
 /// Where the active identity of inference, STT and TTS is kept (design 5.1,
 /// r17 3.8). An instance port, built by `ServiceRegistry`, so a decorator can

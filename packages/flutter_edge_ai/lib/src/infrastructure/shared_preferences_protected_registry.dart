@@ -100,7 +100,7 @@ class SharedPreferencesProtectedRegistry implements ProtectedFilesRegistry {
       return list.cast<String>().toSet();
     } catch (e) {
       // Corrupted data, reset
-      await prefs.remove(_protectedKey);
+      await checkedRemove(prefs, _protectedKey);
       return {};
     }
   }
@@ -124,7 +124,7 @@ class SharedPreferencesProtectedRegistry implements ProtectedFilesRegistry {
       return map.cast<String, String>();
     } catch (e) {
       // Corrupted data, reset
-      await prefs.remove(_externalPathsKey);
+      await checkedRemove(prefs, _externalPathsKey);
       return {};
     }
   }

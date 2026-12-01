@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/infrastructure/checked_prefs_writes.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,10 +48,28 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
     return {
       for (final key in prefs.getKeys())
         if (key.startsWith(full))
-          if (prefs.get(key) case final String value)
-            key.substring(installStateNamespace.length): value,
+          key.substring(installStateNamespace.length): _string(prefs, key),
     };
   }
+
+  /// The value of the full [key], which C7 makes this store's: a value of
+  /// another type there was not written by it, and is reported, never
+  /// skipped.
+  static String _string(SharedPreferences prefs, String key) {
+    final value = prefs.get(key);
+    if (value is String) return value;
+    throw FormatException(
+      'SharedPreferences key $key, in the $installStateNamespace namespace, '
+      'holds a ${value.runtimeType}, not a String',
+    );
+  }
+
+  /// C8 counts what the backend stores. localStorage (web) keeps each value
+  /// JSON-encoded under the plugin's `flutter.` prefix; natively the key and
+  /// the value.
+  static int _stored(String fullKey, String value) => kIsWeb
+      ? 'flutter.'.length + fullKey.length + jsonEncode(value).length
+      : fullKey.length + value.length;
 
   @override
   Future<void> put(String key, String value) async {
@@ -56,9 +77,17 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
     var others = 0;
     for (final k in prefs.getKeys()) {
       if (!k.startsWith(installStateNamespace) || k == _full(key)) continue;
-      if (prefs.get(k) case final String v) others += k.length + v.length;
+      others += _stored(k, _string(prefs, k));
     }
-    checkInstallStateBudget(key, value, others);
+    final self = _stored(_full(key), value);
+    // checkInstallStateBudget counts namespace + key + value; give it this
+    // backend's measure of the value.
+    checkInstallStateBudget(
+      key,
+      value,
+      others,
+      storedLength: self - installStateNamespace.length - key.length,
+    );
     try {
       await checkedSetString(prefs, _full(key), value);
     } on PrefsWriteException catch (e) {

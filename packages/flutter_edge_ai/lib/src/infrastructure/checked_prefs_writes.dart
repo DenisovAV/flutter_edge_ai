@@ -10,9 +10,11 @@ library;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// A SharedPreferences write that did not complete.
-final class PrefsWriteException implements Exception {
-  PrefsWriteException(this.key, this.operation, {this.cause});
+/// A SharedPreferences write that did not complete. A [StateError], as the
+/// failed writes of 2.8's stores were, so callers that catch those still do.
+final class PrefsWriteException extends StateError {
+  PrefsWriteException(this.key, this.operation, {this.cause})
+    : super('$operation($key) did not complete');
 
   /// The full key, as passed to SharedPreferences.
   final String key;

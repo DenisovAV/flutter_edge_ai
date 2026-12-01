@@ -24,10 +24,15 @@ const _forbiddenFiles = [
   'lib/src/infrastructure/',
 ];
 
+/// A whole directive, up to its `;`: the configurable alternatives
+/// (`import 'a.dart' if (dart.library.io) 'b.dart';`) are URIs too.
 final _directive = RegExp(
-  r'''^(?:import|export|part)\s+['"]([^'"]+)['"]''',
+  r'''^(?:import|export|part)\s+[^;]*;''',
   multiLine: true,
 );
+
+/// The quoted strings of a directive: its URI and every alternative.
+final _uri = RegExp(r'''['"]([^'"]+)['"]''');
 
 /// Every import, export and part of [file] and of the files of this package
 /// it reaches, with the chain that reached each.
@@ -39,8 +44,11 @@ Map<String, List<String>> _reach(String file) {
   while (queue.isNotEmpty) {
     final current = queue.removeLast();
     final source = File(current).readAsStringSync();
-    for (final match in _directive.allMatches(source)) {
-      final uri = match.group(1)!;
+    for (final uri in [
+      for (final directive in _directive.allMatches(source))
+        for (final quoted in _uri.allMatches(directive.group(0)!))
+          quoted.group(1)!,
+    ]) {
       String? local;
       if (uri.startsWith('package:flutter_edge_ai/')) {
         local = 'lib/${uri.substring('package:flutter_edge_ai/'.length)}';
@@ -88,5 +96,25 @@ void main() {
       _reach('lib/src/model_management/install_storage.dart').keys,
       contains('lib/src/services/model_repository.dart'),
     );
+  });
+
+  test('the walk follows every alternative of a configurable import '
+      '(item 32)', () {
+    final dir = Directory.systemTemp.createTempSync('fea_dep_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File(p.join(dir.path, 'a.dart')).writeAsStringSync(
+      "import 'b.dart'\n"
+      "    if (dart.library.io) 'c.dart'\n"
+      "    if (dart.library.js_interop) 'd.dart';\n"
+      "export 'e.dart' if (dart.library.io) 'dart:io';\n",
+    );
+    for (final name in ['b', 'c', 'd', 'e']) {
+      File(p.join(dir.path, '$name.dart')).writeAsStringSync('');
+    }
+    final reached = _reach(p.join(dir.path, 'a.dart')).keys.toSet();
+    for (final name in ['b', 'c', 'd', 'e']) {
+      expect(reached, contains(p.join(dir.path, '$name.dart')));
+    }
+    expect(reached, contains('dart:io'));
   });
 }

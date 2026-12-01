@@ -139,7 +139,9 @@ of 8 records right from a 3,459-token prompt at half precision and 8 of 8 at
 `float32`. On Android `float32` costs decode speed (about 2% on that phone, 25%
 on a Pixel 8a, 42% on a Galaxy A05s), first-token time (5.1–6.1 s against
 4.2–4.9 s on that 3,459-token prompt), a slower first load on an Adreno 830
-and memory on a 4 GB phone; see
+and memory: on a 4 GB Galaxy A05s the system killed the app during a 3,649-token
+prompt at `float32`, which completed at `float16`. Apps for low-RAM phones should
+pass `ActivationDataType.float16`; see
 [Troubleshooting](/docs/troubleshooting#wrong-numbers-on-gpu) for the numbers, and pass
 `ActivationDataType.float16` where they matter. It applies to the text decoder of `.litertlm` models on Android,
 iOS and desktop — not on web, and not to the vision or audio encoders, which

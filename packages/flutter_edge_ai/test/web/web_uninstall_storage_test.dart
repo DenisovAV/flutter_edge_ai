@@ -6,8 +6,9 @@
 // which stores nothing, deletes nothing.
 //
 // A streaming install of a new source under an installed name downloads it
-// instead of keeping the old OPFS file, unless an active model of another
-// kind reads that file: then the install is refused.
+// instead of keeping the old OPFS file (or the part a failed download left),
+// unless an active model of another kind reads that file: then the install
+// is refused.
 //
 // The test page loads neither of the page scripts an app loads, so the suite
 // evaluates web_page_script_stand_ins.js (the calls core makes on
@@ -70,6 +71,9 @@ external JSPromise<JSAny?> _cachePut(
 @JS('__uninstallTest.opfsSize')
 external JSPromise<JSNumber?> _opfsSize(JSString name);
 
+@JS('__uninstallTest.opfsWrite')
+external JSPromise<JSAny?> _opfsWrite(JSString name, JSUint8Array bytes);
+
 @JS('__uninstallTest.opfsHas')
 external JSPromise<JSBoolean> _opfsHas(JSString name);
 
@@ -126,6 +130,12 @@ window.__uninstallTest = {
   async opfsSize(name) {
     const dir = await navigator.storage.getDirectory();
     try { return (await (await dir.getFileHandle(name)).getFile()).size; } catch (_) { return null; }
+  },
+  async opfsWrite(name, bytes) {
+    const dir = await navigator.storage.getDirectory();
+    const w = await (await dir.getFileHandle(name, {create: true})).createWritable();
+    await w.write(bytes);
+    await w.close();
   },
   async opfsHas(name) {
     const dir = await navigator.storage.getDirectory();
@@ -676,6 +686,20 @@ void main() {
       await _installLlm(older, name);
       expect(await _opfsBytes(name), 3);
     });
+
+    test(
+      'an OPFS file no record names is not taken for the download',
+      () async {
+        // What a download that failed part-way leaves: opfs_helper.js aborts
+        // the write but keeps the file, and no record was written.
+        const name = '${_mark}_partial.litertlm';
+        await _opfsWrite(name.toJS, Uint8List.fromList([7, 7]).toJS).toDart;
+
+        await _installLlm(_url([9, 9, 9, 9, 9]), name);
+
+        expect(await _opfsBytes(name), 5, reason: 'downloaded, not the part');
+      },
+    );
 
     test('a file an active model of another kind reads is refused', () async {
       EmbeddingRegistry.instance.registerAll([const _Backend()]);

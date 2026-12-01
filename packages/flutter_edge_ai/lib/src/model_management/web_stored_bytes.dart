@@ -66,12 +66,17 @@ Future<void> deleteWebStoredBytes(
   if (source is NetworkSource) await _deleteOpfsFile(id);
 }
 
-/// Before a streaming install downloads [filename] from [source]: when the
-/// record under that name names another source, deletes the OPFS file the
-/// earlier install wrote, then that record. The download keeps an OPFS file
-/// already there (`isModelCached`), so the new record would otherwise name
-/// the new source over the old bytes. The Cache API keys its entries by URL, so a page that
-/// does not stream downloads the new source anyway.
+/// Before a streaming install downloads [filename] from [source]: unless
+/// the record under that name names this same source, deletes the OPFS file
+/// under the name, then that record. The download keeps an OPFS file
+/// already there (`isModelCached`), so it would otherwise take another
+/// source's bytes, or the part a failed download left (`opfs_helper.js`
+/// aborts the write but keeps the file), for this source's. A record is
+/// written only once its download completes, so a file no record names is
+/// no completed install. With the record gone first, a download that then
+/// fails leaves the name uninstalled, not recorded over a file that is gone.
+/// The Cache API keys its entries by URL, so a page that does not stream
+/// downloads the new source anyway.
 ///
 /// No other record can name the same OPFS file (its name is the record's).
 /// Refuses, before anything changes, when the active model of another kind
@@ -90,8 +95,7 @@ Future<void> clearReplacedWebOpfsFile(
     return;
   }
   final record = await registry.modelRepository.loadModel(filename);
-  if (record == null) return;
-  if (record.source case NetworkSource(
+  if (record?.source case NetworkSource(
     :final url,
   ) when UrlUtils.normalizeUrl(url) == UrlUtils.normalizeUrl(source.url)) {
     return;
@@ -104,10 +108,7 @@ Future<void> clearReplacedWebOpfsFile(
     }
   }
   await _deleteOpfsFile(filename);
-  // The record goes with its file: a download that then fails or is
-  // cancelled leaves the name uninstalled, not recorded over a file that is
-  // gone (a later install of the old source would be skipped as installed).
-  await registry.modelRepository.deleteModel(filename);
+  if (record != null) await registry.modelRepository.deleteModel(filename);
 }
 
 ModelManagementType _managementTypeOf(repo.ModelType kind) => switch (kind) {

@@ -575,8 +575,10 @@ is indistinguishable from a check that found nothing wrong.
 
 ## Step 5c: ⛔ Device runs on these exact archives BEFORE uploading (AGENTS.md Rule 8)
 
-Order: full review of the release PR → device runs on the bytes in `$DIST` →
-upload. Run Step 8b (and the DDP/iPhone/VM runs the release needs) now, against
+Order: full review of the code the archives were built from → device runs on
+the bytes in `$DIST` → upload. The release PR's later edits (Step 7 changelogs,
+version bumps, Step 9) get a re-review of that delta on the final head before
+the PR is offered for merge or anything is published (Rule 8). Run Step 8b (and the DDP/iPhone/VM runs the release needs) now, against
 the archives you just packed, not after Step 6: extract each platform's archive
 into `packages/litertlm_dart/native/litert_lm/prebuilt/<platform>/` (the hook
 prefers a local prebuilt over the download) and record the sha256 of the

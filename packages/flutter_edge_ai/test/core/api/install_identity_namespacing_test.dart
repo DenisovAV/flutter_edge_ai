@@ -1458,6 +1458,11 @@ void main() {
       expect(paths, isNotNull);
       expect(paths!.values.any((p) => p.endsWith(namespacedTokenizer)), isTrue);
       expect(await repository.isInstalled(plainTokenizer), isTrue);
+      // No identity record over the plain keys: the next start migrates.
+      expect(
+        prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
+        isNull,
+      );
 
       records.failing.clear();
       final next = MobileModelManager();

@@ -8,7 +8,11 @@ class MobileModelManager extends ModelFileManager
   }) : _activeEmbeddingIdentityCoordinator =
            ActiveEmbeddingIdentityCoordinator.shared(
              activeEmbeddingIdentityPersistence ??
-                 const SharedPreferencesActiveEmbeddingIdentityPersistence(),
+                 (ServiceRegistry.isInitialized
+                     ? ServiceRegistry
+                           .instance
+                           .activeEmbeddingIdentityPersistence
+                     : const SharedPreferencesActiveEmbeddingIdentityPersistence()),
            ) {
     _activeEmbeddingIdentityCoordinator.registerObserver(this);
   }
@@ -53,6 +57,7 @@ class MobileModelManager extends ModelFileManager
         edgeAiLog('UnifiedModelManager: $kind restore failed at\n$st');
       }
     }
+    await _startInstallStorage();
     edgeAiLog('UnifiedModelManager initialized');
     // Reclaim multi-GB download temp files orphaned by failed / cancelled /
     // process-killed downloads (#383). Fire-and-forget: it must never block or
@@ -176,11 +181,7 @@ class MobileModelManager extends ModelFileManager
   /// (because the file exists) but `getActiveModel()` throws —
   /// callers had to re-invoke `installModel()` every launch.
   Future<void> _restoreActiveInferenceModel() async {
-    final prefs = await SharedPreferences.getInstance();
-    final identity = ActiveIdentityStore.read(
-      prefs,
-      ActiveIdentityKind.inference,
-    );
+    final identity = await _activeIdentities.read(ActiveIdentityKind.inference);
     final modelTypeName = identity?[PreferencesKeys.activeInferenceModelType];
     final fileTypeName = identity?[PreferencesKeys.activeInferenceFileType];
     final filename = identity?[PreferencesKeys.activeInferenceFilename];
@@ -625,8 +626,7 @@ class MobileModelManager extends ModelFileManager
   /// (model + tokenizer). The model is SELECTABLE, so [SttModelType] is also
   /// persisted/restored (unlike embeddings, which have no type dimension).
   Future<void> _restoreActiveSttModel() async {
-    final prefs = await SharedPreferences.getInstance();
-    final identity = ActiveIdentityStore.read(prefs, ActiveIdentityKind.stt);
+    final identity = await _activeIdentities.read(ActiveIdentityKind.stt);
     final modelFilename = identity?[PreferencesKeys.activeSttFilename];
     final tokenizerFilename =
         identity?[PreferencesKeys.activeSttTokenizerFilename];
@@ -703,8 +703,7 @@ class MobileModelManager extends ModelFileManager
   /// used in place (`fromFile`, or `fromBundled` on iOS) is found where it
   /// was installed from, the rest in the managed directory.
   Future<void> _restoreActiveTtsModel() async {
-    final prefs = await SharedPreferences.getInstance();
-    final identity = ActiveIdentityStore.read(prefs, ActiveIdentityKind.tts);
+    final identity = await _activeIdentities.read(ActiveIdentityKind.tts);
     final name = identity?[PreferencesKeys.activeTtsName];
     final typeName = identity?[PreferencesKeys.activeTtsModelType];
     if (name == null || typeName == null) return;
@@ -1199,8 +1198,12 @@ class MobileModelManager extends ModelFileManager
         }
       }
 
+      await (await _startedInstallStorage())?.recordRemoved(spec);
+      await _verifyInstallStorage('deleteModel ${spec.name}', removing: spec);
       edgeAiLog('UnifiedModelManager: Model deleted - ${spec.name}');
     } catch (e) {
+      // A removal that stopped halfway: the manifests follow what is gone.
+      await (await _startedInstallStorage())?.recordRemoved(spec);
       edgeAiLog(
         'UnifiedModelManager: Failed to delete model - ${spec.name}: $e',
       );
@@ -1466,6 +1469,61 @@ class MobileModelManager extends ModelFileManager
   /// Ensures the manager is initialized
   Future<void> _ensureInitialized() => initialize();
 
+  /// The registry's, once it exists; managers used before `initialize`
+  /// (tests) read and write 2.8's keys directly, as before.
+  ActiveIdentityPersistence get _activeIdentities =>
+      ServiceRegistry.isInitialized
+      ? ServiceRegistry.instance.activeIdentities
+      : const SharedPreferencesActiveIdentityPersistence();
+
+  /// Install storage v2's bookkeeping, once the registry exists.
+  InstallStorage? get _installStorage => ServiceRegistry.isInitialized
+      ? ServiceRegistry.instance.installStorage
+      : null;
+
+  /// The active specs whose files have records: those get exact manifests.
+  List<ModelSpec> _activeSpecsWithFiles() => [
+    for (final spec in <ModelSpec?>[
+      activeInferenceModel,
+      activeEmbeddingModel,
+      activeSttModel,
+      activeTtsModel,
+    ])
+      if (spec != null && !readsNoFile(spec)) spec,
+  ];
+
+  /// Migration and reconciliation, after the active models are restored
+  /// (design 10.1: exact manifests come from their identities).
+  Future<void> _startInstallStorage() async {
+    final storage = _installStorage;
+    if (storage == null) return;
+    storage.activeSpecs = _activeSpecsWithFiles;
+    await storage.startUp();
+  }
+
+  /// Starts the current registry's install storage as initialization does,
+  /// for tests that reset the registry under this process-wide manager.
+  @visibleForTesting
+  Future<void> ensureInstallStorageStarted() async {
+    await _startedInstallStorage();
+  }
+
+  /// The install storage of the current registry, started on first use:
+  /// a registry made after this manager's initialization (tests reset it)
+  /// migrates and reconciles before its first hook.
+  Future<InstallStorage?> _startedInstallStorage() async {
+    final storage = _installStorage;
+    if (storage != null && !storage.started) await _startInstallStorage();
+    return storage;
+  }
+
+  /// After a lifecycle operation: in strict test mode, nothing is left for
+  /// reconciliation to repair.
+  Future<void> _verifyInstallStorage(
+    String operation, {
+    ModelSpec? removing,
+  }) async => _installStorage?.verify(operation, removing: removing);
+
   @override
   Future<void> clearModelCache() async {
     await _ensureInitialized();
@@ -1478,13 +1536,13 @@ class MobileModelManager extends ModelFileManager
   Future<void> clearActiveInferenceIdentity() async {
     await _ensureInitialized();
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await ActiveIdentityStore.clear(prefs, ActiveIdentityKind.inference);
+      await _activeIdentities.clear(ActiveIdentityKind.inference);
       _activeInferenceModel = null;
     } catch (e) {
       edgeAiLog('[ModelManager] clearActiveInferenceIdentity failed: $e');
       rethrow;
     }
+    await _verifyInstallStorage('clearActiveInferenceIdentity');
     edgeAiLog('Active inference identity cleared');
   }
 
@@ -1499,6 +1557,7 @@ class MobileModelManager extends ModelFileManager
       edgeAiLog('[ModelManager] clearActiveEmbeddingIdentity failed: $e');
       rethrow;
     }
+    await _verifyInstallStorage('clearActiveEmbeddingIdentity');
     edgeAiLog('Active embedding identity cleared');
   }
 
@@ -1506,13 +1565,13 @@ class MobileModelManager extends ModelFileManager
   Future<void> clearActiveSttIdentity() async {
     await _ensureInitialized();
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await ActiveIdentityStore.clear(prefs, ActiveIdentityKind.stt);
+      await _activeIdentities.clear(ActiveIdentityKind.stt);
       _activeSttModel = null;
     } catch (e) {
       edgeAiLog('[ModelManager] clearActiveSttIdentity failed: $e');
       rethrow;
     }
+    await _verifyInstallStorage('clearActiveSttIdentity');
     edgeAiLog('Active STT identity cleared');
   }
 
@@ -1520,13 +1579,13 @@ class MobileModelManager extends ModelFileManager
   Future<void> clearActiveTtsIdentity() async {
     await _ensureInitialized();
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await ActiveIdentityStore.clear(prefs, ActiveIdentityKind.tts);
+      await _activeIdentities.clear(ActiveIdentityKind.tts);
       _activeTtsModel = null;
     } catch (e) {
       edgeAiLog('[ModelManager] clearActiveTtsIdentity failed: $e');
       rethrow;
     }
+    await _verifyInstallStorage('clearActiveTtsIdentity');
     edgeAiLog('Active TTS identity cleared');
   }
 
@@ -1571,6 +1630,8 @@ class MobileModelManager extends ModelFileManager
     } else {
       throw ArgumentError('Unknown ModelSpec type: ${spec.runtimeType}');
     }
+    await (await _startedInstallStorage())?.recordActivated(spec);
+    await _verifyInstallStorage('activate ${spec.name}');
   }
 
   @override
@@ -1612,25 +1673,12 @@ class MobileModelManager extends ModelFileManager
 
   Future<void> _persistActiveInferenceIdentity(InferenceModelSpec spec) async {
     try {
-      final filename = spec.files
-          .firstWhere(
-            (f) => f.prefsKey == PreferencesKeys.installedModelFileName,
-          )
-          .filename;
-      final lora = spec.files
-          .where((f) => f.prefsKey == PreferencesKeys.installedLoraFileName)
-          .firstOrNull;
-      final prefs = await SharedPreferences.getInstance();
-      await ActiveIdentityStore.write(prefs, ActiveIdentityKind.inference, {
-        PreferencesKeys.activeInferenceModelType: spec.modelType.name,
-        PreferencesKeys.activeInferenceFileType: spec.fileType.name,
-        PreferencesKeys.activeInferenceFilename: filename,
-        PreferencesKeys.activeInferenceSource: spec.modelSource.encode(),
-        if (lora != null) ...{
-          PreferencesKeys.activeInferenceLoraFilename: lora.filename,
-          PreferencesKeys.activeInferenceLoraSource: lora.source.encode(),
-        },
-      });
+      // One write, so no reader can see half of it (#468) and no crash can
+      // leave one model's filename next to another's type.
+      await _activeIdentities.write(
+        ActiveIdentityKind.inference,
+        activeIdentityFieldsOf(spec),
+      );
     } catch (e, stackTrace) {
       edgeAiLog('[ModelManager] persistActiveInferenceIdentity failed: $e');
       Error.throwWithStackTrace(e, stackTrace);
@@ -1645,20 +1693,12 @@ class MobileModelManager extends ModelFileManager
 
   Future<void> _persistActiveSttIdentity(SttModelSpec spec) async {
     try {
-      final modelFile = spec.files.firstWhere(
-        (f) => f.prefsKey == PreferencesKeys.sttModelFile,
+      // One write, so no reader can see half of it (#468) and no crash can
+      // leave one model's filename next to another's type.
+      await _activeIdentities.write(
+        ActiveIdentityKind.stt,
+        activeIdentityFieldsOf(spec),
       );
-      final tokenizerFile = spec.files.firstWhere(
-        (f) => f.prefsKey == PreferencesKeys.sttTokenizerFile,
-      );
-      final prefs = await SharedPreferences.getInstance();
-      await ActiveIdentityStore.write(prefs, ActiveIdentityKind.stt, {
-        PreferencesKeys.activeSttFilename: modelFile.filename,
-        PreferencesKeys.activeSttTokenizerFilename: tokenizerFile.filename,
-        PreferencesKeys.activeSttModelType: spec.sttModelType.name,
-        PreferencesKeys.activeSttSource: spec.modelSource.encode(),
-        PreferencesKeys.activeSttTokenizerSource: spec.tokenizerSource.encode(),
-      });
     } catch (e, stackTrace) {
       edgeAiLog('[ModelManager] persistActiveSttIdentity failed: $e');
       Error.throwWithStackTrace(e, stackTrace);
@@ -1667,11 +1707,12 @@ class MobileModelManager extends ModelFileManager
 
   Future<void> _persistActiveTtsIdentity(TtsModelSpec spec) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await ActiveIdentityStore.write(prefs, ActiveIdentityKind.tts, {
-        PreferencesKeys.activeTtsName: spec.name,
-        PreferencesKeys.activeTtsModelType: spec.ttsModelType.name,
-      });
+      // One write, so no reader can see half of it (#468) and no crash can
+      // leave one model's filename next to another's type.
+      await _activeIdentities.write(
+        ActiveIdentityKind.tts,
+        activeIdentityFieldsOf(spec),
+      );
     } catch (e, stackTrace) {
       edgeAiLog('[ModelManager] persistActiveTtsIdentity failed: $e');
       Error.throwWithStackTrace(e, stackTrace);

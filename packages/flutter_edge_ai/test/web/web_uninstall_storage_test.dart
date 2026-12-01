@@ -23,6 +23,7 @@
 @TestOn('browser')
 library;
 
+import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -793,6 +794,7 @@ void main() {
       await ServiceRegistry.initialize(
         webStorageMode: WebStorageMode.streaming,
         modelRepository: records,
+        installStateStore: InMemoryInstallStateStore(),
       );
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
       const name = '${_mark}_record_first.litertlm';

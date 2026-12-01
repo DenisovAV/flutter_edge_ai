@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_edge_ai/src/infrastructure/checked_prefs_writes.dart';
 import 'package:flutter_edge_ai/src/services/protected_files_registry.dart';
 
 /// Protected files registry using SharedPreferences
@@ -57,8 +58,8 @@ class SharedPreferencesProtectedRegistry implements ProtectedFilesRegistry {
   @override
   Future<void> clearAll() async {
     final prefs = await _prefsProvider();
-    await prefs.remove(_protectedKey);
-    await prefs.remove(_externalPathsKey);
+    await checkedRemove(prefs, _protectedKey);
+    await checkedRemove(prefs, _externalPathsKey);
   }
 
   @override
@@ -110,7 +111,7 @@ class SharedPreferencesProtectedRegistry implements ProtectedFilesRegistry {
     Set<String> files,
   ) async {
     final json = jsonEncode(files.toList());
-    await prefs.setString(_protectedKey, json);
+    await checkedSetString(prefs, _protectedKey, json);
   }
 
   /// Gets map of external paths
@@ -134,6 +135,6 @@ class SharedPreferencesProtectedRegistry implements ProtectedFilesRegistry {
     Map<String, String> paths,
   ) async {
     final json = jsonEncode(paths);
-    await prefs.setString(_externalPathsKey, json);
+    await checkedSetString(prefs, _externalPathsKey, json);
   }
 }

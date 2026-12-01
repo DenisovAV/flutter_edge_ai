@@ -6,6 +6,7 @@
 @TestOn('browser')
 library;
 
+import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -435,6 +436,7 @@ void main() {
 
       await ServiceRegistry.initialize(
         modelRepository: _AlwaysInstalledModelRepository(),
+        installStateStore: InMemoryInstallStateStore(),
       );
       final freshManager = WebModelManager(
         activeEmbeddingIdentityPersistence:
@@ -452,7 +454,10 @@ void main() {
         oldSpec,
       ).encode();
     final repository = _SuspendingModelRepository();
-    await ServiceRegistry.initialize(modelRepository: repository);
+    await ServiceRegistry.initialize(
+      modelRepository: repository,
+      installStateStore: InMemoryInstallStateStore(),
+    );
     final restoringManager = WebModelManager(
       activeEmbeddingIdentityPersistence: persistence,
     );
@@ -484,7 +489,10 @@ void main() {
         oldSpec,
       ).encode();
     final repository = _SuspendingModelRepository();
-    await ServiceRegistry.initialize(modelRepository: repository);
+    await ServiceRegistry.initialize(
+      modelRepository: repository,
+      installStateStore: InMemoryInstallStateStore(),
+    );
     final restoringManager = WebModelManager(
       activeEmbeddingIdentityPersistence: persistence,
     );
@@ -698,7 +706,10 @@ void main() {
   test('web deleteModel deletes storage without clearing identity', () async {
     final spec = _embeddingSpec('web-storage-only-delete');
     final repository = _TrackingModelRepository();
-    await ServiceRegistry.initialize(modelRepository: repository);
+    await ServiceRegistry.initialize(
+      modelRepository: repository,
+      installStateStore: InMemoryInstallStateStore(),
+    );
     final persistence = _MemoryEmbeddingIdentityPersistence()
       ..encodedRecord = ActiveEmbeddingIdentityRecord.fromSpec(spec).encode();
     final manager = WebModelManager(

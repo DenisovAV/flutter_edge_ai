@@ -1,0 +1,6 @@
+# No lint package: this app is not a workspace member and depends on core only.
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - macos/**

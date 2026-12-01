@@ -26,13 +26,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
-import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/copy_release_journal.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
@@ -582,8 +581,8 @@ Future<void> _releaseJournaled({
 }) async {
   if (kIsWeb) return;
   try {
-    final prefs = await SharedPreferences.getInstance();
-    final journal = _readJournal(prefs);
+    final store = ServiceRegistry.instance.copyReleaseJournal;
+    final journal = await _readJournal(store);
     if (journal.isEmpty) return;
     final registry = ServiceRegistry.instance;
     final storage = await registry.fileSystemService.getModelStorageDirectory();
@@ -623,7 +622,7 @@ Future<void> _releaseJournaled({
           }
       }
     }
-    await _writeJournal(prefs, kept);
+    await _writeJournal(store, kept);
   } catch (e, stackTrace) {
     edgeAiLog('[Install] releasing replaced copies failed: $e\n$stackTrace');
   }
@@ -706,16 +705,16 @@ Future<void> _journal(String name, String copyPath) => _inJournalLane(() async {
   final stamp = await fileStamp(copyPath);
   if (stamp == null) return;
   final relative = path.relative(copyPath, from: storage);
-  final prefs = await SharedPreferences.getInstance();
-  final journal = _readJournal(prefs)
+  final store = ServiceRegistry.instance.copyReleaseJournal;
+  final journal = (await _readJournal(store))
     ..removeWhere((copy) => copy.name == name && copy.path == relative)
     ..add(_PendingCopy(name, relative, stamp.size, stamp.modifiedMs));
-  await _writeJournal(prefs, journal);
+  await _writeJournal(store, journal);
 });
 
-List<_PendingCopy> _readJournal(SharedPreferences prefs) {
+Future<List<_PendingCopy>> _readJournal(CopyReleaseJournal store) async {
   try {
-    final raw = prefs.getString(PreferencesKeys.pendingCopyReleases);
+    final raw = await store.read();
     if (raw == null) return [];
     final entries = jsonDecode(raw);
     if (entries is! List) throw FormatException('not a list', raw);
@@ -735,15 +734,10 @@ List<_PendingCopy> _readJournal(SharedPreferences prefs) {
 }
 
 Future<void> _writeJournal(
-  SharedPreferences prefs,
+  CopyReleaseJournal store,
   List<_PendingCopy> journal,
-) async {
-  if (journal.isEmpty) {
-    await prefs.remove(PreferencesKeys.pendingCopyReleases);
-  } else {
-    await prefs.setString(
-      PreferencesKeys.pendingCopyReleases,
-      jsonEncode([for (final copy in journal) copy.toJson()]),
-    );
-  }
-}
+) => store.write(
+  journal.isEmpty
+      ? null
+      : jsonEncode([for (final copy in journal) copy.toJson()]),
+);

@@ -4,6 +4,10 @@
 library;
 
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../infrastructure/legacy_artifact_locator.dart';
+import '../../infrastructure/web_artifact_bytes.dart';
+import '../../model_management/storage/artifacts.dart';
+import '../../model_management/storage/v2_root.dart';
 import '../../domain/web_storage_mode.dart';
 import '../../model_management/cancel_token.dart';
 import '../../services/remote_size_probe.dart';
@@ -86,3 +90,27 @@ final class _NoRemoteSizes implements RemoteSizeProbe {
     CancelToken? cancelToken,
   }) async => null;
 }
+
+/// The web has no native v2 root: its new installs go to OPFS `fea_v2/` and
+/// the cache `fea_v2_models` (PR M).
+V2Root? createV2Root() => null;
+
+/// Where the four old roles' bytes are on the web, adopted in place.
+ArtifactLocator createArtifactLocator(WebStorageMode webStorageMode) =>
+    LegacyArtifactLocator.web(webStorageMode);
+
+/// Probes over the Cache API and OPFS.
+ArtifactBytes createArtifactBytes(
+  FileSystemService fileSystem,
+  DownloadService downloadService,
+  V2Root? v2Root,
+) {
+  final web = downloadService is WebDownloadService ? downloadService : null;
+  return WebArtifactBytes(
+    isCached: web?.cacheService.isCached,
+    isOpfsFile: web?.opfsService?.isModelCached,
+  );
+}
+
+/// Only macOS has a home-directory container (design 4.3).
+String? macHomeDirectory() => null;

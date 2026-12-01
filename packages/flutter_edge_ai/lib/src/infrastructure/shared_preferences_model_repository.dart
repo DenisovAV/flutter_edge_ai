@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_edge_ai/src/infrastructure/checked_prefs_writes.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
     show bundledResourcesAreCopies;
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
@@ -42,7 +43,7 @@ class SharedPreferencesModelRepository implements ModelRepository {
       );
     }
     final json = jsonEncode(info.toJson());
-    await prefs.setString(key, json);
+    await checkedSetString(prefs, key, json);
 
     // Update index
     await _addToIndex(prefs, info.id);
@@ -81,7 +82,7 @@ class SharedPreferencesModelRepository implements ModelRepository {
     // A later release's record stays: this release cannot have installed it.
     if (_foreignRecord(id, prefs.getString(key)) != null) return;
 
-    await prefs.remove(key);
+    await checkedRemove(prefs, key);
     await _removeFromIndex(prefs, id);
   }
 
@@ -218,7 +219,7 @@ class SharedPreferencesModelRepository implements ModelRepository {
     if (!index.contains(id)) {
       index.add(id);
       final json = jsonEncode(index);
-      await prefs.setString(_indexKey, json);
+      await checkedSetString(prefs, _indexKey, json);
     }
   }
 
@@ -228,7 +229,7 @@ class SharedPreferencesModelRepository implements ModelRepository {
 
     if (index.remove(id)) {
       final json = jsonEncode(index);
-      await prefs.setString(_indexKey, json);
+      await checkedSetString(prefs, _indexKey, json);
     }
   }
 }

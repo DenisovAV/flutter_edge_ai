@@ -143,3 +143,48 @@ abstract final class ActiveIdentityStore {
     }
   }
 }
+
+/// The fields of [spec]'s active identity, as [ActiveIdentityStore.write]
+/// stores them: inference, STT and TTS. Embedding has its own record
+/// (`ActiveEmbeddingIdentityRecord`). One copy for every manager and for the
+/// manifests, which keep the identity that rebuilds the spec.
+Map<String, String> activeIdentityFieldsOf(ModelSpec spec) => switch (spec) {
+  InferenceModelSpec() => () {
+    final filename = spec.files
+        .firstWhere((f) => f.prefsKey == PreferencesKeys.installedModelFileName)
+        .filename;
+    final lora = spec.files
+        .where((f) => f.prefsKey == PreferencesKeys.installedLoraFileName)
+        .firstOrNull;
+    return {
+      PreferencesKeys.activeInferenceModelType: spec.modelType.name,
+      PreferencesKeys.activeInferenceFileType: spec.fileType.name,
+      PreferencesKeys.activeInferenceFilename: filename,
+      PreferencesKeys.activeInferenceSource: spec.modelSource.encode(),
+      if (lora != null) ...{
+        PreferencesKeys.activeInferenceLoraFilename: lora.filename,
+        PreferencesKeys.activeInferenceLoraSource: lora.source.encode(),
+      },
+    };
+  }(),
+  SttModelSpec() => {
+    PreferencesKeys.activeSttFilename: spec.files
+        .firstWhere((f) => f.prefsKey == PreferencesKeys.sttModelFile)
+        .filename,
+    PreferencesKeys.activeSttTokenizerFilename: spec.files
+        .firstWhere((f) => f.prefsKey == PreferencesKeys.sttTokenizerFile)
+        .filename,
+    PreferencesKeys.activeSttModelType: spec.sttModelType.name,
+    PreferencesKeys.activeSttSource: spec.modelSource.encode(),
+    PreferencesKeys.activeSttTokenizerSource: spec.tokenizerSource.encode(),
+  },
+  TtsModelSpec() => {
+    PreferencesKeys.activeTtsName: spec.name,
+    PreferencesKeys.activeTtsModelType: spec.ttsModelType.name,
+  },
+  _ => throw ArgumentError.value(
+    spec,
+    'spec',
+    'has no active identity of this form (${spec.runtimeType})',
+  ),
+};

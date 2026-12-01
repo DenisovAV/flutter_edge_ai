@@ -40,6 +40,17 @@ import 'platform/mobile_service_factory.dart'
     if (dart.library.js_interop) 'platform/web_service_factory.dart'
     as platform;
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_protected_registry.dart';
+import 'package:flutter_edge_ai/src/infrastructure/bookkept_model_repository.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_active_identity_persistence.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_copy_release_journal.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
+import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
+import 'package:flutter_edge_ai/src/model_management/install_storage.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/active_identity_persistence.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/artifacts.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/copy_release_journal.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/v2_root.dart';
 
 /// Dependency Injection Container for managing service lifecycle
 ///
@@ -82,6 +93,11 @@ class ServiceRegistry {
   late final DownloadService _downloadService;
   late final ModelRepository _modelRepository;
   late final ProtectedFilesRegistry _protectedFilesRegistry;
+  late final InstallStorage _installStorage;
+  late final ActiveIdentityPersistence _activeIdentities;
+  late final ActiveEmbeddingIdentityPersistence
+  _activeEmbeddingIdentityPersistence;
+  late final CopyReleaseJournal _copyReleaseJournal;
 
   // Handlers (created once with dependencies)
   late final SourceHandler
@@ -251,6 +267,12 @@ class ServiceRegistry {
     ModelRepository? modelRepository,
     ProtectedFilesRegistry? protectedFilesRegistry,
     RemoteSizeProbe? remoteSizeProbe,
+    InstallStateStore? installStateStore,
+    ActiveIdentityPersistence? activeIdentities,
+    ActiveEmbeddingIdentityPersistence? activeEmbeddingIdentityPersistence,
+    CopyReleaseJournal? copyReleaseJournal,
+    V2Root? v2Root,
+    ArtifactBytes? artifactBytes,
   }) async {
     // Initialize file system service first
     final fileSystem = fileSystemService ?? _createDefaultFileSystemService();
@@ -281,6 +303,12 @@ class ServiceRegistry {
       modelRepository: modelRepository,
       protectedFilesRegistry: protectedFilesRegistry,
       remoteSizeProbe: remoteSizeProbe ?? platform.createRemoteSizeProbe(),
+      installStateStore: installStateStore,
+      activeIdentities: activeIdentities,
+      activeEmbeddingIdentityPersistence: activeEmbeddingIdentityPersistence,
+      copyReleaseJournal: copyReleaseJournal,
+      v2Root: v2Root ?? platform.createV2Root(),
+      artifactBytes: artifactBytes,
     );
   }
 
@@ -294,6 +322,12 @@ class ServiceRegistry {
     ModelRepository? modelRepository,
     ProtectedFilesRegistry? protectedFilesRegistry,
     required this.remoteSizeProbe,
+    InstallStateStore? installStateStore,
+    ActiveIdentityPersistence? activeIdentities,
+    ActiveEmbeddingIdentityPersistence? activeEmbeddingIdentityPersistence,
+    CopyReleaseJournal? copyReleaseJournal,
+    V2Root? v2Root,
+    ArtifactBytes? artifactBytes,
   }) {
     // Initialize infrastructure services
     _fileSystemService = fileSystemService;
@@ -303,11 +337,52 @@ class ServiceRegistry {
     // Web with cache disabled (none mode): use in-memory repository (ephemeral metadata)
     // Web with cache enabled (cacheApi/streaming): use SharedPreferences (persistent metadata)
     // Mobile: always use SharedPreferences (files persist on disk)
-    _modelRepository =
+    final records =
         modelRepository ??
         (kIsWeb && webStorageMode == WebStorageMode.none
             ? InMemoryModelRepository()
             : SharedPreferencesModelRepository());
+
+    // Design 5.3: ephemeral records never get persistent manifests. An
+    // injected InMemoryModelRepository implies an in-memory store; any other
+    // injected repository needs its store named.
+    final InstallStateStore store;
+    if (installStateStore != null) {
+      store = installStateStore;
+    } else if (records is InMemoryModelRepository) {
+      store = InMemoryInstallStateStore();
+    } else if (modelRepository != null) {
+      throw ArgumentError.value(
+        modelRepository,
+        'modelRepository',
+        'an injected repository other than InMemoryModelRepository needs an '
+            'explicit installStateStore',
+      );
+    } else {
+      store = SharedPreferencesInstallStateStore();
+    }
+    _installStorage = InstallStorage(
+      store: store,
+      records: records,
+      locator: platform.createArtifactLocator(webStorageMode),
+      bytes:
+          artifactBytes ??
+          platform.createArtifactBytes(
+            fileSystemService,
+            downloadService,
+            v2Root,
+          ),
+      v2Root: v2Root,
+      macHome: platform.macHomeDirectory(),
+    );
+    _modelRepository = BookkeptModelRepository(records, _installStorage);
+    _activeIdentities =
+        activeIdentities ?? const SharedPreferencesActiveIdentityPersistence();
+    _activeEmbeddingIdentityPersistence =
+        activeEmbeddingIdentityPersistence ??
+        const SharedPreferencesActiveEmbeddingIdentityPersistence();
+    _copyReleaseJournal =
+        copyReleaseJournal ?? const SharedPreferencesCopyReleaseJournal();
 
     _protectedFilesRegistry =
         protectedFilesRegistry ?? SharedPreferencesProtectedRegistry();
@@ -403,6 +478,12 @@ class ServiceRegistry {
     ProtectedFilesRegistry? protectedFilesRegistry,
     Stream<Object>? downloadUpdatesStream,
     RemoteSizeProbe? remoteSizeProbe,
+    InstallStateStore? installStateStore,
+    ActiveIdentityPersistence? activeIdentities,
+    ActiveEmbeddingIdentityPersistence? activeEmbeddingIdentityPersistence,
+    CopyReleaseJournal? copyReleaseJournal,
+    V2Root? v2Root,
+    ArtifactBytes? artifactBytes,
   }) async {
     // Make idempotent - skip if already initialized
     if (_instance != null) {
@@ -432,6 +513,12 @@ class ServiceRegistry {
       modelRepository: modelRepository,
       protectedFilesRegistry: protectedFilesRegistry,
       remoteSizeProbe: remoteSizeProbe,
+      installStateStore: installStateStore,
+      activeIdentities: activeIdentities,
+      activeEmbeddingIdentityPersistence: activeEmbeddingIdentityPersistence,
+      copyReleaseJournal: copyReleaseJournal,
+      v2Root: v2Root,
+      artifactBytes: artifactBytes,
     );
   }
 
@@ -457,6 +544,22 @@ class ServiceRegistry {
   ModelRepository get modelRepository => _modelRepository;
 
   ProtectedFilesRegistry get protectedFilesRegistry => _protectedFilesRegistry;
+
+  /// Install storage v2: the manifests and the store behind them.
+  InstallStorage get installStorage => _installStorage;
+
+  /// The active identities of inference, STT and TTS.
+  ActiveIdentityPersistence get activeIdentities => _activeIdentities;
+
+  /// The active embedding identity's storage.
+  ActiveEmbeddingIdentityPersistence get activeEmbeddingIdentityPersistence =>
+      _activeEmbeddingIdentityPersistence;
+
+  /// Core's copies an install replaced and could not delete yet.
+  CopyReleaseJournal get copyReleaseJournal => _copyReleaseJournal;
+
+  /// Whether [initialize] has run.
+  static bool get isInitialized => _instance != null;
 
   // Handlers (if needed directly)
 

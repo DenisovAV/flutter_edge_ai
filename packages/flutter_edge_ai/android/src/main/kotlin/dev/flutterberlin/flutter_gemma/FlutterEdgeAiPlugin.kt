@@ -65,6 +65,17 @@ class FlutterEdgeAiPlugin: FlutterPlugin {
             }
           }
         }
+        "getNoBackupFilesDir" -> {
+          // The install storage v2 root (core 2.9.0): no backup, cloud or
+          // device-to-device, ever copies this directory, and the system
+          // never clears it. Before the first unlock it is unavailable,
+          // which is reported, never replaced by another directory.
+          try {
+            result.success(context.noBackupFilesDir.absolutePath)
+          } catch (e: Exception) {
+            result.error("NO_BACKUP_DIR_ERROR", e.message, null)
+          }
+        }
         "getNativeLibraryDir" -> {
           try {
             result.success(extractNpuLibsIfNeeded(context))

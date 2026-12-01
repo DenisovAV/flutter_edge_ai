@@ -1,0 +1,32 @@
+name: install_store_process_death
+description: >-
+  Install storage v2 (core 2.9.0, PR 1): the process-death test. A real kill
+  of the app process in the middle of the first-start migration, then a
+  restart that must converge on what an uninterrupted migration writes. Run
+  by run_process_death.sh on an Android emulator or device and on macOS.
+  Not a workspace member.
+publish_to: none
+
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+  flutter: '>=3.47.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_edge_ai: any
+  path_provider: ^2.1.4
+  shared_preferences: ^2.5.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+
+dependency_overrides:
+  flutter_edge_ai:
+    path: ../../packages/flutter_edge_ai
+
+flutter:
+  uses-material-design: false

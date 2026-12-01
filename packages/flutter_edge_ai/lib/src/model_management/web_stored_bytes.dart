@@ -101,8 +101,9 @@ Future<void> clearReplacedWebOpfsFile(
       await registry.modelRepository.deleteModel(filename);
     } catch (e) {
       throw ModelStorageException(
-        'Failed to replace $filename before its download; nothing was '
-            'changed, retry the install',
+        'Failed to replace $filename before its download: the installed '
+            'record and bytes are unchanged; the next start reconciles the '
+            'bookkeeping. Retry the install.',
         e,
         'install',
       );

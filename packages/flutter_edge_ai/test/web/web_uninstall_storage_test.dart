@@ -916,8 +916,9 @@ void main() {
               .having(
                 (e) => e.message,
                 'message',
-                'Failed to replace $name before its download; nothing was '
-                    'changed, retry the install',
+                'Failed to replace $name before its download: the '
+                    'installed record and bytes are unchanged; the next start '
+                    'reconciles the bookkeeping. Retry the install.',
               ),
         ),
       );

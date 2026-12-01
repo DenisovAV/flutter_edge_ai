@@ -302,9 +302,10 @@ class InferenceChat {
   /// is null when the engine cannot say (llama keeps its own transcript;
   /// Chrome's Prompt API evicts by itself).
   ///
-  /// Reads the engine's hook ([ChatTurnHooks.contextWindowStart]); a failed
-  /// read throws. [ChatContextWindow.change] is null on this snapshot: it is
-  /// set on the ones [contextWindowChanges] delivers.
+  /// Reads the engine's hook ([ChatTurnHooks.contextWindowStart]), and throws
+  /// whatever it throws; [contextWindowChanges] never throws, it prints a
+  /// failed read and sends no event. [ChatContextWindow.change] is null on
+  /// this snapshot: it is set on the ones [contextWindowChanges] delivers.
   ///
   /// Experimental: may change in a minor release while the API settles.
   @experimental
@@ -321,7 +322,9 @@ class InferenceChat {
 
   /// A snapshot each time [ChatContextWindow.start] changes: a trim before a
   /// turn or after a reply, a single-turn model's reset, [clearHistory], or
-  /// a value the engine reports. A broadcast stream that delivers
+  /// a value the engine reports ([clearHistory] only when the start ends up
+  /// elsewhere than it was before the call, with one event after a replay,
+  /// none for the replayed messages themselves). A broadcast stream that delivers
   /// synchronously, before the call that caused the change completes (before
   /// [addQueryChunk]'s future, before the response stream is done). A
   /// rebuild that dropped nothing, a rebuild that failed and a
@@ -343,9 +346,18 @@ class InferenceChat {
   );
 
   /// [ChatContextWindow.start] as it stood at the last [_syncWindow] or
-  /// [_adoptWindow]; unset until the first one.
+  /// [_adoptWindow]; before them, as [_ensureWindowBaseline] read it ahead of
+  /// the chat's first change.
   int? _lastStart;
   bool _hasLastStart = false;
+
+  /// Set by [close] at once: a closed chat reads nothing from the engine for
+  /// the window.
+  bool _closed = false;
+
+  /// More than 0 while [clearHistory] replays: its messages send no event of
+  /// their own, the clear sends one after them.
+  int _windowMuted = 0;
 
   /// Whether the engine's hook warned about an out-of-range start.
   bool _badStartWarned = false;
@@ -382,6 +394,14 @@ class InferenceChat {
     return null;
   }
 
+  /// How many messages [fullHistory] holds, without copying them.
+  int _historyLength() {
+    final current = _sessionIfAny;
+    return ((current == null ? null : _hooks.history(_engine(current))) ??
+            _fullHistory)
+        .length;
+  }
+
   /// [currentTokens], or core's own count when the engine cannot be asked
   /// (a session that is already closed).
   int _tokensNow() {
@@ -396,19 +416,22 @@ class InferenceChat {
   /// last was, delivers a snapshot of the change to [contextWindowChanges].
   /// [kind] is what core did that may have moved it; a value the engine
   /// reports that is not core's is [ChatContextWindowChangeKind.engineReported]
-  /// whatever [kind] says. [tokensBefore] is the count before the change
-  /// (the current one when null). Never throws: a failed ask is printed and
-  /// the turn goes on.
-  void _syncWindow({ChatContextWindowChangeKind? kind, int? tokensBefore}) {
+  /// whatever [kind] says. [tokensBefore] is the count read before the change.
+  /// Never throws: a failed ask is printed and the turn goes on. Nothing for
+  /// a closed chat, nor while [clearHistory] replays.
+  void _syncWindow({
+    ChatContextWindowChangeKind? kind,
+    required int tokensBefore,
+  }) {
+    if (_closed || _windowMuted > 0) return;
     try {
-      final tokens = tokensBefore ?? _tokensNow();
-      final history = fullHistory;
-      final start = _windowStart(history.length);
-      final previous = _hasLastStart ? _lastStart : _windowBaseline();
+      final start = _windowStart(_historyLength());
+      // A chat that never read a baseline has no start to move from.
+      final previous = _hasLastStart ? _lastStart : null;
       _lastStart = start;
       _hasLastStart = true;
-      if (start == previous || _windowController.isClosed) return;
-      if (!_windowController.hasListener) return;
+      if (start == previous || !_windowController.hasListener) return;
+      final history = fullHistory;
       final ownsHistory =
           _sessionIfAny != null &&
           _hooks.history(_engine(_sessionIfAny!)) != null;
@@ -432,7 +455,7 @@ class InferenceChat {
             kind: effective,
             droppedStart: moved ? previous : null,
             droppedEnd: moved ? start : null,
-            tokensBefore: tokens,
+            tokensBefore: tokensBefore,
           ),
         ),
       );
@@ -448,29 +471,35 @@ class InferenceChat {
   /// Records where the window starts now without an event: a rebuild that
   /// failed changed it, and a failed rebuild sends none.
   void _adoptWindow() {
+    // Never muted: a replay stages its messages as one turn, which no trim
+    // may drop, so no rebuild runs inside it.
+    if (_closed) return;
     try {
-      _lastStart = _windowStart(fullHistory.length);
+      _lastStart = _windowStart(_historyLength());
       _hasLastStart = true;
     } catch (_) {
       // The next ask reads it again and reports its own failure.
     }
   }
 
-  /// Where the window stood before the chat's first change: an empty history
-  /// starts at 0, which only an engine that keeps its own transcript does not
-  /// say.
-  int? _windowBaseline() {
-    final current = _sessionIfAny;
-    if (current == null) return 0;
-    final ownsHistory = _hooks.history(_engine(current)) != null;
-    return _hooks.contextWindowStart(
-      _engine(current),
-      coreStart: ownsHistory ? null : 0,
-    );
+  /// Reads where the window starts before the chat's first change, once, the
+  /// way every later start is read (the engine's value, range-checked), so
+  /// the first change is measured from it. Called first by every way in that
+  /// may change the window; nothing happens without a session yet or after
+  /// the first read.
+  void _ensureWindowBaseline() {
+    if (_closed || _hasLastStart || _sessionIfAny == null) return;
+    try {
+      _lastStart = _windowStart(_historyLength());
+      _hasLastStart = true;
+    } catch (_) {
+      // Read again by the next call, which reports its own failure.
+    }
   }
 
   Future<void> initSession() async {
     session = await sessionCreator!();
+    _ensureWindowBaseline();
   }
 
   bool _reportedHiddenThinking = false;
@@ -520,13 +549,17 @@ class InferenceChat {
     @Deprecated('No longer pins a message; use openChat(systemInstruction:)')
     bool prefix = false,
   ]) async {
+    _ensureWindowBaseline();
     _throwIfRebuildFailed();
+    // Read before the engine is given the message: it may count it on the
+    // spot.
+    final tokensBeforeHook = _tokensNow();
     final hooked = _hooks.addQueryChunk(_engine(session), message);
     if (hooked != null) {
       try {
         await hooked;
       } finally {
-        _syncWindow();
+        _syncWindow(tokensBefore: tokensBeforeHook);
       }
       return;
     }
@@ -592,6 +625,9 @@ class InferenceChat {
     } else {
       await _trimBeforeTurn(messageToSend, incoming: toolsSize + size);
     }
+    // After the trim, which reported its own change: what this message (and
+    // the tools prompt before it) adds is the rest.
+    final tokensBefore = _tokensNow();
 
     _stagedFrom ??= (
       full: _fullHistory.length,
@@ -635,7 +671,7 @@ class InferenceChat {
     _modelHistory.add(messageToSend);
 
     _currentTokens += size;
-    _syncWindow();
+    _syncWindow(tokensBefore: tokensBefore);
   }
 
   /// Runs one generation and returns its answer: text or the tool call(s).
@@ -668,7 +704,9 @@ class InferenceChat {
   /// changes a chat's turns through [ChatTurnHooks].
   @nonVirtual
   Future<ModelResponse> generateChatResponse() async {
+    _ensureWindowBaseline();
     _throwIfRebuildFailed();
+    var tokensBefore = _tokensNow();
     try {
       if (responseFormat != null) {
         return await _collectResponses(
@@ -681,10 +719,12 @@ class InferenceChat {
       );
       if (hooked != null) return await _collectResponses(hooked);
       await _runDeferredTrim();
+      // The trim reported its own change.
+      tokensBefore = _tokensNow();
       return await _generateCoreResponse();
     } finally {
       // The engine is asked once more after the turn, whatever its end.
-      _syncWindow();
+      _syncWindow(tokensBefore: tokensBefore);
     }
   }
 
@@ -1042,6 +1082,7 @@ class InferenceChat {
   /// changes a chat's turns through [ChatTurnHooks].
   @nonVirtual
   Stream<ModelResponse> generateChatResponseAsync() {
+    _ensureWindowBaseline();
     // A rebuild that failed earlier is this turn's error, not the closed
     // session's.
     if (_failedRebuild case (:final error, :final stack)) {
@@ -1064,10 +1105,11 @@ class InferenceChat {
   /// [turn] (an engine's own), then one more ask of the engine for the
   /// window, before the stream is done.
   Stream<ModelResponse> _syncedAfter(Stream<ModelResponse> turn) async* {
+    final tokensBefore = _tokensNow();
     try {
       yield* turn;
     } finally {
-      _syncWindow();
+      _syncWindow(tokensBefore: tokensBefore);
     }
   }
 
@@ -1173,13 +1215,14 @@ class InferenceChat {
     Stream<ModelResponse> Function() body,
   ) async* {
     await _runDeferredTrim();
+    final tokensBefore = _tokensNow();
     _streaming = true;
     try {
       yield* body();
     } finally {
       _streaming = false;
       // The engine is asked once more after the turn, whatever its end.
-      _syncWindow();
+      _syncWindow(tokensBefore: tokensBefore);
     }
   }
 
@@ -2120,16 +2163,33 @@ class InferenceChat {
   /// conversation: the chat starts over on another new session, empty, and
   /// the error is rethrown.
   Future<void> clearHistory({List<Message>? replayHistory}) async {
+    _ensureWindowBaseline();
     final tokensBefore = _tokensNow();
     _resetHistory();
-    await session.close();
-    session = await sessionCreator!();
+    try {
+      await session.close();
+      session = await sessionCreator!();
+    } catch (_) {
+      // The history is already gone: that is a clear, not the engine's move.
+      _syncWindow(
+        kind: ChatContextWindowChangeKind.cleared,
+        tokensBefore: tokensBefore,
+      );
+      rethrow;
+    }
     _failedRebuild = null;
-    _syncWindow(
-      kind: ChatContextWindowChangeKind.cleared,
-      tokensBefore: tokensBefore,
-    );
-    if (replayHistory == null) return;
+    if (replayHistory == null) {
+      _syncWindow(
+        kind: ChatContextWindowChangeKind.cleared,
+        tokensBefore: tokensBefore,
+      );
+      return;
+    }
+    // One event for the whole clear, sent once the replayed messages are in
+    // (the snapshot holds them): none of them sends its own.
+    Object? failure;
+    StackTrace? failureStack;
+    _windowMuted++;
     try {
       for (final message in replayHistory) {
         await addQueryChunk(message);
@@ -2139,29 +2199,43 @@ class InferenceChat {
       // trim may drop them and a failed turn does not take them back.
       _stagedFrom = null;
     } catch (error, stack) {
+      failure = error;
+      failureStack = stack;
+    } finally {
+      _windowMuted--;
+    }
+    if (failure == null) {
+      _syncWindow(
+        kind: ChatContextWindowChangeKind.cleared,
+        tokensBefore: tokensBefore,
+      );
+      return;
+    }
+    try {
+      _resetHistory();
       try {
-        final tokensBefore = _tokensNow();
-        _resetHistory();
         await session.close();
         session = await sessionCreator!();
+      } finally {
+        // Sent whether or not the new session came up: the history is gone.
         _syncWindow(
           kind: ChatContextWindowChangeKind.cleared,
           tokensBefore: tokensBefore,
         );
-        await _hooks.replayFailed(_engine(session), error);
-      } catch (recoveryError) {
-        // The replay's error is what the caller has to act on; a release
-        // build is where a failed recovery shows, and edgeAiLog is silent
-        // there.
-        // ignore: avoid_print
-        print(
-          '[flutter_edge_ai] WARNING: InferenceChat.clearHistory could not '
-          'start over after a failed replay ($recoveryError); the chat has no '
-          'usable session.',
-        );
       }
-      Error.throwWithStackTrace(error, stack);
+      await _hooks.replayFailed(_engine(session), failure);
+    } catch (recoveryError) {
+      // The replay's error is what the caller has to act on; a release
+      // build is where a failed recovery shows, and edgeAiLog is silent
+      // there.
+      // ignore: avoid_print
+      print(
+        '[flutter_edge_ai] WARNING: InferenceChat.clearHistory could not '
+        'start over after a failed replay ($recoveryError); the chat has no '
+        'usable session.',
+      );
     }
+    Error.throwWithStackTrace(failure, failureStack!);
   }
 
   bool get supportsImages => supportImage;
@@ -2176,6 +2250,7 @@ class InferenceChat {
   /// Closes the session and [contextWindowChanges]; the chat sends no more
   /// events afterwards.
   Future<void> close() {
+    _closed = true;
     unawaited(_windowController.close());
     return session.close();
   }

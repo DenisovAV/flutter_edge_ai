@@ -691,10 +691,13 @@ the first index of `history` it holds, `messages` is `history[start..]` and
 (llama and Chrome's Prompt API today). To restore a window after the process
 died, save `chat.contextWindow.history` and `start`, then call `openChat()` and
 `clearHistory(replayHistory: saved.sublist(start ?? 0))`.
+Reading `chat.contextWindow` throws what the engine's hook throws.
 `chat.contextWindowChanges` sends a snapshot each time `start` moves (a trim, a
 single-turn model's reset, `clearHistory`, or a value the engine reports),
-synchronously and before the call that caused it completes; a listener must not
-call back into the chat. `openChat(systemInstruction:)` stays outside the
+synchronously and before the call that caused it completes; `clearHistory` sends
+one only when `start` ends up elsewhere than it was before the call, once after
+a replay. It never throws: a failed read is printed and sends no event. A
+listener must not call back into the chat. `openChat(systemInstruction:)` stays outside the
 history and is never trimmed; `addQueryChunk`'s `prefix` flag no longer pins a
 message.
 

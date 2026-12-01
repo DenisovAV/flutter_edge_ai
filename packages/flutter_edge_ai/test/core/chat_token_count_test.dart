@@ -13,6 +13,7 @@ import 'package:flutter_edge_ai/src/structured/structured_session.dart'
 import 'package:flutter_test/flutter_test.dart';
 
 final _image = Uint8List.fromList([1, 2, 3]);
+const _user = Message(text: 'u', isUser: true);
 
 /// A session that counts one token per character and records what it gets.
 final class _Session extends InferenceModelSession with RawSdkResponseSession {
@@ -48,12 +49,16 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
   /// Called with each message the session is given, after it is staged.
   void Function(Message message)? onQuery;
 
+  /// Called when a turn starts.
+  void Function()? onTurn;
+
   void _checkOpen() {
     if (closed) throw StateError('session closed');
   }
 
   @override
   EngineTurn startTurn() {
+    onTurn?.call();
     final failure = failWith;
     failWith = null;
     final late = failAfterChunks;
@@ -176,7 +181,13 @@ final class _Watch {
       events.add(window);
       log.add('event');
       check(window, 'event ${events.length}');
-      if (window.change == null) problems.add('an event without a change');
+      final change = window.change;
+      if (change == null) {
+        problems.add('an event without a change');
+      } else if ((change.droppedStart == null) != (change.droppedEnd == null)) {
+        // One range or none: a half of it says nothing.
+        problems.add('event ${events.length}: droppedStart/droppedEnd differ');
+      }
     });
   }
 
@@ -1231,24 +1242,87 @@ void main() {
         expect(_watchOf(chat).events, isEmpty);
       });
 
-      test('a replay is the cleared window, then the messages', () async {
+      test('a replay sends one cleared, after the messages are in', () async {
         final (chat, _) = await trimmable(260);
         await _reply(chat);
         final watch = _watchOf(chat);
+        expect(watch.events.single.start, 1);
+        final before = chat.currentTokens;
+        watch.log.clear();
+        await chat.clearHistory(
+          replayHistory: const [
+            Message(text: 'uu', isUser: true),
+            Message(text: 'v'),
+          ],
+        );
+        expect(watch.events, hasLength(2), reason: 'the trim, then one clear');
+        final event = watch.events.last;
+        expect(event.change!.kind, ChatContextWindowChangeKind.cleared);
+        expect(event.start, 0);
+        expect(event.history, hasLength(2), reason: 'after the replay');
+        expect(dropped(event), [null, null]);
+        expect(event.change!.tokensBefore, before, reason: 'before the clear');
+        expect(event.tokens, 3);
+        expect(watch.log, ['session.add', 'session.add', 'event']);
+        expect(chat.contextWindow.start, 0);
+        expect(chat.contextWindow.history, hasLength(2));
+      });
+
+      test('a replay that moves nothing sends nothing', () async {
+        final (chat, _) = await _chat(maxTokens: 1000);
+        await chat.addQuery(const Message(text: 'hi', isUser: true));
         await chat.clearHistory(
           replayHistory: const [Message(text: 'u', isUser: true)],
         );
-        expect(watch.events, hasLength(2));
-        expect(
-          watch.events.last.change!.kind,
-          ChatContextWindowChangeKind.cleared,
-        );
-        expect(watch.events.last.history, isEmpty, reason: 'before the replay');
-        expect(chat.contextWindow.start, 0);
-        expect(chat.contextWindow.history, hasLength(1));
+        expect(_watchOf(chat).events, isEmpty);
       });
 
-      test('a replay that fails starts over, and says so', () async {
+      test('a clear whose new session fails still says cleared', () async {
+        final (chat, _) = await trimmable(260);
+        await _reply(chat); // trims after the reply: start 1
+        final watch = _watchOf(chat);
+        expect(watch.events.single.start, 1);
+        final before = chat.currentTokens;
+        _createFails = StateError('no session');
+        await expectLater(chat.clearHistory(), throwsStateError);
+        final event = watch.events.last;
+        expect(watch.events, hasLength(2));
+        expect(event.change!.kind, ChatContextWindowChangeKind.cleared);
+        expect(event.start, 0);
+        expect(event.history, isEmpty);
+        expect(event.change!.tokensBefore, before);
+      });
+
+      test('a failed replay whose restart fails still says cleared', () async {
+        final (chat, _) = await trimmable(260);
+        await _reply(chat); // trims after the reply: start 1
+        final watch = _watchOf(chat);
+        expect(watch.events.single.start, 1);
+        // The replay fails on 'boom'; the restart after it cannot open a
+        // session.
+        _addFails = (m) {
+          if (m.text != 'boom') return false;
+          _createFails = StateError('no session');
+          return true;
+        };
+        await expectLater(
+          chat.clearHistory(
+            replayHistory: const [
+              Message(text: 'x', isUser: true),
+              Message(text: 'boom', isUser: true),
+            ],
+          ),
+          throwsStateError,
+        );
+        final event = watch.events.last;
+        expect(watch.events, hasLength(2));
+        expect(event.change!.kind, ChatContextWindowChangeKind.cleared);
+        expect(event.start, 0);
+        expect(event.history, isEmpty);
+      });
+
+      test('a replay that fails starts over, says so once, and the replayed '
+          'messages send nothing on the way', () async {
         // The engine says one message is gone once it holds two, as an
         // engine that evicts by itself would.
         late final InferenceChat self;
@@ -1258,6 +1332,10 @@ void main() {
         final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
         self = chat;
         final watch = _watchOf(chat);
+        await chat.addQuery(const Message(text: 'a', isUser: true));
+        await _reply(chat);
+        expect(watch.events.single.start, 1, reason: 'the engine\'s');
+        final before = chat.currentTokens;
         _addFails = (m) => m.text == 'boom';
         await expectLater(
           chat.clearHistory(
@@ -1274,6 +1352,8 @@ void main() {
           ChatContextWindowChangeKind.cleared,
         ]);
         expect(watch.events.last.start, 0);
+        expect(watch.events.last.history, isEmpty);
+        expect(watch.events.last.change!.tokensBefore, before);
         expect(chat.contextWindow.start, 0);
         expect(chat.fullHistory, isEmpty);
       });
@@ -1843,6 +1923,267 @@ void main() {
       });
     });
 
+    group('the baseline is read before the first change', () {
+      final owned = [
+        const Message(text: 'm1', isUser: true),
+        const Message(text: 'm2'),
+        const Message(text: 'm3', isUser: true),
+      ];
+
+      test('at initSession: the first engine report is an event', () async {
+        // Unknown at the start, 2 from the first message on: the first change
+        // is not lost to a baseline read after it.
+        final hooks = _MoveHooks(transcript: owned);
+        final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+        hooks.reported = 2;
+        await chat.addQuery(const Message(text: 'u', isUser: true));
+        final event = _watchOf(chat).events.single;
+        expect(event.start, 2);
+        expect(event.change!.kind, ChatContextWindowChangeKind.engineReported);
+        expect(dropped(event), [null, null], reason: 'from unknown');
+      });
+
+      test(
+        'a baseline outside the history is unknown, as a start is',
+        () async {
+          final lines = <String>[];
+          await runZoned(
+            () async {
+              final hooks = _MoveHooks()..reported = 99;
+              final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+              await chat.addQuery(const Message(text: 'u', isUser: true));
+              expect(chat.contextWindow.start, isNull);
+              expect(
+                _watchOf(chat).events,
+                isEmpty,
+                reason: 'unknown before and after is no change',
+              );
+            },
+            zoneSpecification: ZoneSpecification(
+              print: (_, _, _, line) => lines.add(line),
+            ),
+          );
+          expect(
+            lines.where((l) => l.contains('treated as unknown')),
+            hasLength(1),
+          );
+        },
+      );
+
+      // A chat given its session directly, as a test or a subclass builds one:
+      // nothing runs initSession, so every way in must read the baseline
+      // itself, before the engine's value changes inside the call. The engine
+      // says 1 until then and 2 after.
+      for (final (name, queues, runs, op)
+          in <(String, bool, bool, Future<void> Function(InferenceChat))>[
+            ('addQueryChunk', false, false, (c) => c.addQuery(_user)),
+            (
+              'addQueryChunk the engine queues',
+              true,
+              false,
+              (c) => c.addQuery(_user),
+            ),
+            (
+              'generateChatResponse',
+              false,
+              false,
+              (c) => c.generateChatResponse(),
+            ),
+            ('generateChatResponseAsync', false, false, (c) => _reply(c)),
+            (
+              'generateChatResponse the engine runs',
+              false,
+              true,
+              (c) => c.generateChatResponse(),
+            ),
+            (
+              'generateChatResponseAsync the engine runs',
+              false,
+              true,
+              (c) => c.generateChatResponseAsync().drain<void>(),
+            ),
+            ('clearHistory', false, false, (c) => c.clearHistory()),
+          ]) {
+        test('on its own: $name', () async {
+          final hooks = _MoveHooks(
+            transcript: owned,
+            queues: queues,
+            runs: runs,
+          )..reported = 1;
+          void flip() => hooks.reported = 2;
+          hooks.onQueue = flip;
+          hooks.onRun = flip;
+          final first = _Session('bb')
+            ..onQuery = ((_) => flip())
+            ..onTurn = flip;
+          final chat = InferenceChat(
+            sessionCreator: () async {
+              flip();
+              return _Session('bb');
+            },
+            maxTokens: 1000,
+            tokenBuffer: 0,
+            turnHooks: hooks,
+          )..session = first;
+          final watch = _Watch(chat);
+          await op(chat);
+          await watch.cancel();
+          expect(watch.problems, isEmpty);
+          final event = watch.events.single;
+          expect(event.start, 2);
+          expect(dropped(event), [1, 2], reason: 'from what it was before');
+        });
+      }
+    });
+
+    group('tokensBefore is the count before the change', () {
+      /// [act] moves the engine's start to 1 from a chat holding three
+      /// messages; the event's tokensBefore is what [InferenceChat.currentTokens]
+      /// said before the call, and its tokens what it says after.
+      Future<void> expectBefore(
+        _MoveHooks hooks,
+        Future<void> Function(InferenceChat) act,
+      ) async {
+        final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+        await chat.addQuery(const Message(text: 'u1', isUser: true));
+        await _reply(chat);
+        await chat.addQuery(const Message(text: 'u2', isUser: true));
+        final watch = _watchOf(chat)..log.clear();
+        hooks.reported = 1;
+        final before = chat.currentTokens;
+        await act(chat);
+        final event = watch.events.single;
+        expect(event.start, 1);
+        expect(event.change!.tokensBefore, before);
+        expect(event.tokens, isNot(before), reason: 'the call changed it');
+        expect(event.tokens, chat.currentTokens);
+      }
+
+      test('a message queued the core way', () async {
+        await expectBefore(
+          _MoveHooks(),
+          (c) => c.addQuery(const Message(text: 'u3', isUser: true)),
+        );
+      });
+
+      test('a message the engine queued', () async {
+        final hooks = _MoveHooks(queues: true)..tokens = 10;
+        hooks.onQueue = () => hooks.tokens = hooks.tokens! + 5;
+        await expectBefore(
+          hooks,
+          (c) => c.addQuery(const Message(text: 'u3', isUser: true)),
+        );
+      });
+
+      test('a blocking turn', () async {
+        await expectBefore(_MoveHooks(), (c) => c.generateChatResponse());
+      });
+
+      test('a streamed turn', () async {
+        await expectBefore(_MoveHooks(), (c) => _reply(c));
+      });
+
+      test('a blocking turn the engine ran', () async {
+        final hooks = _MoveHooks(runs: true)..tokens = 10;
+        hooks.onRun = () => hooks.tokens = hooks.tokens! + 3;
+        await expectBefore(hooks, (c) => c.generateChatResponse());
+      });
+
+      test('a streamed turn the engine ran', () async {
+        final hooks = _MoveHooks(runs: true)..tokens = 10;
+        hooks.onRun = () => hooks.tokens = hooks.tokens! + 3;
+        await expectBefore(
+          hooks,
+          (c) => c.generateChatResponseAsync().drain<void>(),
+        );
+      });
+    });
+
+    group('a closed chat reads nothing from the engine', () {
+      test(
+        'not on its way through clearHistory, a message or a turn',
+        () async {
+          final hooks = _MoveHooks();
+          final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+          await chat.close();
+          final reads = hooks.coreStarts.length;
+          await chat.clearHistory(); // may still start over
+          await chat.addQuery(const Message(text: 'u', isUser: true));
+          await chat.generateChatResponse();
+          await _reply(chat);
+          expect(hooks.coreStarts, hasLength(reads));
+          expect(_watchOf(chat).events, isEmpty);
+        },
+      );
+
+      test('not when it first meets the engine closed', () async {
+        final hooks = _MoveHooks();
+        final chat = InferenceChat(
+          sessionCreator: () async => _Session('bb'),
+          maxTokens: 1000,
+          tokenBuffer: 0,
+          turnHooks: hooks,
+        )..session = _Session('bb');
+        await chat.close();
+        chat.session = _Session('bb');
+        await chat.addQuery(const Message(text: 'u', isUser: true));
+        expect(hooks.coreStarts, isEmpty);
+      });
+
+      test('not when a rebuild failed', () async {
+        final hooks = _MoveHooks();
+        final (chat, _) = await _chat(maxTokens: 10, hooks: hooks);
+        await chat.close();
+        await chat.clearHistory();
+        await chat.addQuery(const Message(text: 'aa', isUser: true));
+        await _reply(chat); // 4 of 10
+        final reads = hooks.coreStarts.length;
+        _createFails = StateError('no session');
+        await expectLater(
+          chat.addQuery(Message(text: 'x' * 7, isUser: true)),
+          throwsStateError,
+        );
+        expect(hooks.coreStarts, hasLength(reads));
+      });
+    });
+
+    group('a change holds both ends of its range or none', () {
+      test('every kind of event', () async {
+        final (chat, _) = await trimmable(260);
+        await _reply(chat); // a trim: both
+        await chat.clearHistory(); // a clear: none
+        final events = _watchOf(chat).events;
+        expect(events, hasLength(2));
+        for (final e in events) {
+          expect(
+            e.change!.droppedStart == null,
+            e.change!.droppedEnd == null,
+            reason: '${e.change!.kind}',
+          );
+        }
+        expect(dropped(events.first), [0, 1]);
+        expect(dropped(events.last), [null, null]);
+      });
+    });
+
+    test('nobody listening: no copy of the history per message', () async {
+      final chat = _CountingChat(
+        sessionCreator: () async => _Session('bb'),
+        maxTokens: 10,
+      );
+      await chat.initSession();
+      final before = chat.copies;
+      await chat.addQuery(const Message(text: 'aa', isUser: true));
+      await chat.generateChatResponse(); // 4 of 10
+      expect(chat.copies, before);
+      // With a listener and an event, the snapshot is the one copy.
+      final seen = <ChatContextWindow>[];
+      chat.contextWindowChanges.listen(seen.add);
+      await chat.addQuery(Message(text: 'x' * 7, isUser: true)); // trims
+      expect(seen, hasLength(1));
+      expect(chat.copies, before + 1);
+    });
+
     group('the stream', () {
       test('is broadcast; every listener gets every event', () async {
         final (chat, _) = await trimmable(260);
@@ -1974,4 +2315,70 @@ final class _CountHooks extends ChatTurnHooks {
 
   @override
   int? tokenCount(InferenceModelSession session) => tokens;
+}
+
+/// A hook whose engine reports [reported] (core's value when null on a chat
+/// that owns its history), queues messages and runs turns when asked, and
+/// says [tokens] when set; [onQueue] and [onRun] are called as it does.
+final class _MoveHooks extends ChatTurnHooks {
+  _MoveHooks({this.transcript, this.queues = false, this.runs = false});
+
+  final List<Message>? transcript;
+  final bool queues;
+  final bool runs;
+  int? reported;
+  int? tokens;
+  void Function()? onQueue;
+  void Function()? onRun;
+
+  /// What core said each time it asked.
+  final coreStarts = <int?>[];
+
+  @override
+  List<Message>? history(InferenceModelSession session) => transcript;
+
+  @override
+  int? tokenCount(InferenceModelSession session) => tokens;
+
+  @override
+  Future<void>? addQueryChunk(InferenceModelSession session, Message message) {
+    if (!queues) return null;
+    onQueue?.call();
+    return Future.value();
+  }
+
+  @override
+  Stream<ModelResponse>? responses(
+    InferenceModelSession session, {
+    required int tokenBuffer,
+  }) {
+    if (!runs) return null;
+    return () async* {
+      onRun?.call();
+      yield const TextResponse('x');
+    }();
+  }
+
+  @override
+  int? contextWindowStart(
+    InferenceModelSession session, {
+    required int? coreStart,
+  }) {
+    coreStarts.add(coreStart);
+    return transcript == null ? (reported ?? coreStart) : reported;
+  }
+}
+
+/// A chat that counts the copies of its history it makes.
+final class _CountingChat extends InferenceChat {
+  _CountingChat({required super.sessionCreator, required super.maxTokens})
+    : super(tokenBuffer: 0);
+
+  int copies = 0;
+
+  @override
+  List<Message> get fullHistory {
+    copies++;
+    return super.fullHistory;
+  }
 }

@@ -305,5 +305,5 @@
   hosts: [android_arm64]
   backends: [gpu]
   status: broken
-  source: "PR #906, vivo_dynwi8_gpu.log"
+  source: "PR #906, vivo_dynwi8_gpu.log in https://gist.github.com/samarthsinh2660/cc3aaab53c9973d55c153d20161a2854; FP32 is wrong too"
   issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865

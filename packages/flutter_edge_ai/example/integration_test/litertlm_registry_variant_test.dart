@@ -55,6 +55,9 @@ const _probe = bool.fromEnvironment('PROBE') || _activationName != '';
 
 /// The model, loaded once by the first test that needs it.
 InferenceModel? _model;
+
+/// The backend the run asked for; every test checks the model ran on it.
+PreferredBackend? _askedBackend;
 InferenceVariant? _variant;
 
 /// The staged file the model was installed from, or null for the catalog.
@@ -102,11 +105,15 @@ Future<InferenceVariant> _init() async {
 }
 
 Future<InferenceModel> _ensureModel() async {
-  if (_model case final model?) return model;
+  if (_model case final model?) {
+    _expectAskedBackend(model);
+    return model;
+  }
   final variant = await _init();
   final backend = _backendName.isEmpty
       ? variant.runtimeDefaults.preferredBackend
       : PreferredBackend.values.byName(_backendName);
+  _askedBackend = backend;
   if (!_probe && !variant.backendsHere.contains(backend)) {
     fail(
       '$_variantId does not run on ${backend?.name} here '
@@ -135,11 +142,9 @@ Future<InferenceModel> _ensureModel() async {
         : ActivationDataType.values.byName(_activationName),
   );
   await _printMemory('after load');
-  expect(
-    model.activeBackend,
-    backend,
-    reason: 'asked ${backend?.name}, ran ${model.activeBackend?.name}',
-  );
+  // Kept before the check, so tearDownAll closes it when the check fails.
+  _model = model;
+  _expectAskedBackend(model);
   print(
     '[variant] $_variantId: asked ${backend?.name}, activation '
     '${_activationName.isEmpty ? 'default' : _activationName}, ran '
@@ -147,8 +152,14 @@ Future<InferenceModel> _ensureModel() async {
     'loaded in ${watch.elapsedMilliseconds} ms from '
     '${_stagedPath ?? 'the catalog'}',
   );
-  return _model = model;
+  return model;
 }
+
+void _expectAskedBackend(InferenceModel model) => expect(
+  model.activeBackend,
+  _askedBackend,
+  reason: 'asked ${_askedBackend?.name}, ran ${model.activeBackend?.name}',
+);
 
 /// MEMORY=true: one `[memory]` line, the process's own figures.
 Future<void> _printMemory(String when) async {
@@ -164,10 +175,10 @@ Future<void> _printMemory(String when) async {
 
 /// Records that [check] passed, on [backend] (what ran, not what was asked).
 Future<void> _evidence(String check, PreferredBackend? backend) async {
-  if (_activationName.isNotEmpty) {
+  if (_probe) {
     print(
-      '[variant] $check passed with ACTIVATION=$_activationName: probe, '
-      'not recorded',
+      '[variant] $check passed in a probe (PROBE or ACTIVATION): not '
+      'recorded',
     );
     return;
   }

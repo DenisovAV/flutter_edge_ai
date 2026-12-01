@@ -574,6 +574,12 @@ void main() {
           await load(
             path,
             modelType: ModelType.gemma4,
+            maxTokens: 8192,
+            preferredBackend: PreferredBackend.gpu,
+          ),
+          await load(
+            path,
+            modelType: ModelType.gemma4,
             maxTokens: 4096,
             preferredBackend: PreferredBackend.gpu,
             activationDataType: ActivationDataType.float16,
@@ -583,9 +589,10 @@ void main() {
           print: (_, _, _, line) => printed.add(line),
         ),
       );
-      expect(host.activationDataTypes.first, 0);
-      expect(host.activationDataTypes.last, isNot(0));
+      // Wire values: 0 = float32, 1 = float16.
+      expect(host.activationDataTypes, [0, 0, 1]);
       expect(host.gpuActivationReasons, [
+        GpuActivationReason.gemma4LongContext,
         GpuActivationReason.gemma4LongContext,
         null,
       ]);

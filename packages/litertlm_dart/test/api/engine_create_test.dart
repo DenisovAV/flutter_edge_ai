@@ -637,6 +637,7 @@ void main() {
     final engines = await runZoned(
       () async => [
         await create(path, backend: const Backend.gpu(), maxNumTokens: 4096),
+        await create(path, backend: const Backend.gpu(), maxNumTokens: 8192),
         await create(
           path,
           backend: const Backend.gpu(),
@@ -648,13 +649,13 @@ void main() {
         print: (_, _, _, line) => printed.add(line),
       ),
     );
-    expect(host.creates.first.activationDataType, 0);
-    expect(
-      host.creates.first.gpuActivationReason,
+    // Wire values: 0 = float32, 1 = float16.
+    expect(host.creates.map((c) => c.activationDataType), [0, 0, 1]);
+    expect(host.creates.map((c) => c.gpuActivationReason), [
       GpuActivationReason.gemma4LongContext,
-    );
-    expect(host.creates.last.activationDataType, isNot(0));
-    expect(host.creates.last.gpuActivationReason, isNull);
+      GpuActivationReason.gemma4LongContext,
+      null,
+    ]);
     expect(printed.where((l) => l.contains('WARNING')), isEmpty);
     for (final e in engines) {
       await e.close();

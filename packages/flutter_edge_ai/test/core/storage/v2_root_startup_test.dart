@@ -17,7 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 final class _NoBytes implements ArtifactBytes {
   @override
-  Future<ArtifactPresence> probe(String key) async => ArtifactPresence.unknown;
+  Future<ArtifactProbe> probe(String key) async => ArtifactProbe.unknown;
   @override
   Future<void> settle(String key) async {}
 }
@@ -42,6 +42,7 @@ void main() {
     final storage = _storage();
     await storage.startUp();
     expect(storage.started, isTrue);
+    expect(storage.degraded, isFalse);
     expect(() => storage.v2Root!.path, throwsStateError);
   });
 

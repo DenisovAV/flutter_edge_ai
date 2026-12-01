@@ -23,7 +23,6 @@
 @TestOn('browser')
 library;
 
-import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -32,6 +31,8 @@ import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
     show activateInstalledModel;
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
@@ -584,6 +585,60 @@ void main() {
 
       expect(await _cached(url), isFalse);
       expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+    });
+  });
+
+  group('install storage on the web (PR 1 review, item 21)', () {
+    Future<List<InstallationManifest>> manifests() async => [
+      for (final stored
+          in await ServiceRegistry.instance.installStorage.manifests.readAll())
+        if (stored case OwnManifest(:final manifest)) manifest,
+    ];
+
+    test('cacheApi: an install gets its manifest, keyed by its Cache API '
+        'entry; an uninstall drops it', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([1, 2, 3]);
+      final name = _nameOf(url);
+      await _installLlm(url, name);
+      final m = (await manifests()).single;
+      expect(m.state, InstallationState.installed);
+      expect(
+        m.files.single.artifact,
+        'cache:$_cacheName|${Uri.encodeComponent(UrlUtils.normalizeUrl(url))}',
+      );
+      await FlutterEdgeAi.uninstallModel(name);
+      expect(await manifests(), isEmpty);
+    });
+
+    test('streaming: the key is the OPFS root file', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([4, 5, 6]);
+      final name = _nameOf(url);
+      await _installLlm(url, name);
+      expect((await manifests()).single.files.single.artifact, 'opfs:$name');
+      await FlutterEdgeAi.uninstallModel(name);
+    });
+
+    test('clearActive* runs the strict check on the web too', () async {
+      await start(WebStorageMode.cacheApi);
+      await _installLlm(_url([7, 8]), '${_mark}_c.litertlm');
+      // A record written past the bookkeeping.
+      await (ServiceRegistry.instance.modelRepository as dynamic).inner
+          .saveModel(
+            repo.ModelInfo(
+              id: '${_mark}_sneaky.litertlm',
+              source: ModelSource.network('https://models.test/sneaky'),
+              installedAt: DateTime(2026),
+              sizeBytes: 1,
+              type: repo.ModelType.inference,
+              hasLoraWeights: false,
+            ),
+          );
+      await expectLater(
+        FlutterEdgeAi.clearActiveInferenceIdentity(),
+        throwsStateError,
+      );
     });
   });
 

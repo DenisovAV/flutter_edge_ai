@@ -1,45 +1,58 @@
 // Install storage v2, PR 1 (design 10.1, 10.3, 18.1, 18.2): migration
 // (adoption in place) at the first start, reconciliation at every start, the
-// bookkeeping hooks every mutation runs, crash points at every store write,
-// and the strict test mode.
+// bookkeeping hooks every mutation runs, crash points at every store write of
+// migration and of each hook, and the strict test mode.
 //
 // Run: flutter test test/core/storage/install_storage_test.dart
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
+import 'package:flutter_edge_ai/src/infrastructure/bookkept_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/legacy_artifact_locator.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/model.dart';
 import 'package:flutter_edge_ai/src/model_management/install_storage.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/lifecycle_lane.dart';
+import 'package:flutter_edge_ai/src/model_management/manifest_builders.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/artifacts.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/failing_install_state_store.dart';
 
-/// Bytes present at the artifact keys in [present].
+const _size = 100;
+
+/// Files at artifact keys, with their sizes; any other key probes absent,
+/// or unknown when [unknown] says so.
 final class _Bytes implements ArtifactBytes {
-  final Set<String> present = {};
+  final Map<String, int> files = {};
+  final Set<String> unknown = {};
 
   @override
   Future<void> settle(String key) async {}
 
   @override
-  Future<ArtifactPresence> probe(String key) async => present.contains(key)
-      ? ArtifactPresence.present
-      : ArtifactPresence.absent;
+  Future<ArtifactProbe> probe(String key) async {
+    if (unknown.contains(key)) return ArtifactProbe.unknown;
+    final size = files[key];
+    return size == null
+        ? ArtifactProbe.absent
+        : ArtifactProbe(ArtifactPresence.present, sizeBytes: size);
+  }
 }
 
 repo.ModelInfo _record(
   String id,
   ModelSource source, {
   repo.ModelType type = repo.ModelType.inference,
-  int size = 100,
+  int size = _size,
   DateTime? at,
 }) => repo.ModelInfo(
   id: id,
@@ -70,13 +83,10 @@ final _stt = SttModelSpec(
   sttModelType: SttModelType.whisper,
 );
 
-final _tts = TtsModelSpec(
+final _tts = TtsModelSpec.fromManifest(
   name: 'm',
-  sources: [
-    NetworkSource('https://h/m/model.tflite'),
-    NetworkSource('https://h/m/config.json'),
-  ],
   ttsModelType: TtsModelType.matcha,
+  sourceFor: (file) => NetworkSource('https://h/matcha/$file'),
 );
 
 repo.ModelType _type(ModelSpec spec) =>
@@ -94,9 +104,12 @@ void main() {
   late _Bytes bytes;
   late List<ModelSpec> actives;
 
-  InstallStorage storage([InstallStateStore? store]) => InstallStorage(
+  InstallStorage storage([
+    InstallStateStore? store,
+    repo.ModelRepository? withRecords,
+  ]) => InstallStorage(
     store: store ?? state,
-    records: records,
+    records: withRecords ?? records,
     locator: LegacyArtifactLocator.native(
       bundledResourcesAreCopies: () => false,
     ),
@@ -104,10 +117,11 @@ void main() {
     lane: LifecycleLane(),
   )..activeSpecs = () => actives;
 
-  Future<void> install(ModelSpec spec) async {
+  /// What a 2.8 install of [spec] leaves: records and files, no manifest.
+  Future<void> install28(ModelSpec spec) async {
     for (final r in _recordsOf(spec)) {
       await records.saveModel(r);
-      bytes.present.add('legacy:${r.id}');
+      bytes.files['legacy:${r.id}'] = r.sizeBytes;
     }
   }
 
@@ -123,16 +137,16 @@ void main() {
     state = InMemoryInstallStateStore();
     bytes = _Bytes();
     actives = [];
-    InstallStorageTestMode.strict = false;
+    InstallStorageTestMode.strict = true;
   });
 
-  tearDown(() => InstallStorageTestMode.strict = false);
+  tearDown(() => InstallStorageTestMode.strict = true);
 
   group('migration (10.1)', () {
     test('exact manifests for the active models, with the id a fresh install '
         'gives, legacy ones for every other record, then the marker', () async {
       for (final spec in [_gemma, _embedder, _stt, _tts]) {
-        await install(spec);
+        await install28(spec);
       }
       await records.saveModel(
         _record('old.task', NetworkSource('https://h/old.task')),
@@ -151,6 +165,7 @@ void main() {
         expect(m.state, InstallationState.installed);
         expect(m.role, spec.type.name);
         expect(m.displayName, spec.name);
+        expect(m.identity, ManifestBuilder.identityOf(spec));
         expect(m.files.map((f) => f.path), spec.files.map((f) => f.filename));
         for (final f in m.files) {
           expect(f.artifact, 'legacy:${f.path}');
@@ -166,14 +181,61 @@ void main() {
         (m) => m.state == InstallationState.legacy && m.legacyHolderFor == null,
       );
       expect(legacy.map((m) => m.displayName), ['old.task']);
+      expect(legacy.single.identity, isNull);
       // Q4: the LoRA of the active model is held for old.task, which may
       // have used it before 2.9.0.
       final holder = all.values.singleWhere((m) => m.legacyHolderFor != null);
       expect(holder.files.single.path, 'gemma__lora.bin');
       expect(holder.legacyHolderFor, [legacy.single.installationId]);
-      expect(legacy.single.identity, isNull);
-      expect(await s.manifests.readMarker(), isNotNull);
+      final marker = (await s.manifests.readMarker())!;
+      expect((marker.schema, marker.steps), (1, migrationSteps));
       expect(s.started, isTrue);
+    });
+
+    test(
+      'the manifest identity holds no source: paths, family, file type',
+      () async {
+        expect(ManifestBuilder.identityOf(_gemma), {
+          'family': 'gemmaIt',
+          'fileType': 'task',
+          'model': 'gemma.task',
+          'lora': 'gemma__lora.bin',
+        });
+        expect(ManifestBuilder.identityOf(_embedder), {
+          'model': 'b.tflite',
+          'tokenizer': 'b__tok.model',
+          'modelFilenameExplicit': false,
+          'tokenizerFilenameExplicit': false,
+        });
+        expect(ManifestBuilder.identityOf(_stt), {
+          'family': 'whisper',
+          'model': 'w.tflite',
+          'tokenizer': 'w__w.json',
+        });
+        expect(ManifestBuilder.identityOf(_tts), {
+          'family': 'matcha',
+          'name': 'm',
+        });
+      },
+    );
+
+    test('a spec restored through FileSources has the id and the identity '
+        'of the one that installed it: no rewrite at the next start', () async {
+      await install28(_tts);
+      actives = [_tts];
+      await storage().startUp();
+      final before = Map.of(state.snapshot);
+      // MobileModelManager._restoreActiveTtsModel reads every file through
+      // a FileSource at its installed path.
+      final restored = TtsModelSpec.fromManifest(
+        name: 'm',
+        ttsModelType: TtsModelType.matcha,
+        sourceFor: (file) => FileSource('/storage/root/$file'),
+      );
+      actives = [restored];
+      final s = storage();
+      expect(await s.startUp(), isEmpty);
+      expect(state.snapshot, before);
     });
 
     test(
@@ -199,30 +261,8 @@ void main() {
       },
     );
 
-    test('Q4: the active embedder\'s tokenizer gets a legacy holder for the '
-        'other embedders adopted as legacy', () async {
-      await install(_embedder);
-      await records.saveModel(
-        _record(
-          'a.tflite',
-          NetworkSource('https://h/a.tflite'),
-          type: repo.ModelType.embedding,
-        ),
-      );
-      actives = [_embedder];
-      final s = storage();
-      await s.startUp();
-      final all = (await manifests(s)).values.toList();
-      final holder = all.singleWhere((m) => m.legacyHolderFor != null);
-      final siblings = all.where(
-        (m) => m.state == InstallationState.legacy && m.legacyHolderFor == null,
-      );
-      expect(holder.files.single.path, _embedder.files[1].filename);
-      expect(holder.legacyHolderFor, [siblings.single.installationId]);
-    });
-
     test('a second start finds nothing and writes nothing', () async {
-      await install(_embedder);
+      await install28(_embedder);
       await records.saveModel(
         _record('old.task', NetworkSource('https://h/old.task')),
       );
@@ -234,12 +274,34 @@ void main() {
       expect(state.snapshot, before);
     });
 
+    test('a marker of fewer steps runs the migration again (holders); one of '
+        'every step does not', () async {
+      await install28(_embedder);
+      await records.saveModel(
+        _record(
+          'a.tflite',
+          NetworkSource('https://h/a.tflite'),
+          type: repo.ModelType.embedding,
+        ),
+      );
+      actives = [_embedder];
+      await state.put('store', jsonEncode({'schema': 1, 'steps': 0}));
+      await storage().startUp();
+      expect(
+        (await manifests(
+          storage(),
+        )).values.where((m) => m.legacyHolderFor != null),
+        hasLength(1),
+      );
+      expect(jsonDecode(state.snapshot['store']!)['steps'], migrationSteps);
+    });
+
     test(
       'a kill at any store write converges at the next start on what an '
       'uninterrupted migration writes, and the marker is written last',
       () async {
-        await install(_gemma);
-        await install(_embedder);
+        await install28(_gemma);
+        await install28(_embedder);
         await records.saveModel(
           _record(
             'a.tflite',
@@ -247,14 +309,10 @@ void main() {
             type: repo.ModelType.embedding,
           ),
         );
-        for (final r in [
-          _record(
-            'phi/genai_config.json',
-            NetworkSource('https://h/phi/genai_config.json'),
-          ),
-          _record('phi/model.onnx', NetworkSource('https://h/phi/model.onnx')),
-        ]) {
-          await records.saveModel(r);
+        for (final name in ['genai_config.json', 'model.onnx']) {
+          await records.saveModel(
+            _record('phi/$name', NetworkSource('https://h/phi/$name')),
+          );
         }
         actives = [_gemma, _embedder];
         final reference = InMemoryInstallStateStore();
@@ -264,7 +322,6 @@ void main() {
         expect(total, greaterThan(4));
         expect(reference.snapshot.keys.last, 'store');
 
-        InstallStorageTestMode.strict = true;
         for (var n = 1; n <= total; n++) {
           state = InMemoryInstallStateStore();
           final failing = FailingInstallStateStore(state, failAtWrite: n);
@@ -292,7 +349,7 @@ void main() {
       'a foreign manifest is kept byte for byte, a corrupt one removed',
       () async {
         const foreignRaw =
-            '{"schema":2,"installationId":"decision:0000000000000001","role":"decision","rev":1,"files":[{"path":"l.task","role":"model","artifact":"v2:decision:0000000000000001/l.task"}],"future":true}';
+            '{"schema":2,"installationId":"decision:0000000000000001","role":"decision","rev":1,"files":[{"path":"l.task","role":"model","artifact":"v2:0000000000000001/l.task"}],"future":true}';
         await state.put('inst_decision:0000000000000001', foreignRaw);
         await state.put('inst_stt:0000000000000002', '{oops');
         final s = storage();
@@ -304,6 +361,31 @@ void main() {
         );
       },
     );
+
+    test('outside strict mode one item that fails does not stop the pass: '
+        'no marker, a finding, and the next start finishes', () async {
+      InstallStorageTestMode.strict = false;
+      await install28(_embedder);
+      await records.saveModel(
+        _record('old.task', NetworkSource('https://h/old.task')),
+      );
+      actives = [_embedder];
+      // The 1st write fails: one item; the others go on.
+      final failing = FailingInstallStateStore(state, failAtWrite: 1);
+      final findings = await storage(failing).startUp();
+      expect(
+        findings.map((f) => f.kind),
+        contains(ReconcileFindingKind.itemFailed),
+      );
+      expect(state.snapshot.containsKey('store'), isFalse);
+      expect(
+        state.snapshot.keys.where((k) => k.startsWith('inst_')),
+        isNotEmpty,
+      );
+      InstallStorageTestMode.strict = true;
+      await storage().startUp();
+      expect(state.snapshot.containsKey('store'), isTrue);
+    });
   });
 
   group('reconciliation (10.3)', () {
@@ -313,7 +395,7 @@ void main() {
     )).values.singleWhere((m) => m.role == role && m.legacyHolderFor == null);
 
     setUp(() async {
-      await install(_embedder);
+      await install28(_embedder);
       actives = [_embedder];
       s = storage();
       await s.startUp();
@@ -331,7 +413,7 @@ void main() {
         ),
       );
       final findings = await storage().startUp();
-      expect(findings.map((f) => f.kind), ['recordDrift']);
+      expect(findings.map((f) => f.kind), [ReconcileFindingKind.recordDrift]);
       final m = await only('embedding');
       expect(m.state, InstallationState.installed);
       expect(m.files.first.record!['installedAt'], startsWith('2027'));
@@ -359,37 +441,125 @@ void main() {
       expect(adopted.files.single.source['url'], 'https://other/b.tflite');
     });
 
-    test(
-      'a lost record whose bytes are there is rebuilt from its image',
-      () async {
-        final modelFile = _embedder.files.first.filename;
-        final before = (await records.loadModel(modelFile))!.toJson();
+    test('a record rewritten at another size damages the manifest', () async {
+      final modelFile = _embedder.files.first.filename;
+      await records.saveModel(
+        _record(
+          modelFile,
+          _embedder.modelSource,
+          type: repo.ModelType.embedding,
+          size: _size + 1,
+        ),
+      );
+      final findings = await storage().startUp();
+      expect(
+        findings.map((f) => f.kind),
+        contains(ReconcileFindingKind.fingerprintFailed),
+      );
+      expect(
+        (await manifests(
+          s,
+        )).values.any((m) => m.state == InstallationState.damaged),
+        isTrue,
+      );
+    });
+
+    group('a lost record is rebuilt only for core\'s own file, there, at the '
+        "image's size (10.3 as changed in PR 1)", () {
+      late String modelFile;
+      late Map<String, dynamic> before;
+      setUp(() async {
+        modelFile = _embedder.files.first.filename;
+        before = (await records.loadModel(modelFile))!.toJson();
         await records.deleteModel(modelFile);
+      });
+
+      test('legacy:, present, same size: rebuilt', () async {
         final findings = await storage().startUp();
-        expect(findings.map((f) => f.kind), ['recordRebuilt']);
+        expect(findings.map((f) => f.kind), [
+          ReconcileFindingKind.recordRebuilt,
+        ]);
         expect((await records.loadModel(modelFile))!.toJson(), before);
         expect((await only('embedding')).state, InstallationState.installed);
-      },
-    );
+      });
+
+      for (final (name, change) in <(String, void Function(String key))>[
+        ('another size', (key) => bytes.files[key] = _size + 1),
+        ('a probe that cannot tell', (key) => bytes.unknown.add(key)),
+        ('absent', (key) => bytes.files.remove(key)),
+      ]) {
+        test('$name: detached, no record written', () async {
+          change('legacy:$modelFile');
+          final findings = await storage().startUp();
+          expect(
+            findings.map((f) => f.kind),
+            containsAll([
+              ReconcileFindingKind.referenceFailed,
+              ReconcileFindingKind.manifestDamaged,
+            ]),
+          );
+          expect(await records.loadModel(modelFile), isNull);
+          expect((await only('embedding')).state, InstallationState.damaged);
+        });
+      }
+
+      test('on Windows (a shared legacy root): never rebuilt', () async {
+        final windows = InstallStorage(
+          store: state,
+          records: records,
+          locator: LegacyArtifactLocator.native(
+            bundledResourcesAreCopies: () => false,
+          ),
+          bytes: bytes,
+          lane: LifecycleLane(),
+          rebuildLegacyRecords: false,
+        );
+        await windows.startUp();
+        expect(await records.loadModel(modelFile), isNull);
+      });
+    });
+
+    test('a fromFile (app:) record lost is never rebuilt: the app\'s file '
+        'stays, its install does not come back', () async {
+      final app = InferenceModelSpec(
+        name: 'own',
+        modelSource: FileSource('/data/app/own.task'),
+        modelType: ModelType.general,
+      );
+      await records.saveModel(
+        _record('own.task', FileSource('/data/app/own.task')),
+      );
+      bytes.files['app:/data/app/own.task'] = _size;
+      actives = [app];
+      await storage().startUp();
+      actives = [];
+      await records.deleteModel('own.task');
+      await storage().startUp();
+      expect(await records.loadModel('own.task'), isNull);
+      expect(
+        (await manifests(s)).values.where((m) => m.role == 'inference'),
+        isEmpty,
+      );
+    });
 
     test('a record and bytes 2.8 uninstalled while downgraded: the manifest '
         'is deleted', () async {
       for (final file in _embedder.files) {
         await records.deleteModel(file.filename);
-        bytes.present.remove('legacy:${file.filename}');
+        bytes.files.remove('legacy:${file.filename}');
       }
       await storage().startUp();
       expect(await manifests(s), isEmpty);
     });
 
     test('a required file gone damages, an optional one is dropped', () async {
-      await install(_gemma);
+      await install28(_gemma);
       actives = [_gemma];
       await storage().startUp();
       actives = [];
       final lora = _gemma.files[1].filename;
       await records.deleteModel(lora);
-      bytes.present.remove('legacy:$lora');
+      bytes.files.remove('legacy:$lora');
       await storage().startUp();
       final g = await only('inference');
       expect(g.state, InstallationState.installed);
@@ -397,27 +567,46 @@ void main() {
 
       final tok = _embedder.files[1].filename;
       await records.deleteModel(tok);
-      bytes.present.remove('legacy:$tok');
+      bytes.files.remove('legacy:$tok');
       await storage().startUp();
       final e = await only('embedding');
       expect(e.state, InstallationState.damaged);
       expect(e.files.map((f) => f.path), [_embedder.files.first.filename]);
     });
+
+    test('a record a later release wrote over an adopted file: the reference '
+        'is detached, the foreign record kept byte for byte', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefsRecords = SharedPreferencesModelRepository();
+      final x = _record('x.task', NetworkSource('https://h/x.task'));
+      await prefsRecords.saveModel(x);
+      bytes.files['legacy:x.task'] = _size;
+      state = InMemoryInstallStateStore();
+      await storage(state, prefsRecords).startUp();
+      expect(await manifests(storage(state, prefsRecords)), hasLength(1));
+      const foreign =
+          '{"id":"x.task","type":"ModelType.imageGen","installedAt":"2027-01-01T00:00:00.000","sizeBytes":1,"hasLoraWeights":false,"source":{"type":"network","url":"https://h/f"}}';
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('model_x.task', foreign);
+      await storage(state, prefsRecords).startUp();
+      expect(await manifests(storage(state, prefsRecords)), isEmpty);
+      expect(prefs.getString('model_x.task'), foreign);
+    });
   });
 
   group('bookkeeping hooks', () {
     late InstallStorage s;
+    late BookkeptModelRepository kept;
     setUp(() async {
       s = storage();
       await s.startUp();
-      InstallStorageTestMode.strict = true;
+      kept = BookkeptModelRepository(records, s);
     });
 
     Future<void> hookedInstall(ModelSpec spec) async {
       for (final r in _recordsOf(spec)) {
-        await records.saveModel(r);
-        bytes.present.add('legacy:${r.id}');
-        await s.recordSaved(r);
+        await kept.saveModel(r);
+        bytes.files['legacy:${r.id}'] = r.sizeBytes;
       }
     }
 
@@ -434,8 +623,8 @@ void main() {
       expect(await s.check(), isEmpty);
     });
 
-    test('removing a spec drops its manifest; a file another manifest uses '
-        'stays referenced', () async {
+    test('removing a spec drops its manifest by its exact id; a file another '
+        'manifest uses stays referenced', () async {
       final shared = InferenceModelSpec(
         name: 'b-as-llm',
         modelSource: _embedder.modelSource,
@@ -446,30 +635,64 @@ void main() {
       await s.recordActivated(_embedder);
       await s.recordActivated(shared);
       actives = [shared];
+      final id = await s.exactIdOf(_embedder);
       // The embedder's uninstall keeps the file the LLM reads.
-      final tok = _embedder.files[1].filename;
-      await records.deleteModel(tok);
-      await s.recordDeleted(tok);
-      await s.recordRemoved(_embedder);
+      await kept.deleteModel(_embedder.files[1].filename);
+      await s.recordRemoved(id, _embedder);
       final all = (await manifests(s)).values.toList();
       expect(all.single.role, 'inference');
       expect(await s.check(), isEmpty);
     });
 
-    test('a record deleted by name: every manifest loses it', () async {
+    test('a record deleted by name: every manifest loses it first', () async {
       await hookedInstall(_gemma);
       actives = [_gemma];
       await s.recordActivated(_gemma);
-      final lora = _gemma.files[1].filename;
-      await records.deleteModel(lora);
-      await s.recordDeleted(lora);
+      await kept.deleteModel(_gemma.files[1].filename);
       final g = (await manifests(s)).values.single;
       expect(g.files.map((f) => f.path), [_gemma.files.first.filename]);
       expect(g.state, InstallationState.installed);
-      final model = _gemma.files.first.filename;
-      await records.deleteModel(model);
-      await s.recordDeleted(model);
+      await kept.deleteModel(_gemma.files.first.filename);
       expect(await manifests(s), isEmpty);
+    });
+
+    test('item 4: a manifest write that fails stops the record deletion, '
+        'which can be retried', () async {
+      await hookedInstall(_gemma);
+      final failing = FailingInstallStateStore(state);
+      final s2 = storage(failing);
+      await s2.startUp();
+      final kept2 = BookkeptModelRepository(records, s2);
+      failing.failAtWrite = failing.writes + 1;
+      await expectLater(
+        kept2.deleteModel(_gemma.files.first.filename),
+        throwsA(isA<InstallStateWriteException>()),
+      );
+      expect(await records.loadModel(_gemma.files.first.filename), isNotNull);
+      await kept2.deleteModel(_gemma.files.first.filename);
+      expect(await records.loadModel(_gemma.files.first.filename), isNull);
+      expect(await s2.check(), isEmpty);
+    });
+
+    test('item 16: a damaged directory manifest takes its member back; one '
+        'directory never has two owners', () async {
+      for (final name in ['a', 'b', 'c']) {
+        await kept.saveModel(
+          _record('d/$name', NetworkSource('https://h/d/$name')),
+        );
+      }
+      expect((await manifests(s)).values.single.files, hasLength(3));
+      await kept.deleteModel('d/b');
+      final damaged = (await manifests(s)).values.single;
+      expect(damaged.state, InstallationState.damaged);
+      expect(damaged.files, hasLength(2));
+      await kept.saveModel(_record('d/b', NetworkSource('https://h/d/b')));
+      final all = (await manifests(s)).values.toList();
+      expect(all, hasLength(1));
+      expect(all.single.ownsDirectory, 'd');
+      expect(all.single.files, hasLength(3));
+      expect(all.single.state, InstallationState.legacy);
+      expect(await s.check(), isEmpty);
     });
 
     test(
@@ -482,18 +705,182 @@ void main() {
       },
     );
 
-    test('the hooks wait for startUp', () async {
-      final fresh = storage(InMemoryInstallStateStore());
+    test('strict mode: a verify before any start fails', () async {
+      await expectLater(
+        storage(InMemoryInstallStateStore()).verify('x'),
+        throwsStateError,
+      );
+    });
+
+    test('the hooks wait for a start in flight, and skip before any', () async {
+      final store = _GatedStore();
+      final fresh = storage(store);
       await fresh.recordSaved(
         _record('x.task', NetworkSource('https://h/x.task')),
       );
       expect(fresh.started, isFalse);
+      // The start has read the records and waits at its marker write; a
+      // record written now reaches only the hook, which must wait for the
+      // start, not drop.
+      final starting = fresh.startUp();
+      await store.atMarker.future;
+      final y = _record('y.task', NetworkSource('https://h/y.task'));
+      await records.saveModel(y);
+      final hook = fresh.recordSaved(y);
+      store.release.complete();
+      await Future.wait([starting, hook]);
+      expect(await fresh.check(), isEmpty);
     });
+  });
+
+  group('outside strict mode', () {
+    setUp(() => InstallStorageTestMode.strict = false);
+
+    test('a hook whose write fails does not fail the caller; the next start '
+        'reconciles', () async {
+      final failing = FailingInstallStateStore(state);
+      final s = storage(failing);
+      await s.startUp();
+      failing.failAtWrite = failing.writes + 1;
+      await s.recordSaved(_record('x.task', NetworkSource('https://h/x.task')));
+      await records.saveModel(
+        _record('x.task', NetworkSource('https://h/x.task')),
+      );
+      InstallStorageTestMode.strict = true;
+      await storage().startUp();
+      expect(await storage().check(), isEmpty);
+    });
+
+    test('a startup that fails: degraded for the session, started once, the '
+        'hooks skip it, and initialize is not failed', () async {
+      final broken = _BrokenStore();
+      final s = storage(broken);
+      expect(await s.startUp(), isEmpty);
+      expect((s.degraded, s.started, s.startAttempted), (true, false, true));
+      expect(await s.startUp(), isEmpty);
+      expect(broken.opens, 1);
+      await s.recordSaved(_record('x.task', NetworkSource('https://h/x.task')));
+      await s.recordDeleting('x.task');
+    });
+  });
+
+  group('kill points in every hook (item 21)', () {
+    // Each scenario runs over records and a storage that already started.
+    // Uninterrupted, then restarted, it gives the reference snapshot. With
+    // the n-th store write failing, then retried (as an app retries an
+    // install or uninstall) and restarted, it must give the same.
+    final scenarios =
+        <
+          String,
+          Future<void> Function(BookkeptModelRepository, InstallStorage)
+        >{
+          'install with LoRA, then activation': (kept, s) async {
+            for (final r in _recordsOf(_gemma)) {
+              await kept.saveModel(r);
+            }
+            await s.recordActivated(_gemma);
+          },
+          'activation over legacy manifests': (kept, s) async {
+            await s.recordActivated(_embedder);
+          },
+          'a directory member added': (kept, s) async {
+            await kept.saveModel(
+              _record('d/c', NetworkSource('https://h/d/c')),
+            );
+          },
+          'uninstall keeping a shared file': (kept, s) async {
+            final id = await s.exactIdOf(_embedder);
+            if (await records.isInstalled(_embedder.files[1].filename)) {
+              await kept.deleteModel(_embedder.files[1].filename);
+            }
+            await s.recordRemoved(id, _embedder);
+          },
+        };
+
+    Future<(Map<String, repo.ModelInfo>, Map<String, String>)> prepare() async {
+      // State before each scenario: an embedder adopted as legacy, its file
+      // shared with an active LLM, a directory of two members.
+      records = InMemoryModelRepository();
+      state = InMemoryInstallStateStore();
+      for (final spec in [_embedder]) {
+        await install28(spec);
+      }
+      for (final name in ['a', 'b']) {
+        await records.saveModel(
+          _record('d/$name', NetworkSource('https://h/d/$name')),
+        );
+      }
+      for (final r in _recordsOf(_gemma)) {
+        bytes.files['legacy:${r.id}'] = r.sizeBytes;
+      }
+      final shared = InferenceModelSpec(
+        name: 'shared',
+        modelSource: _embedder.modelSource,
+        modelType: ModelType.general,
+      );
+      actives = [shared];
+      await storage().startUp();
+      return (
+        {for (final r in await records.listInstalled()) r.id: r},
+        Map.of(state.snapshot),
+      );
+    }
+
+    for (final MapEntry(key: name, value: scenario) in scenarios.entries) {
+      test(name, () async {
+        final (recordsBefore, before) = await prepare();
+        final activesBefore = List.of(actives);
+        Future<void> reset() async {
+          records = InMemoryModelRepository();
+          for (final r in recordsBefore.values) {
+            await records.saveModel(r);
+          }
+          state = InMemoryInstallStateStore(before);
+          actives = List.of(activesBefore);
+        }
+
+        await reset();
+        final counting = FailingInstallStateStore(state);
+        final s0 = storage(counting);
+        await s0.startUp();
+        final startWrites = counting.writes;
+        await scenario(BookkeptModelRepository(records, s0), s0);
+        final total = counting.writes - startWrites;
+        if (name.startsWith('activation')) actives = [...actives, _embedder];
+        await storage().startUp();
+        final reference = Map.of(state.snapshot);
+        expect(total, greaterThan(0), reason: 'the scenario writes');
+
+        for (var n = 1; n <= total; n++) {
+          await reset();
+          InstallStorageTestMode.strict = false;
+          final failing = FailingInstallStateStore(state);
+          final s = storage(failing);
+          await s.startUp();
+          failing.failAtWrite = failing.writes + n;
+          try {
+            await scenario(BookkeptModelRepository(records, s), s);
+          } on InstallStateWriteException {
+            // A record deletion stopped by its manifest write.
+          }
+          failing.failAtWrite = null;
+          await scenario(BookkeptModelRepository(records, s), s);
+          InstallStorageTestMode.strict = true;
+          if (name.startsWith('activation')) {
+            actives = [...activesBefore, _embedder];
+          }
+          await storage().startUp();
+          expect(state.snapshot, reference, reason: 'write $n failed');
+        }
+      });
+    }
   });
 
   test('the fea_v2_ namespace with 10 installs (design C8; measured)', () async {
     final store = InMemoryInstallStateStore();
     final s = storage(store);
+    await s.startUp();
+    final kept = BookkeptModelRepository(records, s);
     for (var i = 0; i < 10; i++) {
       final spec = EmbeddingModelSpec(
         name: 'embedder-$i',
@@ -504,9 +891,10 @@ void main() {
           'https://huggingface.co/litert-community/embeddinggemma-300m/resolve/main/sentencepiece.model',
         ),
       );
-      await install(spec);
+      for (final r in _recordsOf(spec)) {
+        await kept.saveModel(r);
+      }
       actives = [spec];
-      await s.startUp();
       await s.recordActivated(spec);
     }
     final units = store.snapshot.entries.fold<int>(
@@ -525,4 +913,54 @@ void main() {
     );
     expect(units, lessThan(maxNamespaceLength ~/ 50));
   });
+}
+
+/// A store whose open fails.
+final class _BrokenStore implements InstallStateStore {
+  int opens = 0;
+
+  @override
+  Future<void> open() async {
+    opens++;
+    throw StateError('unreadable');
+  }
+
+  @override
+  Future<String?> read(String key) async => null;
+  @override
+  Future<Map<String, String>> readPrefix(String prefix) async => {};
+  @override
+  Future<void> put(String key, String value) async {}
+  @override
+  Future<void> remove(String key) async {}
+  @override
+  Future<void> barrier() async {}
+}
+
+/// An in-memory store whose marker write waits for [release].
+final class _GatedStore implements InstallStateStore {
+  final inner = InMemoryInstallStateStore();
+  final atMarker = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<void> open() => inner.open();
+  @override
+  Future<String?> read(String key) => inner.read(key);
+  @override
+  Future<Map<String, String>> readPrefix(String prefix) =>
+      inner.readPrefix(prefix);
+  @override
+  Future<void> put(String key, String value) async {
+    if (key == 'store') {
+      atMarker.complete();
+      await release.future;
+    }
+    await inner.put(key, value);
+  }
+
+  @override
+  Future<void> remove(String key) => inner.remove(key);
+  @override
+  Future<void> barrier() async {}
 }

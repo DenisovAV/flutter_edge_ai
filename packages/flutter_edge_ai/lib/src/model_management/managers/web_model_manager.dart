@@ -670,6 +670,7 @@ class WebModelManager extends ModelFileManager
   @override
   Future<void> deleteModel(ModelSpec spec) async {
     await _ensureInitialized();
+    final removalId = await _removalIdOf(spec);
 
     final registry = ServiceRegistry.instance;
     final repository = registry.modelRepository;
@@ -689,6 +690,31 @@ class WebModelManager extends ModelFileManager
         for (final file in model.files) file.filename,
     };
 
+    try {
+      await _deleteFiles(spec, removing, readers, read, repository, fileSystem);
+    } catch (e) {
+      // A removal that stopped halfway: each record deletion already let its
+      // manifests go. The removal's own error is the one reported.
+      try {
+        await (await _startedInstallStorage())?.recordRemoved(null, spec);
+      } catch (bookkeeping) {
+        edgeAiLog('[InstallStorage] after a failed delete: $bookkeeping');
+      }
+      rethrow;
+    }
+    await (await _startedInstallStorage())?.recordRemoved(removalId, spec);
+    await _verifyInstallStorage('deleteModel ${spec.name}', removing: spec);
+    edgeAiLog('WebModelManager: Model ${spec.name} deleted');
+  }
+
+  Future<void> _deleteFiles(
+    ModelSpec spec,
+    Set<String> removing,
+    Iterable<ModelSpec> readers,
+    Set<String> read,
+    repo.ModelRepository repository,
+    WebFileSystemService fileSystem,
+  ) async {
     for (final file in spec.files) {
       // Freed from the spec's own source, its cache key: another record of
       // that key may be gone already, its uninstallModel having kept these
@@ -706,10 +732,6 @@ class WebModelManager extends ModelFileManager
       fileSystem.unregisterUrl(file.filename);
       await repository.deleteModel(file.filename);
     }
-
-    await (await _startedInstallStorage())?.recordRemoved(spec);
-    await _verifyInstallStorage('deleteModel ${spec.name}', removing: spec);
-    edgeAiLog('WebModelManager: Model ${spec.name} deleted');
   }
 
   repo.ModelType _toRepoType(ModelManagementType type) => switch (type) {
@@ -1004,10 +1026,28 @@ class WebModelManager extends ModelFileManager
   /// The install storage of the current registry, started on first use:
   /// a registry made after this manager's initialization (tests reset it)
   /// migrates and reconciles before its first hook.
+  ///
+  /// Started once per registry: a start that failed leaves the storage
+  /// degraded for the session (its hooks say they skip), never retried on
+  /// every mutation, and never thrown into the caller's operation.
   Future<InstallStorage?> _startedInstallStorage() async {
     final storage = _installStorage;
-    if (storage != null && !storage.started) await _startInstallStorage();
+    if (storage != null && !storage.startAttempted) {
+      await _startInstallStorage();
+    }
     return storage;
+  }
+
+  /// The exact id of [spec]'s manifest before an uninstall deletes its
+  /// records; null when bookkeeping cannot tell (then the removal's record
+  /// deletions alone update the manifests).
+  Future<String?> _removalIdOf(ModelSpec spec) async {
+    try {
+      return await (await _startedInstallStorage())?.exactIdOf(spec);
+    } catch (e) {
+      edgeAiLog('[InstallStorage] id of ${spec.name} not read: $e');
+      return null;
+    }
   }
 
   /// After a lifecycle operation: in strict test mode, nothing is left for
@@ -1015,7 +1055,8 @@ class WebModelManager extends ModelFileManager
   Future<void> _verifyInstallStorage(
     String operation, {
     ModelSpec? removing,
-  }) async => _installStorage?.verify(operation, removing: removing);
+  }) async =>
+      (await _startedInstallStorage())?.verify(operation, removing: removing);
 
   // Active models (modern API)
   ModelSpec? _activeInferenceModel;
@@ -1066,6 +1107,7 @@ class WebModelManager extends ModelFileManager
       rethrow;
     }
     edgeAiLog('WebModelManager: active inference identity cleared');
+    await _verifyInstallStorage('clearActiveInferenceIdentity');
   }
 
   @override
@@ -1080,6 +1122,7 @@ class WebModelManager extends ModelFileManager
       rethrow;
     }
     edgeAiLog('WebModelManager: active embedding identity cleared');
+    await _verifyInstallStorage('clearActiveEmbeddingIdentity');
   }
 
   @override
@@ -1093,6 +1136,7 @@ class WebModelManager extends ModelFileManager
       rethrow;
     }
     edgeAiLog('WebModelManager: active STT identity cleared');
+    await _verifyInstallStorage('clearActiveSttIdentity');
   }
 
   @override
@@ -1100,6 +1144,7 @@ class WebModelManager extends ModelFileManager
     // TTS is native-only; web keeps only the in-memory reference (no prefs).
     _activeTtsModel = null;
     edgeAiLog('WebModelManager: active TTS identity cleared (in-memory only)');
+    await _verifyInstallStorage('clearActiveTtsIdentity');
   }
 
   Future<void> _activateModel(ModelSpec spec) async {

@@ -17,11 +17,13 @@ final class BookkeptModelRepository implements ModelRepository {
     await storage.recordSaved(info);
   }
 
+  /// The manifests let go of [id] first: a deletion that dies after the
+  /// record went must not leave a manifest naming it. A failed manifest
+  /// write stops the deletion (strict or not); the uninstall can be retried.
   @override
   Future<void> deleteModel(String id) async {
-    final existed = await inner.isInstalled(id);
+    if (await inner.isInstalled(id)) await storage.recordDeleting(id);
     await inner.deleteModel(id);
-    if (existed) await storage.recordDeleted(id);
   }
 
   @override

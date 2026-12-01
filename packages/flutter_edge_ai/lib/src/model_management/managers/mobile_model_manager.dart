@@ -1156,6 +1156,7 @@ class MobileModelManager extends ModelFileManager
     await _ensureInitialized();
 
     edgeAiLog('UnifiedModelManager: Deleting model - ${spec.name}');
+    final removalId = await _removalIdOf(spec);
 
     try {
       final registry = ServiceRegistry.instance;
@@ -1198,12 +1199,17 @@ class MobileModelManager extends ModelFileManager
         }
       }
 
-      await (await _startedInstallStorage())?.recordRemoved(spec);
-      await _verifyInstallStorage('deleteModel ${spec.name}', removing: spec);
+      await (await _startedInstallStorage())?.recordRemoved(removalId, spec);
       edgeAiLog('UnifiedModelManager: Model deleted - ${spec.name}');
     } catch (e) {
-      // A removal that stopped halfway: the manifests follow what is gone.
-      await (await _startedInstallStorage())?.recordRemoved(spec);
+      // A removal that stopped halfway: each record deletion already let
+      // its manifests go; the files of [spec] still recorded keep one. The
+      // removal's own error is the one reported.
+      try {
+        await (await _startedInstallStorage())?.recordRemoved(null, spec);
+      } catch (bookkeeping) {
+        edgeAiLog('[InstallStorage] after a failed delete: $bookkeeping');
+      }
       edgeAiLog(
         'UnifiedModelManager: Failed to delete model - ${spec.name}: $e',
       );
@@ -1213,6 +1219,8 @@ class MobileModelManager extends ModelFileManager
         'deleteModel',
       );
     }
+    // Outside the try: a strict-mode finding is no delete failure.
+    await _verifyInstallStorage('deleteModel ${spec.name}', removing: spec);
   }
 
   repo.ModelType _toRepoType(ModelManagementType type) => switch (type) {
@@ -1511,10 +1519,28 @@ class MobileModelManager extends ModelFileManager
   /// The install storage of the current registry, started on first use:
   /// a registry made after this manager's initialization (tests reset it)
   /// migrates and reconciles before its first hook.
+  ///
+  /// Started once per registry: a start that failed leaves the storage
+  /// degraded for the session (its hooks say they skip), never retried on
+  /// every mutation, and never thrown into the caller's operation.
   Future<InstallStorage?> _startedInstallStorage() async {
     final storage = _installStorage;
-    if (storage != null && !storage.started) await _startInstallStorage();
+    if (storage != null && !storage.startAttempted) {
+      await _startInstallStorage();
+    }
     return storage;
+  }
+
+  /// The exact id of [spec]'s manifest before an uninstall deletes its
+  /// records; null when bookkeeping cannot tell (then the removal's record
+  /// deletions alone update the manifests).
+  Future<String?> _removalIdOf(ModelSpec spec) async {
+    try {
+      return await (await _startedInstallStorage())?.exactIdOf(spec);
+    } catch (e) {
+      edgeAiLog('[InstallStorage] id of ${spec.name} not read: $e');
+      return null;
+    }
   }
 
   /// After a lifecycle operation: in strict test mode, nothing is left for
@@ -1522,7 +1548,8 @@ class MobileModelManager extends ModelFileManager
   Future<void> _verifyInstallStorage(
     String operation, {
     ModelSpec? removing,
-  }) async => _installStorage?.verify(operation, removing: removing);
+  }) async =>
+      (await _startedInstallStorage())?.verify(operation, removing: removing);
 
   @override
   Future<void> clearModelCache() async {

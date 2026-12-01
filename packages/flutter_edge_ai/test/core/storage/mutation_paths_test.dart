@@ -26,6 +26,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/infrastructure/bookkept_model_repository.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager;
 import 'package:flutter_edge_ai/src/model_management/install_storage.dart';
@@ -197,6 +199,33 @@ void main() {
       final left = await manifests();
       expect(left.map((m) => m.role), ['inference']);
       await expectClean();
+    },
+  );
+
+  test(
+    'every manager operation runs the strict check: clearActive* too',
+    () async {
+      await (ServiceRegistry.instance.modelRepository
+              as BookkeptModelRepository)
+          .inner
+          .saveModel(
+            repo.ModelInfo(
+              id: 'sneaky.task',
+              source: NetworkSource('https://h/sneaky.task'),
+              installedAt: DateTime(2026),
+              sizeBytes: 1,
+              type: repo.ModelType.inference,
+              hasLoraWeights: false,
+            ),
+          );
+      for (final clear in [
+        FlutterEdgeAi.clearActiveInferenceIdentity,
+        FlutterEdgeAi.clearActiveEmbeddingIdentity,
+        FlutterEdgeAi.clearActiveSttIdentity,
+        FlutterEdgeAi.clearActiveTtsIdentity,
+      ]) {
+        await expectLater(clear(), throwsStateError);
+      }
     },
   );
 

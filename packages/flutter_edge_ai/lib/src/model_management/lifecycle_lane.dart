@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:meta/meta.dart';
+
 /// One FIFO of lifecycle steps per isolate (design 8, B125).
 ///
 /// A step runs alone: the next starts when the previous has ended. The lane
@@ -14,6 +16,8 @@ import 'dart:async';
 /// manifest bookkeeping after each mutation; the mutations themselves join it
 /// in PR 2.
 final class LifecycleLane {
+  /// A lane of its own, for tests; core uses [instance].
+  @visibleForTesting
   LifecycleLane();
 
   /// The lane of this isolate.

@@ -292,8 +292,10 @@ final class InstallStorage {
       bool holdsOnlySpecFiles(InstallationManifest m) => m.files.every((f) {
         final file = ofSpec[f.path];
         if (file == null) return false;
-        final record = byId[f.path];
-        return record == null || builder.recordIsOf(file, record);
+        // The live record, or (gone already) the image the manifest keeps
+        // of it: either must have been written from the spec's source.
+        final record = byId[f.path] ?? _imageRecord(f);
+        return record != null && builder.recordIsOf(file, record);
       });
       final candidates = [
         for (final m in await _own())
@@ -436,6 +438,17 @@ final class InstallStorage {
       }
     }
     return false;
+  }
+
+  /// The 2.8 record a manifest file keeps the image of; null without one.
+  static ModelInfo? _imageRecord(ManifestFile file) {
+    final image = file.record;
+    if (image == null) return null;
+    try {
+      return ModelInfo.fromJson(Map<String, dynamic>.from(image));
+    } catch (_) {
+      return null;
+    }
   }
 
   bool _retiredSaid = false;

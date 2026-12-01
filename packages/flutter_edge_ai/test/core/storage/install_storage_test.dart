@@ -455,6 +455,29 @@ void main() {
       await s.manifests.delete(twin.installationId);
       expect(await s.exactIdOf(_stt), exact.installationId);
 
+      // Its record gone too: the image the manifest keeps of it decides.
+      final live = (await records.loadModel(model))!;
+      await records.deleteModel(model);
+      expect(await s.exactIdOf(_stt), exact.installationId);
+      final damaged = (await manifests(s))[exact.installationId]!;
+      await s.manifests.put(
+        damaged.copyWith(
+          rev: damaged.rev + 1,
+          files: [
+            for (final f in damaged.files)
+              f.copyWith(
+                record: {
+                  ...f.record!,
+                  'source': {'type': 'network', 'url': 'https://other/w'},
+                },
+              ),
+          ],
+        ),
+      );
+      expect(await s.exactIdOf(_stt), isNull);
+      await s.manifests.put(damaged.copyWith(rev: damaged.rev + 2));
+      await records.saveModel(live);
+
       // The file it still names, rewritten from another source: not this
       // spec's manifest any more.
       await records.saveModel(

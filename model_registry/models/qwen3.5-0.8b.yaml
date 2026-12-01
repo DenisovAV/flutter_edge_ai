@@ -37,7 +37,7 @@ variants:
     preferred_backend: cpu
   withhold_backends:
     gpu:
-      reason: On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, so it runs FP16.
+      reason: On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, but float32 is wrong too on all three GPUs.
       issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865
 - slug: dynamic-wi8
   file_type: litertlm

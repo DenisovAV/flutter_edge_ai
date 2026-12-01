@@ -748,9 +748,17 @@ final class InstallStorage {
       for (final record in byId.values)
         if (!_referenced(own, record)) record,
     ];
-    if (orphans.isNotEmpty) {
-      await item('adoption', () async {
-        findings.addAll(await _adopt(orphans, own, byId, apply: apply));
+    // One item per record and per directory: one that cannot be written
+    // does not keep the others, or the marker, from their turn.
+    final groups = <String, List<ModelInfo>>{};
+    for (final record in orphans) {
+      final slash = record.id.indexOf('/');
+      final group = slash < 0 ? record.id : '${record.id.substring(0, slash)}/';
+      (groups[group] ??= []).add(record);
+    }
+    for (final MapEntry(key: subject, value: members) in groups.entries) {
+      await item('adoption of $subject', () async {
+        findings.addAll(await _adopt(members, own, byId, apply: apply));
         if (apply) own = await _own();
       });
     }

@@ -388,6 +388,37 @@ void main() {
       await storage().startUp();
       expect(state.snapshot.containsKey('store'), isTrue);
     });
+    test('item 25: adoption is one item per record and per directory: one '
+        'orphan whose write fails holds back no other, and a retry '
+        'converges', () async {
+      InstallStorageTestMode.strict = false;
+      for (final id in ['a.task', 'b.task', 'd/x', 'd/y']) {
+        await records.saveModel(_record(id, NetworkSource('https://h/$id')));
+      }
+      // Count the writes of a clean pass, then fail the first adoption's.
+      final reference = InMemoryInstallStateStore();
+      final counting = FailingInstallStateStore(reference);
+      await storage(counting).startUp();
+      final adoptions = reference.snapshot.keys
+          .where((k) => k.startsWith('inst_'))
+          .length;
+      expect(adoptions, 3);
+      final failing = FailingInstallStateStore(state, failAtWrite: 1);
+      final findings = await storage(failing).startUp();
+      expect(
+        findings.where((f) => f.kind == ReconcileFindingKind.itemFailed),
+        hasLength(1),
+      );
+      // The two other adoptions were written.
+      expect(
+        state.snapshot.keys.where((k) => k.startsWith('inst_')),
+        hasLength(adoptions - 1),
+      );
+      expect(state.snapshot.containsKey('store'), isFalse);
+      InstallStorageTestMode.strict = true;
+      await storage().startUp();
+      expect(state.snapshot, reference.snapshot);
+    });
   });
 
   group('reconciliation (10.3)', () {

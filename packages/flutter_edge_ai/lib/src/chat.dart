@@ -296,14 +296,15 @@ class InferenceChat {
         _currentTokens;
   }
 
-  /// Which of [fullHistory] the model still holds, as a snapshot: [start]
-  /// is the first index it holds, and the messages before it were dropped by
-  /// a trim, a single-turn model's reset or the engine. [ChatContextWindow.start]
-  /// is null when the engine cannot say (llama keeps its own transcript;
-  /// Chrome's Prompt API evicts by itself).
+  /// Which of [fullHistory] the model still holds, as a snapshot:
+  /// [ChatContextWindow.start] is the first index it holds, and the messages
+  /// before it were dropped by a trim, a single-turn model's reset or the
+  /// engine. It is null when the engine cannot say (llama keeps its own
+  /// transcript; Chrome's Prompt API evicts by itself).
   ///
-  /// Reads the engine's hook ([ChatTurnHooks.contextWindowStart]), and throws
-  /// whatever it throws; [contextWindowChanges] never throws, it prints a
+  /// Reads the engine's hooks ([ChatTurnHooks.contextWindowStart],
+  /// [ChatTurnHooks.history], [ChatTurnHooks.tokenCount]) and throws whatever
+  /// they throw; [contextWindowChanges] never throws, it prints a
   /// failed read and sends no event. [ChatContextWindow.change] is null on
   /// this snapshot: it is set on the ones [contextWindowChanges] delivers.
   ///
@@ -331,9 +332,10 @@ class InferenceChat {
   /// [ContextLimitException] refusal send nothing; a missed event costs
   /// nothing, [contextWindow] always has the truth.
   ///
-  /// A listener must not call back into the chat synchronously. One that
-  /// throws is reported with `print` and does not break the turn. [close]
-  /// closes the stream.
+  /// A listener must not call back into the chat synchronously. A throwing
+  /// listener never breaks the turn: the `onData` given to `listen` is
+  /// reported with `print`, one set later with `onData` goes to the zone.
+  /// [close] closes the stream.
   ///
   /// Experimental: may change in a minor release while the API settles.
   @experimental
@@ -2615,8 +2617,9 @@ base class ChatTurnHooks {
 /// start)` and `messages == history.sublist(start)`; the session holds core's
 /// generated tools prompt, if the chat has one, and then [messages]. To
 /// restore a window after the process died, save [history] (for instance with
-/// `MessageTranscriptCodec`) and [start], and after a restart call
-/// `openChat()`, then `clearHistory(replayHistory: saved.sublist(start ?? 0))`.
+/// `MessageTranscriptCodec`) and [start]; after a restart open the chat with
+/// the same `systemInstruction` and tools, and call
+/// `clearHistory(replayHistory: history.sublist(start ?? 0))`.
 ///
 /// Messages are in the form the app gave them: neither Qwen3's ` /no_think`
 /// nor the tools prompt is in them.

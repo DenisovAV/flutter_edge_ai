@@ -683,24 +683,6 @@ reads as `1`, and integers past 2^53 lose precision. `encode` throws
 `ArgumentError` for a tool-call argument JSON cannot hold (a `BigInt`, a
 `DateTime`, NaN, a non-string key, a cycle).
 
-A long chat is trimmed: core drops the oldest messages the model holds and
-rebuilds its session, while `fullHistory` keeps every message.
-`chat.contextWindow` (experimental) says what the model still holds: `start` is
-the first index of `history` it holds, `messages` is `history[start..]` and
-`forgotten` is what came before; `start` is `null` when the engine cannot say
-(llama and Chrome's Prompt API today). To restore a window after the process
-died, save `chat.contextWindow.history` and `start`, then call `openChat()` and
-`clearHistory(replayHistory: saved.sublist(start ?? 0))`.
-Reading `chat.contextWindow` throws what the engine's hook throws.
-`chat.contextWindowChanges` sends a snapshot each time `start` moves (a trim, a
-single-turn model's reset, `clearHistory`, or a value the engine reports),
-synchronously and before the call that caused it completes; `clearHistory` sends
-one only when `start` ends up elsewhere than it was before the call, once after
-a replay. It never throws: a failed read is printed and sends no event. A
-listener must not call back into the chat. `openChat(systemInstruction:)` stays outside the
-history and is never trimmed; `addQueryChunk`'s `prefix` flag no longer pins a
-message.
-
 Media is written inline as base64, which makes the JSON about a third larger
 than the media. Pass `writeMedia` to store each buffer yourself and return a
 reference, and `readMedia` to resolve it on decode. The writer gets the media
@@ -709,6 +691,25 @@ when a message is deleted, so build the reference from a content hash of the
 bytes such as SHA-256 (not `bytes.hashCode`, which hashes the object), or the
 path plus an id new for each save. Decoding is strict: another format version,
 a missing or an extra key is a `FormatException`.
+
+A long chat is trimmed: core drops the oldest messages the model holds and
+rebuilds its session, while `fullHistory` keeps every message.
+`chat.contextWindow` (experimental) says what the model still holds: `start` is
+the first index of `history` it holds, `messages` is `history[start..]` and
+`forgotten` is what came before; `start` is `null` when the engine cannot say
+(llama and Chrome's Prompt API). To restore a window after the process died,
+save its `history` (with `MessageTranscriptCodec`) and `start`, open the chat
+again with the same `systemInstruction` and tools, and call
+`clearHistory(replayHistory: history.sublist(start ?? 0))`.
+Reading `chat.contextWindow` throws what the engine's hooks throw.
+`chat.contextWindowChanges` sends a snapshot each time `start` moves (a trim, a
+single-turn model's reset, `clearHistory`, or a value the engine reports),
+synchronously and before the call that caused it completes; `clearHistory` sends
+one only when `start` ends up elsewhere than it was before the call, once after
+a replay. It never throws: a failed read is printed and sends no event. A
+listener must not call back into the chat. `openChat(systemInstruction:)` stays
+outside the history and is never trimmed; `addQueryChunk`'s `prefix` flag no
+longer pins a message.
 
 ## Managing Installed Models
 

@@ -527,9 +527,10 @@ class BuiltInAiModel extends InferenceModel with CloseNotifier {
 /// The chat hooks of a built-in AI model: core's own, except that on the web
 /// the window start is unknown. Chrome's Prompt API evicts a full session's
 /// oldest user and assistant pairs by itself and fires `contextoverflow`,
-/// which `flutter_local_ai` does not forward yet, so core cannot tell what the
-/// model still holds. Android, Apple and Windows only refuse an input that
-/// does not fit, so core's own value is exact there.
+/// which `flutter_local_ai` does not forward, so core cannot tell what the
+/// model still holds. Elsewhere core's own value is used: `flutter_local_ai`
+/// reports no eviction there either, and whether those OS models evict by
+/// themselves was not measured.
 final class BuiltInAiChatTurnHooks extends ChatTurnHooks {
   /// [web] defaults to the platform this runs on; a test sets it.
   BuiltInAiChatTurnHooks({this.web = kIsWeb});

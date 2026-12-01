@@ -38,6 +38,15 @@ void main() {
     expect(await lane.run('next', () async => 7), 7);
   });
 
+  test('item 34: a step that throws synchronously on an idle lane is a '
+      'failed future, and the lane goes on', () async {
+    final lane = LifecycleLane();
+    Future<int> throwsNow() => throw StateError('sync');
+    await expectLater(lane.run('sync throw', throwsNow), throwsStateError);
+    expect(lane.pending, 0);
+    expect(await lane.run('next', () async => 7), 7);
+  });
+
   test(
     'a call from inside a step throws instead of waiting for itself',
     () async {

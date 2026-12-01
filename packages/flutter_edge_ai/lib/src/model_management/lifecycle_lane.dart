@@ -47,7 +47,11 @@ final class LifecycleLane {
     _tail = done.future;
     _pending++;
     Future<T> body() => runZoned(step, zoneValues: {_zoneToken: true});
-    final result = previous == null ? body() : previous.then((_) => body());
+    // Future.sync: a step that throws before its first await is a failed
+    // step, never a throw out of run() that leaves the lane's tail open.
+    final result = previous == null
+        ? Future.sync(body)
+        : previous.then((_) => body());
     return result.whenComplete(() {
       _pending--;
       if (identical(_tail, done.future)) _tail = null;

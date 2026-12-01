@@ -56,7 +56,7 @@ Auth errors (401/403/404) fail fast after one attempt — they are not retried. 
 - **iOS:** ensure `Runner.entitlements` contains the memory entitlements and the deployment target is at least 15.0 (16.0 with `flutter_edge_ai_mediapipe`, 16.4 with `flutter_edge_ai_llama`) — in Xcode on the Runner target under SPM, or in the `Podfile` when one exists. See [Installation → iOS](/docs/installation#ios).
 - **iOS, MediaPipe `.task` on GPU:** the app is terminated while the model loads, with the entitlements present and no crash report. Run `.task` models on `PreferredBackend.cpu` on iOS, or use the `.litertlm` build. See [MediaPipe → Backends](/docs/mediapipe#backends).
 - Reduce `maxTokens` if you hit memory pressure — but **keep it at 1024 or higher for `.litertlm` models** (see "maxTokens vs maxOutputTokens" below). To shorten replies, use `maxOutputTokens`, not a smaller `maxTokens`.
-- Use smaller models (1B-2B parameters) for devices with <6GB RAM. Gemma 4 E2B needs 6 GB or more (a 4 GB phone is killed while it loads); the larger Gemma 4 E4B and Gemma 3n files have no measured floor.
+- Use smaller models (1B-2B parameters) for devices with <6GB RAM. Gemma 4 E2B loads on a 4 GB phone (a Galaxy A05s, GPU, 4096 tokens, at `float16` and at `float32`), but at `float32` the system killed the app during a 3,649-token prompt; at `float16` that prompt completed (see [Wrong numbers on GPU](#wrong-numbers-on-gpu)). The larger Gemma 4 E4B and Gemma 3n files have no measured floor.
 - Close sessions and models when not needed; monitor usage with `sizeInTokens()`.
 - To see what a model actually costs, measure the memory the OS cannot reclaim before and after loading it with [`flutter_edge_ai_diagnostics`](/docs/diagnostics) (Android + iOS + macOS + Linux + Windows). The RSS a profiler shows also counts mmapped weights the OS can drop, so it does not show that cost.
 
@@ -210,7 +210,7 @@ On Android, what `float32` by default costs, measured with Gemma 4 E2B at a
 - **Memory:** on a 4 GB phone (Galaxy A05s) `float32` left 244 MiB available
   after the load, and the system killed the app during a 3,649-token prompt;
   `float16` left 396 MiB and completed it, slowly (about 2 minutes to the first
-  token).
+  token), though both answers copied the wrong digits (0 of 2).
 
 An app that targets low-RAM phones should set
 `activationDataType: ActivationDataType.float16`; elsewhere keep half precision

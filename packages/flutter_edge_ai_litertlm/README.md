@@ -1627,7 +1627,7 @@ On Android, what `float32` by default costs, measured with Gemma 4 E2B at a
 - **Memory:** on a 4 GB phone (Galaxy A05s) `float32` left 244 MiB available
   after the load, and the system killed the app during a 3,649-token prompt;
   `float16` left 396 MiB and completed it, slowly (about 2 minutes to the first
-  token).
+  token), though both answers copied the wrong digits (0 of 2).
 
 An app that targets low-RAM phones should set
 `activationDataType: ActivationDataType.float16`; elsewhere keep half precision

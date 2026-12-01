@@ -520,7 +520,7 @@ void main() {
 
   test('the GPU activation follows the model type the app declared, not the '
       "bundle's: a Gemma 4 bundle declared gemmaIt stays at the GPU default "
-      'above 2,048 tokens (FP32 on Adreno 830 fails to invoke)', () async {
+      'above 2,048 tokens', () async {
     final path = write(
       'g4.litertlm',
       _bundle(text: 'gpu,cpu', llmModelType: 8),

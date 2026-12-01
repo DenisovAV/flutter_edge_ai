@@ -133,11 +133,11 @@ file decides, except that a FunctionGemma bundle declaring no
 because at half precision it answers with nothing, and so does a model installed
 as `ModelType.gemma4` and loaded with `maxTokens` above 2,048 (litertlm 1.20.1,
 [LiteRT-LM #4001](https://github.com/google-ai-edge/LiteRT-LM/issues/4001)); pass
-`ActivationDataType.float16` to keep half precision. On Android, Gemma 4 is
-not switched to float32 by itself (litertlm 1.21.0): with the current native
-build float32 fails at the first token on Adreno 8xx GPUs, so Gemma 4 keeps
-half precision there, with one WARNING line in the log, and an explicit
-`float32` is up to you; the FunctionGemma rule still applies. It applies to the text decoder of `.litertlm` models on Android,
+`ActivationDataType.float16` to keep half precision. Android is no exception
+since native build `native-v0.20.0-a`: on a Galaxy S25 Ultra, Gemma 4 copied 1
+of 8 records right from a 3,459-token prompt at half precision and 8 of 8 at
+`float32`. `float32` costs decode speed there, about 2% on that phone, 25% on a
+Pixel 8a and 42% on a Galaxy A05s. It applies to the text decoder of `.litertlm` models on Android,
 iOS and desktop — not on web, and not to the vision or audio encoders, which
 keep what the model file asks for. `float32` also needs more GPU memory, and a
 GPU engine that cannot be created falls back to CPU with only a WARNING line in

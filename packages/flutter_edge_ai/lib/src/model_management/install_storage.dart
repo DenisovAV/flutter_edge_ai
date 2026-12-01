@@ -255,12 +255,27 @@ final class InstallStorage {
     )).findings,
   );
 
-  /// The id of [spec]'s exact manifest, from the records its files have now;
-  /// null when one is missing. Read before an uninstall deletes them.
-  /// Null too when another writer rewrote one from another source (4.5):
-  /// no exact manifest of [spec] names them then.
+  /// The id of [spec]'s exact manifest, read before an uninstall deletes
+  /// its records: from the records its files have now, or null when another
+  /// writer rewrote one from another source (4.5), when no exact manifest of
+  /// [spec] names them. When a record is already gone (an uninstall that
+  /// stopped part-way, retried), the exact manifest of [spec]'s role and
+  /// identity, damaged by then.
   Future<String?> exactIdOf(ModelSpec spec) async {
     final byId = await _recordsById();
+    if (spec.files.any((f) => !byId.containsKey(f.filename))) {
+      final identity = ManifestBuilder.identityOf(spec);
+      return (await _own())
+          .where(
+            (m) =>
+                !m.adopted &&
+                m.role == spec.type.name &&
+                m.state != InstallationState.removing &&
+                _jsonEquals(m.identity, identity),
+          )
+          .firstOrNull
+          ?.installationId;
+    }
     return builder.recordsAreOf(spec, byId)
         ? builder.exactId(spec, byId)
         : null;

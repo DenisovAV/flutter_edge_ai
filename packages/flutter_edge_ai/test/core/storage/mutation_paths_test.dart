@@ -29,6 +29,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/bookkept_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager;
@@ -278,6 +279,123 @@ void main() {
     await expectClean();
   });
 
+  for (final failAt in [1, 2]) {
+    test('item 32: an uninstall stopped at its manifest write $failAt: '
+        'ModelStorageException, the active model kept, and nothing left for '
+        'reconciliation', () async {
+      final failing = FailingInstallStateStore(
+        SharedPreferencesInstallStateStore(),
+      );
+      ServiceRegistry.reset();
+      await ServiceRegistry.initialize(
+        downloadService: _Downloads(),
+        installStateStore: failing,
+      );
+      await (FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager)
+          .ensureInstallStorageStarted();
+      await FlutterEdgeAi.installStt()
+          .ofType(SttModelType.whisper)
+          .modelFromNetwork('https://h/w.tflite')
+          .tokenizerFromNetwork('https://h/w.json')
+          .install();
+      failing.failAtWrite = failing.writes + failAt;
+      await expectLater(
+        FlutterEdgeAi.uninstallStt(),
+        throwsA(isA<ModelStorageException>()),
+      );
+      failing.failAtWrite = null;
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeSttModel,
+        isNotNull,
+      );
+      await expectClean();
+      // And the retry completes.
+      await FlutterEdgeAi.uninstallStt();
+      expect(await manifests(), isEmpty);
+      await expectClean();
+    });
+  }
+
+  // Its two writes: the tokenizer's detach, then the exact manifest's
+  // deletion.
+  for (final failAt in [1, 2]) {
+    test('item 32: uninstallEmbedder keeping the LLM\'s file, stopped at its '
+        'manifest write $failAt: ModelStorageException, nothing left for '
+        'reconciliation, and the retry completes', () async {
+      final failing = FailingInstallStateStore(
+        SharedPreferencesInstallStateStore(),
+      );
+      ServiceRegistry.reset();
+      await ServiceRegistry.initialize(
+        downloadService: _Downloads(),
+        installStateStore: failing,
+      );
+      final manager = FlutterEdgeAiPlugin.instance.modelManager;
+      await (manager as MobileModelManager).ensureInstallStorageStarted();
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+      ).fromNetwork('https://h/shared.tflite').install();
+      await manager.ensureModelReadyFromSpec(
+        EmbeddingModelSpec(
+          name: 'e',
+          modelSource: NetworkSource('https://h/shared.tflite'),
+          tokenizerSource: NetworkSource('https://h/tok.model'),
+        ),
+      );
+      final before = failing.writes;
+      failing.failAtWrite = before + failAt;
+      await expectLater(
+        FlutterEdgeAi.uninstallEmbedder(),
+        throwsA(isA<ModelStorageException>()),
+      );
+      failing.failAtWrite = null;
+      await expectClean();
+      await FlutterEdgeAi.uninstallEmbedder();
+      final left = await manifests();
+      expect(left.map((m) => m.role), ['inference']);
+      expect(left.single.files.single.path, 'shared.tflite');
+      await expectClean();
+    });
+  }
+
+  test('item 32: a record deletion that fails after its manifest let it go: '
+      'the failed uninstall adopts the record, nothing left for '
+      'reconciliation', () async {
+    final records = _FailingDeletes(SharedPreferencesModelRepository());
+    ServiceRegistry.reset();
+    await ServiceRegistry.initialize(
+      downloadService: _Downloads(),
+      modelRepository: records,
+      installStateStore: SharedPreferencesInstallStateStore(),
+    );
+    await (FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager)
+        .ensureInstallStorageStarted();
+    await FlutterEdgeAi.installStt()
+        .ofType(SttModelType.whisper)
+        .modelFromNetwork('https://h/w.tflite')
+        .tokenizerFromNetwork('https://h/w.json')
+        .install();
+    final tokenizer = FlutterEdgeAiPlugin
+        .instance
+        .modelManager
+        .activeSttModel!
+        .files
+        .last
+        .filename;
+    // The last file: its detach leaves the manifest no file, so it goes.
+    records.failing.add(tokenizer);
+    await expectLater(
+      FlutterEdgeAi.uninstallStt(),
+      throwsA(isA<ModelStorageException>()),
+    );
+    expect(await records.isInstalled(tokenizer), isTrue);
+    expect(
+      (await manifests()).where((m) => m.files.any((f) => f.path == tokenizer)),
+      isNotEmpty,
+    );
+    await expectClean();
+  });
+
   test('a record of a later release is no manifest of this one', () async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
@@ -333,4 +451,35 @@ final class _Paths extends PathProviderPlatform
 
   @override
   Future<String?> getTemporaryPath() async => Directory.systemTemp.path;
+}
+
+/// Records whose deletion fails for the ids in [failing], as a write the
+/// platform refuses would.
+final class _FailingDeletes implements repo.ModelRepository {
+  _FailingDeletes(this.inner);
+  final repo.ModelRepository inner;
+  final Set<String> failing = {};
+
+  @override
+  Future<void> deleteModel(String id) async {
+    if (failing.contains(id)) throw StateError('delete of $id refused');
+    await inner.deleteModel(id);
+  }
+
+  @override
+  Future<void> saveModel(repo.ModelInfo info) => inner.saveModel(info);
+  @override
+  Future<repo.ModelInfo?> loadModel(String id) => inner.loadModel(id);
+  @override
+  Future<List<repo.ModelInfo>> listInstalled() => inner.listInstalled();
+  @override
+  Future<bool> isInstalled(String id) => inner.isInstalled(id);
+  @override
+  Future<List<String>> listUnknownRecordFileNames() =>
+      inner.listUnknownRecordFileNames();
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() =>
+      inner.listUnknownRecordOwnedFileNames();
+  @override
+  Future<bool> isUnknownRecord(String id) => inner.isUnknownRecord(id);
 }

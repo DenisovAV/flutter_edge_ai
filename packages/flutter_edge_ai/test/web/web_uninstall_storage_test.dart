@@ -28,6 +28,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
@@ -620,6 +621,54 @@ void main() {
       await FlutterEdgeAi.uninstallModel(name);
     });
 
+    test('item 32: a record deletion that fails after its manifest let it '
+        'go: the failed uninstall adopts the record, nothing left for '
+        'reconciliation', () async {
+      await _reset(_cacheName.toJS, _mark.toJS).toDart;
+      SharedPreferences.setMockInitialValues({});
+      ServiceRegistry.reset();
+      final records = _FailingDeletes(SharedPreferencesModelRepository());
+      await ServiceRegistry.initialize(
+        webStorageMode: WebStorageMode.cacheApi,
+        modelRepository: records,
+        installStateStore: SharedPreferencesInstallStateStore(),
+      );
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
+      EmbeddingRegistry.instance.registerAll([const _Backend()]);
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork(_url([90, 91], extension: 'tflite'))
+          .tokenizerFromNetwork(_url([92, 93], extension: 'model'))
+          .install();
+      final tokenizer = FlutterEdgeAiPlugin
+          .instance
+          .modelManager
+          .activeEmbeddingModel!
+          .files
+          .last
+          .filename;
+      records.failing.add(tokenizer);
+      // The web manager reports the removal's own error, as it did in 2.8.
+      await expectLater(
+        FlutterEdgeAi.uninstallEmbedder(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'delete of '
+                '$tokenizer refused',
+          ),
+        ),
+      );
+      expect(await records.isInstalled(tokenizer), isTrue);
+      expect(
+        (await manifests()).where(
+          (m) => m.files.any((f) => f.path == tokenizer),
+        ),
+        isNotEmpty,
+      );
+      expect(await ServiceRegistry.instance.installStorage.check(), isEmpty);
+    });
+
     test('clearActive* runs the strict check on the web too', () async {
       await start(WebStorageMode.cacheApi);
       await _installLlm(_url([7, 8]), '${_mark}_c.litertlm');
@@ -948,4 +997,35 @@ final class _Pass extends EmbeddingPass {
 
   @override
   Future<void> close() async {}
+}
+
+/// Records whose deletion fails for the ids in [failing], as a write the
+/// platform refuses would.
+final class _FailingDeletes implements repo.ModelRepository {
+  _FailingDeletes(this.inner);
+  final repo.ModelRepository inner;
+  final Set<String> failing = {};
+
+  @override
+  Future<void> deleteModel(String id) async {
+    if (failing.contains(id)) throw StateError('delete of $id refused');
+    await inner.deleteModel(id);
+  }
+
+  @override
+  Future<void> saveModel(repo.ModelInfo info) => inner.saveModel(info);
+  @override
+  Future<repo.ModelInfo?> loadModel(String id) => inner.loadModel(id);
+  @override
+  Future<List<repo.ModelInfo>> listInstalled() => inner.listInstalled();
+  @override
+  Future<bool> isInstalled(String id) => inner.isInstalled(id);
+  @override
+  Future<List<String>> listUnknownRecordFileNames() =>
+      inner.listUnknownRecordFileNames();
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() =>
+      inner.listUnknownRecordOwnedFileNames();
+  @override
+  Future<bool> isUnknownRecord(String id) => inner.isUnknownRecord(id);
 }

@@ -49,8 +49,7 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
     return {
       for (final key in prefs.getKeys())
         if (key.startsWith(full))
-          if (_string(prefs, key) case final value?)
-            key.substring(installStateNamespace.length): value,
+          key.substring(installStateNamespace.length): ?_string(prefs, key),
     };
   }
 

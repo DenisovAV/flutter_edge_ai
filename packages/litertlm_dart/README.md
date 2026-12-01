@@ -828,7 +828,8 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   allows fewer work items per work group than the device (Galaxy S25 Ultra
   at float32, Galaxy A05s). `Engine.create` then lowers an OpenCL
   work-group limit and creates the engine again, which costs one extra load
-  the first time (about 8 s instead of 5 on the S25 Ultra). The limit is
+  the first time (8.1 s against 5.4 s for a float16 load on a Galaxy S25
+  Ultra at 4096 tokens). The limit is
   process-wide and stays lowered until the process ends: every GPU model
   built afterwards in the process, speech included, is built with it. Only
   the native log says so, one WARNING per retry

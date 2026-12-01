@@ -1614,16 +1614,16 @@ On Android, what `float32` by default costs, measured with Gemma 4 E2B at a
 - **Prefill:** about 3× slower on a Snapdragon 8 Elite, so the first token of a
   long prompt comes later.
 - **Load:** on an Adreno 830 the first `float32` load lowers an OpenCL
-  work-group limit and creates the engine again: about 3 s more (8.6 s against
-  5.4 s at `float16`, empty cache), and about 2.5 s from the program cache
-  afterwards. The lowered limit holds until the process ends, for every GPU
-  model built after it.
+  work-group limit and creates the engine again: 8.1 s, against 5.4 s for the
+  first `float16` load in the same process (Galaxy S25 Ultra, 4096 tokens), and
+  about 2.5 s from the program cache afterwards. The lowered limit holds until
+  the process ends, for every GPU model built after it.
 - **First load after updating:** the GPU programs are compiled again once (a
-  Pixel 8a took 28 s instead of 3 s), and so are they on the first `float32`
-  load of a model that ran at `float16` before: both precisions share one
-  program cache.
+  Pixel 8a took 28 s instead of 3 s). The `float16` programs do not serve
+  `float32`: on that Pixel 8a a `float32` load at 4096 tokens took 26.7 s right
+  after the `float16` one had loaded from the cache in 4.0 s.
 - **Memory:** a Galaxy A05s (4 GB) had 150 MiB available after a `float32`
-  load, against 370–490 MiB at `float16`.
+  load, against 370–487 MiB after its `float16` loads.
 
 Where that matters, keep half precision with
 `activationDataType: ActivationDataType.float16`.

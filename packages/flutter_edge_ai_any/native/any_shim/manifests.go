@@ -140,15 +140,10 @@ type mergeResult struct {
 	ManifestsCopied int      `json:"manifestsCopied"`
 	ManifestCreated bool     `json:"manifestCreated"`
 	DocumentsMoved  int      `json:"documentsMoved"`
-	Resolved        []string `json:"resolved"`
-	Pending         []string `json:"pending"`
-	Errors          []string `json:"errors"`
-}
-
-// resolveLoserHook is Bundles().ResolveLoser; tests replace it to merge
-// from a root that is not a registry loser.
-var resolveLoserHook = func(ctx context.Context, sp space.Space, bundleId, root string) error {
-	return sp.Bundles().ResolveLoser(ctx, bundleId, root)
+	// Loser-typed documents whose doc has not arrived here yet: a later
+	// merge moves them.
+	Pending int      `json:"pending"`
+	Errors  []string `json:"errors"`
 }
 
 // copyManifest copies src's leaves and tombstones into dst. Leaves dst
@@ -319,12 +314,14 @@ func allManifests(ctx context.Context, sp space.Space, loc installedBundle) (map
 // ragMerge folds what concurrent installs and publishes split, for the
 // whole space: every manifest of an index name into that name's
 // canonical one (created under the winner when only loser-typed ones
-// exist), every loser-typed document into the winner type, then
-// ResolveLoser for each live loser this device holds nothing unmerged
-// of. Idempotent; a device runs it on every pull while the registry has
-// losers or a location has several manifests.
+// exist) and every loser-typed document into the winner type.
+// Idempotent. It never calls ResolveLoser: deleting a loser root purges
+// its collections (the tombstones of its manifests among them) and parks
+// every later write under it for good, so a device that has not seen the
+// merge would lose its removes. Loser roots stay as definition objects
+// and a later merge copies what was written under them meanwhile.
 func (a *account) ragMerge(spaceId string) (mergeResult, error) {
-	res := mergeResult{Resolved: []string{}, Pending: []string{}, Errors: []string{}}
+	res := mergeResult{Errors: []string{}}
 	sp, err := a.space(spaceId)
 	if err != nil {
 		return res, err
@@ -341,7 +338,6 @@ func (a *account) ragMerge(spaceId string) (mergeResult, error) {
 	note := func(format string, args ...any) { res.Errors = append(res.Errors, fmt.Sprintf(format, args...)) }
 
 	// Manifests, per index name.
-	locFailed := false
 	if loc.Installed {
 		byName, names, err := allManifests(ctx, sp, loc)
 		if err != nil {
@@ -355,7 +351,6 @@ func (a *account) ragMerge(spaceId string) (mergeResult, error) {
 					InitialProperties: map[string]map[string]any{wr.RootId: {wr.Properties["loc"]: name}}})
 				if err != nil {
 					note("manifest of %s: %v", name, writeErr(err))
-					locFailed = true
 					continue
 				}
 				res.ManifestCreated = true
@@ -364,7 +359,6 @@ func (a *account) ragMerge(spaceId string) (mergeResult, error) {
 			for _, m := range ms[1:] {
 				if err := copyManifest(ctx, sp, m, ms[0]); err != nil {
 					note("manifest %s: %v", m.Id, err)
-					locFailed = true
 					continue
 				}
 				res.ManifestsCopied++
@@ -373,7 +367,6 @@ func (a *account) ragMerge(spaceId string) (mergeResult, error) {
 	}
 
 	// Documents under every claimed document root but the winner.
-	docLeft := map[string]bool{}
 	if doc.Installed {
 		for _, r := range doc.Roots {
 			if r == doc.Winner.RootId {
@@ -387,43 +380,17 @@ func (a *account) ragMerge(spaceId string) (mergeResult, error) {
 				moved, err := moveDocument(ctx, sp, id, r, *doc.Winner)
 				if err != nil {
 					note("document %s: %v", id, err)
-					docLeft[r] = true
 					continue
 				}
 				if moved {
 					res.DocumentsMoved++
 				} else if st, _, _ := objectState(ctx, sp, id); st != "deleted" {
-					docLeft[r] = true // its doc has not arrived: not yet
+					res.Pending++ // its doc has not arrived: not yet
 				}
 			}
 		}
 	}
 
-	resolve := func(bundleId string, b installedBundle, left func(root string) bool) {
-		if !b.Installed {
-			return
-		}
-		for _, l := range b.Losers {
-			if left(l.RootId) {
-				res.Pending = append(res.Pending, l.RootId)
-				continue
-			}
-			err := resolveLoserHook(ctx, sp, bundleId, l.RootId)
-			switch {
-			case err == nil:
-				res.Resolved = append(res.Resolved, l.RootId)
-			case errors.Is(err, space.ErrLoserNotSynced):
-				res.Pending = append(res.Pending, l.RootId)
-			default:
-				note("resolve %s: %v", l.RootId, err)
-			}
-		}
-	}
-	// A location loser's manifests stay (writes made on a device that has
-	// not seen the merge yet still land in them, and the next merge copies
-	// them); only its definition root goes.
-	resolve(ragLocationBundleId, loc, func(string) bool { return locFailed })
-	resolve(ragDocumentBundleId, doc, func(root string) bool { return docLeft[root] })
 	return res, nil
 }
 

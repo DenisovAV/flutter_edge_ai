@@ -217,9 +217,10 @@ The native suites skip, with the reason, when no ABI-3 library is loadable.
 - The SDK's database (`sdk.db`) is not encrypted on the device.
 - Locations written by 0.1 are refused, not migrated, and are seen only once
   their data has synced to the device.
-- After two devices that were apart both installed the bundles, a remove
-  made in that window on a third device that was also apart can be lost
-  when the fork is merged.
+- When two devices that were apart both install the bundles, the losing
+  install's definitions stay in the space for good (a few objects); its
+  documents and manifests are copied to the winner, also ones written
+  under it later.
 - ~33-37 MB per ABI (12-13 MB compressed).
 - The body format is `any`'s editor module, copied from `any` v0.4.1
   (`native/any_shim/third_party/any_editor`, MIT).

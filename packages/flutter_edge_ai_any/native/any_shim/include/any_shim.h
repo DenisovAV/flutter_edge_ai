@@ -290,11 +290,11 @@ any_shim_status any_shim_rag_manifests(uint64_t account, char *space_id,
  * index name into its canonical one (created under the winner when only
  * loser-typed ones exist; leaves the canonical lacks are set, tombstone
  * revs added), every loser-typed document re-created under the winner
- * type and the old object deleted, then ResolveLoser for each live loser
- * with nothing left here. Idempotent. Failures of single objects are
- * listed, not fatal.
- * {"manifestsCopied","manifestCreated","documentsMoved",
- *  "resolved":[root],"pending":[root],"errors":[text]} */
+ * type and the old object deleted. Never calls ResolveLoser: loser roots
+ * stay, so writes made under them later are copied by a later merge.
+ * Idempotent. Failures of single objects are listed, not fatal.
+ * {"manifestsCopied","manifestCreated","documentsMoved","pending" (loser
+ *  documents whose doc has not arrived),"errors":[text]} */
 any_shim_status any_shim_rag_merge(uint64_t account, char *space_id,
                                    char **out_json, char **out_error);
 

@@ -174,8 +174,9 @@ func mustSpace(t *testing.T, a *account, sid string) space.Space {
 // A losing root (simulated: a second install of the same declarations
 // under a test id, reported as a loser): its manifests are copied into a
 // winner manifest created for them, its documents re-created under the
-// winner type and deleted, then both losers resolved. A document whose
-// doc has not arrived keeps its root pending.
+// winner type and deleted. A document whose doc has not arrived stays
+// pending. Nothing is resolved: a tombstone written to the loser manifest
+// after the merge is copied by the next one.
 func TestRagMergeLoserRoots(t *testing.T) {
 	a := openOffline(t)
 	sid := mustCreateSpace(t, a, "fork")
@@ -196,16 +197,9 @@ func TestRagMergeLoserRoots(t *testing.T) {
 	L, D := lb.RootId, db.RootId
 	testExtraLosers[ragLocationBundleId] = []string{L}
 	testExtraLosers[ragDocumentBundleId] = []string{D}
-	var resolved []string
-	oldHook := resolveLoserHook
-	resolveLoserHook = func(_ context.Context, _ space.Space, bundleId, root string) error {
-		resolved = append(resolved, bundleId+"="+root)
-		return nil
-	}
 	t.Cleanup(func() {
 		delete(testExtraLosers, ragLocationBundleId)
 		delete(testExtraLosers, ragDocumentBundleId)
-		resolveLoserHook = oldHook
 	})
 
 	lm := mkManifest(t, a, sid, L, "main", leaf("core", "text", map[string]any{"fmt": 1}), leaf("textSearch", "on", true))
@@ -231,8 +225,8 @@ func TestRagMergeLoserRoots(t *testing.T) {
 	if !r.ManifestCreated || r.ManifestsCopied != 1 || r.DocumentsMoved != 1 || len(r.Errors) != 0 {
 		t.Fatalf("merge: %+v", r)
 	}
-	if !reflect.DeepEqual(resolved, []string{ragLocationBundleId + "=" + L}) || !reflect.DeepEqual(r.Pending, []string{D}) {
-		t.Fatalf("resolved %v pending %v: the document loser has a half object left", resolved, r.Pending)
+	if r.Pending != 1 {
+		t.Fatalf("pending %d: the document loser has a half object left", r.Pending)
 	}
 	c, _, _ := manifests(t, a, sid, "main")
 	canon, _ := c.(string)
@@ -267,17 +261,26 @@ func TestRagMergeLoserRoots(t *testing.T) {
 	if _, err := patch(a, sid, map[string]any{"id": half["id"].(string)}, []any{map[string]any{"xkey": "doc", "value": `{"fmt":1,"key":"k2","rev":6}`}}); err != nil {
 		t.Fatal(err)
 	}
-	resolved = nil
 	r, err = a.ragMerge(sid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.ManifestCreated || r.DocumentsMoved != 1 || len(r.Pending) != 0 {
+	if r.ManifestCreated || r.DocumentsMoved != 1 || r.Pending != 0 || len(r.Errors) != 0 {
 		t.Fatalf("second merge: %+v", r)
 	}
-	sort.Strings(resolved)
-	if want := []string{ragDocumentBundleId + "=" + D, ragLocationBundleId + "=" + L}; !reflect.DeepEqual(resolved, want) {
-		t.Fatalf("resolved %v, want %v", resolved, want)
+
+	// A device that has not seen the merge removes a key through the
+	// loser manifest: the loser root is still there, and the next merge
+	// copies the remove.
+	k2 := strings.Repeat("e", 64)
+	if err := a.recordsModify(sid, lm, tombCollection(L), `[{"id":"`+k2+`","set":{"key":"late"},"addToSet":{"revs":8}}]`); err != nil {
+		t.Fatalf("a late remove on the loser manifest: %v", err)
+	}
+	if r, err = a.ragMerge(sid); err != nil || len(r.Errors) != 0 {
+		t.Fatalf("third merge: %+v %v", r, err)
+	}
+	if got := tombs(t, a, sid, canon, ids.tombstones); !reflect.DeepEqual(got, map[string][]float64{k: {7}, k2: {8}}) {
+		t.Fatalf("winner tombstones after a late remove %v", got)
 	}
 }
 
@@ -312,7 +315,8 @@ func TestV1Present(t *testing.T) {
 // A real fork: two devices of one account install the bundles while
 // apart; once they meet, the registry has a loser, and a merge on one of
 // them folds it: the loser's manifest and documents end up under the
-// winner on both devices, and the loser is resolved.
+// winner on both devices. The loser stays in the registry, and a remove B
+// writes through its old manifest afterwards still reaches the winner.
 func TestForkOverLAN(t *testing.T) {
 	if testing.Short() {
 		t.Skip("network")
@@ -366,7 +370,7 @@ func TestForkOverLAN(t *testing.T) {
 	requireLANPeer(t, A, B)
 
 	// They meet: both registries name one winner and one loser.
-	var winner, loser string
+	var winner, loser, docLoser string
 	deadline := time.Now().Add(3 * time.Minute)
 	for {
 		syncBoth(t, A, B, sid)
@@ -374,8 +378,9 @@ func TestForkOverLAN(t *testing.T) {
 		rb, _ := B.ragBundles(sid, false)
 		if ra != nil && rb != nil {
 			la, lb := ra["location"].(installedBundle), rb["location"].(installedBundle)
-			if la.Installed && lb.Installed && len(la.Losers) == 1 && len(lb.Losers) == 1 && la.Winner.RootId == lb.Winner.RootId {
-				winner, loser = la.Winner.RootId, la.Losers[0].RootId
+			da := ra["document"].(installedBundle)
+			if la.Installed && lb.Installed && len(la.Losers) == 1 && len(lb.Losers) == 1 && la.Winner.RootId == lb.Winner.RootId && len(da.Losers) == 1 {
+				winner, loser, docLoser = la.Winner.RootId, la.Losers[0].RootId, da.Losers[0].RootId
 				break
 			}
 		}
@@ -395,12 +400,14 @@ func TestForkOverLAN(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("merge on A: %+v", r)
-		ra, _ := A.ragBundles(sid, false)
-		if la := ra["location"].(installedBundle); len(la.Losers) == 0 && len(ra["document"].(installedBundle).Losers) == 0 {
+		if len(r.Errors) != 0 {
+			t.Fatalf("merge errors: %v", r.Errors)
+		}
+		if r.DocumentsMoved+r.Pending == 0 && countType(t, A, sid, docLoser) == 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the losers were never resolved: %+v", ra)
+			t.Fatalf("the loser was never folded: %+v", r)
 		}
 		time.Sleep(time.Second)
 	}
@@ -430,6 +437,7 @@ func TestForkOverLAN(t *testing.T) {
 				docs, _ := typedObjects(x.ctx, mustSpace(t, x, sid), ids.doc, nil)
 				return len(docs) == 2
 			}()
+
 			if ok {
 				break
 			}
@@ -438,6 +446,34 @@ func TestForkOverLAN(t *testing.T) {
 			}
 			time.Sleep(time.Second)
 		}
+	}
+
+	// The loser stays: B, which has not merged, removes a key through its
+	// own manifest; A's next merge copies the remove into the winner.
+	ra := mustRB(t, A, sid)
+	if l := ra["location"].(installedBundle).Losers; len(l) != 1 || l[0].RootId != loser {
+		t.Fatalf("the loser root %s left the registry: %+v", loser, l)
+	}
+	k3 := strings.Repeat("f", 64)
+	if err := B.recordsModify(sid, mB, idsB.tombstones, `[{"id":"`+k3+`","set":{"key":"late"},"addToSet":{"revs":10}}]`); err != nil {
+		t.Fatalf("a late remove on B's loser manifest: %v", err)
+	}
+	deadline = time.Now().Add(3 * time.Minute)
+	for {
+		syncBoth(t, A, B, sid)
+		if _, err := A.ragMerge(sid); err != nil {
+			t.Fatal(err)
+		}
+		c, _, _ := manifests(t, A, sid, "main")
+		canon, _ := c.(string)
+		ids := idsOf(t, mustRB(t, A, sid))
+		if got := tombs(t, A, sid, canon, ids.tombstones); got[k3] != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("B's late remove never reached the winner manifest (winner root %s)", winner)
+		}
+		time.Sleep(time.Second)
 	}
 }
 

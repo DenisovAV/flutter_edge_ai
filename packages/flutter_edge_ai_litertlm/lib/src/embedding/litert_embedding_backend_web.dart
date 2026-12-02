@@ -81,7 +81,10 @@ final class LiteRtEmbeddingBackend extends EmbeddingBackendProvider
   /// A `.tflite` embedder (EmbeddingGemma 1, Gecko) needs its tokenizer
   /// file; a `.litertlm` bundle carries its own. Decided by the installed
   /// file name, as core's rule does.
+  // EmbeddingBackendProvider.needsTokenizerFile arrives in flutter_edge_ai
+  // 2.9.0; core 2.8.0 never calls it.
   @override
+  // ignore: override_on_non_overriding_member
   bool needsTokenizerFile(EmbeddingModelSpec spec) =>
       !isLiteRtLmFilename(spec.files.first.filename);
 

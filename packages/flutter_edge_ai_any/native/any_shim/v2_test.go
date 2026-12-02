@@ -338,6 +338,10 @@ func TestForkOverLAN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Closed before the temp dir is removed, also when the test skips: on
+	// Windows an open account's files keep the directory (a cleanup error
+	// that turned a skip into a failure).
+	t.Cleanup(func() { _ = B.closeNow() })
 	requireLANPeer(t, A, B)
 	waitResolved(t, B, sid)
 	if err := B.closeNow(); err != nil {
@@ -356,6 +360,8 @@ func TestForkOverLAN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bOff := B
+	t.Cleanup(func() { _ = bOff.closeNow() })
 	waitResolved(t, B, sid)
 	// B's own gate is taken as passed (offline, its index cannot converge;
 	// a device whose index converged before A's install reached it is the

@@ -829,6 +829,10 @@ final class FakeSdk implements AnySdk {
   /// Set: an install meets the SDK's index gate deadline (NOT_FOUND).
   bool ensureIndexNotSynced = false;
 
+  /// Set: rag_merge succeeds without doing anything (its work not visible
+  /// here yet).
+  bool mergeNoop = false;
+
   /// Set: every rag_merge that has work lists this error and does nothing.
   String? failMerge;
 
@@ -858,6 +862,18 @@ final class FakeSdk implements AnySdk {
     var copied = 0, moved = 0, pending = 0, moves = 0;
     var created = false, more = false;
     final errors = <String>[];
+    if (mergeNoop) {
+      return {
+        'manifestsCopied': 0,
+        'manifestCreated': false,
+        'documentsMoved': 0,
+        'pending': 0,
+        'errors': [],
+        'more': false,
+        'unchanged': false,
+        'mark': '',
+      };
+    }
     if (failMerge != null) {
       return {
         'manifestsCopied': 0,

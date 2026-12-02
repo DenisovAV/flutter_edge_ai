@@ -2106,10 +2106,12 @@ class FlutterEdgeAi {
   /// models and loaded runtimes also survive: they live in the platform plugin
   /// instance and persistent model repository, not the DI singleton.
   ///
-  /// The install bookkeeping of the services it resets is retired; this
-  /// waits, up to 5 seconds, for the step it may still be running, so the
-  /// next initialize does not write beside it. Past that it says so (in
-  /// every build) and returns; the next start reconciles.
+  /// The install bookkeeping of the services it resets is retired, and this
+  /// waits up to 5 seconds for the step it may still be running. Past that
+  /// it prints a notice (in every build) and returns: a replacement started
+  /// then can run beside that step, any later step of the retired
+  /// bookkeeping skips, and the next start's reconciliation repairs what it
+  /// did not write.
   static Future<void> dispose() async {
     final retired = ServiceRegistry.isInitialized
         ? ServiceRegistry.instance.installStorage

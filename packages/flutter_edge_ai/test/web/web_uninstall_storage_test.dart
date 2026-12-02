@@ -917,7 +917,7 @@ void main() {
                 (e) => e.message,
                 'message',
                 'Failed to replace $name before its download: the '
-                    'installed record and bytes are unchanged; the next start '
+                    'installed file was not touched; the next start '
                     'reconciles the bookkeeping. Retry the install.',
               ),
         ),

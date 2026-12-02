@@ -102,8 +102,8 @@ Future<void> clearReplacedWebOpfsFile(
     } catch (e) {
       throw ModelStorageException(
         'Failed to replace $filename before its download: the installed '
-            'record and bytes are unchanged; the next start reconciles the '
-            'bookkeeping. Retry the install.',
+            'file was not touched; the next start reconciles the bookkeeping. '
+            'Retry the install.',
         e,
         'install',
       );

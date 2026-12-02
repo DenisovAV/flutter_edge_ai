@@ -12,7 +12,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sort"
+	"strings"
 
 	"github.com/anyproto/any-store/v2/anyenc"
 	"github.com/anyproto/any-sync-sdk/space"
@@ -142,9 +144,9 @@ func (a *account) ragManifests(spaceId, indexName string) (map[string]any, error
 
 // mergeResult counts what one rag_merge did.
 type mergeResult struct {
-	ManifestsCopied int      `json:"manifestsCopied"`
-	ManifestCreated bool     `json:"manifestCreated"`
-	DocumentsMoved  int      `json:"documentsMoved"`
+	ManifestsCopied int  `json:"manifestsCopied"`
+	ManifestCreated bool `json:"manifestCreated"`
+	DocumentsMoved  int  `json:"documentsMoved"`
 	// Loser-typed documents whose doc has not arrived here yet: a later
 	// merge moves them.
 	Pending int      `json:"pending"`
@@ -253,9 +255,17 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 		return err
 	}
 	var ops []space.Op
+	// Leaves both have with other values (a leaf is written once by
+	// design, so two values are a conflict every reader must see) and
+	// properties that are not objects: reported after the copy of the rest.
+	var problems []string
 	for _, x := range manifestLeafXKeys {
 		sv := row.Get(src.Root, bundlePropId(src.Root, x))
-		if sv == nil || sv.Type() != anyenc.TypeObject {
+		if sv == nil {
+			continue
+		}
+		if sv.Type() != anyenc.TypeObject {
+			problems = append(problems, fmt.Sprintf("property %s of %s is not an object", x, src.Id))
 			continue
 		}
 		obj, _ := sv.Object()
@@ -264,7 +274,10 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 		sort.Strings(leaves)
 		dp := bundlePropId(dst.Root, x)
 		for _, l := range leaves {
-			if drow.Get(dst.Root, dp, l) != nil {
+			if have := drow.Get(dst.Root, dp, l); have != nil {
+				if !reflect.DeepEqual(goValue(have), goValue(obj.Get(l))) {
+					problems = append(problems, fmt.Sprintf("leaf %s.%s differs between %s and %s", x, l, src.Id, dst.Id))
+				}
 				continue
 			}
 			ops = append(ops, space.Op{Type: space.OpSet, Path: dst.Root + "." + dp + "." + l, Value: goValue(obj.Get(l))})
@@ -333,6 +346,9 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 		if err := rejectionsErr(r.Rejections); err != nil {
 			return err
 		}
+	}
+	if len(problems) > 0 {
+		return withCode(codeConflict, "%s", strings.Join(problems, "; "))
 	}
 	return nil
 }
@@ -526,6 +542,13 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 					InitialProperties: map[string]map[string]any{wr.RootId: {wr.Properties["loc"]: name}}})
 				if err != nil {
 					note("manifest of %s: %v", name, writeErr(err))
+					continue
+				}
+				if err := checkLandedHook(ctx, sp, id, wr.RootId, []resolvedOp{{propId: wr.Properties["loc"], xkey: "loc"}}); err != nil {
+					if derr := sp.Objects().Delete(ctx, id); derr != nil && !errors.Is(derr, space.ErrObjectDeleted) {
+						err = fmt.Errorf("%w; deleting it: %v", err, derr)
+					}
+					note("manifest of %s: %v", name, err)
 					continue
 				}
 				res.ManifestCreated = true

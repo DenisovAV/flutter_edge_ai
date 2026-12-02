@@ -138,7 +138,10 @@ func TestRagMergeDuplicateManifests(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.ManifestsCopied != 1 || len(r.Errors) != 0 || r.ManifestCreated {
+		// The two manifests give profile p1 different values: everything
+		// else is copied, the conflict is an error (and the merge returns
+		// no mark, so it is tried again).
+		if r.ManifestsCopied != 0 || len(r.Errors) != 1 || !strings.Contains(r.Errors[0], "profiles.p1 differs") || r.Mark != "" || r.ManifestCreated {
 			t.Fatalf("merge %d: %+v", i, r)
 		}
 		if i == 0 {
@@ -775,5 +778,36 @@ func TestObjectReadWithoutDefinitions(t *testing.T) {
 	items := page["items"].([]map[string]any)
 	if len(items) != 1 || items[0]["id"] != r["id"] || items[0]["props"].(map[string]any)["doc"] != `{"fmt":1,"loc":"n","key":"k"}` {
 		t.Fatalf("type page without the doc definition: %v", items)
+	}
+}
+
+// A manifest a merge creates under the winner is checked: one whose loc
+// did not land is deleted again and the merge reports it.
+func TestRagMergeCreatedManifestChecked(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "created")
+	_ = mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	lreq := ragLocationBundle()
+	lreq.Id, lreq.XKey = "test.loser.location", "test.loser.location"
+	lb, _, err := sp.Bundles().Ensure(a.ctx, lreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	L := lb.RootId
+	testExtraLosers[ragLocationBundleId] = []string{L}
+	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	mkManifest(t, a, sid, L, "main", leaf("core", "text", map[string]any{"fmt": 1}))
+	orig := checkLandedHook
+	checkLandedHook = func(context.Context, space.Space, string, string, []resolvedOp) error {
+		return withCode(codeRefused, "injected")
+	}
+	r, err := a.ragMerge(sid, "")
+	checkLandedHook = orig
+	if err != nil || r.ManifestCreated || len(r.Errors) != 1 || !strings.Contains(r.Errors[0], "injected") {
+		t.Fatalf("merge with a refused manifest: %+v %v", r, err)
+	}
+	if c, _, _ := manifests(t, a, sid, "main"); c != nil {
+		t.Fatalf("a refused winner manifest was kept: %v", c)
 	}
 }

@@ -718,7 +718,10 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 				ms = append([]manifestRef{{id, wr.RootId}}, ms...)
 				// The creation may be the write that fills the call: its
 				// cursor sorts before every manifest of the name, so the next
-				// call copies them all into what was created.
+				// call copies them all into what was created. When a name
+				// gains its winner manifest mid-pass, this moves the cursor
+				// back to that name on purpose; it is bounded, since a name is
+				// created once (the next pass finds it winner-typed).
 				res.Next = mergeKey{"m", name, ""}.String()
 			}
 			rest := append([]manifestRef{}, ms[1:]...)

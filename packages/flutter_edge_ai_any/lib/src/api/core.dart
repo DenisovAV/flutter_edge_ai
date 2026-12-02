@@ -649,9 +649,12 @@ final class _LocationCore {
         continue;
       }
       final next = r['mark'] as String?;
+      // A pass with errors in any of its calls certifies nothing.
       await _idx(
         setStatesJob(handle, {
-          _mergeMarkKey: (next == null || next.isEmpty) ? null : next,
+          _mergeMarkKey: (errors.isNotEmpty || next == null || next.isEmpty)
+              ? null
+              : next,
         }),
       );
       return (errors: errors, pending: pending);

@@ -303,7 +303,8 @@ any_shim_status any_shim_rag_manifests(uint64_t account, char *space_id,
  *  "more" (maxMoves reached: call again with after = next),
  *  "next" (with more: where the pass stopped),
  *  "unchanged" (the space holds what it held at "mark": nothing done),
- *  "mark" ("" while more is true or after errors)} */
+ *  "mark" ("" while more is true, after errors, and from a call that
+ *  resumed a pass: a mark certifies one whole pass)} */
 any_shim_status any_shim_rag_merge(uint64_t account, char *space_id,
                                    char *request_json, char **out_json,
                                    char **out_error);

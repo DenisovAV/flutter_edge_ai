@@ -616,8 +616,14 @@ func TestRagMergeBoundedAndMarked(t *testing.T) {
 		mark = r.Mark
 		break
 	}
-	if moved != 5 || calls < 3 || mark == "" {
-		t.Fatalf("moved %d in %d calls, mark %q", moved, calls, mark)
+	if moved != 5 || calls < 3 || mark != "" {
+		t.Fatalf("moved %d in %d calls, mark %q (a resumed pass gives none)", moved, calls, mark)
+	}
+	// A whole pass: nothing left to write, and a mark.
+	if r, err := a.ragMerge(sid, ""); err != nil || r.More || r.DocumentsMoved != 0 || r.Mark == "" {
+		t.Fatalf("a whole pass after the bounded one: %+v %v", r, err)
+	} else {
+		mark = r.Mark
 	}
 	head := func() any {
 		r, err := a.changesSince(sid, 0, 1)
@@ -626,16 +632,8 @@ func TestRagMergeBoundedAndMarked(t *testing.T) {
 		}
 		return r["maxApplySeq"]
 	}
-	// The mark is the state the last call started from, before its own
-	// moves: one more pass finds nothing to write and returns the mark of
-	// the settled state; from then on a call with it is unchanged.
 	before := head()
 	r, err := a.ragMerge(sid, `{"mark":"`+mark+`"}`)
-	if err != nil || r.Unchanged || r.DocumentsMoved != 0 || head() != before || r.Mark == "" {
-		t.Fatalf("the settling pass: %+v %v (head %v -> %v)", r, err, before, head())
-	}
-	mark = r.Mark
-	r, err = a.ragMerge(sid, `{"mark":"`+mark+`"}`)
 	if err != nil || !r.Unchanged || r.Mark != mark || head() != before {
 		t.Fatalf("a merge with the current mark: %+v %v (head %v -> %v)", r, err, before, head())
 	}
@@ -905,6 +903,9 @@ func TestRagMergeResumes(t *testing.T) {
 		calls++
 		copied += r.ManifestsCopied
 		if !r.More {
+			if next != "" && r.Mark != "" {
+				t.Fatalf("a resumed call returned a mark: %+v", r)
+			}
 			break
 		}
 		if r.Next == "" || r.Next == next {
@@ -915,6 +916,9 @@ func TestRagMergeResumes(t *testing.T) {
 			t.Fatal("the merge never finished")
 		}
 	}
+	if calls < 2 {
+		t.Fatalf("one call merged 3 manifests with maxMoves 2")
+	}
 	if copied != 3 {
 		t.Fatalf("%d copies in a pass over 3 manifests: a resumed call started over", copied)
 	}
@@ -924,10 +928,14 @@ func TestRagMergeResumes(t *testing.T) {
 			t.Fatalf("manifest %d was never copied: %v", i, f)
 		}
 	}
-	// Copied already: a pass from the start writes nothing and needs no
-	// second call.
-	if r, err := a.ragMerge(sid, `{"maxMoves":2}`); err != nil || r.More {
+	// Copied already: a pass from the start writes nothing, needs no
+	// second call, and certifies the space with a mark (the resumed pass
+	// before it could not).
+	if r, err := a.ragMerge(sid, `{"maxMoves":2}`); err != nil || r.More || r.Mark == "" {
 		t.Fatalf("a pass over copied manifests: %+v %v", r, err)
+	}
+	if _, err := a.ragMerge(sid, `{"after":"not a cursor"}`); codeOf(err) != codeInvalidArgument {
+		t.Fatalf("a made-up cursor: %v", err)
 	}
 }
 
@@ -976,5 +984,54 @@ func TestRagMergeMarkFromTheStart(t *testing.T) {
 	}
 	if got := tombs(t, a, sid, canon, ids.tombstones); got[k] == nil {
 		t.Fatalf("the mid-pass remove never reached the canonical manifest: %v", got)
+	}
+}
+
+// Loser manifests of one name under two loser roots: a resumed pass orders
+// them by id across the roots, so the cursor never skips one.
+func TestRagMergeResumesAcrossRoots(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "roots")
+	ids := mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	var roots []string
+	for _, n := range []string{"one", "two"} {
+		req := ragLocationBundle()
+		req.Id, req.XKey = "test.loser.location."+n, "test.loser.location."+n
+		b, _, err := sp.Bundles().Ensure(a.ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roots = append(roots, b.RootId)
+	}
+	testExtraLosers[ragLocationBundleId] = roots
+	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	canon := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
+	for i := 0; i < 8; i++ {
+		mkManifest(t, a, sid, roots[i%2], "main", leaf("fields", fmt.Sprintf("f%d-string", i), map[string]any{"fmt": 1}))
+	}
+	next, copied := "", 0
+	for calls := 0; ; calls++ {
+		r, err := a.ragMerge(sid, mergeReq(t, map[string]any{"maxMoves": 1, "after": next}))
+		if err != nil || len(r.Errors) != 0 {
+			t.Fatalf("merge: %+v %v", r, err)
+		}
+		copied += r.ManifestsCopied
+		if !r.More {
+			break
+		}
+		next = r.Next
+		if calls > 20 {
+			t.Fatal("never finished")
+		}
+	}
+	f := props(t, a, sid, canon, "fields")["fields"].(map[string]any)
+	for i := 0; i < 8; i++ {
+		if f[fmt.Sprintf("f%d-string", i)] == nil {
+			t.Fatalf("manifest %d was skipped by the cursor: %v", i, f)
+		}
+	}
+	if copied != 8 {
+		t.Fatalf("%d copies for 8 manifests", copied)
 	}
 }

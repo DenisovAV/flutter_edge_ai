@@ -333,7 +333,7 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 				hv, sv := goValue(have), goValue(obj.Get(l))
 				switch {
 				case reflect.DeepEqual(hv, sv):
-				case leafFmt(sv) != leafFmt(hv):
+				case leafFmt(sv) >= 1 && leafFmt(hv) >= 1 && leafFmt(sv) != leafFmt(hv):
 					// The leaf in another format: the higher fmt wins,
 					// whatever else differs (a newer format may change it).
 					if leafFmt(sv) > leafFmt(hv) {
@@ -829,7 +829,8 @@ func any_shim_rag_merge(h C.uint64_t, spaceID, requestJSON *C.char, outJSON, out
 	})
 }
 
-// leafFmt is a manifest leaf's fmt, 0 without one.
+// leafFmt is a manifest leaf's fmt, 0 for a leaf that is not an object
+// with a numeric one (malformed: never wins by format).
 func leafFmt(v any) float64 {
 	if m, ok := v.(map[string]any); ok {
 		if f, ok := m["fmt"].(float64); ok {
@@ -838,7 +839,6 @@ func leafFmt(v any) float64 {
 	}
 	return 0
 }
-
 
 // docLoc is the index name a loser document belongs to, read from its doc,
 // or "" when it cannot be read.

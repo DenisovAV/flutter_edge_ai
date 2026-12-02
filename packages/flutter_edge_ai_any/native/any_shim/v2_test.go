@@ -1311,3 +1311,25 @@ func TestRagMergeCreationFillsThePage(t *testing.T) {
 	}
 	_ = ids
 }
+
+// "The higher fmt wins" needs two well-formed leaves (objects with a
+// numeric fmt >= 1): a malformed source leaf against a well-formed one is
+// a conflict, and nothing is overwritten.
+func TestRagMergeMalformedLeafIsAConflict(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "malformedleaf")
+	ids := mustRagBundles(t, a, sid, true)
+	good := map[string]any{"fmt": 1, "dim": 4}
+	m1 := mkManifest(t, a, sid, ids.loc, "main", leaf("profiles", "p1", good))
+	m2 := mkManifest(t, a, sid, ids.loc, "main", leaf("profiles", "p1", "not an object"))
+	canon := min(m1, m2)
+	before := props(t, a, sid, canon, "profiles")["profiles"].(map[string]any)["p1"]
+	r, err := a.ragMerge(sid, "")
+	if err != nil || len(r.Errors) != 1 || r.Errors[0].Code != codeConflict {
+		t.Fatalf("merge with a malformed leaf: %+v %v", r, err)
+	}
+	after := props(t, a, sid, canon, "profiles")["profiles"].(map[string]any)["p1"]
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("the canonical leaf changed: %v -> %v", before, after)
+	}
+}

@@ -141,7 +141,7 @@ func TestRagMergeDuplicateManifests(t *testing.T) {
 		// The two manifests give profile p1 different values: everything
 		// else is copied, the conflict is an error (and the merge returns
 		// no mark, so it is tried again).
-		if r.ManifestsCopied != 0 || len(r.Errors) != 1 || !strings.Contains(r.Errors[0], "profiles.p1 differs") || r.Mark != "" || r.ManifestCreated {
+		if r.ManifestsCopied != 0 || len(r.Errors) != 1 || !strings.Contains(r.Errors[0].Message, "profiles.p1 differs") || r.Errors[0].Code != codeConflict || r.Errors[0].Loc != "main" || r.Mark != "" || r.ManifestCreated {
 			t.Fatalf("merge %d: %+v", i, r)
 		}
 		if i == 0 {
@@ -823,7 +823,7 @@ func TestRagMergeCreatedManifestChecked(t *testing.T) {
 	}
 	r, err := a.ragMerge(sid, "")
 	checkLandedHook = orig
-	if err != nil || r.ManifestCreated || len(r.Errors) != 1 || !strings.Contains(r.Errors[0], "injected") {
+	if err != nil || r.ManifestCreated || len(r.Errors) != 1 || !strings.Contains(r.Errors[0].Message, "injected") || r.Errors[0].Loc != "main" {
 		t.Fatalf("merge with a refused manifest: %+v %v", r, err)
 	}
 	if c, _, _ := manifests(t, a, sid, "main"); c != nil {
@@ -1033,5 +1033,24 @@ func TestRagMergeResumesAcrossRoots(t *testing.T) {
 	}
 	if copied != 8 {
 		t.Fatalf("%d copies for 8 manifests", copied)
+	}
+}
+
+// A leaf two manifests hold in two formats is not a conflict: the higher
+// fmt wins.
+func TestRagMergeLeafFormats(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "fmt")
+	ids := mustRagBundles(t, a, sid, true)
+	m1 := mkManifest(t, a, sid, ids.loc, "main", leaf("profiles", "p1", map[string]any{"fmt": 1, "dim": 4}))
+	m2 := mkManifest(t, a, sid, ids.loc, "main", leaf("profiles", "p1", map[string]any{"fmt": 2, "dim": 4}))
+	canon := min(m1, m2)
+	r, err := a.ragMerge(sid, "")
+	if err != nil || len(r.Errors) != 0 {
+		t.Fatalf("merge: %+v %v", r, err)
+	}
+	p := props(t, a, sid, canon, "profiles")["profiles"].(map[string]any)["p1"].(map[string]any)
+	if toF(p["fmt"]) != 2 {
+		t.Fatalf("the canonical leaf after the merge: %v, want fmt 2", p)
 	}
 }

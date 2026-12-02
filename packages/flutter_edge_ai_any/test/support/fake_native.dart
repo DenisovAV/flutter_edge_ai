@@ -832,6 +832,15 @@ final class FakeSdk implements AnySdk {
   /// Manifest copies rag_merge attempted, written or not.
   int copyAttempts = 0;
 
+  static num _fmtOf(Object? v) => v is Map ? (v['fmt'] as num? ?? 0) : 0;
+
+  static bool _sameButFmt(Object? a, Object? b) {
+    if (a is! Map || b is! Map) return false;
+    Map<Object?, Object?> strip(Map m) => {...m}..remove('fmt');
+    return jsonEncode(strip(a)) == jsonEncode(strip(b)) &&
+        jsonEncode(a) != jsonEncode(b);
+  }
+
   /// Set: rag_merge asks for more every time and does nothing (a shim
   /// that loops).
   bool mergeStuck = false;
@@ -839,6 +848,10 @@ final class FakeSdk implements AnySdk {
   /// Set: rag_merge succeeds without doing anything (its work not visible
   /// here yet).
   bool mergeNoop = false;
+
+  /// The code and index name of [failMerge]'s error (null: no name).
+  int failMergeCode = AnyShimStatus.internal.code;
+  String? failMergeLoc;
 
   /// Set: every rag_merge that has work lists this error and does nothing.
   String? failMerge;
@@ -884,7 +897,7 @@ final class FakeSdk implements AnySdk {
     mergeWork++;
     var copied = 0, moved = 0, pending = 0, moves = 0;
     var created = false, more = false;
-    final errors = <String>[];
+    final errors = <Map<String, Object?>>[];
     if (mergeStuck) {
       return {
         'manifestsCopied': 0,
@@ -916,7 +929,9 @@ final class FakeSdk implements AnySdk {
         'manifestCreated': false,
         'documentsMoved': 0,
         'pending': 0,
-        'errors': [failMerge],
+        'errors': [
+          {'code': failMergeCode, 'loc': ?failMergeLoc, 'message': failMerge},
+        ],
         'more': false,
         'unchanged': false,
         'mark': '',
@@ -959,8 +974,18 @@ final class FakeSdk implements AnySdk {
               if (have == null) {
                 mine[l.key] = FakeVal(l.value.value);
                 changed = true;
+              } else if (_sameButFmt(have.value, l.value.value)) {
+                // The same leaf in a newer format: the higher fmt wins.
+                if (_fmtOf(l.value.value) > _fmtOf(have.value)) {
+                  mine[l.key] = FakeVal(l.value.value);
+                  changed = true;
+                }
               } else if (jsonEncode(have.value) != jsonEncode(l.value.value)) {
-                errors.add('manifest ${m.id}: leaf $key.${l.key} differs');
+                errors.add({
+                  'code': AnyShimStatus.conflict.code,
+                  'loc': name,
+                  'message': 'manifest ${m.id}: leaf $key.${l.key} differs',
+                });
                 failed = true;
               }
             }

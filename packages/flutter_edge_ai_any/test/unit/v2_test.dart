@@ -6,6 +6,8 @@ import 'dart:io';
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_edge_ai_any/src/native/any_status.dart';
+
 import '../support/harness.dart';
 
 void main() {
@@ -205,6 +207,55 @@ void main() {
         (await a.locationStatus(loc)).lastFollowerError,
         contains('without progress'),
       );
+    });
+
+    test('a conflict in this location\'s manifests refuses a bind for good '
+        'and names deleteLocation', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.dispose();
+      s.claimLoser(doc: 'docloser');
+      final sdk = w.runtimeOf('a').sdkImpl
+        ..failMerge = 'leaf profiles.p1 differs'
+        ..failMergeCode = AnyShimStatus.conflict.code
+        ..failMergeLoc = 'm';
+      final other = AnySyncLocation(spaceId: loc.spaceId, indexName: 'm');
+      await expectLater(
+        openVectors(a, other),
+        throwsA(
+          isA<AnySyncException>()
+              .having((e) => e.retryable, 'retryable', isFalse)
+              .having((e) => e.message, 'message', contains('deleteLocation')),
+        ),
+      );
+      // The same error is about 'm', not about 'k': a first bind of 'k'
+      // goes ahead.
+      sdk.failMerge = 'leaf profiles.p1 differs';
+      await openVectors(
+        a,
+        AnySyncLocation(spaceId: loc.spaceId, indexName: 'k'),
+      );
+    });
+
+    test('the same leaf in a newer format is not a conflict', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      final canonical = manifestsOf(s, 'n').single;
+      final key = canonical.leaves['profiles']!.keys.single;
+      final value = Map<String, Object?>.from(
+        canonical.leaves['profiles']![key]!.value! as Map,
+      );
+      final dup = FakeObject('zzzz-newer', locRoot)
+        ..scalars['loc'] = FakeVal('n')
+        ..leaves['profiles'] = {
+          key: FakeVal({...value, 'fmt': 2}),
+        };
+      s.objects[dup.id] = dup;
+      s.change(dup.id);
+      await a.pull(loc);
+      expect((await a.locationStatus(loc)).lastFollowerError, isNull);
+      expect((canonical.leaves['profiles']![key]!.value! as Map)['fmt'], 2);
     });
 
     test('a failed merge refuses a bind, retryable', () async {

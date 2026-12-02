@@ -80,9 +80,25 @@ final class _LocationCore {
   /// error stays until a merge succeeds.
   bool _mergeFailed = false;
 
-  String _mergeErrorText(List<String> errors) =>
+  /// The errors of a merge that concern this location: the ones about its
+  /// index name, and the ones about no name in particular.
+  List<_MergeError> _mine(List<_MergeError> errors) => [
+    for (final e in errors)
+      if (e.loc == null || e.loc!.isEmpty || e.loc == location.indexName) e,
+  ];
+
+  /// Two values of one manifest leaf (CONFLICT) or a manifest property
+  /// that is not an object (CORRUPT): no retry fixes them.
+  static bool _permanent(_MergeError e) =>
+      e.code == AnyShimStatus.conflict.code ||
+      e.code == AnyShimStatus.corrupt.code;
+
+  String _mergeErrorText(List<_MergeError> errors) =>
       'merging the space\'s forks or duplicate manifests: ${errors.length} '
-      'error(s), first: ${errors.first}';
+      'error(s), first: ${errors.first.message}'
+      '${errors.any(_permanent) ? '. This does not go away by retrying: '
+                'delete the location with deleteLocation and open it '
+                'again' : ''}';
 
   void _clearError() {
     if (lastFollowerError == null || _rejectedInLastPull || _mergeFailed) {
@@ -584,7 +600,7 @@ final class _LocationCore {
     // opened the same name): refused here too.
     var mans = await _manifests();
     if (_needsMerge(bundles, mans)) {
-      final errors = (await _merge()).errors;
+      final errors = _mine((await _merge()).errors);
       _mergeFailed = errors.isNotEmpty;
       if (errors.isNotEmpty) {
         // Reported (locationStatus, followerEvents) and kept until a merge
@@ -621,8 +637,8 @@ final class _LocationCore {
   /// kept in the local index's state, so a space with nothing new is not
   /// merged again (loser roots stay for good, so a fork asks for a merge on
   /// every pull).
-  Future<({List<String> errors, int pending})> _merge() async {
-    final errors = <String>[];
+  Future<({List<_MergeError> errors, int pending})> _merge() async {
+    final errors = <_MergeError>[];
     var pending = 0;
     String? mark = await _idx(getStateJob(handle, _mergeMarkKey));
     String? after;
@@ -631,7 +647,14 @@ final class _LocationCore {
         ragMergeJob(spaceId, maxMoves: _mergeMoves, mark: mark, after: after),
       );
       if (r['unchanged'] != true) mergeCalls++;
-      errors.addAll([for (final e in r['errors'] as List? ?? const []) '$e']);
+      errors.addAll([
+        for (final e in r['errors'] as List? ?? const [])
+          (
+            code: ((e as Map)['code'] as int?) ?? AnyShimStatus.internal.code,
+            loc: e['loc'] as String?,
+            message: '${e['message']}',
+          ),
+      ]);
       pending = (r['pending'] as int?) ?? 0;
       if (r['more'] == true) {
         final progress =
@@ -641,7 +664,11 @@ final class _LocationCore {
         final next = r['next'] as String?;
         if (progress == 0 || next == null || next == after) {
           // A call that asks for more but did nothing would loop forever.
-          errors.add('the merge asked for another call without progress');
+          errors.add((
+            code: AnyShimStatus.internal.code,
+            loc: null,
+            message: 'the merge asked for another call without progress',
+          ));
           return (errors: errors, pending: pending);
         }
         mark = null;
@@ -664,11 +691,14 @@ final class _LocationCore {
   /// A bind merges first and refuses when the merge failed: it would pick
   /// winner roots that do not hold everything yet.
   Future<void> _mergeOrRefuse() async {
-    final errors = (await _merge()).errors;
+    // Errors about another location are that location's to report.
+    final errors = _mine((await _merge()).errors);
     if (errors.isNotEmpty) {
+      final permanent = errors.any(_permanent);
       throw AnySyncException(
-        '${location.value} cannot be opened yet: ${_mergeErrorText(errors)}',
-        retryable: true,
+        '${location.value} cannot be opened'
+        '${permanent ? '' : ' yet'}: ${_mergeErrorText(errors)}',
+        retryable: !permanent,
       );
     }
   }
@@ -1479,3 +1509,6 @@ AnySyncNotReadyException? _notReadyFromNotFound(
   }
   return null;
 }
+
+/// One object a merge could not fold (any_shim.h rag_merge errors).
+typedef _MergeError = ({int code, String? loc, String message});

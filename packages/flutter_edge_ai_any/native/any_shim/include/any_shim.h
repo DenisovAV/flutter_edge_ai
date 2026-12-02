@@ -288,8 +288,8 @@ any_shim_status any_shim_rag_manifests(uint64_t account, char *space_id,
 
 /* Folds forks and duplicates, for the whole space: every manifest of an
  * index name into its canonical one (created under the winner when only
- * loser-typed ones exist; leaves the canonical lacks are set, tombstone
- * revs added), every loser-typed document re-created under the winner
+ * loser-typed ones exist; leaves the canonical lacks are set, a leaf it
+ * has in a lower fmt replaced, tombstone revs added), every loser-typed document re-created under the winner
  * type and the old object deleted. Never calls ResolveLoser: loser roots
  * stay, so writes made under them later are copied by a later merge.
  * Idempotent. Failures of single objects are listed, not fatal.
@@ -299,7 +299,11 @@ any_shim_status any_shim_rag_manifests(uint64_t account, char *space_id,
  * "mark": the mark the last call returned, "after": the next the last call
  * returned with more (the pass resumes there)}.
  * {"manifestsCopied","manifestCreated","documentsMoved","pending" (loser
- *  documents whose doc has not arrived),"errors":[text],
+ *  documents whose doc has not arrived),
+ *  "errors":[{"code" (an ANY_SHIM_ERR_*; CONFLICT: two values of one
+ *   manifest leaf, CORRUPT: a manifest property that is not an object,
+ *   neither goes away by retrying), "loc" (the index name, when known),
+ *   "message"}],
  *  "more" (maxMoves reached: call again with after = next),
  *  "next" (with more: where the pass stopped),
  *  "unchanged" (the space holds what it held at "mark": nothing done),

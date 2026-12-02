@@ -278,3 +278,35 @@ func TestStateUpdatesConcurrently(t *testing.T) {
 		t.Fatalf("%d spaces on disk, want 200", len(re.doc.Spaces))
 	}
 }
+
+// A commit that costs per deleted row (any-store 2.6.1 on the Windows CI
+// runner: 496 ms of commits in one gc(250 ms) call) is counted in the
+// step: once a step has measured it, gc(250 ms) stays near its budget.
+func TestIndexGcCountsTheCommit(t *testing.T) {
+	x := newIndex(t)
+	mustBind(t, x, `{"dim":4,"metric":"cosine","fields":[],"textSearch":false}`)
+	var rows []upsert
+	for i := 0; i < 3000; i++ {
+		rows = append(rows, upsert{id: fmt.Sprintf("r%05d", i), text: "t", vec: []float32{1, 0, 0, 0}})
+	}
+	ops, buf := upserts(rows...)
+	mustApply(t, x, ops, buf)
+	mustApply(t, x, map[string]any{"ops": []any{map[string]any{"op": "shadowBegin"}, map[string]any{"op": "shadowSwap"}}}, nil)
+	gcCommitDelayPerRow = 2 * time.Millisecond
+	t.Cleanup(func() { gcCommitDelayPerRow = 0 })
+	if _, _, err := x.gcWithStats(0); err != nil { // measures the commit
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		start := time.Now()
+		_, st, err := x.gcWithStats(maxWait)
+		took := time.Since(start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("gc(250 ms) with 2 ms of commit per row: %v for %d rows in %d steps (deletes %v, commits %v)", took, st.rows, st.steps, st.del, st.commit)
+		if took > maxWait+50*time.Millisecond {
+			t.Fatalf("gc(250 ms) took %v", took)
+		}
+	}
+}

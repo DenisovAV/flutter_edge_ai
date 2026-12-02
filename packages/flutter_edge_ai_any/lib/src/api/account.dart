@@ -774,20 +774,23 @@ final class AnySyncAccount {
       _withCore(location, (core) => core.compact());
 
   /// Deletes [location] for every device: each document of the location (the
-  /// objects of the RAG document type whose location is this one) that this
-  /// device has, after a sync round with the peers it can reach, its
-  /// manifest, then this device's local index files. A document this device
-  /// has not received is not deleted: call it where the location is in sync. Deleting objects is the
-  /// only way the space gives disk back. No store of the location may be
-  /// open in this process ([StateError] otherwise), and none should be open
-  /// on other devices: an open store there keeps its local index, and its
-  /// next open publishes the location again.
+  /// objects of the RAG document type whose location is this one, under
+  /// every install of the type) that this device has, then its manifests,
+  /// then this device's local index files. It first syncs with the peers it
+  /// can reach; a document this device has not received is not deleted, so
+  /// call it where the location is in sync. Deleting objects is the only
+  /// way the space gives disk back. No store of the location may be open in
+  /// this process ([StateError] otherwise); a store open on another device
+  /// drops the rows, refuses removes until it is reopened, and its next open
+  /// publishes the location again.
   ///
-  /// Idempotent: a call after a partial one finishes it. When an object
-  /// could not be deleted the local files stay and an [AnySyncException]
-  /// with `retryable: true` follows the pass. A location written by
-  /// flutter_edge_ai_any 0.1 is refused ([AnySyncException], not
-  /// retryable).
+  /// Idempotent: a call after a partial one finishes it. It throws an
+  /// [AnySyncException] with `retryable: true` after the pass, keeping the
+  /// manifests and the local files, when a delete failed or an object was
+  /// not here yet; and, after deleting what it found, when no peer could be
+  /// reached (unless this device created the space and never synced it).
+  /// A location written by flutter_edge_ai_any 0.1 is refused
+  /// ([AnySyncException], not retryable).
   Future<void> deleteLocation(AnySyncLocation location) async {
     _checkOpen();
     final key = location.value;
@@ -803,21 +806,34 @@ final class AnySyncAccount {
     try {
       final sid = location.spaceId;
       await _resolveSpace(sid);
-      // Best effort: fetch what reachable peers have first. Documents this
-      // device has not received are not deleted (README).
-      await _sdk(syncHeadsJob(sid, _ms(_spaceOpenWait)), spaceId: sid);
-      final mans = await _sdk(
-        ragManifestsJob(sid, location.indexName),
-        spaceId: sid,
-      );
+      Future<T> sdk<T>(SdkJob<T> job) async {
+        try {
+          return await _sdk(job, spaceId: sid);
+        } on AnySyncException catch (e) {
+          throw _notReadyFromNotFound(sid, e) ?? e;
+        }
+      }
+
+      // Fetch what reachable peers have first.
+      final heads = await sdk(syncHeadsJob(sid, _ms(_spaceOpenWait)));
+      var reached = heads['reachedPeer'] == true;
+      if (!reached) {
+        final st = AnySyncStatus._fromJson(await sdk(spaceStatusJob(sid)));
+        // Nobody else can hold anything of a space created here that never
+        // met a peer.
+        reached = st.createdHere && !st.everPeerSynced;
+      }
+      final mans = await sdk(ragManifestsJob(sid, location.indexName));
       if (mans['v1Present'] == true) {
         throw _v1RefusalOf(location, 'its manifest');
       }
-      final bundles = await _sdk(ragBundlesJob(sid, false), spaceId: sid);
       final failures = <String>[];
+      var notHere = 0;
+      var deleted = 0;
       Future<void> delete(String id) async {
         try {
           await _sdk(deleteObjectJob(sid, id), spaceId: sid);
+          deleted++;
         } on AnySyncReadOnlyException {
           rethrow;
         } on AnySyncSuspendedException {
@@ -825,29 +841,29 @@ final class AnySyncAccount {
         } on AnySyncClosedException {
           rethrow;
         } on AnySyncException catch (e) {
-          // Gone already (another device, or a concurrent call): done.
           final c = e.cause;
-          if (c is AnyShimException &&
-              (c.status == AnyShimStatus.deleted ||
-                  c.status == AnyShimStatus.notFound)) {
+          if (c is AnyShimException && c.status == AnyShimStatus.deleted) {
+            return; // gone already (another device, or a concurrent call)
+          }
+          if (c is AnyShimException && c.status == AnyShimStatus.notFound) {
+            notHere++; // its tree is not on this device: not deleted
             return;
           }
           failures.add('$id: ${e.message}');
         }
       }
 
-      final doc = bundles['document']! as Map;
-      // Every root ever claimed: documents of a fork's losing type count.
-      for (final root in (doc['roots'] as List? ?? const []).cast<String>()) {
+      Future<void> deleteUnder(String root) async {
         String? after;
         do {
-          final page = await _sdk(
-            typePageJob(sid, root, after: after),
-            spaceId: sid,
-          );
+          final page = await sdk(typePageJob(sid, root, after: after));
           for (final item in (page['items'] as List? ?? const [])) {
             final o = (item as Map).cast<String, Object?>();
-            if (o['state'] != 'ok') continue;
+            if (o['state'] == 'deleted') continue;
+            if (o['state'] != 'ok') {
+              notHere++; // listed, but its typed row has not arrived
+              continue;
+            }
             final props = (o['props'] as Map?) ?? const {};
             if (DocValue.parse(props['doc']).loc != location.indexName) {
               continue;
@@ -857,19 +873,46 @@ final class AnySyncAccount {
           after = page['next'] as String?;
         } while (after != null);
       }
-      // The manifests last: a pass that stopped early still finds the
-      // location by them.
+
+      final doc = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
+      final winner = (doc['winner'] as Map?)?['rootId'] as String?;
+      // Every root ever claimed, the losers first; then the winner, read
+      // again, since a merge may have moved documents into it meanwhile.
+      for (final root in (doc['roots'] as List? ?? const []).cast<String>()) {
+        if (root != winner) await deleteUnder(root);
+      }
+      final now = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
+      final w = (now['winner'] as Map?)?['rootId'] as String?;
+      if (w != null) await deleteUnder(w);
+      if (failures.isNotEmpty || notHere > 0) {
+        // The manifests stay: a later call finds the location by them.
+        throw AnySyncException(
+          'deleteLocation(${location.value}): $deleted deleted, '
+          '${failures.length} failed, $notHere not on this device yet'
+          '${failures.isEmpty ? '' : ' (first failure: ${failures.first})'}; '
+          'peer reached: $reached. Call it again.',
+          retryable: true,
+        );
+      }
       for (final m in (mans['manifests'] as List? ?? const [])) {
         await delete((m as Map)['id']! as String);
       }
       if (failures.isNotEmpty) {
         throw AnySyncException(
-          'deleteLocation(${location.value}): ${failures.length} object(s) '
+          'deleteLocation(${location.value}): ${failures.length} manifest(s) '
           'not deleted, first: ${failures.first}. Call it again.',
           retryable: true,
         );
       }
       deleteDirectory(_indexDir(location));
+      if (!reached) {
+        throw AnySyncException(
+          'deleteLocation(${location.value}): $deleted deleted, but no peer '
+          'was reached: documents this device has not received may remain. '
+          'Call it again with a peer reachable.',
+          retryable: true,
+        );
+      }
     } finally {
       _deleting.remove(key);
     }

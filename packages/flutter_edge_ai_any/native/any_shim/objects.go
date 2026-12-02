@@ -505,6 +505,7 @@ func (a *account) objectRead(spaceId, reqJSON string) (map[string]any, error) {
 		return nil, err
 	}
 	propCache := map[string]map[string]space.PropertyDef{}
+	var ours map[string]space.EnsureBundleRequest
 	project := func(row *anyenc.Value, typeId string) (map[string]any, error) {
 		props, ok := propCache[typeId]
 		if !ok {
@@ -517,8 +518,29 @@ func (a *account) objectRead(spaceId, reqJSON string) (map[string]any, error) {
 		out := map[string]any{}
 		for _, x := range req.XKeys {
 			out[x] = nil
-			if p, ok := props[x]; ok && typeId != "" {
+			if typeId == "" {
+				continue
+			}
+			if p, ok := props[x]; ok {
 				out[x] = goValue(row.Get(typeId, p.Id))
+				continue
+			}
+			// A root of one of our bundles whose definitions have not synced
+			// here, or lost one: the property id is a pure function of the
+			// root and the XKey, so the value is still found.
+			if ours == nil {
+				r, err := ourRoots(ctx, sp)
+				if err != nil {
+					return nil, err
+				}
+				ours = r
+			}
+			if req, ok := ours[typeId]; ok {
+				for _, d := range req.Properties {
+					if d.XKey == x {
+						out[x] = goValue(row.Get(typeId, bundlePropId(typeId, x)))
+					}
+				}
 			}
 		}
 		return out, nil

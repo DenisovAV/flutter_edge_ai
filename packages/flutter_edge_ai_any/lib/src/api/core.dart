@@ -63,30 +63,8 @@ final class _LocationCore {
   /// (D3-7): definitions not synced here (either wording) and a space the
   /// account does not know are retryable readiness, with the native message
   /// and cause; anything else ("object … is not here") is not, and null.
-  AnySyncNotReadyException? _notFoundAsNotReady(AnySyncException e) {
-    final c = e.cause;
-    if (c is! AnyShimException || c.status != AnyShimStatus.notFound) {
-      return null;
-    }
-    if (c.message.contains('have not synced') ||
-        c.message.contains('has not synced')) {
-      return AnySyncNotReadyException._(
-        spaceId,
-        AnySyncNotReadyReason.definitionsNotSynced,
-        c.message,
-        c,
-      );
-    }
-    if (c.message.contains('is not known to this account')) {
-      return AnySyncNotReadyException._(
-        spaceId,
-        AnySyncNotReadyReason.unknownSpace,
-        c.message,
-        c,
-      );
-    }
-    return null;
-  }
+  AnySyncNotReadyException? _notFoundAsNotReady(AnySyncException e) =>
+      _notReadyFromNotFound(spaceId, e);
 
   /// Records a background failure and reports it on followerEvents.
   void _recordError(String error) {
@@ -1457,3 +1435,33 @@ AnySyncException _v1RefusalOf(AnySyncLocation location, String what) =>
       'space).',
       retryable: false,
     );
+
+/// NOT_FOUND that means "not yet": definitions not synced here, or a
+/// space the account does not know, as retryable readiness (D3-7).
+AnySyncNotReadyException? _notReadyFromNotFound(
+  String spaceId,
+  AnySyncException e,
+) {
+  final c = e.cause;
+  if (c is! AnyShimException || c.status != AnyShimStatus.notFound) {
+    return null;
+  }
+  if (c.message.contains('have not synced') ||
+      c.message.contains('has not synced')) {
+    return AnySyncNotReadyException._(
+      spaceId,
+      AnySyncNotReadyReason.definitionsNotSynced,
+      c.message,
+      c,
+    );
+  }
+  if (c.message.contains('is not known to this account')) {
+    return AnySyncNotReadyException._(
+      spaceId,
+      AnySyncNotReadyReason.unknownSpace,
+      c.message,
+      c,
+    );
+  }
+  return null;
+}

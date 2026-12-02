@@ -1097,7 +1097,9 @@ final class FakeSdk implements AnySdk {
       'errors': errors,
       'more': more,
       'unchanged': false,
-      'mark': more || errors.isNotEmpty || after != null ? '' : startMark,
+      'mark': more || errors.isNotEmpty || pending > 0 || after != null
+          ? ''
+          : startMark,
       'next': ?(more ? next : null),
     };
   }

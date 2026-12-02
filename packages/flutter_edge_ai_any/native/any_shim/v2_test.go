@@ -1092,6 +1092,11 @@ func TestRagMergeReusedCopy(t *testing.T) {
 	if err != nil || len(r.Errors) != 0 || r.DocumentsMoved != 0 || r.Pending != 1 {
 		t.Fatalf("merge while the copy's body has not arrived: %+v %v", r, err)
 	}
+	// Nothing the mark reads changes when the copy's body arrives: a mark
+	// now would make the next marked call skip the pending move for good.
+	if r.Mark != "" {
+		t.Fatalf("a mark over a pending move: %+v", r)
+	}
 	if st, _, _ := objectState(a.ctx, sp, old["id"].(string)); st != "ok" {
 		t.Fatalf("the original is %s before the copy's body arrived", st)
 	}

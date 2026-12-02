@@ -201,8 +201,11 @@ SHA256. The `/v2` bundles install on created roots, so every manifest and
 document this package writes can be deleted. Two devices that install them
 while apart fork: the next open or pull merges the losing install's
 documents and manifests into the winner, in bounded steps, and again for
-anything written under it later. A merge that fails refuses an open and is
-reported in `locationStatus().lastFollowerError` until it succeeds.
+anything written under it later. A merge that fails, for errors about that
+location, refuses its first open (later opens and pulls go on, following
+the winner) and is reported in `locationStatus().lastFollowerError` until
+it succeeds; a conflict in its manifests is not retryable and names
+`deleteLocation`.
 
 ## Testing
 

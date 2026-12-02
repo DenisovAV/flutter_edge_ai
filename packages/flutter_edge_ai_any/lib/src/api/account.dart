@@ -858,12 +858,14 @@ final class AnySyncAccount {
           final page = await sdk(typePageJob(sid, root, after: after));
           for (final item in (page['items'] as List? ?? const [])) {
             final o = (item as Map).cast<String, Object?>();
-            if (o['state'] == 'deleted') continue;
-            if (o['state'] != 'ok') {
-              notHere++; // listed, but its typed row has not arrived
+            // An object whose typed row has not arrived is nobody's here:
+            // it is not counted.
+            if (o['state'] != 'ok') continue;
+            final props = (o['props'] as Map?) ?? const {};
+            if (props['doc'] == null) {
+              notHere++; // its doc has not arrived: maybe this location's
               continue;
             }
-            final props = (o['props'] as Map?) ?? const {};
             if (DocValue.parse(props['doc']).loc != location.indexName) {
               continue;
             }

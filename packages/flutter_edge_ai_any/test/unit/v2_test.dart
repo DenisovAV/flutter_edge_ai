@@ -286,6 +286,37 @@ void main() {
       );
     });
 
+    test('a merge error is not replaced by a refused vector\'s', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      s.claimLoser(doc: 'docloser');
+      w.runtimeOf('a').sdkImpl.failMerge = 'merge-injected';
+      // A peer's document whose vector the index refuses.
+      craftDoc(
+        s,
+        indexName: 'n',
+        key: 'bad',
+        rev: 5,
+        vecs: {
+          leafKeyOf(profile4): leafValue([0, 0, 0, 7], 'crafted'),
+        },
+      );
+      FakeIndex.refuseVector = (v) => v[3] == 7;
+      addTearDown(() => FakeIndex.refuseVector = null);
+      await a.pull(loc);
+      expect(
+        (await a.locationStatus(
+          loc,
+        )).unindexable[AnySyncUnindexableReason.rejectedByIndex],
+        1,
+      );
+      expect(
+        (await a.locationStatus(loc)).lastFollowerError,
+        contains('merge-injected'),
+      );
+    });
+
     test('a failed merge refuses a bind, retryable', () async {
       final (a, loc, s) = await one();
       final i = await openVectors(a, loc);
@@ -654,11 +685,16 @@ void main() {
       final i = await openVectors(a, loc);
       await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
       await i.dispose();
-      final half = FakeObject('zzz-half', docRoot); // no typed row yet
+      // Its vectors are here, its doc is not: maybe this location's.
+      final half = FakeObject('zzz-half', docRoot)
+        ..leaves['vecs'] = {'p': FakeVal(<String, Object?>{})};
       s.objects[half.id] = half;
+      // No typed row at all: nobody's here, not counted.
+      final bare = FakeObject('zzz-bare', docRoot);
+      s.objects[bare.id] = bare;
       final r = await a.deleteLocation(loc);
       expect((r.notHere, r.complete), (1, false));
-      expect(docObjects(s).map((o) => o.id), ['zzz-half']);
+      expect(docObjects(s).map((o) => o.id), ['zzz-half', 'zzz-bare']);
       expect(manifestsOf(s, 'n'), hasLength(1));
     });
 

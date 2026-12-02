@@ -149,8 +149,8 @@ type mergeResult struct {
 	DocumentsMoved  int  `json:"documentsMoved"`
 	// Loser-typed documents whose doc has not arrived here yet: a later
 	// merge moves them.
-	Pending int      `json:"pending"`
-	Errors  []string `json:"errors"`
+	Pending int          `json:"pending"`
+	Errors  []mergeError `json:"errors"`
 	// More: maxMoves was reached; call again. Unchanged: the space holds
 	// what it held when Mark was returned, so nothing was done. Mark is
 	// that fingerprint, "" while more is true.
@@ -159,6 +159,16 @@ type mergeResult struct {
 	Mark      string `json:"mark"`
 	// Next: with more, where the next call resumes (its after).
 	Next string `json:"next,omitempty"`
+}
+
+// mergeError is one object a merge could not fold: its status code (as
+// any_shim.h), the index name it is about when known, the text.
+// CONFLICT (two values of one manifest leaf) and CORRUPT (a manifest
+// property that is not an object) do not go away by retrying.
+type mergeError struct {
+	Code    int    `json:"code"`
+	Loc     string `json:"loc,omitempty"`
+	Message string `json:"message"`
 }
 
 // mergeRequest bounds one rag_merge call.
@@ -298,6 +308,7 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 	// design, so two values are a conflict every reader must see) and
 	// properties that are not objects: reported after the copy of the rest.
 	var problems []string
+	malformed := false
 	for _, x := range manifestLeafXKeys {
 		sv := row.Get(src.Root, bundlePropId(src.Root, x))
 		if sv == nil {
@@ -305,6 +316,7 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 		}
 		if sv.Type() != anyenc.TypeObject {
 			problems = append(problems, fmt.Sprintf("property %s of %s is not an object", x, src.Id))
+			malformed = true
 			continue
 		}
 		obj, _ := sv.Object()
@@ -314,7 +326,15 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 		dp := bundlePropId(dst.Root, x)
 		for _, l := range leaves {
 			if have := drow.Get(dst.Root, dp, l); have != nil {
-				if !reflect.DeepEqual(goValue(have), goValue(obj.Get(l))) {
+				hv, sv := goValue(have), goValue(obj.Get(l))
+				switch {
+				case reflect.DeepEqual(hv, sv):
+				case sameButFmt(hv, sv):
+					// The same leaf in a newer format: the higher fmt wins.
+					if leafFmt(sv) > leafFmt(hv) {
+						ops = append(ops, space.Op{Type: space.OpSet, Path: dst.Root + "." + dp + "." + l, Value: sv})
+					}
+				default:
 					problems = append(problems, fmt.Sprintf("leaf %s.%s differs between %s and %s", x, l, src.Id, dst.Id))
 				}
 				continue
@@ -389,7 +409,11 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 		wrote = true
 	}
 	if len(problems) > 0 {
-		return wrote, withCode(codeConflict, "%s", strings.Join(problems, "; "))
+		code := codeConflict
+		if malformed {
+			code = codeCorrupt
+		}
+		return wrote, withCode(code, "%s", strings.Join(problems, "; "))
 	}
 	return wrote, nil
 }
@@ -521,7 +545,7 @@ func allManifests(ctx context.Context, sp space.Space, loc installedBundle) (map
 // merge would lose its removes. Loser roots stay as definition objects
 // and a later merge copies what was written under them meanwhile.
 func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
-	res := mergeResult{Errors: []string{}}
+	res := mergeResult{Errors: []mergeError{}}
 	var req mergeRequest
 	if reqJSON != "" {
 		if err := decodeStrict(reqJSON, &req); err != nil {
@@ -547,7 +571,13 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 	if err != nil {
 		return res, err
 	}
-	note := func(format string, args ...any) { res.Errors = append(res.Errors, fmt.Sprintf(format, args...)) }
+	note := func(loc string, err error, format string, args ...any) {
+		c := codeOf(err)
+		if c == codeOK {
+			c = codeInternal
+		}
+		res.Errors = append(res.Errors, mergeError{Code: c, Loc: loc, Message: fmt.Sprintf(format, args...) + ": " + err.Error()})
+	}
 	// The mark of the state this call starts from: what it returns, so a
 	// write that lands while it runs is still new to the next call (a mark
 	// taken at the end would cover it without it having been merged).
@@ -597,14 +627,14 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 				id, err := sp.Objects().Create(ctx, space.CreateObjectOpts{Type: wr.RootId,
 					InitialProperties: map[string]map[string]any{wr.RootId: {wr.Properties["loc"]: name}}})
 				if err != nil {
-					note("manifest of %s: %v", name, writeErr(err))
+					note(name, writeErr(err), "manifest of %s", name)
 					continue
 				}
 				if err := checkLandedHook(ctx, sp, id, wr.RootId, []resolvedOp{{propId: wr.Properties["loc"], xkey: "loc"}}); err != nil {
 					if derr := sp.Objects().Delete(ctx, id); derr != nil && !errors.Is(derr, space.ErrObjectDeleted) {
 						err = fmt.Errorf("%w; deleting it: %v", err, derr)
 					}
-					note("manifest of %s: %v", name, err)
+					note(name, err, "manifest of %s", name)
 					continue
 				}
 				res.ManifestCreated = true
@@ -626,7 +656,7 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 				}
 				res.Next = key.String()
 				if err != nil {
-					note("manifest %s: %v", m.Id, err)
+					note(name, err, "manifest %s", m.Id)
 					continue
 				}
 				res.ManifestsCopied++
@@ -659,7 +689,7 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 				res.Next = key.String()
 				moved, err := moveDocument(ctx, sp, id, r, *doc.Winner)
 				if err != nil {
-					note("document %s: %v", id, err)
+					note(docLoc(ctx, sp, id, r), err, "document %s", id)
 					continue
 				}
 				if moved {
@@ -709,4 +739,49 @@ func any_shim_rag_merge(h C.uint64_t, spaceID, requestJSON *C.char, outJSON, out
 			return putJSON(outJSON, r)
 		})
 	})
+}
+
+// leafFmt is a manifest leaf's fmt, 0 without one.
+func leafFmt(v any) float64 {
+	if m, ok := v.(map[string]any); ok {
+		if f, ok := m["fmt"].(float64); ok {
+			return f
+		}
+	}
+	return 0
+}
+
+// sameButFmt: two leaf objects equal but for their fmt.
+func sameButFmt(a, b any) bool {
+	ma, oka := a.(map[string]any)
+	mb, okb := b.(map[string]any)
+	if !oka || !okb {
+		return false
+	}
+	strip := func(m map[string]any) map[string]any {
+		out := map[string]any{}
+		for k, v := range m {
+			if k != "fmt" {
+				out[k] = v
+			}
+		}
+		return out
+	}
+	return reflect.DeepEqual(strip(ma), strip(mb))
+}
+
+// docLoc is the index name a loser document belongs to, read from its doc,
+// or "" when it cannot be read.
+func docLoc(ctx context.Context, sp space.Space, id, root string) string {
+	row, err := sp.Objects().Get(ctx, id)
+	if err != nil {
+		return ""
+	}
+	var d struct {
+		Loc string `json:"loc"`
+	}
+	if json.Unmarshal(row.GetStringBytes(root, bundlePropId(root, "doc")), &d) != nil {
+		return ""
+	}
+	return d.Loc
 }

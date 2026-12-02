@@ -333,8 +333,9 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 				hv, sv := goValue(have), goValue(obj.Get(l))
 				switch {
 				case reflect.DeepEqual(hv, sv):
-				case sameButFmt(hv, sv):
-					// The same leaf in a newer format: the higher fmt wins.
+				case leafFmt(sv) != leafFmt(hv):
+					// The leaf in another format: the higher fmt wins,
+					// whatever else differs (a newer format may change it).
 					if leafFmt(sv) > leafFmt(hv) {
 						ops = append(ops, space.Op{Type: space.OpSet, Path: dst.Root + "." + dp + "." + l, Value: sv})
 					}
@@ -834,24 +835,6 @@ func leafFmt(v any) float64 {
 	return 0
 }
 
-// sameButFmt: two leaf objects equal but for their fmt.
-func sameButFmt(a, b any) bool {
-	ma, oka := a.(map[string]any)
-	mb, okb := b.(map[string]any)
-	if !oka || !okb {
-		return false
-	}
-	strip := func(m map[string]any) map[string]any {
-		out := map[string]any{}
-		for k, v := range m {
-			if k != "fmt" {
-				out[k] = v
-			}
-		}
-		return out
-	}
-	return reflect.DeepEqual(strip(ma), strip(mb))
-}
 
 // docLoc is the index name a loser document belongs to, read from its doc,
 // or "" when it cannot be read.

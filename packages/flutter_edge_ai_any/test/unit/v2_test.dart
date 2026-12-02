@@ -407,10 +407,132 @@ void main() {
         ),
       );
       expect(docObjects(s), hasLength(1));
+      // A document left: the manifest stays, so a later call finds it.
+      expect(manifestsOf(s, 'n'), hasLength(1));
       sdk.failDeletes = false;
       await a.deleteLocation(loc);
       expect(docObjects(s), isEmpty);
       expect(manifestsOf(s, 'n'), isEmpty);
+    });
+
+    test('an object listed but not on this device yet keeps the manifest '
+        'and is reported, retryable', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      final half = FakeObject('zzz-half', docRoot); // no typed row yet
+      s.objects[half.id] = half;
+      await expectLater(
+        a.deleteLocation(loc),
+        throwsA(
+          isA<AnySyncException>()
+              .having((e) => e.retryable, 'retryable', isTrue)
+              .having((e) => e.message, 'message', contains('1 not on')),
+        ),
+      );
+      expect(docObjects(s).map((o) => o.id), ['zzz-half']);
+      expect(manifestsOf(s, 'n'), hasLength(1));
+    });
+
+    test('with no peer reachable it deletes what it has and says so', () async {
+      final p = await pair(w);
+      await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await p.sync();
+      await p.ib.dispose();
+      w.net.unlink(p.da, p.db);
+      await expectLater(
+        p.b.deleteLocation(p.loc),
+        throwsA(
+          isA<AnySyncException>()
+              .having((e) => e.retryable, 'retryable', isTrue)
+              .having((e) => e.message, 'message', contains('no peer')),
+        ),
+      );
+      expect(docObjects(p.sb), isEmpty);
+      expect(manifestsOf(p.sb, 'n'), isEmpty);
+    });
+
+    test(
+      'documents moved into the winner during the pass are deleted too',
+      () async {
+        final (a, loc, s) = await one();
+        final i = await openVectors(a, loc);
+        await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+        await i.dispose();
+        s.claimLoser(doc: 'docloser');
+        craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
+        var first = true;
+        s.onTypePage = (_) {
+          if (!first) return;
+          first = false;
+          // A merge on this device moves a loser document meanwhile.
+          craftDoc(s, indexName: 'n', key: 'z', rev: 6);
+        };
+        await a.deleteLocation(loc);
+        expect(docObjects(s), isEmpty);
+      },
+    );
+
+    test(
+      'an open of the location while it is being deleted is refused',
+      () async {
+        final (a, loc, _) = await one();
+        final i = await openVectors(a, loc);
+        await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+        await i.dispose();
+        final deleting = a.deleteLocation(loc);
+        await expectLater(
+          openVectors(a, loc),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'm',
+              contains('deleted'),
+            ),
+          ),
+        );
+        await deleting;
+      },
+    );
+
+    test(
+      'closing the account mid-pass stops it; a later call finishes',
+      () async {
+        final (a, loc, s) = await one();
+        final i = await openVectors(a, loc);
+        await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+        await i.dispose();
+        Future<void>? closing;
+        s.onTypePage = (_) => closing ??= a.close();
+        await expectLater(
+          a.deleteLocation(loc),
+          throwsA(isA<AnySyncException>()),
+        );
+        await closing;
+        s.onTypePage = null;
+        final again = await w.open('a');
+        await again.deleteLocation(loc);
+        expect(docObjects(s), isEmpty);
+        expect(manifestsOf(s, 'n'), isEmpty);
+      },
+    );
+
+    test('a delete answered "not here" is not counted as deleted', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      w.runtimeOf('a').sdkImpl.deleteNotHere = true;
+      await expectLater(
+        a.deleteLocation(loc),
+        throwsA(
+          isA<AnySyncException>()
+              .having((e) => e.retryable, 'retryable', isTrue)
+              .having((e) => e.message, 'message', contains('1 not on')),
+        ),
+      );
+      expect(manifestsOf(s, 'n'), hasLength(1));
     });
 
     test('a 0.1 location is refused', () async {

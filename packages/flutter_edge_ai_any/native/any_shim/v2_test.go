@@ -749,3 +749,31 @@ func TestRagBundlesWaitIndexGate(t *testing.T) {
 		t.Fatalf("installed despite the gate: %+v %v", r, err)
 	}
 }
+
+// A document whose type's definitions are missing here (not synced yet,
+// or one removed) still reads its doc: our bundles' property ids are a
+// pure function of the root and the XKey. deleteLocation finds documents
+// by it.
+func TestObjectReadWithoutDefinitions(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "nodefs")
+	ids := mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	r, err := patch(a, sid, map[string]any{"create": map[string]any{"type": ids.doc}},
+		[]any{map[string]any{"xkey": "doc", "value": `{"fmt":1,"loc":"n","key":"k"}`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sp.Types().RemoveProperty(a.ctx, ids.doc, ids.docProp); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := json.Marshal(map[string]any{"type": ids.doc, "xkeys": []string{"doc"}})
+	page, err := a.objectRead(sid, string(req))
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := page["items"].([]map[string]any)
+	if len(items) != 1 || items[0]["id"] != r["id"] || items[0]["props"].(map[string]any)["doc"] != `{"fmt":1,"loc":"n","key":"k"}` {
+		t.Fatalf("type page without the doc definition: %v", items)
+	}
+}

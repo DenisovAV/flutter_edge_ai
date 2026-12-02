@@ -76,8 +76,9 @@ abstract interface class AnySdk implements OpWaiter {
   /// manifests under every claimed root (any_shim.h).
   Map<String, Object?> ragManifests(String spaceId, String indexName);
 
-  /// Folds forks and duplicate manifests for the whole space (any_shim.h).
-  Map<String, Object?> ragMerge(String spaceId);
+  /// Folds forks and duplicate manifests for the whole space, at most
+  /// `maxMoves` moves per call (any_shim.h).
+  Map<String, Object?> ragMerge(String spaceId, Map<String, Object?> request);
   Map<String, Object?> objectRead(String spaceId, Map<String, Object?> request);
   void objectDelete(String spaceId, String objectId);
   Map<String, Object?> objectSyncState(String spaceId, String objectId);

@@ -7,6 +7,8 @@ import "C"
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
@@ -144,6 +146,95 @@ type mergeResult struct {
 	// merge moves them.
 	Pending int      `json:"pending"`
 	Errors  []string `json:"errors"`
+	// More: maxMoves was reached; call again. Unchanged: the space holds
+	// what it held when Mark was returned, so nothing was done. Mark is
+	// that fingerprint, "" while more is true.
+	More      bool   `json:"more"`
+	Unchanged bool   `json:"unchanged"`
+	Mark      string `json:"mark"`
+}
+
+// mergeRequest bounds one rag_merge call.
+type mergeRequest struct {
+	// Documents moved plus manifests copied before the call stops with
+	// more: true. Default 50, at most 1000.
+	MaxMoves int `json:"maxMoves"`
+	// The mark the last call returned: equal to now means nothing to do.
+	Mark string `json:"mark"`
+}
+
+const (
+	defaultMergeMoves = 50
+	maxMergeMoves     = 1000
+)
+
+// mergeMark fingerprints what a merge reads: the winners, every
+// loser-typed document, and every manifest that is not its name's
+// canonical one with its tombstones. A merge with the same mark has
+// nothing new to do. Writes to the canonical manifests and to
+// winner-typed documents do not change it.
+func mergeMark(ctx context.Context, sp space.Space, loc, doc installedBundle) (string, error) {
+	h := sha256.New()
+	w := func(parts ...string) {
+		for _, p := range parts {
+			h.Write([]byte(p))
+			h.Write([]byte{0})
+		}
+		h.Write([]byte{1})
+	}
+	if doc.Installed {
+		w("doc", doc.Winner.RootId)
+		for _, r := range doc.Roots {
+			if r == doc.Winner.RootId {
+				continue
+			}
+			rows, err := sp.QueryObjects().Filter(map[string]any{"any.type": r}).Sort("id").All(ctx)
+			if err != nil {
+				return "", err
+			}
+			for _, row := range rows {
+				w("d", r, row.String())
+			}
+		}
+	}
+	if loc.Installed {
+		w("loc", loc.Winner.RootId)
+		byName, names, err := allManifests(ctx, sp, loc)
+		if err != nil {
+			return "", err
+		}
+		for _, name := range names {
+			ms := byName[name]
+			if len(ms) == 1 && ms[0].Root == loc.Winner.RootId {
+				continue
+			}
+			w("n", name)
+			for i, m := range ms {
+				if i == 0 && m.Root == loc.Winner.RootId {
+					w("c", m.Id)
+					continue
+				}
+				row, err := sp.Objects().Get(ctx, m.Id)
+				if err != nil {
+					return "", err
+				}
+				recs, err := sp.Query(m.Id, tombCollection(m.Root)).Sort("-_applySeq").Limit(1).All(ctx)
+				if err != nil {
+					return "", err
+				}
+				n, err := sp.Query(m.Id, tombCollection(m.Root)).Count(ctx)
+				if err != nil {
+					return "", err
+				}
+				top := ""
+				if len(recs) > 0 {
+					top = recs[0].String()
+				}
+				w("m", m.Id, row.String(), top, fmt.Sprint(n))
+			}
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // copyManifest copies src's leaves and tombstones into dst. Leaves dst
@@ -320,8 +411,20 @@ func allManifests(ctx context.Context, sp space.Space, loc installedBundle) (map
 // every later write under it for good, so a device that has not seen the
 // merge would lose its removes. Loser roots stay as definition objects
 // and a later merge copies what was written under them meanwhile.
-func (a *account) ragMerge(spaceId string) (mergeResult, error) {
+func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 	res := mergeResult{Errors: []string{}}
+	var req mergeRequest
+	if reqJSON != "" {
+		if err := decodeStrict(reqJSON, &req); err != nil {
+			return res, err
+		}
+	}
+	if req.MaxMoves < 0 || req.MaxMoves > maxMergeMoves {
+		return res, invalid("maxMoves %d is outside 0..%d", req.MaxMoves, maxMergeMoves)
+	}
+	if req.MaxMoves == 0 {
+		req.MaxMoves = defaultMergeMoves
+	}
 	sp, err := a.space(spaceId)
 	if err != nil {
 		return res, err
@@ -336,6 +439,23 @@ func (a *account) ragMerge(spaceId string) (mergeResult, error) {
 		return res, err
 	}
 	note := func(format string, args ...any) { res.Errors = append(res.Errors, fmt.Sprintf(format, args...)) }
+	if req.Mark != "" {
+		m, err := mergeMark(ctx, sp, loc, doc)
+		if err != nil {
+			return res, err
+		}
+		if m == req.Mark {
+			res.Unchanged, res.Mark = true, m
+			return res, nil
+		}
+	}
+	moves := 0
+	full := func() bool {
+		if moves >= req.MaxMoves {
+			res.More = true
+		}
+		return res.More
+	}
 
 	// Manifests, per index name.
 	if loc.Installed {
@@ -345,6 +465,9 @@ func (a *account) ragMerge(spaceId string) (mergeResult, error) {
 		}
 		wr := loc.Winner
 		for _, name := range names {
+			if full() {
+				break
+			}
 			ms := byName[name]
 			if ms[0].Root != wr.RootId {
 				id, err := sp.Objects().Create(ctx, space.CreateObjectOpts{Type: wr.RootId,
@@ -357,6 +480,10 @@ func (a *account) ragMerge(spaceId string) (mergeResult, error) {
 				ms = append([]manifestRef{{id, wr.RootId}}, ms...)
 			}
 			for _, m := range ms[1:] {
+				if full() {
+					break
+				}
+				moves++
 				if err := copyManifest(ctx, sp, m, ms[0]); err != nil {
 					note("manifest %s: %v", m.Id, err)
 					continue
@@ -377,6 +504,9 @@ func (a *account) ragMerge(spaceId string) (mergeResult, error) {
 				return res, err
 			}
 			for _, id := range ids {
+				if full() {
+					break
+				}
 				moved, err := moveDocument(ctx, sp, id, r, *doc.Winner)
 				if err != nil {
 					note("document %s: %v", id, err)
@@ -384,6 +514,7 @@ func (a *account) ragMerge(spaceId string) (mergeResult, error) {
 				}
 				if moved {
 					res.DocumentsMoved++
+					moves++
 				} else if st, _, _ := objectState(ctx, sp, id); st != "deleted" {
 					res.Pending++ // its doc has not arrived: not yet
 				}
@@ -391,6 +522,14 @@ func (a *account) ragMerge(spaceId string) (mergeResult, error) {
 		}
 	}
 
+	// A failed copy is retried by the next call: no mark lets it skip.
+	if !res.More && len(res.Errors) == 0 {
+		m, err := mergeMark(ctx, sp, loc, doc)
+		if err != nil {
+			return res, err
+		}
+		res.Mark = m
+	}
 	return res, nil
 }
 
@@ -408,10 +547,10 @@ func any_shim_rag_manifests(h C.uint64_t, spaceID, indexName *C.char, outJSON, o
 }
 
 //export any_shim_rag_merge
-func any_shim_rag_merge(h C.uint64_t, spaceID *C.char, outJSON, outErr **C.char) C.any_shim_status {
+func any_shim_rag_merge(h C.uint64_t, spaceID, requestJSON *C.char, outJSON, outErr **C.char) C.any_shim_status {
 	return guard(outErr, func() error {
 		return withAccount(h, func(a *account) error {
-			r, err := a.ragMerge(goStr(spaceID))
+			r, err := a.ragMerge(goStr(spaceID), goStr(requestJSON))
 			if err != nil {
 				return err
 			}

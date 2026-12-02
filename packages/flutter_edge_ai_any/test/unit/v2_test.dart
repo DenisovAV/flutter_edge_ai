@@ -117,6 +117,48 @@ void main() {
       );
     });
 
+    test('a fork merged once is not merged again by every pull until '
+        'something under the loser changes', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      s.claimLoser(doc: 'docloser');
+      craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
+      final sdk = w.runtimeOf('a').sdkImpl;
+      await a.pull(loc);
+      final work = sdk.mergeWork;
+      for (var k = 0; k < 3; k++) {
+        await a.pull(loc);
+      }
+      expect(sdk.mergeWork, work, reason: 'no new work: no merge pass');
+      craftDoc(s, indexName: 'n', key: 'z', rev: 6, type: 'docloser');
+      await a.pull(loc);
+      expect(sdk.mergeWork, work + 1);
+      expect(
+        s.objects.values.where((o) => !o.deleted && o.typeId == 'docloser'),
+        isEmpty,
+      );
+    });
+
+    test('a merge runs in bounded calls until it is done', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      s.claimLoser(doc: 'docloser');
+      for (var k = 0; k < 120; k++) {
+        craftDoc(s, indexName: 'n', key: 'k$k', rev: 5, type: 'docloser');
+      }
+      final sdk = w.runtimeOf('a').sdkImpl;
+      final before = sdk.mergeCalls;
+      await a.pull(loc);
+      expect(sdk.mergeCalls - before, greaterThanOrEqualTo(3));
+      expect(
+        s.objects.values.where((o) => !o.deleted && o.typeId == 'docloser'),
+        isEmpty,
+      );
+      expect((await a.missingVectors(loc, limit: 500)).items, hasLength(120));
+    });
+
     test('a document under a forked type is moved to the winner and '
         'indexed', () async {
       final (a, loc, s) = await one();

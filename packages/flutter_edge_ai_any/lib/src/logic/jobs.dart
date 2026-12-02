@@ -135,8 +135,12 @@ SdkJob<Map<String, Object?>> ragManifestsJob(
     (s) => s.ragManifests(spaceId, indexName);
 
 /// Folds forks and duplicate manifests of the space (design 0.2 §merge).
-SdkJob<Map<String, Object?>> ragMergeJob(String spaceId) =>
-    (s) => s.ragMerge(spaceId);
+SdkJob<Map<String, Object?>> ragMergeJob(
+  String spaceId, {
+  int maxMoves = 50,
+  String? mark,
+}) =>
+    (s) => s.ragMerge(spaceId, {'maxMoves': maxMoves, 'mark': ?mark});
 
 SdkJob<ManifestRead> readManifestJob(String spaceId, String manifestId) =>
     (s) => r.readManifest(s, spaceId, manifestId);

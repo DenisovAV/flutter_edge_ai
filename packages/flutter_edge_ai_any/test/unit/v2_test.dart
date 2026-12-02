@@ -241,6 +241,27 @@ void main() {
     expect(s.definitions, isFalse);
   });
 
+  test('a write queued behind a pull that moves the roots lands under the '
+      'new winner', () async {
+    final (a, loc, s) = await one();
+    final i = await openVectors(a, loc);
+    await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+    // An install older than this device's (another device's, apart until
+    // now) becomes the winner: the next pull moves the location to it.
+    s.locClaims['locearly'] = 0;
+    s.docClaims['docearly'] = 0;
+    final pulling = a.pull(loc);
+    final adding = i.addVector(id: 'y', embedding: [0, 1, 0, 0], content: 'Y');
+    await Future.wait([pulling, adding]);
+    final y = s.objects.values.singleWhere(
+      (o) =>
+          !o.deleted &&
+          (o.scalars['doc']?.value as String?)?.contains('"key":"y"') == true,
+    );
+    expect(y.typeId, 'docearly');
+    expect(await idsOf(i, [0, 1, 0, 0]), contains('y'));
+  });
+
   group('0.1 locations', () {
     test('refused by name, not retryable', () async {
       final (a, loc, s) = await one();

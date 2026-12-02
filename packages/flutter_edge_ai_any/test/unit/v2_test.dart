@@ -127,6 +127,8 @@ void main() {
       craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
       final sdk = w.runtimeOf('a').sdkImpl;
       await a.pull(loc);
+      // The mark is the state a pass started from: one settling pass.
+      await a.pull(loc);
       final work = sdk.mergeWork;
       for (var k = 0; k < 3; k++) {
         await a.pull(loc);
@@ -183,7 +185,8 @@ void main() {
       // Each duplicate once: the second call resumed after the first.
       expect(sdk.copyAttempts - attempts, 51);
       expect((await a.locationStatus(loc)).lastFollowerError, isNull);
-      // Copied: the next pull is "unchanged".
+      // Copied: after one settling pass, pulls are "unchanged".
+      await a.pull(loc);
       final work = sdk.mergeWork;
       await a.pull(loc);
       expect(sdk.mergeWork, work);

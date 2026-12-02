@@ -626,8 +626,16 @@ func TestRagMergeBoundedAndMarked(t *testing.T) {
 		}
 		return r["maxApplySeq"]
 	}
+	// The mark is the state the last call started from, before its own
+	// moves: one more pass finds nothing to write and returns the mark of
+	// the settled state; from then on a call with it is unchanged.
 	before := head()
 	r, err := a.ragMerge(sid, `{"mark":"`+mark+`"}`)
+	if err != nil || r.Unchanged || r.DocumentsMoved != 0 || head() != before || r.Mark == "" {
+		t.Fatalf("the settling pass: %+v %v (head %v -> %v)", r, err, before, head())
+	}
+	mark = r.Mark
+	r, err = a.ragMerge(sid, `{"mark":"`+mark+`"}`)
 	if err != nil || !r.Unchanged || r.Mark != mark || head() != before {
 		t.Fatalf("a merge with the current mark: %+v %v (head %v -> %v)", r, err, before, head())
 	}
@@ -930,4 +938,43 @@ func mergeReq(t *testing.T, m map[string]any) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// The mark a call returns is the state it started from: a write that lands
+// under a loser manifest while the call runs (after that manifest was
+// copied) is still seen as new by the next marked call.
+func TestRagMergeMarkFromTheStart(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "markstart")
+	ids := mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	lreq := ragLocationBundle()
+	lreq.Id, lreq.XKey = "test.loser.location", "test.loser.location"
+	lb, _, err := sp.Bundles().Ensure(a.ctx, lreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	L := lb.RootId
+	testExtraLosers[ragLocationBundleId] = []string{L}
+	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	canon := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
+	lm := mkManifest(t, a, sid, L, "main")
+	k := strings.Repeat("c", 64)
+	mergeMidPassHook = func() {
+		if err := a.recordsModify(sid, lm, tombCollection(L), `[{"id":"`+k+`","set":{"key":"mid"},"addToSet":{"revs":4}}]`); err != nil {
+			t.Error(err)
+		}
+	}
+	r, err := a.ragMerge(sid, "")
+	mergeMidPassHook = nil
+	if err != nil || r.Mark == "" {
+		t.Fatalf("merge: %+v %v", r, err)
+	}
+	r, err = a.ragMerge(sid, mergeReq(t, map[string]any{"mark": r.Mark}))
+	if err != nil || r.Unchanged {
+		t.Fatalf("a write made during the last call was skipped: %+v %v", r, err)
+	}
+	if got := tombs(t, a, sid, canon, ids.tombstones); got[k] == nil {
+		t.Fatalf("the mid-pass remove never reached the canonical manifest: %v", got)
+	}
 }

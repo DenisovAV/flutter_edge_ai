@@ -173,6 +173,10 @@ type mergeRequest struct {
 	After string `json:"after"`
 }
 
+// mergeMidPassHook runs between the manifests and the documents of a
+// merge; tests write there.
+var mergeMidPassHook func()
+
 // mergeKey orders a merge pass: the manifests by index name and id, then
 // the loser documents by root and id. A cursor is the key of the last
 // item a call finished.
@@ -519,15 +523,16 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 		return res, err
 	}
 	note := func(format string, args ...any) { res.Errors = append(res.Errors, fmt.Sprintf(format, args...)) }
-	if req.Mark != "" {
-		m, err := mergeMark(ctx, sp, loc, doc)
-		if err != nil {
-			return res, err
-		}
-		if m == req.Mark {
-			res.Unchanged, res.Mark = true, m
-			return res, nil
-		}
+	// The mark of the state this call starts from: what it returns, so a
+	// write that lands while it runs is still new to the next call (a mark
+	// taken at the end would cover it without it having been merged).
+	startMark, err := mergeMark(ctx, sp, loc, doc)
+	if err != nil {
+		return res, err
+	}
+	if req.Mark != "" && startMark == req.Mark {
+		res.Unchanged, res.Mark = true, startMark
+		return res, nil
 	}
 	// Only writes count against maxMoves: copies that find nothing new
 	// cost reads, not moves, so a call always gets past them (counting
@@ -594,6 +599,10 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 		}
 	}
 
+	if mergeMidPassHook != nil {
+		mergeMidPassHook()
+	}
+
 	// Documents under every claimed document root but the winner.
 	if doc.Installed {
 		for _, r := range doc.Roots {
@@ -633,11 +642,7 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 	}
 	// A failed copy is retried by the next call: no mark lets it skip.
 	if !res.More && len(res.Errors) == 0 {
-		m, err := mergeMark(ctx, sp, loc, doc)
-		if err != nil {
-			return res, err
-		}
-		res.Mark = m
+		res.Mark = startMark
 	}
 	return res, nil
 }

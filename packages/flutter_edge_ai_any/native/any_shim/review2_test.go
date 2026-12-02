@@ -118,8 +118,12 @@ func TestIndexGcStepMeasured(t *testing.T) {
 	}
 	t.Logf("gc on 1000 rows (400 words, dim 768, text search): gc(0) %v for %d rows in %d step; gc(250ms) %v for %d rows in %d steps (open+scan %v, deletes %v, commits %v)",
 		min0, st.rows, st.steps, took, st250.rows, st250.steps, st250.find, st250.del, st250.commit)
-	if took > maxWait+250*time.Millisecond {
-		t.Fatalf("gc(250 ms) took %v", took)
+	t.Logf("longest commit %v", st250.maxCommit)
+	// The promise: about the budget plus one commit. A commit cannot be cut,
+	// and on the Windows CI runner one may take 300-600 ms whatever the rows
+	// (3 ms for one row, then 330 ms for twenty).
+	if took > maxWait+st250.maxCommit+100*time.Millisecond {
+		t.Fatalf("gc(250 ms) took %v, its longest commit %v", took, st250.maxCommit)
 	}
 	calls := 2
 	for {

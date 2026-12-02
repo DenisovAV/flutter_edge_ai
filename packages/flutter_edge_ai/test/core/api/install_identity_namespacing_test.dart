@@ -20,8 +20,11 @@ import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/install_storage.dart';
+import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
+    show debugBundledResourcesAreCopies;
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
+import 'package:flutter_edge_ai/src/infrastructure/platform_file_system_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
@@ -1788,6 +1791,117 @@ void main() {
       expect(paths, isNotNull);
     });
   });
+
+  group('item 49: the identity-record restore and a leftover plain tokenizer '
+      'record', () {
+    tearDown(() => debugBundledResourcesAreCopies = null);
+
+    /// An embedder whose identity record names the namespaced tokenizer,
+    /// with a plain record of the same source beside it.
+    Future<({String plain, List<String> said})> start(
+      ModelSource tokenizerSource,
+      Future<void> Function(String plain, String namespaced) files,
+    ) async {
+      await ServiceRegistry.initialize(
+        fileSystemService: _AndroidBundleCopies(),
+      );
+      final fs = ServiceRegistry.instance.fileSystemService;
+      final repository = ServiceRegistry.instance.modelRepository;
+      final spec = EmbeddingModelSpec(
+        name: 'emb',
+        modelSource: ModelSource.network('https://example.com/emb.tflite'),
+        tokenizerSource: tokenizerSource,
+      );
+      final modelName = spec.files.first.filename;
+      final namespaced = spec.files.last.filename;
+      final plain = namespaced.substring('emb__'.length);
+      expect(namespaced, 'emb__$plain');
+      await File(
+        await fs.getWriteTargetPath(modelName),
+      ).writeAsBytes(_fakeModelBytes);
+      await files(plain, namespaced);
+      for (final (id, source, size) in [
+        (modelName, spec.modelSource, _fakeModelBytes.length),
+        (namespaced, tokenizerSource, _fakeCompanionBytes.length),
+        (plain, tokenizerSource, _fakeCompanionBytes.length),
+      ]) {
+        await repository.saveModel(
+          repo.ModelInfo(
+            id: id,
+            source: source,
+            installedAt: DateTime(2026),
+            sizeBytes: size,
+            type: repo.ModelType.embedding,
+            hasLoraWeights: false,
+          ),
+        );
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        PreferencesKeys.activeEmbeddingIdentityRecord,
+        ActiveEmbeddingIdentityRecord.fromSpec(spec).encode(),
+      );
+      final said = <String>[];
+      final print = debugPrint;
+      debugPrint = (message, {wrapWidth}) => said.add(message ?? '');
+      try {
+        final manager = MobileModelManager();
+        await manager.initialize();
+        expect(manager.activeEmbeddingModel, isNotNull);
+      } finally {
+        debugPrint = print;
+      }
+      return (plain: plain, said: said);
+    }
+
+    Future<bool> installed(String id) =>
+        ServiceRegistry.instance.modelRepository.isInstalled(id);
+
+    test('an Android bundled copy, named after its resource: nothing moved, '
+        'the plain record goes, nothing said', () async {
+      debugBundledResourcesAreCopies = true;
+      final r = await start(ModelSource.bundled('tok.model'), (plain, _) async {
+        final fs = ServiceRegistry.instance.fileSystemService;
+        await File(
+          await fs.getWriteTargetPath('tok.model'),
+        ).writeAsBytes(_fakeCompanionBytes);
+      });
+      expect(await installed(r.plain), isFalse);
+      expect(r.said.where((m) => m.contains('was kept')), isEmpty);
+    });
+
+    test('the app\'s own file (fromFile): nothing core moved, the plain record '
+        'goes, nothing said', () async {
+      final own = File(path.join(sourceDir.path, 'tok.model'))
+        ..writeAsBytesSync(_fakeCompanionBytes);
+      final r = await start(ModelSource.file(own.path), (_, _) async {});
+      expect(await installed(r.plain), isFalse);
+      expect(r.said.where((m) => m.contains('was kept')), isEmpty);
+      expect(own.existsSync(), isTrue);
+    });
+
+    test('desktop: a plain file read through the legacy Documents fallback is '
+        'not moved; the plain record stays, said (49a)', () async {
+      final r = await start(
+        ModelSource.network('https://example.com/tok.model'),
+        (plain, namespaced) async {
+          final fs = ServiceRegistry.instance.fileSystemService;
+          await File(
+            await fs.getWriteTargetPath(namespaced),
+          ).writeAsBytes(_fakeCompanionBytes);
+          // Where a pre-0.15.1 desktop install left it.
+          await File(
+            path.join(fakeDocuments.path, plain),
+          ).writeAsBytes(_fakeCompanionBytes);
+        },
+      );
+      expect(await installed(r.plain), isTrue);
+      expect(
+        r.said.where((m) => m.contains('"${r.plain}" was kept')),
+        hasLength(1),
+      );
+    });
+  });
 }
 
 /// PathProviderPlatform stub that returns fixed, distinct paths for
@@ -2116,4 +2230,12 @@ final class _FailingDeletes implements repo.ModelRepository {
       inner.listUnknownRecordOwnedFileNames();
   @override
   Future<bool> isUnknownRecord(String id) => inner.isUnknownRecord(id);
+}
+
+/// The host's file system, with a bundled resource found as Android finds
+/// it: core's copy, named after the resource.
+final class _AndroidBundleCopies extends PlatformFileSystemService {
+  @override
+  Future<String> getBundledResourcePath(String resourceName) =>
+      getWriteTargetPath(resourceName);
 }

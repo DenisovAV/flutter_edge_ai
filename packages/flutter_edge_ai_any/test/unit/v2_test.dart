@@ -801,6 +801,20 @@ void main() {
       },
     );
 
+    test('a manifest answered "not here" keeps the result incomplete and the '
+        'local files', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      final manifest = manifestsOf(s, 'n').single;
+      w.runtimeOf('a').sdkImpl.deleteNotHereIds.add(manifest.id);
+      final dirs = Directory('${w.root}/a/index').listSync().length;
+      final r = await a.deleteLocation(loc);
+      expect((r.notHere, r.complete), (1, false));
+      expect(Directory('${w.root}/a/index').listSync(), hasLength(dirs));
+    });
+
     test('a delete answered "not here" is not counted as deleted', () async {
       final (a, loc, s) = await one();
       final i = await openVectors(a, loc);

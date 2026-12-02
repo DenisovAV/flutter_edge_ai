@@ -1246,6 +1246,9 @@ final class FakeSdk implements AnySdk {
     if (_d.readOnly) throw _err('delete', AnyShimStatus.refused, 'read-only');
     if (o.deleted) return;
     if (failDeletes) throw _err('delete', AnyShimStatus.internal, 'injected');
+    if (deleteNotHereIds.contains(objectId)) {
+      throw _err('delete', AnyShimStatus.notFound, 'object is not here');
+    }
     if (deleteNotHere) {
       throw _err('delete', AnyShimStatus.notFound, 'object is not here');
     }
@@ -1264,6 +1267,9 @@ final class FakeSdk implements AnySdk {
   bool failDeletes = false;
 
   /// Every object_delete answers DELETED (it raced another device's).
+  /// Objects whose object_delete answers NOT_FOUND.
+  final deleteNotHereIds = <String>{};
+
   /// Every object_delete answers NOT_FOUND (its tree is not here).
   bool deleteNotHere = false;
 

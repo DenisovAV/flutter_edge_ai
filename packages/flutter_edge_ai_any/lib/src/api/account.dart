@@ -893,7 +893,9 @@ final class AnySyncAccount {
         for (final m in (mans['manifests'] as List? ?? const [])) {
           await delete((m as Map)['id']! as String);
         }
-        if (failures.isEmpty) {
+        // A manifest whose tree is not here (NOT_FOUND) was not deleted
+        // either: the location is not gone, the local files stay.
+        if (failures.isEmpty && notHere == 0) {
           deleteDirectory(_indexDir(location));
           complete = true;
         }

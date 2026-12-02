@@ -774,8 +774,10 @@ final class AnySyncAccount {
       _withCore(location, (core) => core.compact());
 
   /// Deletes [location] for every device: each document of the location (the
-  /// objects of the RAG document type whose location is this one), its
-  /// manifest, then this device's local index files. Deleting objects is the
+  /// objects of the RAG document type whose location is this one) that this
+  /// device has, after a sync round with the peers it can reach, its
+  /// manifest, then this device's local index files. A document this device
+  /// has not received is not deleted: call it where the location is in sync. Deleting objects is the
   /// only way the space gives disk back. No store of the location may be
   /// open in this process ([StateError] otherwise), and none should be open
   /// on other devices: an open store there keeps its local index, and its
@@ -801,6 +803,9 @@ final class AnySyncAccount {
     try {
       final sid = location.spaceId;
       await _resolveSpace(sid);
+      // Best effort: fetch what reachable peers have first. Documents this
+      // device has not received are not deleted (README).
+      await _sdk(syncHeadsJob(sid, _ms(_spaceOpenWait)), spaceId: sid);
       final mans = await _sdk(
         ragManifestsJob(sid, location.indexName),
         spaceId: sid,
@@ -820,6 +825,13 @@ final class AnySyncAccount {
         } on AnySyncClosedException {
           rethrow;
         } on AnySyncException catch (e) {
+          // Gone already (another device, or a concurrent call): done.
+          final c = e.cause;
+          if (c is AnyShimException &&
+              (c.status == AnyShimStatus.deleted ||
+                  c.status == AnyShimStatus.notFound)) {
+            return;
+          }
           failures.add('$id: ${e.message}');
         }
       }

@@ -260,13 +260,13 @@ final class _LocationCore {
       // a duplicate manifest folded since the last open moves them.
       final rc = await _reconcile(c);
       final moved = !_sameRoots(rc, c);
-      final next = grown
+      var next = grown
           ? LocConfig.fromJson(rc.toJson(), schema: _union(rc.schema, schema))
           : rc;
       // Every open of a bound location compares the manifest with this
       // binding and publishes what is missing, FIRST (idempotent), then
       // index_bind, then one state commit: bind's order (D-R8).
-      final manifest = await _sdk(readManifestJob(spaceId, c.manifestId));
+      final manifest = await _sdk(readManifestJob(spaceId, next.manifestId));
       final refusal = manifestConflict(manifest, next, _bindingJson(b));
       if (refusal != null) {
         throw AnySyncConflictException._(
@@ -275,13 +275,16 @@ final class _LocationCore {
           [for (final r in refusal['reasons']! as List) r as String],
         );
       }
-      final (published, _) = await _publishMissing(
+      final (published, manifestId) = await _publishMissing(
         next,
         b,
         manifest: manifest,
         enableText: enableText || textSearch,
         readOnlyOk: true,
       );
+      // A first publish (the location was deleted on another device)
+      // created the manifest: write to it from now on.
+      if (manifestId != next.manifestId) next = next.withManifest(manifestId);
       await _bindIndex(next, enableText: enableText);
       await _idx(
         setStatesJob(handle, {
@@ -562,11 +565,11 @@ final class _LocationCore {
   /// The config with the registry's winners and the canonical manifest:
   /// a fork or duplicate manifests are merged first (any device may; a
   /// reader's merge writes nothing and changes nothing). A manifest that is
-  /// gone (deleteLocation elsewhere) keeps the stored id.
+  /// gone (deleteLocation elsewhere) leaves the id empty.
   Future<LocConfig> _reconcile(LocConfig c) async {
     var bundles = await _readBundles();
     if (!_installed(bundles)) return c;
-    var mans = await _manifests();
+    var mans = await _sdk(ragManifestsJob(spaceId, location.indexName));
     if (_needsMerge(bundles, mans)) {
       final r = await _sdk(ragMergeJob(spaceId));
       final errors = r['errors'] as List? ?? const [];
@@ -577,7 +580,7 @@ final class _LocationCore {
         );
       }
       bundles = await _readBundles();
-      mans = await _manifests();
+      mans = await _sdk(ragManifestsJob(spaceId, location.indexName));
     }
     final loc = ((bundles['location']! as Map)['winner']! as Map);
     final doc = ((bundles['document']! as Map)['winner']! as Map);
@@ -585,7 +588,9 @@ final class _LocationCore {
       docRoot: doc['rootId']! as String,
       locRoot: loc['rootId']! as String,
       tombColl: loc['tombstones']! as String,
-      manifestId: mans['canonical'] as String? ?? c.manifestId,
+      // No live manifest (deleteLocation on some device): the next open
+      // publishes a new one.
+      manifestId: mans['canonical'] as String? ?? '',
     );
     return _sameRoots(next, c) ? c : next;
   }
@@ -1092,9 +1097,23 @@ final class _LocationCore {
     }
   });
 
+  /// Tombstones live on the manifest: with none (the location was deleted
+  /// on another device while this store was open) a remove or clear has
+  /// nowhere to go until the location is opened again, which publishes it.
+  void _requireManifest(LocConfig c) {
+    if (c.manifestId.isEmpty) {
+      throw AnySyncException(
+        '${location.value} was deleted on another device: close and reopen '
+        'it to publish it again before removing from it.',
+        retryable: true,
+      );
+    }
+  }
+
   /// Remove (design §2.3): a tombstone rev, then the local delete, then
   /// this device's older objects of the key.
   Future<void> remove(String key) => _write((c) async {
+    _requireManifest(c);
     final rev = await _idx(allocateWriteRevJob(handle, account._nowMs()));
     await _sdkWrite(
       recordsModifyJob(spaceId, c.manifestId, c.tombColl, [
@@ -1117,6 +1136,7 @@ final class _LocationCore {
   /// Clear (design §2.3): a clear rev, one local transaction, then the
   /// mapped objects below it.
   Future<void> clear() => _write((c) async {
+    _requireManifest(c);
     final rev = await _idx(allocateWriteRevJob(handle, account._nowMs()));
     await _sdkWrite(
       recordsModifyJob(spaceId, c.manifestId, c.tombColl, [

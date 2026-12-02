@@ -1266,3 +1266,48 @@ func TestRagMergeFmtWinsAndCorrupt(t *testing.T) {
 		t.Fatalf("merge with a malformed loser manifest: %+v %v", r, err)
 	}
 }
+
+// The write that fills a call's maxMoves is the creation of a winner
+// manifest: the call still records a cursor, and the next one resumes
+// there and copies the loser manifests into it.
+func TestRagMergeCreationFillsThePage(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "createpage")
+	ids := mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	lreq := ragLocationBundle()
+	lreq.Id, lreq.XKey = "test.loser.location", "test.loser.location"
+	lb, _, err := sp.Bundles().Ensure(a.ctx, lreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	L := lb.RootId
+	testExtraLosers[ragLocationBundleId] = []string{L}
+	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	for i := 0; i < 2; i++ {
+		mkManifest(t, a, sid, L, "main", leaf("fields", fmt.Sprintf("f%d-string", i), map[string]any{"fmt": 1}))
+	}
+	r, err := a.ragMerge(sid, mergeReq(t, map[string]any{"maxMoves": 1}))
+	if err != nil || !r.ManifestCreated || !r.More || r.Next == "" {
+		t.Fatalf("the creating call: %+v %v", r, err)
+	}
+	next := r.Next
+	for calls := 0; r.More; calls++ {
+		if r, err = a.ragMerge(sid, mergeReq(t, map[string]any{"maxMoves": 1, "after": next})); err != nil || len(r.Errors) != 0 {
+			t.Fatalf("merge: %+v %v", r, err)
+		}
+		if r.More && r.Next == next {
+			t.Fatalf("more without a new cursor: %+v", r)
+		}
+		next = r.Next
+		if calls > 10 {
+			t.Fatal("never finished")
+		}
+	}
+	c, _, _ := manifests(t, a, sid, "main")
+	f := props(t, a, sid, c.(string), "fields")["fields"].(map[string]any)
+	if f["f0-string"] == nil || f["f1-string"] == nil {
+		t.Fatalf("the created manifest after the pass: %v", f)
+	}
+	_ = ids
+}

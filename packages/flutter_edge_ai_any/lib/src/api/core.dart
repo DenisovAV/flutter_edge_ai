@@ -1040,6 +1040,8 @@ final class _LocationCore {
   void _reportRejected(PageOutcome o) {
     if (o.rejected.isEmpty) return;
     _rejectedInLastPull = true;
+    // A merge error stays the one reported until a merge succeeds.
+    if (_mergeFailed) return;
     _recordError(
       'the index refused vectors of ${o.rejected.length} object(s): '
       '${o.rejected.values.first}',

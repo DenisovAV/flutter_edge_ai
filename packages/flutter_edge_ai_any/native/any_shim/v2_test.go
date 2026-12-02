@@ -1054,3 +1054,97 @@ func TestRagMergeLeafFormats(t *testing.T) {
 		t.Fatalf("the canonical leaf after the merge: %v, want fmt 2", p)
 	}
 }
+
+// A winner copy another device made (same doc) is reused: it gets the
+// vector leaves it lacks, and while the original has a body the copy's
+// body has not arrived, the original stays (pending) so the copy never
+// gets two.
+func TestRagMergeReusedCopy(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "reuse")
+	ids := mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	dreq := ragDocumentBundle()
+	dreq.Id, dreq.XKey = "test.loser.document", "test.loser.document"
+	db, _, err := sp.Bundles().Ensure(a.ctx, dreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	D := db.RootId
+	testExtraLosers[ragDocumentBundleId] = []string{D}
+	t.Cleanup(func() { delete(testExtraLosers, ragDocumentBundleId) })
+	const docv = `{"fmt":1,"loc":"n","key":"k","rev":5,"content":"one"}`
+	old, err := patch(a, sid, map[string]any{"create": map[string]any{"type": D}},
+		[]any{map[string]any{"xkey": "doc", "value": docv}, leaf("vecs", "h1", map[string]any{"dim": 2})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := setBody(a.ctx, sp, old["id"].(string), "one"); err != nil {
+		t.Fatal(err)
+	}
+	copyR, err := patch(a, sid, map[string]any{"create": map[string]any{"type": ids.doc}},
+		[]any{map[string]any{"xkey": "doc", "value": docv}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cid := copyR["id"].(string)
+	r, err := a.ragMerge(sid, "")
+	if err != nil || len(r.Errors) != 0 || r.DocumentsMoved != 0 || r.Pending != 1 {
+		t.Fatalf("merge while the copy's body has not arrived: %+v %v", r, err)
+	}
+	if st, _, _ := objectState(a.ctx, sp, old["id"].(string)); st != "ok" {
+		t.Fatalf("the original is %s before the copy's body arrived", st)
+	}
+	if p := props(t, a, sid, cid, "vecs")["vecs"].(map[string]any); p["h1"] == nil {
+		t.Fatalf("the reused copy did not get the vector leaf: %v", p)
+	}
+	if n, _ := sp.Query(cid, editor.Dataset).Count(a.ctx); n != 0 {
+		t.Fatalf("a body was written to the reused copy: %d blocks", n)
+	}
+	// The other device's body arrives: the original goes.
+	if err := setBody(a.ctx, sp, cid, "one"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := a.ragMerge(sid, ""); err != nil || r.DocumentsMoved != 1 || r.Pending != 0 {
+		t.Fatalf("merge after the body arrived: %+v %v", r, err)
+	}
+	if c, _ := typedObjects(a.ctx, sp, ids.doc, nil); len(c) != 1 {
+		t.Fatalf("winner copies %v", c)
+	}
+}
+
+// A reused copy whose values do not check is an error; the original stays.
+func TestRagMergeReusedCopyChecked(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "reusecheck")
+	ids := mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	dreq := ragDocumentBundle()
+	dreq.Id, dreq.XKey = "test.loser.document", "test.loser.document"
+	db, _, err := sp.Bundles().Ensure(a.ctx, dreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testExtraLosers[ragDocumentBundleId] = []string{db.RootId}
+	t.Cleanup(func() { delete(testExtraLosers, ragDocumentBundleId) })
+	const docv = `{"fmt":1,"loc":"n","key":"k","rev":5}`
+	old, err := patch(a, sid, map[string]any{"create": map[string]any{"type": db.RootId}}, []any{map[string]any{"xkey": "doc", "value": docv}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := patch(a, sid, map[string]any{"create": map[string]any{"type": ids.doc}}, []any{map[string]any{"xkey": "doc", "value": docv}}); err != nil {
+		t.Fatal(err)
+	}
+	orig := checkLandedHook
+	checkLandedHook = func(context.Context, space.Space, string, string, []resolvedOp) error {
+		return withCode(codeRefused, "injected")
+	}
+	r, err := a.ragMerge(sid, "")
+	checkLandedHook = orig
+	if err != nil || len(r.Errors) != 1 || r.DocumentsMoved != 0 {
+		t.Fatalf("merge with a refused reused copy: %+v %v", r, err)
+	}
+	if st, _, _ := objectState(a.ctx, sp, old["id"].(string)); st != "ok" {
+		t.Fatalf("the original is %s", st)
+	}
+}

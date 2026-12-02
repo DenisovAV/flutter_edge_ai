@@ -223,8 +223,10 @@ type installedBundle struct {
 
 // waitIndexForEnsure bounds the SDK's convergence gate before an install.
 // The caller has already run its own gate (a converged round with a peer,
-// or the creator's exception); this is the SDK's own, kept short because
-// an index never seeded blocks it while offline.
+// or the creator's exception); this is the SDK's own. On an index this
+// device seeded (a space it created) it returns at once; on a joined space
+// it waits for the space's index to converge, which offline it never does,
+// hence the short bound (a deadline is "not synced", never an install).
 var waitIndexForEnsure = 2 * time.Second
 
 // waitIndexSyncedHook is Space.WaitIndexSynced; tests replace it.

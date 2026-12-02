@@ -428,7 +428,7 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 // not made twice. A copy whose values did not all land is deleted again
 // and the old object kept. A document whose doc has not arrived yet is
 // skipped (false).
-func moveDocument(ctx context.Context, sp space.Space, id, from string, to bundleIds) (bool, error) {
+func moveDocument(ctx context.Context, sp space.Space, id, from string, to bundleIds, winnerDocs func() (map[string]string, error)) (bool, error) {
 	row, err := sp.Objects().Get(ctx, id)
 	if err != nil {
 		if st, _, gerr := objectState(ctx, sp, id); gerr == nil && st == "deleted" {
@@ -441,22 +441,70 @@ func moveDocument(ctx context.Context, sp space.Space, id, from string, to bundl
 		return false, nil
 	}
 	docProp, vecsProp := to.Properties["doc"], to.Properties["vecs"]
-	existing, err := typedObjects(ctx, sp, to.RootId, map[string]any{to.RootId + "." + docProp: string(doc)})
+	srcVecs := row.Get(from, bundlePropId(from, "vecs"))
+	var leafOps []resolvedOp
+	if srcVecs != nil && srcVecs.Type() == anyenc.TypeObject {
+		obj, _ := srcVecs.Object()
+		obj.Visit(func(k []byte, _ *anyenc.Value) {
+			leafOps = append(leafOps, resolvedOp{propId: vecsProp, leaf: string(k), xkey: "vecs"})
+		})
+	}
+	ops := append([]resolvedOp{{propId: docProp, xkey: "doc"}}, leafOps...)
+	wd, err := winnerDocs()
 	if err != nil {
 		return false, err
 	}
-	var nid string
-	if len(existing) > 0 {
-		nid = existing[0]
+	nid, reused := wd[string(doc)]
+	if reused {
+		// A copy an interrupted merge here, or another device's merge,
+		// made: give it the vector leaves it lacks, then check it as a new
+		// copy is checked.
+		crow, err := sp.Objects().Get(ctx, nid)
+		if err != nil {
+			return false, err
+		}
+		var set []space.Op
+		if srcVecs != nil && srcVecs.Type() == anyenc.TypeObject {
+			obj, _ := srcVecs.Object()
+			obj.Visit(func(k []byte, v *anyenc.Value) {
+				if crow.Get(to.RootId, vecsProp, string(k)) == nil {
+					set = append(set, space.Op{Type: space.OpSet, Path: to.RootId + "." + vecsProp + "." + string(k), Value: goValue(v)})
+				}
+			})
+		}
+		if len(set) > 0 {
+			r, err := sp.Modify(ctx, space.ModifyBatch{ObjectId: nid, Dataset: objectsDataset,
+				Records: []space.RecordModify{{Id: nid, Upsert: true, Ops: set}}})
+			if err != nil {
+				return false, writeErr(err)
+			}
+			if err := rejectionsErr(r.Rejections); err != nil {
+				return false, err
+			}
+		}
+		if err := checkLandedHook(ctx, sp, nid, to.RootId, ops); err != nil {
+			return false, err
+		}
+		// A body the other device wrote to its copy may not have arrived:
+		// writing one here would give the copy two. The original stays until
+		// it has (pending).
+		srcBody, err := sp.Query(id, editor.Dataset).Count(ctx)
+		if err != nil {
+			return false, err
+		}
+		if srcBody > 0 {
+			n, err := sp.Query(nid, editor.Dataset).Count(ctx)
+			if err != nil {
+				return false, err
+			}
+			if n == 0 {
+				return false, nil
+			}
+		}
 	} else {
 		vals := map[string]any{docProp: string(doc)}
-		ops := []resolvedOp{{propId: docProp, xkey: "doc"}}
-		if v := row.Get(from, bundlePropId(from, "vecs")); v != nil && v.Type() == anyenc.TypeObject {
-			vals[vecsProp] = goValue(v)
-			obj, _ := v.Object()
-			obj.Visit(func(k []byte, _ *anyenc.Value) {
-				ops = append(ops, resolvedOp{propId: vecsProp, leaf: string(k), xkey: "vecs"})
-			})
+		if srcVecs != nil && srcVecs.Type() == anyenc.TypeObject {
+			vals[vecsProp] = goValue(srcVecs)
 		}
 		nid, err = sp.Objects().Create(ctx, space.CreateObjectOpts{Type: to.RootId,
 			InitialProperties: map[string]map[string]any{to.RootId: vals}})
@@ -469,14 +517,38 @@ func moveDocument(ctx context.Context, sp space.Space, id, from string, to bundl
 			}
 			return false, err
 		}
-	}
-	if err := copyBody(ctx, sp, id, nid, doc); err != nil {
-		return false, fmt.Errorf("body of %s: %w", id, err)
+		wd[string(doc)] = nid
+		if err := copyBody(ctx, sp, id, nid, doc); err != nil {
+			return false, fmt.Errorf("body of %s: %w", id, err)
+		}
 	}
 	if err := sp.Objects().Delete(ctx, id); err != nil && !errors.Is(err, space.ErrObjectDeleted) {
 		return false, writeErr(err)
 	}
 	return true, nil
+}
+
+// winnerDocIndex lists the winner-typed documents by doc value, once per
+// merge call (not a query per moved document).
+func winnerDocIndex(ctx context.Context, sp space.Space, to bundleIds) func() (map[string]string, error) {
+	var m map[string]string
+	return func() (map[string]string, error) {
+		if m != nil {
+			return m, nil
+		}
+		rows, err := sp.QueryObjects().Filter(map[string]any{"any.type": to.RootId}).Sort("id").All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		m = map[string]string{}
+		for _, r := range rows {
+			d := string(r.GetStringBytes(to.RootId, to.Properties["doc"]))
+			if _, ok := m[d]; d != "" && !ok {
+				m[d] = string(r.GetStringBytes("id"))
+			}
+		}
+		return m, nil
+	}
 }
 
 // copyBody gives dst the editor body src has, written from the doc's
@@ -670,6 +742,7 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 
 	// Documents under every claimed document root but the winner.
 	if doc.Installed {
+		winnerDocs := winnerDocIndex(ctx, sp, *doc.Winner)
 		for _, r := range doc.Roots {
 			if r == doc.Winner.RootId {
 				continue
@@ -687,7 +760,7 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 					break
 				}
 				res.Next = key.String()
-				moved, err := moveDocument(ctx, sp, id, r, *doc.Winner)
+				moved, err := moveDocument(ctx, sp, id, r, *doc.Winner, winnerDocs)
 				if err != nil {
 					note(docLoc(ctx, sp, id, r), err, "document %s", id)
 					continue

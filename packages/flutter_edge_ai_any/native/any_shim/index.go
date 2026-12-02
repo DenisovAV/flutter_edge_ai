@@ -1296,7 +1296,7 @@ type gcStats struct {
 
 // gc drops orphan generations in bounded steps. A step is one write
 // transaction on one orphan collection: it deletes rows one by one until
-// about half the budget, less what committing them will take as last
+// about a quarter of the budget, less what committing them will take as last
 // measured, has passed (one row at least), then commits; an emptied
 // collection is dropped. Steps repeat until the budget has passed, so a
 // call takes about the budget (plus one commit before the cost is known). Readers are
@@ -1316,7 +1316,10 @@ func (x *localIndex) gcWithStats(budget time.Duration) (bool, gcStats, error) {
 	defer func() { x.gcTiming = nil }()
 	start := time.Now()
 	deadline := start.Add(budget)
-	slice := max(budget/2, time.Millisecond)
+	// Quarter-budget steps: the commit cost a step predicts comes from the
+	// step before, so a wrong guess costs one short step, not half the
+	// budget (Windows CI: commits 3 ms a row after a 2 ms guess).
+	slice := max(budget/4, time.Millisecond)
 	// A step starts only with at least minGcStep left (the first always
 	// runs) and never runs past the deadline.
 	const minGcStep = 5 * time.Millisecond

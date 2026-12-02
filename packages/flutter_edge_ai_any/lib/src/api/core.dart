@@ -811,13 +811,15 @@ final class _LocationCore {
       _retry = null;
       _clearError();
     } catch (e) {
-      _recordError('$e');
-      if (e is AnySyncException && !e.retryable) {
-        // A 0.1 location (or another refusal no retry changes): stop, no
-        // backoff loop; an app's pull or a reopen asks again.
+      if (e is _V1Refusal) {
+        // A 0.1 location: no retry changes that, so no backoff loop. An
+        // app's pull (which restarts the follower when it succeeds) or a
+        // reopen asks again. Any other error keeps the follower going.
+        _recordError('follower stopped: $e');
         stopFollower();
         return;
       }
+      _recordError('$e');
       _failures++;
       final secs = _failures >= 7 ? 60 : 1 << (_failures - 1);
       _retry?.cancel();
@@ -836,6 +838,8 @@ final class _LocationCore {
   /// clears the follower's error and backoff (D-R11).
   Future<AnySyncPull> manualPull() async {
     final r = await pull();
+    // A follower a 0.1 refusal stopped goes again once a pull succeeds.
+    _startFollower();
     _failures = 0;
     _retry?.cancel();
     _retry = null;
@@ -1462,7 +1466,7 @@ final class _LocationCore {
 /// A location flutter_edge_ai_any 0.1 wrote: 0.2 neither opens nor
 /// migrates it.
 AnySyncException _v1RefusalOf(AnySyncLocation location, String what) =>
-    AnySyncException(
+    _V1Refusal(
       '${location.value} was written by flutter_edge_ai_any 0.1 '
       '(flutter_edge_ai.rag.location/v1), detected by $what; 0.2 cannot open '
       'it and does not migrate it. Use a new location (another index name or '
@@ -1502,3 +1506,9 @@ AnySyncNotReadyException? _notReadyFromNotFound(
 
 /// One object a merge could not fold (any_shim.h rag_merge errors).
 typedef _MergeError = ({int code, String? loc, String message});
+
+/// The 0.1 refusal, told apart from other non-retryable errors: only it
+/// stops the follower.
+final class _V1Refusal extends AnySyncException {
+  const _V1Refusal(super.message, {required super.retryable});
+}

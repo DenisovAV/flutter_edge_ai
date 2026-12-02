@@ -237,6 +237,10 @@ The native suites skip, with the reason, when no ABI-3 library is loadable.
   install's definitions stay in the space for good (a few objects); its
   documents and manifests are copied to the winner, also ones written
   under it later.
+- A document of a losing install that cannot move yet (its data, or the
+  body of the winner's copy, has not arrived) keeps every pull running a
+  whole merge pass until it does; `locationStatus().pendingMoves` counts
+  them. One that never arrives keeps it so.
 - `deleteLocation` deletes only the documents the device it runs on has.
 - ~33-37 MB per ABI (12-13 MB compressed).
 - The body format is `any`'s editor module, copied from `any` v0.4.1

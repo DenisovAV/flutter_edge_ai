@@ -638,6 +638,7 @@ final class _LocationCore {
           ),
       ]);
       pending = (r['pending'] as int?) ?? 0;
+      pendingMoves = pending;
       if (r['more'] == true) {
         final progress =
             ((r['manifestsCopied'] as int?) ?? 0) +
@@ -684,6 +685,9 @@ final class _LocationCore {
       );
     }
   }
+
+  /// Loser documents the last merge could not move yet (locationStatus).
+  int pendingMoves = 0;
 
   static const _mergeMarkKey = 'mergeMark';
   static const _mergeMoves = 50;
@@ -1403,6 +1407,7 @@ final class _LocationCore {
       lastSupersedeError: lastSupersedeError,
       eventsDownSince: account._eventsDownSince,
       eventsDownError: account._eventsDownError,
+      pendingMoves: pendingMoves,
     );
   }
 

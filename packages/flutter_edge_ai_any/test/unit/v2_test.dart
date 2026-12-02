@@ -360,6 +360,24 @@ void main() {
       );
     });
 
+    test(
+      'a move waiting for its doc shows in locationStatus().pendingMoves',
+      () async {
+        final (a, loc, s) = await one();
+        final i = await openVectors(a, loc);
+        await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+        expect((await a.locationStatus(loc)).pendingMoves, 0);
+        s.claimLoser(doc: 'docloser');
+        // A loser document whose doc has not arrived yet.
+        final half = FakeObject('zzz-waiting', 'docloser')
+          ..leaves['vecs'] = {'p': FakeVal(<String, Object?>{})};
+        s.objects[half.id] = half;
+        s.change(half.id);
+        await a.pull(loc);
+        expect((await a.locationStatus(loc)).pendingMoves, 1);
+      },
+    );
+
     test('a document under a forked type is moved to the winner and '
         'indexed', () async {
       final (a, loc, s) = await one();

@@ -784,14 +784,18 @@ final class AnySyncAccount {
   /// drops the rows, refuses removes until it is reopened, and its next open
   /// publishes the location again.
   ///
-  /// Idempotent: a call after a partial one finishes it. It throws an
-  /// [AnySyncException] with `retryable: true` after the pass, keeping the
-  /// manifests and the local files, when a delete failed or an object was
-  /// not here yet; and, after deleting what it found, when no peer could be
-  /// reached (unless this device created the space and never synced it).
-  /// A location written by flutter_edge_ai_any 0.1 is refused
-  /// ([AnySyncException], not retryable).
-  Future<void> deleteLocation(AnySyncLocation location) async {
+  /// Idempotent: a call after a partial one finishes it. The result says
+  /// what it did: [AnySyncLocationDeletion.complete] when the manifests and
+  /// the local files were deleted too (every document this device knows
+  /// was), and [AnySyncLocationDeletion.reachedPeer] whether this device
+  /// had converged with a peer first, so documents only other devices had
+  /// were deleted as well. Not complete: the manifests and the local files
+  /// stay, and a later call finds the location again. It throws only when
+  /// the call itself fails (a closed or suspended account, a read-only
+  /// member, a read that failed).
+  Future<AnySyncLocationDeletion> deleteLocation(
+    AnySyncLocation location,
+  ) async {
     _checkOpen();
     final key = location.value;
     if (_cores.containsKey(key) ||
@@ -878,35 +882,27 @@ final class AnySyncAccount {
       final now = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
       final w = (now['winner'] as Map?)?['rootId'] as String?;
       if (w != null) await deleteUnder(w);
-      if (failures.isNotEmpty || notHere > 0) {
-        // The manifests stay: a later call finds the location by them.
-        throw AnySyncException(
-          'deleteLocation(${location.value}): $deleted deleted, '
-          '${failures.length} failed, $notHere not on this device yet'
-          '${failures.isEmpty ? '' : ' (first failure: ${failures.first})'}; '
-          'peer reached: $reached. Call it again.',
-          retryable: true,
-        );
+      var complete = false;
+      if (failures.isEmpty && notHere == 0) {
+        // Every document of the location this device knows is gone: the
+        // manifests, then the local files. Otherwise both stay, so a later
+        // call finds the location again.
+        for (final m in (mans['manifests'] as List? ?? const [])) {
+          await delete((m as Map)['id']! as String);
+        }
+        if (failures.isEmpty) {
+          deleteDirectory(_indexDir(location));
+          complete = true;
+        }
       }
-      for (final m in (mans['manifests'] as List? ?? const [])) {
-        await delete((m as Map)['id']! as String);
-      }
-      if (failures.isNotEmpty) {
-        throw AnySyncException(
-          'deleteLocation(${location.value}): ${failures.length} manifest(s) '
-          'not deleted, first: ${failures.first}. Call it again.',
-          retryable: true,
-        );
-      }
-      deleteDirectory(_indexDir(location));
-      if (!reached) {
-        throw AnySyncException(
-          'deleteLocation(${location.value}): $deleted deleted, but no peer '
-          'was reached: documents this device has not received may remain. '
-          'Call it again with a peer reachable.',
-          retryable: true,
-        );
-      }
+      return AnySyncLocationDeletion._(
+        reachedPeer: reached,
+        deleted: deleted,
+        notHere: notHere,
+        failed: failures.length,
+        firstFailure: failures.isEmpty ? null : failures.first,
+        complete: complete,
+      );
     } finally {
       _deleting.remove(key);
     }

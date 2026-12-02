@@ -37,6 +37,7 @@ export 'src/api/any_sync.dart'
         AnySyncLocalIndexErrorKind,
         AnySyncLocalIndexException,
         AnySyncLocation,
+        AnySyncLocationDeletion,
         AnySyncLocationStatus,
         AnySyncManifest,
         AnySyncManifestProfile,

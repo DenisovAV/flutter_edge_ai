@@ -579,6 +579,46 @@ final class AnySyncCompaction {
   final int bodiesRepaired;
 }
 
+/// What `deleteLocation` did.
+@experimental
+final class AnySyncLocationDeletion {
+  AnySyncLocationDeletion._({
+    required this.reachedPeer,
+    required this.deleted,
+    required this.notHere,
+    required this.failed,
+    required this.firstFailure,
+    required this.complete,
+  });
+
+  /// This device converged with a peer before the pass (or created the
+  /// space and never met one): what only other devices had was here and
+  /// deleted too. False: documents this device never received may remain.
+  final bool reachedPeer;
+
+  /// Objects deleted by this call.
+  final int deleted;
+
+  /// Documents of the location listed here whose data has not arrived:
+  /// not deleted.
+  final int notHere;
+
+  /// Deletes that failed, and the first failure's message.
+  final int failed;
+  final String? firstFailure;
+
+  /// The location's manifests and this device's index files were deleted:
+  /// nothing of the location that this device knows of is left. False: they
+  /// stay, and a later call finds the location again.
+  final bool complete;
+
+  @override
+  String toString() =>
+      'AnySyncLocationDeletion(complete: $complete, reachedPeer: '
+      '$reachedPeer, deleted: $deleted, notHere: $notHere, failed: $failed'
+      '${firstFailure == null ? '' : ', first failure: $firstFailure'})';
+}
+
 /// An account's lifecycle state.
 @experimental
 enum AnySyncAccountState { open, suspended, closed }

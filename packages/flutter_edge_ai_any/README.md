@@ -51,15 +51,17 @@ Another device of the same account finds the space with
 `account.spaces(sync: true)` and opens the same location.
 
 `account.deleteLocation(location)` deletes a location's documents, then its
-manifest and this device's index files. It first syncs with the peers it can
-reach, and deletes only the documents this device has, so call it on a
-device where the location is in sync. When something was not deleted (a
-failed delete, a document not on this device yet) the manifest and the
-files stay and a retryable `AnySyncException` gives the counts; with no
-peer reached it deletes what it has and then says so. Close its stores in
-this process first. A store still open on another device drops the rows,
-refuses removes until it is reopened, and its next open publishes the
-location again.
+manifest and this device's index files, and returns an
+`AnySyncLocationDeletion`. It first syncs with the peers it can reach, and
+deletes only the documents this device has, so call it on a device where
+the location is in sync: `reachedPeer` says whether it had converged with a
+peer first. `complete` is false when a delete failed (`failed`,
+`firstFailure`) or a document had not arrived (`notHere`): then the
+manifest and the files stay, and a later call finds the location again. It
+throws only when the call itself fails (a closed or suspended account, a
+read-only member). Close its stores in this process first. A store still
+open on another device drops the rows, refuses removes until it is
+reopened, and its next open publishes the location again.
 
 **Upgrading from 0.1.** 0.2 opens a 0.1 data directory, but after that 0.1
 cannot open it again (the SDK's database moves to a newer format; 0.1 then

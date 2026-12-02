@@ -610,25 +610,25 @@ void main() {
       await expectLater(a.deleteLocation(loc), throwsStateError);
     });
 
-    test('a failed delete keeps the local files and is retryable; a second '
-        'call finishes', () async {
+    test('a failed delete keeps the manifest and the local files and is '
+        'reported; a second call finishes', () async {
       final (a, loc, s) = await one();
       final i = await openVectors(a, loc);
       await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
       await i.dispose();
       final sdk = w.runtimeOf('a').sdkImpl;
       sdk.failDeletes = true;
-      await expectLater(
-        a.deleteLocation(loc),
-        throwsA(
-          isA<AnySyncException>().having((e) => e.retryable, 'r', isTrue),
-        ),
-      );
+      final r = await a.deleteLocation(loc);
+      expect(r.failed, 1);
+      expect(r.firstFailure, contains('injected'));
+      expect(r.complete, isFalse);
       expect(docObjects(s), hasLength(1));
       // A document left: the manifest stays, so a later call finds it.
       expect(manifestsOf(s, 'n'), hasLength(1));
       sdk.failDeletes = false;
-      await a.deleteLocation(loc);
+      final again = await a.deleteLocation(loc);
+      expect(again.complete, isTrue);
+      expect(again.deleted, 2); // the document, then the manifest
       expect(docObjects(s), isEmpty);
       expect(manifestsOf(s, 'n'), isEmpty);
     });
@@ -641,14 +641,8 @@ void main() {
       await i.dispose();
       final half = FakeObject('zzz-half', docRoot); // no typed row yet
       s.objects[half.id] = half;
-      await expectLater(
-        a.deleteLocation(loc),
-        throwsA(
-          isA<AnySyncException>()
-              .having((e) => e.retryable, 'retryable', isTrue)
-              .having((e) => e.message, 'message', contains('1 not on')),
-        ),
-      );
+      final r = await a.deleteLocation(loc);
+      expect((r.notHere, r.complete), (1, false));
       expect(docObjects(s).map((o) => o.id), ['zzz-half']);
       expect(manifestsOf(s, 'n'), hasLength(1));
     });
@@ -659,14 +653,8 @@ void main() {
       await p.sync();
       await p.ib.dispose();
       w.net.unlink(p.da, p.db);
-      await expectLater(
-        p.b.deleteLocation(p.loc),
-        throwsA(
-          isA<AnySyncException>()
-              .having((e) => e.retryable, 'retryable', isTrue)
-              .having((e) => e.message, 'message', contains('no peer')),
-        ),
-      );
+      final r = await p.b.deleteLocation(p.loc);
+      expect((r.reachedPeer, r.complete), (false, true));
       expect(docObjects(p.sb), isEmpty);
       expect(manifestsOf(p.sb, 'n'), isEmpty);
     });
@@ -678,16 +666,7 @@ void main() {
       await p.sync();
       await p.ib.dispose();
       p.db.neverConverges = true;
-      await expectLater(
-        p.b.deleteLocation(p.loc),
-        throwsA(
-          isA<AnySyncException>().having(
-            (e) => e.message,
-            'message',
-            contains('no peer'),
-          ),
-        ),
-      );
+      expect((await p.b.deleteLocation(p.loc)).reachedPeer, isFalse);
     });
 
     test(
@@ -761,14 +740,8 @@ void main() {
       await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
       await i.dispose();
       w.runtimeOf('a').sdkImpl.deleteNotHere = true;
-      await expectLater(
-        a.deleteLocation(loc),
-        throwsA(
-          isA<AnySyncException>()
-              .having((e) => e.retryable, 'retryable', isTrue)
-              .having((e) => e.message, 'message', contains('1 not on')),
-        ),
-      );
+      final r = await a.deleteLocation(loc);
+      expect((r.deleted, r.notHere, r.complete), (0, 1, false));
       expect(manifestsOf(s, 'n'), hasLength(1));
     });
 

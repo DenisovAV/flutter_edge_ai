@@ -418,6 +418,7 @@ final class AnySyncLocationStatus {
     required this.lastSupersedeError,
     required this.eventsDownSince,
     required this.eventsDownError,
+    required this.pendingMoves,
   });
 
   /// Rows in the local index.
@@ -486,6 +487,11 @@ final class AnySyncLocationStatus {
   final DateTime? eventsDownSince;
   final String? eventsDownError;
 
+  /// Documents of a losing install the last merge here could not move yet
+  /// (their data, or the body of the winner's copy, has not arrived). While
+  /// any is pending every pull runs a whole merge pass.
+  final int pendingMoves;
+
   /// The follower's last background failure, until a pull succeeds.
   final String? lastFollowerError;
   final DateTime? lastFollowerErrorAt;
@@ -501,6 +507,7 @@ final class AnySyncLocationStatus {
     String? lastSupersedeError,
     DateTime? eventsDownSince,
     String? eventsDownError,
+    int pendingMoves = 0,
   }) {
     final raw = ((j['unindexable'] as Map?) ?? const {}).cast<String, int>();
     final typed = <AnySyncUnindexableReason, int>{};
@@ -556,6 +563,7 @@ final class AnySyncLocationStatus {
       lastSupersedeError: lastSupersedeError,
       eventsDownSince: eventsDownSince,
       eventsDownError: eventsDownError,
+      pendingMoves: pendingMoves,
     );
   }
 }

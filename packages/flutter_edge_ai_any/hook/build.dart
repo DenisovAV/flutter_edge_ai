@@ -43,7 +43,22 @@ const _releaseBase =
 /// SHA256 of each published archive (`checksums_any_shim.txt` on the
 /// release carries the same). A registered checksum promises the platform:
 /// a missing or mismatching archive then fails the build.
-const Map<String, String> _checksums = {};
+const Map<String, String> _checksums = {
+  'any-shim-android_arm64.tar.gz':
+      'cc83f19c5d4a4c9b845ba4fa8c0267a2bbecb737e9c56ad377d91b021d8098c6',
+  'any-shim-ios_arm64.tar.gz':
+      '70befb506f3c87f117056b7c17dfbf1af1377d59857d917ff221f486981e8b71',
+  'any-shim-ios_sim_arm64.tar.gz':
+      'a594e5ad35ac263286f3c101688dd2398d950a343ed67ee0052d12be180d811d',
+  'any-shim-linux_arm64.tar.gz':
+      'a064cb08320862676c74d54534da43a760fe8ab3b4286390d16ecfb063d38691',
+  'any-shim-linux_x86_64.tar.gz':
+      'c3061d3e2267215fbed6de5d9706330f191c7e097166b139bd1945826a70d425',
+  'any-shim-macos_arm64.tar.gz':
+      'ab5b71d34a19ee0ef0a1609b7f75ca7e7ea7d03e2de83f19ee59834b8ce985d8',
+  'any-shim-windows_x86_64.tar.gz':
+      '550e29c2ab6e62b77671fdbd6433e9ccf9244da9f8bf2d301ddc1ce22cb85e80',
+};
 
 String _archiveName(String dirName) => 'any-shim-$dirName.tar.gz';
 

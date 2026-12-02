@@ -10,7 +10,7 @@
     "flutter_edge_ai_speech": "0.7.0"
   },
   "native": "d94c23c97f86fd2b30b597d2a9fdde08c526060457ac36a8b3b4fa77c7e6f680",
-  "log_sha256": "8b1c24f201dd00ba01611d93d28ed7cfa63a0d143ca1329d86cf8b460740308b",
+  "log_sha256": "ed8cc6d285514d246716b743276543b1a57dc6b77df37eba7ecba956bda3fea2",
   "log_url": null,
   "cells": {
     "embeddinggemma-2-740m/generic": {
@@ -61,8 +61,7 @@
     },
     "gemma-3-1b-it/q4-ekv4096": {
       "cpu": [
-        "text",
-        "tool call"
+        "text"
       ],
       "gpu": [
         "seeded sampling",

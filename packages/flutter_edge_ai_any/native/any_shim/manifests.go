@@ -179,8 +179,31 @@ var mergeMidPassHook func()
 
 // mergeKey orders a merge pass: the manifests by index name and id, then
 // the loser documents by root and id. A cursor is the key of the last
-// item a call finished.
-func mergeKey(phase, a, b string) string { return phase + "\x1f" + a + "\x1f" + b }
+// item a call finished, sent as a JSON array and compared as a tuple (an
+// index name may hold any character).
+type mergeKey [3]string
+
+func (k mergeKey) after(c mergeKey) bool {
+	for i := range k {
+		if k[i] != c[i] {
+			return k[i] > c[i]
+		}
+	}
+	return false
+}
+
+func (k mergeKey) String() string {
+	b, _ := json.Marshal([]string{k[0], k[1], k[2]})
+	return string(b)
+}
+
+func parseMergeKey(s string) (mergeKey, error) {
+	var a []string
+	if err := json.Unmarshal([]byte(s), &a); err != nil || len(a) != 3 {
+		return mergeKey{}, invalid("after %q is not a cursor rag_merge returned", s)
+	}
+	return mergeKey{a[0], a[1], a[2]}, nil
+}
 
 const (
 	defaultMergeMoves = 50
@@ -203,7 +226,9 @@ func mergeMark(ctx context.Context, sp space.Space, loc, doc installedBundle) (s
 	}
 	if doc.Installed {
 		w("doc", doc.Winner.RootId)
-		for _, r := range doc.Roots {
+		roots := append([]string{}, doc.Roots...)
+		sort.Strings(roots)
+		for _, r := range roots {
 			if r == doc.Winner.RootId {
 				continue
 			}
@@ -545,7 +570,15 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 		}
 		return res.More
 	}
-	done := func(key string) bool { return req.After != "" && key <= req.After }
+	var cursor mergeKey
+	if req.After != "" {
+		c, err := parseMergeKey(req.After)
+		if err != nil {
+			return res, err
+		}
+		cursor = c
+	}
+	done := func(key mergeKey) bool { return req.After != "" && !key.after(cursor) }
 
 	// Manifests, per index name.
 	if loc.Installed {
@@ -577,8 +610,10 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 				res.ManifestCreated = true
 				ms = append([]manifestRef{{id, wr.RootId}}, ms...)
 			}
-			for _, m := range ms[1:] {
-				key := mergeKey("m", name, m.Id)
+			rest := append([]manifestRef{}, ms[1:]...)
+			sort.Slice(rest, func(i, j int) bool { return rest[i].Id < rest[j].Id })
+			for _, m := range rest {
+				key := mergeKey{"m", name, m.Id}
 				if done(key) {
 					continue
 				}
@@ -589,7 +624,7 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 				if wrote {
 					moves++
 				}
-				res.Next = key
+				res.Next = key.String()
 				if err != nil {
 					note("manifest %s: %v", m.Id, err)
 					continue
@@ -614,14 +649,14 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 				return res, err
 			}
 			for _, id := range ids {
-				key := mergeKey("n", r, id)
+				key := mergeKey{"n", r, id}
 				if done(key) {
 					continue
 				}
 				if full() {
 					break
 				}
-				res.Next = key
+				res.Next = key.String()
 				moved, err := moveDocument(ctx, sp, id, r, *doc.Winner)
 				if err != nil {
 					note("document %s: %v", id, err)
@@ -640,8 +675,11 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 	if !res.More {
 		res.Next = ""
 	}
-	// A failed copy is retried by the next call: no mark lets it skip.
-	if !res.More && len(res.Errors) == 0 {
+	// A mark certifies a whole pass from its start: never after errors (a
+	// failed copy is retried by the next call), and never from a call that
+	// resumed one (its start mark does not cover what earlier calls of the
+	// pass read, nor their errors). The pass after a resumed one is whole.
+	if !res.More && len(res.Errors) == 0 && req.After == "" {
 		res.Mark = startMark
 	}
 	return res, nil

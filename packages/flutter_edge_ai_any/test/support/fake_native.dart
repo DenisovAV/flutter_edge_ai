@@ -854,7 +854,19 @@ final class FakeSdk implements AnySdk {
     final maxMoves = (request['maxMoves'] as int?) ?? 50;
     final mark = request['mark'] as String?;
     final after = request['after'] as String?;
-    bool done(String key) => after != null && key.compareTo(after) <= 0;
+    // The cursor is a JSON array compared as a tuple, as the shim's.
+    final cur = after == null
+        ? null
+        : (jsonDecode(after) as List).cast<String>();
+    bool done(List<String> key) {
+      if (cur == null) return false;
+      for (var i = 0; i < 3; i++) {
+        final c = key[i].compareTo(cur[i]);
+        if (c != 0) return c < 0;
+      }
+      return true;
+    }
+
     String? next;
     final startMark = _mergeMark(s);
     if (mark != null && mark == startMark) {
@@ -928,14 +940,15 @@ final class FakeSdk implements AnySdk {
           ms = [o, ...ms];
         }
         final canon = ms.first;
-        for (final m in ms.skip(1)) {
-          final key = 'm\u001f$name\u001f${m.id}';
+        final rest = ms.skip(1).toList()..sort((x, y) => x.id.compareTo(y.id));
+        for (final m in rest) {
+          final key = ['m', name, m.id];
           if (done(key)) continue;
           if (moves >= maxMoves) {
             more = true;
             break;
           }
-          next = key;
+          next = jsonEncode(key);
           copyAttempts++;
           var changed = false;
           var failed = false;
@@ -989,13 +1002,13 @@ final class FakeSdk implements AnySdk {
                   : a.id.compareTo(b.id),
             );
       for (final o in docs) {
-        final key = 'n\u001f${o.typeId}\u001f${o.id}';
+        final key = ['n', o.typeId, o.id];
         if (done(key)) continue;
         if (more || moves >= maxMoves) {
           more = true;
           break;
         }
-        next = key;
+        next = jsonEncode(key);
         if (o.scalars['doc'] == null) {
           pending++;
           continue;
@@ -1033,7 +1046,7 @@ final class FakeSdk implements AnySdk {
       'errors': errors,
       'more': more,
       'unchanged': false,
-      'mark': more || errors.isNotEmpty ? '' : startMark,
+      'mark': more || errors.isNotEmpty || after != null ? '' : startMark,
       'next': ?(more ? next : null),
     };
   }

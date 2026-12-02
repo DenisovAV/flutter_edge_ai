@@ -696,6 +696,14 @@ final class FakeSdk implements AnySdk {
       if (d.readOnly) {
         throw _err('any_shim_rag_bundles', AnyShimStatus.refused, 'read-only');
       }
+      if (ensureIndexNotSynced) {
+        throw _err(
+          'any_shim_rag_bundles',
+          AnyShimStatus.notFound,
+          'bundle x: the definitions have not synced here: the space\'s index '
+              'did not converge',
+        );
+      }
       final m = network.mintRoots(spaceId);
       s.locClaims[m.loc] = m.order;
       s.docClaims[m.doc] = m.order;
@@ -817,6 +825,9 @@ final class FakeSdk implements AnySdk {
     }
     return b.toString();
   }
+
+  /// Set: an install meets the SDK's index gate deadline (NOT_FOUND).
+  bool ensureIndexNotSynced = false;
 
   /// Set: every rag_merge that has work lists this error and does nothing.
   String? failMerge;

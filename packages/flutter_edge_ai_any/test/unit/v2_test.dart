@@ -223,6 +223,23 @@ void main() {
     });
   });
 
+  test('an install held by the SDK\'s index gate is definitionsNotSynced, '
+      'and installs nothing', () async {
+    final (a, loc, s) = await one();
+    w.runtimeOf('a').sdkImpl.ensureIndexNotSynced = true;
+    await expectLater(
+      openVectors(a, loc),
+      throwsA(
+        isA<AnySyncNotReadyException>().having(
+          (e) => e.reason,
+          'reason',
+          AnySyncNotReadyReason.definitionsNotSynced,
+        ),
+      ),
+    );
+    expect(s.definitions, isFalse);
+  });
+
   group('0.1 locations', () {
     test('refused by name, not retryable', () async {
       final (a, loc, s) = await one();

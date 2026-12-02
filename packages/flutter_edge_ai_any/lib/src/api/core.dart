@@ -604,10 +604,11 @@ final class _LocationCore {
       _mergeFailed = errors.isNotEmpty;
       if (errors.isNotEmpty) {
         // Reported (locationStatus, followerEvents) and kept until a merge
-        // succeeds; the roots stay where they are, since what failed to
-        // move would not be under the winner.
+        // succeeds. The location still follows the registry's winner:
+        // other devices move documents there, and staying on the old roots
+        // would drop them from this device's index. What failed to move
+        // here is found once a merge succeeds.
         _recordError(_mergeErrorText(errors));
-        return c;
       }
       bundles = await _readBundles();
       mans = await _manifests();

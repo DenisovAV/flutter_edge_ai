@@ -1148,3 +1148,24 @@ func TestRagMergeReusedCopyChecked(t *testing.T) {
 		t.Fatalf("the original is %s", st)
 	}
 }
+
+// rag_manifests answers without the location bundle's definitions (a
+// joining device that knows the install but not its definitions yet; here
+// one definition removed, which a definitions check refuses).
+func TestRagManifestsWithoutDefinitions(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "nodefs-m")
+	ids := mustRagBundles(t, a, sid, true)
+	m := mkManifest(t, a, sid, ids.loc, "main")
+	sp := mustSpace(t, a, sid)
+	if err := sp.Types().RemoveProperty(a.ctx, ids.loc, ids.core); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ragBundles(sid, false); err == nil {
+		t.Fatal("rag_bundles took a bundle with a definition missing")
+	}
+	c, _, v1 := manifests(t, a, sid, "main")
+	if c != m || v1 {
+		t.Fatalf("rag_manifests without the definitions: canonical %v v1 %v", c, v1)
+	}
+}

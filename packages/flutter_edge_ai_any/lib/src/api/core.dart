@@ -505,7 +505,12 @@ final class _LocationCore {
   /// The location's manifests (`{canonical, manifests, v1Present}`); a 0.1
   /// location is refused here.
   Future<Map<String, Object?>> _manifests() async {
-    final m = await _sdk(ragManifestsJob(spaceId, location.indexName));
+    final Map<String, Object?> m;
+    try {
+      m = await _sdk(ragManifestsJob(spaceId, location.indexName));
+    } on AnySyncException catch (e) {
+      throw _notFoundAsNotReady(e) ?? e;
+    }
     if (m['v1Present'] == true) throw _v1Refusal('its manifest');
     return m;
   }

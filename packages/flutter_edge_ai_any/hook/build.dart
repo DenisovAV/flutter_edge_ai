@@ -206,12 +206,14 @@ Directory? _resolveLibDir(String dirName, Uri packageRoot, OS os) {
     }
     // Extracted from another archive than the one pinned now: a rebuild
     // under the same version (the version marker alone cannot tell), or a
-    // hook that did not record digests yet. Fetched again.
+    // hook that did not record digests yet. Fetched again; not deleted here:
+    // two hook runs (one per target) may both find it stale, and the
+    // download's temp-and-rename replaces it without either deleting what
+    // the other just returned.
     stderr.writeln(
       'flutter_edge_ai_any: cached libany_shim for $dirName is not from the '
       'pinned archive; downloading it again',
     );
-    cacheDir.deleteSync(recursive: true);
   }
 
   return null;
@@ -336,8 +338,23 @@ Future<Directory?> _downloadAndExtract(String dirName, OS os) async {
       File(
         '${tmpDir.path}${Platform.pathSeparator}$archiveDigestFileName',
       ).writeAsStringSync(actualChecksum);
-      if (targetDir.existsSync()) targetDir.deleteSync(recursive: true);
-      tmpDir.renameSync(targetDir.path);
+      if (targetDir.existsSync()) {
+        try {
+          targetDir.deleteSync(recursive: true);
+        } on PathNotFoundException {
+          // Another hook run replaced it first.
+        }
+      }
+      try {
+        tmpDir.renameSync(targetDir.path);
+      } on FileSystemException {
+        // Another run put its (identical, checksum-verified) extraction in
+        // place between the delete and the rename: use that one.
+        if (!_hasLib(targetDir, os) ||
+            !cacheMatchesPin(targetDir, expectedChecksum)) {
+          rethrow;
+        }
+      }
     } finally {
       if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
     }

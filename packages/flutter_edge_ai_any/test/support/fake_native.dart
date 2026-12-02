@@ -972,6 +972,8 @@ final class FakeSdk implements AnySdk {
           s.change(o.id);
           created = true;
           ms = [o, ...ms];
+          moves++; // a write, as in the shim
+          next = jsonEncode(['m', name, '']);
         }
         final canon = ms.first;
         final rest = ms.skip(1).toList()..sort((x, y) => x.id.compareTo(y.id));

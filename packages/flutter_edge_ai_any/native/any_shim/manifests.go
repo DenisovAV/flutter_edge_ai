@@ -716,6 +716,10 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 				}
 				res.ManifestCreated = true
 				ms = append([]manifestRef{{id, wr.RootId}}, ms...)
+				// The creation may be the write that fills the call: its
+				// cursor sorts before every manifest of the name, so the next
+				// call copies them all into what was created.
+				res.Next = mergeKey{"m", name, ""}.String()
 			}
 			rest := append([]manifestRef{}, ms[1:]...)
 			sort.Slice(rest, func(i, j int) bool { return rest[i].Id < rest[j].Id })

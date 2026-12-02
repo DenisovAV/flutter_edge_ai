@@ -599,18 +599,23 @@ final class AnySyncLocationDeletion {
   /// Objects deleted by this call.
   final int deleted;
 
-  /// Documents of the location listed here whose data has not arrived:
-  /// not deleted.
+  /// Documents and manifests of the location whose data has not arrived
+  /// on this device: not deleted.
   final int notHere;
 
-  /// Deletes that failed, and the first failure's message.
+  /// Deletes that failed, the local index files' delete included, and the
+  /// first failure's message.
   final int failed;
   final String? firstFailure;
 
   /// The location's manifests and this device's index files were deleted:
-  /// nothing of the location that this device knows of is left. False: they
-  /// stay, and a later call finds the location again. Objects a 0.1 location
-  /// of the same name wrote (which 0.2 does not read) stay either way.
+  /// nothing of the location that this device knows of is left. False:
+  /// after a document that failed or had not arrived, the manifests and the
+  /// local files stay; after a manifest that failed or had not arrived, some
+  /// manifests may be gone and the local files stay; after the local files
+  /// failed, the manifests are gone and the files stay. A later call
+  /// finishes each case. Objects a 0.1 location of the same name wrote
+  /// (which 0.2 does not read) stay either way.
   final bool complete;
 
   @override

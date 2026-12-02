@@ -195,16 +195,39 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 	if err != nil {
 		return err
 	}
+	// What dst already has: only the rest is written, so a merge with
+	// nothing new writes nothing (a change would wake every peer's
+	// follower, whose pull merges again).
+	have, err := sp.Query(dst.Id, tombCollection(dst.Root)).All(ctx)
+	if err != nil {
+		return err
+	}
+	haveKey := map[string]bool{}
+	haveRevs := map[string]map[string]bool{}
+	for _, rec := range have {
+		id := string(rec.GetStringBytes("id"))
+		haveKey[id] = rec.Get("key") != nil
+		haveRevs[id] = map[string]bool{}
+		if rv := rec.Get("revs"); rv != nil && rv.Type() == anyenc.TypeArray {
+			arr, _ := rv.Array()
+			for _, v := range arr {
+				haveRevs[id][v.String()] = true
+			}
+		}
+	}
 	var mods []space.RecordModify
 	for _, rec := range recs {
 		id := string(rec.GetStringBytes("id"))
 		var rops []space.Op
-		if k := rec.Get("key"); k != nil {
+		if k := rec.Get("key"); k != nil && !haveKey[id] {
 			rops = append(rops, space.Op{Type: space.OpSet, Path: "key", Value: goValue(k)})
 		}
 		if rv := rec.Get("revs"); rv != nil && rv.Type() == anyenc.TypeArray {
 			arr, _ := rv.Array()
 			for _, v := range arr {
+				if haveRevs[id][v.String()] {
+					continue
+				}
 				rops = append(rops, space.Op{Type: space.OpAddToSet, Path: "revs", Value: goValue(v)})
 			}
 		}

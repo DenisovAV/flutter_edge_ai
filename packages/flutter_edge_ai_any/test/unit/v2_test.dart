@@ -96,6 +96,27 @@ void main() {
       expect(await idsOf(i, [1, 0, 0, 0]), ['x']);
     });
 
+    test('a reopen checks the binding against the manifest it moves to, '
+        'not the one it had', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      // Another device's concurrent first manifest, canonical (smaller id),
+      // declaring another modality for this location.
+      final other = FakeObject('0000-first', locRoot)
+        ..scalars['loc'] = FakeVal('n')
+        ..leaves['core'] = {
+          'image': FakeVal({'fmt': 1}),
+        };
+      s.objects[other.id] = other;
+      s.change(other.id);
+      await expectLater(
+        openVectors(a, loc),
+        throwsA(isA<AnySyncConflictException>()),
+      );
+    });
+
     test('a document under a forked type is moved to the winner and '
         'indexed', () async {
       final (a, loc, s) = await one();
@@ -218,6 +239,63 @@ void main() {
           isA<AnySyncException>().having((e) => e.retryable, 'r', isFalse),
         ),
       );
+    });
+
+    test('a store open on the other device reopens the location afresh and '
+        'publishes it again', () async {
+      final p = await pair(w);
+      await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await p.sync();
+      await p.ia.dispose();
+      await p.a.deleteLocation(p.loc);
+      w.net.sync(p.da, p.db);
+      await p.b.pull(p.loc);
+      await p.ib.dispose();
+      final file = w.net.files.values.singleWhere(
+        (f) => f.path.contains('/b/') && f.state['cfg'] != null,
+      );
+      final swaps = file.swaps;
+      final ib = await openVectors(p.b, p.loc);
+      // No rebuild: the pull before already dropped the rows, and the reopen
+      // writes to the manifest it published, so its first pull moves nothing.
+      expect(file.swaps, swaps);
+      await ib.addVector(id: 'y', embedding: [0, 1, 0, 0], content: 'Y');
+      await ib.remove(id: 'y');
+      await ib.addVector(id: 'z', embedding: [0, 0, 1, 0], content: 'Z');
+      expect(manifestsOf(p.sb, p.loc.indexName), hasLength(1));
+      w.net.sync(p.da, p.db);
+      final ia = await openVectors(p.a, p.loc);
+      expect(await idsOf(ia, [0, 0, 1, 0]), ['z']);
+    });
+
+    test('a store open through the delete refuses a remove clearly until '
+        'it is reopened', () async {
+      final p = await pair(w);
+      await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await p.sync();
+      await p.ia.dispose();
+      await p.a.deleteLocation(p.loc);
+      w.net.sync(p.da, p.db);
+      await p.b.pull(p.loc);
+      await expectLater(
+        p.ib.remove(id: 'x'),
+        throwsA(
+          isA<AnySyncException>()
+              .having((e) => e.retryable, 'retryable', isTrue)
+              .having((e) => e.message, 'message', contains('reopen')),
+        ),
+      );
+    });
+
+    test('an object already deleted elsewhere counts as deleted', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      final sdk = w.runtimeOf('a').sdkImpl;
+      sdk.deleteAlreadyGone = true;
+      await a.deleteLocation(loc);
+      expect(manifestsOf(s, 'n'), isEmpty);
     });
 
     test('the other device sees the documents gone', () async {

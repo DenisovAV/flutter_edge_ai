@@ -122,6 +122,14 @@ func TestRagMergeDuplicateManifests(t *testing.T) {
 		t.Fatal(err)
 	}
 	canonProfile := props(t, a, sid, canon, "profiles")["profiles"].(map[string]any)["p1"]
+	head := func() any {
+		r, err := a.changesSince(sid, 0, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r["maxApplySeq"]
+	}
+	var after1 any
 	for i := 0; i < 2; i++ {
 		r, err := a.ragMerge(sid)
 		if err != nil {
@@ -129,6 +137,13 @@ func TestRagMergeDuplicateManifests(t *testing.T) {
 		}
 		if r.ManifestsCopied != 1 || len(r.Errors) != 0 || r.ManifestCreated {
 			t.Fatalf("merge %d: %+v", i, r)
+		}
+		if i == 0 {
+			after1 = head()
+		} else if h := head(); h != after1 {
+			// A merge with nothing to copy writes nothing: a change would
+			// wake every peer's follower, whose pull merges again.
+			t.Fatalf("a second merge changed the space: head %v -> %v", after1, h)
 		}
 	}
 	p := props(t, a, sid, canon, "core", "fields", "profiles", "textSearch")

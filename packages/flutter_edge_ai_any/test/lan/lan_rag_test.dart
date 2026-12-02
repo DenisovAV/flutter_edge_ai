@@ -191,7 +191,19 @@ void main() {
         return (await tb.stats()).documentCount == 0;
       }, what: 'B sees the second location deleted');
       expect((await ib.stats()).documentCount, greaterThan(0));
+      // B's store was open through the delete: reopened, it publishes the
+      // location afresh, and A sees what B adds.
       await tb.dispose();
+      final tb2 = await open(b, loc2);
+      await tb2.addVector(id: 'u', embedding: [0, 1, 0, 0], content: 'again');
+      final ta2 = await retry(() => open(a, loc2));
+      await until(() async {
+        await b.syncNow(loc2, timeout: const Duration(seconds: 5));
+        await a.pull(loc2);
+        return (await ta2.stats()).documentCount == 1;
+      }, what: 'A sees the location B published again');
+      await ta2.dispose();
+      await tb2.dispose();
 
       await ia.dispose();
       await ib.dispose();

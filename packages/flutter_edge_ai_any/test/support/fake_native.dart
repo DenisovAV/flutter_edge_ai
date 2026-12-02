@@ -995,12 +995,22 @@ final class FakeSdk implements AnySdk {
     if (_d.readOnly) throw _err('delete', AnyShimStatus.refused, 'read-only');
     if (o.deleted) return;
     if (failDeletes) throw _err('delete', AnyShimStatus.internal, 'injected');
+    if (deleteAlreadyGone) {
+      // Another device deleted it first: the delete lands, the answer is
+      // DELETED.
+      o.deleted = true;
+      s.change(objectId, deleted: true);
+      throw _err('delete', AnyShimStatus.deleted, 'deleted');
+    }
     o.deleted = true;
     s.change(objectId, deleted: true);
   }
 
   /// Every object_delete fails (internal), for tests.
   bool failDeletes = false;
+
+  /// Every object_delete answers DELETED (it raced another device's).
+  bool deleteAlreadyGone = false;
 
   @override
   Map<String, Object?> objectSyncState(String spaceId, String objectId) {
@@ -1172,6 +1182,9 @@ final class FakeIndexFile {
 
   /// Orphan generations a swap left behind, dropped by gc.
   int orphans = 0;
+
+  /// Rebuild swaps over the file's life, for tests.
+  int swaps = 0;
   Map<String, Object?>? config;
   var active = <String, FakeRow>{};
   var state = <String, String>{};
@@ -1486,6 +1499,7 @@ final class FakeIndex implements AnyIndexApi {
           f.shadowState = {};
         case 'shadowSwap':
           f.orphans++;
+          f.swaps++;
           f.active = f.shadow!;
           f.state = f.shadowState!;
           f.shadow = null;

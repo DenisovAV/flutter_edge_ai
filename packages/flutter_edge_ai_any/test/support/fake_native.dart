@@ -768,6 +768,9 @@ final class FakeSdk implements AnySdk {
     return out;
   }
 
+  /// Set: the next rag_manifests fails with INTERNAL, once.
+  bool failManifestsOnce = false;
+
   /// Set: rag_manifests answers NOT_FOUND "not synced".
   bool manifestsNotSynced = false;
 
@@ -780,6 +783,10 @@ final class FakeSdk implements AnySdk {
   @override
   Map<String, Object?> ragManifests(String spaceId, String indexName) {
     manifestsCalls++;
+    if (failManifestsOnce) {
+      failManifestsOnce = false;
+      throw _err('any_shim_rag_manifests', AnyShimStatus.internal, 'injected');
+    }
     if (manifestsNotSynced) {
       throw _err(
         'any_shim_rag_manifests',

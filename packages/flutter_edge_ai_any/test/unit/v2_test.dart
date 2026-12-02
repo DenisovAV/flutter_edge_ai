@@ -578,6 +578,42 @@ void main() {
       await expectLater(openVectors(p.b, other), v1Refusal());
     });
 
+    test('any other error keeps the follower, with backoff', () async {
+      final (a, loc, s) = await one();
+      await openVectors(a, loc);
+      final sdk = w.runtimeOf('a').sdkImpl..failManifestsOnce = true;
+      craftDoc(s, indexName: 'n', key: 'y', rev: 5); // a change event
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(
+        (await a.locationStatus(loc)).lastFollowerError,
+        contains('injected'),
+      );
+      final calls = sdk.manifestsCalls;
+      // The backoff retry (1 s) pulls again, and it succeeds.
+      await Future<void>.delayed(const Duration(milliseconds: 1400));
+      expect(sdk.manifestsCalls, greaterThan(calls));
+      expect((await a.locationStatus(loc)).lastFollowerError, isNull);
+    });
+
+    test('an app\'s pull restarts a follower a 0.1 refusal stopped', () async {
+      final (a, loc, s) = await one();
+      await openVectors(a, loc);
+      s.v1Locations.add('n');
+      craftDoc(s, indexName: 'n', key: 'y', rev: 5);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(
+        (await a.locationStatus(loc)).lastFollowerError,
+        contains('follower stopped'),
+      );
+      s.v1Locations.remove('n'); // (a test's way to clear the cause)
+      await a.pull(loc);
+      final sdk = w.runtimeOf('a').sdkImpl;
+      final calls = sdk.manifestsCalls;
+      craftDoc(s, indexName: 'n', key: 'z', rev: 6);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(sdk.manifestsCalls, greaterThan(calls));
+    });
+
     test('a 0.1 manifest that appears later stops the follower: no retry '
         'loop', () async {
       final (a, loc, s) = await one();

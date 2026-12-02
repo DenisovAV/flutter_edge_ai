@@ -531,6 +531,21 @@ void main() {
       await expectLater(openVectors(p.b, other), v1Refusal());
     });
 
+    test('a 0.1 manifest that appears later stops the follower: no retry '
+        'loop', () async {
+      final (a, loc, s) = await one();
+      await openVectors(a, loc);
+      s.v1Locations.add('n');
+      final sdk = w.runtimeOf('a').sdkImpl;
+      craftDoc(s, indexName: 'n', key: 'y', rev: 5); // a change event
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect((await a.locationStatus(loc)).lastFollowerError, contains('0.1'));
+      final calls = sdk.manifestsCalls;
+      craftDoc(s, indexName: 'n', key: 'z', rev: 6);
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(sdk.manifestsCalls, calls, reason: 'no backoff retry, no pull');
+    });
+
     test('a 0.1 manifest that appears later fails the pull', () async {
       final (a, loc, s) = await one();
       await openVectors(a, loc);
@@ -745,15 +760,17 @@ void main() {
       expect(manifestsOf(s, 'n'), hasLength(1));
     });
 
-    test('a 0.1 location is refused', () async {
+    test('a 0.1 location of the same name does not stop it: the 0.2 '
+        'objects go', () async {
       final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
       s.v1Locations.add('n');
-      await expectLater(
-        a.deleteLocation(loc),
-        throwsA(
-          isA<AnySyncException>().having((e) => e.retryable, 'r', isFalse),
-        ),
-      );
+      final r = await a.deleteLocation(loc);
+      expect(r.complete, isTrue);
+      expect(docObjects(s), isEmpty);
+      expect(manifestsOf(s, 'n'), isEmpty);
     });
 
     test('a store open on the other device reopens the location afresh and '

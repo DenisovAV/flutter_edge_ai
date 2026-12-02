@@ -806,8 +806,14 @@ final class _LocationCore {
       _retry = null;
       _clearError();
     } catch (e) {
-      _failures++;
       _recordError('$e');
+      if (e is AnySyncException && !e.retryable) {
+        // A 0.1 location (or another refusal no retry changes): stop, no
+        // backoff loop; an app's pull or a reopen asks again.
+        stopFollower();
+        return;
+      }
+      _failures++;
       final secs = _failures >= 7 ? 60 : 1 << (_failures - 1);
       _retry?.cancel();
       _retry = Timer(Duration(seconds: secs), () {

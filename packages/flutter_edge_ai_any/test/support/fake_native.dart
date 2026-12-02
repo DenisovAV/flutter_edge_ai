@@ -768,11 +768,15 @@ final class FakeSdk implements AnySdk {
     return out;
   }
 
+  /// Calls of rag_manifests (every bind, reopen and pull makes one).
+  int manifestsCalls = 0;
+
   /// Calls of ragMerge, for tests.
   int mergeCalls = 0;
 
   @override
   Map<String, Object?> ragManifests(String spaceId, String indexName) {
+    manifestsCalls++;
     final s = _d.space(spaceId);
     if (indexName.isEmpty) {
       throw _err(

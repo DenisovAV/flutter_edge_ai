@@ -50,13 +50,16 @@ final index = await rag.open(
 Another device of the same account finds the space with
 `account.spaces(sync: true)` and opens the same location.
 
-`account.deleteLocation(location)` deletes a location for every device: its
-documents, its manifest and this device's index files. It first syncs with
-the peers it can reach, and deletes only the documents this device has, so
-call it on a device where the location is in sync. Close its stores in this
-process first. A store still open on another device drops the rows, refuses
-removes until it is reopened, and its next open publishes the location
-again.
+`account.deleteLocation(location)` deletes a location's documents, then its
+manifest and this device's index files. It first syncs with the peers it can
+reach, and deletes only the documents this device has, so call it on a
+device where the location is in sync. When something was not deleted (a
+failed delete, a document not on this device yet) the manifest and the
+files stay and a retryable `AnySyncException` gives the counts; with no
+peer reached it deletes what it has and then says so. Close its stores in
+this process first. A store still open on another device drops the rows,
+refuses removes until it is reopened, and its next open publishes the
+location again.
 
 **Upgrading from 0.1.** 0.2 opens a 0.1 data directory, but after that 0.1
 cannot open it again (the SDK's database moves to a newer format; 0.1 then
@@ -192,9 +195,12 @@ process. Its C API is `include/any_shim.h` (ABI 3); see
 [native/any_shim/README.md](native/any_shim/README.md). `hook/build.dart`
 registers a local build (`native/any_shim/prebuilt/<target>/`) or downloads
 the pinned release, `native-any-v0.3.0` (ABI 3), checking each archive's
-SHA256. The `/v2` bundles install on created roots, so every object this
-package writes can be deleted; two devices that install them while apart
-fork, and the next open or pull on either merges the fork.
+SHA256. The `/v2` bundles install on created roots, so every manifest and
+document this package writes can be deleted. Two devices that install them
+while apart fork: the next open or pull merges the losing install's
+documents and manifests into the winner, in bounded steps, and again for
+anything written under it later. A merge that fails refuses an open and is
+reported in `locationStatus().lastFollowerError` until it succeeds.
 
 ## Testing
 
@@ -221,6 +227,7 @@ The native suites skip, with the reason, when no ABI-3 library is loadable.
   install's definitions stay in the space for good (a few objects); its
   documents and manifests are copied to the winner, also ones written
   under it later.
+- `deleteLocation` deletes only the documents the device it runs on has.
 - ~33-37 MB per ABI (12-13 MB compressed).
 - The body format is `any`'s editor module, copied from `any` v0.4.1
   (`native/any_shim/third_party/any_editor`, MIT).

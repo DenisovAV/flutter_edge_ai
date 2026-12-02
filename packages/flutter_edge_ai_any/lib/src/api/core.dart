@@ -369,7 +369,7 @@ final class _LocationCore {
       // The bundles: read first; installed only behind the gate, so a
       // device that can still learn of another device's install adopts it
       // instead of forking (0.2: created roots, never derived).
-      var readOnly = false;
+      _gated = false;
       var bundles = await _readBundles();
       if (!_installed(bundles)) {
         await _gate();
@@ -378,7 +378,6 @@ final class _LocationCore {
           try {
             bundles = await _sdk(ragBundlesJob(spaceId, true));
           } on AnySyncReadOnlyException {
-            readOnly = true;
             throw AnySyncNotReadyException._(
               spaceId,
               AnySyncNotReadyReason.definitionsNotSynced,
@@ -431,7 +430,6 @@ final class _LocationCore {
         b,
         manifest: manifest,
         enableText: enableText || textSearch,
-        readOnly: readOnly,
       );
       if (manifestId != c.manifestId) c = c.withManifest(manifestId);
       await _bindIndex(c, enableText: enableText);
@@ -467,7 +465,7 @@ final class _LocationCore {
   /// first; the creator exception only when no peer could be reached, for a
   /// space created here that never synced with a peer, and whose account
   /// state saved. Otherwise [AnySyncNotReadyReason.manifestNotSynced].
-  /// Runs at most once per bind.
+  /// Runs at most once per bind (bindLocation resets it).
   Future<void> _gate() async {
     if (_gated) return;
     var wait = account._spaceOpenWait.inMilliseconds;
@@ -681,7 +679,6 @@ final class _LocationCore {
     VectorStoreBinding b, {
     required ManifestRead manifest,
     bool enableText = false,
-    bool readOnly = false,
     bool readOnlyOk = false,
   }) async {
     final m = manifest;
@@ -708,12 +705,6 @@ final class _LocationCore {
     }
     if (enableText && !m.textSearch) ops.add(textSearchOp);
     if (ops.isEmpty) return (m, c.manifestId);
-    if (readOnly) {
-      if (readOnlyOk) return (m, c.manifestId);
-      throw AnySyncReadOnlyException._(
-        '${location.value} needs manifest entries this account cannot write',
-      );
-    }
     String id;
     try {
       // The first publish creates the manifest: a created object found by
@@ -735,9 +726,12 @@ final class _LocationCore {
         ),
       );
       id = r['id']! as String;
-    } on AnySyncReadOnlyException {
+    } on AnySyncReadOnlyException catch (e) {
       if (readOnlyOk) return (m, c.manifestId);
-      rethrow;
+      throw AnySyncReadOnlyException._(
+        '${location.value} needs manifest entries this account cannot write'
+        ' (${e.message})',
+      );
     }
     return (
       ManifestRead(

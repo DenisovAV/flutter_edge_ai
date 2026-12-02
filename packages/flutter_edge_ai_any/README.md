@@ -55,9 +55,13 @@ manifest and this device's index files, and returns an
 `AnySyncLocationDeletion`. It first syncs with the peers it can reach, and
 deletes only the documents this device has, so call it on a device where
 the location is in sync: `reachedPeer` says whether it had converged with a
-peer first. `complete` is false when a delete failed (`failed`,
-`firstFailure`) or a document had not arrived (`notHere`): then the
-manifest and the files stay, and a later call finds the location again. It
+peer first. `complete` is false when something was not deleted, and
+what stays depends on where: a document that failed (`failed`,
+`firstFailure`) or had not arrived (`notHere`) keeps the manifests and the
+local files; a manifest that failed or was not here (`notHere` counts
+manifests too) may leave some manifests gone, and the local files stay;
+local files that could not be deleted (counted in `failed`) come after the
+manifests are gone. A later call finishes each case. It
 throws only when the call itself fails (a closed or suspended account, a
 read-only member). Objects a 0.1 location of the same name wrote stay.
 Close its stores in this process first. A store still

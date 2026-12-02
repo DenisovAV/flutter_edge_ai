@@ -393,7 +393,7 @@ final class _LocationCore {
       }
       var mans = await _manifests();
       if (_needsMerge(bundles, mans)) {
-        await _sdk(ragMergeJob(spaceId));
+        await _merge();
         bundles = await _readBundles();
         mans = await _manifests();
       }
@@ -410,7 +410,7 @@ final class _LocationCore {
         // the peers have.
         mans = await _manifests();
         if (_needsMerge(bundles, mans)) {
-          await _sdk(ragMergeJob(spaceId));
+          await _merge();
           bundles = await _readBundles();
           mans = await _manifests();
         }
@@ -571,8 +571,7 @@ final class _LocationCore {
     if (!_installed(bundles)) return c;
     var mans = await _sdk(ragManifestsJob(spaceId, location.indexName));
     if (_needsMerge(bundles, mans)) {
-      final r = await _sdk(ragMergeJob(spaceId));
-      final errors = r['errors'] as List? ?? const [];
+      final errors = (await _merge()).errors;
       if (errors.isNotEmpty) {
         print(
           'flutter_edge_ai_any: merging ${location.value}: '
@@ -594,6 +593,42 @@ final class _LocationCore {
     );
     return _sameRoots(next, c) ? c : next;
   }
+
+  /// Runs rag_merge to the end in bounded calls (each at most
+  /// [_mergeMoves] moves), passing the mark of the last finished merge,
+  /// kept in the local index's state, so a space with nothing new is not
+  /// merged again (loser roots stay for good, so a fork asks for a merge on
+  /// every pull).
+  Future<({List<String> errors, int pending})> _merge() async {
+    final errors = <String>[];
+    var pending = 0;
+    String? mark = await _idx(getStateJob(handle, _mergeMarkKey));
+    while (true) {
+      final r = await _sdk(
+        ragMergeJob(spaceId, maxMoves: _mergeMoves, mark: mark),
+      );
+      if (r['unchanged'] != true) mergeCalls++;
+      errors.addAll([for (final e in r['errors'] as List? ?? const []) '$e']);
+      pending = (r['pending'] as int?) ?? 0;
+      if (r['more'] == true) {
+        mark = null;
+        continue;
+      }
+      final next = r['mark'] as String?;
+      await _idx(
+        setStatesJob(handle, {
+          _mergeMarkKey: (next == null || next.isEmpty) ? null : next,
+        }),
+      );
+      return (errors: errors, pending: pending);
+    }
+  }
+
+  static const _mergeMarkKey = 'mergeMark';
+  static const _mergeMoves = 50;
+
+  /// rag_merge calls that did work (not "unchanged"), for tests.
+  int mergeCalls = 0;
 
   static bool _sameRoots(LocConfig a, LocConfig b) =>
       a.docRoot == b.docRoot &&

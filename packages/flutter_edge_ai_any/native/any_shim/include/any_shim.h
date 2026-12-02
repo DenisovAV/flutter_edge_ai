@@ -293,10 +293,17 @@ any_shim_status any_shim_rag_manifests(uint64_t account, char *space_id,
  * type and the old object deleted. Never calls ResolveLoser: loser roots
  * stay, so writes made under them later are copied by a later merge.
  * Idempotent. Failures of single objects are listed, not fatal.
+ * request_json (NULL or "" = {}): {"maxMoves": documents moved plus
+ * manifests copied before the call stops (default 50, at most 1000),
+ * "mark": the mark the last call returned}.
  * {"manifestsCopied","manifestCreated","documentsMoved","pending" (loser
- *  documents whose doc has not arrived),"errors":[text]} */
+ *  documents whose doc has not arrived),"errors":[text],
+ *  "more" (maxMoves reached: call again),
+ *  "unchanged" (the space holds what it held at "mark": nothing done),
+ *  "mark" ("" while more is true or after errors)} */
 any_shim_status any_shim_rag_merge(uint64_t account, char *space_id,
-                                   char **out_json, char **out_error);
+                                   char *request_json, char **out_json,
+                                   char **out_error);
 
 /* ------------------------------------------------------------- objects */
 

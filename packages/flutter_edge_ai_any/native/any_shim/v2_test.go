@@ -131,7 +131,7 @@ func TestRagMergeDuplicateManifests(t *testing.T) {
 	}
 	var after1 any
 	for i := 0; i < 2; i++ {
-		r, err := a.ragMerge(sid)
+		r, err := a.ragMerge(sid, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -218,7 +218,7 @@ func TestRagMergeLoserRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r, err := a.ragMerge(sid)
+	r, err := a.ragMerge(sid, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestRagMergeLoserRoots(t *testing.T) {
 	if _, err := patch(a, sid, map[string]any{"id": half["id"].(string)}, []any{map[string]any{"xkey": "doc", "value": `{"fmt":1,"key":"k2","rev":6}`}}); err != nil {
 		t.Fatal(err)
 	}
-	r, err = a.ragMerge(sid)
+	r, err = a.ragMerge(sid, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestRagMergeLoserRoots(t *testing.T) {
 	if err := a.recordsModify(sid, lm, tombCollection(L), `[{"id":"`+k2+`","set":{"key":"late"},"addToSet":{"revs":8}}]`); err != nil {
 		t.Fatalf("a late remove on the loser manifest: %v", err)
 	}
-	if r, err = a.ragMerge(sid); err != nil || len(r.Errors) != 0 {
+	if r, err = a.ragMerge(sid, ""); err != nil || len(r.Errors) != 0 {
 		t.Fatalf("third merge: %+v %v", r, err)
 	}
 	if got := tombs(t, a, sid, canon, ids.tombstones); !reflect.DeepEqual(got, map[string][]float64{k: {7}, k2: {8}}) {
@@ -395,7 +395,7 @@ func TestForkOverLAN(t *testing.T) {
 	deadline = time.Now().Add(3 * time.Minute)
 	for {
 		syncBoth(t, A, B, sid)
-		r, err := A.ragMerge(sid)
+		r, err := A.ragMerge(sid, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -461,7 +461,7 @@ func TestForkOverLAN(t *testing.T) {
 	deadline = time.Now().Add(3 * time.Minute)
 	for {
 		syncBoth(t, A, B, sid)
-		if _, err := A.ragMerge(sid); err != nil {
+		if _, err := A.ragMerge(sid, ""); err != nil {
 			t.Fatal(err)
 		}
 		c, _, _ := manifests(t, A, sid, "main")
@@ -536,5 +536,102 @@ func TestRagBundlesDerivedRootRefused(t *testing.T) {
 	_, err = a.ragBundles(sid, false)
 	if codeOf(err) != codeRefused {
 		t.Fatalf("rag_bundles on a derived install: %v, want REFUSED", err)
+	}
+}
+
+// One rag_merge call does at most maxMoves moves and says more; repeated,
+// it finishes. A finished merge returns a mark; with it the next call is
+// "unchanged" and writes nothing until something it reads changes. A
+// write to the canonical manifest leaves the mark alone, a late write
+// to a loser manifest does not.
+func TestRagMergeBoundedAndMarked(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "bounded")
+	ids := mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	lreq := ragLocationBundle()
+	lreq.Id, lreq.XKey = "test.loser.location", "test.loser.location"
+	dreq := ragDocumentBundle()
+	dreq.Id, dreq.XKey = "test.loser.document", "test.loser.document"
+	lb, _, err := sp.Bundles().Ensure(a.ctx, lreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := sp.Bundles().Ensure(a.ctx, dreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	L, D := lb.RootId, db.RootId
+	testExtraLosers[ragLocationBundleId] = []string{L}
+	testExtraLosers[ragDocumentBundleId] = []string{D}
+	t.Cleanup(func() {
+		delete(testExtraLosers, ragLocationBundleId)
+		delete(testExtraLosers, ragDocumentBundleId)
+	})
+	canon := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
+	lm := mkManifest(t, a, sid, L, "main", leaf("textSearch", "on", true))
+	for i := 0; i < 5; i++ {
+		if _, err := patch(a, sid, map[string]any{"create": map[string]any{"type": D}},
+			[]any{map[string]any{"xkey": "doc", "value": fmt.Sprintf(`{"fmt":1,"key":"k%d","rev":5}`, i)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	moved, calls := 0, 0
+	var mark string
+	for {
+		r, err := a.ragMerge(sid, `{"maxMoves":2}`)
+		if err != nil || len(r.Errors) != 0 {
+			t.Fatalf("merge: %+v %v", r, err)
+		}
+		calls++
+		moved += r.DocumentsMoved
+		if r.DocumentsMoved+r.ManifestsCopied > 2 {
+			t.Fatalf("one call did %d moves, maxMoves 2", r.DocumentsMoved+r.ManifestsCopied)
+		}
+		if r.More {
+			if r.Mark != "" {
+				t.Fatalf("a mark with more: %+v", r)
+			}
+			continue
+		}
+		mark = r.Mark
+		break
+	}
+	if moved != 5 || calls < 3 || mark == "" {
+		t.Fatalf("moved %d in %d calls, mark %q", moved, calls, mark)
+	}
+	head := func() any {
+		r, err := a.changesSince(sid, 0, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r["maxApplySeq"]
+	}
+	before := head()
+	r, err := a.ragMerge(sid, `{"mark":"`+mark+`"}`)
+	if err != nil || !r.Unchanged || r.Mark != mark || head() != before {
+		t.Fatalf("a merge with the current mark: %+v %v (head %v -> %v)", r, err, before, head())
+	}
+	// The canonical manifest takes a remove: the mark holds.
+	if err := a.recordsModify(sid, canon, ids.tombstones, `[{"id":"`+strings.Repeat("a", 64)+`","set":{"key":"x"},"addToSet":{"revs":1}}]`); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := a.ragMerge(sid, `{"mark":"`+mark+`"}`); !r.Unchanged {
+		t.Fatalf("a write to the canonical manifest changed the mark: %+v", r)
+	}
+	// A late remove on the loser manifest: the mark moves and it is copied.
+	k := strings.Repeat("b", 64)
+	if err := a.recordsModify(sid, lm, tombCollection(L), `[{"id":"`+k+`","set":{"key":"y"},"addToSet":{"revs":2}}]`); err != nil {
+		t.Fatal(err)
+	}
+	r, err = a.ragMerge(sid, `{"mark":"`+mark+`"}`)
+	if err != nil || r.Unchanged || r.ManifestsCopied != 1 {
+		t.Fatalf("a late loser write was skipped: %+v %v", r, err)
+	}
+	if got := tombs(t, a, sid, canon, ids.tombstones); got[k] == nil {
+		t.Fatalf("the late remove was not copied: %v", got)
+	}
+	if _, err := a.ragMerge(sid, `{"maxMoves":1001}`); codeOf(err) != codeInvalidArgument {
+		t.Fatalf("maxMoves 1001: %v", err)
 	}
 }

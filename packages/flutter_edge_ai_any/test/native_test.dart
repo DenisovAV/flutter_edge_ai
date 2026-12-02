@@ -219,7 +219,11 @@ void main() {
       final found = a.ragManifests(space, 'n');
       expect(found['canonical'], manifest);
       expect(found['v1Present'], false);
-      expect(a.ragMerge(space)['errors'], isEmpty);
+      final merged = a.ragMerge(space, {'maxMoves': 10});
+      expect(merged['errors'], isEmpty);
+      expect(merged['more'], false);
+      final again = a.ragMerge(space, {'mark': merged['mark']});
+      expect(again['unchanged'], true);
       a.recordsModify(space, manifest, loc['tombstones']! as String, [
         {
           'id': 'clear',

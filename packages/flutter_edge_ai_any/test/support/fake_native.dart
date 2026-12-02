@@ -207,6 +207,7 @@ final class FakeSpace {
   bool createdHere = false;
   bool everPeerSynced = false;
   DateTime? lastSyncedAt;
+
   /// Bundle installs this device knows, root -> install order (the
   /// network's counter): the earliest is the winner, the rest losers, as
   /// the SDK's registry picks one winner for every device. A root is
@@ -217,18 +218,20 @@ final class FakeSpace {
   bool get definitions => docClaims.isNotEmpty;
 
   String get locWinner =>
-      (locClaims.entries.toList()
-            ..sort((a, b) => a.value != b.value
+      (locClaims.entries.toList()..sort(
+            (a, b) => a.value != b.value
                 ? a.value.compareTo(b.value)
-                : a.key.compareTo(b.key)))
+                : a.key.compareTo(b.key),
+          ))
           .first
           .key;
 
   String get docWinner =>
-      (docClaims.entries.toList()
-            ..sort((a, b) => a.value != b.value
+      (docClaims.entries.toList()..sort(
+            (a, b) => a.value != b.value
                 ? a.value.compareTo(b.value)
-                : a.key.compareTo(b.key)))
+                : a.key.compareTo(b.key),
+          ))
           .first
           .key;
 
@@ -238,6 +241,7 @@ final class FakeSpace {
     if (loc != null) locClaims[loc] = 1 << 30;
     if (doc != null) docClaims[doc] = 1 << 30;
   }
+
   String generation = 'g1';
   int seq = 0;
   final objects = <String, FakeObject>{};
@@ -249,7 +253,6 @@ final class FakeSpace {
   /// Index names of 0.1 locations in this space (rag_manifests reports
   /// v1Present for them).
   final v1Locations = <String>{};
-
 
   /// Objects an id read answers `missing` for (a type page still lists
   /// them).
@@ -777,13 +780,69 @@ final class FakeSdk implements AnySdk {
     };
   }
 
+  /// What rag_merge reads, as the shim's mark: the winners, every
+  /// loser-typed document, every non-canonical manifest and its
+  /// tombstones.
+  String _mergeMark(FakeSpace s) {
+    if (!s.definitions) return 'none';
+    final b = StringBuffer('${s.locWinner}|${s.docWinner}|');
+    final objs = s.objects.values.toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+    for (final o in objs) {
+      if (o.deleted) continue;
+      if (_isDoc(s, o.typeId) && o.typeId != s.docWinner) {
+        b.write(
+          'd${o.id}${jsonEncode(o.scalars.map((k, v) => MapEntry(k, v.value)))}|',
+        );
+      }
+    }
+    final names = {
+      for (final m in _manifestsOf(s, null)) m.scalars['loc']!.value as String,
+    };
+    for (final name in names.toList()..sort()) {
+      final ms = _manifestsOf(s, name);
+      for (final (i, m) in ms.indexed) {
+        if (i == 0 && m.typeId == s.locWinner) {
+          b.write('c${m.id}|');
+          continue;
+        }
+        final recs = s.records[(m.id, '${m.typeId}_tombstones')] ?? {};
+        b.write(
+          'm${m.id}${jsonEncode(m.leaves.map((k, v) => MapEntry(k, v.map((l, x) => MapEntry(l, x.value)))))}'
+          '${jsonEncode([
+            for (final r in recs.values) [r.id, r.key?.value, r.revs.toList()],
+          ])}|',
+        );
+      }
+    }
+    return b.toString();
+  }
+
+  /// Calls of ragMerge that were not "unchanged", for tests.
+  int mergeWork = 0;
+
   @override
-  Map<String, Object?> ragMerge(String spaceId) {
+  Map<String, Object?> ragMerge(String spaceId, Map<String, Object?> request) {
     mergeCalls++;
     final d = _d;
     final s = d.space(spaceId);
-    var copied = 0, moved = 0, pending = 0;
-    var created = false;
+    final maxMoves = (request['maxMoves'] as int?) ?? 50;
+    final mark = request['mark'] as String?;
+    if (mark != null && mark == _mergeMark(s)) {
+      return {
+        'manifestsCopied': 0,
+        'manifestCreated': false,
+        'documentsMoved': 0,
+        'pending': 0,
+        'errors': [],
+        'more': false,
+        'unchanged': true,
+        'mark': mark,
+      };
+    }
+    mergeWork++;
+    var copied = 0, moved = 0, pending = 0, moves = 0;
+    var created = false, more = false;
     final errors = <String>[];
     if (s.definitions) {
       final lw = s.locWinner, dw = s.docWinner;
@@ -803,6 +862,11 @@ final class FakeSdk implements AnySdk {
         }
         final canon = ms.first;
         for (final m in ms.skip(1)) {
+          if (moves >= maxMoves) {
+            more = true;
+            break;
+          }
+          moves++;
           var changed = false;
           var failed = false;
           for (final MapEntry(:key, :value) in m.leaves.entries) {
@@ -844,6 +908,10 @@ final class FakeSdk implements AnySdk {
       }
       for (final o in s.objects.values.toList()) {
         if (o.deleted || o.typeId == dw || !_isDoc(s, o.typeId)) continue;
+        if (moves >= maxMoves) {
+          more = true;
+          break;
+        }
         if (o.scalars['doc'] == null) {
           pending++;
           continue;
@@ -851,8 +919,7 @@ final class FakeSdk implements AnySdk {
         final doc = o.scalars['doc']!.value;
         // Idempotent: a copy an earlier, interrupted merge made is reused.
         final existing = s.objects.values.where(
-          (n) =>
-              !n.deleted && n.typeId == dw && n.scalars['doc']?.value == doc,
+          (n) => !n.deleted && n.typeId == dw && n.scalars['doc']?.value == doc,
         );
         if (existing.isEmpty) {
           final n = FakeObject(network.newObjectId(), dw);
@@ -871,6 +938,7 @@ final class FakeSdk implements AnySdk {
         o.deleted = true;
         s.change(o.id, deleted: true);
         moved++;
+        moves++;
       }
     }
     return {
@@ -879,6 +947,9 @@ final class FakeSdk implements AnySdk {
       'documentsMoved': moved,
       'pending': pending,
       'errors': errors,
+      'more': more,
+      'unchanged': false,
+      'mark': more || errors.isNotEmpty ? '' : _mergeMark(s),
     };
   }
 

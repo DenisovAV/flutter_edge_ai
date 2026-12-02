@@ -158,10 +158,11 @@ external int any_shim_rag_manifests(
   OutStr outError,
 );
 
-@Native<Status Function(Uint64, Pointer<Utf8>, OutStr, OutStr)>()
+@Native<Status Function(Uint64, Pointer<Utf8>, Pointer<Utf8>, OutStr, OutStr)>()
 external int any_shim_rag_merge(
   int account,
   Pointer<Utf8> spaceId,
+  Pointer<Utf8> requestJson,
   OutStr outJson,
   OutStr outError,
 );

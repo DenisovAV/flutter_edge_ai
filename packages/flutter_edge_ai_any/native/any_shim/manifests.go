@@ -117,7 +117,11 @@ func (a *account) ragManifests(spaceId, indexName string) (map[string]any, error
 	if err != nil {
 		return nil, err
 	}
-	loc, err := ragBundle(a.ctx, sp, ragLocationBundle(), false, true)
+	// The registry's roots only, not the definitions: a bind asks this
+	// first (the 0.1 check comes before any gate), when a joining device
+	// may know the install but not have its definitions yet. The property
+	// ids are computed, so the manifests are found either way.
+	loc, err := ragBundleRoots(a.ctx, sp, ragLocationBundle(), true)
 	if err != nil {
 		return nil, err
 	}
@@ -857,4 +861,35 @@ func docLoc(ctx context.Context, sp space.Space, id, root string) string {
 		return ""
 	}
 	return d.Loc
+}
+
+// ragBundleRoots is a bundle's install as the registry has it, with
+// computed ids, without checking its definitions are here.
+func ragBundleRoots(ctx context.Context, sp space.Space, req space.EnsureBundleRequest, withTombs bool) (installedBundle, error) {
+	b, err := sp.Bundles().Get(ctx, req.Id)
+	if errors.Is(err, space.ErrBundleUnknown) || errors.Is(err, space.ErrBundleRootNotSynced) {
+		return installedBundle{Losers: []bundleIds{}, Roots: []string{}}, nil
+	}
+	if err != nil {
+		return installedBundle{}, err
+	}
+	xkeys := make([]string, 0, len(req.Properties))
+	for _, d := range req.Properties {
+		xkeys = append(xkeys, d.XKey)
+	}
+	w := computedIds(b.RootId, xkeys, withTombs)
+	out := installedBundle{Installed: true, Winner: &w, Losers: []bundleIds{}, Roots: append([]string{}, b.Roots...)}
+	if len(out.Roots) == 0 {
+		out.Roots = []string{b.RootId}
+	}
+	losers := append([]string{}, b.Losers...)
+	sort.Strings(losers)
+	for _, l := range losers {
+		out.Losers = append(out.Losers, computedIds(l, xkeys, withTombs))
+	}
+	for _, r := range testExtraLosers[req.Id] {
+		out.Roots = append(out.Roots, r)
+		out.Losers = append(out.Losers, computedIds(r, xkeys, withTombs))
+	}
+	return out, nil
 }

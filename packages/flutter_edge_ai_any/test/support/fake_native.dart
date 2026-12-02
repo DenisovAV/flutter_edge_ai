@@ -768,6 +768,9 @@ final class FakeSdk implements AnySdk {
     return out;
   }
 
+  /// Set: rag_manifests answers NOT_FOUND "not synced".
+  bool manifestsNotSynced = false;
+
   /// Calls of rag_manifests (every bind, reopen and pull makes one).
   int manifestsCalls = 0;
 
@@ -777,6 +780,13 @@ final class FakeSdk implements AnySdk {
   @override
   Map<String, Object?> ragManifests(String spaceId, String indexName) {
     manifestsCalls++;
+    if (manifestsNotSynced) {
+      throw _err(
+        'any_shim_rag_manifests',
+        AnyShimStatus.notFound,
+        'bundle x: the definitions of r have not synced here',
+      );
+    }
     final s = _d.space(spaceId);
     if (indexName.isEmpty) {
       throw _err(

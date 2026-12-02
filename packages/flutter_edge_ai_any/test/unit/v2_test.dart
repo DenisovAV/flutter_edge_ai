@@ -511,6 +511,22 @@ void main() {
     );
   });
 
+  test('a bind whose manifests cannot be read yet is definitionsNotSynced, '
+      'retryable', () async {
+    final (a, loc, _) = await one();
+    w.runtimeOf('a').sdkImpl.manifestsNotSynced = true;
+    await expectLater(
+      openVectors(a, loc),
+      throwsA(
+        isA<AnySyncNotReadyException>().having(
+          (e) => e.reason,
+          'reason',
+          AnySyncNotReadyReason.definitionsNotSynced,
+        ),
+      ),
+    );
+  });
+
   group('0.1 locations', () {
     test('refused by name, not retryable', () async {
       final (a, loc, s) = await one();

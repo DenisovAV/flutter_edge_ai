@@ -133,8 +133,11 @@ whole space: every other manifest of an index name into the canonical one
 (leaves it lacks, tombstone revs added; created under the winner when only
 loser-typed ones exist), every loser-typed document re-created under the
 winner type (same `doc`, same vector leaves, one change) and the old object
-deleted, then `ResolveLoser` for each loser with nothing left here.
-Idempotent; the Dart side runs it on open and on every pull while there is
+deleted. It never calls `ResolveLoser`: deleting a loser root purges its
+collections (its manifests' tombstones among them) and parks every later
+write under it, so a device that has not seen the merge would lose its
+removes. Loser roots stay as definition objects, and a later merge copies
+what was written under them. Idempotent; the Dart side runs it on open and on every pull while there is
 something to fold. `rag_manifests` also reports `v1Present`: the 0.1
 bundle is installed and the manifest 0.1 derived for the index name is here.
 

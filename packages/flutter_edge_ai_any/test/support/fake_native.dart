@@ -66,6 +66,18 @@ final class FakeNetwork {
 
   String newSpaceId() => 'space${++_spaceCounter}.fake';
 
+  /// Bundle installs, in order: the first install of a space mints
+  /// `locroot`/`docroot`, a later one (a fork) `locroot-N`/`docroot-N`.
+  int installs = 0;
+  final _spaceInstalls = <String, int>{};
+  ({String loc, String doc, int order}) mintRoots(String spaceId) {
+    final n = _spaceInstalls[spaceId] = (_spaceInstalls[spaceId] ?? 0) + 1;
+    final order = ++installs;
+    return n == 1
+        ? (loc: locRoot, doc: docRoot, order: order)
+        : (loc: '$locRoot-$n', doc: '$docRoot-$n', order: order);
+  }
+
   /// Delivers everything between [a] and [b] in both directions, for every
   /// space either has (the same account).
   void sync(FakeDevice a, FakeDevice b) {
@@ -195,7 +207,37 @@ final class FakeSpace {
   bool createdHere = false;
   bool everPeerSynced = false;
   DateTime? lastSyncedAt;
-  bool definitions = false;
+  /// Bundle installs this device knows, root -> install order (the
+  /// network's counter): the earliest is the winner, the rest losers, as
+  /// the SDK's registry picks one winner for every device. A root is
+  /// never resolved (rag_merge never calls ResolveLoser).
+  final locClaims = <String, int>{};
+  final docClaims = <String, int>{};
+
+  bool get definitions => docClaims.isNotEmpty;
+
+  String get locWinner =>
+      (locClaims.entries.toList()
+            ..sort((a, b) => a.value != b.value
+                ? a.value.compareTo(b.value)
+                : a.key.compareTo(b.key)))
+          .first
+          .key;
+
+  String get docWinner =>
+      (docClaims.entries.toList()
+            ..sort((a, b) => a.value != b.value
+                ? a.value.compareTo(b.value)
+                : a.key.compareTo(b.key)))
+          .first
+          .key;
+
+  /// A second install a test makes up (a fork whose other device is not
+  /// in the test): it loses to every install made so far.
+  void claimLoser({String? loc, String? doc}) {
+    if (loc != null) locClaims[loc] = 1 << 30;
+    if (doc != null) docClaims[doc] = 1 << 30;
+  }
   String generation = 'g1';
   int seq = 0;
   final objects = <String, FakeObject>{};
@@ -208,13 +250,6 @@ final class FakeSpace {
   /// v1Present for them).
   final v1Locations = <String>{};
 
-  /// Roots a test forks off (a second install of a bundle): they are
-  /// reported as losers until a merge resolves them.
-  final loserLocRoots = <String>[];
-  final loserDocRoots = <String>[];
-
-  /// Roots a merge resolved (ResolveLoser), still claimed.
-  final resolvedRoots = <String>[];
 
   /// Objects an id read answers `missing` for (a type page still lists
   /// them).
@@ -255,7 +290,8 @@ final class FakeSpace {
   }
 
   void mergeFrom(FakeSpace other) {
-    if (other.definitions) definitions = true;
+    other.locClaims.forEach((k, v) => locClaims.putIfAbsent(k, () => v));
+    other.docClaims.forEach((k, v) => docClaims.putIfAbsent(k, () => v));
     for (final o in other.objects.values) {
       final mine = objects[o.id];
       var changed = false;
@@ -657,7 +693,9 @@ final class FakeSdk implements AnySdk {
       if (d.readOnly) {
         throw _err('any_shim_rag_bundles', AnyShimStatus.refused, 'read-only');
       }
-      s.definitions = true;
+      final m = network.mintRoots(spaceId);
+      s.locClaims[m.loc] = m.order;
+      s.docClaims[m.doc] = m.order;
     }
     if (!s.definitions) {
       return {
@@ -671,36 +709,29 @@ final class FakeSdk implements AnySdk {
       if (tombs) 'tombstones': '${root}_tombstones',
     };
     Map<String, Object?> b(
-      String root,
-      List<String> losers,
+      Map<String, int> claims,
+      String winner,
       Map<String, bool> x,
       bool tombs,
-    ) => {
-      'installed': true,
-      'winner': ids(root, x, tombs),
-      'losers': [for (final l in losers) ids(l, x, tombs)],
-      'roots': [
-        root,
-        ...losers,
-        for (final r in s.resolvedRoots)
-          if (r.startsWith(root == locRoot ? 'loc' : 'doc')) r,
-      ],
-    };
+    ) {
+      final losers = [...claims.keys.where((r) => r != winner)]..sort();
+      return {
+        'installed': true,
+        'winner': ids(winner, x, tombs),
+        'losers': [for (final l in losers) ids(l, x, tombs)],
+        'roots': [winner, ...losers],
+      };
+    }
+
     return {
-      'location': b(locRoot, s.loserLocRoots, _locXkeys, true),
-      'document': b(docRoot, s.loserDocRoots, _docXkeys, false),
+      'location': b(s.locClaims, s.locWinner, _locXkeys, true),
+      'document': b(s.docClaims, s.docWinner, _docXkeys, false),
     };
   }
 
-  bool _isLoc(FakeSpace s, String type) =>
-      type == locRoot ||
-      s.loserLocRoots.contains(type) ||
-      (s.resolvedRoots.contains(type) && type.startsWith('loc'));
+  bool _isLoc(FakeSpace s, String type) => s.locClaims.containsKey(type);
 
-  bool _isDoc(FakeSpace s, String type) =>
-      type == docRoot ||
-      s.loserDocRoots.contains(type) ||
-      (s.resolvedRoots.contains(type) && type.startsWith('doc'));
+  bool _isDoc(FakeSpace s, String type) => s.docClaims.containsKey(type);
 
   List<FakeObject> _manifestsOf(FakeSpace s, String? name) {
     final out =
@@ -714,9 +745,9 @@ final class FakeSdk implements AnySdk {
             )
             .toList()
           ..sort((x, y) {
-            final w =
-                (x.typeId == locRoot ? 0 : 1) - (y.typeId == locRoot ? 0 : 1);
-            return w != 0 ? w : x.id.compareTo(y.id);
+            final w = s.locWinner;
+            final o = (x.typeId == w ? 0 : 1) - (y.typeId == w ? 0 : 1);
+            return o != 0 ? o : x.id.compareTo(y.id);
           });
     return out;
   }
@@ -736,7 +767,7 @@ final class FakeSdk implements AnySdk {
     }
     final ms = _manifestsOf(s, indexName);
     return {
-      'canonical': ms.isNotEmpty && ms.first.typeId == locRoot
+      'canonical': ms.isNotEmpty && ms.first.typeId == s.locWinner
           ? ms.first.id
           : null,
       'manifests': [
@@ -751,18 +782,19 @@ final class FakeSdk implements AnySdk {
     mergeCalls++;
     final d = _d;
     final s = d.space(spaceId);
-    var copied = 0, moved = 0;
+    var copied = 0, moved = 0, pending = 0;
     var created = false;
-    final resolved = <String>[];
+    final errors = <String>[];
     if (s.definitions) {
+      final lw = s.locWinner, dw = s.docWinner;
       final names = {
         for (final m in _manifestsOf(s, null))
           m.scalars['loc']!.value as String,
       };
       for (final name in names.toList()..sort()) {
         var ms = _manifestsOf(s, name);
-        if (ms.first.typeId != locRoot) {
-          final o = FakeObject(network.newObjectId(), locRoot)
+        if (ms.first.typeId != lw) {
+          final o = FakeObject(network.newObjectId(), lw)
             ..scalars['loc'] = FakeVal(name);
           s.objects[o.id] = o;
           s.change(o.id);
@@ -772,75 +804,81 @@ final class FakeSdk implements AnySdk {
         final canon = ms.first;
         for (final m in ms.skip(1)) {
           var changed = false;
+          var failed = false;
           for (final MapEntry(:key, :value) in m.leaves.entries) {
             final mine = canon.leaves.putIfAbsent(key, () => {});
             for (final l in value.entries) {
-              if (mine[l.key] == null) {
+              final have = mine[l.key];
+              if (have == null) {
                 mine[l.key] = FakeVal(l.value.value);
                 changed = true;
+              } else if (jsonEncode(have.value) != jsonEncode(l.value.value)) {
+                errors.add('manifest ${m.id}: leaf $key.${l.key} differs');
+                failed = true;
               }
             }
           }
           final src = s.records[(m.id, '${m.typeId}_tombstones')] ?? {};
           final dst = s.records.putIfAbsent((
             canon.id,
-            '${locRoot}_tombstones',
+            '${lw}_tombstones',
           ), () => {});
           for (final r in src.values) {
             final t = dst.putIfAbsent(r.id, () => FakeRecord(r.id));
-            if (r.key != null && t.key == null) t.key = FakeVal(r.key!.value);
+            var recChanged = false;
+            if (r.key != null && t.key == null) {
+              t.key = FakeVal(r.key!.value);
+              recChanged = true;
+            }
             final before = t.revs.length;
             t.revs.addAll(r.revs);
-            if (t.revs.length != before || t.key != null) {
+            if (t.revs.length != before) recChanged = true;
+            if (recChanged) {
               t.applySeq = s.seq + 1;
               changed = true;
             }
           }
           if (changed) s.change(canon.id);
-          copied++;
+          if (!failed) copied++;
         }
       }
-      final docLeft = <String>{};
       for (final o in s.objects.values.toList()) {
-        if (o.deleted || o.typeId == docRoot || !_isDoc(s, o.typeId)) continue;
+        if (o.deleted || o.typeId == dw || !_isDoc(s, o.typeId)) continue;
         if (o.scalars['doc'] == null) {
-          docLeft.add(o.typeId);
+          pending++;
           continue;
         }
-        final n = FakeObject(network.newObjectId(), docRoot);
-        for (final MapEntry(:key, :value) in o.scalars.entries) {
-          n.scalars[key] = FakeVal(value.value);
+        final doc = o.scalars['doc']!.value;
+        // Idempotent: a copy an earlier, interrupted merge made is reused.
+        final existing = s.objects.values.where(
+          (n) =>
+              !n.deleted && n.typeId == dw && n.scalars['doc']?.value == doc,
+        );
+        if (existing.isEmpty) {
+          final n = FakeObject(network.newObjectId(), dw);
+          for (final MapEntry(:key, :value) in o.scalars.entries) {
+            n.scalars[key] = FakeVal(value.value);
+          }
+          for (final MapEntry(:key, :value) in o.leaves.entries) {
+            n.leaves[key] = {
+              for (final l in value.entries) l.key: FakeVal(l.value.value),
+            };
+          }
+          n.body = o.body;
+          s.objects[n.id] = n;
+          s.change(n.id);
         }
-        for (final MapEntry(:key, :value) in o.leaves.entries) {
-          n.leaves[key] = {
-            for (final l in value.entries) l.key: FakeVal(l.value.value),
-          };
-        }
-        s.objects[n.id] = n;
-        s.change(n.id);
         o.deleted = true;
         s.change(o.id, deleted: true);
         moved++;
-      }
-      for (final r in [...s.loserLocRoots]) {
-        s.loserLocRoots.remove(r);
-        s.resolvedRoots.add(r);
-        resolved.add(r);
-      }
-      for (final r in [...s.loserDocRoots]) {
-        if (docLeft.contains(r)) continue;
-        s.loserDocRoots.remove(r);
-        s.resolvedRoots.add(r);
-        resolved.add(r);
       }
     }
     return {
       'manifestsCopied': copied,
       'manifestCreated': created,
       'documentsMoved': moved,
-      'resolved': resolved,
-      'pending': [...s.loserLocRoots, ...s.loserDocRoots],
-      'errors': [],
+      'pending': pending,
+      'errors': errors,
     };
   }
 
@@ -1034,7 +1072,8 @@ final class FakeSdk implements AnySdk {
     final s = d.space(spaceId);
     final o = s.objects[objectId];
     if (o == null) throw _err(op, AnyShimStatus.notFound, 'no object');
-    if (collection != tombColl) {
+    if (!(collection.endsWith('_tombstones') &&
+        _isLoc(s, collection.substring(0, collection.length - 11)))) {
       throw _err(op, AnyShimStatus.invalidArgument, 'collection');
     }
     if (d.readOnly) throw _err(op, AnyShimStatus.refused, 'read-only');

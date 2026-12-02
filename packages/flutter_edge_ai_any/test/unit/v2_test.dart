@@ -122,11 +122,11 @@ void main() {
       final (a, loc, s) = await one();
       final i = await openVectors(a, loc);
       await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
-      s.loserDocRoots.add('docloser');
+      s.claimLoser(doc: 'docloser');
       craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
       await a.pull(loc);
-      expect(s.loserDocRoots, isEmpty);
-      expect(s.resolvedRoots, contains('docloser'));
+      // The loser root stays claimed (never resolved).
+      expect(s.docClaims.keys, contains('docloser'));
       expect(
         (await a.missingVectors(loc)).items.map((m) => m.key),
         contains('y'),
@@ -194,7 +194,7 @@ void main() {
       final i = await openVectors(a, loc);
       await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
       await i.dispose();
-      s.loserDocRoots.add('docloser');
+      s.claimLoser(doc: 'docloser');
       final l = craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
       final m = craftDoc(s, indexName: 'm', key: 'z', rev: 5, type: 'docloser');
       await a.deleteLocation(loc);

@@ -484,39 +484,15 @@ final class _LocationCore {
   /// Runs at most once per bind (bindLocation resets it).
   Future<void> _gate() async {
     if (_gated) return;
-    var wait = account._spaceOpenWait.inMilliseconds;
-    if (wait <= 0) wait = 1;
-    final heads = await _sdk(syncHeadsJob(spaceId, wait));
-    if (heads['reachedPeer'] == true) {
-      final deadline = DateTime.now().add(Duration(milliseconds: wait));
-      while (true) {
-        final s = AnySyncStatus._fromJson(await _sdk(spaceStatusJob(spaceId)));
-        if (s.state == AnySyncSpaceState.synced) break;
-        if (DateTime.now().isAfter(deadline)) {
-          throw AnySyncNotReadyException._(
-            spaceId,
-            AnySyncNotReadyReason.manifestNotSynced,
-            'a peer answered, the space did not reach synced',
-          );
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
-      _gated = true;
-      return;
-    }
-    final status = AnySyncStatus._fromJson(await _sdk(spaceStatusJob(spaceId)));
-    if (status.createdHere &&
-        !status.everPeerSynced &&
-        status.stateSaveError == null) {
+    final why = await account._converge(spaceId);
+    if (why == null) {
       _gated = true;
       return;
     }
     throw AnySyncNotReadyException._(
       spaceId,
       AnySyncNotReadyReason.manifestNotSynced,
-      status.stateSaveError != null
-          ? 'the account state did not save: ${status.stateSaveError}'
-          : 'no peer answered',
+      why,
     );
   }
 

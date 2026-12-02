@@ -814,15 +814,9 @@ final class AnySyncAccount {
         }
       }
 
-      // Fetch what reachable peers have first.
-      final heads = await sdk(syncHeadsJob(sid, _ms(_spaceOpenWait)));
-      var reached = heads['reachedPeer'] == true;
-      if (!reached) {
-        final st = AnySyncStatus._fromJson(await sdk(spaceStatusJob(sid)));
-        // Nobody else can hold anything of a space created here that never
-        // met a peer.
-        reached = st.createdHere && !st.everPeerSynced;
-      }
+      // Fetch what reachable peers have first; "reached" only when the
+      // space then converged, as the bind's gate decides.
+      final reached = await _converge(sid) == null;
       final mans = await sdk(ragManifestsJob(sid, location.indexName));
       if (mans['v1Present'] == true) {
         throw _v1RefusalOf(location, 'its manifest');
@@ -1151,6 +1145,40 @@ final class AnySyncAccount {
       // The store's close reports it, after the cleanup (D3-2).
       if (failure != null) Error.throwWithStackTrace(failure, stack!);
     }
+  }
+
+  /// Whether this device holds what its peers hold of [spaceId]: a round
+  /// with a peer, then the space reaching synced within spaceOpenWait; or
+  /// a space this device created that never met a peer (nobody else holds
+  /// anything) and whose account state saved. Null when so, else why not.
+  Future<String?> _converge(String spaceId) async {
+    var wait = _spaceOpenWait.inMilliseconds;
+    if (wait <= 0) wait = 1;
+    final heads = await _sdk(syncHeadsJob(spaceId, wait), spaceId: spaceId);
+    if (heads['reachedPeer'] == true) {
+      final deadline = DateTime.now().add(Duration(milliseconds: wait));
+      while (true) {
+        final s = AnySyncStatus._fromJson(
+          await _sdk(spaceStatusJob(spaceId), spaceId: spaceId),
+        );
+        if (s.state == AnySyncSpaceState.synced) return null;
+        if (DateTime.now().isAfter(deadline)) {
+          return 'a peer answered, the space did not reach synced';
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+    final status = AnySyncStatus._fromJson(
+      await _sdk(spaceStatusJob(spaceId), spaceId: spaceId),
+    );
+    if (status.createdHere &&
+        !status.everPeerSynced &&
+        status.stateSaveError == null) {
+      return null;
+    }
+    return status.stateSaveError != null
+        ? 'the account state did not save: ${status.stateSaveError}'
+        : 'no peer answered';
   }
 
   /// Makes the space available, waiting at most spaceOpenWait.

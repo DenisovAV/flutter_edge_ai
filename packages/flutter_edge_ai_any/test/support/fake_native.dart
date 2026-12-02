@@ -856,7 +856,8 @@ final class FakeSdk implements AnySdk {
     final after = request['after'] as String?;
     bool done(String key) => after != null && key.compareTo(after) <= 0;
     String? next;
-    if (mark != null && mark == _mergeMark(s)) {
+    final startMark = _mergeMark(s);
+    if (mark != null && mark == startMark) {
       return {
         'manifestsCopied': 0,
         'manifestCreated': false,
@@ -1032,7 +1033,7 @@ final class FakeSdk implements AnySdk {
       'errors': errors,
       'more': more,
       'unchanged': false,
-      'mark': more || errors.isNotEmpty ? '' : _mergeMark(s),
+      'mark': more || errors.isNotEmpty ? '' : startMark,
       'next': ?(more ? next : null),
     };
   }

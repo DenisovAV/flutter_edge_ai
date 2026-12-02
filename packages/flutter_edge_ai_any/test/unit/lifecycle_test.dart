@@ -228,7 +228,7 @@ void main() {
 
   test('compact deletes dominated objects, keeps a superseded one whose '
       'successor has not synced (D10), repairs blank bodies', () async {
-    final a = await w.open('a');
+    final a = await w.open('a', writeDisplayBody: true);
     final s = await a.createSpace('s');
     final loc = AnySyncLocation(spaceId: s.id, indexName: 'n');
     final i = await openVectors(a, loc);

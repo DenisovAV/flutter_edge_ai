@@ -3,7 +3,7 @@
 // any_shim_free), decodes the JSON results and turns a status into an
 // AnyShimException. No policy lives here: what a call does is any_shim.h's.
 //
-// Every call blocks the calling isolate until the native call returns. ABI 2
+// Every call blocks the calling isolate until the native call returns. ABI 3
 // keeps that short: a call that may wait on the network or on a close is
 // split into *_start, which returns an op handle, and opWait, which waits
 // at most 250 ms per call. Handles are plain ints, so an AnyShimAccount or
@@ -342,6 +342,27 @@ final class AnyShimAccount {
         ),
       );
 
+  /// `{canonical, manifests: [{id, root}], v1Present}`.
+  Map<String, Object?> ragManifests(String spaceId, String indexName) =>
+      _jsonMap(
+        'any_shim_rag_manifests',
+        (arena, out, err) => b.any_shim_rag_manifests(
+          handle,
+          _s(arena, spaceId),
+          _s(arena, indexName),
+          out,
+          err,
+        ),
+      );
+
+  /// `{manifestsCopied, manifestCreated, documentsMoved, resolved, pending,
+  /// errors}`.
+  Map<String, Object?> ragMerge(String spaceId) => _jsonMap(
+    'any_shim_rag_merge',
+    (arena, out, err) =>
+        b.any_shim_rag_merge(handle, _s(arena, spaceId), out, err),
+  );
+
   /// `{id, created}`.
   Map<String, Object?> objectPatch(
     String spaceId,
@@ -381,18 +402,6 @@ final class AnyShimAccount {
       handle,
       _s(arena, spaceId),
       _j(arena, request),
-      out,
-      err,
-    ),
-  );
-
-  /// `{id}` of the object [seed] derives, without a write.
-  Map<String, Object?> objectDeriveId(String spaceId, String seed) => _jsonMap(
-    'any_shim_object_derive_id',
-    (arena, out, err) => b.any_shim_object_derive_id(
-      handle,
-      _s(arena, spaceId),
-      _s(arena, seed),
       out,
       err,
     ),

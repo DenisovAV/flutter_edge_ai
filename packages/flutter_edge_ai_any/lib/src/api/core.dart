@@ -15,6 +15,9 @@ final class _LocationCore {
 
   LocConfig? cfg;
   VectorStoreBinding? binding;
+
+  /// This location's local index was bound by flutter_edge_ai_any 0.1.
+  bool legacyV1 = false;
   bool textSearch = false;
   int refs = 0;
   bool hasOwner = false;
@@ -123,8 +126,14 @@ final class _LocationCore {
     final b = st['binding'];
     final c = st['cfg'];
     if (b != null && c != null) {
-      binding = _bindingFrom((jsonDecode(b) as Map).cast());
-      cfg = LocConfig.fromJson((jsonDecode(c) as Map).cast());
+      final cj = (jsonDecode(c) as Map).cast<String, Object?>();
+      if (cj['fmt'] != LocConfig.format) {
+        // A local index flutter_edge_ai_any 0.1 bound: refused at open.
+        legacyV1 = true;
+      } else {
+        binding = _bindingFrom((jsonDecode(b) as Map).cast());
+        cfg = LocConfig.fromJson(cj);
+      }
     }
     final info = await _idx(indexInfoJob(h));
     textSearch = info['textSearch'] == true;
@@ -229,6 +238,7 @@ final class _LocationCore {
   /// when this device bound the location before, brings the local index to
   /// [schema] (D7) and starts the follower.
   Future<void> prepare(FilterSchema schema, {required bool enableText}) async {
+    if (legacyV1) throw _v1Refusal('its local index');
     await account._resolveSpace(spaceId);
     final head = await _idx(getStateJob(handle, 'cursor'));
     if (head == null) {
@@ -246,9 +256,13 @@ final class _LocationCore {
     final grown = _schemaGrows(c.schema, schema);
     final pending = await _idx(getStateJob(handle, 'needsRebuild')) != null;
     await _lock.run(() async {
+      // The winners and the manifest this device should use now: a fork or
+      // a duplicate manifest folded since the last open moves them.
+      final rc = await _reconcile(c);
+      final moved = !_sameRoots(rc, c);
       final next = grown
-          ? LocConfig.fromJson(c.toJson(), schema: _union(c.schema, schema))
-          : c;
+          ? LocConfig.fromJson(rc.toJson(), schema: _union(rc.schema, schema))
+          : rc;
       // Every open of a bound location compares the manifest with this
       // binding and publishes what is missing, FIRST (idempotent), then
       // index_bind, then one state commit: bind's order (D-R8).
@@ -261,7 +275,7 @@ final class _LocationCore {
           [for (final r in refusal['reasons']! as List) r as String],
         );
       }
-      final published = await _publishMissing(
+      final (published, _) = await _publishMissing(
         next,
         b,
         manifest: manifest,
@@ -273,13 +287,14 @@ final class _LocationCore {
         setStatesJob(handle, {
           'cfg': jsonEncode(next.toJson()),
           'manifest': jsonEncode(published.toJson()),
-          if (grown) 'needsRebuild': '1',
+          if (grown || moved) 'needsRebuild': '1',
         }),
       );
       cfg = next;
-      // A grown schema's rows lack the new f.* values: rebuild, also when
-      // a previous open was interrupted before its swap.
-      if (grown || pending) await _rebuildLocked();
+      // A grown schema's rows lack the new f.* values, and rows read under
+      // other roots may be another type's: rebuild, also when a previous
+      // open was interrupted before its swap.
+      if (grown || moved || pending) await _rebuildLocked();
     });
     _startFollower();
     await _catchUp();
@@ -348,37 +363,56 @@ final class _LocationCore {
           '${location.value} is bound to $have on this device, not $b.',
         );
       }
-      // The bundles: ensured by a writer, read by a reader.
+      if (legacyV1) throw _v1Refusal('its local index');
+      // The bundles: read first; installed only behind the gate, so a
+      // device that can still learn of another device's install adopts it
+      // instead of forking (0.2: created roots, never derived).
       var readOnly = false;
-      Map<String, Object?> bundles;
-      try {
-        bundles = await _sdk(ragBundlesJob(spaceId, true));
-      } on AnySyncReadOnlyException {
-        readOnly = true;
+      var bundles = await _readBundles();
+      if (!_installed(bundles)) {
+        await _gate();
         bundles = await _readBundles();
-      } on AnySyncException catch (e) {
-        throw _notFoundAsNotReady(e) ?? e;
+        if (!_installed(bundles)) {
+          try {
+            bundles = await _sdk(ragBundlesJob(spaceId, true));
+          } on AnySyncReadOnlyException {
+            readOnly = true;
+            throw AnySyncNotReadyException._(
+              spaceId,
+              AnySyncNotReadyReason.definitionsNotSynced,
+              'the RAG bundles are not installed in this space and this '
+              'account may not install them',
+            );
+          } on AnySyncException catch (e) {
+            throw _notFoundAsNotReady(e) ?? e;
+          }
+        }
       }
-      final loc = (bundles['location']! as Map).cast<String, Object?>();
-      final doc = (bundles['document']! as Map).cast<String, Object?>();
-      final locRoot = loc['rootId']! as String;
-      // Computed, never written (D11): a reader may call it.
-      final manifestId = await _sdk(manifestIdJob(spaceId, location.indexName));
-      final c = LocConfig(
-        spaceId: spaceId,
-        indexName: location.indexName,
-        docRoot: doc['rootId']! as String,
-        manifestId: manifestId,
-        tombColl: loc['tombstones']! as String,
-        locRoot: locRoot,
-        profileId: b.profile.id,
-        dimension: b.profile.dimension,
-        documents: b.documents.name,
-        schema: schema,
+      var mans = await _manifests();
+      if (_needsMerge(bundles, mans)) {
+        await _sdk(ragMergeJob(spaceId));
+        bundles = await _readBundles();
+        mans = await _manifests();
+      }
+      var c = _configFor(
+        bundles,
+        mans['canonical'] as String? ?? '',
+        b,
+        schema,
       );
-      var manifest = await _sdk(readManifestJob(spaceId, manifestId));
+      var manifest = await _sdk(readManifestJob(spaceId, c.manifestId));
       if (!manifest.present) {
-        manifest = await _gate(c, manifest);
+        await _gate();
+        // Converged (or this device's own space): what is here now is what
+        // the peers have.
+        mans = await _manifests();
+        if (_needsMerge(bundles, mans)) {
+          await _sdk(ragMergeJob(spaceId));
+          bundles = await _readBundles();
+          mans = await _manifests();
+        }
+        c = _configFor(bundles, mans['canonical'] as String? ?? '', b, schema);
+        manifest = await _sdk(readManifestJob(spaceId, c.manifestId));
       }
       if (manifest.present) {
         final refusal = manifestConflict(manifest, c, _bindingJson(b));
@@ -390,13 +424,14 @@ final class _LocationCore {
           );
         }
       }
-      final published = await _publishMissing(
+      final (published, manifestId) = await _publishMissing(
         c,
         b,
         manifest: manifest,
         enableText: enableText || textSearch,
         readOnly: readOnly,
       );
+      if (manifestId != c.manifestId) c = c.withManifest(manifestId);
       await _bindIndex(c, enableText: enableText);
       await _idx(
         setStatesJob(handle, {
@@ -425,12 +460,14 @@ final class _LocationCore {
     return c is AnyShimException && c.status == s;
   }
 
-  /// The publish gate (design §2.1, D8) for a manifest without `core`:
-  /// returns the manifest to bind against, `present: false` meaning
-  /// "publish it". A converged round first; the creator exception only when
-  /// no peer could be reached, for a space created here that never synced
-  /// with a peer, and whose account state saved.
-  Future<ManifestRead> _gate(LocConfig c, ManifestRead absent) async {
+  /// The gate (design §2.1, D8) before this device installs the bundles or
+  /// publishes a location's first manifest: a converged round with a peer
+  /// first; the creator exception only when no peer could be reached, for a
+  /// space created here that never synced with a peer, and whose account
+  /// state saved. Otherwise [AnySyncNotReadyReason.manifestNotSynced].
+  /// Runs at most once per bind.
+  Future<void> _gate() async {
+    if (_gated) return;
     var wait = account._spaceOpenWait.inMilliseconds;
     if (wait <= 0) wait = 1;
     final heads = await _sdk(syncHeadsJob(spaceId, wait));
@@ -448,14 +485,15 @@ final class _LocationCore {
         }
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
-      // Converged: what this device has now is what the peers have.
-      return _sdk(readManifestJob(spaceId, c.manifestId));
+      _gated = true;
+      return;
     }
     final status = AnySyncStatus._fromJson(await _sdk(spaceStatusJob(spaceId)));
     if (status.createdHere &&
         !status.everPeerSynced &&
         status.stateSaveError == null) {
-      return absent;
+      _gated = true;
+      return;
     }
     throw AnySyncNotReadyException._(
       spaceId,
@@ -466,10 +504,103 @@ final class _LocationCore {
     );
   }
 
+  bool _gated = false;
+
+  static bool _installed(Map<String, Object?> bundles) =>
+      (bundles['location']! as Map)['installed'] == true &&
+      (bundles['document']! as Map)['installed'] == true;
+
+  /// The location's manifests (`{canonical, manifests, v1Present}`); a 0.1
+  /// location is refused here.
+  Future<Map<String, Object?>> _manifests() async {
+    final m = await _sdk(ragManifestsJob(spaceId, location.indexName));
+    if (m['v1Present'] == true) throw _v1Refusal('its manifest');
+    return m;
+  }
+
+  /// A fork the registry shows, or several manifests of this location:
+  /// a merge folds them (0.2 design, merge).
+  static bool _needsMerge(
+    Map<String, Object?> bundles,
+    Map<String, Object?> manifests,
+  ) {
+    bool losers(String k) =>
+        ((bundles[k]! as Map)['losers'] as List? ?? const []).isNotEmpty;
+    final ms = manifests['manifests'] as List? ?? const [];
+    final canonical = manifests['canonical'] as String?;
+    return losers('location') ||
+        losers('document') ||
+        ms.length > (canonical == null ? 0 : 1);
+  }
+
+  LocConfig _configFor(
+    Map<String, Object?> bundles,
+    String manifestId,
+    VectorStoreBinding b,
+    FilterSchema schema,
+  ) {
+    final loc = ((bundles['location']! as Map)['winner']! as Map)
+        .cast<String, Object?>();
+    final doc = ((bundles['document']! as Map)['winner']! as Map)
+        .cast<String, Object?>();
+    return LocConfig(
+      spaceId: spaceId,
+      indexName: location.indexName,
+      docRoot: doc['rootId']! as String,
+      manifestId: manifestId,
+      tombColl: loc['tombstones']! as String,
+      locRoot: loc['rootId']! as String,
+      profileId: b.profile.id,
+      dimension: b.profile.dimension,
+      documents: b.documents.name,
+      schema: schema,
+    );
+  }
+
+  AnySyncException _v1Refusal(String what) => _v1RefusalOf(location, what);
+
+  /// The config with the registry's winners and the canonical manifest:
+  /// a fork or duplicate manifests are merged first (any device may; a
+  /// reader's merge writes nothing and changes nothing). A manifest that is
+  /// gone (deleteLocation elsewhere) keeps the stored id.
+  Future<LocConfig> _reconcile(LocConfig c) async {
+    var bundles = await _readBundles();
+    if (!_installed(bundles)) return c;
+    var mans = await _manifests();
+    if (_needsMerge(bundles, mans)) {
+      final r = await _sdk(ragMergeJob(spaceId));
+      final errors = r['errors'] as List? ?? const [];
+      if (errors.isNotEmpty) {
+        print(
+          'flutter_edge_ai_any: merging ${location.value}: '
+          '${errors.length} error(s), first: ${errors.first}',
+        );
+      }
+      bundles = await _readBundles();
+      mans = await _manifests();
+    }
+    final loc = ((bundles['location']! as Map)['winner']! as Map);
+    final doc = ((bundles['document']! as Map)['winner']! as Map);
+    final next = c.withRoots(
+      docRoot: doc['rootId']! as String,
+      locRoot: loc['rootId']! as String,
+      tombColl: loc['tombstones']! as String,
+      manifestId: mans['canonical'] as String? ?? c.manifestId,
+    );
+    return _sameRoots(next, c) ? c : next;
+  }
+
+  static bool _sameRoots(LocConfig a, LocConfig b) =>
+      a.docRoot == b.docRoot &&
+      a.locRoot == b.locRoot &&
+      a.tombColl == b.tombColl &&
+      a.manifestId == b.manifestId;
+
   /// Writes the manifest leaves this binding needs and [manifest] lacks
-  /// (all of them, with `core`, when it is absent); returns the manifest as
-  /// published. A reader never writes.
-  Future<ManifestRead> _publishMissing(
+  /// (all of them, with `core`, when it is absent; the first publish creates
+  /// the manifest object with `loc`); returns the manifest as published and
+  /// its object id. A reader never writes.
+  Future<(ManifestRead, String)> _publishMissing(
     LocConfig c,
     VectorStoreBinding b, {
     required ManifestRead manifest,
@@ -479,6 +610,7 @@ final class _LocationCore {
   }) async {
     final m = manifest;
     final ops = <Map<String, Object?>>[];
+    final create = c.manifestId.isEmpty;
     final core = [...m.coreLeaves];
     if (!m.present) {
       ops.add(coreOp(c.documents));
@@ -499,31 +631,48 @@ final class _LocationCore {
       profiles.add(mine);
     }
     if (enableText && !m.textSearch) ops.add(textSearchOp);
-    if (ops.isEmpty) return m;
+    if (ops.isEmpty) return (m, c.manifestId);
     if (readOnly) {
-      if (readOnlyOk) return m;
+      if (readOnlyOk) return (m, c.manifestId);
       throw AnySyncReadOnlyException._(
         '${location.value} needs manifest entries this account cannot write',
       );
     }
+    String id;
     try {
-      // Derive, not {id}: the first publish creates the manifest object.
-      await _sdkWrite(
-        patchJob(spaceId, {
-          'derive': {'seed': manifestSeed(c.indexName), 'type': c.locRoot},
-        }, ops),
+      // The first publish creates the manifest: a created object found by
+      // its loc (0.1 derived it; a derived object can never be deleted).
+      // Two devices that create it at once make two; the canonical one is
+      // the smaller id and a merge copies the other into it.
+      final r = await _sdkWrite(
+        patchJob(
+          spaceId,
+          create
+              ? {
+                  'create': {'type': c.locRoot},
+                }
+              : {'id': c.manifestId},
+          [
+            if (create) {'xkey': 'loc', 'value': c.indexName},
+            ...ops,
+          ],
+        ),
       );
+      id = r['id']! as String;
     } on AnySyncReadOnlyException {
-      if (readOnlyOk) return m;
+      if (readOnlyOk) return (m, c.manifestId);
       rethrow;
     }
-    return ManifestRead(
-      coreLeaves: core..sort(),
-      coreNewerFormat: m.coreNewerFormat,
-      fields: fields,
-      profiles: profiles,
-      textSearch: m.textSearch || enableText,
-      ignoredLeaves: m.ignoredLeaves,
+    return (
+      ManifestRead(
+        coreLeaves: core..sort(),
+        coreNewerFormat: m.coreNewerFormat,
+        fields: fields,
+        profiles: profiles,
+        textSearch: m.textSearch || enableText,
+        ignoredLeaves: m.ignoredLeaves,
+      ),
+      id,
     );
   }
 
@@ -595,9 +744,21 @@ final class _LocationCore {
   /// rebuilding when the generation moved, then the supersede deletes that
   /// became safe.
   Future<AnySyncPull> pull() => _lock.run(() async {
-    final c = cfg;
-    if (c == null || binding == null || _closed) return AnySyncPull._();
+    final c0 = cfg;
+    if (c0 == null || binding == null || _closed) return AnySyncPull._();
     var result = AnySyncPull._();
+    // Fold a fork or a duplicate manifest first, and follow the winners.
+    final c = await _reconcile(c0);
+    if (!_sameRoots(c, c0)) {
+      await _idx(
+        setStatesJob(handle, {
+          'cfg': jsonEncode(c.toJson()),
+          'needsRebuild': '1',
+        }),
+      );
+      cfg = c;
+      result = (await _rebuildLocked())._plus(PageOutcome());
+    }
     _rejectedInLastPull = false;
     var readTombstones = true;
     var extra = <String>[];
@@ -913,6 +1074,7 @@ final class _LocationCore {
     } catch (e) {
       throw AnySyncCommittedException._(key, rev, id, e);
     }
+    if (!account._writeDisplayBody) return;
     try {
       await _sdk(setBodyJob(spaceId, id, content));
     } on Object catch (e) {
@@ -1147,7 +1309,12 @@ final class _LocationCore {
     final fixed = <String>[];
     // An object no row shows keeps its mark: it may be the winner again
     // (D-R12); its mark goes with the object.
-    for (final (id, key) in plan.blank) {
+    // With display bodies off no body is written, repairs included; the
+    // marks stay for an open that turns them on.
+    for (final (id, key)
+        in account._writeDisplayBody
+            ? plan.blank
+            : const <(String, String)>[]) {
       final row = await _idx(getRowJob(handle, key));
       final content = row?['text'] as String?;
       if (content == null) continue;
@@ -1168,3 +1335,14 @@ final class _LocationCore {
     );
   });
 }
+
+/// A location flutter_edge_ai_any 0.1 wrote: 0.2 neither opens nor
+/// migrates it.
+AnySyncException _v1RefusalOf(AnySyncLocation location, String what) =>
+    AnySyncException(
+      '${location.value} was written by flutter_edge_ai_any 0.1 '
+      '(flutter_edge_ai.rag.location/v1), detected by $what; 0.2 cannot open '
+      'it and does not migrate it. Use a new location (another index name or '
+      'space).',
+      retryable: false,
+    );

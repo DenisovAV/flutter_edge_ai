@@ -375,8 +375,11 @@ final class FfiSdk implements AnySdk {
   ) => _a.objectRead(spaceId, request);
 
   @override
-  Map<String, Object?> objectDeriveId(String spaceId, String seed) =>
-      _a.objectDeriveId(spaceId, seed);
+  Map<String, Object?> ragManifests(String spaceId, String indexName) =>
+      _a.ragManifests(spaceId, indexName);
+
+  @override
+  Map<String, Object?> ragMerge(String spaceId) => _a.ragMerge(spaceId);
 
   @override
   void objectDelete(String spaceId, String objectId) =>

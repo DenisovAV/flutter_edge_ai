@@ -16,6 +16,7 @@ final class AnySyncAccount {
     this._keyHex,
     this._spaceOpenWait,
     this._previousInstanceWait,
+    this._writeDisplayBody,
   );
 
   final AnyNative _native;
@@ -26,6 +27,7 @@ final class AnySyncAccount {
   final String? _keyHex;
   final Duration _spaceOpenWait;
   final Duration _previousInstanceWait;
+  final bool _writeDisplayBody;
 
   int? _handle;
   AnySyncAccountState _state = AnySyncAccountState.open;
@@ -62,7 +64,10 @@ final class AnySyncAccount {
   /// [localEncryptionKey] (exactly 32 bytes) encrypts those files.
   /// [spaceOpenWait] bounds how long opening a location waits for its space
   /// to load. [previousInstanceWait] bounds the wait for a previous instance
-  /// (a hot restart) to let go of the directories.
+  /// (a hot restart) to let go of the directories. [writeDisplayBody]
+  /// also writes each document's text as an editor body, which the `any`
+  /// app shows; the body format is `any`'s own and changes without notice,
+  /// so it is off by default. The index never reads it.
   ///
   /// Throws [UnsupportedError] on the web, [ArgumentError] for a key of
   /// another length, [AnySyncBusyException] when the directories are held.
@@ -76,6 +81,7 @@ final class AnySyncAccount {
     AnySyncP2p p2p = const AnySyncP2p.lan(),
     Duration spaceOpenWait = const Duration(seconds: 10),
     Duration previousInstanceWait = const Duration(seconds: 15),
+    bool writeDisplayBody = false,
   }) async {
     final native = _nativeLayer();
     if (!native.supported) {
@@ -137,6 +143,7 @@ final class AnySyncAccount {
       localEncryptionKey == null ? null : _hex(localEncryptionKey),
       spaceOpenWait,
       previousInstanceWait,
+      writeDisplayBody,
     );
     try {
       await account._openNative();
@@ -766,6 +773,98 @@ final class AnySyncAccount {
   Future<AnySyncCompaction> compact(AnySyncLocation location) =>
       _withCore(location, (core) => core.compact());
 
+  /// Deletes [location] for every device: each document of the location (the
+  /// objects of the RAG document type whose location is this one), its
+  /// manifest, then this device's local index files. Deleting objects is the
+  /// only way the space gives disk back. No store of the location may be
+  /// open in this process ([StateError] otherwise), and none should be open
+  /// on other devices: an open store there keeps its local index, and its
+  /// next open publishes the location again.
+  ///
+  /// Idempotent: a call after a partial one finishes it. When an object
+  /// could not be deleted the local files stay and an [AnySyncException]
+  /// with `retryable: true` follows the pass. A location written by
+  /// flutter_edge_ai_any 0.1 is refused ([AnySyncException], not
+  /// retryable).
+  Future<void> deleteLocation(AnySyncLocation location) async {
+    _checkOpen();
+    final key = location.value;
+    if (_cores.containsKey(key) ||
+        _coreOpens.containsKey(key) ||
+        _closingCores.containsKey(key) ||
+        !_deleting.add(key)) {
+      throw StateError(
+        '${location.value} is open or being deleted in this process: close '
+        'its stores first.',
+      );
+    }
+    try {
+      final sid = location.spaceId;
+      await _resolveSpace(sid);
+      final mans = await _sdk(
+        ragManifestsJob(sid, location.indexName),
+        spaceId: sid,
+      );
+      if (mans['v1Present'] == true) {
+        throw _v1RefusalOf(location, 'its manifest');
+      }
+      final bundles = await _sdk(ragBundlesJob(sid, false), spaceId: sid);
+      final failures = <String>[];
+      Future<void> delete(String id) async {
+        try {
+          await _sdk(deleteObjectJob(sid, id), spaceId: sid);
+        } on AnySyncReadOnlyException {
+          rethrow;
+        } on AnySyncSuspendedException {
+          rethrow;
+        } on AnySyncClosedException {
+          rethrow;
+        } on AnySyncException catch (e) {
+          failures.add('$id: ${e.message}');
+        }
+      }
+
+      final doc = bundles['document']! as Map;
+      // Every root ever claimed: documents of a fork's losing type count.
+      for (final root in (doc['roots'] as List? ?? const []).cast<String>()) {
+        String? after;
+        do {
+          final page = await _sdk(
+            typePageJob(sid, root, after: after),
+            spaceId: sid,
+          );
+          for (final item in (page['items'] as List? ?? const [])) {
+            final o = (item as Map).cast<String, Object?>();
+            if (o['state'] != 'ok') continue;
+            final props = (o['props'] as Map?) ?? const {};
+            if (DocValue.parse(props['doc']).loc != location.indexName) {
+              continue;
+            }
+            await delete(o['id']! as String);
+          }
+          after = page['next'] as String?;
+        } while (after != null);
+      }
+      // The manifests last: a pass that stopped early still finds the
+      // location by them.
+      for (final m in (mans['manifests'] as List? ?? const [])) {
+        await delete((m as Map)['id']! as String);
+      }
+      if (failures.isNotEmpty) {
+        throw AnySyncException(
+          'deleteLocation(${location.value}): ${failures.length} object(s) '
+          'not deleted, first: ${failures.first}. Call it again.',
+          retryable: true,
+        );
+      }
+      deleteDirectory(_indexDir(location));
+    } finally {
+      _deleting.remove(key);
+    }
+  }
+
+  final _deleting = <String>{};
+
   /// Closes the SDK (stores keep searching their local index) and completes
   /// after it closed, returning the state then. A first space load in
   /// flight gets up to 25 s to finish first (the iOS background budget,
@@ -897,6 +996,9 @@ final class AnySyncAccount {
       } on Object {
         // Reported to the store that closed it; this open goes on.
       }
+    }
+    if (_deleting.contains(key)) {
+      throw StateError('${location.value} is being deleted in this process.');
     }
     var core = _cores[key];
     if (core == null) {

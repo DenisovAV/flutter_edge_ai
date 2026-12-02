@@ -258,6 +258,34 @@ void main() {
       expect((canonical.leaves['profiles']![key]!.value! as Map)['fmt'], 2);
     });
 
+    test('with merge errors a pull still follows the winner: documents '
+        'another device moved there stay found', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      // An older install wins; another device already moved a document of
+      // this location under it. This device's merge fails.
+      s.locClaims['locearly'] = 0;
+      s.docClaims['docearly'] = 0;
+      craftDoc(
+        s,
+        indexName: 'n',
+        key: 'moved',
+        rev: 5,
+        type: 'docearly',
+        vecs: {
+          leafKeyOf(profile4): leafValue([0, 1, 0, 0], 'crafted'),
+        },
+      );
+      w.runtimeOf('a').sdkImpl.failMerge = 'injected';
+      await a.pull(loc);
+      expect(await idsOf(i, [0, 1, 0, 0]), contains('moved'));
+      expect(
+        (await a.locationStatus(loc)).lastFollowerError,
+        contains('injected'),
+      );
+    });
+
     test('a failed merge refuses a bind, retryable', () async {
       final (a, loc, s) = await one();
       final i = await openVectors(a, loc);

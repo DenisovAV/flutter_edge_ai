@@ -858,9 +858,6 @@ final class AnySyncAccount {
           final page = await sdk(typePageJob(sid, root, after: after));
           for (final item in (page['items'] as List? ?? const [])) {
             final o = (item as Map).cast<String, Object?>();
-            // An object whose typed row has not arrived is nobody's here:
-            // it is not counted.
-            if (o['state'] != 'ok') continue;
             final props = (o['props'] as Map?) ?? const {};
             if (props['doc'] == null) {
               notHere++; // its doc has not arrived: maybe this location's
@@ -896,8 +893,14 @@ final class AnySyncAccount {
         // A manifest whose tree is not here (NOT_FOUND) was not deleted
         // either: the location is not gone, the local files stay.
         if (failures.isEmpty && notHere == 0) {
-          deleteDirectory(_indexDir(location));
-          complete = true;
+          try {
+            deleteDirectory(_indexDir(location));
+            complete = true;
+          } catch (e) {
+            // The space is done; the counts still go back, and a later call
+            // tries the files again.
+            failures.add('local index files: $e');
+          }
         }
       }
       return AnySyncLocationDeletion._(

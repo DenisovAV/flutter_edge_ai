@@ -837,6 +837,21 @@ void main() {
       },
     );
 
+    test('local files that cannot be deleted make the result incomplete, '
+        'with the counts', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      final index = '${w.root}/a/index';
+      Process.runSync('chmod', ['555', index]);
+      addTearDown(() => Process.runSync('chmod', ['755', index]));
+      final r = await a.deleteLocation(loc);
+      expect((r.deleted, r.complete), (2, false));
+      expect(r.firstFailure, isNotNull);
+      expect(docObjects(s), isEmpty);
+    });
+
     test('a manifest answered "not here" keeps the result incomplete and the '
         'local files', () async {
       final (a, loc, s) = await one();

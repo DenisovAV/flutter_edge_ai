@@ -59,7 +59,8 @@ peer first. `complete` is false when a delete failed (`failed`,
 `firstFailure`) or a document had not arrived (`notHere`): then the
 manifest and the files stay, and a later call finds the location again. It
 throws only when the call itself fails (a closed or suspended account, a
-read-only member). Close its stores in this process first. A store still
+read-only member). Objects a 0.1 location of the same name wrote stay.
+Close its stores in this process first. A store still
 open on another device drops the rows, refuses removes until it is
 reopened, and its next open publishes the location again.
 

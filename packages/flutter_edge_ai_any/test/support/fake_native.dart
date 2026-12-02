@@ -1223,6 +1223,8 @@ final class FakeSdk implements AnySdk {
               (o) =>
                   o.typeId == type &&
                   !o.deleted &&
+                  // As the shim: a type page lists typed rows only.
+                  o.hasProps &&
                   (after == null || o.id.compareTo(after) > 0),
             )
             .map((o) => o.id)

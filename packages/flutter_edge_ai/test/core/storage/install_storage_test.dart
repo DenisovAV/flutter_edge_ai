@@ -490,6 +490,30 @@ void main() {
       expect(await s.exactIdOf(_stt), isNull);
     });
 
+    test('item 48: a record image that does not read back is said and taken '
+        'as not the spec\'s; a strict test fails on it', () {
+      const file = ManifestFile(
+        path: 'x.task',
+        role: 'model',
+        required: true,
+        source: {'type': 'network', 'url': 'https://h/x.task'},
+        artifact: 'legacy:x.task',
+        sizeBytes: 1,
+        record: {'id': 'x.task', 'source': 7},
+      );
+      expect(() => InstallStorage.debugImageRecord(file), throwsA(anything));
+      InstallStorageTestMode.strict = false;
+      final said = <String>[];
+      final print = debugPrint;
+      debugPrint = (message, {wrapWidth}) => said.add(message ?? '');
+      try {
+        expect(InstallStorage.debugImageRecord(file), isNull);
+      } finally {
+        debugPrint = print;
+      }
+      expect(said.single, contains('record image of x.task'));
+    });
+
     test('item 25: adoption is one item per record and per directory: one '
         'orphan whose write fails holds back no other, and a retry '
         'converges', () async {

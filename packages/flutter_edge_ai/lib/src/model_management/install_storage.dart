@@ -441,12 +441,25 @@ final class InstallStorage {
   }
 
   /// The 2.8 record a manifest file keeps the image of; null without one.
+  /// [_imageRecord], for its test: the classifier keeps an unreadable
+  /// image from reaching it through the store.
+  @visibleForTesting
+  static ModelInfo? debugImageRecord(ManifestFile file) => _imageRecord(file);
+
   static ModelInfo? _imageRecord(ManifestFile file) {
     final image = file.record;
     if (image == null) return null;
     try {
       return ModelInfo.fromJson(Map<String, dynamic>.from(image));
-    } catch (_) {
+    } catch (e) {
+      // The classifier read every image back before (4.7): an image that
+      // does not parse here is a bug, said in every build and failed on in
+      // a strict test; the file then counts as not the spec's.
+      if (InstallStorageTestMode.strict) rethrow;
+      restoreNotice(
+        'install storage: the record image of ${file.path} did not read back '
+        '($e); it is taken as not the uninstalled model\'s',
+      );
       return null;
     }
   }

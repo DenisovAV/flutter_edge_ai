@@ -72,6 +72,18 @@ jobs:
           test -f "$ANDROID_SDK_ROOT/ndk/29.0.14206865/source.properties"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/29.0.14206865" >> "$GITHUB_ENV"
 
+      # Formatting is checked once, on the Linux x86_64 job: gofmt output
+      # does not depend on the host.
+      - name: gofmt
+        if: matrix.target == 'linux_x86_64'
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::not gofmt-formatted: $unformatted"
+            gofmt -d .
+            exit 1
+          fi
+
       - name: Go tests
         if: matrix.test
         run: go test -count=1 -skip '^(TestTwoDevicesOverLAN|TestForkOverLAN)$' ./...

@@ -357,7 +357,13 @@ func TestForkOverLAN(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitResolved(t, B, sid)
+	// B's own gate is taken as passed (offline, its index cannot converge;
+	// a device whose index converged before A's install reached it is the
+	// case this stands for).
+	origWait := waitIndexSyncedHook
+	waitIndexSyncedHook = func(context.Context, space.Space) error { return nil }
 	idsB := mustRagBundles(t, B, sid, true)
+	waitIndexSyncedHook = origWait
 	if idsB.loc == idsA.loc {
 		t.Fatal("B adopted A's install while apart: no fork to test")
 	}

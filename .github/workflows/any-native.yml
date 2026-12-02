@@ -85,8 +85,8 @@ jobs:
           ANY_REQUIRE_LAN: ${{ matrix.target == 'linux_x86_64' && '1' || '' }}
         run: |
           set +o pipefail
-          go test -count=1 -v -run '^TestTwoDevicesOverLAN$' . > "$RUNNER_TEMP/lan_test.log" 2>&1
-          status=$?
+          status=0
+          go test -count=1 -v -run '^TestTwoDevicesOverLAN$' . > "$RUNNER_TEMP/lan_test.log" 2>&1 || status=$?
           grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|net_test\.go:' "$RUNNER_TEMP/lan_test.log"
           exit $status
 
@@ -99,8 +99,8 @@ jobs:
           ANY_REQUIRE_LAN: ${{ matrix.target == 'linux_x86_64' && '1' || '' }}
         run: |
           set +o pipefail
-          go test -count=1 -v -run '^TestForkOverLAN$' . > "$RUNNER_TEMP/lan_fork_test.log" 2>&1
-          status=$?
+          status=0
+          go test -count=1 -v -run '^TestForkOverLAN$' . > "$RUNNER_TEMP/lan_fork_test.log" 2>&1 || status=$?
           grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(v2|net)_test\.go:' "$RUNNER_TEMP/lan_fork_test.log"
           exit $status
 

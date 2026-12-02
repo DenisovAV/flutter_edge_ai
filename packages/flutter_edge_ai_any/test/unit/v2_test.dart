@@ -1,5 +1,6 @@
 // 0.2 rules: created roots and found manifests (forks and duplicates
 // merged), the 0.1 refusal, display bodies off by default, deleteLocation.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
@@ -265,6 +266,65 @@ void main() {
       final (a, loc, s) = await one();
       s.v1Locations.add('old');
       await openVectors(a, loc);
+    });
+
+    Matcher v1Refusal() => throwsA(
+      isA<AnySyncException>()
+          .having((e) => e.retryable, 'retryable', isFalse)
+          .having((e) => e.message, 'message', contains('0.1')),
+    );
+
+    test('the refusal comes before any install and writes nothing', () async {
+      final (a, loc, s) = await one();
+      s.v1Locations.add('n');
+      final seq = s.seq;
+      await expectLater(openVectors(a, loc), v1Refusal());
+      expect(s.definitions, isFalse);
+      expect(s.seq, seq);
+    });
+
+    test('a device that cannot reach a peer is refused too, not told to '
+        'wait', () async {
+      final p = await pair(w);
+      w.net.unlink(p.da, p.db);
+      final other = AnySyncLocation(spaceId: p.loc.spaceId, indexName: 'old');
+      p.sb.v1Locations.add('old');
+      await expectLater(openVectors(p.b, other), v1Refusal());
+    });
+
+    test('a 0.1 manifest that appears later fails the pull', () async {
+      final (a, loc, s) = await one();
+      await openVectors(a, loc);
+      s.v1Locations.add('n');
+      await expectLater(a.pull(loc), v1Refusal());
+    });
+
+    Future<void> withLocalFormat(Object? fmt, Matcher m) async {
+      final (a, loc, _) = await one();
+      final i = await openVectors(a, loc);
+      await i.dispose();
+      final file = w.net.files.values.singleWhere(
+        (f) => f.state['cfg'] != null,
+      );
+      final cfg = (jsonDecode(file.state['cfg']!) as Map)..['fmt'] = fmt;
+      if (fmt == null) cfg.remove('fmt');
+      file.state['cfg'] = jsonEncode(cfg);
+      await expectLater(openVectors(a, loc), m);
+    }
+
+    test('a local index 0.1 bound (no format) is refused as 0.1', () async {
+      await withLocalFormat(null, v1Refusal());
+    });
+
+    test('a local index of a newer format is refused as newer', () async {
+      await withLocalFormat(
+        3,
+        throwsA(
+          isA<AnySyncException>()
+              .having((e) => e.retryable, 'retryable', isFalse)
+              .having((e) => e.message, 'message', contains('newer')),
+        ),
+      );
     });
   });
 

@@ -18,6 +18,10 @@ final class _LocationCore {
 
   /// This location's local index was bound by flutter_edge_ai_any 0.1.
   bool legacyV1 = false;
+
+  /// This location's local index has a format newer than this build's: its
+  /// number.
+  int? newerFormat;
   bool textSearch = false;
   int refs = 0;
   bool hasOwner = false;
@@ -137,8 +141,12 @@ final class _LocationCore {
     final c = st['cfg'];
     if (b != null && c != null) {
       final cj = (jsonDecode(c) as Map).cast<String, Object?>();
-      if (cj['fmt'] != LocConfig.format) {
-        // A local index flutter_edge_ai_any 0.1 bound: refused at open.
+      final fmt = cj['fmt'];
+      if (fmt is int && fmt > LocConfig.format) {
+        // A later flutter_edge_ai_any bound it: refused at open.
+        newerFormat = fmt;
+      } else if (fmt != LocConfig.format) {
+        // No format (0.1 wrote none) or an older one: refused at open.
         legacyV1 = true;
       } else {
         binding = _bindingFrom((jsonDecode(b) as Map).cast());
@@ -248,7 +256,7 @@ final class _LocationCore {
   /// when this device bound the location before, brings the local index to
   /// [schema] (D7) and starts the follower.
   Future<void> prepare(FilterSchema schema, {required bool enableText}) async {
-    if (legacyV1) throw _v1Refusal('its local index');
+    _refuseLocalFormat();
     await account._resolveSpace(spaceId);
     final head = await _idx(getStateJob(handle, 'cursor'));
     if (head == null) {
@@ -376,7 +384,10 @@ final class _LocationCore {
           '${location.value} is bound to $have on this device, not $b.',
         );
       }
-      if (legacyV1) throw _v1Refusal('its local index');
+      _refuseLocalFormat();
+      // A 0.1 location first, before any gate or install: nothing of 0.2
+      // is written into it, and the refusal needs no peer.
+      await _manifests();
       // The bundles: read first; installed only behind the gate, so a
       // device that can still learn of another device's install adopts it
       // instead of forking (0.2: created roots, never derived).
@@ -572,6 +583,20 @@ final class _LocationCore {
 
   AnySyncException _v1Refusal(String what) => _v1RefusalOf(location, what);
 
+  void _refuseLocalFormat() {
+    if (legacyV1) throw _v1Refusal('its local index');
+    final f = newerFormat;
+    if (f != null) {
+      throw AnySyncException(
+        '${location.value}: its local index was written by a newer '
+        'flutter_edge_ai_any (format $f; this version reads format '
+        '${LocConfig.format}). Update the app, or delete the location\'s '
+        'local index files.',
+        retryable: false,
+      );
+    }
+  }
+
   /// The config with the registry's winners and the canonical manifest:
   /// a fork or duplicate manifests are merged first (any device may; a
   /// reader's merge writes nothing and changes nothing). A manifest that is
@@ -579,7 +604,9 @@ final class _LocationCore {
   Future<LocConfig> _reconcile(LocConfig c) async {
     var bundles = await _readBundles();
     if (!_installed(bundles)) return c;
-    var mans = await _sdk(ragManifestsJob(spaceId, location.indexName));
+    // A 0.1 manifest that appeared since (a 0.1 device of the account
+    // opened the same name): refused here too.
+    var mans = await _manifests();
     if (_needsMerge(bundles, mans)) {
       final errors = (await _merge()).errors;
       _mergeFailed = errors.isNotEmpty;
@@ -591,7 +618,7 @@ final class _LocationCore {
         return c;
       }
       bundles = await _readBundles();
-      mans = await _sdk(ragManifestsJob(spaceId, location.indexName));
+      mans = await _manifests();
     } else {
       _mergeFailed = false;
     }

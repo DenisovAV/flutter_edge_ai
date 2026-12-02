@@ -811,3 +811,45 @@ func TestRagMergeCreatedManifestChecked(t *testing.T) {
 		t.Fatalf("a refused winner manifest was kept: %v", c)
 	}
 }
+
+// A loser manifest with more tombstones than one records batch (200):
+// all of them reach the canonical one.
+func TestRagMergeManyTombstones(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "many")
+	ids := mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	lreq := ragLocationBundle()
+	lreq.Id, lreq.XKey = "test.loser.location", "test.loser.location"
+	lb, _, err := sp.Bundles().Ensure(a.ctx, lreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	L := lb.RootId
+	testExtraLosers[ragLocationBundleId] = []string{L}
+	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	canon := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
+	lm := mkManifest(t, a, sid, L, "main")
+	const n = 450
+	var recs []string
+	for i := 0; i < n; i++ {
+		recs = append(recs, fmt.Sprintf(`{"id":"%064x","set":{"key":"k%d"},"addToSet":{"revs":%d}}`, i, i, i+1))
+	}
+	for i := 0; i < n; i += 150 {
+		if err := a.recordsModify(sid, lm, tombCollection(L), "["+strings.Join(recs[i:i+150], ",")+"]"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r, err := a.ragMerge(sid, ""); err != nil || len(r.Errors) != 0 || r.ManifestsCopied != 1 {
+		t.Fatalf("merge: %+v %v", r, err)
+	}
+	got := tombs(t, a, sid, canon, ids.tombstones)
+	if len(got) != n {
+		t.Fatalf("%d of %d tombstones copied", len(got), n)
+	}
+	for i := 0; i < n; i++ {
+		if r := got[fmt.Sprintf("%064x", i)]; len(r) != 1 || r[0] != float64(i+1) {
+			t.Fatalf("tombstone %d: %v", i, r)
+		}
+	}
+}

@@ -277,6 +277,83 @@ void main() {
     expect(await idsOf(i, [1, 0, 0, 0]), isEmpty);
   });
 
+  group('forks', () {
+    test('a device whose own install lost moves to the winner; a remove it '
+        'made through its own manifest meanwhile still lands', () async {
+      final a = await w.open('a');
+      final space = await a.createSpace('s');
+      final loc = AnySyncLocation(spaceId: space.id, indexName: 'n');
+      final b = await w.open('b');
+      final c = await w.open('c');
+      final (da, db, dc) = (w.device('a'), w.device('b'), w.device('c'));
+      w.net.link(da, db);
+      w.net.link(da, dc);
+      await b.spaces(sync: true);
+      await c.spaces(sync: true);
+      // b installs (its gate reached a), then loses touch with a before a
+      // passes the install on; c's gate reaches a, which has none: c
+      // installs too. b's install is the older one: c's loses.
+      final ib = await openVectors(b, loc);
+      await ib.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      w.net.unlink(da, db);
+      final ic = await openVectors(c, loc);
+      await ic.addVector(id: 'y', embedding: [0, 1, 0, 0], content: 'Y');
+      await ic.addVector(id: 'z', embedding: [0, 0, 1, 0], content: 'Z');
+      final sc = dc.space(space.id);
+      expect(sc.locClaims.keys, ['$locRoot-2']);
+      // They meet; b merges c's install into its own.
+      w.net.link(da, db);
+      w.net.sync(db, da);
+      w.net.sync(da, dc);
+      await b.pull(loc);
+      // c has not pulled yet: it removes z through its own manifest.
+      await ic.remove(id: 'z');
+      w.net.sync(dc, da);
+      w.net.sync(da, db);
+      await b.pull(loc);
+      await c.pull(loc);
+      for (final i in [ib, ic]) {
+        expect(await idsOf(i, [1, 0, 0, 0]), contains('x'));
+        expect(await idsOf(i, [0, 1, 0, 0]), contains('y'));
+        expect(await idsOf(i, [0, 0, 1, 0]), isNot(contains('z')));
+      }
+      // c follows the winner, and its loser root stays claimed.
+      expect(sc.locWinner, locRoot);
+      expect(sc.locClaims.keys, containsAll([locRoot, '$locRoot-2']));
+    });
+
+    test(
+      'two linked devices opening a new location at once converge',
+      () async {
+        final a = await w.open('a');
+        final space = await a.createSpace('s');
+        final loc = AnySyncLocation(spaceId: space.id, indexName: 'n');
+        final b = await w.open('b');
+        final c = await w.open('c');
+        final (da, db, dc) = (w.device('a'), w.device('b'), w.device('c'));
+        w.net
+          ..link(da, db)
+          ..link(da, dc)
+          ..link(db, dc);
+        await b.spaces(sync: true);
+        await c.spaces(sync: true);
+        final (ib, ic) = await (openVectors(b, loc), openVectors(c, loc)).wait;
+        await ib.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+        await ic.addVector(id: 'y', embedding: [0, 1, 0, 0], content: 'Y');
+        for (var k = 0; k < 2; k++) {
+          w.net.sync(db, dc);
+          await b.pull(loc);
+          await c.pull(loc);
+        }
+        for (final i in [ib, ic]) {
+          expect(await idsOf(i, [1, 0, 0, 0]), contains('x'));
+          expect(await idsOf(i, [0, 1, 0, 0]), contains('y'));
+        }
+        expect(db.space(space.id).locWinner, dc.space(space.id).locWinner);
+      },
+    );
+  });
+
   group('0.1 locations', () {
     test('refused by name, not retryable', () async {
       final (a, loc, s) = await one();

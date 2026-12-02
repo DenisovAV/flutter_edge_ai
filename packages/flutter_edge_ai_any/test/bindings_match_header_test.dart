@@ -2,6 +2,7 @@
 // same parameter count and the same C types, and nothing else.
 import 'dart:io';
 
+import 'package:flutter_edge_ai_any/src/ffi/any_shim.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// C type in the header -> the Dart native type the bindings use.
@@ -97,5 +98,17 @@ void main() {
       r'const int anyShimAbiVersion = (\d+);',
     ).firstMatch(bindings)!.group(1);
     expect(d, h);
+  });
+
+  test('a library of ABI 2 (flutter_edge_ai_any 0.1) is refused', () {
+    expect(
+      () => AnyShim.verifyAbi(2),
+      throwsA(
+        isA<AnyShimAbiException>()
+            .having((e) => e.found, 'found', 2)
+            .having((e) => e.expected, 'expected', 3),
+      ),
+    );
+    AnyShim.verifyAbi(3);
   });
 }

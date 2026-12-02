@@ -143,8 +143,12 @@ abstract final class AnyShim {
 
   /// Throws [AnyShimAbiException] unless the loaded library implements the
   /// ABI these bindings were written for.
-  static void checkAbi() {
-    final found = b.any_shim_abi_version();
+  static void checkAbi() => verifyAbi(b.any_shim_abi_version());
+
+  /// Throws [AnyShimAbiException] unless [found] is the ABI these bindings
+  /// were written for: an ABI 2 library (flutter_edge_ai_any 0.1) is
+  /// refused, not driven with ABI 3 calls.
+  static void verifyAbi(int found) {
     if (found != b.anyShimAbiVersion) {
       throw AnyShimAbiException(found, b.anyShimAbiVersion);
     }

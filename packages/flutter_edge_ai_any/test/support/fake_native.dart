@@ -818,6 +818,9 @@ final class FakeSdk implements AnySdk {
     return b.toString();
   }
 
+  /// Set: every rag_merge that has work lists this error and does nothing.
+  String? failMerge;
+
   /// Calls of ragMerge that were not "unchanged", for tests.
   int mergeWork = 0;
 
@@ -844,6 +847,18 @@ final class FakeSdk implements AnySdk {
     var copied = 0, moved = 0, pending = 0, moves = 0;
     var created = false, more = false;
     final errors = <String>[];
+    if (failMerge != null) {
+      return {
+        'manifestsCopied': 0,
+        'manifestCreated': false,
+        'documentsMoved': 0,
+        'pending': 0,
+        'errors': [failMerge],
+        'more': false,
+        'unchanged': false,
+        'mark': '',
+      };
+    }
     if (s.definitions) {
       final lw = s.locWinner, dw = s.docWinner;
       final names = {

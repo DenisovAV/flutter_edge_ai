@@ -94,8 +94,18 @@ final class _LocationCore {
   /// A pull that applied but had vectors refused keeps its error.
   bool _rejectedInLastPull = false;
 
+  /// The last merge of a fork or duplicate manifests listed errors: its
+  /// error stays until a merge succeeds.
+  bool _mergeFailed = false;
+
+  String _mergeErrorText(List<String> errors) =>
+      'merging the space\'s forks or duplicate manifests: ${errors.length} '
+      'error(s), first: ${errors.first}';
+
   void _clearError() {
-    if (lastFollowerError == null || _rejectedInLastPull) return;
+    if (lastFollowerError == null || _rejectedInLastPull || _mergeFailed) {
+      return;
+    }
     lastFollowerError = null;
     lastFollowerErrorAt = null;
     account._emitFollower(this);
@@ -393,7 +403,7 @@ final class _LocationCore {
       }
       var mans = await _manifests();
       if (_needsMerge(bundles, mans)) {
-        await _merge();
+        await _mergeOrRefuse();
         bundles = await _readBundles();
         mans = await _manifests();
       }
@@ -410,7 +420,7 @@ final class _LocationCore {
         // the peers have.
         mans = await _manifests();
         if (_needsMerge(bundles, mans)) {
-          await _merge();
+          await _mergeOrRefuse();
           bundles = await _readBundles();
           mans = await _manifests();
         }
@@ -572,14 +582,18 @@ final class _LocationCore {
     var mans = await _sdk(ragManifestsJob(spaceId, location.indexName));
     if (_needsMerge(bundles, mans)) {
       final errors = (await _merge()).errors;
+      _mergeFailed = errors.isNotEmpty;
       if (errors.isNotEmpty) {
-        print(
-          'flutter_edge_ai_any: merging ${location.value}: '
-          '${errors.length} error(s), first: ${errors.first}',
-        );
+        // Reported (locationStatus, followerEvents) and kept until a merge
+        // succeeds; the roots stay where they are, since what failed to
+        // move would not be under the winner.
+        _recordError(_mergeErrorText(errors));
+        return c;
       }
       bundles = await _readBundles();
       mans = await _sdk(ragManifestsJob(spaceId, location.indexName));
+    } else {
+      _mergeFailed = false;
     }
     final loc = ((bundles['location']! as Map)['winner']! as Map);
     final doc = ((bundles['document']! as Map)['winner']! as Map);
@@ -621,6 +635,18 @@ final class _LocationCore {
         }),
       );
       return (errors: errors, pending: pending);
+    }
+  }
+
+  /// A bind merges first and refuses when the merge failed: it would pick
+  /// winner roots that do not hold everything yet.
+  Future<void> _mergeOrRefuse() async {
+    final errors = (await _merge()).errors;
+    if (errors.isNotEmpty) {
+      throw AnySyncException(
+        '${location.value} cannot be opened yet: ${_mergeErrorText(errors)}',
+        retryable: true,
+      );
     }
   }
 

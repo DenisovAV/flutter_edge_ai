@@ -747,7 +747,11 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 	// Documents under every claimed document root but the winner.
 	if doc.Installed {
 		winnerDocs := winnerDocIndex(ctx, sp, *doc.Winner)
-		for _, r := range doc.Roots {
+		// Sorted: the cursor compares (root, id) as a tuple, so the pass
+		// must walk the roots in that order or a resumed call skips one.
+		docRoots := append([]string{}, doc.Roots...)
+		sort.Strings(docRoots)
+		for _, r := range docRoots {
 			if r == doc.Winner.RootId {
 				continue
 			}

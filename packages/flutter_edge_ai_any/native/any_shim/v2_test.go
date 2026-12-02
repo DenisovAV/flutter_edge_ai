@@ -1169,3 +1169,53 @@ func TestRagManifestsWithoutDefinitions(t *testing.T) {
 		t.Fatalf("rag_manifests without the definitions: canonical %v v1 %v", c, v1)
 	}
 }
+
+// Two loser document roots claimed in reverse lexical order: a pass the
+// cursor resumes moves every document of both (the cursor compares roots
+// as sorted, so the pass must walk them sorted).
+func TestRagMergeResumesAcrossDocumentRoots(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "docroots")
+	ids := mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	var roots []string
+	for _, n := range []string{"one", "two"} {
+		req := ragDocumentBundle()
+		req.Id, req.XKey = "test.loser.document."+n, "test.loser.document."+n
+		b, _, err := sp.Bundles().Ensure(a.ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roots = append(roots, b.RootId)
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(roots)))
+	testExtraLosers[ragDocumentBundleId] = roots
+	t.Cleanup(func() { delete(testExtraLosers, ragDocumentBundleId) })
+	for i := 0; i < 6; i++ {
+		if _, err := patch(a, sid, map[string]any{"create": map[string]any{"type": roots[i%2]}},
+			[]any{map[string]any{"xkey": "doc", "value": fmt.Sprintf(`{"fmt":1,"loc":"n","key":"k%d","rev":5}`, i)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, moved := "", 0
+	for calls := 0; ; calls++ {
+		r, err := a.ragMerge(sid, mergeReq(t, map[string]any{"maxMoves": 1, "after": next}))
+		if err != nil || len(r.Errors) != 0 {
+			t.Fatalf("merge: %+v %v", r, err)
+		}
+		moved += r.DocumentsMoved
+		if !r.More {
+			break
+		}
+		next = r.Next
+		if calls > 20 {
+			t.Fatal("never finished")
+		}
+	}
+	if moved != 6 {
+		t.Fatalf("one resumed pass moved %d of 6 documents", moved)
+	}
+	if c, _ := typedObjects(a.ctx, sp, ids.doc, nil); len(c) != 6 {
+		t.Fatalf("winner documents %d", len(c))
+	}
+}

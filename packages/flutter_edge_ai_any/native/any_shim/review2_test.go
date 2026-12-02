@@ -308,5 +308,29 @@ func TestIndexGcCountsTheCommit(t *testing.T) {
 		if took > maxWait+50*time.Millisecond {
 			t.Fatalf("gc(250 ms) took %v", took)
 		}
+		if st.rows == 0 {
+			t.Fatalf("gc(250 ms) deleted nothing: %+v", st)
+		}
+	}
+	// And it gets there: the generation is gone in a bounded number of
+	// calls, each deleting rows.
+	gcCommitDelayPerRow = 0
+	for calls := 0; ; calls++ {
+		done, st, err := x.gcWithStats(maxWait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done {
+			break
+		}
+		if st.rows == 0 && st.steps > 0 {
+			t.Fatalf("a gc call made steps without progress: %+v", st)
+		}
+		if calls > 50 {
+			t.Fatal("gc never finished")
+		}
+	}
+	if n := x.orphanCount(); n != 0 {
+		t.Fatalf("%d orphan generations left", n)
 	}
 }

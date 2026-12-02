@@ -1292,6 +1292,8 @@ type gcStats struct {
 	// Where a call's time went (open + scans, row deletes, commits): the
 	// measured gc test prints it.
 	find, del, commit time.Duration
+	// The longest single commit of the call.
+	maxCommit time.Duration
 }
 
 // gc drops orphan generations in bounded steps. A step is one write
@@ -1299,7 +1301,7 @@ type gcStats struct {
 // about a quarter of the budget, less what committing them will take as last
 // measured, has passed (one row at least), then commits; an emptied
 // collection is dropped. Steps repeat until the budget has passed, so a
-// call takes about the budget (plus one commit before the cost is known). Readers are
+// call takes about the budget plus one commit (a commit cannot be cut). Readers are
 // not held: orphans are not what they read. An orphan whose step fails
 // goes to the back of the list and the call reports the failure as IO or
 // INTERNAL (never CORRUPT: it is not the active index).
@@ -1408,6 +1410,7 @@ func (x *localIndex) gcCollection(name string, slice time.Duration) (deleted int
 			st.find += t.find
 			st.del += t.del
 			st.commit += t.commit
+			st.maxCommit = max(st.maxCommit, t.maxCommit)
 		}
 	}()
 	tx, err := x.db.WriteTx(bg)
@@ -1481,10 +1484,12 @@ func (x *localIndex) gcCollection(name string, slice time.Duration) (deleted int
 	if gcCommitDelayPerRow > 0 {
 		time.Sleep(time.Duration(deleted) * gcCommitDelayPerRow)
 	}
+	took := time.Since(cstart)
 	if deleted > 0 {
 		// Follows a slower disk at once, a faster one gradually.
-		x.gcCommitPerRow = max(time.Since(cstart)/time.Duration(deleted), x.gcCommitPerRow*3/4)
+		x.gcCommitPerRow = max(took/time.Duration(deleted), x.gcCommitPerRow*3/4)
 	}
+	t.maxCommit = max(t.maxCommit, took)
 	lap(&t.commit)
 	if !dropped {
 		_ = c.Close()

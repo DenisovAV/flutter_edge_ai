@@ -200,9 +200,36 @@ Directory? _resolveLibDir(String dirName, Uri packageRoot, OS os) {
   }
 
   final cacheDir = Directory('${_cacheRoot().path}/$dirName');
-  if (_hasLib(cacheDir, os)) return cacheDir;
+  if (_hasLib(cacheDir, os)) {
+    if (cacheMatchesPin(cacheDir, _checksums[_archiveName(dirName)])) {
+      return cacheDir;
+    }
+    // Extracted from another archive than the one pinned now: a rebuild
+    // under the same version (the version marker alone cannot tell), or a
+    // hook that did not record digests yet. Fetched again.
+    stderr.writeln(
+      'flutter_edge_ai_any: cached libany_shim for $dirName is not from the '
+      'pinned archive; downloading it again',
+    );
+    cacheDir.deleteSync(recursive: true);
+  }
 
   return null;
+}
+
+/// The file in a cached target directory that names the sha256 of the
+/// archive it was extracted from.
+const archiveDigestFileName = '.archive_sha256';
+
+/// Whether [dir] was extracted from the archive whose sha256 is
+/// [expectedSha]: the version marker covers the whole cache, this covers
+/// the bytes, so a rebuild published under the same version is not served
+/// from an older extraction. No pin, no digest file or another digest:
+/// false.
+bool cacheMatchesPin(Directory dir, String? expectedSha) {
+  if (expectedSha == null) return false;
+  final f = File('${dir.path}${Platform.pathSeparator}$archiveDigestFileName');
+  return f.existsSync() && f.readAsStringSync().trim() == expectedSha;
 }
 
 // ============================================================================
@@ -306,6 +333,9 @@ Future<Directory?> _downloadAndExtract(String dirName, OS os) async {
           'is not the one this hook expects.',
         );
       }
+      File(
+        '${tmpDir.path}${Platform.pathSeparator}$archiveDigestFileName',
+      ).writeAsStringSync(actualChecksum);
       if (targetDir.existsSync()) targetDir.deleteSync(recursive: true);
       tmpDir.renameSync(targetDir.path);
     } finally {

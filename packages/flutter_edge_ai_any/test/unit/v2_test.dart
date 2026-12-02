@@ -671,6 +671,25 @@ void main() {
       expect(manifestsOf(p.sb, 'n'), isEmpty);
     });
 
+    test('a peer that answers while the space does not converge is not '
+        '"reached"', () async {
+      final p = await pair(w);
+      await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await p.sync();
+      await p.ib.dispose();
+      p.db.neverConverges = true;
+      await expectLater(
+        p.b.deleteLocation(p.loc),
+        throwsA(
+          isA<AnySyncException>().having(
+            (e) => e.message,
+            'message',
+            contains('no peer'),
+          ),
+        ),
+      );
+    });
+
     test(
       'documents moved into the winner during the pass are deleted too',
       () async {

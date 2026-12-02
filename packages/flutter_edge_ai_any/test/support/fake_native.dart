@@ -135,6 +135,9 @@ final class FakeDevice {
   /// Set to make space_status report a failed account-state save.
   String? stateSaveError;
 
+  /// Set: peers answer, but the space never reaches synced.
+  bool neverConverges = false;
+
   /// Spaces whose resolve stays pending until the test removes them.
   final loading = <String>{};
 
@@ -666,7 +669,9 @@ final class FakeSdk implements AnySdk {
     final online = network.peersOf(d).isNotEmpty;
     return {
       'spaceId': spaceId,
-      'state': s.everPeerSynced && online ? 'synced' : 'offline',
+      'state': d.neverConverges
+          ? 'syncing'
+          : (s.everPeerSynced && online ? 'synced' : 'offline'),
       'loading': d.loading.contains(spaceId),
       'localPeers': network.peersOf(d).length,
       'networkPeers': 0,

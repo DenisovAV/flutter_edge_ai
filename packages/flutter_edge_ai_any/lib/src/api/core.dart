@@ -1068,9 +1068,12 @@ final class _LocationCore {
   }
 
   Future<T> _write<T>(Future<T> Function(LocConfig c) body) {
-    final c = requireCfg();
+    requireCfg();
     account._checkOpen();
     return _lock.run(() async {
+      // Read under the lock: a pull queued before this write may have
+      // moved the location to other roots or another manifest.
+      final c = requireCfg();
       try {
         return await body(c);
       } on WriteRefused catch (w, st) {

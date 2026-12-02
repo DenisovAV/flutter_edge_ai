@@ -792,7 +792,8 @@ final class AnySyncAccount {
   /// were deleted as well. Not complete: the manifests and the local files
   /// stay, and a later call finds the location again. It throws only when
   /// the call itself fails (a closed or suspended account, a read-only
-  /// member, a read that failed).
+  /// member, a read that failed). A 0.1 location of the same name keeps its
+  /// 0.1 objects: only what 0.2 wrote is deleted.
   Future<AnySyncLocationDeletion> deleteLocation(
     AnySyncLocation location,
   ) async {
@@ -821,10 +822,10 @@ final class AnySyncAccount {
       // Fetch what reachable peers have first; "reached" only when the
       // space then converged, as the bind's gate decides.
       final reached = await _converge(sid) == null;
+      // A 0.1 location of the same name is not refused here: its 0.2
+      // documents and manifests are deleted, its 0.1 objects (which 0.2
+      // does not read) stay.
       final mans = await sdk(ragManifestsJob(sid, location.indexName));
-      if (mans['v1Present'] == true) {
-        throw _v1RefusalOf(location, 'its manifest');
-      }
       final failures = <String>[];
       var notHere = 0;
       var deleted = 0;

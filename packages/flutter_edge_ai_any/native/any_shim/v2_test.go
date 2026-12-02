@@ -2,6 +2,7 @@ package main
 
 import (
 	editor "anyshim/third_party/any_editor"
+	"errors"
 
 	"context"
 	"encoding/json"
@@ -718,5 +719,33 @@ func TestRagMergeMoveDocument(t *testing.T) {
 	}
 	if n, _ := sp.Query(c[0], editor.Dataset).Count(a.ctx); n != 2 {
 		t.Fatalf("the moved document has %d body blocks, want 2", n)
+	}
+}
+
+// The SDK's index gate before an install: a deadline is "not synced"
+// (NOT_FOUND, retryable for the Dart side) and installs nothing; any other
+// error is returned as it is, never swallowed.
+func TestRagBundlesWaitIndexGate(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "gate")
+	orig, origWait := waitIndexSyncedHook, waitIndexForEnsure
+	t.Cleanup(func() { waitIndexSyncedHook, waitIndexForEnsure = orig, origWait })
+	waitIndexForEnsure = 50 * time.Millisecond
+	waitIndexSyncedHook = func(ctx context.Context, _ space.Space) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	_, err := a.ragBundles(sid, true)
+	if codeOf(err) != codeNotFound || !strings.Contains(err.Error(), "have not synced") {
+		t.Fatalf("a deadline: %v, want NOT_FOUND not synced", err)
+	}
+	waitIndexSyncedHook = func(context.Context, space.Space) error { return errors.New("injected") }
+	_, err = a.ragBundles(sid, true)
+	if err == nil || codeOf(err) == codeNotFound || !strings.Contains(err.Error(), "injected") {
+		t.Fatalf("another error: %v, want it returned", err)
+	}
+	r, err := a.ragBundles(sid, false)
+	if err != nil || r["location"].(installedBundle).Installed || r["document"].(installedBundle).Installed {
+		t.Fatalf("installed despite the gate: %+v %v", r, err)
 	}
 }

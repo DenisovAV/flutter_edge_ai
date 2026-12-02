@@ -227,6 +227,9 @@ type installedBundle struct {
 // an index never seeded blocks it while offline.
 var waitIndexForEnsure = 2 * time.Second
 
+// waitIndexSyncedHook is Space.WaitIndexSynced; tests replace it.
+var waitIndexSyncedHook = func(ctx context.Context, sp space.Space) error { return sp.WaitIndexSynced(ctx) }
+
 // ragBundle reads one bundle, installing it when ensure is set and the
 // registry has no install.
 func ragBundle(ctx context.Context, sp space.Space, req space.EnsureBundleRequest, ensure, withTombs bool) (installedBundle, error) {
@@ -240,12 +243,16 @@ func ragBundle(ctx context.Context, sp space.Space, req space.EnsureBundleReques
 			return installedBundle{Losers: []bundleIds{}, Roots: []string{}}, nil
 		}
 		wctx, cancel := context.WithTimeout(ctx, waitIndexForEnsure)
-		werr := sp.WaitIndexSynced(wctx)
+		werr := waitIndexSyncedHook(wctx, sp)
 		cancel()
-		if werr != nil && !errors.Is(werr, context.DeadlineExceeded) {
-			if c := codeOf(werr); c == codeClosed {
-				return installedBundle{}, werr
-			}
+		switch {
+		case werr == nil:
+		case errors.Is(werr, context.DeadlineExceeded) && ctx.Err() == nil:
+			// Installing now could fork a bundle a peer installed that has
+			// not reached this device's index yet.
+			return installedBundle{}, withCode(codeNotFound, "bundle %s: the definitions have not synced here: the space's index did not converge in %v; retry", req.Id, waitIndexForEnsure)
+		default:
+			return installedBundle{}, fmt.Errorf("bundle %s: waiting for the space's index: %w", req.Id, werr)
 		}
 		b, _, err = sp.Bundles().Ensure(ctx, req)
 		if err != nil {

@@ -860,13 +860,6 @@ final class FakeSdk implements AnySdk {
 
   static num _fmtOf(Object? v) => v is Map ? (v['fmt'] as num? ?? 0) : 0;
 
-  static bool _sameButFmt(Object? a, Object? b) {
-    if (a is! Map || b is! Map) return false;
-    Map<Object?, Object?> strip(Map m) => {...m}..remove('fmt');
-    return jsonEncode(strip(a)) == jsonEncode(strip(b)) &&
-        jsonEncode(a) != jsonEncode(b);
-  }
-
   /// Set: rag_merge asks for more every time and does nothing (a shim
   /// that loops).
   bool mergeStuck = false;
@@ -1000,7 +993,7 @@ final class FakeSdk implements AnySdk {
               if (have == null) {
                 mine[l.key] = FakeVal(l.value.value);
                 changed = true;
-              } else if (_sameButFmt(have.value, l.value.value)) {
+              } else if (_fmtOf(have.value) != _fmtOf(l.value.value)) {
                 // The same leaf in a newer format: the higher fmt wins.
                 if (_fmtOf(l.value.value) > _fmtOf(have.value)) {
                   mine[l.key] = FakeVal(l.value.value);

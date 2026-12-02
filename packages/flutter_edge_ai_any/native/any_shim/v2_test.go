@@ -1224,3 +1224,45 @@ func TestRagMergeResumesAcrossDocumentRoots(t *testing.T) {
 		t.Fatalf("winner documents %d", len(c))
 	}
 }
+
+// Leaves of one key in two formats: the higher fmt wins whatever the rest
+// of the value. A loser manifest property that is not an object (here a
+// test bundle declaring "fields" as a string) is CORRUPT.
+func TestRagMergeFmtWinsAndCorrupt(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "fmt2")
+	ids := mustRagBundles(t, a, sid, true)
+	m1 := mkManifest(t, a, sid, ids.loc, "main", leaf("profiles", "p1", map[string]any{"fmt": 1, "dim": 4}))
+	m2 := mkManifest(t, a, sid, ids.loc, "main", leaf("profiles", "p1", map[string]any{"fmt": 2, "dim": 8, "extra": true}))
+	canon := min(m1, m2)
+	if r, err := a.ragMerge(sid, ""); err != nil || len(r.Errors) != 0 {
+		t.Fatalf("merge: %+v %v", r, err)
+	}
+	p := props(t, a, sid, canon, "profiles")["profiles"].(map[string]any)["p1"].(map[string]any)
+	if toF(p["fmt"]) != 2 || toF(p["dim"]) != 8 {
+		t.Fatalf("the canonical leaf after the merge: %v, want the fmt 2 value", p)
+	}
+
+	sp := mustSpace(t, a, sid)
+	req := ragLocationBundle()
+	req.Id, req.XKey = "test.loser.location.flat", "test.loser.location.flat"
+	for i := range req.Properties {
+		if req.Properties[i].XKey == "fields" {
+			req.Properties[i].Kind = space.PropertyKindString
+		}
+	}
+	b, _, err := sp.Bundles().Ensure(a.ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testExtraLosers[ragLocationBundleId] = []string{b.RootId}
+	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	if _, err := patch(a, sid, map[string]any{"create": map[string]any{"type": b.RootId}},
+		[]any{map[string]any{"xkey": "loc", "value": "main"}, map[string]any{"xkey": "fields", "value": "flat"}}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := a.ragMerge(sid, "")
+	if err != nil || len(r.Errors) != 1 || r.Errors[0].Code != codeCorrupt || r.Errors[0].Loc != "main" {
+		t.Fatalf("merge with a malformed loser manifest: %+v %v", r, err)
+	}
+}

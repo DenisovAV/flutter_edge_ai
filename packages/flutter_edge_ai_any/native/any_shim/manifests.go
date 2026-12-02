@@ -790,7 +790,9 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 	// failed copy is retried by the next call), and never from a call that
 	// resumed one (its start mark does not cover what earlier calls of the
 	// pass read, nor their errors). The pass after a resumed one is whole.
-	if !res.More && len(res.Errors) == 0 && req.After == "" {
+	// Nor over a pending move: what it waits for (a copy's body, a doc)
+	// may not change anything the mark reads.
+	if !res.More && len(res.Errors) == 0 && res.Pending == 0 && req.After == "" {
 		res.Mark = startMark
 	}
 	return res, nil

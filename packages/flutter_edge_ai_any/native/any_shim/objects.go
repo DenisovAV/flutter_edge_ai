@@ -141,22 +141,21 @@ func typeProps(ctx context.Context, sp space.Space, typeId string) (map[string]s
 	return out, len(props) > 0, nil
 }
 
-// declaredByOurBundle reports whether typeId is the derived root of one of
-// our bundles and that bundle declares xkey: such an xkey missing from a
-// synced type was removed (RemoveProperty), not "not ours".
+// declaredByOurBundle reports whether typeId is a root ever claimed for
+// one of our bundles and that bundle declares xkey: such an xkey missing
+// from a synced type was removed (RemoveProperty), not "not ours".
 func declaredByOurBundle(ctx context.Context, sp space.Space, typeId, xkey string) (bool, error) {
-	for _, req := range []space.EnsureBundleRequest{ragLocationBundle(), ragDocumentBundle()} {
-		root, err := sp.Bundles().DerivedRootId(ctx, req.Id)
-		if err != nil {
-			return false, fmt.Errorf("derived root of %s: %w", req.Id, err)
-		}
-		if root != typeId {
-			continue
-		}
-		for _, p := range req.Properties {
-			if p.XKey == xkey {
-				return true, nil
-			}
+	roots, err := ourRoots(ctx, sp)
+	if err != nil {
+		return false, fmt.Errorf("bundle roots: %w", err)
+	}
+	req, ok := roots[typeId]
+	if !ok {
+		return false, nil
+	}
+	for _, p := range req.Properties {
+		if p.XKey == xkey {
+			return true, nil
 		}
 	}
 	return false, nil
@@ -169,10 +168,6 @@ type patchTarget struct {
 	Create *struct {
 		Type string `json:"type"`
 	} `json:"create"`
-	Derive *struct {
-		Seed string `json:"seed"`
-		Type string `json:"type"`
-	} `json:"derive"`
 }
 
 type patchOp struct {
@@ -211,14 +206,8 @@ func parsePatch(targetJSON, opsJSON string) (patchTarget, []patchOp, error) {
 			return t, nil, invalid("target create needs a type")
 		}
 	}
-	if t.Derive != nil {
-		n++
-		if t.Derive.Type == "" || t.Derive.Seed == "" {
-			return t, nil, invalid("target derive needs a seed and a type")
-		}
-	}
 	if n != 1 {
-		return t, nil, invalid("target must be exactly one of id, create, derive")
+		return t, nil, invalid("target must be exactly one of id and create")
 	}
 	var ops []patchOp
 	if strings.TrimSpace(opsJSON) != "" {
@@ -342,31 +331,6 @@ func (a *account) objectPatch(spaceId, targetJSON, opsJSON string) (_ map[string
 			return nil, err
 		}
 		return map[string]any{"id": id, "created": true}, nil
-
-	case t.Derive != nil:
-		typeId := t.Derive.Type
-		res, err := resolveOps(ctx, sp, typeId, ops)
-		if err != nil {
-			return nil, err
-		}
-		id, err := sp.Objects().Derive(ctx, space.DeriveObjectOpts{Seed: []byte(t.Derive.Seed), Type: typeId})
-		if err != nil {
-			return nil, writeErr(err)
-		}
-		row, err := sp.Objects().Get(ctx, id)
-		if err != nil {
-			return nil, notFoundOrDeleted(ctx, sp, id, err)
-		}
-		if got := string(row.GetStringBytes("any", "type")); got != typeId {
-			return nil, withCode(codeRefused, "derived object %s has type %q, not %q", id, got, typeId)
-		}
-		// Derive does not say whether it materialized the object: one
-		// without any value of its type is reported as created.
-		created := row.Get(typeId) == nil
-		if err := modifyObject(ctx, sp, id, typeId, res); err != nil {
-			return nil, err
-		}
-		return map[string]any{"id": id, "created": created}, nil
 
 	default:
 		id := t.Id
@@ -797,19 +761,6 @@ func deriveObjectId(spaceId, seed string) (string, error) {
 }
 
 // ---------------------------------------------------------------- exports
-
-//export any_shim_object_derive_id
-func any_shim_object_derive_id(h C.uint64_t, spaceID, seed *C.char, outJSON, outErr **C.char) C.any_shim_status {
-	return guard(outErr, func() error {
-		return withAccount(h, func(a *account) error {
-			id, err := deriveObjectId(goStr(spaceID), goStr(seed))
-			if err != nil {
-				return err
-			}
-			return putJSON(outJSON, map[string]any{"id": id})
-		})
-	})
-}
 
 //export any_shim_object_patch
 func any_shim_object_patch(h C.uint64_t, spaceID, targetJSON, opsJSON *C.char, outJSON, outErr **C.char) C.any_shim_status {

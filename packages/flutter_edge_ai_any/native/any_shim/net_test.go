@@ -149,14 +149,11 @@ func TestTwoDevicesOverLAN(t *testing.T) {
 		if took := time.Since(start); took > time.Second {
 			t.Fatalf("rag_bundles(read) took %v", took)
 		}
-		if err == nil {
-			loc, d := r["location"].(bundleIds), r["document"].(bundleIds)
-			bIds = ragIds{loc: loc.RootId, doc: d.RootId, core: loc.Properties["core"], fields: loc.Properties["fields"],
-				profiles: loc.Properties["profiles"], textSe: loc.Properties["textSearch"],
-				docProp: d.Properties["doc"], vecs: d.Properties["vecs"], tombstones: loc.Tombstones}
+		if err == nil && r["location"].(installedBundle).Installed && r["document"].(installedBundle).Installed {
+			bIds = idsOf(t, r)
 			break
 		}
-		if codeOf(err) != codeNotFound || time.Since(t0) > 5*time.Minute {
+		if (err != nil && codeOf(err) != codeNotFound) || time.Since(t0) > 5*time.Minute {
 			t.Fatalf("rag_bundles on B: %v", err)
 		}
 		time.Sleep(200 * time.Millisecond)

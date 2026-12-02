@@ -15,9 +15,9 @@ unmodified; their source is the published module at the version listed.
 | github.com/anyproto/any (internal/editor, copied) | v0.4.1 | MIT |
 | filippo.io/edwards25519 | v1.2.0 | BSD-3-Clause |
 | github.com/anyproto/any-store | v1.0.3 | MIT |
-| github.com/anyproto/any-store/v2 | v2.4.3 | MIT |
+| github.com/anyproto/any-store/v2 | v2.6.1 | MIT |
 | github.com/anyproto/any-sync | v0.13.8 | MIT |
-| github.com/anyproto/any-sync-sdk | v0.7.4 | MIT |
+| github.com/anyproto/any-sync-sdk | v0.8.3 | MIT |
 | github.com/anyproto/anytype-push-server/pushclient | v0.0.0-20261014142855-af71aa8b1662 | MIT |
 | github.com/anyproto/go-bip39 | v1.0.0 | MIT |
 | github.com/anyproto/go-chash | v0.1.0 | MIT |
@@ -273,7 +273,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
 OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## github.com/anyproto/any-store/v2 v2.4.3 (LICENSE.md)
+## github.com/anyproto/any-store/v2 v2.6.1 (LICENSE.md)
 
 ```
 MIT License
@@ -325,7 +325,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
 OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## github.com/anyproto/any-sync-sdk v0.7.4 (LICENSE.md)
+## github.com/anyproto/any-sync-sdk v0.8.3 (LICENSE.md)
 
 ```
 MIT License

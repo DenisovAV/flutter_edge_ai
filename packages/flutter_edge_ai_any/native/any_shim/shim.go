@@ -29,10 +29,10 @@ import (
 
 // abiVersion must equal ANY_SHIM_ABI_VERSION; TestAbiVersionMatchesHeader
 // holds them together.
-const abiVersion = 2
+const abiVersion = 3
 
 // shimVersion names this shim's own release, independent of the SDK's.
-const shimVersion = "0.2.0"
+const shimVersion = "0.3.0"
 
 //export any_shim_abi_version
 func any_shim_abi_version() C.uint32_t { return C.uint32_t(abiVersion) }

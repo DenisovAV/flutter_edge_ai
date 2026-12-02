@@ -116,8 +116,8 @@ func TestIndexGcStepMeasured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("gc on 1000 rows (400 words, dim 768, text search): gc(0) %v for %d rows in %d step; gc(250ms) %v for %d rows in %d steps",
-		min0, st.rows, st.steps, took, st250.rows, st250.steps)
+	t.Logf("gc on 1000 rows (400 words, dim 768, text search): gc(0) %v for %d rows in %d step; gc(250ms) %v for %d rows in %d steps (open+scan %v, deletes %v, commits %v)",
+		min0, st.rows, st.steps, took, st250.rows, st250.steps, st250.find, st250.del, st250.commit)
 	if took > maxWait+250*time.Millisecond {
 		t.Fatalf("gc(250 ms) took %v", took)
 	}

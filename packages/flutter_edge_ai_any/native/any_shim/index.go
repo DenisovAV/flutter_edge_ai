@@ -122,6 +122,8 @@ type localIndex struct {
 	orphMu  sync.Mutex
 	orphans []int
 	gcMu    sync.Mutex
+	// The running gc call's timing (under gcMu).
+	gcTiming *gcStats
 }
 
 type indexOpenOpts struct {
@@ -1284,6 +1286,9 @@ const gcScan = 64
 // gcStats counts what gc did, for tests and the README measurement.
 type gcStats struct {
 	steps, rows int
+	// Where a call's time went (open + scans, row deletes, commits): the
+	// measured gc test prints it.
+	find, del, commit time.Duration
 }
 
 // gc drops orphan generations in bounded steps. A step is one write
@@ -1303,6 +1308,8 @@ func (x *localIndex) gcWithStats(budget time.Duration) (bool, gcStats, error) {
 	x.gcMu.Lock()
 	defer x.gcMu.Unlock()
 	var st gcStats
+	x.gcTiming = &st
+	defer func() { x.gcTiming = nil }()
 	start := time.Now()
 	deadline := start.Add(budget)
 	slice := max(budget/2, time.Millisecond)
@@ -1378,6 +1385,20 @@ func (x *localIndex) gcStep(g int, slice time.Duration) (bool, int, error) {
 
 func (x *localIndex) gcCollection(name string, slice time.Duration) (deleted int, err error) {
 	stop := time.Now().Add(slice)
+	var t gcStats
+	mark := time.Now()
+	lap := func(d *time.Duration) {
+		now := time.Now()
+		*d += now.Sub(mark)
+		mark = now
+	}
+	defer func() {
+		if st := x.gcTiming; st != nil {
+			st.find += t.find
+			st.del += t.del
+			st.commit += t.commit
+		}
+	}()
 	tx, err := x.db.WriteTx(bg)
 	if err != nil {
 		return 0, err
@@ -1412,6 +1433,7 @@ func (x *localIndex) gcCollection(name string, slice time.Duration) (deleted int
 			return 0, err
 		}
 		it.Close()
+		lap(&t.find)
 		if len(ids) == 0 {
 			if deleted == 0 {
 				if err := c.Drop(ctx); err != nil {
@@ -1432,13 +1454,16 @@ func (x *localIndex) gcCollection(name string, slice time.Duration) (deleted int
 				break
 			}
 		}
+		lap(&t.del)
 		if out {
 			break
 		}
 	}
+	lap(&t.find)
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	lap(&t.commit)
 	if !dropped {
 		_ = c.Close()
 	}

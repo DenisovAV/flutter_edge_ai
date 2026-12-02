@@ -2,10 +2,10 @@
  "schema_version": 1,
  "packages": {
   "flutter_edge_ai": "2.8.0",
-  "flutter_edge_ai_litertlm": "1.22.1",
+  "flutter_edge_ai_litertlm": "1.22.2",
   "flutter_edge_ai_speech": "0.7.0"
  },
- "native_release": "native-v0.20.0",
+ "native_release": "native-v0.20.0-a",
  "hosts": [
   {
    "id": "android_arm64",
@@ -204,7 +204,7 @@
       },
       "web": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_web_chrome-158-on-mac-mini-m5-pro-mac17-16.json",
         "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -498,8 +498,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_litertlm 1.22.2"
        }
       },
       "ios_arm64": {
@@ -559,7 +559,7 @@
       },
       "web": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_web_chrome-158-on-mac-mini-m5-pro-mac17-16.json",
         "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -711,7 +711,7 @@
      "cells": {
       "android_arm64": {
        "npu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750-2.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -741,7 +741,7 @@
      "cells": {
       "android_arm64": {
        "npu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
         "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -771,7 +771,7 @@
      "cells": {
       "android_arm64": {
        "npu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s26-ddp-m2q-36-sm8850.json",
         "note": "Galaxy S26+ (DDP m2q-36, SM8850), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -861,8 +861,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_litertlm 1.22.2"
        }
       },
       "ios_arm64": {
@@ -922,7 +922,7 @@
       },
       "web": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_web_chrome-158-on-mac-mini-m5-pro-mac17-16.json",
         "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -1073,7 +1073,7 @@
      "cells": {
       "android_arm64": {
        "npu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750-2.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -1103,7 +1103,7 @@
      "cells": {
       "android_arm64": {
        "npu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
         "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -1133,7 +1133,7 @@
      "cells": {
       "android_arm64": {
        "npu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s26-ddp-m2q-36-sm8850.json",
         "note": "Galaxy S26+ (DDP m2q-36, SM8850), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -2781,7 +2781,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -2991,7 +2991,7 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
@@ -3774,12 +3774,12 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750-2.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750-2.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -4146,12 +4146,12 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750-2.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750-2.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -4381,13 +4381,13 @@
       "android_arm64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_litertlm 1.22.2"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_litertlm 1.22.2"
        }
       },
       "ios_arm64": {
@@ -4623,8 +4623,8 @@
       "android_arm64": {
        "npu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_android_arm64_pixel-11-ddp-cubs-37-tensor-g6-powervr-android-17.json",
-        "note": "Pixel 11 (DDP cubs-37, Tensor G6, PowerVR), Android 17, 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-01_android_arm64_pixel-11-ddp-cubs-37-tensor-g6-powervr-android-17.json",
+        "note": "Pixel 11 (DDP cubs-37, Tensor G6, PowerVR), Android 17, 2026-12-01, flutter_edge_ai_litertlm 1.22.2"
        }
       }
      }
@@ -4731,8 +4731,8 @@
       "android_arm64": {
        "npu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_litertlm 1.22.2"
        }
       },
       "linux_arm64": {
@@ -5000,7 +5000,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -5362,8 +5362,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-27_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
-        "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-27, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_speech 0.7.0"
        }
       },
       "ios_arm64": {
@@ -5451,14 +5451,14 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-27_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
-        "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-27, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_speech 0.7.0"
        }
       },
       "ios_arm64": {
@@ -5543,7 +5543,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -7362,12 +7362,12 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -8489,7 +8489,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -8577,12 +8577,12 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -8667,7 +8667,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
         "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }

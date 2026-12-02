@@ -99,9 +99,9 @@ await engine.close();
   an app's executable or among a plain Dart program's code assets). On Android see [Where it runs today](#where-it-runs-today).
 - **`activationDataType`** sets the GPU executor's activation type. Unset, the
   engine keeps the bundle's, except that Gemma 4 above a 2,048-token context
-  and a FunctionGemma bundle that declares no type get float32 on the GPU
-  (not Gemma 4 on Android: there it keeps float16 on every GPU, because
-  float32 failed on an Adreno 830 with this native build). `int16` and
+  and a FunctionGemma bundle that declares no type get float32 on the GPU,
+  Android included (float16 copied 1 of 8 records right from a 3,459-token
+  prompt on a Galaxy S25 Ultra, float32 8). `int16` and
   `int8` are refused on the GPU for Gemma 4 and FunctionGemma bundles: the
   engine loads, then decodes nonsense (measured on Metal).
 - `engine.bundleInfo` is what the file says about itself;
@@ -828,7 +828,8 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   allows fewer work items per work group than the device (Galaxy S25 Ultra
   at float32, Galaxy A05s). `Engine.create` then lowers an OpenCL
   work-group limit and creates the engine again, which costs one extra load
-  the first time (about 8 s instead of 5 on the S25 Ultra). The limit is
+  on every cold start (8.3 s against 5.5–6.1 s cold at float16 on a Galaxy
+  S25 Ultra at 4096 tokens). The limit is
   process-wide and stays lowered until the process ends: every GPU model
   built afterwards in the process, speech included, is built with it. Only
   the native log says so, one WARNING per retry

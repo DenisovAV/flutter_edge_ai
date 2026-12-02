@@ -363,11 +363,11 @@ row.
 On Android, float32 for FunctionGemma is measured on one GPU: a fine-tuned
 FunctionGemma on a Galaxy S24 (Adreno 750) flooded 14 of 20 prompts with
 `<pad>` at float16 and none at float32, at 1.4 s per prompt against 2.5 s on
-the CPU. On Adreno 8xx GPUs the native build in `flutter_edge_ai_litertlm`
-1.21.0 fails Gemma 4 E2B at float32 at the first token (measured on a Galaxy
-S25 Ultra, Adreno 830), and FunctionGemma at float32 there is unmeasured. If a
-turn fails and the stream error names float32, open the model with
-`preferredBackend: PreferredBackend.cpu`.
+the CPU. On Adreno 8xx GPUs `flutter_edge_ai_litertlm` 1.21.0 to 1.22.1 fail
+Gemma 4 E2B at float32 at the first token (measured on a Galaxy S25 Ultra,
+Adreno 830); 1.22.2 runs it. FunctionGemma at float32 there is unmeasured. If
+a turn fails and the stream error names float32, update to 1.22.2 or open the
+model with `preferredBackend: PreferredBackend.cpu`.
 
 What changes with tools is not the number but what has to fit under it: the
 declarations are rendered into the prompt once — by the runtime — and stay in
@@ -1166,12 +1166,11 @@ defaults:
 ```
 
 For Gemma 4 that default depends on the context. Above 2,048 tokens its GPU
-attempt runs float32 activations on iOS, macOS, Windows and Linux, because at
-float16 its positions stop being distinct past about 2,048 tokens
-(LiteRT-LM #4001). Android keeps the bundle's float16, since float32 fails on
-Adreno 8xx GPUs with the native build in `flutter_edge_ai_litertlm` 1.21.0, and
-prints one WARNING line saying so. An explicit `activationDataType` always
-wins.
+attempt runs float32 activations, because at float16 its positions stop being
+distinct past about 2,048 tokens (LiteRT-LM #4001); on Android since
+`flutter_edge_ai_litertlm` 1.22.2 (1.21.0 to 1.22.1 kept the bundle's float16
+there, since float32 failed on Adreno 8xx GPUs). An explicit
+`activationDataType` always wins.
 
 ### Where this runs
 

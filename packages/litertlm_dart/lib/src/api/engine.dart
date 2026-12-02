@@ -141,20 +141,15 @@ typedef GpuActivationDecision = ({
 /// [family] is the bundle's `llm_model_type`; [declaresActivation] whether it
 /// declares a type (null: unread). Null leaves the bundle's own.
 ///
-/// On Android ([android]) Gemma 4 keeps the bundle's float16 at any context,
-/// with [GpuActivationReason.gemma4LongContextAndroid] above
-/// [gemma4Fp16MaxContextTokens] so the engine says so: float32 fails there on
-/// Adreno 8xx, with LiteRT-LM 0.19 and 0.20 alike (Galaxy S25 Ultra,
-/// google-ai-edge/LiteRT-LM#4825). An explicit float32 is still honoured.
+/// Android included since litertlm_dart 0.20.0+4: float32 used to fail there on
+/// Adreno 8xx (google-ai-edge/LiteRT-LM#4825); at 3,459 and 4,029 prompt
+/// tokens float16 copied 1 and 0 of 8 records right on a Galaxy S25 Ultra,
+/// float32 8 and 7.
 ({ActivationDataType? type, GpuActivationReason? reason}) gpuActivationFor({
   required LlmModelFamily? family,
   required bool? declaresActivation,
   required int maxNumTokens,
-  required bool android,
 }) => switch (family) {
-  LlmModelFamily.gemma4
-      when maxNumTokens > gemma4Fp16MaxContextTokens && android =>
-    (type: null, reason: GpuActivationReason.gemma4LongContextAndroid),
   LlmModelFamily.gemma4 when maxNumTokens > gemma4Fp16MaxContextTokens => (
     type: ActivationDataType.float32,
     reason: GpuActivationReason.gemma4LongContext,
@@ -165,31 +160,6 @@ typedef GpuActivationDecision = ({
   ),
   _ => (type: null, reason: null),
 };
-
-bool _notedAndroidGemma4Float16 = false;
-
-/// Says, once per isolate and in release builds too, that Gemma 4 with a
-/// context of [maxTokens] runs at float16 on this Android GPU, where a long
-/// prompt can degrade (LiteRT-LM #4001), why float32 is not chosen there
-/// (LiteRT-LM #4825), and how to ask for it.
-void noteAndroidGemma4Float16(int maxTokens) {
-  if (_notedAndroidGemma4Float16) return;
-  _notedAndroidGemma4Float16 = true;
-  // ignore: avoid_print
-  print(
-    '[litertlm_dart] WARNING: Gemma 4 with maxTokens $maxTokens runs at '
-    "float16 on this Android GPU (the bundle's default): a prompt past about "
-    '$gemma4Fp16MaxContextTokens tokens can degrade (LiteRT-LM #4001). '
-    'float32, which avoids that, is not chosen on Android: it fails on '
-    'Adreno 8xx GPUs ("Invalid work group size" at the first token, '
-    'LiteRT-LM #4825). Pass activationDataType: ActivationDataType.float32 '
-    'to ask for it. Shown once.',
-  );
-}
-
-/// Lets a test see [noteAndroidGemma4Float16] print again.
-@visibleForTesting
-void resetAndroidGemma4Float16Note() => _notedAndroidGemma4Float16 = false;
 
 /// A platform for code that passed no [NpuPlatform]: the manifest is not
 /// readable (the stack is then checked by loading it), Android cannot prepare
@@ -628,7 +598,6 @@ final class Engine {
         family: family,
         declaresActivation: declares,
         maxNumTokens: maxTokens,
-        android: abi.startsWith('android'),
       );
       activation = chosen.type;
       reason = chosen.reason;
@@ -651,8 +620,6 @@ final class Engine {
           'activationDataType: ActivationDataType.float16 to keep the '
           "bundle's float16.",
         );
-      case GpuActivationReason.gemma4LongContextAndroid:
-        noteAndroidGemma4Float16(maxTokens);
       case null:
         break;
     }

@@ -628,17 +628,10 @@ void main() {
     }
   });
 
-  test('on an Android GPU, Gemma 4 above 2,048 tokens keeps the bundle\'s '
-      'float16 and says so once, in release builds too; float32 asked for is '
-      'honoured', () async {
+  test('on an Android GPU, Gemma 4 above 2,048 tokens runs float32 as '
+      'elsewhere, with no warning; float16 asked for is honoured', () async {
     host = _Host(abiName: 'android_arm64');
     debugEngineHost = host;
-    resetAndroidGemma4Float16Note();
-    addTearDown(resetAndroidGemma4Float16Note);
-    // runtimeLog is silent in release builds: the note must not go through it.
-    final logged = <String>[];
-    runtimeLogSink = (message, {verbose = false}) => logged.add(message);
-    addTearDown(resetRuntimeLogSink);
     final path = write('g4.litertlm', _bundle(family: 8));
     final printed = <String>[];
     final engines = await runZoned(
@@ -649,25 +642,21 @@ void main() {
           path,
           backend: const Backend.gpu(),
           maxNumTokens: 4096,
-          activation: ActivationDataType.float32,
+          activation: ActivationDataType.float16,
         ),
       ],
       zoneSpecification: ZoneSpecification(
         print: (_, _, _, line) => printed.add(line),
       ),
     );
-    expect(host.creates.map((c) => c.activationDataType), [null, null, 0]);
-    expect(
-      host.creates.first.gpuActivationReason,
-      GpuActivationReason.gemma4LongContextAndroid,
-    );
-    expect(host.creates.last.gpuActivationReason, isNull);
-    final notes = printed.where((l) => l.contains('#4001')).toList();
-    expect(notes, hasLength(1), reason: printed.join('\n'));
-    expect(notes.single, contains('WARNING'));
-    expect(notes.single, contains('maxTokens 4096'));
-    expect(notes.single, contains('ActivationDataType.float32'));
-    expect(logged.where((l) => l.contains('#4001')), isEmpty);
+    // Wire values: 0 = float32, 1 = float16.
+    expect(host.creates.map((c) => c.activationDataType), [0, 0, 1]);
+    expect(host.creates.map((c) => c.gpuActivationReason), [
+      GpuActivationReason.gemma4LongContext,
+      GpuActivationReason.gemma4LongContext,
+      null,
+    ]);
+    expect(printed.where((l) => l.contains('WARNING')), isEmpty);
     for (final e in engines) {
       await e.close();
     }

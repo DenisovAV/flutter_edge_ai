@@ -308,7 +308,7 @@ packages:
       path: "../../flutter_edge_ai_litertlm"
       relative: true
     source: path
-    version: "1.22.1"
+    version: "1.22.2"
   flutter_edge_ai_mediapipe:
     dependency: "direct main"
     description:

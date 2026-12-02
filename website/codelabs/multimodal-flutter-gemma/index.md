@@ -429,12 +429,11 @@ in its own bookkeeping (`lib/src/chat.dart`), and trims the oldest history
 when the total gets close. That is the SDK's accounting, not a measurement of
 the model.
 
-On a GPU, Gemma 4 with a context above 2,048 tokens runs float32 activations
-on iOS, macOS, Windows and Linux, because at float16 its positions stop being
-distinct past about 2,048 tokens (LiteRT-LM #4001). Android keeps the bundle's
-float16, since float32 fails on Adreno 8xx GPUs with the native build in
-`flutter_edge_ai_litertlm` 1.21.0, and prints one WARNING line saying so. An
-explicit `activationDataType` always wins.
+On a GPU, Gemma 4 with a context above 2,048 tokens runs float32 activations,
+because at float16 its positions stop being distinct past about 2,048 tokens
+(LiteRT-LM #4001); on Android since `flutter_edge_ai_litertlm` 1.22.2 (1.21.0
+to 1.22.1 kept the bundle's float16 there, since float32 failed on Adreno 8xx
+GPUs). An explicit `activationDataType` always wins.
 
 ### Pick the image
 

@@ -67,8 +67,6 @@ String engineCreateFailureMessage({
                 'ActivationDataType.float16, asks for the default, where a '
                 'prompt past about $gemma4Fp16MaxContextTokens tokens '
                 'degrades)',
-          // Float16: no float32 attempt to blame.
-          GpuActivationReason.gemma4LongContextAndroid => '',
         };
   return 'Failed to create engine on $backend$because. Model: $modelPath'
       '$hint';
@@ -84,8 +82,8 @@ final _compiledModelFailure = RegExp(r'^\s*INTERNAL\b');
 /// On a GPU engine loaded at float32 ([activationDataType] 0), a failure
 /// inside the compiled model is named as possibly the float32 activations'
 /// (Adreno 8xx failed at the first token with "Invalid work group size"
-/// before native-v0.20.0-a, LiteRT-LM #4825), with how to load at float16 or
-/// on the CPU.
+/// before litertlm_dart 0.20.0+4, LiteRT-LM #4825), with how to load at
+/// float16 or on the CPU.
 /// [gpuActivationReason] is why the engine chose float32, null when the caller
 /// asked for it. On [android], such a failure at any other activation type is
 /// named as LiteRT's GPU kernels exceeding the work-group limits of some
@@ -114,7 +112,7 @@ String streamFailureMessage({
   }
   final why = switch (gpuActivationReason) {
     // Never float32; named like a caller's.
-    null || GpuActivationReason.gemma4LongContextAndroid =>
+    null =>
       'activationDataType asked for float32. Load without it, or with '
           'ActivationDataType.float16, or $cpu',
     GpuActivationReason.functionGemmaWithoutKey =>

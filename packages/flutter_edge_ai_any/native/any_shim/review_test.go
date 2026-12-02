@@ -415,6 +415,7 @@ func TestStaleOpsDropped(t *testing.T) {
 }
 
 // H5: the derived id equals what Objects().Derive gives, without a write.
+// Kept for one reader: v1Present computes a 0.1 manifest's id with it.
 func TestDeriveIdMatchesDerive(t *testing.T) {
 	a := openOffline(t)
 	sid := mustCreateSpace(t, a, "d")
@@ -448,8 +449,8 @@ func TestBundleShapes(t *testing.T) {
 	a := openOffline(t)
 	sid := mustCreateSpace(t, a, "b")
 	ids := mustRagBundles(t, a, sid, true)
-	m, err := patch(a, sid, map[string]any{"derive": map[string]any{"seed": "m", "type": ids.loc}},
-		[]any{map[string]any{"xkey": "core", "leaf": "text", "value": map[string]any{"fmt": 1}},
+	m, err := patch(a, sid, map[string]any{"create": map[string]any{"type": ids.loc}},
+		[]any{map[string]any{"xkey": "loc", "value": "m"}, map[string]any{"xkey": "core", "leaf": "text", "value": map[string]any{"fmt": 1}},
 			map[string]any{"xkey": "core", "leaf": "image", "value": map[string]any{"fmt": 1}},
 			map[string]any{"xkey": "textSearch", "leaf": "on", "value": true}})
 	if err != nil {

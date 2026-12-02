@@ -1,0 +1,489 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/anyproto/any-sync-sdk/space"
+)
+
+// ------------------------------------------------------------ helpers
+
+func mkManifest(t *testing.T, a *account, sid, root, name string, ops ...any) string {
+	t.Helper()
+	all := append([]any{map[string]any{"xkey": "loc", "value": name}}, ops...)
+	m, err := patch(a, sid, map[string]any{"create": map[string]any{"type": root}}, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m["id"].(string)
+}
+
+func leaf(x, l string, v any) any { return map[string]any{"xkey": x, "leaf": l, "value": v} }
+
+func manifests(t *testing.T, a *account, sid, name string) (canonical any, refs []manifestRef, v1 bool) {
+	t.Helper()
+	r, err := a.ragManifests(sid, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r["canonical"], r["manifests"].([]manifestRef), r["v1Present"].(bool)
+}
+
+func tombs(t *testing.T, a *account, sid, obj, coll string) map[string][]float64 {
+	t.Helper()
+	r, err := a.recordsRead(sid, obj, coll, "", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]float64{}
+	for _, rec := range r["records"].([]map[string]any) {
+		var revs []float64
+		for _, v := range rec["revs"].([]any) {
+			revs = append(revs, toF(v))
+		}
+		sort.Float64s(revs)
+		out[rec["id"].(string)] = revs
+	}
+	return out
+}
+
+func toF(v any) float64 {
+	switch x := v.(type) {
+	case float64:
+		return x
+	case int:
+		return float64(x)
+	case int64:
+		return float64(x)
+	}
+	panic(fmt.Sprintf("%T", v))
+}
+
+func props(t *testing.T, a *account, sid, id string, xkeys ...string) map[string]any {
+	t.Helper()
+	req, _ := json.Marshal(map[string]any{"ids": []string{id}, "xkeys": xkeys})
+	r, err := a.objectRead(sid, string(req))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r["items"].([]map[string]any)[0]["props"].(map[string]any)
+}
+
+// ------------------------------------------------------------ manifests
+
+func TestRagManifestsCanonical(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "man")
+	if c, refs, v1 := manifests(t, a, sid, "main"); c != nil || len(refs) != 0 || v1 {
+		t.Fatalf("before install: %v %v %v", c, refs, v1)
+	}
+	ids := mustRagBundles(t, a, sid, true)
+	if c, _, _ := manifests(t, a, sid, "main"); c != nil {
+		t.Fatalf("no manifest yet: %v", c)
+	}
+	m1 := mkManifest(t, a, sid, ids.loc, "main")
+	m2 := mkManifest(t, a, sid, ids.loc, "main")
+	mkManifest(t, a, sid, ids.loc, "other")
+	c, refs, _ := manifests(t, a, sid, "main")
+	want := min(m1, m2)
+	if c != want || len(refs) != 2 || refs[0].Id != want {
+		t.Fatalf("canonical %v refs %v, want %s first", c, refs, want)
+	}
+	if _, err := a.ragManifests(sid, ""); codeOf(err) != codeInvalidArgument {
+		t.Fatalf("empty name: %v", err)
+	}
+}
+
+// Two manifests of one location (two first publishes at once): a merge
+// copies the other one's leaves and tombstones into the canonical one,
+// never overwrites a leaf it has, keeps the other one, and is idempotent.
+func TestRagMergeDuplicateManifests(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "dup")
+	ids := mustRagBundles(t, a, sid, true)
+	m1 := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}), leaf("profiles", "p1", map[string]any{"dim": 4}))
+	m2 := mkManifest(t, a, sid, ids.loc, "main", leaf("fields", "a-string", map[string]any{"fmt": 1}), leaf("profiles", "p1", map[string]any{"dim": 8}), leaf("textSearch", "on", true))
+	canon, other := min(m1, m2), max(m1, m2)
+	k := strings.Repeat("a", 64)
+	k2 := strings.Repeat("b", 64)
+	if err := a.recordsModify(sid, m1, ids.tombstones, `[{"id":"`+k+`","set":{"key":"x"},"addToSet":{"revs":1}}]`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.recordsModify(sid, m2, ids.tombstones, `[{"id":"`+k+`","set":{"key":"x"},"addToSet":{"revs":2}},{"id":"`+k2+`","set":{"key":"y"},"addToSet":{"revs":3}}]`); err != nil {
+		t.Fatal(err)
+	}
+	canonProfile := props(t, a, sid, canon, "profiles")["profiles"].(map[string]any)["p1"]
+	for i := 0; i < 2; i++ {
+		r, err := a.ragMerge(sid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.ManifestsCopied != 1 || len(r.Errors) != 0 || r.ManifestCreated {
+			t.Fatalf("merge %d: %+v", i, r)
+		}
+	}
+	p := props(t, a, sid, canon, "core", "fields", "profiles", "textSearch")
+	if p["core"].(map[string]any)["text"] == nil || p["fields"].(map[string]any)["a-string"] == nil || p["textSearch"].(map[string]any)["on"] != true {
+		t.Fatalf("canonical after merge: %v", p)
+	}
+	if !reflect.DeepEqual(p["profiles"].(map[string]any)["p1"], canonProfile) {
+		t.Fatalf("a leaf the canonical had was overwritten: %v, was %v", p["profiles"], canonProfile)
+	}
+	got := tombs(t, a, sid, canon, ids.tombstones)
+	if !reflect.DeepEqual(got, map[string][]float64{k: {1, 2}, k2: {3}}) {
+		t.Fatalf("canonical tombstones %v", got)
+	}
+	if st, _, _ := objectState(a.ctx, mustSpace(t, a, sid), other); st != "ok" {
+		t.Fatalf("the other manifest was %s; it must stay", st)
+	}
+}
+
+func mustSpace(t *testing.T, a *account, sid string) space.Space {
+	t.Helper()
+	sp, err := a.space(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sp
+}
+
+// A losing root (simulated: a second install of the same declarations
+// under a test id, reported as a loser): its manifests are copied into a
+// winner manifest created for them, its documents re-created under the
+// winner type and deleted, then both losers resolved. A document whose
+// doc has not arrived keeps its root pending.
+func TestRagMergeLoserRoots(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "fork")
+	ids := mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	lreq := ragLocationBundle()
+	lreq.Id, lreq.XKey = "test.loser.location", "test.loser.location"
+	dreq := ragDocumentBundle()
+	dreq.Id, dreq.XKey = "test.loser.document", "test.loser.document"
+	lb, _, err := sp.Bundles().Ensure(a.ctx, lreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := sp.Bundles().Ensure(a.ctx, dreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	L, D := lb.RootId, db.RootId
+	testExtraLosers[ragLocationBundleId] = []string{L}
+	testExtraLosers[ragDocumentBundleId] = []string{D}
+	var resolved []string
+	oldHook := resolveLoserHook
+	resolveLoserHook = func(_ context.Context, _ space.Space, bundleId, root string) error {
+		resolved = append(resolved, bundleId+"="+root)
+		return nil
+	}
+	t.Cleanup(func() {
+		delete(testExtraLosers, ragLocationBundleId)
+		delete(testExtraLosers, ragDocumentBundleId)
+		resolveLoserHook = oldHook
+	})
+
+	lm := mkManifest(t, a, sid, L, "main", leaf("core", "text", map[string]any{"fmt": 1}), leaf("textSearch", "on", true))
+	k := strings.Repeat("c", 64)
+	if err := a.recordsModify(sid, lm, tombCollection(L), `[{"id":"`+k+`","set":{"key":"z"},"addToSet":{"revs":7}}]`); err != nil {
+		t.Fatal(err)
+	}
+	ld, err := patch(a, sid, map[string]any{"create": map[string]any{"type": D}},
+		[]any{map[string]any{"xkey": "doc", "value": `{"fmt":1,"key":"k1","rev":5}`}, leaf("vecs", "h1", map[string]any{"dim": 2})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A loser document whose doc has not arrived (vector leaf only).
+	half, err := patch(a, sid, map[string]any{"create": map[string]any{"type": D}}, []any{leaf("vecs", "h1", map[string]any{"dim": 2})})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r, err := a.ragMerge(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.ManifestCreated || r.ManifestsCopied != 1 || r.DocumentsMoved != 1 || len(r.Errors) != 0 {
+		t.Fatalf("merge: %+v", r)
+	}
+	if !reflect.DeepEqual(resolved, []string{ragLocationBundleId + "=" + L}) || !reflect.DeepEqual(r.Pending, []string{D}) {
+		t.Fatalf("resolved %v pending %v: the document loser has a half object left", resolved, r.Pending)
+	}
+	c, _, _ := manifests(t, a, sid, "main")
+	canon, _ := c.(string)
+	if canon == "" {
+		t.Fatal("no winner manifest after the merge")
+	}
+	p := props(t, a, sid, canon, "core", "textSearch", "loc")
+	if p["loc"] != "main" || p["core"].(map[string]any)["text"] == nil || p["textSearch"].(map[string]any)["on"] != true {
+		t.Fatalf("winner manifest %v", p)
+	}
+	if got := tombs(t, a, sid, canon, ids.tombstones); !reflect.DeepEqual(got, map[string][]float64{k: {7}}) {
+		t.Fatalf("winner tombstones %v", got)
+	}
+	if st, _, _ := objectState(a.ctx, sp, ld["id"].(string)); st != "deleted" {
+		t.Fatalf("the moved loser document is %s", st)
+	}
+	if st, _, _ := objectState(a.ctx, sp, lm); st != "ok" {
+		t.Fatalf("a loser manifest must stay, is %s", st)
+	}
+	moved, err := typedObjects(a.ctx, sp, ids.doc, nil)
+	if err != nil || len(moved) != 1 {
+		t.Fatalf("winner documents %v %v", moved, err)
+	}
+	mp := props(t, a, sid, moved[0], "doc", "vecs")
+	if mp["doc"] != `{"fmt":1,"key":"k1","rev":5}` || mp["vecs"].(map[string]any)["h1"] == nil {
+		t.Fatalf("moved document %v", mp)
+	}
+
+	// The doc arrives on the half object: the next merge moves it and
+	// resolves the document loser; nothing is copied twice into a new
+	// manifest.
+	if _, err := patch(a, sid, map[string]any{"id": half["id"].(string)}, []any{map[string]any{"xkey": "doc", "value": `{"fmt":1,"key":"k2","rev":6}`}}); err != nil {
+		t.Fatal(err)
+	}
+	resolved = nil
+	r, err = a.ragMerge(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.ManifestCreated || r.DocumentsMoved != 1 || len(r.Pending) != 0 {
+		t.Fatalf("second merge: %+v", r)
+	}
+	sort.Strings(resolved)
+	if want := []string{ragDocumentBundleId + "=" + D, ragLocationBundleId + "=" + L}; !reflect.DeepEqual(resolved, want) {
+		t.Fatalf("resolved %v, want %v", resolved, want)
+	}
+}
+
+// A 0.1 location: the v1 bundle installed and its derived manifest for
+// the index name present.
+func TestV1Present(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "v1")
+	sp := mustSpace(t, a, sid)
+	b, _, err := sp.Bundles().Ensure(a.ctx, space.EnsureBundleRequest{Id: ragLocationBundleIdV1, DerivedRoot: true,
+		XKey: "flutter_edge_ai.rag.location", Hidden: true,
+		Properties: []space.PropertyDraft{{Name: "core", XKey: "core", Kind: space.PropertyKindObject}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, v1 := manifests(t, a, sid, "main"); v1 {
+		t.Fatal("v1 reported without a v1 manifest")
+	}
+	if _, err := sp.Objects().Derive(a.ctx, space.DeriveObjectOpts{Seed: []byte(manifestSeedV1Prefix + "main"), Type: b.RootId}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, v1 := manifests(t, a, sid, "main"); !v1 {
+		t.Fatal("a 0.1 location not reported")
+	}
+	if _, _, v1 := manifests(t, a, sid, "other"); v1 {
+		t.Fatal("another index name reported as 0.1")
+	}
+}
+
+// ------------------------------------------------------------ LAN fork
+
+// A real fork: two devices of one account install the bundles while
+// apart; once they meet, the registry has a loser, and a merge on one of
+// them folds it: the loser's manifest and documents end up under the
+// winner on both devices, and the loser is resolved.
+func TestForkOverLAN(t *testing.T) {
+	if testing.Short() {
+		t.Skip("network")
+	}
+	m := newMnemonic(t)
+	svc := fmt.Sprintf("_fea%x._tcp", rand.Int31())
+	base := t.TempDir()
+	cfgA := acctCfg{base: filepath.Join(base, "A"), mnemonic: m, nodeConf: deadNodeConf(t), service: svc, p2p: true, token: "A"}
+	cfgB := acctCfg{base: filepath.Join(base, "B"), mnemonic: m, nodeConf: deadNodeConf(t), service: svc, p2p: true, token: "B"}
+	A := openAt(t, cfgA)
+	sid := mustCreateSpace(t, A, "fork")
+	B, err := openAccount(acctOpts(t, cfgB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLANPeer(t, A, B)
+	waitResolved(t, B, sid)
+	if err := B.closeNow(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Apart: A installs and writes; B, offline, installs and writes too.
+	idsA := mustRagBundles(t, A, sid, true)
+	mA := mkManifest(t, A, sid, idsA.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
+	if _, err := patch(A, sid, map[string]any{"create": map[string]any{"type": idsA.doc}}, []any{map[string]any{"xkey": "doc", "value": `{"fmt":1,"key":"a"}`}}); err != nil {
+		t.Fatal(err)
+	}
+	off := cfgB
+	off.p2p = false
+	B, err = openAccount(acctOpts(t, off))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitResolved(t, B, sid)
+	idsB := mustRagBundles(t, B, sid, true)
+	if idsB.loc == idsA.loc {
+		t.Fatal("B adopted A's install while apart: no fork to test")
+	}
+	mB := mkManifest(t, B, sid, idsB.loc, "main", leaf("fields", "b-string", map[string]any{"fmt": 1}))
+	k := strings.Repeat("d", 64)
+	if err := B.recordsModify(sid, mB, idsB.tombstones, `[{"id":"`+k+`","set":{"key":"gone"},"addToSet":{"revs":9}}]`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := patch(B, sid, map[string]any{"create": map[string]any{"type": idsB.doc}}, []any{map[string]any{"xkey": "doc", "value": `{"fmt":1,"key":"b"}`}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := B.closeNow(); err != nil {
+		t.Fatal(err)
+	}
+	B = openAt(t, cfgB)
+	requireLANPeer(t, A, B)
+
+	// They meet: both registries name one winner and one loser.
+	var winner, loser string
+	deadline := time.Now().Add(3 * time.Minute)
+	for {
+		syncBoth(t, A, B, sid)
+		ra, _ := A.ragBundles(sid, false)
+		rb, _ := B.ragBundles(sid, false)
+		if ra != nil && rb != nil {
+			la, lb := ra["location"].(installedBundle), rb["location"].(installedBundle)
+			if la.Installed && lb.Installed && len(la.Losers) == 1 && len(lb.Losers) == 1 && la.Winner.RootId == lb.Winner.RootId {
+				winner, loser = la.Winner.RootId, la.Losers[0].RootId
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the registries never showed the fork: A %v B %v", ra, rb)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Logf("fork: winner %s loser %s", winner, loser)
+
+	// Merge on the device that holds the loser's objects too, until done.
+	deadline = time.Now().Add(3 * time.Minute)
+	for {
+		syncBoth(t, A, B, sid)
+		r, err := A.ragMerge(sid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("merge on A: %+v", r)
+		ra, _ := A.ragBundles(sid, false)
+		if la := ra["location"].(installedBundle); len(la.Losers) == 0 && len(ra["document"].(installedBundle).Losers) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the losers were never resolved: %+v", ra)
+		}
+		time.Sleep(time.Second)
+	}
+
+	// Both devices: one canonical manifest under the winner with both
+	// leaves and B's tombstone; both documents under the winner type.
+	for name, x := range map[string]*account{"A": A, "B": B} {
+		deadline := time.Now().Add(3 * time.Minute)
+		for {
+			syncBoth(t, A, B, sid)
+			ok := func() bool {
+				ids := idsOf(t, mustRB(t, x, sid))
+				c, _, _ := manifests(t, x, sid, "main")
+				canon, _ := c.(string)
+				if canon == "" {
+					return false
+				}
+				p := props(t, x, sid, canon, "core", "fields")
+				core, _ := p["core"].(map[string]any)
+				fields, _ := p["fields"].(map[string]any)
+				if core["text"] == nil || fields["b-string"] == nil {
+					return false
+				}
+				if !reflect.DeepEqual(tombs(t, x, sid, canon, ids.tombstones), map[string][]float64{k: {9}}) {
+					return false
+				}
+				docs, _ := typedObjects(x.ctx, mustSpace(t, x, sid), ids.doc, nil)
+				return len(docs) == 2
+			}()
+			if ok {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("device %s never converged on the merge (manifest A %s, B %s)", name, mA, mB)
+			}
+			time.Sleep(time.Second)
+		}
+	}
+}
+
+func mustRB(t *testing.T, a *account, sid string) map[string]any {
+	t.Helper()
+	r, err := a.ragBundles(sid, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func waitResolved(t *testing.T, a *account, sid string) {
+	t.Helper()
+	t0 := time.Now()
+	for {
+		known, _ := a.knows(sid)
+		if known {
+			break
+		}
+		h := a.startOp(func(ctx context.Context) (any, error) { return a.spaceListSync(ctx, 5*time.Second) })
+		waitOpDone(t, h, 10*time.Second)
+		if time.Since(t0) > 3*time.Minute {
+			t.Fatal("never learned the space")
+		}
+	}
+	h := a.startOp(func(ctx context.Context) (any, error) { return a.resolve(ctx, sid) })
+	if _, err := waitOpDone(t, h, 4*time.Minute); err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+}
+
+func syncBoth(t *testing.T, a, b *account, sid string) {
+	t.Helper()
+	for _, x := range []*account{a, b} {
+		sp, err := x.space(sid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := x.startOp(func(ctx context.Context) (any, error) { return x.syncHeads(ctx, sp, 5*time.Second) })
+		waitOpDone(t, h, 10*time.Second)
+	}
+}
+
+// A v2 bundle some other build installed on a derived root is refused:
+// this build installs on created roots only, and a derived root can never
+// be deleted.
+func TestRagBundlesDerivedRootRefused(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "derived")
+	sp, err := a.space(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := ragLocationBundle()
+	req.DerivedRoot = true
+	if _, _, err := sp.Bundles().Ensure(a.ctx, req); err != nil {
+		t.Fatalf("ensure on a derived root: %v", err)
+	}
+	_, err = a.ragBundles(sid, false)
+	if codeOf(err) != codeRefused {
+		t.Fatalf("rag_bundles on a derived install: %v, want REFUSED", err)
+	}
+}

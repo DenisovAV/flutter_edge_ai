@@ -7,10 +7,10 @@ number of local indexes.
 
 | file | what |
 |---|---|
-| `include/any_shim.h` | the C ABI (version 2): the contract, documented per function |
+| `include/any_shim.h` | the C ABI (version 3): the contract, documented per function |
 | `shim.go`, `errors.go`, `registry.go`, `ops.go` | exports, status codes, the handle registry, started ops |
 | `account.go`, `state.go`, `lock_unix.go`, `lock_windows.go`, `bgtask_ios.go` | account open/close, directory claims and locks, the account state file, the iOS background task |
-| `spaces.go`, `bundles.go`, `objects.go`, `files.go`, `events.go` | SDK side: spaces and their loads, the RAG bundles, objects and records, files, the change feed |
+| `spaces.go`, `bundles.go`, `manifests.go`, `objects.go`, `files.go`, `events.go` | SDK side: spaces and their loads, the RAG bundles, location manifests and the fork merge, objects and records, files, the change feed |
 | `index.go`, `keycheck.go`, `values.go` | the any-store local index and its keycheck sidecar |
 | `third_party/any_editor/` | `any`'s editor module, copied verbatim (MIT) |
 | `build.sh` | one target per call; see its header |
@@ -21,7 +21,7 @@ number of local indexes.
 | `testdata/nodeconf-dead.yml` | the SDK's local test network with every node on a closed port |
 
 Pinned: Go 1.27.3 (`toolchain` in `go.mod`; `build.sh` refuses another),
-any-sync-sdk v0.7.4, any-sync v0.13.8, any-store v2.4.3 (`go.sum`).
+any-sync-sdk v0.8.3, any-sync v0.13.8, any-store v2.6.1 (`go.sum`).
 
 ## ABI rules
 
@@ -42,7 +42,7 @@ any-sync-sdk v0.7.4, any-sync v0.13.8, any-store v2.4.3 (`go.sum`).
   `check_exports.py`, and the Dart package's
   `test/bindings_match_header_test.dart` compares it with the bindings.
 
-## Native API (ABI 2)
+## Native API (ABI 3)
 
 `include/any_shim.h` is the reference; this is the shape of it.
 
@@ -109,33 +109,49 @@ a failed load frees the slot; an unknown id fails at once as
 150 ms, then answers `ERR_PENDING`; `space_resolve_start` is the wait.
 
 **RAG bundles.** `rag_bundles(ensure)` declares
-`flutter_edge_ai.rag.location/v1` (object-kind properties `core` (a leaf
-per modality), `fields`, `profiles`, `textSearch` (leaf `on`); part
-`tomb` with the records dataset `tombstones`: user ids
-`[0-9a-f]{64}|[a-z][a-z0-9_]{0,31}`, no deletes, `key` (string) and `revs`
-(array of numbers) mutable by anyone) and `flutter_edge_ai.rag.document/v1` (properties
-`doc`, `vecs`; part `body` with the editor dataset). Both on their derived
-roots, hidden. The declarations are frozen (`TestRagBundleDeclarationsFrozen`
-pins them): a change needs a new bundle id. Property ids are read from the
-space, never computed.
+`flutter_edge_ai.rag.location/v2` (object-kind properties `core` (a leaf
+per modality), `fields`, `profiles`, `textSearch` (leaf `on`), string `loc`
+(the index name); part `tomb` with the records dataset `tombstones`: user
+ids `[0-9a-f]{64}|[a-z][a-z0-9_]{0,31}`, no deletes, `key` (string) and
+`revs` (array of numbers) mutable by anyone) and
+`flutter_edge_ai.rag.document/v2` (properties `doc`, `vecs`; part `body`
+with the editor dataset). Both hidden, both on CREATED roots: a derived root
+can never be deleted, and the SDK keeps it for content whose fork cannot be
+merged. A bundle found on a derived root is `ERR_REFUSED`. The declarations
+are frozen (`TestRagBundleDeclarationsFrozen` pins them): a change needs a
+new bundle id. The answer lists, per bundle, the registry's winner, its
+losers and every root ever claimed; property ids are the SDK's derived ones
+(`bundlePropId`, held to the SDK by a test), so a loser's are known after
+its root is gone. `ensure` installs only a missing bundle; the caller runs
+its convergence gate first.
+
+**Manifests and forks.** A location's manifest is a created object of the
+location type whose `loc` is the index name. `rag_manifests` lists them
+under every claimed root; the canonical one is the smallest winner-typed id.
+`rag_merge` folds what concurrent installs and publishes split, for the
+whole space: every other manifest of an index name into the canonical one
+(leaves it lacks, tombstone revs added; created under the winner when only
+loser-typed ones exist), every loser-typed document re-created under the
+winner type (same `doc`, same vector leaves, one change) and the old object
+deleted, then `ResolveLoser` for each loser with nothing left here.
+Idempotent; the Dart side runs it on open and on every pull while there is
+something to fold. `rag_manifests` also reports `v1Present`: the 0.1
+bundle is installed and the manifest 0.1 derived for the index name is here.
 
 **Objects and records.** `object_patch` sets declared properties, or
-leaves (`[0-9a-z-]+`) of object-kind ones, on an object by id, a new one
-(one change) or a derived one. Any SDK error and any op rejection is
-non-OK (`ERR_DELETED` for a deleted object or record, else
-`ERR_REFUSED`); a create whose values did not all land is deleted again.
-`object_read` reads by ids or a type page (by object id) with an anchor
-`{generation, maxApplySeq}` read before the page. `object_derive_id`
-computes a derived object's id without a write (pinned to
-`Objects().Derive` by a test). `records_modify` /
-`records_read` work on a records dataset (the tombstones). Tombstone
-records are never deleted (`DeleteBy: none`) and `revs` grows by one
-entry per remove of the same key: bundle v1 cannot compact them.
+leaves (`[0-9a-z-]+`) of object-kind ones, on an object by id or on a new
+one (one change). Any SDK error and any op rejection is non-OK
+(`ERR_DELETED` for a deleted object or record, else `ERR_REFUSED`); a create
+whose values did not all land is deleted again. `object_read` reads by ids
+or a type page (by object id) with an anchor `{generation, maxApplySeq}`
+read before the page. `records_modify` / `records_read` work on a records
+dataset (the tombstones). Tombstone records are never deleted
+(`DeleteBy: none`) and `revs` grows by one entry per remove of the same
+key: bundle v2 cannot compact them either.
 
-**Before the `native-any-v0.2.0` tag** the ABI and the `/v1` bundles are
-not frozen and changed between development builds: spaces created with a
-development build (dev and LAN test spaces) must be discarded, not
-carried over.
+**Frozen at `native-any-v0.2.0`:** ABI 2 and the `/v1` bundles. ABI 3 and
+the `/v2` bundles (`native-any-v0.3.0`) do not read `/v1` locations: 0.1
+locations are refused, not migrated.
 
 **Local index.** One any-store file per location: `meta` (format,
 fileId, active generation, bind config), `docs_<n>` (rows: `id`, `text`,

@@ -262,6 +262,21 @@ void main() {
     expect(await idsOf(i, [0, 1, 0, 0]), contains('y'));
   });
 
+  test('a location whose manifests are all under a losing root keeps its '
+      'manifest, not "deleted elsewhere"', () async {
+    final (a, loc, s) = await one();
+    final i = await openVectors(a, loc);
+    await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+    // Another install wins; its merge has not produced a winner manifest
+    // here yet.
+    w.runtimeOf('a').sdkImpl.mergeNoop = true;
+    s.locClaims['locearly'] = 0;
+    s.docClaims['docearly'] = 0;
+    await a.pull(loc);
+    await i.remove(id: 'x');
+    expect(await idsOf(i, [1, 0, 0, 0]), isEmpty);
+  });
+
   group('0.1 locations', () {
     test('refused by name, not retryable', () async {
       final (a, loc, s) = await one();

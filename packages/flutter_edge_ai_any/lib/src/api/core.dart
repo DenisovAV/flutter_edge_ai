@@ -606,9 +606,14 @@ final class _LocationCore {
       docRoot: doc['rootId']! as String,
       locRoot: loc['rootId']! as String,
       tombColl: loc['tombstones']! as String,
-      // No live manifest (deleteLocation on some device): the next open
-      // publishes a new one.
-      manifestId: mans['canonical'] as String? ?? '',
+      // No live manifest at all (deleteLocation on some device): the next
+      // open publishes a new one. Manifests only under a losing root (the
+      // merge's winner manifest not here yet): keep the one in use.
+      manifestId:
+          mans['canonical'] as String? ??
+          (((mans['manifests'] as List?) ?? const []).isEmpty
+              ? ''
+              : c.manifestId),
     );
     return _sameRoots(next, c) ? c : next;
   }

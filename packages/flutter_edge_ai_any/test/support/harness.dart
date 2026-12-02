@@ -38,6 +38,7 @@ final class World {
     Duration previousInstanceWait = const Duration(milliseconds: 300),
     Duration spaceOpenWait = const Duration(milliseconds: 300),
     Uint8List? localEncryptionKey,
+    bool writeDisplayBody = false,
   }) async {
     debugAnyNativeOverride = net.native();
     final a = await AnySyncAccount.open(
@@ -49,6 +50,7 @@ final class World {
       previousInstanceWait: previousInstanceWait,
       spaceOpenWait: spaceOpenWait,
       localEncryptionKey: localEncryptionKey,
+      writeDisplayBody: writeDisplayBody,
     );
     _accounts.add(a);
     return a;
@@ -218,8 +220,9 @@ FakeObject craftDoc(
   Object? docOverride,
   Map<String, Object?>? vecs,
   String? id,
+  String type = docRoot,
 }) {
-  final o = FakeObject(id ?? s.device.network.newObjectId(), docRoot);
+  final o = FakeObject(id ?? s.device.network.newObjectId(), type);
   o.scalars['doc'] = FakeVal(
     docOverride ??
         jsonEncode({

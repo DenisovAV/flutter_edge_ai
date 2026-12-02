@@ -556,7 +556,7 @@ void main() {
     });
 
     test('a blank-body mark that fails reports the committed write', () async {
-      final a = await w.open('a');
+      final a = await w.open('a', writeDisplayBody: true);
       final s = await a.createSpace('s');
       final i = await openVectors(
         a,

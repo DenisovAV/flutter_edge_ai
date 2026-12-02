@@ -8,7 +8,7 @@ import '../native/any_native.dart';
 const docXkeys = ['doc', 'vecs'];
 
 /// The properties a manifest read returns.
-const manifestXkeys = ['core', 'fields', 'profiles', 'textSearch'];
+const manifestXkeys = ['core', 'fields', 'profiles', 'textSearch', 'loc'];
 
 /// The largest id list one object_read takes here.
 const _readChunk = 100;
@@ -38,6 +38,9 @@ Map<String, ObjItem> readObjects(
 
 /// The location's manifest as this device has it.
 ManifestRead readManifest(AnySdk sdk, String spaceId, String manifestId) {
+  // No manifest published yet (0.2 finds manifests, it no longer derives
+  // their id).
+  if (manifestId.isEmpty) return ManifestRead.absent;
   final items = readObjects(sdk, spaceId, [manifestId], manifestXkeys);
   final m = items[manifestId];
   if (m == null || m.state != 'ok') return ManifestRead.absent;
@@ -53,16 +56,25 @@ ManifestRead readManifest(AnySdk sdk, String spaceId, String manifestId) {
 }) {
   final records = <Map<String, Object?>>[];
   var seq = since;
+  if (cfg.manifestId.isEmpty) return (records: records, seq: seq);
   String? after;
   do {
-    final r = sdk.recordsRead(
-      cfg.spaceId,
-      cfg.manifestId,
-      cfg.tombColl,
-      after: after,
-      sinceApplySeq: since,
-      limit: 500,
-    );
+    final Map<String, Object?> r;
+    try {
+      r = sdk.recordsRead(
+        cfg.spaceId,
+        cfg.manifestId,
+        cfg.tombColl,
+        after: after,
+        sinceApplySeq: since,
+        limit: 500,
+      );
+    } on AnyShimException catch (e) {
+      // The manifest was deleted (deleteLocation on some device): its
+      // tombstones went with it, as did the documents they hid.
+      if (e.status == AnyShimStatus.deleted) break;
+      rethrow;
+    }
     for (final rec in (r['records'] as List? ?? const [])) {
       final m = (rec as Map).cast<String, Object?>();
       records.add(m);

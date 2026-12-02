@@ -21,7 +21,7 @@ typedef Status = Int32;
 typedef OutStr = Pointer<Pointer<Utf8>>;
 
 /// The `ANY_SHIM_ABI_VERSION` these bindings were written against.
-const int anyShimAbiVersion = 2;
+const int anyShimAbiVersion = 3;
 
 // ---------------------------------------------------------------- misc
 
@@ -149,6 +149,23 @@ external int any_shim_rag_bundles(
   OutStr outError,
 );
 
+@Native<Status Function(Uint64, Pointer<Utf8>, Pointer<Utf8>, OutStr, OutStr)>()
+external int any_shim_rag_manifests(
+  int account,
+  Pointer<Utf8> spaceId,
+  Pointer<Utf8> indexName,
+  OutStr outJson,
+  OutStr outError,
+);
+
+@Native<Status Function(Uint64, Pointer<Utf8>, OutStr, OutStr)>()
+external int any_shim_rag_merge(
+  int account,
+  Pointer<Utf8> spaceId,
+  OutStr outJson,
+  OutStr outError,
+);
+
 // ------------------------------------------------------------- objects
 
 @Native<
@@ -186,15 +203,6 @@ external int any_shim_object_read(
   int account,
   Pointer<Utf8> spaceId,
   Pointer<Utf8> requestJson,
-  OutStr outJson,
-  OutStr outError,
-);
-
-@Native<Status Function(Uint64, Pointer<Utf8>, Pointer<Utf8>, OutStr, OutStr)>()
-external int any_shim_object_derive_id(
-  int account,
-  Pointer<Utf8> spaceId,
-  Pointer<Utf8> seed,
   OutStr outJson,
   OutStr outError,
 );

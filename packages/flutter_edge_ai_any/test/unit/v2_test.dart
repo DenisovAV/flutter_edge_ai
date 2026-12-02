@@ -1,0 +1,235 @@
+// 0.2 rules: created roots and found manifests (forks and duplicates
+// merged), the 0.1 refusal, display bodies off by default, deleteLocation.
+import 'dart:io';
+
+import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/harness.dart';
+
+void main() {
+  late World w;
+  setUp(() => w = World());
+  tearDown(() => w.dispose());
+
+  Future<(AnySyncAccount, AnySyncLocation, FakeSpace)> one({
+    bool body = false,
+  }) async {
+    final a = await w.open('a', writeDisplayBody: body);
+    final s = await a.createSpace('s');
+    return (
+      a,
+      AnySyncLocation(spaceId: s.id, indexName: 'n'),
+      w.device('a').space(s.id),
+    );
+  }
+
+  List<FakeObject> manifestsOf(FakeSpace s, String name) => [
+    for (final o in s.objects.values)
+      if (!o.deleted && o.scalars['loc']?.value == name) o,
+  ];
+
+  group('display bodies', () {
+    test('off by default: no body is written', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      expect(docObjects(s).single.body, isNull);
+    });
+
+    test('on: the body is the content', () async {
+      final (a, loc, s) = await one(body: true);
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      expect(docObjects(s).single.body, 'X');
+    });
+
+    test('off: compact repairs no body, a mark from an earlier open with '
+        'bodies on stays', () async {
+      var a = await w.open('a', writeDisplayBody: true);
+      final sp = await a.createSpace('s');
+      final loc = AnySyncLocation(spaceId: sp.id, indexName: 'n');
+      var i = await openVectors(a, loc);
+      w.runtimeOf('a').sdkImpl.failBodies = true;
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      await a.close();
+      a = await w.open('a');
+      i = await openVectors(a, loc);
+      w.runtimeOf('a').sdkImpl.failBodies = false;
+      final c = await a.compact(loc);
+      expect(c.bodiesRepaired, 0);
+      expect(docObjects(w.device('a').space(sp.id)).single.body, isNull);
+      expect((await a.locationStatus(loc)).blankBodies, 1);
+    });
+  });
+
+  group('manifests', () {
+    test('the first publish creates one manifest found by its name', () async {
+      final (a, loc, s) = await one();
+      await openVectors(a, loc);
+      final ms = manifestsOf(s, 'n');
+      expect(ms, hasLength(1));
+      expect(ms.single.typeId, locRoot);
+      expect(ms.single.derived, isFalse);
+    });
+
+    test('a duplicate manifest is merged into the canonical one and the '
+        'location keeps working', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      final canonical = manifestsOf(s, 'n').single;
+      // A second device published the first manifest at the same time:
+      // a larger id, with a field leaf the canonical one lacks.
+      final dup = FakeObject('zzzz-dup', locRoot)
+        ..scalars['loc'] = FakeVal('n')
+        ..leaves['fields'] = {
+          'extra': FakeVal({'fmt': 1, 'name': 'e', 'type': 'string'}),
+        };
+      s.objects[dup.id] = dup;
+      s.change(dup.id);
+      final merges = w.runtimeOf('a').sdkImpl.mergeCalls;
+      await a.pull(loc);
+      expect(w.runtimeOf('a').sdkImpl.mergeCalls, greaterThan(merges));
+      expect(canonical.leaves['fields']!.keys, contains('extra'));
+      expect(await idsOf(i, [1, 0, 0, 0]), ['x']);
+    });
+
+    test('a document under a forked type is moved to the winner and '
+        'indexed', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      s.loserDocRoots.add('docloser');
+      craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
+      await a.pull(loc);
+      expect(s.loserDocRoots, isEmpty);
+      expect(s.resolvedRoots, contains('docloser'));
+      expect(
+        (await a.missingVectors(loc)).items.map((m) => m.key),
+        contains('y'),
+      );
+      expect(
+        s.objects.values.where((o) => !o.deleted && o.typeId == 'docloser'),
+        isEmpty,
+      );
+    });
+  });
+
+  group('0.1 locations', () {
+    test('refused by name, not retryable', () async {
+      final (a, loc, s) = await one();
+      s.v1Locations.add('n');
+      await expectLater(
+        openVectors(a, loc),
+        throwsA(
+          isA<AnySyncException>()
+              .having((e) => e.retryable, 'retryable', isFalse)
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(
+                  contains('flutter_edge_ai_any 0.1'),
+                  contains('flutter_edge_ai.rag.location/v1'),
+                ),
+              ),
+        ),
+      );
+    });
+
+    test('another index name in the same space opens', () async {
+      final (a, loc, s) = await one();
+      s.v1Locations.add('old');
+      await openVectors(a, loc);
+    });
+  });
+
+  group('deleteLocation', () {
+    test('deletes its documents, its manifest and its local files, not '
+        'another location\'s', () async {
+      final (a, loc, s) = await one();
+      final other = AnySyncLocation(spaceId: loc.spaceId, indexName: 'm');
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.addVector(id: 'y', embedding: [0, 1, 0, 0], content: 'Y');
+      final j = await openVectors(a, other);
+      await j.addVector(id: 'z', embedding: [1, 0, 0, 0], content: 'Z');
+      await i.dispose();
+      final dirs = Directory('${w.root}/a/index').listSync().length;
+      await a.deleteLocation(loc);
+      expect(docObjects(s).map(contentOf), ['Z']);
+      expect(manifestsOf(s, 'n'), isEmpty);
+      expect(manifestsOf(s, 'm'), hasLength(1));
+      expect(Directory('${w.root}/a/index').listSync(), hasLength(dirs - 1));
+      expect(await idsOf(j, [1, 0, 0, 0]), ['z']);
+      // A re-open starts an empty location.
+      final again = await openVectors(a, loc);
+      expect(await idsOf(again, [1, 0, 0, 0]), isEmpty);
+    });
+
+    test('deletes the location\'s documents under a forked type too', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      s.loserDocRoots.add('docloser');
+      final l = craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
+      final m = craftDoc(s, indexName: 'm', key: 'z', rev: 5, type: 'docloser');
+      await a.deleteLocation(loc);
+      expect(l.deleted, isTrue);
+      expect(m.deleted, isFalse);
+      expect(docObjects(s), isEmpty);
+    });
+
+    test('refused while a store of the location is open', () async {
+      final (a, loc, _) = await one();
+      await openVectors(a, loc);
+      await expectLater(a.deleteLocation(loc), throwsStateError);
+    });
+
+    test('a failed delete keeps the local files and is retryable; a second '
+        'call finishes', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      final sdk = w.runtimeOf('a').sdkImpl;
+      sdk.failDeletes = true;
+      await expectLater(
+        a.deleteLocation(loc),
+        throwsA(
+          isA<AnySyncException>().having((e) => e.retryable, 'r', isTrue),
+        ),
+      );
+      expect(docObjects(s), hasLength(1));
+      sdk.failDeletes = false;
+      await a.deleteLocation(loc);
+      expect(docObjects(s), isEmpty);
+      expect(manifestsOf(s, 'n'), isEmpty);
+    });
+
+    test('a 0.1 location is refused', () async {
+      final (a, loc, s) = await one();
+      s.v1Locations.add('n');
+      await expectLater(
+        a.deleteLocation(loc),
+        throwsA(
+          isA<AnySyncException>().having((e) => e.retryable, 'r', isFalse),
+        ),
+      );
+    });
+
+    test('the other device sees the documents gone', () async {
+      final p = await pair(w);
+      await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await p.sync();
+      expect(await idsOf(p.ib, [1, 0, 0, 0]), ['x']);
+      await p.ia.dispose();
+      await p.a.deleteLocation(p.loc);
+      w.net.sync(p.da, p.db);
+      await p.b.pull(p.loc);
+      expect(await idsOf(p.ib, [1, 0, 0, 0]), isEmpty);
+    });
+  });
+}

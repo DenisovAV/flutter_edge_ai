@@ -73,6 +73,28 @@ final class LocConfig {
   final String documents;
   final FilterSchema schema;
 
+  /// The config's own format: 2 since 0.2 (created roots, found
+  /// manifests). A stored config without it was written by 0.1.
+  static const format = 2;
+
+  /// This config with another manifest object.
+  LocConfig withManifest(String id) =>
+      LocConfig.fromJson({...toJson(), 'manifestId': id}, schema: schema);
+
+  /// This config with the winners and manifest a reconcile found.
+  LocConfig withRoots({
+    required String docRoot,
+    required String locRoot,
+    required String tombColl,
+    required String manifestId,
+  }) => LocConfig.fromJson({
+    ...toJson(),
+    'docRoot': docRoot,
+    'locRoot': locRoot,
+    'tombColl': tombColl,
+    'manifestId': manifestId,
+  }, schema: schema);
+
   String get v1RecordId =>
       documents == 'text' ? profileId : '$profileId\u001F$documents';
 
@@ -80,6 +102,7 @@ final class LocConfig {
   String get profileKey => profileLeafKey(v1RecordId, dimension);
 
   Map<String, Object?> toJson() => {
+    'fmt': format,
     'spaceId': spaceId,
     'indexName': indexName,
     'docRoot': docRoot,

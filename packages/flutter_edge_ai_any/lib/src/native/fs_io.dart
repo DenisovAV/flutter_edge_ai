@@ -13,3 +13,9 @@ void ensureDirectory(String path) =>
     Directory(path).createSync(recursive: true);
 
 bool fileExists(String path) => File(path).existsSync();
+
+/// Deletes [path] and everything below it; absent is fine.
+void deleteDirectory(String path) {
+  final d = Directory(path);
+  if (d.existsSync()) d.deleteSync(recursive: true);
+}

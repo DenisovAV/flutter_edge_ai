@@ -382,6 +382,23 @@ class MobileModelManager extends ModelFileManager
         original.source.encode() != current.source.encode()) {
       return;
     }
+    // Core's copy (not the app's own file): only once the migration really
+    // moved it to the namespaced name. A plain file still there, or none at
+    // the namespaced name, is a migration that did not happen as the
+    // records say; the plain record then stays, and is said.
+    if (original.source is! FileSource) {
+      final fs = ServiceRegistry.instance.fileSystemService;
+      final moved =
+          File(await fs.getWriteTargetPath(tokenizerFilename)).existsSync() &&
+          !File(await fs.getWriteTargetPath(plain)).existsSync();
+      if (!moved) {
+        restoreNotice(
+          '[ModelManager] the plain companion record "$plain" was kept: its '
+          'file was not moved to "$tokenizerFilename"',
+        );
+        return;
+      }
+    }
     await ModelFileSystemManager.forgetExternalFile(plain);
     await _deleteMigratedCompanion(repository, plain);
   }

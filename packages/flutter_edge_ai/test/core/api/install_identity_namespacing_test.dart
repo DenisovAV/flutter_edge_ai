@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -1539,6 +1540,97 @@ void main() {
       expect(await repository.isInstalled(plainTokenizer), isFalse);
       expect(await repository.isInstalled(namespacedTokenizer), isTrue);
     });
+    test(
+      'item 46: the record path keeps a leftover plain tokenizer record '
+      'whose file was not moved to the namespaced name, and says so',
+      () async {
+        // Outside strict mode: a strict test gets the failure itself (item 37).
+        InstallStorageTestMode.strict = false;
+        addTearDown(() => InstallStorageTestMode.strict = true);
+        final records = _FailingDeletes(SharedPreferencesModelRepository());
+        await ServiceRegistry.initialize(
+          modelRepository: records,
+          installStateStore: SharedPreferencesInstallStateStore(),
+        );
+        final fs = ServiceRegistry.instance.fileSystemService;
+        final repository = ServiceRegistry.instance.modelRepository;
+        const modelName = 'embeddinggemma-300M_seq1024_mixed-precision.tflite';
+        const plainTokenizer = 'sentencepiece.model';
+        const namespacedTokenizer =
+            'embeddinggemma-300M_seq1024_mixed-precision__sentencepiece.model';
+        await File(
+          await fs.getWriteTargetPath(modelName),
+        ).writeAsBytes(_fakeModelBytes);
+        await File(
+          await fs.getWriteTargetPath(plainTokenizer),
+        ).writeAsBytes(_fakeCompanionBytes);
+        for (final (id, size) in [
+          (modelName, _fakeModelBytes.length),
+          (plainTokenizer, _fakeCompanionBytes.length),
+        ]) {
+          await repository.saveModel(
+            repo.ModelInfo(
+              id: id,
+              source: ModelSource.network('https://example.com/$id'),
+              installedAt: DateTime(2026),
+              sizeBytes: size,
+              type: repo.ModelType.embedding,
+              hasLoraWeights: false,
+            ),
+          );
+        }
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          PreferencesKeys.activeEmbeddingFilename,
+          modelName,
+        );
+        await prefs.setString(
+          PreferencesKeys.activeEmbeddingTokenizerFilename,
+          plainTokenizer,
+        );
+
+        records.failing.add(plainTokenizer);
+        final manager = MobileModelManager();
+        await manager.initialize();
+        final active = manager.activeEmbeddingModel;
+        expect(active, isNotNull);
+        final paths = await manager.getModelFilePaths(active!);
+        expect(paths, isNotNull);
+        expect(
+          paths!.values.any((p) => p.endsWith(namespacedTokenizer)),
+          isTrue,
+        );
+        expect(await repository.isInstalled(plainTokenizer), isTrue);
+
+        // The same session activates it again: an identity record is written.
+        await manager.setActiveEmbeddingModel(active as EmbeddingModelSpec);
+        expect(
+          prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
+          isNotNull,
+        );
+        records.failing.clear();
+        // A plain file at the old name: the records say a move the files do
+        // not show.
+        await File(
+          await fs.getWriteTargetPath(plainTokenizer),
+        ).writeAsBytes(_fakeCompanionBytes);
+        final said = <String>[];
+        final print = debugPrint;
+        debugPrint = (message, {wrapWidth}) => said.add(message ?? '');
+        try {
+          final next = MobileModelManager();
+          await next.initialize();
+          expect(next.activeEmbeddingModel, isNotNull);
+        } finally {
+          debugPrint = print;
+        }
+        expect(await repository.isInstalled(plainTokenizer), isTrue);
+        expect(
+          said.where((m) => m.contains('"$plainTokenizer" was kept')),
+          hasLength(1),
+        );
+      },
+    );
 
     test('Embedding: a pre-refactor install (plain sentencepiece.model) is '
         'migrated to the namespaced identity on restore', () async {

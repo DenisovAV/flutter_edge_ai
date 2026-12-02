@@ -252,6 +252,9 @@ class WebModelManager extends ModelFileManager
         original.source.encode() != current.source.encode()) {
       return;
     }
+    // No file was moved on the web (the migration re-keys the record and
+    // re-registers the URL; both names read the same stored bytes), so there
+    // is no move to check, unlike natively.
     await _deleteMigratedCompanion(repository, plain);
   }
 

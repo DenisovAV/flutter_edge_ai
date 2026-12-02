@@ -1,6 +1,8 @@
 package main
 
 import (
+	editor "anyshim/third_party/any_editor"
+
 	"context"
 	"encoding/json"
 	"fmt"
@@ -633,5 +635,88 @@ func TestRagMergeBoundedAndMarked(t *testing.T) {
 	}
 	if _, err := a.ragMerge(sid, `{"maxMoves":1001}`); codeOf(err) != codeInvalidArgument {
 		t.Fatalf("maxMoves 1001: %v", err)
+	}
+}
+
+// moveDocument: a copy an interrupted merge left is reused (one winner
+// copy, not two); a copy whose values did not land is deleted and the old
+// document kept; an editor body moves with the document.
+func TestRagMergeMoveDocument(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "move")
+	ids := mustRagBundles(t, a, sid, true)
+	sp := mustSpace(t, a, sid)
+	dreq := ragDocumentBundle()
+	dreq.Id, dreq.XKey = "test.loser.document", "test.loser.document"
+	db, _, err := sp.Bundles().Ensure(a.ctx, dreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	D := db.RootId
+	testExtraLosers[ragDocumentBundleId] = []string{D}
+	t.Cleanup(func() { delete(testExtraLosers, ragDocumentBundleId) })
+	mk := func(key string) string {
+		r, err := patch(a, sid, map[string]any{"create": map[string]any{"type": D}},
+			[]any{map[string]any{"xkey": "doc", "value": `{"fmt":1,"key":"` + key + `","rev":5,"content":"line one\nline two"}`}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r["id"].(string)
+	}
+	winnerCopies := func(key string) []string {
+		got, err := typedObjects(a.ctx, sp, ids.doc, map[string]any{ids.doc + "." + ids.docProp: `{"fmt":1,"key":"` + key + `","rev":5,"content":"line one\nline two"}`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	// Interrupted: the copy exists, the old one was not deleted.
+	old := mk("a")
+	if _, err := patch(a, sid, map[string]any{"create": map[string]any{"type": ids.doc}},
+		[]any{map[string]any{"xkey": "doc", "value": `{"fmt":1,"key":"a","rev":5,"content":"line one\nline two"}`}}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := a.ragMerge(sid, ""); err != nil || len(r.Errors) != 0 || r.DocumentsMoved != 1 {
+		t.Fatalf("merge: %+v %v", r, err)
+	}
+	if c := winnerCopies("a"); len(c) != 1 {
+		t.Fatalf("an interrupted move was copied again: %v", c)
+	}
+	if st, _, _ := objectState(a.ctx, sp, old); st != "deleted" {
+		t.Fatalf("the old document is %s", st)
+	}
+
+	// The copy's values do not land: the copy goes, the old one stays.
+	old = mk("b")
+	orig := checkLandedHook
+	checkLandedHook = func(context.Context, space.Space, string, string, []resolvedOp) error {
+		return withCode(codeRefused, "injected")
+	}
+	r, err := a.ragMerge(sid, "")
+	checkLandedHook = orig
+	if err != nil || len(r.Errors) != 1 || r.DocumentsMoved != 0 || r.Mark != "" {
+		t.Fatalf("merge with a refused copy: %+v %v", r, err)
+	}
+	if c := winnerCopies("b"); len(c) != 0 {
+		t.Fatalf("a refused copy was kept: %v", c)
+	}
+	if st, _, _ := objectState(a.ctx, sp, old); st != "ok" {
+		t.Fatalf("the old document is %s after a refused copy", st)
+	}
+
+	// The body moves with it.
+	if err := setBody(a.ctx, sp, old, "line one\nline two"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := a.ragMerge(sid, ""); err != nil || len(r.Errors) != 0 || r.DocumentsMoved != 1 {
+		t.Fatalf("merge: %+v %v", r, err)
+	}
+	c := winnerCopies("b")
+	if len(c) != 1 {
+		t.Fatalf("winner copies %v", c)
+	}
+	if n, _ := sp.Query(c[0], editor.Dataset).Count(a.ctx); n != 2 {
+		t.Fatalf("the moved document has %d body blocks, want 2", n)
 	}
 }

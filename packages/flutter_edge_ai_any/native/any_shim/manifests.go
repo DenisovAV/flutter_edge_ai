@@ -9,12 +9,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 
 	"github.com/anyproto/any-store/v2/anyenc"
 	"github.com/anyproto/any-sync-sdk/space"
+
+	editor "anyshim/third_party/any_editor"
 )
 
 // A location's manifest is a CREATED object of the location type whose
@@ -335,11 +338,15 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 }
 
 // moveDocument re-creates a loser-typed document under the winner type
-// (the same doc value and vector leaves, in one change) and deletes the
-// old object. Copy-on-write makes that safe: a document's content is
-// never written into an existing object, so only a vector leaf written
-// to the old object meanwhile can be lost, and vectors are re-derivable.
-// A document whose doc has not arrived yet is skipped (false).
+// (the same doc value and vector leaves, in one change), copies its
+// editor body when it has one, and only then deletes the old object.
+// Copy-on-write makes that safe: a document's content is never written
+// into an existing object, so only a vector leaf written to the old object
+// meanwhile can be lost, and vectors are re-derivable. Idempotent: a
+// winner-typed copy an interrupted merge left (same doc value) is reused,
+// not made twice. A copy whose values did not all land is deleted again
+// and the old object kept. A document whose doc has not arrived yet is
+// skipped (false).
 func moveDocument(ctx context.Context, sp space.Space, id, from string, to bundleIds) (bool, error) {
 	row, err := sp.Objects().Get(ctx, id)
 	if err != nil {
@@ -352,18 +359,63 @@ func moveDocument(ctx context.Context, sp space.Space, id, from string, to bundl
 	if len(doc) == 0 {
 		return false, nil
 	}
-	vals := map[string]any{to.Properties["doc"]: string(doc)}
-	if v := row.Get(from, bundlePropId(from, "vecs")); v != nil && v.Type() == anyenc.TypeObject {
-		vals[to.Properties["vecs"]] = goValue(v)
+	docProp, vecsProp := to.Properties["doc"], to.Properties["vecs"]
+	existing, err := typedObjects(ctx, sp, to.RootId, map[string]any{to.RootId + "." + docProp: string(doc)})
+	if err != nil {
+		return false, err
 	}
-	if _, err := sp.Objects().Create(ctx, space.CreateObjectOpts{Type: to.RootId,
-		InitialProperties: map[string]map[string]any{to.RootId: vals}}); err != nil {
-		return false, writeErr(err)
+	var nid string
+	if len(existing) > 0 {
+		nid = existing[0]
+	} else {
+		vals := map[string]any{docProp: string(doc)}
+		ops := []resolvedOp{{propId: docProp, xkey: "doc"}}
+		if v := row.Get(from, bundlePropId(from, "vecs")); v != nil && v.Type() == anyenc.TypeObject {
+			vals[vecsProp] = goValue(v)
+			obj, _ := v.Object()
+			obj.Visit(func(k []byte, _ *anyenc.Value) {
+				ops = append(ops, resolvedOp{propId: vecsProp, leaf: string(k), xkey: "vecs"})
+			})
+		}
+		nid, err = sp.Objects().Create(ctx, space.CreateObjectOpts{Type: to.RootId,
+			InitialProperties: map[string]map[string]any{to.RootId: vals}})
+		if err != nil {
+			return false, writeErr(err)
+		}
+		if err := checkLandedHook(ctx, sp, nid, to.RootId, ops); err != nil {
+			if derr := sp.Objects().Delete(ctx, nid); derr != nil && !errors.Is(derr, space.ErrObjectDeleted) {
+				return false, fmt.Errorf("%w; deleting the copy %s: %v", err, nid, derr)
+			}
+			return false, err
+		}
+	}
+	if err := copyBody(ctx, sp, id, nid, doc); err != nil {
+		return false, fmt.Errorf("body of %s: %w", id, err)
 	}
 	if err := sp.Objects().Delete(ctx, id); err != nil && !errors.Is(err, space.ErrObjectDeleted) {
-		return true, writeErr(err)
+		return false, writeErr(err)
 	}
 	return true, nil
+}
+
+// copyBody gives dst the editor body src has, written from the doc's
+// content as object_set_body writes it; nothing when src has none or dst
+// already has one.
+func copyBody(ctx context.Context, sp space.Space, src, dst string, doc []byte) error {
+	n, err := sp.Query(src, editor.Dataset).Count(ctx)
+	if err != nil || n == 0 {
+		return err
+	}
+	if m, err := sp.Query(dst, editor.Dataset).Count(ctx); err != nil || m > 0 {
+		return err
+	}
+	var d struct {
+		Content *string `json:"content"`
+	}
+	if err := json.Unmarshal(doc, &d); err != nil || d.Content == nil {
+		return nil // a doc without content (a newer format): no body to write
+	}
+	return setBody(ctx, sp, dst, *d.Content)
 }
 
 // allManifests groups every manifest under every claimed location root

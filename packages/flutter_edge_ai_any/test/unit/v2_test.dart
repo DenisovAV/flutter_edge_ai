@@ -160,6 +160,50 @@ void main() {
       expect((await a.missingVectors(loc, limit: 500)).items, hasLength(120));
     });
 
+    test('51 duplicate manifests (more than one bounded call) all reach '
+        'the canonical one', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      final canonical = manifestsOf(s, 'n').single;
+      for (var k = 0; k < 51; k++) {
+        final dup =
+            FakeObject('zzzz-dup-${k.toString().padLeft(2, '0')}', locRoot)
+              ..scalars['loc'] = FakeVal('n')
+              ..leaves['fields'] = {
+                'f$k': FakeVal({'fmt': 1, 'name': 'f$k', 'type': 'string'}),
+              };
+        s.objects[dup.id] = dup;
+        s.change(dup.id);
+      }
+      final sdk = w.runtimeOf('a').sdkImpl;
+      final attempts = sdk.copyAttempts;
+      await a.pull(loc);
+      expect(canonical.leaves['fields']!.keys, containsAll(['f0', 'f50']));
+      // Each duplicate once: the second call resumed after the first.
+      expect(sdk.copyAttempts - attempts, 51);
+      expect((await a.locationStatus(loc)).lastFollowerError, isNull);
+      // Copied: the next pull is "unchanged".
+      final work = sdk.mergeWork;
+      await a.pull(loc);
+      expect(sdk.mergeWork, work);
+    });
+
+    test('a merge that asks for more without progress is an error, not a '
+        'loop', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      s.claimLoser(doc: 'docloser');
+      craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
+      w.runtimeOf('a').sdkImpl.mergeStuck = true;
+      await a.pull(loc);
+      expect(
+        (await a.locationStatus(loc)).lastFollowerError,
+        contains('without progress'),
+      );
+    });
+
     test('a failed merge refuses a bind, retryable', () async {
       final (a, loc, s) = await one();
       final i = await openVectors(a, loc);

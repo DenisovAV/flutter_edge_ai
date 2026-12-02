@@ -157,6 +157,8 @@ type mergeResult struct {
 	More      bool   `json:"more"`
 	Unchanged bool   `json:"unchanged"`
 	Mark      string `json:"mark"`
+	// Next: with more, where the next call resumes (its after).
+	Next string `json:"next,omitempty"`
 }
 
 // mergeRequest bounds one rag_merge call.
@@ -166,7 +168,15 @@ type mergeRequest struct {
 	MaxMoves int `json:"maxMoves"`
 	// The mark the last call returned: equal to now means nothing to do.
 	Mark string `json:"mark"`
+	// The next the last call returned with more: the pass resumes after it
+	// instead of starting again from the first index name.
+	After string `json:"after"`
 }
+
+// mergeKey orders a merge pass: the manifests by index name and id, then
+// the loser documents by root and id. A cursor is the key of the last
+// item a call finished.
+func mergeKey(phase, a, b string) string { return phase + "\x1f" + a + "\x1f" + b }
 
 const (
 	defaultMergeMoves = 50
@@ -245,14 +255,14 @@ func mergeMark(ctx context.Context, sp space.Space, loc, doc installedBundle) (s
 // copyManifest copies src's leaves and tombstones into dst. Leaves dst
 // already has are left alone (a leaf is written once by design); every
 // tombstone rev is added ($addToSet).
-func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst manifestRef) error {
+func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst manifestRef) (wrote bool, err error) {
 	row, err := sp.Objects().Get(ctx, src.Id)
 	if err != nil {
-		return err
+		return wrote, err
 	}
 	drow, err := sp.Objects().Get(ctx, dst.Id)
 	if err != nil {
-		return err
+		return wrote, err
 	}
 	var ops []space.Op
 	// Leaves both have with other values (a leaf is written once by
@@ -287,22 +297,23 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 		r, err := sp.Modify(ctx, space.ModifyBatch{ObjectId: dst.Id, Dataset: objectsDataset,
 			Records: []space.RecordModify{{Id: dst.Id, Upsert: true, Ops: ops}}})
 		if err != nil {
-			return writeErr(err)
+			return wrote, writeErr(err)
 		}
 		if err := rejectionsErr(r.Rejections); err != nil {
-			return err
+			return wrote, err
 		}
+		wrote = true
 	}
 	recs, err := sp.Query(src.Id, tombCollection(src.Root)).Sort("id").All(ctx)
 	if err != nil {
-		return err
+		return wrote, err
 	}
 	// What dst already has: only the rest is written, so a merge with
 	// nothing new writes nothing (a change would wake every peer's
 	// follower, whose pull merges again).
 	have, err := sp.Query(dst.Id, tombCollection(dst.Root)).All(ctx)
 	if err != nil {
-		return err
+		return wrote, err
 	}
 	haveKey := map[string]bool{}
 	haveRevs := map[string]map[string]bool{}
@@ -341,16 +352,17 @@ func copyManifest(ctx context.Context, sp space.Space, src manifestRef, dst mani
 		end := min(i+200, len(mods))
 		r, err := sp.Modify(ctx, space.ModifyBatch{ObjectId: dst.Id, Dataset: tombCollection(dst.Root), Records: mods[i:end]})
 		if err != nil {
-			return writeErr(err)
+			return wrote, writeErr(err)
 		}
 		if err := rejectionsErr(r.Rejections); err != nil {
-			return err
+			return wrote, err
 		}
+		wrote = true
 	}
 	if len(problems) > 0 {
-		return withCode(codeConflict, "%s", strings.Join(problems, "; "))
+		return wrote, withCode(codeConflict, "%s", strings.Join(problems, "; "))
 	}
-	return nil
+	return wrote, nil
 }
 
 // moveDocument re-creates a loser-typed document under the winner type
@@ -517,6 +529,10 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 			return res, nil
 		}
 	}
+	// Only writes count against maxMoves: copies that find nothing new
+	// cost reads, not moves, so a call always gets past them (counting
+	// them made a pass with more than maxMoves duplicates start over at
+	// the first name forever).
 	moves := 0
 	full := func() bool {
 		if moves >= req.MaxMoves {
@@ -524,6 +540,7 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 		}
 		return res.More
 	}
+	done := func(key string) bool { return req.After != "" && key <= req.After }
 
 	// Manifests, per index name.
 	if loc.Installed {
@@ -538,6 +555,7 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 			}
 			ms := byName[name]
 			if ms[0].Root != wr.RootId {
+				moves++
 				id, err := sp.Objects().Create(ctx, space.CreateObjectOpts{Type: wr.RootId,
 					InitialProperties: map[string]map[string]any{wr.RootId: {wr.Properties["loc"]: name}}})
 				if err != nil {
@@ -555,11 +573,19 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 				ms = append([]manifestRef{{id, wr.RootId}}, ms...)
 			}
 			for _, m := range ms[1:] {
+				key := mergeKey("m", name, m.Id)
+				if done(key) {
+					continue
+				}
 				if full() {
 					break
 				}
-				moves++
-				if err := copyManifest(ctx, sp, m, ms[0]); err != nil {
+				wrote, err := copyManifest(ctx, sp, m, ms[0])
+				if wrote {
+					moves++
+				}
+				res.Next = key
+				if err != nil {
 					note("manifest %s: %v", m.Id, err)
 					continue
 				}
@@ -579,9 +605,14 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 				return res, err
 			}
 			for _, id := range ids {
+				key := mergeKey("n", r, id)
+				if done(key) {
+					continue
+				}
 				if full() {
 					break
 				}
+				res.Next = key
 				moved, err := moveDocument(ctx, sp, id, r, *doc.Winner)
 				if err != nil {
 					note("document %s: %v", id, err)
@@ -597,6 +628,9 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 		}
 	}
 
+	if !res.More {
+		res.Next = ""
+	}
 	// A failed copy is retried by the next call: no mark lets it skip.
 	if !res.More && len(res.Errors) == 0 {
 		m, err := mergeMark(ctx, sp, loc, doc)

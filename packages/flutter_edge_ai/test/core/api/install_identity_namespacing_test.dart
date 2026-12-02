@@ -1550,6 +1550,7 @@ void main() {
         // Outside strict mode: a strict test gets the failure itself (item 37).
         InstallStorageTestMode.strict = false;
         addTearDown(() => InstallStorageTestMode.strict = true);
+        MobileModelManager.keptPlainCompanionsSaid.clear();
         final records = _FailingDeletes(SharedPreferencesModelRepository());
         await ServiceRegistry.initialize(
           modelRepository: records,
@@ -1794,7 +1795,10 @@ void main() {
 
   group('item 49: the identity-record restore and a leftover plain tokenizer '
       'record', () {
-    tearDown(() => debugBundledResourcesAreCopies = null);
+    tearDown(() {
+      debugBundledResourcesAreCopies = null;
+      MobileModelManager.keptPlainCompanionsSaid.clear();
+    });
 
     /// An embedder whose identity record names the namespaced tokenizer,
     /// with a plain record of the same source beside it.
@@ -1845,9 +1849,12 @@ void main() {
       final print = debugPrint;
       debugPrint = (message, {wrapWidth}) => said.add(message ?? '');
       try {
-        final manager = MobileModelManager();
-        await manager.initialize();
-        expect(manager.activeEmbeddingModel, isNotNull);
+        // Two restores in one isolate, as two managers of one session.
+        for (var i = 0; i < 2; i++) {
+          final manager = MobileModelManager();
+          await manager.initialize();
+          expect(manager.activeEmbeddingModel, isNotNull);
+        }
       } finally {
         debugPrint = print;
       }
@@ -1896,11 +1903,34 @@ void main() {
         },
       );
       expect(await installed(r.plain), isTrue);
+      // Once in the session, naming the legacy file and the way out.
+      final kept = r.said.where((m) => m.contains('"${r.plain}" was kept'));
+      expect(kept, hasLength(1));
+      final legacy = path.join(fakeDocuments.path, r.plain);
+      expect(kept.single, contains('a file is still at "$legacy"'));
       expect(
-        r.said.where((m) => m.contains('"${r.plain}" was kept')),
-        hasLength(1),
+        kept.single,
+        contains('delete "$legacy" or uninstall "${r.plain}"'),
       );
     });
+
+    test(
+      'item 51: a network tokenizer really moved (the namespaced file '
+      'there, the plain one gone): the plain record goes, nothing said',
+      () async {
+        final r = await start(
+          ModelSource.network('https://example.com/tok.model'),
+          (_, namespaced) async {
+            final fs = ServiceRegistry.instance.fileSystemService;
+            await File(
+              await fs.getWriteTargetPath(namespaced),
+            ).writeAsBytes(_fakeCompanionBytes);
+          },
+        );
+        expect(await installed(r.plain), isFalse);
+        expect(r.said.where((m) => m.contains('was kept')), isEmpty);
+      },
+    );
   });
 }
 

@@ -365,6 +365,11 @@ class MobileModelManager extends ModelFileManager
   /// 35), still there once the embedder has an identity record of the
   /// namespaced name: deleted on the record path too, under the migration's
   /// own condition (the same source). A failure is said, as there.
+  /// Plain companion names [_dropLeftoverPlainCompanion] has said it kept,
+  /// in this isolate.
+  @visibleForTesting
+  static final Set<String> keptPlainCompanionsSaid = {};
+
   Future<void> _dropLeftoverPlainCompanion(
     String modelFilename,
     String tokenizerFilename,
@@ -394,10 +399,19 @@ class MobileModelManager extends ModelFileManager
       final moved =
           to != null && File(to).existsSync() && !File(from).existsSync();
       if (!moved) {
-        restoreNotice(
-          '[ModelManager] the plain companion record "$plain" was kept: its '
-          'file was not moved to "$tokenizerFilename"',
-        );
+        // Once per isolate per name: every restore of the session would
+        // say it again. A new start says it again (no state is kept).
+        if (keptPlainCompanionsSaid.add(plain)) {
+          final what = File(from).existsSync()
+              ? 'a file is still at "$from" (a legacy copy the namespaced '
+                    'record does not read)'
+              : 'no file is at "$to", the namespaced record\'s copy';
+          restoreNotice(
+            '[ModelManager] the plain companion record "$plain" was kept: '
+            '$what. To drop it, delete "$from" or uninstall "$plain" '
+            '(FlutterEdgeAi.uninstallModel)',
+          );
+        }
         return;
       }
     }

@@ -829,6 +829,13 @@ final class FakeSdk implements AnySdk {
   /// Set: an install meets the SDK's index gate deadline (NOT_FOUND).
   bool ensureIndexNotSynced = false;
 
+  /// Manifest copies rag_merge attempted, written or not.
+  int copyAttempts = 0;
+
+  /// Set: rag_merge asks for more every time and does nothing (a shim
+  /// that loops).
+  bool mergeStuck = false;
+
   /// Set: rag_merge succeeds without doing anything (its work not visible
   /// here yet).
   bool mergeNoop = false;
@@ -846,6 +853,9 @@ final class FakeSdk implements AnySdk {
     final s = d.space(spaceId);
     final maxMoves = (request['maxMoves'] as int?) ?? 50;
     final mark = request['mark'] as String?;
+    final after = request['after'] as String?;
+    bool done(String key) => after != null && key.compareTo(after) <= 0;
+    String? next;
     if (mark != null && mark == _mergeMark(s)) {
       return {
         'manifestsCopied': 0,
@@ -862,6 +872,19 @@ final class FakeSdk implements AnySdk {
     var copied = 0, moved = 0, pending = 0, moves = 0;
     var created = false, more = false;
     final errors = <String>[];
+    if (mergeStuck) {
+      return {
+        'manifestsCopied': 0,
+        'manifestCreated': false,
+        'documentsMoved': 0,
+        'pending': 0,
+        'errors': [],
+        'more': true,
+        'unchanged': false,
+        'mark': '',
+        'next': 'stuck',
+      };
+    }
     if (mergeNoop) {
       return {
         'manifestsCopied': 0,
@@ -893,6 +916,7 @@ final class FakeSdk implements AnySdk {
           m.scalars['loc']!.value as String,
       };
       for (final name in names.toList()..sort()) {
+        if (more) break;
         var ms = _manifestsOf(s, name);
         if (ms.first.typeId != lw) {
           final o = FakeObject(network.newObjectId(), lw)
@@ -904,11 +928,14 @@ final class FakeSdk implements AnySdk {
         }
         final canon = ms.first;
         for (final m in ms.skip(1)) {
+          final key = 'm\u001f$name\u001f${m.id}';
+          if (done(key)) continue;
           if (moves >= maxMoves) {
             more = true;
             break;
           }
-          moves++;
+          next = key;
+          copyAttempts++;
           var changed = false;
           var failed = false;
           for (final MapEntry(:key, :value) in m.leaves.entries) {
@@ -944,16 +971,30 @@ final class FakeSdk implements AnySdk {
               changed = true;
             }
           }
-          if (changed) s.change(canon.id);
+          if (changed) {
+            s.change(canon.id);
+            moves++; // only writes count against maxMoves
+          }
           if (!failed) copied++;
         }
       }
-      for (final o in s.objects.values.toList()) {
-        if (o.deleted || o.typeId == dw || !_isDoc(s, o.typeId)) continue;
-        if (moves >= maxMoves) {
+      final docs =
+          s.objects.values
+              .where((o) => !o.deleted && o.typeId != dw && _isDoc(s, o.typeId))
+              .toList()
+            ..sort(
+              (a, b) => a.typeId != b.typeId
+                  ? a.typeId.compareTo(b.typeId)
+                  : a.id.compareTo(b.id),
+            );
+      for (final o in docs) {
+        final key = 'n\u001f${o.typeId}\u001f${o.id}';
+        if (done(key)) continue;
+        if (more || moves >= maxMoves) {
           more = true;
           break;
         }
+        next = key;
         if (o.scalars['doc'] == null) {
           pending++;
           continue;
@@ -992,6 +1033,7 @@ final class FakeSdk implements AnySdk {
       'more': more,
       'unchanged': false,
       'mark': more || errors.isNotEmpty ? '' : _mergeMark(s),
+      'next': ?(more ? next : null),
     };
   }
 

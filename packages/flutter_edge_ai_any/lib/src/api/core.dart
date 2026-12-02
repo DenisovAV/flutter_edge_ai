@@ -625,15 +625,27 @@ final class _LocationCore {
     final errors = <String>[];
     var pending = 0;
     String? mark = await _idx(getStateJob(handle, _mergeMarkKey));
+    String? after;
     while (true) {
       final r = await _sdk(
-        ragMergeJob(spaceId, maxMoves: _mergeMoves, mark: mark),
+        ragMergeJob(spaceId, maxMoves: _mergeMoves, mark: mark, after: after),
       );
       if (r['unchanged'] != true) mergeCalls++;
       errors.addAll([for (final e in r['errors'] as List? ?? const []) '$e']);
       pending = (r['pending'] as int?) ?? 0;
       if (r['more'] == true) {
+        final progress =
+            ((r['manifestsCopied'] as int?) ?? 0) +
+            ((r['documentsMoved'] as int?) ?? 0) +
+            (r['manifestCreated'] == true ? 1 : 0);
+        final next = r['next'] as String?;
+        if (progress == 0 || next == null || next == after) {
+          // A call that asks for more but did nothing would loop forever.
+          errors.add('the merge asked for another call without progress');
+          return (errors: errors, pending: pending);
+        }
         mark = null;
+        after = next;
         continue;
       }
       final next = r['mark'] as String?;

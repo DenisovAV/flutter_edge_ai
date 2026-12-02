@@ -159,6 +159,49 @@ void main() {
       expect((await a.missingVectors(loc, limit: 500)).items, hasLength(120));
     });
 
+    test('a failed merge refuses a bind, retryable', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      s.claimLoser(doc: 'docloser');
+      craftDoc(s, indexName: 'm', key: 'y', rev: 5, type: 'docloser');
+      w.runtimeOf('a').sdkImpl.failMerge = 'injected';
+      await expectLater(
+        openVectors(a, AnySyncLocation(spaceId: loc.spaceId, indexName: 'm')),
+        throwsA(
+          isA<AnySyncException>()
+              .having((e) => e.retryable, 'retryable', isTrue)
+              .having((e) => e.message, 'message', contains('injected')),
+        ),
+      );
+    });
+
+    test('a failed merge in a pull is reported until a merge succeeds, and '
+        'the roots stay', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      s.claimLoser(doc: 'docloser');
+      craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
+      final sdk = w.runtimeOf('a').sdkImpl;
+      sdk.failMerge = 'injected';
+      await a.pull(loc);
+      var st = await a.locationStatus(loc);
+      expect(st.lastFollowerError, contains('injected'));
+      await a.pull(loc);
+      st = await a.locationStatus(loc);
+      expect(st.lastFollowerError, contains('injected'));
+      sdk.failMerge = null;
+      await a.pull(loc);
+      st = await a.locationStatus(loc);
+      expect(st.lastFollowerError, isNull);
+      expect(
+        s.objects.values.where((o) => !o.deleted && o.typeId == 'docloser'),
+        isEmpty,
+      );
+    });
+
     test('a document under a forked type is moved to the winner and '
         'indexed', () async {
       final (a, loc, s) = await one();

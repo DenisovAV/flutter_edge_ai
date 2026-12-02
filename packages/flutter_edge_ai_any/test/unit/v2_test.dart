@@ -252,7 +252,8 @@ void main() {
       await p.b.pull(p.loc);
       await p.ib.dispose();
       final file = w.net.files.values.singleWhere(
-        (f) => f.path.contains('/b/') && f.state['cfg'] != null,
+        (f) =>
+            f.path.contains(RegExp(r'[\\/]b[\\/]')) && f.state['cfg'] != null,
       );
       final swaps = file.swaps;
       final ib = await openVectors(p.b, p.loc);

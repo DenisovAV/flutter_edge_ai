@@ -489,7 +489,17 @@ void main() {
 
   group('grammar', () {
     test('safe relative paths', () {
-      for (final good in ['a', 'a/b.json', 'dir/genai_config.json']) {
+      for (final good in [
+        'a',
+        'a/b.json',
+        'dir/genai_config.json',
+        // Names that only start like a device name (item 80).
+        'CONFIG.json',
+        'console.log',
+        'com10.txt',
+        'nul_x',
+        'a.b',
+      ]) {
         expect(isSafeRelativePath(good), isTrue, reason: good);
       }
       for (final bad in [
@@ -501,6 +511,21 @@ void main() {
         r'a\b',
         'C:/a',
         'a\u0000',
+        // Names Windows cannot hold (item 80).
+        'a:b',
+        'dir/a:b',
+        for (final c in ['*', '?', '"', '<', '>', '|']) 'a${c}b',
+        'CON',
+        'con.txt',
+        'dir/Nul',
+        'AUX.json',
+        'prn',
+        'COM1',
+        'lpt9.bin',
+        'a.',
+        'a ',
+        'dir./b',
+        'b /c',
       ]) {
         expect(isSafeRelativePath(bad), isFalse, reason: bad);
       }

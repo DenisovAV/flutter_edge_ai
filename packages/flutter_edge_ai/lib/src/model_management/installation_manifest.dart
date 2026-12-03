@@ -483,20 +483,37 @@ String _kindOf(String key) => key.substring(0, key.indexOf(':'));
 const Set<String> _knownArtifactKinds = {'v2'};
 
 /// Whether [path] is a safe relative path: `/`-separated, not empty, no
-/// empty, `.` or `..` segment, no backslash, no NUL, not absolute.
+/// empty, `.` or `..` segment, no backslash, no NUL, not absolute, and every
+/// segment a name Windows can hold: none of `:*?"<>|`, no reserved device
+/// name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, in any case, with or without
+/// an extension), no trailing dot or space.
 bool isSafeRelativePath(String path) {
   if (path.isEmpty ||
       path.startsWith('/') ||
       path.contains(r'\') ||
-      path.contains('\u0000') ||
-      RegExp(r'^[A-Za-z]:').hasMatch(path)) {
+      path.contains('\u0000')) {
     return false;
   }
   for (final segment in path.split('/')) {
-    if (segment.isEmpty || segment == '.' || segment == '..') return false;
+    if (segment.isEmpty ||
+        segment == '.' ||
+        segment == '..' ||
+        _windowsForbidden.hasMatch(segment) ||
+        _windowsDevice.hasMatch(segment) ||
+        segment.endsWith('.') ||
+        segment.endsWith(' ')) {
+      return false;
+    }
   }
   return true;
 }
+
+final RegExp _windowsForbidden = RegExp(r'[:*?"<>|]');
+
+final RegExp _windowsDevice = RegExp(
+  r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$',
+  caseSensitive: false,
+);
 
 /// Whether [key] is an artifact key of a form this release writes or reads
 /// (design 4.2): `v2:<16 hex>/<relative path>`, the 16 hex digits of the

@@ -91,7 +91,7 @@ const _modelTypes = {
 };
 const _backends = {'cpu', 'gpu', 'npu'};
 const _npuVendors = {'qualcomm', 'intel', 'google-tensor', 'mediatek'};
-const _sttTypes = {'moonshine', 'whisper', 'parakeet'};
+const _sttTypes = {'moonshine', 'whisper', 'parakeet', 'parakeetTdt'};
 const _ttsTypes = {'matcha', 'qwen3', 'inflect'};
 const _modalities = {'text', 'image', 'audio'};
 const _gated = {'auto', 'manual'};
@@ -111,7 +111,7 @@ const _modelKeys = {
   },
   'llm': {'model_type', 'capabilities', 'runtime'},
   'embedder': {'modalities'},
-  'stt': {'stt_type'},
+  'stt': {'stt_type', 'languages'},
   'tts': {'tts_type'},
 };
 
@@ -495,6 +495,19 @@ void _checkModel(Entry entry, String fileId, List<Problem> problems) {
       }
     case 'stt':
       c.oneOf('.stt_type', c.need<String>('', m, 'stt_type'), _sttTypes);
+      final languages = c.opt<List>('', m, 'languages');
+      if (languages != null) {
+        final seen = <String>{};
+        final code = RegExp(r'^[a-z]{2,3}$');
+        if (languages.isEmpty) c.error('.languages', 'empty');
+        for (final language in languages) {
+          if (language is! String || !code.hasMatch(language)) {
+            c.error('.languages', 'invalid language code: $language');
+          } else if (!seen.add(language)) {
+            c.error('.languages', 'duplicate language code: $language');
+          }
+        }
+      }
     case 'tts':
       c.oneOf('.tts_type', c.need<String>('', m, 'tts_type'), _ttsTypes);
   }

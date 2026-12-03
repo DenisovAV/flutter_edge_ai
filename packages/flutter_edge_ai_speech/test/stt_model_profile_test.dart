@@ -5,6 +5,18 @@ import 'package:flutter_edge_ai_speech/src/tokenizer/stt_tokenizer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Parakeet TDT uses 128 mel-first NeMo bins and batch decoding', () {
+    final p = SttModelProfile.forType(SttModelType.parakeetTdt);
+    expect(p.decodeType, SttDecodeType.tdt);
+    expect(p.melNormalization, SttMelNormalization.nemo);
+    expect(p.melAxisOrder, SttMelAxisOrder.melFirst);
+    expect(p.nMels, 128);
+    expect(p.melFrames, 500);
+    expect(p.blankId, 8192);
+    expect(p.modes, {SttMode.batch});
+    expect(p.languagePromptIndex, isNull);
+  });
+
   group('SttModelProfile.moonshine (byte-identical after the new fields)', () {
     test('unchanged existing fields', () {
       const p = SttModelProfile.moonshine();

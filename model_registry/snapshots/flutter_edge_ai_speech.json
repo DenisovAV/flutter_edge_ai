@@ -460,6 +460,33 @@
       "windows_x64": [],
       "web": []
     },
+    "parakeet-tdt-0.6b-v3/i8-stateful": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
     "whisper-base/f32": {
       "android_arm64": [
         "cpu",

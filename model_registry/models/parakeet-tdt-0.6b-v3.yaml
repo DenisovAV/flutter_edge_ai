@@ -1,0 +1,28 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+id: parakeet-tdt-0.6b-v3
+kind: stt
+package: flutter_edge_ai_speech
+display_name: Parakeet TDT 0.6B v3
+family: parakeet
+arch_class: speech-recognition
+license: cc-by-4.0
+license_url: https://creativecommons.org/licenses/by/4.0/
+stt_type: parakeetTdt
+languages: [bg, cs, da, de, el, en, es, et, fi, fr, hr, hu, it, lt, lv, mt, nl, pl, pt, ro, ru, sk, sl, sv, uk]
+variants:
+- slug: i8-stateful
+  file_type: tflite
+  file:
+    repo: litert-community/parakeet-tdt-0.6b-v3
+    revision: cd95f7bb97fd0757ab1bd6d5eff513cfcd7a2a10
+    path: parakeet_tdt_0.6b_v3_5s_i8_stateful.tflite
+    sha256: 334745b8bc7fd372b1c213516f0b6338bb827b1a2abb3e77ad35fe6fea5cd16b
+    size: 614261072
+    install_filename: parakeet_tdt_0.6b_v3_5s_i8_stateful.tflite
+  tokenizer:
+    repo: nvidia/parakeet-tdt-0.6b-v3
+    revision: 541d1f99c6b0c3cd0b11a95167540bb8edefd82b
+    path: tokenizer.json
+    sha256: bd321b096832a3f270bd3b2a88823957920f1a5c5ada71114a26ea729d0cbe91
+    size: 1159960
+    install_filename: tokenizer.json

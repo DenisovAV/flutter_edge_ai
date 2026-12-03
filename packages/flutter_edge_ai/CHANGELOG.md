@@ -1,4 +1,5 @@
 ## Unreleased
+- Add the `parakeetTdt` speech model type for Parakeet TDT v3.
 - Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`; such a spec is `isSelfContained`), and may run on the caller's isolate.
 - **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
 - **Breaking:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.

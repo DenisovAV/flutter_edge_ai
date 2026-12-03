@@ -29,9 +29,11 @@ enum SttDecodeType {
   /// Autoregressive encoder→decoder loop (moonshine, whisper).
   seq2seq,
 
-  /// Single-pass greedy CTC over encoder output (parakeet). Not implemented
-  /// yet.
+  /// Single-pass greedy CTC over encoder output (Parakeet CTC).
   ctc,
+
+  /// Greedy Token-and-Duration Transducer (Parakeet TDT).
+  tdt,
 }
 
 /// Batch (one window per call) vs streaming (audio as it arrives)
@@ -43,9 +45,8 @@ enum SttDecodeType {
 /// frame — CTC today (Parakeet). The model files are the batch ones.
 enum SttMode { batch, streaming }
 
-/// Row-major layout of a log-mel frontend's output. `melFirst` = `[nMels,
-/// melFrames]` (whisper); a future `frameFirst` = `[melFrames, nMels]`
-/// (parakeet's contract, per stt-model-contract.md) is not implemented yet.
+/// Row-major encoder input layout: `melFirst` is `[nMels, melFrames]`
+/// and `frameFirst` is `[melFrames, nMels]`.
 enum SttMelAxisOrder { melFirst, frameFirst }
 
 /// Which convention `decode_args_2`'s `[1,1,maxDecodeTokens,maxDecodeTokens]`
@@ -199,6 +200,31 @@ class SttModelProfile {
       decoderMaskConvention = SttDecoderMaskConvention.paddingOnly,
       blankId = 1024;
 
+  /// Parakeet TDT 0.6B v3: multilingual batch transcription, 5 s windows.
+  const SttModelProfile.parakeetTdt()
+    : languagePromptIndex = null,
+      inputType = SttInputType.logMel,
+      sampleRate = 16000,
+      windowSamples = 80000,
+      nMels = 128,
+      nFft = 512,
+      hopLength = 160,
+      melFrames = 500,
+      winLength = 400,
+      preemphasis = 0.97,
+      melAxisOrder = SttMelAxisOrder.melFirst,
+      melNormalization = SttMelNormalization.nemo,
+      melFilterAsset = 'nemo_mel_128',
+      decodeType = SttDecodeType.tdt,
+      maxDecodeTokens = 0,
+      modes = const {SttMode.batch},
+      decoderPromptTokens = const [],
+      eosToken = null,
+      suppressTokens = null,
+      tokenizerKind = SttTokenizerKind.parakeetBpe,
+      decoderMaskConvention = SttDecoderMaskConvention.paddingOnly,
+      blankId = 8192;
+
   /// How audio is fed to the encoder.
   final SttInputType inputType;
 
@@ -248,10 +274,7 @@ class SttModelProfile {
   /// whisper: 128).
   final int maxDecodeTokens;
 
-  /// Which transcription modes this model's exported artifact supports.
-  /// moonshine/whisper: {batch}. Future parakeet stateful export: {batch,
-  /// streaming}. Declarative capability data (design spec §5) — v1 has no
-  /// consumer yet; the streaming gate lands with the streaming phase.
+  /// Transcription modes implemented for this profile.
   final Set<SttMode> modes;
 
   /// Ordered decoder seed tokens (moonshine: single BOS id; whisper: the
@@ -260,8 +283,7 @@ class SttModelProfile {
   final List<SttTokenRef> decoderPromptTokens;
 
   /// Stop-decoding token (moonshine: fixed EOS id 2; whisper: resolved
-  /// `<|endoftext|>`). `null` for `ctc` profiles (parakeet) -- CTC is a
-  /// single pass, not an autoregressive loop, so there is no stop token.
+  /// `<|endoftext|>`). CTC and TDT finish when their encoder frames run out.
   final SttTokenRef? eosToken;
 
   /// Logit suppression applied every decode step before argmax. `null` =
@@ -274,8 +296,7 @@ class SttModelProfile {
   /// Which `decode_args_2` mask formula `SttCore._decodeLoop` uses.
   final SttDecoderMaskConvention decoderMaskConvention;
 
-  /// CTC blank class id (parakeet: 1024 = vocab_size, the last output
-  /// class). `null` for `seq2seq` profiles (moonshine, whisper), which have
+  /// Blank token class id (Parakeet CTC: 1024, Parakeet TDT: 8192). `null` for `seq2seq` profiles (moonshine, whisper), which have
   /// no blank concept.
   final int? blankId;
 
@@ -308,6 +329,7 @@ class SttModelProfile {
     SttModelType.moonshine => const SttModelProfile.moonshine(),
     SttModelType.whisper => const SttModelProfile.whisper(),
     SttModelType.parakeet => const SttModelProfile.parakeet(),
+    SttModelType.parakeetTdt => const SttModelProfile.parakeetTdt(),
   };
 }
 

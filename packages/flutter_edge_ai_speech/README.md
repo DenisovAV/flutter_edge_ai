@@ -87,6 +87,16 @@ WAV file. Each model has a fixed window — 5 s for moonshine and Parakeet, 30 s
 for Whisper; shorter audio is zero-padded and longer audio is silently
 truncated.
 
+### Multilingual speech-to-text with Parakeet TDT
+
+Select `LiteRtSpeechModels.parakeetTdt0_6bV3.i8Stateful` with
+`installStt().fromCatalog(…)`, then request `PreferredBackend.cpu`
+when opening the recognizer. The 614 MB int8 model transcribes one window of
+up to 5 seconds per call. It detects the spoken language from the audio
+across 25 supported languages, including Spanish. Leave `language` unset.
+The current implementation supports batch transcription. The Windows x64 CPU
+path was exercised with Spanish audio.
+
 ### Speech-to-text models on phones
 
 Measured on a Galaxy S23 (Snapdragon 8 Gen 2, Adreno 740, 8 GB), one 5 s

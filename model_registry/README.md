@@ -91,8 +91,8 @@ Per kind:
   `max_input_tokens`. A `.tflite` variant also has a `tokenizer` artifact; a
   `.litertlm` one carries its own. An NPU variant has
   `preferred_backend: npu`.
-- **stt**: `stt_type` on the model; each variant has a `file` and a
-  `tokenizer`.
+- **stt**: `stt_type` and optional `languages` (lowercase ISO 639 codes) on
+  the model. Each variant has a `file` and a `tokenizer`.
 - **tts**: `tts_type` on the model; its one variant lists `files`, in the
   order of `TtsModelType.manifest` in core.
 

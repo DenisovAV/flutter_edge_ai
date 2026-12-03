@@ -9,10 +9,8 @@
 //
 // Generic over [SttModelProfile] — NOT model-specific. `seq2seq` decode is
 // implemented for the `rawPcm` (moonshine-tiny) and `logMel` (whisper) input
-// types; `ctc` decode is implemented for the `logMel`+`frameFirst` (parakeet)
-// path. The `transcribe`/`_encode` dispatch switches are exhaustive over the
-// decode/input/axis enums, so a new family value is a COMPILE error until
-// wired — no runtime capability guard needed. The `rawPcm`+`paddingOnly` path is a
+// types. The log-mel Parakeet profiles use CTC or TDT decoding. The
+// `rawPcm`+`paddingOnly` path is a
 // VERBATIM port of the verified recipe in
 // `docs/superpowers/notes/stt-transcript-recipe.md`:
 //   - mask convention C (padding-only additive mask: 0.0 if j<len else
@@ -38,6 +36,7 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -55,9 +54,16 @@ import '../tokenizer/stt_special_tokens.dart'
     show ResolvedSuppression, SttSpecialTokenResolver;
 import '../tokenizer/stt_tokenizer.dart' show SttTokenizer;
 import 'litert_graph.dart'
-    show acceleratorFor, configureSpeechAccelerator, takeCompiledModel;
+    show
+        F32Input,
+        I32Input,
+        acceleratorFor,
+        configureSpeechAccelerator,
+        runLiteRtGraph,
+        takeCompiledModel;
 import 'log_mel_frontend.dart' show computeLogMelSpectrogram, computeNemoLogMel;
 import 'mel_filter_assets.dart' show loadMelFilterAsset;
+import 'tdt_decode.dart';
 
 /// The CTC tokens of one streaming window, as they cross the worker port:
 /// each emitted (non-blank) token with its encoder frame, counted from the
@@ -370,10 +376,15 @@ SttResolvedTokens resolveSttSpecialTokens(
 /// The encoder's output tensor (`decode_args_0` for every decode step),
 /// plus the auto-detected shape needed to describe it to LiteRT again.
 class _EncoderOutput {
-  _EncoderOutput(this.alloc, this.frames, this.dim);
+  _EncoderOutput(this.alloc, this.axis1, this.axis2);
   final AlignedAlloc alloc;
-  final int frames;
-  final int dim;
+  final int axis1;
+  final int axis2;
+
+  // The seq2seq and CTC exports use [1, frames, features]. TDT takes
+  // [1, features, frames] and passes the original shape to its decoder.
+  int get frames => axis1;
+  int get dim => axis2;
 }
 
 /// Synchronous native STT core. NOT safe to share across isolates — the FFI
@@ -458,11 +469,6 @@ class SttCore {
     required SttModelProfile profile,
     PreferredBackend? backend,
   }) async {
-    // No capability guard here: `transcribe`'s decodeType switch and
-    // `_encode`'s inputType/melAxisOrder switches are exhaustive (no default
-    // arm), so an unwired enum value is a compile error, not a runtime
-    // surprise — a stronger guarantee than the vacuous `!= a && != b` checks
-    // this replaced (both enums are now fully implemented).
     final bindings = LiteRtBindings.open();
     final tokenizerText = await File(tokenizerPath).readAsString();
     final tokenizerJson = jsonDecode(tokenizerText) as Map<String, dynamic>;
@@ -556,9 +562,8 @@ class SttCore {
   }
 
   /// Transcribe one fixed window of audio: pad/trim to
-  /// `profile.windowSamples`, run the encoder (signature 0), then the
-  /// greedy autoregressive decode loop (signature 1) until EOS or
-  /// `profile.maxDecodeTokens`, then detokenize.
+  /// `profile.windowSamples`, encode, decode with the profile's decoder,
+  /// then detokenize.
   ///
   /// [language] overrides the profile's default decoder-prompt language for
   /// THIS call only (whisper). `null` uses the default the model was loaded
@@ -576,6 +581,7 @@ class SttCore {
       final ids = switch (_profile.decodeType) {
         SttDecodeType.seq2seq => _decodeLoop(hidden, prompt),
         SttDecodeType.ctc => _ctcDecode(hidden),
+        SttDecodeType.tdt => _tdtDecode(hidden, samples.length),
       };
       return _tokenizer.decode(ids);
     } finally {
@@ -662,37 +668,41 @@ class SttCore {
         inDim0 = windowedPcm.length;
         inDim1 = 0;
       case SttInputType.logMel:
-        switch (_profile.melAxisOrder!) {
-          case SttMelAxisOrder.melFirst:
-            // whisper: `[nMels, melFrames]`.
-            encoderInput = computeLogMelSpectrogram(
-              windowedPcm,
-              nFft: _profile.nFft!,
-              hopLength: _profile.hopLength!,
-              nMels: _profile.nMels!,
-              melFrames: _profile.melFrames!,
-              melFilters: _melFilters!,
-              normalization: _profile.melNormalization,
-            );
-            inDim0 = _profile.nMels!;
-            inDim1 = _profile.melFrames!;
-          case SttMelAxisOrder.frameFirst:
-            // parakeet: `[melFrames, nMels]` -- NeMo's frontend, distinct
-            // params (winLength, preemphasis, Slaney filterbank, natural
-            // log + full-window per-feature z-score), see
-            // computeNemoLogMel's doc comment.
-            encoderInput = computeNemoLogMel(
-              windowedPcm,
-              nFft: _profile.nFft!,
-              winLength: _profile.winLength!,
-              hopLength: _profile.hopLength!,
-              preemphasis: _profile.preemphasis!,
-              nMels: _profile.nMels!,
-              melFrames: _profile.melFrames!,
-              melFilters: _melFilters!,
-            );
-            inDim0 = _profile.melFrames!;
-            inDim1 = _profile.nMels!;
+        final nMels = _profile.nMels!;
+        final melFrames = _profile.melFrames!;
+        final melFirst = _profile.melAxisOrder == SttMelAxisOrder.melFirst;
+        inDim0 = melFirst ? nMels : melFrames;
+        inDim1 = melFirst ? melFrames : nMels;
+        if (_profile.melNormalization == SttMelNormalization.nemo) {
+          final frameFirst = computeNemoLogMel(
+            windowedPcm,
+            nFft: _profile.nFft!,
+            winLength: _profile.winLength!,
+            hopLength: _profile.hopLength!,
+            preemphasis: _profile.preemphasis!,
+            nMels: nMels,
+            melFrames: melFrames,
+            melFilters: _melFilters!,
+          );
+          encoderInput = melFirst ? Float32List(frameFirst.length) : frameFirst;
+          if (melFirst) {
+            for (var mel = 0; mel < nMels; mel++) {
+              for (var frame = 0; frame < melFrames; frame++) {
+                encoderInput[mel * melFrames + frame] =
+                    frameFirst[frame * nMels + mel];
+              }
+            }
+          }
+        } else {
+          encoderInput = computeLogMelSpectrogram(
+            windowedPcm,
+            nFft: _profile.nFft!,
+            hopLength: _profile.hopLength!,
+            nMels: nMels,
+            melFrames: melFrames,
+            melFilters: _melFilters!,
+            normalization: _profile.melNormalization,
+          );
         }
         inRank = 3;
     }
@@ -1071,6 +1081,52 @@ class SttCore {
       blankId: _profile.blankId!,
       numFrames: hidden.frames,
       numClasses: hidden.dim,
+    );
+  }
+
+  /// Parakeet TDT v3 stateful int8 export. Signature 1 scores a four-token
+  /// prefix, then signature 2 scores one token with carried LSTM state.
+  List<int> _tdtDecode(_EncoderOutput hidden, int sampleCount) {
+    const stateShape = [2, 1, 640];
+    const stateSize = 2 * 640;
+    const prefixSlots = 4;
+    final blankId = _profile.blankId!;
+    final encoderFrames = hidden.axis2;
+    final frameCount = math.min(
+      encoderFrames,
+      (sampleCount * encoderFrames / _profile.windowSamples).round(),
+    );
+    final encoded = F32Input(
+      [1, hidden.axis1, encoderFrames],
+      hidden.alloc.aligned.cast<Float>().asTypedList(
+        hidden.axis1 * encoderFrames,
+      ),
+    );
+    return tdtGreedyDecode(
+      frameCount: frameCount,
+      blankId: blankId,
+      prefixSlots: prefixSlots,
+      initialState: (Float32List(stateSize), Float32List(stateSize)),
+      predict: (tokens, state) {
+        final slots = tokens.length;
+        final [logits, nextHidden, nextCell] = runLiteRtGraph(
+          _bindings,
+          _compiledModel,
+          slots == 1 ? 2 : 1,
+          [
+            encoded,
+            I32Input([1, slots], tokens),
+            F32Input(stateShape, state.$1),
+            F32Input(stateShape, state.$2),
+          ],
+          [
+            [1, encoderFrames, slots, blankId + 1 + tdtDurationCount],
+            stateShape,
+            stateShape,
+          ],
+        );
+        return (logits: logits, state: (nextHidden, nextCell));
+      },
     );
   }
 

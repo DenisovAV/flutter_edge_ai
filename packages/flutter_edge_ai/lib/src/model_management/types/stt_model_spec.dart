@@ -1,10 +1,12 @@
 part of '../model_specs.dart';
 
 /// Speech-to-text model families supported by the pluggable STT backends.
-/// Only [moonshine] has a shipped [SttModelProfile]/pipeline
-/// (`flutter_edge_ai_speech`); the others are follow-ons that need a log-mel
-/// frontend.
-enum SttModelType implements ModelFamily { moonshine, whisper, parakeet }
+enum SttModelType implements ModelFamily {
+  moonshine,
+  whisper,
+  parakeet,
+  parakeetTdt,
+}
 
 /// Model file for STT models (.tflite files)
 class SttModelFile extends ModelFile {

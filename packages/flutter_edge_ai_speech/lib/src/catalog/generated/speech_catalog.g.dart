@@ -24,6 +24,7 @@ abstract final class LiteRtSpeechModels {
   static const List<LiteRtSttModel> stt = [
     moonshineTiny,
     parakeetCtc0_6b,
+    parakeetTdt0_6bV3,
     whisperBase,
     whisperTiny,
   ];
@@ -56,6 +57,9 @@ abstract final class LiteRtSpeechModels {
 
   /// Parakeet CTC 0.6B (`parakeet-ctc-0.6b`).
   static const parakeetCtc0_6b = LiteRtSttParakeetCtc0_6b._();
+
+  /// Parakeet TDT 0.6B v3 (`parakeet-tdt-0.6b-v3`).
+  static const parakeetTdt0_6bV3 = LiteRtSttParakeetTdt0_6bV3._();
 
   /// Whisper Base (`whisper-base`).
   static const whisperBase = LiteRtSttWhisperBase._();
@@ -1256,6 +1260,44 @@ const _parakeetCtc0_6b$f32NpuTensorG3 = LiteRtSttVariant._(
     installFilename: 'tokenizer.json',
   ),
   npuTarget: LiteRtLmNpuTarget(vendor: 'Google', soc: 'Tensor_G3'),
+);
+
+/// Parakeet TDT 0.6B v3 (`parakeet-tdt-0.6b-v3`), cc-by-4.0.
+final class LiteRtSttParakeetTdt0_6bV3 extends LiteRtSttModel {
+  const LiteRtSttParakeetTdt0_6bV3._()
+    : super._(
+        id: 'parakeet-tdt-0.6b-v3',
+        displayName: 'Parakeet TDT 0.6B v3',
+        family: 'parakeet',
+        license: 'cc-by-4.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+        variants: const [_parakeetTdt0_6bV3$i8Stateful],
+      );
+
+  /// `parakeet_tdt_0.6b_v3_5s_i8_stateful.tflite`, 614 MB.
+  LiteRtSttVariant get i8Stateful => _parakeetTdt0_6bV3$i8Stateful;
+}
+
+const _parakeetTdt0_6bV3$i8Stateful = LiteRtSttVariant._(
+  id: 'parakeet-tdt-0.6b-v3/i8-stateful',
+  modelId: 'parakeet-tdt-0.6b-v3',
+  type: SttModelType.parakeetTdt,
+  model: ModelArtifact(
+    repo: 'litert-community/parakeet-tdt-0.6b-v3',
+    revision: 'cd95f7bb97fd0757ab1bd6d5eff513cfcd7a2a10',
+    path: 'parakeet_tdt_0.6b_v3_5s_i8_stateful.tflite',
+    sha256: '334745b8bc7fd372b1c213516f0b6338bb827b1a2abb3e77ad35fe6fea5cd16b',
+    sizeBytes: 614261072,
+    installFilename: 'parakeet_tdt_0.6b_v3_5s_i8_stateful.tflite',
+  ),
+  tokenizer: ModelArtifact(
+    repo: 'nvidia/parakeet-tdt-0.6b-v3',
+    revision: '541d1f99c6b0c3cd0b11a95167540bb8edefd82b',
+    path: 'tokenizer.json',
+    sha256: 'bd321b096832a3f270bd3b2a88823957920f1a5c5ada71114a26ea729d0cbe91',
+    sizeBytes: 1159960,
+    installFilename: 'tokenizer.json',
+  ),
 );
 
 /// Whisper Base (`whisper-base`), apache-2.0.

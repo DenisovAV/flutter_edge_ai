@@ -13,6 +13,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// write asynchronously, so a kill right after a write can lose it (R1,
 /// R1w); on Linux/Windows the plugin rewrites its whole file, and a kill
 /// during that rewrite can lose every key (R3).
+///
+/// An app that calls `SharedPreferences.setPrefix` with an allow list must
+/// let `fea_v2_` keys through, or this store reads and writes nothing.
 final class SharedPreferencesInstallStateStore implements InstallStateStore {
   SharedPreferences? _prefs;
 
@@ -71,9 +74,11 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
   }
 
   /// C6. The legacy API answers `false` for a write the platform did not
-  /// store, and has already changed its in-memory cache by then: the cache
-  /// is reloaded from the platform, and the failure thrown, never returned
-  /// quietly. On the web a write can throw instead (`QuotaExceededError`,
+  /// store, and has already changed its Dart cache by then: that cache is
+  /// reloaded from the platform's view, and the failure thrown, never
+  /// returned quietly. The platform's view is not necessarily the disk:
+  /// Android keeps a refused value in memory, so the reload may bring it
+  /// back, and the key stays indeterminate until its next completed write. On the web a write can throw instead (`QuotaExceededError`,
   /// or a `SecurityError` where site data is blocked).
   ///
   /// The reload replaces the cache of the app-wide SharedPreferences

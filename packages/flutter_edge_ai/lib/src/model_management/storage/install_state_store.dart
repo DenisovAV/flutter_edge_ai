@@ -9,9 +9,14 @@
 ///   and a kill can lose it (known limits R1, R1w).
 /// - C4: no multi-key transaction and no compare-and-set.
 /// - C5: [readPrefix] returns exactly the keys whose last completed write was
-///   a [put].
+///   a [put]. A read made before iOS protected data is available (before
+///   the first unlock after a restart) is not authoritative: the keys may
+///   read as absent.
 /// - C6: a failed write throws [InstallStateWriteException], never returns
-///   quietly. The key is then indeterminate.
+///   quietly. The key is then indeterminate until its next completed [put]
+///   or [remove]: Android keeps a refused value in memory and may persist
+///   it with a later write. Apple's `UserDefaults` reports only a thrown
+///   error, so C6 is best effort there.
 /// - C7: every key is stored under [installStateNamespace].
 ///
 /// Reads come from this engine's view: the SharedPreferences implementation

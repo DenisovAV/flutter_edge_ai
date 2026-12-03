@@ -9,6 +9,7 @@
 import 'dart:async';
 
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
+import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -67,13 +68,15 @@ void main() {
 
   group('SharedPreferencesInstallStateStore', () {
     test('C7: every key is stored under fea_v2_', () async {
-      SharedPreferences.setMockInitialValues({'model_index': '[]'});
+      SharedPreferences.setMockInitialValues({
+        PreferencesKeys.installedModels: ['a.task'],
+      });
       final store = SharedPreferencesInstallStateStore();
       await store.read('warm');
       await store.put('inst_a', 'v');
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('fea_v2_inst_a'), 'v');
-      expect(prefs.getString('model_index'), '[]');
+      expect(prefs.getStringList(PreferencesKeys.installedModels), ['a.task']);
       // A 2.8 key never shows through the store.
       expect(await store.readPrefix(''), {'inst_a': 'v'});
     });

@@ -73,7 +73,8 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
   /// C6. The legacy API answers `false` for a write the platform did not
   /// store, and has already changed its in-memory cache by then: the cache
   /// is reloaded from the platform, and the failure thrown, never returned
-  /// quietly. On the web a write can throw instead (`QuotaExceededError`,
+  /// quietly. The reload is of the app-wide SharedPreferences singleton, so
+  /// it also brings in what other code wrote to the platform meanwhile. On the web a write can throw instead (`QuotaExceededError`,
   /// or a `SecurityError` where site data is blocked).
   static Future<void> _checked(
     SharedPreferences prefs,

@@ -29,8 +29,8 @@ enum InstallationState {
   /// Installed by this release.
   installed,
 
-  /// A required reference failed its fingerprint and was detached. Never
-  /// activated; a reinstall of the same id repairs it.
+  /// A required reference failed its fingerprint and was detached (the
+  /// rules that use it come with the PRs that read manifests).
   damaged,
 }
 
@@ -139,7 +139,8 @@ final class InstallationManifest {
   final String displayName;
   final InstallationState state;
 
-  /// Raised by every write of this manifest.
+  /// An obligation on every writer: each write of this manifest raises it.
+  /// Nothing in this PR writes or compares it.
   final int rev;
 
   /// The role-typed identity that rebuilds the spec.
@@ -281,9 +282,12 @@ final class OwnManifest extends StoredManifest {
   final InstallationManifest manifest;
 }
 
-/// A later release's manifest: an unknown `schema` or `role` with the shape
-/// every manifest shares. Kept byte for byte; never activated, listed or
-/// removed; its artifacts block install and uninstall.
+/// A later release's manifest: a `schema` above [manifestSchema], or schema 1
+/// with a role or an artifact kind this release does not know, in the shape
+/// protecting it needs (an int `schema`, an `installationId` equal to its key,
+/// of the id shape and prefixed by its `role`, and `files[].artifact` of the
+/// `<kind>:<value>` form). Kept byte for byte: `ManifestStore` refuses to put
+/// or delete it. What else protects it comes with later PRs.
 final class ForeignManifest extends StoredManifest {
   ForeignManifest(
     super.installationId,
@@ -295,7 +299,9 @@ final class ForeignManifest extends StoredManifest {
   final List<String> artifacts;
 }
 
-/// Anything else: unreadable, or breaking the path grammar. Removed.
+/// Anything else under a manifest key: not JSON, not the shape above, schema
+/// 0 or below, or a schema-1 manifest this release cannot read ([reason]
+/// names the field). Its removal comes with a later PR.
 final class CorruptManifest extends StoredManifest {
   const CorruptManifest(super.installationId, super.raw, this.reason);
 

@@ -13,6 +13,8 @@ import 'package:flutter_edge_ai/src/utils/network_url.dart';
 /// since. So the constructor is not `const`, which would merge equal ones.
 @immutable
 final class BackgroundCompletion implements CompletedDownload {
+  // Not const: a const call site would be canonicalised into an equal
+  // completion handed out earlier, and consume would drop the wrong one.
   // ignore: prefer_const_constructors_in_immutables
   BackgroundCompletion({
     required this.url,
@@ -230,11 +232,6 @@ final class BackgroundCompletions {
     if (identical(_byTaskId[taskId], completion)) _byTaskId.remove(taskId);
   }
 
-  /// Core writes the file of [taskId] by another route than a download — an
-  /// asset or a bundled resource copied to its path: what is kept for it no
-  /// longer describes the file there, and is dropped.
-  void forget(String taskId) => _byTaskId.remove(taskId);
-
   /// Whether a stream is listened to now.
   @visibleForTesting
   bool get debugIsListening => _subscription != null;
@@ -381,9 +378,7 @@ final class BackgroundCompletions {
       return null;
     }
     if (active) {
-      _notice(
-        '$what, but its task is live or paused: leaving it to that task.',
-      );
+      _notice('$what, but its task is live or paused; downloading the model.');
       return null;
     }
     if (!sameDownloadSource(completion.url, url)) {

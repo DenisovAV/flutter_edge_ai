@@ -182,6 +182,8 @@ class NetworkSourceHandler implements SourceHandler {
   /// for it, with no live or paused task, and the file is exactly the size
   /// the download's final response stated. Anything less, and the file is
   /// downloaded as before, over whatever is there; nothing is deleted first.
+  /// A same-size file an asset or bundled install wrote to the path is not
+  /// told apart (a known limit, [CompletedDownloads]).
   ///
   /// The lookup does not use the evidence up. The caller consumes what this
   /// returns once it has recorded the file; a size mismatch consumes it here,
@@ -244,9 +246,14 @@ class NetworkSourceHandler implements SourceHandler {
     final int size;
     try {
       size = await fileSystem.getFileSize(targetPath);
-    } catch (_) {
+    } catch (error) {
       // A stat that fails now likely fails again: the next install downloads
       // instead of failing the same way.
+      _notice(
+        '$targetPath (${urlForLog(url)}) finished downloading while the app '
+        'was closed, but reading its size failed (${describeError(error)}); '
+        'the next install downloads it.',
+      );
       await completed.consume(targetPath, completion);
       rethrow;
     }

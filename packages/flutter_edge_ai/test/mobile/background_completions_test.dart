@@ -366,22 +366,6 @@ void main() {
       );
     });
 
-    test('forget drops what is kept for the id: its file was written by '
-        'another route', () async {
-      final h = _harness([_complete()]);
-      await h.completions.reconcile();
-      h.completions.forget('other');
-      expect(
-        await h.completions.lookUp('model', _url, isActive: _inactive),
-        isNotNull,
-      );
-      h.completions.forget('model');
-      expect(
-        await h.completions.lookUp('model', _url, isActive: _inactive),
-        isNull,
-      );
-    });
-
     test('consume of another id leaves this one', () async {
       final h = _harness([_complete()]);
       final found = await h.completions.lookUp(
@@ -495,6 +479,7 @@ void main() {
           allOf(
             startsWith('[flutter_edge_ai] download model ($_url) finished'),
             contains('live or paused'),
+            endsWith('; downloading the model.'),
           ),
         );
         expect(

@@ -63,9 +63,6 @@ final class _Completed implements CompletedDownloads {
   }
 
   @override
-  Future<void> forget(String targetPath) async => completion = null;
-
-  @override
   Future<_Completion?> completedWhileAway(
     String url,
     String targetPath, {
@@ -242,9 +239,23 @@ void main() {
         repository: repository,
         completedDownloads: completed,
       );
-      await expectLater(
-        subject().install(_source),
-        throwsA(isA<FileSystemException>()),
+      final lines = await _printed(
+        () => expectLater(
+          subject().install(_source),
+          throwsA(isA<FileSystemException>()),
+        ),
+      );
+      // Thrown on, with the context printed first.
+      expect(
+        lines.single,
+        allOf(
+          startsWith(
+            '[flutter_edge_ai] $_path ($_url) finished downloading '
+            'while the app was closed',
+          ),
+          contains('reading its size failed'),
+          contains('FileSystemException'),
+        ),
       );
       expectNoDownload();
       _expectConsumed(completed, _stated);

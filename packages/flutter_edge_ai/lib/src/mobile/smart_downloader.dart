@@ -838,20 +838,6 @@ class SmartDownloader {
     }
   }
 
-  /// Drops what is kept for [targetPath]: core writes that file by another
-  /// route than a download ([BackgroundCompletions.forget]). Never throws.
-  static Future<void> forgetCompletion(String targetPath) async {
-    try {
-      backgroundCompletions.forget(await taskIdFor(targetPath));
-    } catch (error, stackTrace) {
-      warnInRelease(
-        'forgetting the finished download of ${p.basename(targetPath)} '
-        'before writing that file failed (${describeError(error)}).',
-        stackTrace,
-      );
-    }
-  }
-
   /// [completedWhileAway] with [isAndroid] in place of `Platform.isAndroid`
   /// and [isActive] in place of `FileDownloader().taskForId`.
   ///

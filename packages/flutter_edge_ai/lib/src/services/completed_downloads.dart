@@ -21,8 +21,10 @@ abstract interface class CompletedDownload {
 /// where it is; the install [consume]s it only after it has recorded the file
 /// (or found the file is not the size the evidence states). An install that
 /// ends any other way — cancelled, failed — does nothing, and the evidence
-/// stays for the next install. A download core starts for the path drops it,
-/// and so does a write of the path by another route ([forget]).
+/// stays for the next install. A download core starts for the path drops it.
+///
+/// A known limit: a file of the same size that an asset or bundled install
+/// wrote to the path since is not told apart from the download.
 ///
 /// Internal to core: the network handler asks it before downloading. Only
 /// Android answers; elsewhere there is no evidence and nothing changes.
@@ -46,10 +48,4 @@ abstract interface class CompletedDownloads {
   /// again). Only that very completion: one kept for [targetPath] since stays.
   /// Never throws.
   Future<void> consume(String targetPath, CompletedDownload completion);
-
-  /// Drops whatever is kept for [targetPath]: core is about to write that
-  /// file by another route than a download (an asset or a bundled resource
-  /// copied there), so no completion describes the file any more. Never
-  /// throws.
-  Future<void> forget(String targetPath);
 }

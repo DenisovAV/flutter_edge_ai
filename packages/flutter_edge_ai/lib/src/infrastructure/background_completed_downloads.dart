@@ -11,8 +11,9 @@ final class BackgroundCompletedDownloads implements CompletedDownloads {
   /// [isAndroid] stands in for `Platform.isAndroid` when given: tests run the
   /// Android path on the host.
   const BackgroundCompletedDownloads({@visibleForTesting bool? isAndroid})
-    // A public parameter assigned to the private field, not a private named
-    // initializing formal: the plainer form.
+    // Not a private named initializing formal (`this._isAndroid`): review
+    // doubted that form under the package's Dart 3.12 floor, so the public
+    // parameter is assigned instead.
     // ignore: prefer_initializing_formals
     : _isAndroid = isAndroid;
 
@@ -33,9 +34,4 @@ final class BackgroundCompletedDownloads implements CompletedDownloads {
   @override
   Future<void> consume(String targetPath, CompletedDownload completion) =>
       SmartDownloader.consumeCompletion(targetPath, completion);
-
-  /// Not gated on Android: forgetting what was never kept costs nothing.
-  @override
-  Future<void> forget(String targetPath) =>
-      SmartDownloader.forgetCompletion(targetPath);
 }

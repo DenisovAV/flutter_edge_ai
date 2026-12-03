@@ -459,7 +459,7 @@ final RegExp _anyKindKey = RegExp(r'^[a-z][a-zA-Z0-9]*:.+$', dotAll: true);
 
 String _kindOf(String key) => key.substring(0, key.indexOf(':'));
 
-const Set<String> _knownArtifactKinds = {'v2', 'app'};
+const Set<String> _knownArtifactKinds = {'v2'};
 
 /// Whether [path] is a safe relative path: `/`-separated, not empty, no
 /// empty, `.` or `..` segment, no backslash, no NUL, not absolute.
@@ -478,40 +478,15 @@ bool isSafeRelativePath(String path) {
 }
 
 /// Whether [key] is an artifact key of a form this release writes or reads
-/// (design 4.2): `v2:<16 hex>/<relative path>` (the 16 hex digits of the
-/// installation's id) or `app:<absolute path>` (a file the app installed
-/// with `fromFile`, read where it is). Later PRs add the kinds they write.
+/// (design 4.2): `v2:<16 hex>/<relative path>`, the 16 hex digits of the
+/// installation's id. Later PRs add the kinds they write (`app:` for a
+/// `fromFile` file comes with PR 2c).
 bool isArtifactKey(String key) {
-  final colon = key.indexOf(':');
-  if (colon <= 0) return false;
-  final kind = key.substring(0, colon);
-  final rest = key.substring(colon + 1);
-  if (rest.isEmpty || rest.contains('\u0000')) return false;
-  switch (kind) {
-    case 'v2':
-      final slash = rest.indexOf('/');
-      return slash > 0 &&
-          RegExp(r'^[0-9a-f]{16}$').hasMatch(rest.substring(0, slash)) &&
-          isSafeRelativePath(rest.substring(slash + 1));
-    case 'app':
-      // An absolute native path: POSIX, a drive, UNC or `\\?\`, with no
-      // `.` or `..` segment.
-      // On a POSIX path `\` is part of a name; only a drive or UNC path
-      // (Windows; `//server/…` too: exactly two leading slashes) splits on
-      // it. Three or more slashes are a POSIX path.
-      final unc = rest.startsWith('//') && !rest.startsWith('///');
-      final posix = rest.startsWith('/') && !unc;
-      final separators = posix ? '/' : RegExp(r'[\\/]');
-      return isAbsoluteAppPath(rest) &&
-          !rest.split(separators).any((s) => s == '.' || s == '..');
-    default:
-      return false;
-  }
+  if (!key.startsWith('v2:')) return false;
+  final rest = key.substring('v2:'.length);
+  if (rest.contains('\u0000')) return false;
+  final slash = rest.indexOf('/');
+  return slash > 0 &&
+      RegExp(r'^[0-9a-f]{16}$').hasMatch(rest.substring(0, slash)) &&
+      isSafeRelativePath(rest.substring(slash + 1));
 }
-
-/// Whether [path] is absolute on some platform: POSIX `/…`, a drive
-/// `C:\…`/`C:/…`, a UNC `\\server\share\…` or a `\\?\` path.
-bool isAbsoluteAppPath(String path) =>
-    path.startsWith('/') ||
-    RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path) ||
-    path.startsWith(r'\\');

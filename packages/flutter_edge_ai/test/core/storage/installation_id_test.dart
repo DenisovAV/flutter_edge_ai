@@ -12,10 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   String source(ModelSource s) => canonicalSource(s);
-  // The canonical form of a FileSource, which the web refuses to build:
-  // these vectors run in the browser too.
-  String file(String path, {String? containerRoot}) =>
-      'file:${canonicalFilePath(path, containerRoot: containerRoot)}';
 
   final vectors =
       <
@@ -98,89 +94,16 @@ void main() {
           id: 'stt:bdb22b86022358a5',
         ),
         (
-          name: 'tts, file in the iOS container',
-          role: 'tts',
-          family: 'matcha',
-          fileType: null,
-          files: [
-            IdentityFile(
-              'matcha__config.json',
-              file(
-                '/var/mobile/Containers/Data/Application/'
-                'AAAAAAAA-1111-2222-3333-444444444444/Documents/config.json',
-                containerRoot:
-                    '/var/mobile/Containers/Data/Application/'
-                    'AAAAAAAA-1111-2222-3333-444444444444',
-              ),
-            ),
-          ],
-          json:
-              '{"family":"matcha","fileType":null,"files":[{"path":"matcha__config.json","source":"file:container:Documents/config.json"}],"role":"tts","v":1}',
-          id: 'tts:ccb427b4d0985614',
-        ),
-        (
-          name: 'inference, an App Group file spelled under /private/var',
-          role: 'inference',
-          family: 'general',
-          fileType: 'task',
-          files: [
-            IdentityFile(
-              'm.task',
-              file(
-                '/private/var/mobile/Containers/Shared/AppGroup/'
-                'AAAAAAAA-1111-2222-3333-444444444444/m.task',
-              ),
-            ),
-          ],
-          json:
-              '{"family":"general","fileType":"task","files":[{"path":"m.task","source":"file:abs:/var/mobile/Containers/Shared/AppGroup/AAAAAAAA-1111-2222-3333-444444444444/m.task"}],"role":"inference","v":1}',
-          id: 'inference:e601de071e92aa5d',
-        ),
-        (
-          name: 'tts, the same file spelled under /private/var',
-          role: 'tts',
-          family: 'matcha',
-          fileType: null,
-          files: [
-            IdentityFile(
-              'matcha__config.json',
-              file(
-                '/private/var/mobile/Containers/Data/Application/'
-                'AAAAAAAA-1111-2222-3333-444444444444/Documents/config.json',
-                containerRoot:
-                    '/var/mobile/Containers/Data/Application/'
-                    'AAAAAAAA-1111-2222-3333-444444444444',
-              ),
-            ),
-          ],
-          json:
-              '{"family":"matcha","fileType":null,"files":[{"path":"matcha__config.json","source":"file:container:Documents/config.json"}],"role":"tts","v":1}',
-          id: 'tts:ccb427b4d0985614',
-        ),
-        (
-          name: 'inference, file outside a container',
-          role: 'inference',
-          family: 'general',
-          fileType: 'litertlm',
-          files: [
-            IdentityFile(
-              'm.litertlm',
-              file('/data/user/0/app/files/m.litertlm'),
-            ),
-          ],
-          json:
-              '{"family":"general","fileType":"litertlm","files":[{"path":"m.litertlm","source":"file:abs:/data/user/0/app/files/m.litertlm"}],"role":"inference","v":1}',
-          id: 'inference:0585cfa27e9ff4ab',
-        ),
-        (
           name: 'inference, a file name outside ASCII (UTF-8, unescaped)',
           role: 'inference',
           family: 'general',
           fileType: 'litertlm',
-          files: [IdentityFile('café.task', file('/data/café.task'))],
+          files: [
+            IdentityFile('café.task', source(AssetSource('models/café.task'))),
+          ],
           json:
-              '{"family":"general","fileType":"litertlm","files":[{"path":"café.task","source":"file:abs:/data/café.task"}],"role":"inference","v":1}',
-          id: 'inference:781f900314ad1d6f',
+              '{"family":"general","fileType":"litertlm","files":[{"path":"café.task","source":"asset:assets/models/café.task"}],"role":"inference","v":1}',
+          id: 'inference:f45ba67e1e4b6f4b',
         ),
       ];
 
@@ -266,139 +189,13 @@ void main() {
   }
 
   group('canonical sources', () {
-    const own =
-        '/var/mobile/Containers/Data/Application/'
-        'AAAAAAAA-1111-2222-3333-444444444444';
-    const tail = '/Documents/models/m.task';
-
-    test('an iOS container move keeps the id: the caller passes the root it '
-        'has this run', () {
-      const moved =
-          '/var/mobile/Containers/Data/Application/'
-          'BBBBBBBB-5555-6666-7777-888888888888';
-      final before = file('$own$tail', containerRoot: own);
-      final after = file('$moved$tail', containerRoot: moved);
-      expect(before, 'file:container:Documents/models/m.task');
-      expect(after, before);
-    });
-
-    test('a FileSource is file: and canonicalFilePath (FileSource is native '
-        'only)', () {
+    test('a fromFile source has no idv1 form in PR 1: refused (PR 2c adds it; '
+        'FileSource is native only)', () {
       expect(
-        canonicalSource(FileSource('$own$tail'), containerRoot: own),
-        file('$own$tail', containerRoot: own),
+        () => canonicalSource(FileSource('/data/user/0/dev.app/m.task')),
+        throwsArgumentError,
       );
     }, testOn: 'vm');
-
-    test('item 67: /private/var and /var are one iOS container, in the path '
-        'and in the root; a root of / (or empty) is refused', () {
-      final ids = {
-        for (final (p, root) in [
-          ('$own$tail', own),
-          ('/private$own$tail', own),
-          ('$own$tail', '/private$own'),
-          ('/private$own$tail', '/private$own'),
-        ])
-          canonicalFilePath(p, containerRoot: root),
-      };
-      expect(ids, {'container:Documents/models/m.task'});
-      // Outside any root too (item 71).
-      expect(
-        canonicalFilePath('/private$own$tail'),
-        canonicalFilePath('$own$tail'),
-      );
-      // Only /private before /var/: macOS's /private/tmp is not /tmp here.
-      expect(
-        canonicalFilePath('/private/tmp/m.task', containerRoot: '/tmp'),
-        'abs:/private/tmp/m.task',
-      );
-      for (final root in ['/', '']) {
-        expect(
-          () => canonicalFilePath('/var/m.task', containerRoot: root),
-          throwsArgumentError,
-          reason: root,
-        );
-      }
-    });
-
-    test('only the own container is container:; another app\'s container, '
-        'a backup copy with the iOS shape and a home all differ (item 57)', () {
-      final ids = {
-        canonicalFilePath('$own$tail', containerRoot: own),
-        canonicalFilePath(
-          '/var/mobile/Containers/Data/Application/'
-          'BBBBBBBB-5555-6666-7777-888888888888$tail',
-          containerRoot: own,
-        ),
-        canonicalFilePath(
-          '/Volumes/Backup/Containers/Data/Application/'
-          'CCCCCCCC-1111-2222-3333-444444444444$tail',
-          containerRoot: own,
-        ),
-      };
-      expect(ids, hasLength(3), reason: '$ids');
-      // A non-sandboxed macOS app's home, and a sandbox container under it.
-      expect(
-        canonicalFilePath('/Users/me$tail', containerRoot: '/Users/me'),
-        isNot(
-          canonicalFilePath(
-            '/Users/me/Library/Containers/dev.app/Data$tail',
-            containerRoot: '/Users/me',
-          ),
-        ),
-      );
-      expect(
-        canonicalFilePath(
-          '/var/mobile/Containers/Data/Application/'
-          'BBBBBBBB-5555-6666-7777-888888888888$tail',
-          containerRoot: own,
-        ),
-        startsWith('abs:'),
-      );
-      expect(
-        canonicalFilePath('/Users/other/m.task', containerRoot: '/Users/me'),
-        'abs:/Users/other/m.task',
-      );
-      expect(
-        canonicalFilePath('/Users/meow/m.task', containerRoot: '/Users/me'),
-        'abs:/Users/meow/m.task',
-        reason: 'a sibling that shares the root as a prefix',
-      );
-      expect(canonicalFilePath('$own$tail'), startsWith('abs:'));
-    });
-
-    test("Android's two spellings of one directory are one", () {
-      expect(
-        canonicalFilePath('/data/data/dev.app/files/m.task'),
-        canonicalFilePath('/data/user/0/dev.app/files/m.task'),
-      );
-      expect(
-        canonicalFilePath('/sdcard/Download/m.task'),
-        'abs:/storage/emulated/0/Download/m.task',
-      );
-      expect(canonicalFilePath('/sdcard'), 'abs:/storage/emulated/0');
-      expect(
-        canonicalFilePath('/data/user/10/dev.app/m.task'),
-        'abs:/data/user/10/dev.app/m.task',
-        reason: 'another user keeps its own path',
-      );
-    });
-
-    test('App Group paths are absolute', () {
-      expect(
-        canonicalFilePath(
-          '/private/var/mobile/Containers/Shared/AppGroup/'
-          'AAAAAAAA-1111-2222-3333-444444444444/m.task',
-        ),
-        startsWith('abs:'),
-      );
-    });
-
-    test('NFC and NFD spellings are two ids (documented limit)', () {
-      final nfc = canonicalFilePath('/data/café.task');
-      final nfd = canonicalFilePath('/data/café.task');
-      expect(nfc, isNot(nfd));
-    });
 
     test('network: scheme and host in lower case, the port always written, '
         'no query, fragment, user info or token', () {

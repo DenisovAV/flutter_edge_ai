@@ -40,7 +40,7 @@ InstallationManifest _manifest({
       role: 'tokenizer',
       required: true,
       source: {'type': 'asset', 'path': 'assets/tok.model'},
-      artifact: 'app:/data/user/0/dev.app/files/tok.model',
+      artifact: 'v2:3fa1c09be2d4417a/e__tok.model',
       sizeBytes: 9,
     ),
   ],
@@ -104,7 +104,7 @@ void main() {
       expect(stored, isA<ForeignManifest>());
       expect((stored as ForeignManifest).artifacts, [
         'v2:3fa1c09be2d4417a/e.tflite',
-        'app:/data/user/0/dev.app/files/tok.model',
+        'v2:3fa1c09be2d4417a/e__tok.model',
       ]);
       expect(stored.raw, raw);
     });
@@ -198,6 +198,20 @@ void main() {
         );
       });
     }
+
+    test('item 77: an app: key is a kind PR 1 does not read: the manifest '
+        'is foreign, kept', () {
+      final raw = jsonEncode({
+        ...json(),
+        'files': [
+          {
+            ...(json()['files'] as List).first as Map,
+            'artifact': 'app:/data/user/0/dev.app/files/m.task',
+          },
+        ],
+      });
+      expect(classifyManifest(_id, raw), isA<ForeignManifest>());
+    });
 
     test('an artifact of a kind this release does not read keeps the '
         'manifest foreign, not corrupt', () {
@@ -450,14 +464,6 @@ void main() {
       for (final good in [
         'v2:0123456789abcdef/m.task',
         'v2:0123456789abcdef/dir/m.onnx',
-        'app:/data/m.task',
-        r'app:C:\Users\me\m.task',
-        r'app:\\server\share\m.task',
-        r'app:\\?\C:\m.task',
-        // On POSIX a backslash is part of a name, not a separator (item 70).
-        r'app:/data/a\..\b.task',
-        // Three or more leading slashes are POSIX, not UNC (item 76).
-        r'app:///tmp/name\..\model',
       ]) {
         expect(isArtifactKey(good), isTrue, reason: good);
       }
@@ -466,20 +472,13 @@ void main() {
         'v2:0123456789abcdef/../m',
         // A role in a path segment: Windows refuses `:` there.
         'v2:inference:0123456789abcdef/m.task',
-        'app:relative',
-        'app:/data/../etc/m.task',
-        r'app:C:\models\..\m.task',
-        // `//` starts a UNC path: `\` is a separator there (item 74).
-        r'app://server/share\..\m.task',
-        r'app:\\server\share\..\m.task',
-        r'app:C:\models\.\m.task',
-        // Kinds later PRs add; this release reads none of them.
+        // Kinds later PRs add (`app:` with PR 2c); this release reads none.
+        'app:/data/m.task',
         'legacy:m.task',
         'cache:c|k',
         'opfs:m.task',
         'none:0123456789abcdef/m.task',
         'bundle:m.task',
-        'app:https://host/m.task',
         'zip:x',
         'v2:',
       ]) {

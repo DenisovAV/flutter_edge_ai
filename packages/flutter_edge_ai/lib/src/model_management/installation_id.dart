@@ -100,79 +100,26 @@ Object? _sorted(Object? value) => switch (value) {
   _ => value,
 };
 
-/// Where a `fromFile` source lies, for its canonical form (design 4.3,
-/// platform review): within the app's own container, or anywhere else.
-///
-/// [containerRoot] is that container, as the caller reads it this run: the
-/// iOS data container (which iOS moves when it reinstalls or restores the
-/// app), a sandboxed macOS container, or the home directory of a
-/// non-sandboxed macOS app. Only a path under that exact root is
-/// `container:<relative>`, so it keeps its id when the container moves.
-/// Everything else (another app's container, a backup copy, App Group
-/// paths) is `abs:<path>`, with Android's two spellings of one directory
-/// made one. iOS's two spellings of the data volume, `/private/var/…` and
-/// `/var/…`, are one, in the path and in the root, and in an `abs:` path. A root that is the file
-/// system's own (`/`, or empty) is refused with [ArgumentError].
-///
-/// Paths are used byte for byte: NFC and NFD spellings of one name give two
-/// ids, and so do a Windows path's case and separator spellings.
-String canonicalFilePath(String path, {String? containerRoot}) {
-  if (containerRoot != null) {
-    var root = _iosVar(containerRoot);
-    if (root.endsWith('/')) root = root.substring(0, root.length - 1);
-    if (root.isEmpty) {
-      throw ArgumentError.value(
-        containerRoot,
-        'containerRoot',
-        'not a container: the file system root',
-      );
-    }
-    final p = _iosVar(path);
-    if (p.startsWith('$root/')) {
-      return 'container:${p.substring(root.length + 1)}';
-    }
-  }
-  return 'abs:${_androidAlias(_iosVar(path))}';
-}
-
-/// iOS spells the data volume both `/private/var/…` and `/var/…` (a link):
-/// one spelling, so a container compares equal whichever the caller holds.
-String _iosVar(String path) =>
-    path == '/private/var' || path.startsWith('/private/var/')
-    ? path.substring('/private'.length)
-    : path;
-
-/// One spelling for each Android path that has two: an app's data
-/// directory (`/data/data/<pkg>` is `/data/user/0/<pkg>` for the primary
-/// user) and the primary shared storage (`/sdcard` is
-/// `/storage/emulated/0`).
-String _androidAlias(String path) {
-  for (final (alias, canonical) in const [
-    ('/data/data/', '/data/user/0/'),
-    ('/sdcard/', '/storage/emulated/0/'),
-  ]) {
-    if (path.startsWith(alias)) {
-      return canonical + path.substring(alias.length);
-    }
-  }
-  return path == '/sdcard' ? '/storage/emulated/0' : path;
-}
-
 /// The canonical form of [source] in `idv1` (design 4.3):
 /// - network: `network:<scheme>://<host>:<port><path>` (scheme and host in
 ///   lower case, the port always written; no query, fragment or user info,
 ///   and never the auth token);
 /// - asset: `asset:<AssetSource.normalizedPath>`;
-/// - bundled: `bundled:<resource name>`;
-/// - file: `file:` + [canonicalFilePath].
-String canonicalSource(ModelSource source, {String? containerRoot}) =>
-    switch (source) {
-      NetworkSource(:final url) => 'network:${_canonicalUrl(url)}',
-      AssetSource(:final normalizedPath) => 'asset:$normalizedPath',
-      BundledSource(:final resourceName) => 'bundled:$resourceName',
-      FileSource(:final path) =>
-        'file:${canonicalFilePath(path, containerRoot: containerRoot)}',
-    };
+/// - bundled: `bundled:<resource name>`.
+///
+/// A `fromFile` source ([FileSource]) is refused with [ArgumentError]: its
+/// canonical form (the app's own roots per platform) comes with the PR that
+/// writes such installations (PR 2c).
+String canonicalSource(ModelSource source) => switch (source) {
+  NetworkSource(:final url) => 'network:${_canonicalUrl(url)}',
+  AssetSource(:final normalizedPath) => 'asset:$normalizedPath',
+  BundledSource(:final resourceName) => 'bundled:$resourceName',
+  FileSource() => throw ArgumentError.value(
+    source,
+    'source',
+    'a fromFile source has no idv1 form yet; it comes with PR 2c',
+  ),
+};
 
 String _canonicalUrl(String url) {
   // Uri.parse already writes the scheme and host in lower case. An IPv6

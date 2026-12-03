@@ -83,28 +83,26 @@ Object? _sorted(Object? value) => switch (value) {
 };
 
 /// Where a `fromFile` source lies, for its canonical form (design 4.3,
-/// platform review): within the app's container, or anywhere else.
+/// platform review): within the app's own container, or anywhere else.
 ///
-/// The container is the iOS data container
-/// (`…/Containers/Data/Application/<UUID>`), a sandboxed macOS container
-/// (`/Users/<user>/Library/Containers/<bundle id>/Data`), or, on
-/// non-sandboxed macOS, [macHome]. A source inside one is
-/// `container:<relative>`, so it keeps its id when iOS gives the app a new
-/// container. Everything else, App Group paths included, is `abs:<path>`,
-/// with Android's two spellings of one directory made one.
-/// The relative part is used byte for byte: NFC and NFD spellings of one
-/// name give two ids.
-String canonicalFilePath(String path, {String? macHome}) {
-  for (final container in [_iosContainer, _macSandbox]) {
-    final match = container.matchAsPrefix(path);
-    if (match != null) return 'container:${_relativeTail(path, match.end)}';
-  }
-  if (macHome != null && macHome.isNotEmpty) {
-    final home = macHome.endsWith('/')
-        ? macHome.substring(0, macHome.length - 1)
-        : macHome;
-    if (path.startsWith('$home/')) {
-      return 'container:${path.substring(home.length + 1)}';
+/// [containerRoot] is that container, as the caller reads it this run: the
+/// iOS data container (which iOS moves when it reinstalls or restores the
+/// app), a sandboxed macOS container, or the home directory of a
+/// non-sandboxed macOS app. Only a path under that exact root is
+/// `container:<relative>`, so it keeps its id when the container moves.
+/// Everything else (another app's container, a backup copy, App Group
+/// paths) is `abs:<path>`, with Android's two spellings of one directory
+/// made one.
+///
+/// Paths are used byte for byte: NFC and NFD spellings of one name give two
+/// ids, and so do a Windows path's case and separator spellings.
+String canonicalFilePath(String path, {String? containerRoot}) {
+  if (containerRoot != null && containerRoot.isNotEmpty) {
+    final root = containerRoot.endsWith('/')
+        ? containerRoot.substring(0, containerRoot.length - 1)
+        : containerRoot;
+    if (path.startsWith('$root/')) {
+      return 'container:${path.substring(root.length + 1)}';
     }
   }
   return 'abs:${_androidAlias(path)}';
@@ -126,19 +124,6 @@ String _androidAlias(String path) {
   return path == '/sdcard' ? '/storage/emulated/0' : path;
 }
 
-String _relativeTail(String path, int end) =>
-    end < path.length ? path.substring(end + 1) : '';
-
-final RegExp _iosContainer = RegExp(
-  r'^.*/Containers/Data/Application/'
-  r'[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}'
-  r'(?=/|$)',
-);
-
-final RegExp _macSandbox = RegExp(
-  r'^/Users/[^/]+/Library/Containers/[^/]+/Data(?=/|$)',
-);
-
 /// The canonical form of [source] in `idv1` (design 4.3):
 /// - network: `network:<scheme>://<host>:<port><path>` (scheme and host in
 ///   lower case, the port always written; no query, fragment or user info,
@@ -146,13 +131,13 @@ final RegExp _macSandbox = RegExp(
 /// - asset: `asset:<AssetSource.normalizedPath>`;
 /// - bundled: `bundled:<resource name>`;
 /// - file: `file:` + [canonicalFilePath].
-String canonicalSource(ModelSource source, {String? macHome}) =>
+String canonicalSource(ModelSource source, {String? containerRoot}) =>
     switch (source) {
       NetworkSource(:final url) => 'network:${_canonicalUrl(url)}',
       AssetSource(:final normalizedPath) => 'asset:$normalizedPath',
       BundledSource(:final resourceName) => 'bundled:$resourceName',
       FileSource(:final path) =>
-        'file:${canonicalFilePath(path, macHome: macHome)}',
+        'file:${canonicalFilePath(path, containerRoot: containerRoot)}',
     };
 
 String _canonicalUrl(String url) {

@@ -100,11 +100,14 @@ void main() {
           files: [
             IdentityFile(
               'matcha__config.json',
-              source(
+              canonicalSource(
                 FileSource(
                   '/var/mobile/Containers/Data/Application/'
                   'AAAAAAAA-1111-2222-3333-444444444444/Documents/config.json',
                 ),
+                containerRoot:
+                    '/var/mobile/Containers/Data/Application/'
+                    'AAAAAAAA-1111-2222-3333-444444444444',
               ),
             ),
           ],
@@ -223,39 +226,72 @@ void main() {
   }
 
   group('canonical sources', () {
-    test('an iOS container move keeps the id', () {
-      const tail = '/Documents/models/m.task';
+    const own =
+        '/var/mobile/Containers/Data/Application/'
+        'AAAAAAAA-1111-2222-3333-444444444444';
+    const tail = '/Documents/models/m.task';
+
+    test('an iOS container move keeps the id: the caller passes the root it '
+        'has this run', () {
+      const moved =
+          '/var/mobile/Containers/Data/Application/'
+          'BBBBBBBB-5555-6666-7777-888888888888';
       final before = canonicalSource(
-        FileSource(
-          '/private/var/mobile/Containers/Data/Application/'
-          'AAAAAAAA-1111-2222-3333-444444444444$tail',
-        ),
+        FileSource('$own$tail'),
+        containerRoot: own,
       );
       final after = canonicalSource(
-        FileSource(
-          '/var/mobile/Containers/Data/Application/'
-          'BBBBBBBB-5555-6666-7777-888888888888$tail',
-        ),
+        FileSource('$moved$tail'),
+        containerRoot: moved,
       );
       expect(before, 'file:container:Documents/models/m.task');
       expect(after, before);
     });
 
-    test('a sandboxed macOS container and a non-sandboxed home', () {
+    test('only the own container is container:; another app\'s container, '
+        'a backup copy with the iOS shape and a home all differ (item 57)', () {
+      final ids = {
+        canonicalFilePath('$own$tail', containerRoot: own),
+        canonicalFilePath(
+          '/var/mobile/Containers/Data/Application/'
+          'BBBBBBBB-5555-6666-7777-888888888888$tail',
+          containerRoot: own,
+        ),
+        canonicalFilePath(
+          '/Volumes/Backup/Containers/Data/Application/'
+          'CCCCCCCC-1111-2222-3333-444444444444$tail',
+          containerRoot: own,
+        ),
+      };
+      expect(ids, hasLength(3), reason: '$ids');
+      // A non-sandboxed macOS app's home, and a sandbox container under it.
+      expect(
+        canonicalFilePath('/Users/me$tail', containerRoot: '/Users/me'),
+        isNot(
+          canonicalFilePath(
+            '/Users/me/Library/Containers/dev.app/Data$tail',
+            containerRoot: '/Users/me',
+          ),
+        ),
+      );
       expect(
         canonicalFilePath(
-          '/Users/me/Library/Containers/dev.app/Data/Documents/m.task',
+          '/var/mobile/Containers/Data/Application/'
+          'BBBBBBBB-5555-6666-7777-888888888888$tail',
+          containerRoot: own,
         ),
-        'container:Documents/m.task',
+        startsWith('abs:'),
       );
       expect(
-        canonicalFilePath('/Users/me/Downloads/m.task', macHome: '/Users/me'),
-        'container:Downloads/m.task',
-      );
-      expect(
-        canonicalFilePath('/Users/other/m.task', macHome: '/Users/me'),
+        canonicalFilePath('/Users/other/m.task', containerRoot: '/Users/me'),
         'abs:/Users/other/m.task',
       );
+      expect(
+        canonicalFilePath('/Users/meow/m.task', containerRoot: '/Users/me'),
+        'abs:/Users/meow/m.task',
+        reason: 'a sibling that shares the root as a prefix',
+      );
+      expect(canonicalFilePath('$own$tail'), startsWith('abs:'));
     });
 
     test("Android's two spellings of one directory are one", () {

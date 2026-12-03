@@ -7,9 +7,14 @@ import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/network_url.dart';
 
 /// A download of core's that finished while the app was not running (#873).
+///
+/// Compared by identity: [BackgroundCompletions.consume] drops only the very
+/// object [BackgroundCompletions.lookUp] handed out, never an equal one kept
+/// since. So the constructor is not `const`, which would merge equal ones.
 @immutable
 final class BackgroundCompletion implements CompletedDownload {
-  const BackgroundCompletion({
+  // ignore: prefer_const_constructors_in_immutables
+  BackgroundCompletion({
     required this.url,
     required this.totalBytes,
     required this.statedBy,
@@ -225,6 +230,11 @@ final class BackgroundCompletions {
     if (identical(_byTaskId[taskId], completion)) _byTaskId.remove(taskId);
   }
 
+  /// Core writes the file of [taskId] by another route than a download — an
+  /// asset or a bundled resource copied to its path: what is kept for it no
+  /// longer describes the file there, and is dropped.
+  void forget(String taskId) => _byTaskId.remove(taskId);
+
   /// Whether a stream is listened to now.
   @visibleForTesting
   bool get debugIsListening => _subscription != null;
@@ -307,6 +317,10 @@ final class BackgroundCompletions {
   /// [isCancelled] says the install was cancelled meanwhile, and when core
   /// claimed [taskId] while [isActive] ran.
   ///
+  /// A completion found and not handed out — the task is live, another
+  /// source, or the id claimed meanwhile — is printed in release builds too.
+  /// After a cancel only the warnings print, and they say it was cancelled.
+  ///
   /// Once an install has given up waiting for the replay, later ones do not
   /// wait for it again: until it answers, they download straight away.
   Future<BackgroundCompletion?> lookUp(
@@ -316,11 +330,14 @@ final class BackgroundCompletions {
     bool Function()? isCancelled,
   }) async {
     bool cancelled() => isCancelled?.call() ?? false;
+    // What happens next, for the warnings below.
+    String next() =>
+        cancelled() ? 'the install was cancelled' : 'downloading the model';
     final replay = reconcile();
     if (_replayTimedOut && !_replayAnswered) {
       warnInRelease(
         'replaying the downloads that finished while the app was closed has '
-        'still not answered; downloading the model.',
+        'still not answered; ${next()}.',
       );
       return null;
     }
@@ -333,8 +350,7 @@ final class BackgroundCompletions {
       _replayTimedOut = true;
       warnInRelease(
         'replaying the downloads that finished while the app was closed did '
-        'not answer within ${_replayWaitLimit.inSeconds} s; downloading the '
-        'model.',
+        'not answer within ${_replayWaitLimit.inSeconds} s; ${next()}.',
       );
       return null;
     }
@@ -347,14 +363,40 @@ final class BackgroundCompletions {
     } on TimeoutException {
       warnInRelease(
         'looking up download $taskId did not answer within '
-        '${_lookupWaitLimit.inSeconds} s; downloading the model.',
+        '${_lookupWaitLimit.inSeconds} s; ${next()}.',
       );
       return null;
     }
+    if (cancelled()) return null;
+    final what =
+        'download $taskId (${urlForLog(completion.url)}) finished while the '
+        'app was closed';
     // Core claimed the id, or another install consumed it, while this one
     // waited.
-    if (!identical(_byTaskId[taskId], completion)) return null;
-    if (cancelled() || active) return null;
-    return sameDownloadSource(completion.url, url) ? completion : null;
+    if (!identical(_byTaskId[taskId], completion)) {
+      _notice(
+        '$what, but core started a download to its path, or another install '
+        'used it, while it was looked up: downloading the model.',
+      );
+      return null;
+    }
+    if (active) {
+      _notice(
+        '$what, but its task is live or paused: leaving it to that task.',
+      );
+      return null;
+    }
+    if (!sameDownloadSource(completion.url, url)) {
+      _notice('$what from another source: downloading ${urlForLog(url)}.');
+      return null;
+    }
+    return completion;
+  }
+
+  /// Printed in every build: a model downloaded in full again, when a
+  /// finished download was kept for its path, should leave a trace.
+  static void _notice(String message) {
+    // ignore: avoid_print
+    print('[flutter_edge_ai] ${sanitizeForLog(message)}');
   }
 }

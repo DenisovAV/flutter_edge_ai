@@ -7,6 +7,7 @@
 // keeps is held by background_completions_test.dart.
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:fake_async/fake_async.dart';
@@ -19,6 +20,11 @@ import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager;
 import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/model_management/install_rule.dart';
+import 'package:flutter_edge_ai/src/model.dart' show ModelType;
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/services/asset_loader.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
@@ -139,6 +145,19 @@ final class _AfterLookup implements CompletedDownloads {
   @override
   Future<void> consume(String targetPath, CompletedDownload completion) =>
       _core.consume(targetPath, completion);
+
+  @override
+  Future<void> forget(String targetPath) => _core.forget(targetPath);
+}
+
+/// An asset bundle holding one asset, of [bytes] bytes.
+final class _Assets implements AssetLoader {
+  _Assets(this.bytes);
+
+  final int bytes;
+
+  @override
+  Future<Uint8List> loadAsset(String path) async => Uint8List(bytes);
 }
 
 void main() {
@@ -393,6 +412,30 @@ void main() {
       expect(lines.single, startsWith('[flutter_edge_ai] WARNING: '));
       expect(lines.single, contains('PlatformException(taskForId: gone)'));
       expect(lines.single, contains('background_completions_wiring_test.dart'));
+    });
+
+    test('a lookup that fails after the install was cancelled says so, not '
+        'that the model is downloaded', () async {
+      final target = '$support/model.litertlm';
+      final taskId = await SmartDownloader.taskIdFor(target);
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => _deliver(_complete(taskId)),
+      );
+      final token = CancelToken();
+      final lines = await _printed(
+        () => SmartDownloader.debugCompletedWhileAway(
+          _url,
+          target,
+          isAndroid: true,
+          isActive: (_) async {
+            token.cancel('user');
+            throw PlatformException(code: 'taskForId', message: 'gone');
+          },
+          cancelToken: token,
+        ),
+      );
+      expect(lines.single, contains('the install was cancelled'));
+      expect(lines.single, isNot(contains('downloading the model')));
     });
   });
 
@@ -668,6 +711,36 @@ void main() {
       // Let the download finish.
       _deliver(_completeOf(enqueued.single));
       await install;
+    });
+
+    test('an asset copied over the path drops the completion: a network '
+        'install of the path then downloads, though the sizes match', () async {
+      // The asset is the size the finished download stated.
+      ServiceRegistry.reset();
+      await ServiceRegistry.initialize(assetLoader: _Assets(2048));
+      final (target, enqueued) = await finishedWhileClosed();
+      await installPlanned(
+        await planInstall(
+          InferenceModelSpec(
+            name: 'model',
+            modelSource: AssetSource('assets/model.litertlm'),
+            modelType: ModelType.gemmaIt,
+          ).files,
+        ),
+        modelType: repo.ModelType.inference,
+      );
+      expect(
+        (await ServiceRegistry.instance.modelRepository.loadModel(
+          'model.litertlm',
+        ))?.source,
+        isA<AssetSource>(),
+      );
+      final install = handler().install(source);
+      await _untilEnqueued(enqueued);
+      expect(enqueued, hasLength(1));
+      _deliver(_completeOf(enqueued.single));
+      await install;
+      expect(File(target).lengthSync(), 2048);
     });
 
     test('a file of another size: the completion is consumed, so it is not '

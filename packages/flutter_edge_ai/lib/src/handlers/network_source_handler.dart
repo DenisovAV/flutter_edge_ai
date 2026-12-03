@@ -185,15 +185,16 @@ class NetworkSourceHandler implements SourceHandler {
   ///
   /// The lookup does not use the evidence up. The caller consumes what this
   /// returns once it has recorded the file; a size mismatch consumes it here,
-  /// since that evidence will never match this file. An install that ends
-  /// before either — cancelled, failed — leaves it for the next install.
+  /// since that evidence will never match this file, and so does a failure to
+  /// read the file's size, which would likely repeat. An install that ends
+  /// otherwise — cancelled, failed — leaves it for the next install.
   ///
   /// The decision is printed in release builds too, once there is a
   /// completion: a file recorded without a download should leave a trace.
   /// The URL is printed without its query ([urlForLog]), which can carry a
   /// token. Throws [DownloadCancelledException] when [cancelToken] was
   /// cancelled before the lookup, during it (at once, not when the lookup
-  /// ends), or before the file could be recorded.
+  /// ends), or before the file's size was read.
   Future<CompletedDownload?> _finishedWhileClosed(
     String url,
     String targetPath, {
@@ -240,7 +241,15 @@ class NetworkSourceHandler implements SourceHandler {
       }
     }
     if (completion == null) return null;
-    final size = await fileSystem.getFileSize(targetPath);
+    final int size;
+    try {
+      size = await fileSystem.getFileSize(targetPath);
+    } catch (_) {
+      // A stat that fails now likely fails again: the next install downloads
+      // instead of failing the same way.
+      await completed.consume(targetPath, completion);
+      rethrow;
+    }
     cancelToken?.throwIfCancelled();
     final what =
         '$targetPath (${urlForLog(url)}) finished downloading while '

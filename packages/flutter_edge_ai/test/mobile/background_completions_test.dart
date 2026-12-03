@@ -366,6 +366,22 @@ void main() {
       );
     });
 
+    test('forget drops what is kept for the id: its file was written by '
+        'another route', () async {
+      final h = _harness([_complete()]);
+      await h.completions.reconcile();
+      h.completions.forget('other');
+      expect(
+        await h.completions.lookUp('model', _url, isActive: _inactive),
+        isNotNull,
+      );
+      h.completions.forget('model');
+      expect(
+        await h.completions.lookUp('model', _url, isActive: _inactive),
+        isNull,
+      );
+    });
+
     test('consume of another id leaves this one', () async {
       final h = _harness([_complete()]);
       final found = await h.completions.lookUp(
@@ -460,19 +476,38 @@ void main() {
   });
 
   group('lookUp', () {
-    test('a live or paused task is left to the attach/resume path; the '
-        'completion stays until that attach claims the id', () async {
-      final h = _harness([_complete()]);
-      expect(
-        await h.completions.lookUp('model', _url, isActive: (_) async => true),
-        isNull,
-      );
-      h.completions.claim('model');
-      expect(
-        await h.completions.lookUp('model', _url, isActive: _inactive),
-        isNull,
-      );
-    });
+    test(
+      'a live or paused task is left to the attach/resume path, which is '
+      'printed; the completion stays until that attach claims the id',
+      () async {
+        final h = _harness([_complete()]);
+        BackgroundCompletion? found;
+        final lines = await _printed(
+          () async => found = await h.completions.lookUp(
+            'model',
+            _url,
+            isActive: (_) async => true,
+          ),
+        );
+        expect(found, isNull);
+        expect(
+          lines.single,
+          allOf(
+            startsWith('[flutter_edge_ai] download model ($_url) finished'),
+            contains('live or paused'),
+          ),
+        );
+        expect(
+          await h.completions.lookUp('model', _url, isActive: _inactive),
+          isNotNull,
+        );
+        h.completions.claim('model');
+        expect(
+          await h.completions.lookUp('model', _url, isActive: _inactive),
+          isNull,
+        );
+      },
+    );
 
     test(
       'a completion of another source under the same name is not reused',
@@ -538,13 +573,22 @@ void main() {
       );
     });
 
-    test('a completion for another source stays: an install of that source '
-        'can still use it', () async {
+    test('a completion for another source stays, and is printed: an install '
+        'of that source can still use it', () async {
       const old = 'https://example.invalid/old.litertlm';
       final h = _harness([_complete(task: _task(url: old))]);
+      BackgroundCompletion? found;
+      final lines = await _printed(
+        () async => found = await h.completions.lookUp(
+          'model',
+          _url,
+          isActive: _inactive,
+        ),
+      );
+      expect(found, isNull);
       expect(
-        await h.completions.lookUp('model', _url, isActive: _inactive),
-        isNull,
+        lines.single,
+        allOf(contains(old), contains('from another source'), contains(_url)),
       );
       expect(
         await h.completions.lookUp('model', old, isActive: _inactive),
@@ -628,10 +672,12 @@ void main() {
       },
     );
 
-    test('claimed while the lookup ran: not reused', () async {
+    test('claimed while the lookup ran: not reused, and printed before the '
+        'model is downloaded in full', () async {
       final h = _harness([_complete()]);
-      expect(
-        await h.completions.lookUp(
+      BackgroundCompletion? found;
+      final lines = await _printed(
+        () async => found = await h.completions.lookUp(
           'model',
           _url,
           isActive: (id) async {
@@ -639,8 +685,57 @@ void main() {
             return false;
           },
         ),
-        isNull,
       );
+      expect(found, isNull);
+      expect(
+        lines.single,
+        allOf(
+          startsWith('[flutter_edge_ai] download model'),
+          contains('while it was looked up: downloading the model'),
+        ),
+      );
+    });
+
+    test('cancelled while the task lookup timed out: the warning says the '
+        'install was cancelled, not that the model is downloaded', () async {
+      final h = _harness([
+        _complete(),
+      ], lookupWaitLimit: const Duration(milliseconds: 20));
+      var cancelled = false;
+      final lines = await _printed(
+        () => h.completions.lookUp(
+          'model',
+          _url,
+          isActive: (_) {
+            cancelled = true;
+            return Completer<bool>().future;
+          },
+          isCancelled: () => cancelled,
+        ),
+      );
+      expect(lines.single, contains('the install was cancelled'));
+      expect(lines.single, isNot(contains('downloading the model')));
+    });
+
+    test('cancelled while the replay timed out: the warning says the install '
+        'was cancelled', () async {
+      final gate = Completer<void>();
+      final h = _harness(
+        [_complete()],
+        resumeGate: gate.future,
+        replayWaitLimit: const Duration(milliseconds: 20),
+      );
+      final lines = await _printed(
+        () => h.completions.lookUp(
+          'model',
+          _url,
+          isActive: _inactive,
+          isCancelled: () => true,
+        ),
+      );
+      expect(lines.single, contains('the install was cancelled'));
+      expect(lines.single, isNot(contains('downloading the model')));
+      gate.complete();
     });
 
     test('cancelled while the lookup ran: not used, and kept for the next '

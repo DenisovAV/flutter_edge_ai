@@ -30,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
+import 'package:flutter_edge_ai/src/handlers/network_source_handler.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
@@ -488,6 +489,15 @@ Future<CopyRelease> installPlanned(
       throw StateError(
         'No source handler for ${source.runtimeType} ("${file.filename}").',
       );
+    }
+    // An asset or bundled resource copied over the path: a download kept as
+    // finished while the app was closed no longer describes the file there
+    // (#873). A network install's own download claim drops it already.
+    final network = registry.networkHandler;
+    if (source is! NetworkSource && network is NetworkSourceHandler) {
+      if (await _copyTarget(file.filename, source) case final target?) {
+        await network.completedDownloads?.forget(target);
+      }
     }
     final onProgress = i < progress.length ? progress[i] : null;
     if (onProgress != null) {

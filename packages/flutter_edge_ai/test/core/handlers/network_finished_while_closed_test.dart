@@ -6,6 +6,7 @@
 // (live/paused task, source, consume) is held by
 // test/mobile/background_completions_test.dart.
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/handlers/network_source_handler.dart';
@@ -23,8 +24,9 @@ class _Files extends Mock implements FileSystemService {}
 
 class _Repository extends Mock implements ModelRepository {}
 
+/// Compared by identity, as core's are: not `const`.
 final class _Completion implements CompletedDownload {
-  const _Completion(this.totalBytes, this.statedBy);
+  _Completion(this.totalBytes, this.statedBy);
 
   @override
   final int totalBytes;
@@ -32,11 +34,11 @@ final class _Completion implements CompletedDownload {
   final String statedBy;
 }
 
-/// One stored completion (or none) for one URL and path.
+/// One stored completion (or none) for one URL and path, until consumed.
 final class _Completed implements CompletedDownloads {
   _Completed(this.completion, {this.whileAsked, this.answer, this.failure});
 
-  final _Completion? completion;
+  _Completion? completion;
 
   /// Runs while the lookup is in progress.
   final void Function()? whileAsked;
@@ -57,7 +59,11 @@ final class _Completed implements CompletedDownloads {
   Future<void> consume(String targetPath, CompletedDownload completion) async {
     onConsume?.call();
     consumed.add((targetPath, completion));
+    if (identical(this.completion, completion)) this.completion = null;
   }
+
+  @override
+  Future<void> forget(String targetPath) async => completion = null;
 
   @override
   Future<_Completion?> completedWhileAway(
@@ -77,7 +83,7 @@ final class _Completed implements CompletedDownloads {
 const _url = 'https://example.invalid/model.litertlm';
 const _path = '/data/model.litertlm';
 final _source = NetworkSource(_url);
-const _stated = _Completion(2048, 'Content-Length');
+final _stated = _Completion(2048, 'Content-Length');
 
 /// [completed] consumed exactly [completion], for [_path].
 void _expectConsumed(_Completed completed, CompletedDownload completion) {
@@ -217,10 +223,39 @@ void main() {
 
     test('a file of another size (cut short, or another file): downloaded '
         'over it, and the completion consumed: it will never match', () async {
-      const other = _Completion(4096, 'Content-Length');
+      final other = _Completion(4096, 'Content-Length');
       await handler(completion: other, fileSize: 2048).install(_source);
       expectDownloaded();
       _expectConsumed(completed, other);
+    });
+
+    test('reading the file\'s size fails: the completion is consumed, so the '
+        'next install downloads instead of failing the same way', () async {
+      final completed = _Completed(_stated);
+      // A stat that fails every time.
+      when(
+        () => files.getFileSize(_path),
+      ).thenAnswer((_) async => throw const FileSystemException('stat failed'));
+      NetworkSourceHandler subject() => NetworkSourceHandler(
+        downloadService: downloads,
+        fileSystem: files,
+        repository: repository,
+        completedDownloads: completed,
+      );
+      await expectLater(
+        subject().install(_source),
+        throwsA(isA<FileSystemException>()),
+      );
+      expectNoDownload();
+      _expectConsumed(completed, _stated);
+      // The second install reaches the download (and fails after it, on the
+      // same stat).
+      await expectLater(
+        subject().install(_source),
+        throwsA(isA<FileSystemException>()),
+      );
+      expectDownloaded();
+      expect(saved, isEmpty);
     });
 
     test('recording the file fails: the completion is not consumed, for the '
@@ -298,7 +333,7 @@ void main() {
     test('downloaded again on a size mismatch', () async {
       final lines = await _printed(
         () => handler(
-          completion: const _Completion(4096, 'X-Linked-Size'),
+          completion: _Completion(4096, 'X-Linked-Size'),
         ).install(_source),
       );
       expect(lines.single, allOf(contains('4096'), contains('X-Linked-Size')));
@@ -374,7 +409,8 @@ void main() {
     });
 
     test('cancelled while the lookup waits: ends at once, not when the lookup '
-        'does; the lookup has the token, to keep its evidence', () async {
+        'does; the lookup is given the install\'s token, and nothing is '
+        'consumed', () async {
       final token = CancelToken();
       final answer = Completer<void>();
       final completed = _Completed(_stated, answer: answer.future);
@@ -490,28 +526,39 @@ void main() {
   });
 
   group('installWithProgress', () {
-    test(
-      'recorded without a download, and the stream still ends on 100',
-      () async {
-        final progress = await handler(
-          completion: _stated,
-        ).installWithProgress(_source).toList();
+    test('recorded without a download, the stream still ends on 100, and the '
+        'completion is consumed once recorded', () async {
+      final subject = handler(completion: _stated);
+      final savedWhenConsumed = <int>[];
+      completed.onConsume = () => savedWhenConsumed.add(saved.length);
+      final progress = await subject.installWithProgress(_source).toList();
 
-        expect(progress, [100]);
-        verifyNever(
-          () => downloads.downloadWithProgress(
-            any(),
-            any(),
-            token: any(named: 'token'),
-            maxRetries: any(named: 'maxRetries'),
-            cancelToken: any(named: 'cancelToken'),
-            foreground: any(named: 'foreground'),
-          ),
-        );
-        expect(saved.single.sizeBytes, 2048);
-        _expectConsumed(completed, _stated);
-      },
-    );
+      expect(progress, [100]);
+      verifyNever(
+        () => downloads.downloadWithProgress(
+          any(),
+          any(),
+          token: any(named: 'token'),
+          maxRetries: any(named: 'maxRetries'),
+          cancelToken: any(named: 'cancelToken'),
+          foreground: any(named: 'foreground'),
+        ),
+      );
+      expect(saved.single.sizeBytes, 2048);
+      _expectConsumed(completed, _stated);
+      expect(savedWhenConsumed, [1]);
+    });
+
+    test('recording the file fails: the completion is not consumed', () async {
+      when(
+        () => repository.saveModel(any()),
+      ).thenAnswer((_) async => throw StateError('disk full'));
+      await expectLater(
+        handler(completion: _stated).installWithProgress(_source).toList(),
+        throwsA(isA<StateError>()),
+      );
+      expect(completed.consumed, isEmpty);
+    });
 
     test('no stored completion: the download\'s own progress', () async {
       final progress = await handler().installWithProgress(_source).toList();
@@ -522,7 +569,7 @@ void main() {
     test('a size mismatch: the download\'s own progress, and the completion '
         'consumed', () async {
       final progress = await handler(
-        completion: const _Completion(9999, 'Content-Length'),
+        completion: _Completion(9999, 'Content-Length'),
       ).installWithProgress(_source).toList();
       expect(progress, [40, 100]);
       expect(completed.consumed, hasLength(1));

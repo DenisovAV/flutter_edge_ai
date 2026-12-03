@@ -10,7 +10,11 @@ import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 final class BackgroundCompletedDownloads implements CompletedDownloads {
   /// [isAndroid] stands in for `Platform.isAndroid` when given: tests run the
   /// Android path on the host.
-  const BackgroundCompletedDownloads({@visibleForTesting this._isAndroid});
+  const BackgroundCompletedDownloads({@visibleForTesting bool? isAndroid})
+    // A public parameter assigned to the private field, not a private named
+    // initializing formal: the plainer form.
+    // ignore: prefer_initializing_formals
+    : _isAndroid = isAndroid;
 
   final bool? _isAndroid;
 
@@ -29,4 +33,9 @@ final class BackgroundCompletedDownloads implements CompletedDownloads {
   @override
   Future<void> consume(String targetPath, CompletedDownload completion) =>
       SmartDownloader.consumeCompletion(targetPath, completion);
+
+  /// Not gated on Android: forgetting what was never kept costs nothing.
+  @override
+  Future<void> forget(String targetPath) =>
+      SmartDownloader.forgetCompletion(targetPath);
 }

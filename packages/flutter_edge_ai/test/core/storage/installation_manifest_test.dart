@@ -472,6 +472,23 @@ void main() {
       expect(classifyManifest(_id, fifteen), isA<ForeignManifest>());
     });
 
+    test('item 82: a schema written -0 is corrupt on every compiler', () {
+      final raw = jsonEncode({
+        ...json(),
+        'schema': 7,
+      }).replaceFirst('"schema":7', '"schema":-0');
+      expect(classifyManifest(_id, raw), isA<CorruptManifest>());
+    });
+
+    test('item 82: the number scanner skips a string holding an escaped '
+        'quote and digits', () {
+      // Read as numbers, `1.5` and `2e3` would make the manifest corrupt;
+      // and a scanner ending the string at the escaped quote would see them.
+      final raw = jsonEncode({...json(), 'displayName': r'a\"1.5 "2e3'});
+      expect(raw, contains(r'a\\\"1.5 \"2e3'));
+      expect(classifyManifest(_id, raw), isA<OwnManifest>());
+    });
+
     for (final schema in [0, -1]) {
       test('corrupt: schema $schema, which no release wrote', () {
         expect(
@@ -632,10 +649,10 @@ void main() {
         }),
       );
       final all = await store.readAll();
-      expect(all.map((m) => m.runtimeType.toString()), [
-        'ForeignManifest',
-        'OwnManifest',
-        'CorruptManifest',
+      expect(all, [
+        isA<ForeignManifest>(),
+        isA<OwnManifest>(),
+        isA<CorruptManifest>(),
       ]);
     });
   });

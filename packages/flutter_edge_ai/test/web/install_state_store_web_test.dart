@@ -34,6 +34,12 @@ SharedPreferencesInstallStateStore _fresh() {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  final originalPlatform = SharedPreferencesStorePlatform.instance;
+  tearDown(() {
+    SharedPreferencesStorePlatform.instance = originalPlatform;
+    SharedPreferences.resetStatic();
+  });
+
   test('a put lands in localStorage under flutter.fea_v2_', () async {
     final store = _fresh();
     await store.put('inst_a', 'v');

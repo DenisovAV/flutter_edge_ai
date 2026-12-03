@@ -18,24 +18,26 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  // Each store starts from [initial] (keys relative to the namespace).
-  for (final (name, create)
-      in <(String, Future<InstallStateStore> Function([Map<String, String>?]))>[
-        (
-          'InMemoryInstallStateStore',
-          ([initial]) async => InMemoryInstallStateStore(initial),
-        ),
-        (
-          'SharedPreferencesInstallStateStore',
-          ([initial]) async {
-            SharedPreferences.setMockInitialValues({
-              for (final MapEntry(:key, :value) in (initial ?? {}).entries)
-                '$installStateNamespace$key': value,
-            });
-            return SharedPreferencesInstallStateStore();
-          },
-        ),
-      ]) {
+  // The plugin store the tests below replace, put back after each test so
+  // no suite that runs after them (the browser companions import this one)
+  // inherits a failing store.
+  final originalPlatform = SharedPreferencesStorePlatform.instance;
+  tearDown(() {
+    SharedPreferencesStorePlatform.instance = originalPlatform;
+    SharedPreferences.resetStatic();
+  });
+
+  // Each store starts empty.
+  for (final (name, create) in <(String, Future<InstallStateStore> Function())>[
+    ('InMemoryInstallStateStore', () async => InMemoryInstallStateStore()),
+    (
+      'SharedPreferencesInstallStateStore',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        return SharedPreferencesInstallStateStore();
+      },
+    ),
+  ]) {
     group(name, () {
       late InstallStateStore store;
       setUp(() async {
@@ -151,7 +153,8 @@ void main() {
       } on InstallStateWriteException catch (_, st) {
         trace = st;
       }
-      expect('$trace', contains('_FailingStore.setValue'));
+      expect(failing.thrownTrace, isNotNull);
+      expect('$trace', '${failing.thrownTrace}');
     });
 
     test('item 59: remove reaches the platform for a key this engine\'s '
@@ -265,6 +268,7 @@ final class _FailingStore extends SharedPreferencesStorePlatform {
   bool fail = false;
   final Set<String> failKeys = {};
   bool throwInstead = false;
+  StackTrace? thrownTrace;
   int reloads = 0;
   Completer<void>? reloadGate;
   final Completer<void> reloadStarted = Completer<void>();
@@ -295,7 +299,8 @@ final class _FailingStore extends SharedPreferencesStorePlatform {
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
     if ((fail || failKeys.contains(key)) && throwInstead) {
-      throw StateError('QuotaExceededError');
+      final trace = thrownTrace = StackTrace.current;
+      Error.throwWithStackTrace(StateError('QuotaExceededError'), trace);
     }
     if (fail || failKeys.contains(key)) return false;
     values[key] = value;

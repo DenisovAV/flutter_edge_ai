@@ -15,6 +15,7 @@ import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
 ///
 /// Any field added after 2.9.0 is a new schema: this release reads only the
 /// fields it knows, and a rewrite of a manifest by it would drop the others.
+/// A schema is an integer of at most 15 digits, given once.
 const int manifestSchema = 1;
 
 /// The roles this release knows. A manifest of another role is foreign.

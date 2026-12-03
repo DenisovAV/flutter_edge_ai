@@ -389,6 +389,8 @@ void main() {
         r'app:C:\Users\me\m.task',
         r'app:\\server\share\m.task',
         r'app:\\?\C:\m.task',
+        // On POSIX a backslash is part of a name, not a separator (item 70).
+        r'app:/data/a\..\b.task',
       ]) {
         expect(isArtifactKey(good), isTrue, reason: good);
       }
@@ -399,6 +401,8 @@ void main() {
         'v2:inference:0123456789abcdef/m.task',
         'app:relative',
         'app:/data/../etc/m.task',
+        r'app:C:\models\..\m.task',
+        r'app:\\server\share\..\m.task',
         r'app:C:\models\.\m.task',
         // Kinds later PRs add; this release reads none of them.
         'legacy:m.task',

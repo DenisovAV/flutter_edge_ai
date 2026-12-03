@@ -8,7 +8,8 @@ final class BackgroundCompletedDownloads implements CompletedDownloads {
   const BackgroundCompletedDownloads();
 
   @override
-  Future<({int totalBytes, String statedBy})?> completedWhileAway(
+  Future<({int totalBytes, String statedBy, int generation})?>
+  completedWhileAway(
     String url,
     String targetPath, {
     CancelToken? cancelToken,
@@ -20,18 +21,23 @@ final class BackgroundCompletedDownloads implements CompletedDownloads {
     );
     return completion == null
         ? null
-        : (totalBytes: completion.totalBytes, statedBy: completion.statedBy);
+        : (
+            totalBytes: completion.totalBytes,
+            statedBy: completion.statedBy,
+            generation: completion.generation,
+          );
   }
 
   @override
   Future<void> putBack(
     String url,
     String targetPath,
-    ({int totalBytes, String statedBy}) completion,
+    ({int totalBytes, String statedBy, int generation}) completion,
   ) => SmartDownloader.putBackCompletion(
     url,
     targetPath,
     totalBytes: completion.totalBytes,
     statedBy: completion.statedBy,
+    generation: completion.generation,
   );
 }

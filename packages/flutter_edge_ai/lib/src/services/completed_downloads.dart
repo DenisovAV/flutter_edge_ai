@@ -15,22 +15,22 @@ abstract interface class CompletedDownloads {
   ///
   /// The evidence is the size of the whole file as the download's final
   /// response stated it, and the header that stated it. Reusing the file
-  /// still needs its size to match; that is the caller's check.
+  /// still needs its size to match; that is the caller's check. `generation`
+  /// is for [putBack] alone.
   ///
   /// Evidence is not used up for an install whose [cancelToken] was cancelled
   /// meanwhile; it stays for the next install.
-  Future<({int totalBytes, String statedBy})?> completedWhileAway(
-    String url,
-    String targetPath, {
-    CancelToken? cancelToken,
-  });
+  Future<({int totalBytes, String statedBy, int generation})?>
+  completedWhileAway(String url, String targetPath, {CancelToken? cancelToken});
 
   /// Gives back [completion], which [completedWhileAway] returned for [url]
   /// and [targetPath], when the install was cancelled before it recorded the
-  /// file: the next install can still use it. Never throws.
+  /// file: the next install can still use it. Not when a download to
+  /// [targetPath] has been started since [completion] was returned, even one
+  /// that has ended again (its `generation` tells). Never throws.
   Future<void> putBack(
     String url,
     String targetPath,
-    ({int totalBytes, String statedBy}) completion,
+    ({int totalBytes, String statedBy, int generation}) completion,
   );
 }

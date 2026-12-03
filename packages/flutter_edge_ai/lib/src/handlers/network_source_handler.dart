@@ -197,7 +197,7 @@ class NetworkSourceHandler implements SourceHandler {
     // A cancel during that wait ends the install at once. The lookup carries
     // on: it keeps the evidence itself, and gives back what it hands out after
     // the cancel all the same.
-    final ({int totalBytes, String statedBy})? completion;
+    final ({int totalBytes, String statedBy, int generation})? completion;
     if (cancelToken == null) {
       completion = await lookup;
     } else {

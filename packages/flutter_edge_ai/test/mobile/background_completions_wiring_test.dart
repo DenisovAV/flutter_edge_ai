@@ -115,7 +115,8 @@ final class _OnAndroid implements CompletedDownloads {
   const _OnAndroid();
 
   @override
-  Future<({int totalBytes, String statedBy})?> completedWhileAway(
+  Future<({int totalBytes, String statedBy, int generation})?>
+  completedWhileAway(
     String url,
     String targetPath, {
     CancelToken? cancelToken,
@@ -130,19 +131,24 @@ final class _OnAndroid implements CompletedDownloads {
     );
     return completion == null
         ? null
-        : (totalBytes: completion.totalBytes, statedBy: completion.statedBy);
+        : (
+            totalBytes: completion.totalBytes,
+            statedBy: completion.statedBy,
+            generation: completion.generation,
+          );
   }
 
   @override
   Future<void> putBack(
     String url,
     String targetPath,
-    ({int totalBytes, String statedBy}) completion,
+    ({int totalBytes, String statedBy, int generation}) completion,
   ) => SmartDownloader.putBackCompletion(
     url,
     targetPath,
     totalBytes: completion.totalBytes,
     statedBy: completion.statedBy,
+    generation: completion.generation,
   );
 }
 
@@ -332,6 +338,7 @@ void main() {
         target,
         totalBytes: 2048,
         statedBy: 'Content-Length',
+        generation: 0,
       );
       final completion = await SmartDownloader.debugCompletedWhileAway(
         _url,
@@ -341,6 +348,81 @@ void main() {
       );
       expect(completion?.totalBytes, 2048);
       expect(completion?.statedBy, 'Content-Length');
+    });
+
+    test('a completion is not given back for a path when core enqueued a '
+        'download to it and let it go since it was taken', () async {
+      final target = '$support/model.litertlm';
+      final taskId = await SmartDownloader.taskIdFor(target);
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => FileDownloader().downloaderForTesting
+            .processStatusUpdate(_complete(taskId)),
+      );
+      final taken = await SmartDownloader.debugCompletedWhileAway(
+        _url,
+        target,
+        isAndroid: true,
+        isActive: _inactive,
+      );
+      expect(taken, isNotNull);
+      final givenBack = SmartDownloader.putBackCompletion(
+        _url,
+        target,
+        totalBytes: taken!.totalBytes,
+        statedBy: taken.statedBy,
+        generation: taken.generation,
+      );
+      // While the cancelled install's put-back awaits the task id.
+      SmartDownloader.backgroundCompletions
+        ..claim(taskId)
+        ..release(taskId);
+      await givenBack;
+      expect(
+        await SmartDownloader.debugCompletedWhileAway(
+          _url,
+          target,
+          isAndroid: true,
+          isActive: _inactive,
+        ),
+        isNull,
+      );
+    });
+
+    test('a completion of a path core downloaded to before is given back '
+        'when nothing claimed it since it was taken', () async {
+      final target = '$support/model.litertlm';
+      final taskId = await SmartDownloader.taskIdFor(target);
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => FileDownloader().downloaderForTesting
+            .processStatusUpdate(_complete(taskId)),
+      );
+      // An earlier download in this isolate, let go before the replay.
+      SmartDownloader.backgroundCompletions
+        ..claim(taskId)
+        ..release(taskId);
+      final taken = await SmartDownloader.debugCompletedWhileAway(
+        _url,
+        target,
+        isAndroid: true,
+        isActive: _inactive,
+      );
+      expect(taken, isNotNull);
+      await SmartDownloader.putBackCompletion(
+        _url,
+        target,
+        totalBytes: taken!.totalBytes,
+        statedBy: taken.statedBy,
+        generation: taken.generation,
+      );
+      expect(
+        (await SmartDownloader.debugCompletedWhileAway(
+          _url,
+          target,
+          isAndroid: true,
+          isActive: _inactive,
+        ))?.totalBytes,
+        2048,
+      );
     });
 
     test('a lookup that fails is printed in release builds, with its stack '

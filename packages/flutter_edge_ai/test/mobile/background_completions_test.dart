@@ -349,6 +349,45 @@ void main() {
       );
     });
 
+    test('putBack: not after core claimed the id and released it again since '
+        'the completion was taken', () async {
+      // The install's put-back awaits the task id first; meanwhile another
+      // install can enqueue a download for the id and let it go, and that
+      // download may have changed the file.
+      final h = _harness([_complete()]);
+      final taken = await h.completions.takeFor(
+        'model',
+        _url,
+        isActive: _inactive,
+      );
+      expect(taken, isNotNull);
+      h.completions
+        ..claim('model')
+        ..release('model')
+        ..putBack('model', taken!);
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        isNull,
+      );
+    });
+
+    test('putBack: a claim of another id does not stop it', () async {
+      final h = _harness([_complete()]);
+      final taken = await h.completions.takeFor(
+        'model',
+        _url,
+        isActive: _inactive,
+      );
+      h.completions
+        ..claim('other')
+        ..release('other')
+        ..putBack('model', taken!);
+      expect(
+        await h.completions.takeFor('model', _url, isActive: _inactive),
+        same(taken),
+      );
+    });
+
     test('moves to the new stream when core\'s changes', () async {
       final h = _harness([]);
       await h.completions.reconcile();

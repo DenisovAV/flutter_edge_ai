@@ -825,14 +825,18 @@ class SmartDownloader {
     String targetPath, {
     required int totalBytes,
     required String statedBy,
+    required int generation,
   }) async {
     try {
+      // The generation, not the moment of this call, decides: core may claim
+      // the id while the task id is computed.
       backgroundCompletions.putBack(
         await taskIdFor(targetPath),
         BackgroundCompletion(
           url: url,
           totalBytes: totalBytes,
           statedBy: statedBy,
+          generation: generation,
         ),
       );
     } catch (error, stackTrace) {

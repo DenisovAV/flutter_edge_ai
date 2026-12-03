@@ -21,7 +21,7 @@ class _Files extends Mock implements FileSystemService {}
 
 class _Repository extends Mock implements ModelRepository {}
 
-typedef _Completion = ({int totalBytes, String statedBy});
+typedef _Completion = ({int totalBytes, String statedBy, int generation});
 
 /// One stored completion (or none) for one URL and path.
 final class _Completed implements CompletedDownloads {
@@ -62,7 +62,7 @@ final class _Completed implements CompletedDownloads {
 const _url = 'https://example.invalid/model.litertlm';
 const _path = '/data/model.litertlm';
 final _source = NetworkSource(_url);
-const _stated = (totalBytes: 2048, statedBy: 'Content-Length');
+const _stated = (totalBytes: 2048, statedBy: 'Content-Length', generation: 0);
 
 /// The lines [body] prints.
 Future<List<String>> _printed(Future<void> Function() body) async {
@@ -184,7 +184,11 @@ void main() {
     test('a file of another size (cut short, or another file): downloaded '
         'over it', () async {
       await handler(
-        completion: (totalBytes: 4096, statedBy: 'Content-Length'),
+        completion: (
+          totalBytes: 4096,
+          statedBy: 'Content-Length',
+          generation: 0,
+        ),
         fileSize: 2048,
       ).install(_source);
       expectDownloaded();
@@ -252,7 +256,11 @@ void main() {
     test('downloaded again on a size mismatch', () async {
       final lines = await _printed(
         () => handler(
-          completion: (totalBytes: 4096, statedBy: 'X-Linked-Size'),
+          completion: (
+            totalBytes: 4096,
+            statedBy: 'X-Linked-Size',
+            generation: 0,
+          ),
         ).install(_source),
       );
       expect(lines.single, allOf(contains('4096'), contains('X-Linked-Size')));
@@ -434,7 +442,11 @@ void main() {
 
     test('a size mismatch: the download\'s own progress', () async {
       final progress = await handler(
-        completion: (totalBytes: 9999, statedBy: 'Content-Length'),
+        completion: (
+          totalBytes: 9999,
+          statedBy: 'Content-Length',
+          generation: 0,
+        ),
       ).installWithProgress(_source).toList();
       expect(progress, [40, 100]);
     });

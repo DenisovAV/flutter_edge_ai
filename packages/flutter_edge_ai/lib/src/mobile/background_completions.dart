@@ -13,6 +13,7 @@ final class BackgroundCompletion {
     required this.url,
     required this.totalBytes,
     required this.statedBy,
+    required this.generation,
   });
 
   /// The URL the finished task downloaded. The task id is derived from the
@@ -27,6 +28,14 @@ final class BackgroundCompletion {
   /// The header that stated [totalBytes]: `Content-Range`, `X-Linked-Size` or
   /// `Content-Length`.
   final String statedBy;
+
+  /// How many times core had claimed the task id
+  /// ([BackgroundCompletions.claim]) when this was kept. A claim drops what is
+  /// kept for the id, so a completion [BackgroundCompletions.takeFor] hands
+  /// out still carries the count of that moment, and
+  /// [BackgroundCompletions.putBack] refuses it once the id has been claimed
+  /// again since.
+  final int generation;
 }
 
 /// The size of the whole file as a finished download's final response stated
@@ -123,6 +132,10 @@ final class BackgroundCompletions {
   /// Task ids core enqueued or attached to in this isolate.
   final Set<String> _claimed = {};
 
+  /// How many times each task id was claimed in this isolate, released or
+  /// not: [BackgroundCompletion.generation].
+  final Map<String, int> _generations = {};
+
   Future<bool>? _reconciled;
 
   /// True once the replay has answered, either way.
@@ -197,8 +210,11 @@ final class BackgroundCompletions {
   /// dropped, and later ones are not kept.
   void claim(String taskId) {
     _claimed.add(taskId);
+    _generations[taskId] = _generationOf(taskId) + 1;
     _byTaskId.remove(taskId);
   }
+
+  int _generationOf(String taskId) => _generations[taskId] ?? 0;
 
   /// The last download listener for [taskId] stopped before it saw its task
   /// complete — `FlutterEdgeAi.reset()`/`dispose()` closed the stream it
@@ -215,10 +231,13 @@ final class BackgroundCompletions {
 
   /// Puts back [completion], which [takeFor] gave out for [taskId], when the
   /// install that took it was cancelled before it could record the file. Not
-  /// when core has enqueued or attached to a download for [taskId] since, or
-  /// a newer completion was kept for it.
+  /// when core has enqueued or attached to a download for [taskId] since it
+  /// was taken — even one that has been released again, for that download may
+  /// have changed the file — nor when a newer completion was kept for it.
   void putBack(String taskId, BackgroundCompletion completion) {
-    if (_claimed.contains(taskId)) return;
+    // A claim now is a claim since: takeFor hands out only what is kept, and
+    // nothing is kept for a claimed id.
+    if (completion.generation != _generationOf(taskId)) return;
     _byTaskId.putIfAbsent(taskId, () => completion);
   }
 
@@ -283,6 +302,7 @@ final class BackgroundCompletions {
       url: task.url,
       totalBytes: total.bytes,
       statedBy: total.header,
+      generation: _generationOf(task.taskId),
     );
   }
 

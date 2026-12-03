@@ -378,6 +378,35 @@ void main() {
       },
     );
 
+    test('pendingMoves counts the waiting documents of every call of a '
+        'pass', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      s.claimLoser(doc: 'docloser');
+      // 60 movable documents and 4 waiting ones spread over them: with 50
+      // moves a call, the pass takes two calls and both meet some.
+      for (var k = 0; k < 64; k++) {
+        final id = 'd${k.toString().padLeft(3, '0')}';
+        if (k % 16 == 15) {
+          s.objects[id] = FakeObject(id, 'docloser')
+            ..leaves['vecs'] = {'p': FakeVal(<String, Object?>{})};
+          s.change(id);
+        } else {
+          craftDoc(
+            s,
+            indexName: 'n',
+            key: 'k$k',
+            rev: 5,
+            type: 'docloser',
+            id: id,
+          );
+        }
+      }
+      await a.pull(loc);
+      expect((await a.locationStatus(loc)).pendingMoves, 4);
+    });
+
     test('a document under a forked type is moved to the winner and '
         'indexed', () async {
       final (a, loc, s) = await one();

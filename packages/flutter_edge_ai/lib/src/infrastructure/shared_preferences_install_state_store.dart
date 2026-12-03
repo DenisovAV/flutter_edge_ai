@@ -21,11 +21,6 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
 
   static String _full(String key) => '$installStateNamespace$key';
 
-  @override
-  Future<void> open() async {
-    await _store;
-  }
-
   /// A value of another type under the namespace was not written by this
   /// store (C7): it reads as absent.
   @override
@@ -92,7 +87,4 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
       cause: cause,
     );
   }
-
-  @override
-  Future<void> barrier() async {}
 }

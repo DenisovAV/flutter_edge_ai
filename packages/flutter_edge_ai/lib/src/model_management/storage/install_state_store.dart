@@ -25,9 +25,6 @@ const String installStateNamespace = 'fea_v2_';
 
 /// See the library documentation.
 abstract interface class InstallStateStore {
-  /// Loads the store. Called once, before any other member.
-  Future<void> open();
-
   /// The value of [key], or null when none is stored.
   Future<String?> read(String key);
 
@@ -41,10 +38,6 @@ abstract interface class InstallStateStore {
   /// Removes [key]; removing an absent key succeeds. Throws
   /// [InstallStateWriteException] (C6).
   Future<void> remove(String key);
-
-  /// Orders every completed write before the next one durably. A no-op under
-  /// Q15 A; a power-safe drop-in syncs here.
-  Future<void> barrier();
 }
 
 /// A write the store could not complete (C6). The key is
@@ -79,9 +72,6 @@ final class InMemoryInstallStateStore implements InstallStateStore {
   Map<String, String> get snapshot => Map.unmodifiable(_values);
 
   @override
-  Future<void> open() async {}
-
-  @override
   Future<String?> read(String key) async => _values[key];
 
   @override
@@ -99,7 +89,4 @@ final class InMemoryInstallStateStore implements InstallStateStore {
   Future<void> remove(String key) async {
     _values.remove(key);
   }
-
-  @override
-  Future<void> barrier() async {}
 }

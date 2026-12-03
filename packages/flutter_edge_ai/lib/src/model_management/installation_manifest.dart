@@ -111,17 +111,6 @@ final class ManifestFile {
   }
 }
 
-/// A catalog pin: the package catalog and the variant an installation came
-/// from (S1). Written only for `fromCatalog` installs.
-final class CatalogPin {
-  const CatalogPin({required this.name, required this.variant});
-
-  final String name;
-  final String variant;
-
-  Map<String, Object?> toJson() => {'name': name, 'variant': variant};
-}
-
 /// A manifest of this release.
 final class InstallationManifest {
   InstallationManifest({
@@ -133,7 +122,6 @@ final class InstallationManifest {
     required this.identity,
     required this.installedAt,
     required List<ManifestFile> files,
-    this.catalog,
   }) : files = List.unmodifiable(files);
 
   final String installationId;
@@ -143,8 +131,6 @@ final class InstallationManifest {
 
   /// Raised by every write of this manifest.
   final int rev;
-
-  final CatalogPin? catalog;
 
   /// The role-typed identity that rebuilds the spec.
   final Map<String, Object?>? identity;
@@ -158,7 +144,6 @@ final class InstallationManifest {
     'displayName': displayName,
     'state': state.name,
     'rev': rev,
-    'catalog': ?catalog?.toJson(),
     'identity': identity,
     'installedAt': installedAt.toUtc().toIso8601String(),
     'files': [for (final file in files) file.toJson()],
@@ -181,7 +166,6 @@ final class InstallationManifest {
     final displayName = json['displayName'];
     final stateName = json['state'];
     final rev = json['rev'];
-    final catalog = json['catalog'];
     final identity = json['identity'];
     final installedAt = json['installedAt'];
     final filesJson = json['files'];
@@ -200,17 +184,6 @@ final class InstallationManifest {
         filesJson is! List) {
       return null;
     }
-    CatalogPin? pin;
-    if (catalog != null) {
-      if (catalog case {
-        'name': final String name,
-        'variant': final String variant,
-      }) {
-        pin = CatalogPin(name: name, variant: variant);
-      } else {
-        return null;
-      }
-    }
     final files = <ManifestFile>[];
     final paths = <String>{};
     for (final entry in filesJson) {
@@ -224,7 +197,6 @@ final class InstallationManifest {
       displayName: displayName,
       state: state,
       rev: rev,
-      catalog: pin,
       identity: identity == null
           ? null
           : Map.unmodifiable(identity as Map<String, dynamic>),
@@ -316,12 +288,10 @@ StoredManifest classifyManifest(String installationId, String raw) {
   String installationId,
 ) {
   final files = json['files'];
-  final catalog = json['catalog'];
   if (json['schema'] is! int ||
       json['rev'] is! int ||
       json['installationId'] != installationId ||
       json['role'] is! String ||
-      (catalog != null && catalog is! Map) ||
       files is! List) {
     return null;
   }
@@ -352,15 +322,7 @@ bool _isWellFormedKey(String key) {
 
 String _kindOf(String key) => key.substring(0, key.indexOf(':'));
 
-const Set<String> _knownArtifactKinds = {
-  'v2',
-  'none',
-  'legacy',
-  'opfs',
-  'bundle',
-  'app',
-  'cache',
-};
+const Set<String> _knownArtifactKinds = {'v2', 'app'};
 
 /// Whether [path] is a safe relative path: `/`-separated, not empty, no
 /// empty, `.` or `..` segment, no backslash, no NUL, not absolute.
@@ -379,14 +341,9 @@ bool isSafeRelativePath(String path) {
 }
 
 /// Whether [key] is an artifact key of a form this release writes or reads
-/// (design 4.2):
-/// - `v2:<16 hex>/<relative path>`, `none:<16 hex>/<path>`
-///   (the 16 hex digits of its id);
-/// - `legacy:<relative path>`;
-/// - `bundle:<resource name>`;
-/// - `app:<absolute path>` (on the web, the URL a `fromFile` names);
-/// - `cache:<cache name>|<percent-encoded key>` (B124), `opfs:<relative
-///   path>`.
+/// (design 4.2): `v2:<16 hex>/<relative path>` (the 16 hex digits of the
+/// installation's id) or `app:<absolute path>` (a file the app installed
+/// with `fromFile`, read where it is). Later PRs add the kinds they write.
 bool isArtifactKey(String key) {
   final colon = key.indexOf(':');
   if (colon <= 0) return false;
@@ -394,35 +351,14 @@ bool isArtifactKey(String key) {
   final rest = key.substring(colon + 1);
   if (rest.isEmpty || rest.contains('\u0000')) return false;
   switch (kind) {
-    case 'v2' || 'none':
+    case 'v2':
       final slash = rest.indexOf('/');
       return slash > 0 &&
           RegExp(r'^[0-9a-f]{16}$').hasMatch(rest.substring(0, slash)) &&
           isSafeRelativePath(rest.substring(slash + 1));
-    case 'legacy' || 'opfs':
-      return isSafeRelativePath(rest);
-    case 'bundle':
-      // A resource name, or a relative path in the bundle; never `.`/`..`.
-      return isSafeRelativePath(rest);
     case 'app':
-      // An absolute path natively (POSIX, a drive, UNC or `\\?\`); on the
-      // web the absolute URL a `fromFile` names.
-      return isAbsoluteAppPath(rest) ||
-          RegExp(r'^[A-Za-z][A-Za-z0-9+.-]*://').hasMatch(rest);
-    case 'cache':
-      // `<cache name>|<percent-encoded key>`.
-      final bar = rest.indexOf('|');
-      if (bar <= 0 || bar == rest.length - 1) return false;
-      // A malformed escape (`%FF`, not UTF-8) throws FormatException, one
-      // that is cut short ArgumentError: either is a key of no known form.
-      try {
-        Uri.decodeComponent(rest.substring(bar + 1));
-        return !rest.substring(bar + 1).contains('|');
-      } on FormatException {
-        return false;
-      } on ArgumentError {
-        return false;
-      }
+      // An absolute native path: POSIX, a drive, UNC or `\\?\`.
+      return isAbsoluteAppPath(rest);
     default:
       return false;
   }

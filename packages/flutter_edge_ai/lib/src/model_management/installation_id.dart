@@ -6,8 +6,8 @@
 /// change of the canonical form is `idv2`; a manifest keeps the id it was
 /// written with.
 ///
-/// Not in the digest: the display name, the catalog pin, file roles, sha256
-/// and how a name was derived. A custom installation adds its `name`.
+/// Not in the digest: the display name, file roles, sha256 and how a name
+/// was derived.
 library;
 
 import 'dart:convert';
@@ -27,23 +27,13 @@ final class IdentityFile {
   final String source;
 }
 
-/// A fileless model: what kind it is and the name that carries it.
-final class FilelessIdentity {
-  const FilelessIdentity({required this.kind, required this.carrier});
-
-  final String kind;
-  final String carrier;
-}
-
 /// The `idv1` input, as canonical JSON: keys sorted at every level, no
 /// whitespace, files sorted by path.
 String idv1Json({
   required String role,
   String? family,
   String? fileType,
-  FilelessIdentity? fileless,
   required List<IdentityFile> files,
-  String? name,
 }) {
   final sorted = [...files]..sort((a, b) => a.path.compareTo(b.path));
   return canonicalJson({
@@ -51,13 +41,9 @@ String idv1Json({
     'role': role,
     'family': family,
     'fileType': fileType,
-    'fileless': fileless == null
-        ? null
-        : {'kind': fileless.kind, 'carrier': fileless.carrier},
     'files': [
       for (final file in sorted) {'path': file.path, 'source': file.source},
     ],
-    'name': ?name,
   });
 }
 
@@ -66,17 +52,13 @@ String installationIdV1({
   required String role,
   String? family,
   String? fileType,
-  FilelessIdentity? fileless,
   required List<IdentityFile> files,
-  String? name,
 }) {
   final json = idv1Json(
     role: role,
     family: family,
     fileType: fileType,
-    fileless: fileless,
     files: files,
-    name: name,
   );
   final digest = sha256.convert(utf8.encode(json)).toString();
   return '$role:${digest.substring(0, 16)}';

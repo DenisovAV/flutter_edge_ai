@@ -19,8 +19,6 @@ void main() {
           String role,
           String? family,
           String? fileType,
-          FilelessIdentity? fileless,
-          String? customName,
           List<IdentityFile> files,
           String json,
           String id,
@@ -31,8 +29,6 @@ void main() {
           role: 'inference',
           family: 'gemmaIt',
           fileType: 'task',
-          fileless: null,
-          customName: null,
           files: [
             IdentityFile(
               'gemma.task',
@@ -45,16 +41,14 @@ void main() {
             ),
           ],
           json:
-              '{"family":"gemmaIt","fileType":"task","fileless":null,"files":[{"path":"gemma.task","source":"network:https://huggingface.co:443/g/resolve/main/gemma.task"}],"role":"inference","v":1}',
-          id: 'inference:ac6586f7f7988129',
+              '{"family":"gemmaIt","fileType":"task","files":[{"path":"gemma.task","source":"network:https://huggingface.co:443/g/resolve/main/gemma.task"}],"role":"inference","v":1}',
+          id: 'inference:7b5006f8c85e90d6',
         ),
         (
           name: 'inference, network with LoRA (files sorted by path)',
           role: 'inference',
           family: 'gemmaIt',
           fileType: 'binary',
-          fileless: null,
-          customName: null,
           files: [
             IdentityFile(
               'gemma__lora.bin',
@@ -66,16 +60,14 @@ void main() {
             ),
           ],
           json:
-              '{"family":"gemmaIt","fileType":"binary","fileless":null,"files":[{"path":"gemma.bin","source":"network:https://example.com:443/gemma.bin"},{"path":"gemma__lora.bin","source":"network:https://example.com:443/lora.bin"}],"role":"inference","v":1}',
-          id: 'inference:0ec30700fdcbd168',
+              '{"family":"gemmaIt","fileType":"binary","files":[{"path":"gemma.bin","source":"network:https://example.com:443/gemma.bin"},{"path":"gemma__lora.bin","source":"network:https://example.com:443/lora.bin"}],"role":"inference","v":1}',
+          id: 'inference:90804d6e0fda7ddf',
         ),
         (
           name: 'embedding, asset',
           role: 'embedding',
           family: null,
           fileType: null,
-          fileless: null,
-          customName: null,
           files: [
             IdentityFile('e.tflite', source(AssetSource('models/e.tflite'))),
             IdentityFile(
@@ -84,31 +76,27 @@ void main() {
             ),
           ],
           json:
-              '{"family":null,"fileType":null,"fileless":null,"files":[{"path":"e.tflite","source":"asset:assets/models/e.tflite"},{"path":"e__tok.model","source":"asset:assets/models/tok.model"}],"role":"embedding","v":1}',
-          id: 'embedding:a637441c8fc353bd',
+              '{"family":null,"fileType":null,"files":[{"path":"e.tflite","source":"asset:assets/models/e.tflite"},{"path":"e__tok.model","source":"asset:assets/models/tok.model"}],"role":"embedding","v":1}',
+          id: 'embedding:6dc6e8038eed66cd',
         ),
         (
           name: 'stt, bundled',
           role: 'stt',
           family: 'whisper',
           fileType: null,
-          fileless: null,
-          customName: null,
           files: [
             IdentityFile('w.tflite', source(BundledSource('w.tflite'))),
             IdentityFile('w__tok.json', source(BundledSource('tok.json'))),
           ],
           json:
-              '{"family":"whisper","fileType":null,"fileless":null,"files":[{"path":"w.tflite","source":"bundled:w.tflite"},{"path":"w__tok.json","source":"bundled:tok.json"}],"role":"stt","v":1}',
-          id: 'stt:aba536cc46c844e0',
+              '{"family":"whisper","fileType":null,"files":[{"path":"w.tflite","source":"bundled:w.tflite"},{"path":"w__tok.json","source":"bundled:tok.json"}],"role":"stt","v":1}',
+          id: 'stt:bdb22b86022358a5',
         ),
         (
           name: 'tts, file in the iOS container',
           role: 'tts',
           family: 'matcha',
           fileType: null,
-          fileless: null,
-          customName: null,
           files: [
             IdentityFile(
               'matcha__config.json',
@@ -121,16 +109,14 @@ void main() {
             ),
           ],
           json:
-              '{"family":"matcha","fileType":null,"fileless":null,"files":[{"path":"matcha__config.json","source":"file:container:Documents/config.json"}],"role":"tts","v":1}',
-          id: 'tts:800b29b9a6515780',
+              '{"family":"matcha","fileType":null,"files":[{"path":"matcha__config.json","source":"file:container:Documents/config.json"}],"role":"tts","v":1}',
+          id: 'tts:ccb427b4d0985614',
         ),
         (
           name: 'inference, file outside a container',
           role: 'inference',
           family: 'general',
           fileType: 'litertlm',
-          fileless: null,
-          customName: null,
           files: [
             IdentityFile(
               'm.litertlm',
@@ -138,54 +124,20 @@ void main() {
             ),
           ],
           json:
-              '{"family":"general","fileType":"litertlm","fileless":null,"files":[{"path":"m.litertlm","source":"file:abs:/data/user/0/app/files/m.litertlm"}],"role":"inference","v":1}',
-          id: 'inference:cb704d4342518b38',
+              '{"family":"general","fileType":"litertlm","files":[{"path":"m.litertlm","source":"file:abs:/data/user/0/app/files/m.litertlm"}],"role":"inference","v":1}',
+          id: 'inference:0585cfa27e9ff4ab',
         ),
         (
           name: 'inference, a file name outside ASCII (UTF-8, unescaped)',
           role: 'inference',
           family: 'general',
           fileType: 'litertlm',
-          fileless: null,
-          customName: null,
           files: [
             IdentityFile('café.task', source(FileSource('/data/café.task'))),
           ],
           json:
-              '{"family":"general","fileType":"litertlm","fileless":null,"files":[{"path":"café.task","source":"file:abs:/data/café.task"}],"role":"inference","v":1}',
-          id: 'inference:0eb32d51be2b1840',
-        ),
-        (
-          name: 'fileless',
-          role: 'inference',
-          family: 'general',
-          fileType: 'builtIn',
-          fileless: const FilelessIdentity(
-            kind: 'builtIn',
-            carrier: 'gemini-nano',
-          ),
-          customName: null,
-          files: const [],
-          json:
-              '{"family":"general","fileType":"builtIn","fileless":{"carrier":"gemini-nano","kind":"builtIn"},"files":[],"role":"inference","v":1}',
-          id: 'inference:6ad124da9485a97c',
-        ),
-        (
-          name: 'custom keyed by name',
-          role: 'custom',
-          family: null,
-          fileType: null,
-          fileless: null,
-          customName: 'my-scorer',
-          files: [
-            IdentityFile(
-              's.bin',
-              source(NetworkSource('https://h:8443/s.bin')),
-            ),
-          ],
-          json:
-              '{"family":null,"fileType":null,"fileless":null,"files":[{"path":"s.bin","source":"network:https://h:8443/s.bin"}],"name":"my-scorer","role":"custom","v":1}',
-          id: 'custom:c6b9f81841dbb8bb',
+              '{"family":"general","fileType":"litertlm","files":[{"path":"café.task","source":"file:abs:/data/café.task"}],"role":"inference","v":1}',
+          id: 'inference:781f900314ad1d6f',
         ),
       ];
 
@@ -195,8 +147,6 @@ void main() {
       role: 'inference',
       family: 'general',
       fileType: 'onnx',
-      fileless: null,
-      customName: null,
       files: [
         IdentityFile(
           'phi/tokenizer.json',
@@ -212,16 +162,14 @@ void main() {
         ),
       ],
       json:
-          '{"family":"general","fileType":"onnx","fileless":null,"files":[{"path":"phi/genai_config.json","source":"network:https://h:443/phi/genai_config.json"},{"path":"phi/model.onnx","source":"network:https://h:443/phi/model.onnx"},{"path":"phi/tokenizer.json","source":"network:https://h:443/phi/tokenizer.json"}],"role":"inference","v":1}',
-      id: 'inference:2a95c28ff6d9e10f',
+          '{"family":"general","fileType":"onnx","files":[{"path":"phi/genai_config.json","source":"network:https://h:443/phi/genai_config.json"},{"path":"phi/model.onnx","source":"network:https://h:443/phi/model.onnx"},{"path":"phi/tokenizer.json","source":"network:https://h:443/phi/tokenizer.json"}],"role":"inference","v":1}',
+      id: 'inference:3d767d2cc7bab341',
     ),
     (
       name: 'tts, a multi-file bundle',
       role: 'tts',
       family: 'matcha',
       fileType: null,
-      fileless: null,
-      customName: null,
       files: [
         for (final name in ['vocoder.tflite', 'config.json', 'model.tflite'])
           IdentityFile(
@@ -230,8 +178,8 @@ void main() {
           ),
       ],
       json:
-          '{"family":"matcha","fileType":null,"fileless":null,"files":[{"path":"matcha__config.json","source":"network:https://h:443/matcha/config.json"},{"path":"matcha__model.tflite","source":"network:https://h:443/matcha/model.tflite"},{"path":"matcha__vocoder.tflite","source":"network:https://h:443/matcha/vocoder.tflite"}],"role":"tts","v":1}',
-      id: 'tts:ba21d5d16e88c5a8',
+          '{"family":"matcha","fileType":null,"files":[{"path":"matcha__config.json","source":"network:https://h:443/matcha/config.json"},{"path":"matcha__model.tflite","source":"network:https://h:443/matcha/model.tflite"},{"path":"matcha__vocoder.tflite","source":"network:https://h:443/matcha/vocoder.tflite"}],"role":"tts","v":1}',
+      id: 'tts:ee48bf4fe2795607',
     ),
   ]);
 
@@ -242,9 +190,7 @@ void main() {
           role: v.role,
           family: v.family,
           fileType: v.fileType,
-          fileless: v.fileless,
           files: v.files.reversed.toList(),
-          name: v.customName,
         ),
         v.id,
         reason: v.name,
@@ -259,9 +205,7 @@ void main() {
           role: v.role,
           family: v.family,
           fileType: v.fileType,
-          fileless: v.fileless,
           files: v.files,
-          name: v.customName,
         ),
         v.json,
       );
@@ -270,9 +214,7 @@ void main() {
           role: v.role,
           family: v.family,
           fileType: v.fileType,
-          fileless: v.fileless,
           files: v.files,
-          name: v.customName,
         ),
         v.id,
       );

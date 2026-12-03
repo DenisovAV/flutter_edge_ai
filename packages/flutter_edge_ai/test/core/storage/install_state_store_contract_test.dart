@@ -39,7 +39,6 @@ void main() {
       late InstallStateStore store;
       setUp(() async {
         store = await create();
-        await store.open();
       });
 
       test('reads back what it stored, and null for an absent key', () async {
@@ -70,7 +69,7 @@ void main() {
     test('C7: every key is stored under fea_v2_', () async {
       SharedPreferences.setMockInitialValues({'model_index': '[]'});
       final store = SharedPreferencesInstallStateStore();
-      await store.open();
+      await store.read('warm');
       await store.put('inst_a', 'v');
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('fea_v2_inst_a'), 'v');
@@ -86,7 +85,7 @@ void main() {
       SharedPreferencesStorePlatform.instance = failing;
       SharedPreferences.resetStatic();
       final store = SharedPreferencesInstallStateStore();
-      await store.open();
+      await store.read('warm');
       // The first load reads the platform too: count from here.
       failing.reloads = 0;
       failing.fail = true;
@@ -119,7 +118,7 @@ void main() {
       SharedPreferencesStorePlatform.instance = failing;
       SharedPreferences.resetStatic();
       final store = SharedPreferencesInstallStateStore();
-      await store.open();
+      await store.read('warm');
       failing.fail = true;
       await expectLater(
         store.put('inst_a', 'v'),
@@ -141,7 +140,7 @@ void main() {
         'fea_v2_store': 7,
       });
       final store = SharedPreferencesInstallStateStore();
-      await store.open();
+      await store.read('warm');
       expect(await store.readPrefix('inst_'), {'inst_a': 'one'});
       expect(await store.read('inst_x'), isNull);
       expect(await store.read('store'), isNull);

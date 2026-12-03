@@ -22,7 +22,6 @@ InstallationManifest _manifest({
   displayName: 'e',
   state: state,
   rev: 3,
-  catalog: const CatalogPin(name: 'flutter_edge_ai_litertlm', variant: 'eg2'),
   identity: const {'name': 'e'},
   installedAt: DateTime.utc(2026, 12, 1, 8),
   files: const [
@@ -31,7 +30,7 @@ InstallationManifest _manifest({
       role: 'model',
       required: true,
       source: {'type': 'network', 'url': 'https://h/e.tflite'},
-      artifact: 'legacy:e.tflite',
+      artifact: 'v2:3fa1c09be2d4417a/e.tflite',
       sizeBytes: 123,
       sha256: 'ab',
     ),
@@ -40,7 +39,7 @@ InstallationManifest _manifest({
       role: 'tokenizer',
       required: true,
       source: {'type': 'asset', 'path': 'assets/tok.model'},
-      artifact: 'legacy:e__tok.model',
+      artifact: 'app:/data/user/0/dev.app/files/tok.model',
       sizeBytes: 9,
     ),
   ],
@@ -71,8 +70,8 @@ void main() {
       final stored = classifyManifest(_id, raw);
       expect(stored, isA<ForeignManifest>());
       expect((stored as ForeignManifest).artifacts, [
-        'legacy:e.tflite',
-        'legacy:e__tok.model',
+        'v2:3fa1c09be2d4417a/e.tflite',
+        'app:/data/user/0/dev.app/files/tok.model',
       ]);
       expect(stored.raw, raw);
     });
@@ -128,19 +127,7 @@ void main() {
               'files': [
                 {
                   ...(j['files'] as List).first as Map,
-                  'artifact': 'legacy:../x',
-                },
-              ],
-            },
-          ),
-          (
-            'a cache key whose escape is not UTF-8',
-            (j) => {
-              ...j,
-              'files': [
-                {
-                  ...(j['files'] as List).first as Map,
-                  'artifact': 'cache:c|%FF',
+                  'artifact': 'v2:3fa1c09be2d4417a/../x',
                 },
               ],
             },
@@ -218,17 +205,11 @@ void main() {
     test('artifact keys', () {
       for (final good in [
         'v2:0123456789abcdef/m.task',
-        'none:0123456789abcdef/m.task',
-        r'app:\\server\share\m.task',
-        r'app:\\?\C:\m.task',
-        'cache:flutter_gemma_models|https%3A%2F%2Fh%2Fm.task%3Fa%3D1',
-        'legacy:dir/m.onnx',
-        'bundle:m.task',
+        'v2:0123456789abcdef/dir/m.onnx',
         'app:/data/m.task',
         r'app:C:\Users\me\m.task',
-        'app:https://host/m.task',
-        'cache:flutter_gemma_models|https://h/m.task',
-        'opfs:m.task',
+        r'app:\\server\share\m.task',
+        r'app:\\?\C:\m.task',
       ]) {
         expect(isArtifactKey(good), isTrue, reason: good);
       }
@@ -237,29 +218,28 @@ void main() {
         'v2:0123456789abcdef/../m',
         // A role in a path segment: Windows refuses `:` there.
         'v2:inference:0123456789abcdef/m.task',
-        'cache:c|a|b',
-        'bundle:..',
-        'bundle:.',
-        // Not UTF-8 once decoded: FormatException, never a throw out of here.
-        'cache:c|%FF',
-        'legacy:/abs',
         'app:relative',
-        'cache:nokey',
-        'cache:|k',
+        // Kinds later PRs add; this release reads none of them.
+        'legacy:m.task',
+        'cache:c|k',
+        'opfs:m.task',
+        'none:0123456789abcdef/m.task',
+        'bundle:m.task',
+        'app:https://host/m.task',
         'zip:x',
-        'legacy:',
+        'v2:',
       ]) {
         expect(isArtifactKey(bad), isFalse, reason: bad);
       }
     });
   });
 
-  group('InstallStateManifestStore', () {
+  group('ManifestStore', () {
     late InMemoryInstallStateStore state;
-    late InstallStateManifestStore store;
+    late ManifestStore store;
     setUp(() {
       state = InMemoryInstallStateStore();
-      store = InstallStateManifestStore(state);
+      store = ManifestStore(state);
     });
 
     test('stores each manifest under inst_<id>', () async {

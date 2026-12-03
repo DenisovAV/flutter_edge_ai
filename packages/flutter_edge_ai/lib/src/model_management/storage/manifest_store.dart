@@ -1,23 +1,10 @@
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 
-/// The manifests, over [InstallStateStore] (design 5.1).
-abstract interface class InstallationManifestStore {
-  /// Every stored manifest: own, foreign and corrupt.
-  Future<List<StoredManifest>> readAll();
-
-  Future<StoredManifest?> read(String installationId);
-
-  /// Stores [manifest] in one write.
-  Future<void> put(InstallationManifest manifest);
-
-  Future<void> delete(String installationId);
-}
-
-/// [InstallationManifestStore] over an [InstallStateStore]: each manifest
+/// The manifests, over an [InstallStateStore] (design 5.1): each manifest
 /// under `inst_<installationId>`.
-final class InstallStateManifestStore implements InstallationManifestStore {
-  InstallStateManifestStore(this._store);
+final class ManifestStore {
+  ManifestStore(this._store);
 
   final InstallStateStore _store;
 
@@ -25,7 +12,7 @@ final class InstallStateManifestStore implements InstallationManifestStore {
 
   static String _key(String installationId) => '$_prefix$installationId';
 
-  @override
+  /// Every stored manifest: own, foreign and corrupt.
   Future<List<StoredManifest>> readAll() async {
     final entries = await _store.readPrefix(_prefix);
     final keys = entries.keys.toList()..sort();
@@ -35,7 +22,6 @@ final class InstallStateManifestStore implements InstallationManifestStore {
     ];
   }
 
-  @override
   Future<StoredManifest?> read(String installationId) async {
     final raw = await _store.read(_key(installationId));
     return raw == null ? null : classifyManifest(installationId, raw);
@@ -43,7 +29,6 @@ final class InstallStateManifestStore implements InstallationManifestStore {
 
   /// Refuses, before any write, a manifest this release would read back as
   /// anything but its own: what it writes, it reads.
-  @override
   Future<void> put(InstallationManifest manifest) async {
     final raw = manifest.encode();
     final back = classifyManifest(manifest.installationId, raw);
@@ -59,7 +44,6 @@ final class InstallStateManifestStore implements InstallationManifestStore {
     await _store.put(_key(manifest.installationId), raw);
   }
 
-  @override
   Future<void> delete(String installationId) =>
       _store.remove(_key(installationId));
 }

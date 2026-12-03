@@ -45,7 +45,7 @@ final class ManifestFile {
     required this.artifact,
     required this.sizeBytes,
     this.sha256,
-  }) : source = Map.unmodifiable(source);
+  }) : source = Map.unmodifiable(_integersOnly(source, 'source'));
 
   /// The install path relative to the installation, `/`-separated. For the
   /// four old roles it is also the 2.8 record id.
@@ -133,7 +133,9 @@ final class InstallationManifest {
     required Map<String, Object?>? identity,
     required this.installedAt,
     required List<ManifestFile> files,
-  }) : identity = identity == null ? null : Map.unmodifiable(identity),
+  }) : identity = identity == null
+           ? null
+           : Map.unmodifiable(_integersOnly(identity, 'identity')),
        files = List.unmodifiable(files);
 
   final String installationId;
@@ -235,6 +237,28 @@ final class InstallationManifest {
 
 final RegExp _sha256Shape = RegExp(r'^[0-9a-f]{64}$');
 
+/// [value], refused with [ArgumentError] when it holds a number that is not
+/// an integer, at any depth: schema 1 holds integers only, so what it writes
+/// reads back alike on every compiler.
+T _integersOnly<T extends Object>(T value, String name) {
+  void check(Object? v) {
+    switch (v) {
+      case final int _ when v is! double || v == v.truncateToDouble():
+        // An int; under dart2js an integral double is one too.
+        break;
+      case num():
+        throw ArgumentError.value(value, name, 'holds $v, not an integer');
+      case Map():
+        v.values.forEach(check);
+      case List():
+        v.forEach(check);
+    }
+  }
+
+  check(value);
+  return value;
+}
+
 /// Whether every number in [raw], a JSON text, is written as an integer
 /// (no `.`, `e` or `E`). Schema 1 holds integers only, and dart2js reads
 /// `1.0` as the int 1 where the VM reads a double: the text decides, so
@@ -256,10 +280,7 @@ bool _onlyIntegerNumbers(String raw) {
       while (i < raw.length && '-+.eE0123456789'.contains(raw[i])) {
         i++;
       }
-      final token = raw.substring(start, i);
-      if (token.contains('.') || token.contains('e') || token.contains('E')) {
-        return false;
-      }
+      if (!_isIntegerText(raw.substring(start, i))) return false;
     } else {
       i++;
     }

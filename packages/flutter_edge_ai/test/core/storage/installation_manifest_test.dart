@@ -410,6 +410,52 @@ void main() {
       expect(classifyManifest(_id, twice), isA<CorruptManifest>());
     });
 
+    test('item 78: every number in schema 1 is an integer of at most 15 '
+        'digits, on every compiler', () {
+      for (final (from, to) in [
+        ('"sizeBytes":123', '"sizeBytes":100000000000000000000'),
+        ('"sizeBytes":123', '"sizeBytes":1000000000000000'),
+        ('"rev":3', '"rev":3.0'),
+        ('"identity":{"name":"e"}', '"identity":{"name":"e","t":1.0}'),
+        ('"identity":{"name":"e"}', '"identity":{"name":"e","t":1e3}'),
+      ]) {
+        final raw = jsonEncode(json()).replaceFirst(from, to);
+        expect(raw, contains(to));
+        expect(classifyManifest(_id, raw), isA<CorruptManifest>(), reason: to);
+      }
+    });
+
+    test('item 78: a double in identity or source is refused when the '
+        'manifest is built', () {
+      expect(
+        () => InstallationManifest(
+          installationId: _id,
+          role: 'embedding',
+          displayName: 'e',
+          state: InstallationState.installed,
+          rev: 1,
+          identity: const {'t': 1.5},
+          installedAt: DateTime.utc(2026),
+          files: const [],
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => ManifestFile(
+          path: 'e.tflite',
+          role: 'model',
+          required: true,
+          source: const {
+            'type': 'network',
+            'n': [1.5],
+          },
+          artifact: 'v2:3fa1c09be2d4417a/e.tflite',
+          sizeBytes: 1,
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('item 73: a schema of more than 15 digits is corrupt (dart2js reads '
         'it as an int it cannot hold exactly)', () {
       for (final digits in ['1000000000000000', '100000000000000000000']) {

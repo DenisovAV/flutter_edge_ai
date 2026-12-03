@@ -637,7 +637,9 @@ final class _LocationCore {
             message: '${e['message']}',
           ),
       ]);
-      pending = (r['pending'] as int?) ?? 0;
+      // Each call reports the waiting documents of its own page: the pass's
+      // count is their sum.
+      pending += (r['pending'] as int?) ?? 0;
       pendingMoves = pending;
       if (r['more'] == true) {
         final progress =

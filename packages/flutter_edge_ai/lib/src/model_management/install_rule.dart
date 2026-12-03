@@ -26,12 +26,13 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
-import 'package:flutter_edge_ai/src/model_management/storage/copy_release_journal.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
@@ -581,8 +582,8 @@ Future<void> _releaseJournaled({
 }) async {
   if (kIsWeb) return;
   try {
-    final store = ServiceRegistry.instance.copyReleaseJournal;
-    final journal = await _readJournal(store);
+    final prefs = await SharedPreferences.getInstance();
+    final journal = _readJournal(prefs);
     if (journal.isEmpty) return;
     final registry = ServiceRegistry.instance;
     final storage = await registry.fileSystemService.getModelStorageDirectory();
@@ -622,7 +623,7 @@ Future<void> _releaseJournaled({
           }
       }
     }
-    await _writeJournal(store, kept);
+    await _writeJournal(prefs, kept);
   } catch (e, stackTrace) {
     edgeAiLog('[Install] releasing replaced copies failed: $e\n$stackTrace');
   }
@@ -705,50 +706,44 @@ Future<void> _journal(String name, String copyPath) => _inJournalLane(() async {
   final stamp = await fileStamp(copyPath);
   if (stamp == null) return;
   final relative = path.relative(copyPath, from: storage);
-  final store = ServiceRegistry.instance.copyReleaseJournal;
-  final journal = (await _readJournal(store))
+  final prefs = await SharedPreferences.getInstance();
+  final journal = _readJournal(prefs)
     ..removeWhere((copy) => copy.name == name && copy.path == relative)
     ..add(_PendingCopy(name, relative, stamp.size, stamp.modifiedMs));
-  await _writeJournal(store, journal);
+  await _writeJournal(prefs, journal);
 });
 
-/// The number of entries [store] holds, for tests.
-@visibleForTesting
-Future<int> copyReleaseJournalLength(CopyReleaseJournal store) async =>
-    (await _readJournal(store)).length;
-
-Future<List<_PendingCopy>> _readJournal(CopyReleaseJournal store) async {
-  // A failed read throws: an empty journal written back over it would lose
-  // the copies it names. Only an unreadable value is dropped.
-  final raw = await store.read();
-  if (raw == null) return [];
-  final Object? entries;
+List<_PendingCopy> _readJournal(SharedPreferences prefs) {
   try {
-    entries = jsonDecode(raw);
-  } on FormatException catch (e) {
+    final raw = prefs.getString(PreferencesKeys.pendingCopyReleases);
+    if (raw == null) return [];
+    final entries = jsonDecode(raw);
+    if (entries is! List) throw FormatException('not a list', raw);
+    final journal = <_PendingCopy>[];
+    for (final entry in entries) {
+      if (_PendingCopy.tryParse(entry) case final copy?) {
+        journal.add(copy);
+      } else {
+        edgeAiLog('[Install] unreadable copy journal entry dropped: $entry');
+      }
+    }
+    return journal;
+  } on Object catch (e) {
     edgeAiLog('[Install] unreadable copy journal dropped: $e');
     return [];
   }
-  if (entries is! List) {
-    edgeAiLog('[Install] copy journal is not a list, dropped: $raw');
-    return [];
-  }
-  final journal = <_PendingCopy>[];
-  for (final entry in entries) {
-    if (_PendingCopy.tryParse(entry) case final copy?) {
-      journal.add(copy);
-    } else {
-      edgeAiLog('[Install] unreadable copy journal entry dropped: $entry');
-    }
-  }
-  return journal;
 }
 
 Future<void> _writeJournal(
-  CopyReleaseJournal store,
+  SharedPreferences prefs,
   List<_PendingCopy> journal,
-) => store.write(
-  journal.isEmpty
-      ? null
-      : jsonEncode([for (final copy in journal) copy.toJson()]),
-);
+) async {
+  if (journal.isEmpty) {
+    await prefs.remove(PreferencesKeys.pendingCopyReleases);
+  } else {
+    await prefs.setString(
+      PreferencesKeys.pendingCopyReleases,
+      jsonEncode([for (final copy in journal) copy.toJson()]),
+    );
+  }
+}

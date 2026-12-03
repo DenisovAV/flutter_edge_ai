@@ -6,19 +6,15 @@
 @TestOn('browser')
 library;
 
-import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
-import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
-import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/model.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
-import 'package:flutter_edge_ai/src/model_management/install_storage.dart';
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
@@ -43,8 +39,6 @@ void main() {
   tearDown(ServiceRegistry.reset);
 
   test('awaited activation persists the whole identity', () async {
-    // Its restores read the registry: strict mode fails one that cannot.
-    await ServiceRegistry.initialize();
     // The #468 shape: every web engine builds a FRESH manager per createModel
     // via WebModelSourceResolver.forActiveModel(), which rehydrates from prefs.
     // The old non-awaited activation let a reader in a later microtask catch
@@ -69,8 +63,6 @@ void main() {
   });
 
   test('a re-install is never observable half-applied', () async {
-    // Its restores read the registry: strict mode fails one that cannot.
-    await ServiceRegistry.initialize();
     // The variant the issue never reported and the one that is worse: on a
     // switch, prefs hold the previous identity until each key is overwritten.
     // A reader catching the write half-done sees the NEW filename against the
@@ -443,7 +435,6 @@ void main() {
 
       await ServiceRegistry.initialize(
         modelRepository: _AlwaysInstalledModelRepository(),
-        installStateStore: InMemoryInstallStateStore(),
       );
       final freshManager = WebModelManager(
         activeEmbeddingIdentityPersistence:
@@ -461,10 +452,7 @@ void main() {
         oldSpec,
       ).encode();
     final repository = _SuspendingModelRepository();
-    await ServiceRegistry.initialize(
-      modelRepository: repository,
-      installStateStore: InMemoryInstallStateStore(),
-    );
+    await ServiceRegistry.initialize(modelRepository: repository);
     final restoringManager = WebModelManager(
       activeEmbeddingIdentityPersistence: persistence,
     );
@@ -496,10 +484,7 @@ void main() {
         oldSpec,
       ).encode();
     final repository = _SuspendingModelRepository();
-    await ServiceRegistry.initialize(
-      modelRepository: repository,
-      installStateStore: InMemoryInstallStateStore(),
-    );
+    await ServiceRegistry.initialize(modelRepository: repository);
     final restoringManager = WebModelManager(
       activeEmbeddingIdentityPersistence: persistence,
     );
@@ -652,9 +637,6 @@ void main() {
   );
 
   test('a rejected web atomic write does not activate the embedder', () async {
-    // The release behaviour: a strict test rethrows the restore's failure.
-    InstallStorageTestMode.strict = false;
-    addTearDown(() => InstallStorageTestMode.strict = true);
     final persistence = _RejectedEmbeddingIdentityPersistence();
     final manager = WebModelManager(
       activeEmbeddingIdentityPersistence: persistence,
@@ -676,9 +658,6 @@ void main() {
   test(
     'web reload failure poisons shared persistence and fails closed',
     () async {
-      // The release behaviour: a strict test rethrows the restore's failure.
-      InstallStorageTestMode.strict = false;
-      addTearDown(() => InstallStorageTestMode.strict = true);
       final persistence = _RejectedEmbeddingIdentityPersistence(
         reloadFails: true,
       );
@@ -719,10 +698,7 @@ void main() {
   test('web deleteModel deletes storage without clearing identity', () async {
     final spec = _embeddingSpec('web-storage-only-delete');
     final repository = _TrackingModelRepository();
-    await ServiceRegistry.initialize(
-      modelRepository: repository,
-      installStateStore: InMemoryInstallStateStore(),
-    );
+    await ServiceRegistry.initialize(modelRepository: repository);
     final persistence = _MemoryEmbeddingIdentityPersistence()
       ..encodedRecord = ActiveEmbeddingIdentityRecord.fromSpec(spec).encode();
     final manager = WebModelManager(
@@ -774,216 +750,6 @@ void main() {
     final freshManager = WebModelManager();
     await freshManager.ensureInitialized();
     expect(freshManager.activeEmbeddingModel, isNull);
-  });
-
-  test('item 37: in strict mode a plain record whose deletion fails is '
-      'the restore\'s failure, not a notice', () async {
-    final records = _FailingDeletes(SharedPreferencesModelRepository());
-    await ServiceRegistry.initialize(
-      modelRepository: records,
-      installStateStore: SharedPreferencesInstallStateStore(),
-    );
-    final repository = ServiceRegistry.instance.modelRepository;
-    final modelSource = ModelSource.network('https://x/emb.tflite');
-    final tokenizerSource = ModelSource.network('https://x/tok.model');
-    for (final (id, source) in [
-      ('emb.tflite', modelSource),
-      ('tok.model', tokenizerSource),
-    ]) {
-      await repository.saveModel(
-        repo.ModelInfo(
-          id: id,
-          source: source,
-          installedAt: DateTime(2026),
-          sizeBytes: -1,
-          type: repo.ModelType.embedding,
-          hasLoraWeights: false,
-        ),
-      );
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingFilename,
-      'emb.tflite',
-    );
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingTokenizerFilename,
-      'tok.model',
-    );
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingSource,
-      modelSource.encode(),
-    );
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingTokenizerSource,
-      tokenizerSource.encode(),
-    );
-
-    records.failing.add('tok.model');
-    expect(InstallStorageTestMode.strict, isTrue);
-    // The deletion's own error reaches the test (item 44).
-    await expectLater(
-      WebModelManager().ensureInitialized(),
-      throwsA(
-        isA<StateError>().having(
-          (e) => e.message,
-          'message',
-          'delete of tok.model refused',
-        ),
-      ),
-    );
-  });
-
-  test('item 35: a pre-namespacing embedding tokenizer whose plain record '
-      'cannot be deleted restores on the namespaced record and writes no '
-      'identity record; the next start deletes the plain one', () async {
-    // Outside strict mode: a strict test gets the failure itself (item 37).
-    InstallStorageTestMode.strict = false;
-    addTearDown(() => InstallStorageTestMode.strict = true);
-    final records = _FailingDeletes(SharedPreferencesModelRepository());
-    await ServiceRegistry.initialize(
-      modelRepository: records,
-      installStateStore: SharedPreferencesInstallStateStore(),
-    );
-    final repository = ServiceRegistry.instance.modelRepository;
-    final modelSource = ModelSource.network('https://x/emb.tflite');
-    final tokenizerSource = ModelSource.network('https://x/tok.model');
-    for (final (id, source) in [
-      ('emb.tflite', modelSource),
-      ('tok.model', tokenizerSource),
-    ]) {
-      await repository.saveModel(
-        repo.ModelInfo(
-          id: id,
-          source: source,
-          installedAt: DateTime(2026),
-          sizeBytes: -1,
-          type: repo.ModelType.embedding,
-          hasLoraWeights: false,
-        ),
-      );
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingFilename,
-      'emb.tflite',
-    );
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingTokenizerFilename,
-      'tok.model',
-    );
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingSource,
-      modelSource.encode(),
-    );
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingTokenizerSource,
-      tokenizerSource.encode(),
-    );
-
-    records.failing.add('tok.model');
-    final manager = WebModelManager();
-    await manager.ensureInitialized();
-    expect(manager.activeEmbeddingModel, isNotNull);
-    expect(await repository.isInstalled('emb__tok.model'), isTrue);
-    expect(await repository.isInstalled('tok.model'), isTrue);
-    expect(
-      prefs.getString(PreferencesKeys.activeEmbeddingTokenizerFilename),
-      'tok.model',
-    );
-    expect(
-      prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
-      isNull,
-    );
-
-    records.failing.clear();
-    final next = WebModelManager();
-    await next.ensureInitialized();
-    expect(next.activeEmbeddingModel, isNotNull);
-    expect(await repository.isInstalled('tok.model'), isFalse);
-    // Now the restore writes its identity record, on the namespaced name.
-    expect(
-      ActiveEmbeddingIdentityRecord.tryDecode(
-        prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
-      )?.tokenizerFilename,
-      'emb__tok.model',
-    );
-  });
-  test('item 45: a plain tokenizer record left by item 35, then a '
-      're-activation in the session: the next start, on the identity '
-      'record, deletes it', () async {
-    // Outside strict mode: a strict test gets the failure itself (item 37).
-    InstallStorageTestMode.strict = false;
-    addTearDown(() => InstallStorageTestMode.strict = true);
-    final records = _FailingDeletes(SharedPreferencesModelRepository());
-    await ServiceRegistry.initialize(
-      modelRepository: records,
-      installStateStore: SharedPreferencesInstallStateStore(),
-    );
-    final repository = ServiceRegistry.instance.modelRepository;
-    final modelSource = ModelSource.network('https://x/emb.tflite');
-    final tokenizerSource = ModelSource.network('https://x/tok.model');
-    for (final (id, source) in [
-      ('emb.tflite', modelSource),
-      ('tok.model', tokenizerSource),
-    ]) {
-      await repository.saveModel(
-        repo.ModelInfo(
-          id: id,
-          source: source,
-          installedAt: DateTime(2026),
-          sizeBytes: -1,
-          type: repo.ModelType.embedding,
-          hasLoraWeights: false,
-        ),
-      );
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingFilename,
-      'emb.tflite',
-    );
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingTokenizerFilename,
-      'tok.model',
-    );
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingSource,
-      modelSource.encode(),
-    );
-    await prefs.setString(
-      PreferencesKeys.activeEmbeddingTokenizerSource,
-      tokenizerSource.encode(),
-    );
-
-    records.failing.add('tok.model');
-    final manager = WebModelManager();
-    await manager.ensureInitialized();
-    expect(manager.activeEmbeddingModel, isNotNull);
-    expect(await repository.isInstalled('emb__tok.model'), isTrue);
-    expect(await repository.isInstalled('tok.model'), isTrue);
-    expect(
-      prefs.getString(PreferencesKeys.activeEmbeddingTokenizerFilename),
-      'tok.model',
-    );
-    expect(
-      prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
-      isNull,
-    );
-
-    // The same session activates it again: an identity record is written.
-    await manager.setActiveEmbeddingModel(
-      manager.activeEmbeddingModel! as EmbeddingModelSpec,
-    );
-    expect(
-      prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
-      isNotNull,
-    );
-    records.failing.clear();
-    final next = WebModelManager();
-    await next.ensureInitialized();
-    expect(next.activeEmbeddingModel, isNotNull);
-    expect(await repository.isInstalled('tok.model'), isFalse);
   });
 }
 
@@ -1175,34 +941,4 @@ final class _TrackingModelRepository extends _SuspendingModelRepository {
   Future<void> deleteModel(String id) async {
     deletedIds.add(id);
   }
-}
-
-/// Records whose deletion fails for the ids in [failing].
-final class _FailingDeletes implements repo.ModelRepository {
-  _FailingDeletes(this.inner);
-  final repo.ModelRepository inner;
-  final Set<String> failing = {};
-
-  @override
-  Future<void> deleteModel(String id) async {
-    if (failing.contains(id)) throw StateError('delete of $id refused');
-    await inner.deleteModel(id);
-  }
-
-  @override
-  Future<void> saveModel(repo.ModelInfo info) => inner.saveModel(info);
-  @override
-  Future<repo.ModelInfo?> loadModel(String id) => inner.loadModel(id);
-  @override
-  Future<List<repo.ModelInfo>> listInstalled() => inner.listInstalled();
-  @override
-  Future<bool> isInstalled(String id) => inner.isInstalled(id);
-  @override
-  Future<List<String>> listUnknownRecordFileNames() =>
-      inner.listUnknownRecordFileNames();
-  @override
-  Future<List<String>> listUnknownRecordOwnedFileNames() =>
-      inner.listUnknownRecordOwnedFileNames();
-  @override
-  Future<bool> isUnknownRecord(String id) => inner.isUnknownRecord(id);
 }

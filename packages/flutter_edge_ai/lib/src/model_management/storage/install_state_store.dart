@@ -14,8 +14,6 @@
 /// - C6: a failed write throws [InstallStateWriteException], never returns
 ///   quietly. The key is then indeterminate.
 /// - C7: every key is stored under [installStateNamespace].
-/// - C8: at most [maxValueLength] UTF-16 code units per value and
-///   [maxNamespaceLength] for the whole namespace (keys and values).
 ///
 /// Keys passed in are relative to the namespace.
 library;
@@ -25,12 +23,6 @@ import 'package:meta/meta.dart';
 /// The prefix of every key the store writes (C7). 2.8 never reads or deletes
 /// a key under it.
 const String installStateNamespace = 'fea_v2_';
-
-/// C8: the largest value, in UTF-16 code units (localStorage counts those).
-const int maxValueLength = 256 * 1024;
-
-/// C8: the whole namespace, keys and values, in UTF-16 code units.
-const int maxNamespaceLength = 2 * 1024 * 1024;
 
 /// See the library documentation.
 abstract interface class InstallStateStore {
@@ -44,7 +36,7 @@ abstract interface class InstallStateStore {
   Future<Map<String, String>> readPrefix(String prefix);
 
   /// Stores [value] under [key]: the whole old value or the whole new one
-  /// survives a kill (C3). Throws [InstallStateWriteException] (C6, C8).
+  /// survives a kill (C3). Throws [InstallStateWriteException] (C6).
   Future<void> put(String key, String value);
 
   /// Removes [key]; removing an absent key succeeds. Throws
@@ -56,7 +48,7 @@ abstract interface class InstallStateStore {
   Future<void> barrier();
 }
 
-/// A write the store could not complete (C6), or one C8 refuses. The key is
+/// A write the store could not complete (C6). The key is
 /// indeterminate afterwards: it may hold the old value or the new one.
 final class InstallStateWriteException implements Exception {
   InstallStateWriteException(this.key, this.message, {this.cause});
@@ -74,39 +66,6 @@ final class InstallStateWriteException implements Exception {
   String toString() =>
       'InstallStateWriteException($key): $message'
       '${cause == null ? '' : ' ($cause)'}';
-}
-
-/// Checks C8 for a write of [value] under [key] into a namespace whose other
-/// keys and values take [othersLength] code units. Throws
-/// [InstallStateWriteException]. A write no longer than the value it
-/// replaces ([previousLength], measured as [storedLength] is) grows nothing
-/// and is never refused: a manifest losing a file must be writable in a
-/// namespace already at its limit.
-void checkInstallStateBudget(
-  String key,
-  String value,
-  int othersLength, {
-  int? storedLength,
-  int? previousLength,
-}) {
-  final stored = storedLength ?? value.length;
-  if (previousLength != null && stored <= previousLength) return;
-  if (stored > maxValueLength) {
-    throw InstallStateWriteException(
-      key,
-      'value of $stored code units exceeds the per-value limit of '
-      '$maxValueLength',
-    );
-  }
-  final total =
-      othersLength + installStateNamespace.length + key.length + stored;
-  if (total > maxNamespaceLength) {
-    throw InstallStateWriteException(
-      key,
-      'the $installStateNamespace namespace would take $total code units, '
-      'over its limit of $maxNamespaceLength',
-    );
-  }
 }
 
 /// The store of web `none` mode and of tests: a map, lost with the process.
@@ -134,17 +93,6 @@ final class InMemoryInstallStateStore implements InstallStateStore {
 
   @override
   Future<void> put(String key, String value) async {
-    var others = 0;
-    for (final MapEntry(key: k, value: v) in _values.entries) {
-      if (k == key) continue;
-      others += installStateNamespace.length + k.length + v.length;
-    }
-    checkInstallStateBudget(
-      key,
-      value,
-      others,
-      previousLength: _values[key]?.length,
-    );
     _values[key] = value;
   }
 

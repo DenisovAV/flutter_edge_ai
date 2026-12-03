@@ -142,18 +142,6 @@ final class ManifestFile {
       return false;
     }
   }
-
-  ManifestFile copyWith({int? sizeBytes, Map<String, Object?>? record}) =>
-      ManifestFile(
-        path: path,
-        role: role,
-        required: required,
-        source: source,
-        artifact: artifact,
-        sizeBytes: sizeBytes ?? this.sizeBytes,
-        sha256: sha256,
-        record: record ?? this.record,
-      );
 }
 
 /// A catalog pin: the package catalog and the variant an installation came
@@ -211,12 +199,6 @@ final class InstallationManifest {
   /// The installations a legacy holder keeps a companion for (Q4).
   final List<String>? legacyHolderFor;
 
-  /// Whether this manifest adopted 2.8 records no identity named, as a
-  /// `legacy` manifest or one damaged since (Q4 holders aside): what an exact
-  /// manifest of the same files replaces, and what a directory's new member
-  /// joins.
-  bool get adopted => identity == null && legacyHolderFor == null;
-
   Map<String, Object?> toJson() => {
     'schema': manifestSchema,
     'installationId': installationId,
@@ -234,26 +216,6 @@ final class InstallationManifest {
   };
 
   String encode() => jsonEncode(toJson());
-
-  InstallationManifest copyWith({
-    InstallationState? state,
-    int? rev,
-    List<ManifestFile>? files,
-    Map<String, Object?>? identity,
-  }) => InstallationManifest(
-    installationId: installationId,
-    role: role,
-    displayName: displayName,
-    state: state ?? this.state,
-    rev: rev ?? this.rev,
-    publishedBy: publishedBy,
-    catalog: catalog,
-    identity: identity ?? this.identity,
-    installedAt: installedAt,
-    files: files ?? this.files,
-    ownsDirectory: ownsDirectory,
-    legacyHolderFor: legacyHolderFor,
-  );
 
   /// The manifest in [json], stored under [installationId]; null when it is
   /// not a manifest of this release.
@@ -333,29 +295,20 @@ final class InstallationManifest {
   }
 }
 
-/// The store marker, written last by migration (10.1). With it present,
-/// migration has run to its end on this store.
+/// The store marker `{"schema": 1}`, written last by migration (10.1).
+/// With it present, migration has run to its end on this store.
 final class StoreMarker {
-  const StoreMarker({required this.schema, required this.steps});
+  const StoreMarker({required this.schema});
 
   final int schema;
 
-  /// How many of the migration steps this release knows have run (design
-  /// 13 in the PR 1 clarifications): a later PR adds a step to stores PR 1
-  /// already marked by raising [migrationSteps]; a store whose marker is
-  /// below it runs the steps it lacks.
-  final int steps;
-
-  String encode() => jsonEncode({'schema': schema, 'steps': steps});
+  String encode() => jsonEncode({'schema': schema});
 
   static StoreMarker? tryDecode(String? raw) {
     if (raw == null) return null;
     try {
-      if (jsonDecode(raw) case {
-        'schema': final int schema,
-        'steps': final int steps,
-      }) {
-        return StoreMarker(schema: schema, steps: steps);
+      if (jsonDecode(raw) case {'schema': final int schema}) {
+        return StoreMarker(schema: schema);
       }
     } on FormatException {
       return null;
@@ -363,10 +316,6 @@ final class StoreMarker {
     return null;
   }
 }
-
-/// The migration steps this release runs on a store (see [StoreMarker]):
-/// 1, adoption in place of the four old roles (10.1).
-const int migrationSteps = 1;
 
 /// What a manifest key holds (design 4.7).
 sealed class StoredManifest {
@@ -516,12 +465,6 @@ const Set<String> _knownArtifactKinds = {
   'cache',
 };
 
-/// The directory of an installation under the v2 root's `installs/`, and
-/// the prefix of its `v2:`/`none:` keys: the 16 hex digits of its id, with
-/// no role and no `:`, which Windows refuses in a path segment.
-String installationDirectoryName(String installationId) =>
-    installationId.substring(installationId.indexOf(':') + 1);
-
 /// Whether [path] is a safe relative path: `/`-separated, not empty, no
 /// empty, `.` or `..` segment, no backslash, no NUL, not absolute.
 bool isSafeRelativePath(String path) {
@@ -541,7 +484,7 @@ bool isSafeRelativePath(String path) {
 /// Whether [key] is an artifact key of a form this release writes or reads
 /// (design 4.2):
 /// - `v2:<16 hex>/<relative path>`, `none:<16 hex>/<path>`
-///   ([installationDirectoryName]);
+///   (the 16 hex digits of its id);
 /// - `legacy:<relative path>`;
 /// - `bundle:<resource name>`;
 /// - `app:<absolute path>` (on the web, the URL a `fromFile` names);

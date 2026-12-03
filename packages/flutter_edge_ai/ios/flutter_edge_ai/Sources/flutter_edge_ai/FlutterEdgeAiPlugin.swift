@@ -26,30 +26,6 @@ public class FlutterEdgeAiPlugin: NSObject, FlutterPlugin {
                                message: "Resource not found in bundle: \(resourceName)",
                                details: nil))
           }
-        } else if call.method == "setExcludedFromBackup" {
-          // Install storage v2 (core 2.9.0): the v2 root is excluded from
-          // iCloud and Finder backups. A failure is reported to Dart.
-          guard let args = call.arguments as? [String: Any],
-                let path = args["path"] as? String else {
-            result(FlutterError(code: "INVALID_ARGS",
-                               message: "path is required",
-                               details: nil))
-            return
-          }
-          var url = URL(fileURLWithPath: path, isDirectory: true)
-          var values = URLResourceValues()
-          values.isExcludedFromBackup = true
-          do {
-            try url.setResourceValues(values)
-            result(nil)
-          } catch {
-            let nsError = error as NSError
-            result(FlutterError(code: "BACKUP_EXCLUSION_FAILED",
-                               message: error.localizedDescription,
-                               details: ["path": path,
-                                         "domain": nsError.domain,
-                                         "code": nsError.code]))
-          }
         } else {
           result(FlutterMethodNotImplemented)
         }

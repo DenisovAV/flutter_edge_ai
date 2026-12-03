@@ -1,9 +1,5 @@
-import 'dart:convert';
-
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/infrastructure/checked_prefs_writes.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
-import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// [InstallStateStore] over SharedPreferences, on every platform but web
@@ -36,10 +32,13 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
     await _store;
   }
 
-  /// A value of another type is said, as by [readPrefix], and read as
-  /// absent; the marker key included.
+  /// A value of another type under the namespace was not written by this
+  /// store (C7): it reads as absent.
   @override
-  Future<String?> read(String key) async => _string(await _store, _full(key));
+  Future<String?> read(String key) async {
+    final value = (await _store).get(_full(key));
+    return value is String ? value : null;
+  }
 
   @override
   Future<Map<String, String>> readPrefix(String prefix) async {
@@ -48,60 +47,14 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
     return {
       for (final key in prefs.getKeys())
         if (key.startsWith(full))
-          key.substring(installStateNamespace.length): ?_string(prefs, key),
+          if (prefs.get(key) case final String value)
+            key.substring(installStateNamespace.length): value,
     };
   }
-
-  /// Keys already reported by [_string].
-  final Set<String> _reported = {};
-
-  /// The value of the full [key]; null when it is absent, or for a value of
-  /// another type: C7
-  /// makes the namespace this store's, so such a value was not written by
-  /// it. It is said once per key (release builds too) and left as it is;
-  /// every other key reads on, so one stray value costs no start.
-  String? _string(SharedPreferences prefs, String key) {
-    final value = prefs.get(key);
-    if (value == null || value is String) return value as String?;
-    if (_reported.add(key)) {
-      restoreNotice(
-        'install storage: SharedPreferences key $key, in the '
-        '$installStateNamespace namespace, holds a ${value.runtimeType}, not '
-        'a String; it is left as it is and read as absent',
-      );
-    }
-    return null;
-  }
-
-  /// C8 counts what the backend stores. localStorage (web) keeps each value
-  /// JSON-encoded under the plugin's `flutter.` prefix; natively the key and
-  /// the value.
-  static int _stored(String fullKey, String value) => kIsWeb
-      ? 'flutter.'.length + fullKey.length + jsonEncode(value).length
-      : fullKey.length + value.length;
 
   @override
   Future<void> put(String key, String value) async {
     final prefs = await _store;
-    var others = 0;
-    for (final k in prefs.getKeys()) {
-      if (!k.startsWith(installStateNamespace) || k == _full(key)) continue;
-      // A value of another type takes room too: its text measures it.
-      others += _stored(k, _string(prefs, k) ?? '${prefs.get(k)}');
-    }
-    final overhead = installStateNamespace.length + key.length;
-    // checkInstallStateBudget counts namespace + key + value; give it this
-    // backend's measure of the value, and of the one it replaces.
-    final previous = prefs.get(_full(key));
-    checkInstallStateBudget(
-      key,
-      value,
-      others,
-      storedLength: _stored(_full(key), value) - overhead,
-      previousLength: previous is String
-          ? _stored(_full(key), previous) - overhead
-          : null,
-    );
     try {
       await checkedSetString(prefs, _full(key), value);
     } on PrefsWriteException catch (e) {

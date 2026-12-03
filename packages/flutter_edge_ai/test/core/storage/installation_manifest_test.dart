@@ -299,10 +299,10 @@ void main() {
       'stores each manifest under inst_<id>, the marker under store',
       () async {
         await store.put(_manifest());
-        await store.writeMarker(const StoreMarker(schema: 1, steps: 1));
+        await store.writeMarker(const StoreMarker(schema: 1));
         expect(state.snapshot.keys, unorderedEquals(['inst_$_id', 'store']));
+        expect(state.snapshot['store'], '{"schema":1}');
         expect((await store.readMarker())!.schema, 1);
-        expect((await store.readMarker())!.steps, 1);
         expect(await store.read(_id), isA<OwnManifest>());
         await store.delete(_id);
         expect(await store.read(_id), isNull);

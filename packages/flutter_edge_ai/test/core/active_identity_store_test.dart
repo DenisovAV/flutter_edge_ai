@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
-import 'package:flutter_edge_ai/src/infrastructure/checked_prefs_writes.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
@@ -135,31 +134,6 @@ void main() {
           ActiveIdentityKind.tts,
         )?[PreferencesKeys.activeTtsName],
         'matcha',
-      );
-    });
-
-    test('item 32: a write the platform refuses throws PrefsWriteException '
-        '(a StateError) and leaves the old keys', () async {
-      final prefs = _SetRefusedPrefs();
-      prefs.values[PreferencesKeys.activeTtsName] = 'old';
-      await expectLater(
-        ActiveIdentityStore.write(prefs, ActiveIdentityKind.tts, {
-          PreferencesKeys.activeTtsName: 'matcha',
-        }),
-        throwsA(
-          isA<PrefsWriteException>()
-              .having((e) => e, 'a StateError', isA<StateError>())
-              .having((e) => e.key, 'key', ActiveIdentityKind.tts.key),
-        ),
-      );
-      expect(prefs.reloads, 1);
-      // The older release's key stays: it still names the identity.
-      expect(
-        ActiveIdentityStore.read(
-          prefs,
-          ActiveIdentityKind.tts,
-        )?[PreferencesKeys.activeTtsName],
-        'old',
       );
     });
 
@@ -433,27 +407,6 @@ class _RemoveRefusedPrefs implements SharedPreferences {
     }
     return false;
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Preferences whose `setString` reports failure without throwing.
-class _SetRefusedPrefs implements SharedPreferences {
-  final Map<String, String> values = {};
-  int reloads = 0;
-
-  @override
-  String? getString(String key) => values[key];
-
-  @override
-  Future<bool> setString(String key, String value) async => false;
-
-  @override
-  Future<bool> remove(String key) async => values.remove(key) != null;
-
-  @override
-  Future<void> reload() async => reloads++;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

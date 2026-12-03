@@ -2,7 +2,6 @@
 // rule): the embedder load surfaces the lookup's own error, so a broken
 // repository is not reported as a missing model.
 
-import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -85,10 +84,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     ServiceRegistry.reset();
     repository = _FlakyRepository();
-    await ServiceRegistry.initialize(
-      modelRepository: repository,
-      installStateStore: InMemoryInstallStateStore(),
-    );
+    await ServiceRegistry.initialize(modelRepository: repository);
     EmbeddingRegistry.instance.reset();
   });
 

@@ -28,12 +28,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
-import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
-import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
-import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
     show activateInstalledModel;
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
@@ -589,108 +586,6 @@ void main() {
     });
   });
 
-  group('install storage on the web (PR 1 review, item 21)', () {
-    Future<List<InstallationManifest>> manifests() async => [
-      for (final stored
-          in await ServiceRegistry.instance.installStorage.manifests.readAll())
-        if (stored case OwnManifest(:final manifest)) manifest,
-    ];
-
-    test('cacheApi: an install gets its manifest, keyed by its Cache API '
-        'entry; an uninstall drops it', () async {
-      await start(WebStorageMode.cacheApi);
-      final url = _url([1, 2, 3]);
-      final name = _nameOf(url);
-      await _installLlm(url, name);
-      final m = (await manifests()).single;
-      expect(m.state, InstallationState.installed);
-      expect(
-        m.files.single.artifact,
-        'cache:$_cacheName|${Uri.encodeComponent(UrlUtils.normalizeUrl(url))}',
-      );
-      await FlutterEdgeAi.uninstallModel(name);
-      expect(await manifests(), isEmpty);
-    });
-
-    test('streaming: the key is the OPFS root file', () async {
-      await start(WebStorageMode.streaming);
-      final url = _url([4, 5, 6]);
-      final name = _nameOf(url);
-      await _installLlm(url, name);
-      expect((await manifests()).single.files.single.artifact, 'opfs:$name');
-      await FlutterEdgeAi.uninstallModel(name);
-    });
-
-    test('item 32: a record deletion that fails after its manifest let it '
-        'go: the failed uninstall adopts the record, nothing left for '
-        'reconciliation', () async {
-      await _reset(_cacheName.toJS, _mark.toJS).toDart;
-      SharedPreferences.setMockInitialValues({});
-      ServiceRegistry.reset();
-      final records = _FailingDeletes(SharedPreferencesModelRepository());
-      await ServiceRegistry.initialize(
-        webStorageMode: WebStorageMode.cacheApi,
-        modelRepository: records,
-        installStateStore: SharedPreferencesInstallStateStore(),
-      );
-      FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
-      EmbeddingRegistry.instance.registerAll([const _Backend()]);
-      await FlutterEdgeAi.installEmbedder()
-          .modelFromNetwork(_url([90, 91], extension: 'tflite'))
-          .tokenizerFromNetwork(_url([92, 93], extension: 'model'))
-          .install();
-      final tokenizer = FlutterEdgeAiPlugin
-          .instance
-          .modelManager
-          .activeEmbeddingModel!
-          .files
-          .last
-          .filename;
-      records.failing.add(tokenizer);
-      // The web manager reports the removal's own error, as it did in 2.8.
-      await expectLater(
-        FlutterEdgeAi.uninstallEmbedder(),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            'delete of '
-                '$tokenizer refused',
-          ),
-        ),
-      );
-      expect(await records.isInstalled(tokenizer), isTrue);
-      expect(
-        (await manifests()).where(
-          (m) => m.files.any((f) => f.path == tokenizer),
-        ),
-        isNotEmpty,
-      );
-      expect(await ServiceRegistry.instance.installStorage.check(), isEmpty);
-    });
-
-    test('clearActive* runs the strict check on the web too', () async {
-      await start(WebStorageMode.cacheApi);
-      await _installLlm(_url([7, 8]), '${_mark}_c.litertlm');
-      // A record written past the bookkeeping.
-      await (ServiceRegistry.instance.modelRepository as dynamic).inner
-          .saveModel(
-            repo.ModelInfo(
-              id: '${_mark}_sneaky.litertlm',
-              source: ModelSource.network('https://models.test/sneaky'),
-              installedAt: DateTime(2026),
-              sizeBytes: 1,
-              type: repo.ModelType.inference,
-              hasLoraWeights: false,
-            ),
-          );
-      await expectLater(
-        FlutterEdgeAi.clearActiveInferenceIdentity(),
-        throwsStateError,
-      );
-    });
-  });
-
   group('WebStorageMode.streaming', () {
     setUp(() => start(WebStorageMode.streaming));
 
@@ -898,7 +793,6 @@ void main() {
       await ServiceRegistry.initialize(
         webStorageMode: WebStorageMode.streaming,
         modelRepository: records,
-        installStateStore: InMemoryInstallStateStore(),
       );
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
       const name = '${_mark}_record_first.litertlm';
@@ -906,21 +800,9 @@ void main() {
       await _installLlm(older, name);
 
       records.failNextDelete();
-      // Item 40: the install's own error, naming the file and the way out,
-      // with the store's failure as its cause.
       await expectLater(
         _installLlm(_url([9, 9, 9, 9, 9]), name),
-        throwsA(
-          isA<ModelStorageException>()
-              .having((e) => e.cause, 'cause', isA<StateError>())
-              .having(
-                (e) => e.message,
-                'message',
-                'Failed to replace $name before its download: the '
-                    'installed file was not touched; the next start '
-                    'reconciles the bookkeeping. Retry the install.',
-              ),
-        ),
+        throwsA(isA<StateError>()),
       );
       expect(((await recordOf(name))!.source as NetworkSource).url, older);
       expect(await _opfsBytes(name), 3, reason: 'the file the record names');
@@ -1009,35 +891,4 @@ final class _Pass extends EmbeddingPass {
 
   @override
   Future<void> close() async {}
-}
-
-/// Records whose deletion fails for the ids in [failing], as a write the
-/// platform refuses would.
-final class _FailingDeletes implements repo.ModelRepository {
-  _FailingDeletes(this.inner);
-  final repo.ModelRepository inner;
-  final Set<String> failing = {};
-
-  @override
-  Future<void> deleteModel(String id) async {
-    if (failing.contains(id)) throw StateError('delete of $id refused');
-    await inner.deleteModel(id);
-  }
-
-  @override
-  Future<void> saveModel(repo.ModelInfo info) => inner.saveModel(info);
-  @override
-  Future<repo.ModelInfo?> loadModel(String id) => inner.loadModel(id);
-  @override
-  Future<List<repo.ModelInfo>> listInstalled() => inner.listInstalled();
-  @override
-  Future<bool> isInstalled(String id) => inner.isInstalled(id);
-  @override
-  Future<List<String>> listUnknownRecordFileNames() =>
-      inner.listUnknownRecordFileNames();
-  @override
-  Future<List<String>> listUnknownRecordOwnedFileNames() =>
-      inner.listUnknownRecordOwnedFileNames();
-  @override
-  Future<bool> isUnknownRecord(String id) => inner.isUnknownRecord(id);
 }

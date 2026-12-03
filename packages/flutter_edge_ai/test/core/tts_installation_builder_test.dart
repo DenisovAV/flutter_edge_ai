@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -265,10 +264,7 @@ void main() {
       // If listInstalled() throws, _getProtectedFiles must NOT swallow it and
       // return a partial (active-only / empty) keep-set — cleanupStorage() would
       // then delete installed models it should protect. The failure must abort.
-      await ServiceRegistry.initialize(
-        modelRepository: _ThrowingRepository(),
-        installStateStore: InMemoryInstallStateStore(),
-      );
+      await ServiceRegistry.initialize(modelRepository: _ThrowingRepository());
 
       await expectLater(
         FlutterEdgeAi.getOrphanedFiles(),

@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_edge_ai/src/infrastructure/checked_prefs_writes.dart';
 import 'package:flutter_edge_ai/src/services/protected_files_registry.dart';
 
 /// Protected files registry using SharedPreferences
@@ -58,8 +57,8 @@ class SharedPreferencesProtectedRegistry implements ProtectedFilesRegistry {
   @override
   Future<void> clearAll() async {
     final prefs = await _prefsProvider();
-    await checkedRemove(prefs, _protectedKey);
-    await checkedRemove(prefs, _externalPathsKey);
+    await prefs.remove(_protectedKey);
+    await prefs.remove(_externalPathsKey);
   }
 
   @override
@@ -100,7 +99,7 @@ class SharedPreferencesProtectedRegistry implements ProtectedFilesRegistry {
       return list.cast<String>().toSet();
     } catch (e) {
       // Corrupted data, reset
-      await checkedRemove(prefs, _protectedKey);
+      await prefs.remove(_protectedKey);
       return {};
     }
   }
@@ -111,7 +110,7 @@ class SharedPreferencesProtectedRegistry implements ProtectedFilesRegistry {
     Set<String> files,
   ) async {
     final json = jsonEncode(files.toList());
-    await checkedSetString(prefs, _protectedKey, json);
+    await prefs.setString(_protectedKey, json);
   }
 
   /// Gets map of external paths
@@ -124,7 +123,7 @@ class SharedPreferencesProtectedRegistry implements ProtectedFilesRegistry {
       return map.cast<String, String>();
     } catch (e) {
       // Corrupted data, reset
-      await checkedRemove(prefs, _externalPathsKey);
+      await prefs.remove(_externalPathsKey);
       return {};
     }
   }
@@ -135,6 +134,6 @@ class SharedPreferencesProtectedRegistry implements ProtectedFilesRegistry {
     Map<String, String> paths,
   ) async {
     final json = jsonEncode(paths);
-    await checkedSetString(prefs, _externalPathsKey, json);
+    await prefs.setString(_externalPathsKey, json);
   }
 }

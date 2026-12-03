@@ -347,6 +347,33 @@ void main() {
       expect(classifyManifest(_id, later), isA<ForeignManifest>());
     });
 
+    test('item 69: a shape failure names its field', () {
+      for (final (field, mutate)
+          in <(String, Map<String, dynamic> Function(Map<String, dynamic>))>[
+            ('schema', (j) => {...j, 'schema': '1'}),
+            ('installationId', (j) => {...j, 'installationId': 'x'}),
+            ('role', (j) => {...j, 'role': 7}),
+            ('files', (j) => {...j, 'files': 'none'}),
+            (
+              'files[0].artifact',
+              (j) => {
+                ...j,
+                'files': [
+                  {'artifact': 'nokind'},
+                ],
+              },
+            ),
+          ]) {
+        final raw = jsonEncode(mutate(json()));
+        final stored = classifyManifest(_id, raw);
+        expect(
+          (stored as CorruptManifest).reason,
+          'shape: $field',
+          reason: field,
+        );
+      }
+    });
+
     for (final schema in [0, -1]) {
       test('corrupt: schema $schema, which no release wrote', () {
         expect(

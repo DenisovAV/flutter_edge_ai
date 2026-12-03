@@ -59,6 +59,7 @@ final class ManifestFile {
   final bool required;
 
   /// The source, in the 2.8 record's form: `{"type": "network", "url": …}`.
+  /// Unmodifiable, shallowly: a nested value is the one decoded.
   final Map<String, Object?> source;
 
   /// Where the bytes are ([isArtifactKey]).
@@ -143,7 +144,8 @@ final class InstallationManifest {
   /// Nothing in this PR writes or compares it.
   final int rev;
 
-  /// The role-typed identity that rebuilds the spec.
+  /// The role-typed identity that rebuilds the spec. Unmodifiable,
+  /// shallowly: a nested value is the one decoded.
   final Map<String, Object?>? identity;
   final DateTime installedAt;
   final List<ManifestFile> files;
@@ -367,9 +369,10 @@ StoredManifest classifyManifest(String installationId, String raw) {
   if (decoded is! Map<String, dynamic>) {
     return CorruptManifest(installationId, raw, 'not an object');
   }
-  final shared = _sharedShape(decoded, raw, installationId);
-  if (shared == null) {
-    return CorruptManifest(installationId, raw, 'not of the manifest shape');
+  final shape = _sharedShape(decoded, raw, installationId);
+  final artifacts = shape.artifacts;
+  if (artifacts == null) {
+    return CorruptManifest(installationId, raw, 'shape: ${shape.reason}');
   }
   final schema = decoded['schema'] as int;
   // Only a later schema is a later release's: 0 or below never was one.
@@ -379,9 +382,9 @@ StoredManifest classifyManifest(String installationId, String raw) {
   final known =
       schema == manifestSchema &&
       knownManifestRoles.contains(decoded['role']) &&
-      shared.artifacts.every((a) => _knownArtifactKinds.contains(_kindOf(a)));
+      artifacts.every((a) => _knownArtifactKinds.contains(_kindOf(a)));
   if (!known) {
-    return ForeignManifest(installationId, raw, artifacts: shared.artifacts);
+    return ForeignManifest(installationId, raw, artifacts: artifacts);
   }
   if (!_onlyIntegerNumbers(raw)) {
     return CorruptManifest(
@@ -406,33 +409,39 @@ StoredManifest classifyManifest(String installationId, String raw) {
 /// its string `role`, and `files` whose entries each name an `artifact` of
 /// the `<kind>:<value>` form. A later schema's own rules (rev, paths, its
 /// kinds' grammar) are its own; schema 1's are checked by
-/// [InstallationManifest.tryParse].
-({List<String> artifacts})? _sharedShape(
+/// [InstallationManifest.parse]. Null artifacts with the failing field
+/// otherwise.
+({List<String>? artifacts, String? reason}) _sharedShape(
   Map<String, dynamic> json,
   String raw,
   String installationId,
 ) {
+  ({List<String>? artifacts, String? reason}) bad(String field) =>
+      (artifacts: null, reason: field);
   final role = json['role'];
   final files = json['files'];
   if (json['schema'] is! int ||
-      !_isIntegerText(_topLevelNumberText(raw, 'schema')) ||
-      json['installationId'] != installationId ||
-      !isInstallationId(installationId) ||
-      role is! String ||
-      !installationId.startsWith('$role:') ||
-      files is! List) {
-    return null;
+      !_isIntegerText(_topLevelNumberText(raw, 'schema'))) {
+    return bad('schema');
   }
+  if (json['installationId'] != installationId ||
+      !isInstallationId(installationId)) {
+    return bad('installationId');
+  }
+  if (role is! String || !installationId.startsWith('$role:')) {
+    return bad('role');
+  }
+  if (files is! List) return bad('files');
   final artifacts = <String>[];
-  for (final file in files) {
+  for (final (index, file) in files.indexed) {
     if (file is! Map ||
         file['artifact'] is! String ||
         !_anyKindKey.hasMatch(file['artifact'] as String)) {
-      return null;
+      return bad('files[$index].artifact');
     }
     artifacts.add(file['artifact'] as String);
   }
-  return (artifacts: artifacts);
+  return (artifacts: artifacts, reason: null);
 }
 
 /// `<kind>:<value>`: the form an artifact key of any release has.

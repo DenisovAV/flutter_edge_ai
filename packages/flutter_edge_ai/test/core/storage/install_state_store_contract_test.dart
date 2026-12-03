@@ -195,7 +195,8 @@ void main() {
               .having(
                 (e) => e.message,
                 'message',
-                contains('cache not reloaded'),
+                'not stored (the platform answered false); cache not '
+                    'reloaded',
               ),
         ),
       );

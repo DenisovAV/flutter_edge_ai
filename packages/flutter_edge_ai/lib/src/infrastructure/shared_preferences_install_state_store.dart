@@ -73,9 +73,13 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
   /// C6. The legacy API answers `false` for a write the platform did not
   /// store, and has already changed its in-memory cache by then: the cache
   /// is reloaded from the platform, and the failure thrown, never returned
-  /// quietly. The reload is of the app-wide SharedPreferences singleton, so
-  /// it also brings in what other code wrote to the platform meanwhile. On the web a write can throw instead (`QuotaExceededError`,
+  /// quietly. On the web a write can throw instead (`QuotaExceededError`,
   /// or a `SecurityError` where site data is blocked).
+  ///
+  /// The reload replaces the cache of the app-wide SharedPreferences
+  /// singleton with what the platform holds: a 2.8 key other code has put
+  /// in that cache but whose platform write has not landed yet can drop
+  /// from the cache (never from the platform).
   static Future<void> _checked(
     SharedPreferences prefs,
     String key,
@@ -96,11 +100,9 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
     }
     throw InstallStateWriteException(
       key,
-      [
-        message,
-        if (cause == null) '(the platform answered false)',
-        if (reloadError != null) '; cache not reloaded',
-      ].join(' '),
+      '$message'
+      '${cause == null ? ' (the platform answered false)' : ''}'
+      '${reloadError == null ? '' : '; cache not reloaded'}',
       cause: cause,
       reloadError: reloadError,
     );

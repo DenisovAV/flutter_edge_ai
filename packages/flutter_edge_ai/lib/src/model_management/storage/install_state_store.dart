@@ -1,14 +1,13 @@
-/// The key-value store behind install storage v2: manifests, the store
-/// marker and, from PR 2a, the operation journal.
+/// The key-value store behind install storage v2: the manifests.
 ///
 /// Durability target: the death of the app process (design Q15 A). The
 /// contracts every implementation runs (`test/core/storage/`):
 /// - C1 commit, C2 order, C3 atomic per call: a completed write survives a
-///   kill of the app process. Asserted on Android and on Linux/Windows; on
-///   iOS/macOS (`UserDefaults`) and the web (localStorage) the write is
-///   asynchronous and a kill can lose it (known limits R1, R1w).
-/// - C4: no multi-key transaction and no compare-and-set; a read-check-write
-///   is atomic only inside the lifecycle lane.
+///   kill of the app process. Measured with a real process kill in the
+///   device session before the release, not by these tests; on iOS/macOS
+///   (`UserDefaults`) and the web (localStorage) the write is asynchronous
+///   and a kill can lose it (known limits R1, R1w).
+/// - C4: no multi-key transaction and no compare-and-set.
 /// - C5: [readPrefix] returns exactly the keys whose last completed write was
 ///   a [put].
 /// - C6: a failed write throws [InstallStateWriteException], never returns

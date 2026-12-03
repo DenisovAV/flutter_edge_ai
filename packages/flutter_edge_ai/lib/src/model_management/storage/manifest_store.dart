@@ -42,8 +42,7 @@ final class InstallStateManifestStore implements InstallationManifestStore {
   }
 
   /// Refuses, before any write, a manifest this release would read back as
-  /// anything but its own: a write that the next read deletes as corrupt
-  /// and adopts again would loop.
+  /// anything but its own: what it writes, it reads.
   @override
   Future<void> put(InstallationManifest manifest) async {
     final raw = manifest.encode();

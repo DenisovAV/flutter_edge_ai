@@ -83,7 +83,7 @@ final class ManifestFile {
   };
 
   /// The file in [json], or why it is not one: the failing field.
-  static ({ManifestFile? file, String? reason}) parse(Object? json) {
+  static ({ManifestFile? file, String? reason}) _parse(Object? json) {
     ({ManifestFile? file, String? reason}) bad(String field) =>
         (file: null, reason: field);
     if (json is! Map<String, dynamic>) return bad('not an object');
@@ -161,15 +161,16 @@ final class InstallationManifest {
     'state': state.name,
     'rev': rev,
     'identity': identity,
-    'installedAt': installedAt.toUtc().toIso8601String(),
+    'installedAt': _utcMillis(installedAt),
     'files': [for (final file in files) file.toJson()],
   };
 
   String encode() => jsonEncode(toJson());
 
   /// The manifest in [json], stored under [installationId], or why it is
-  /// not a manifest of this release: the failing field.
-  static ({InstallationManifest? manifest, String? reason}) parse(
+  /// not a manifest of this release: the failing field. [classifyManifest]
+  /// is the entry: it checks the number texts first.
+  static ({InstallationManifest? manifest, String? reason}) _parse(
     Map<String, dynamic> json,
     String installationId,
   ) {
@@ -201,7 +202,7 @@ final class InstallationManifest {
     if (identity != null && identity is! Map<String, dynamic>) {
       return bad('identity');
     }
-    if (installedAt is! String || DateTime.tryParse(installedAt) == null) {
+    if (installedAt is! String || !_isUtcMillis(installedAt)) {
       return bad('installedAt');
     }
     if (filesJson is! List) return bad('files');
@@ -211,7 +212,7 @@ final class InstallationManifest {
     final ownV2 =
         'v2:${installationId.substring(installationId.indexOf(':') + 1)}/';
     for (final (index, entry) in filesJson.indexed) {
-      final (:file, :reason) = ManifestFile.parse(entry);
+      final (:file, :reason) = ManifestFile._parse(entry);
       if (file == null) return bad('files[$index].$reason');
       if (!paths.add(file.path)) return bad('files[$index].path (twice)');
       if (file.artifact.startsWith('v2:') && !file.artifact.startsWith(ownV2)) {
@@ -236,6 +237,27 @@ final class InstallationManifest {
 }
 
 final RegExp _sha256Shape = RegExp(r'^[0-9a-f]{64}$');
+
+/// [time] as schema 1 writes it: UTC, to the millisecond, with `Z`. The VM
+/// would write microseconds, which dart2js cannot hold.
+String _utcMillis(DateTime time) => DateTime.fromMillisecondsSinceEpoch(
+  time.millisecondsSinceEpoch,
+  isUtc: true,
+).toIso8601String();
+
+/// Whether [text] is a time in exactly the form [_utcMillis] writes, so it
+/// reads back byte for byte on every compiler: an offset, a local time, a
+/// date alone, another precision or an out-of-range field (`2026-13-01`,
+/// which `DateTime.parse` rolls over) are refused.
+bool _isUtcMillis(String text) {
+  if (!_utcMillisShape.hasMatch(text)) return false;
+  final time = DateTime.tryParse(text);
+  return time != null && _utcMillis(time) == text;
+}
+
+final RegExp _utcMillisShape = RegExp(
+  r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$',
+);
 
 /// [value], refused with [ArgumentError] when it holds a number that is not
 /// an integer, at any depth: schema 1 holds integers only, so what it writes
@@ -296,7 +318,10 @@ bool _isIntegerText(String? token) =>
 
 /// The text of each number [key] holds at the top level of the JSON object
 /// [raw], one per occurrence of the key (a repeated key is refused by the
-/// caller: `jsonDecode` keeps the last one silently). The value read decides
+/// caller: `jsonDecode` keeps the last one silently). Only `schema` is
+/// checked for repeats: it is the one key read before the schema is known;
+/// a repeat of any other key is schema 1's to decide, and `jsonDecode` keeps
+/// its last value as every compiler does. The value read decides
 /// only after the text does: dart2js reads `2.0` as the int 2.
 List<String> _topLevelNumberTexts(String raw, String key) {
   final texts = <String>[];
@@ -423,7 +448,7 @@ StoredManifest classifyManifest(String installationId, String raw) {
       'not written as an integer',
     );
   }
-  final (:manifest, :reason) = InstallationManifest.parse(
+  final (:manifest, :reason) = InstallationManifest._parse(
     decoded,
     installationId,
   );
@@ -438,7 +463,7 @@ StoredManifest classifyManifest(String installationId, String raw) {
 /// its string `role`, and `files` whose entries each name an `artifact` of
 /// the `<kind>:<value>` form. A later schema's own rules (rev, paths, its
 /// kinds' grammar) are its own; schema 1's are checked by
-/// [InstallationManifest.parse]. Null artifacts with the failing field
+/// `InstallationManifest._parse`. Null artifacts with the failing field
 /// otherwise.
 ({List<String>? artifacts, String? reason}) _sharedShape(
   Map<String, dynamic> json,

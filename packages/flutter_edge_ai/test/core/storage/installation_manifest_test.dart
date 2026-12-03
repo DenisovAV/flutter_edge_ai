@@ -388,6 +388,47 @@ void main() {
       }
     });
 
+    test('item 83: installedAt is the UTC Z form with milliseconds, so it '
+        'reads back byte for byte on every compiler', () {
+      for (final bad in [
+        '2026-12-01T10:00:00.000+02:00',
+        '2026-12-01T08:00:00.000',
+        '2026-12-01',
+        '2026-12-01T08:00:00Z',
+        '2026-12-01T08:00:00.000123Z',
+        '2026-13-01T08:00:00.000Z',
+        '2026-12-01 08:00:00.000Z',
+      ]) {
+        final stored = classifyManifest(
+          _id,
+          jsonEncode({...json(), 'installedAt': bad}),
+        );
+        expect(stored, isA<CorruptManifest>(), reason: bad);
+        expect(
+          (stored as CorruptManifest).reason,
+          'schema 1: installedAt',
+          reason: bad,
+        );
+      }
+      final good = jsonEncode(json());
+      final own = classifyManifest(_id, good) as OwnManifest;
+      expect(own.manifest.encode(), good);
+    });
+
+    test('item 83: a time with microseconds is written to the millisecond', () {
+      final manifest = InstallationManifest(
+        installationId: _id,
+        role: 'embedding',
+        displayName: 'e',
+        state: InstallationState.installed,
+        rev: 1,
+        identity: null,
+        installedAt: DateTime.utc(2026, 12, 1, 8, 0, 0, 1, 999),
+        files: const [],
+      );
+      expect(manifest.toJson()['installedAt'], '2026-12-01T08:00:00.001Z');
+    });
+
     test('item 72: a repeated top-level schema key is corrupt', () {
       final raw = jsonEncode(json()).replaceFirst('{', '{"schema":2,');
       expect(RegExp('"schema"').allMatches(raw), hasLength(2));

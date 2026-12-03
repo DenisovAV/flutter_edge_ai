@@ -386,6 +386,22 @@ void main() {
       expect(classifyManifest(_id, nested), isA<OwnManifest>());
     });
 
+    test('item 73: a schema of more than 15 digits is corrupt (dart2js reads '
+        'it as an int it cannot hold exactly)', () {
+      for (final digits in ['1000000000000000', '100000000000000000000']) {
+        final raw = jsonEncode({
+          ...json(),
+          'schema': 2,
+        }).replaceFirst('"schema":2', '"schema":$digits');
+        expect(classifyManifest(_id, raw), isA<CorruptManifest>(), reason: raw);
+      }
+      final fifteen = jsonEncode({
+        ...json(),
+        'schema': 2,
+      }).replaceFirst('"schema":2', '"schema":100000000000000');
+      expect(classifyManifest(_id, fifteen), isA<ForeignManifest>());
+    });
+
     for (final schema in [0, -1]) {
       test('corrupt: schema $schema, which no release wrote', () {
         expect(

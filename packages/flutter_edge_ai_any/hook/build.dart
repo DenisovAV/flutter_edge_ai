@@ -45,19 +45,19 @@ const _releaseBase =
 /// a missing or mismatching archive then fails the build.
 const Map<String, String> _checksums = {
   'any-shim-android_arm64.tar.gz':
-      '074a2e3aec4d8f2368c9f17467ca119835f9ce06ec7ff2efb6cf231a087fa329',
+      '1b77af5e100da9a22f285328cda215c0973849df2ed49ca8ffd80b5fea3df1b3',
   'any-shim-ios_arm64.tar.gz':
-      '9f807799390804332d7119eabc0ffb68769feaaf2ded95e69ce6dfe2a34334b2',
+      '5c13858713d8682f2b4cf86991ed22d41c60aacc86ff46dfd24568d16f60d7d3',
   'any-shim-ios_sim_arm64.tar.gz':
-      '67cf7f010fbbdad06c71593638d957788832783b5fdb004900a989c2717f66d1',
+      'b667ca80c49af7383aaed7982a3a604a0c43faaf730b8d3bdb4a222c3f9d8313',
   'any-shim-linux_arm64.tar.gz':
-      '66f8df8b5c669be3349016eb7b00e06a223dc94b36ee2de70685b6ecad0259fc',
+      'c1fff043c6e1ae52acd09cba9a1d214d9ae015673e54fe7f1fcc5d4f650d8514',
   'any-shim-linux_x86_64.tar.gz':
-      '52693e00976ca8c253b2e74f2898fc56168806669cacb275f2043dc627a4411a',
+      '0a5ecbb9def4104f88e292c1e4718d8ba4b308ff3064f66f703072ddb4bedf69',
   'any-shim-macos_arm64.tar.gz':
-      '3913bc27a6038ffc6e581ada601f08774da87275f06ee7bb8a045ec302e120ae',
+      '41f3055155f55276eed110469fd4f17588fab1ca12cab439e4ea1d2540b52b40',
   'any-shim-windows_x86_64.tar.gz':
-      'b3c54c5a8a9d674722823e96bae90931ab6d02c9bfe33175424a4235745cdd26',
+      '60c65bdcd460a13cccc36f7f07e451a8f6dcc6d499824129f04737e3ac9aa5b8',
 };
 
 String _archiveName(String dirName) => 'any-shim-$dirName.tar.gz';

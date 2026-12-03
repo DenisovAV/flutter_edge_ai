@@ -147,6 +147,18 @@ void main() {
               ],
             },
           ),
+          (
+            'a cache key whose escape is not UTF-8',
+            (j) => {
+              ...j,
+              'files': [
+                {
+                  ...(j['files'] as List).first as Map,
+                  'artifact': 'cache:c|%FF',
+                },
+              ],
+            },
+          ),
           ('a rev that is not an int', (j) => {...j, 'rev': '3'}),
           (
             'an unknown state of schema 1',
@@ -275,6 +287,8 @@ void main() {
         // A role in a path segment: Windows refuses `:` there.
         'v2:inference:0123456789abcdef/m.task',
         'cache:c|a|b',
+        // Not UTF-8 once decoded: FormatException, never a throw out of here.
+        'cache:c|%FF',
         'legacy:/abs',
         'app:relative',
         'cache:nokey',

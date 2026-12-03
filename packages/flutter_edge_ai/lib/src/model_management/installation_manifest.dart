@@ -515,9 +515,13 @@ bool isArtifactKey(String key) {
       // `<cache name>|<percent-encoded key>`.
       final bar = rest.indexOf('|');
       if (bar <= 0 || bar == rest.length - 1) return false;
+      // A malformed escape (`%FF`, not UTF-8) throws FormatException, one
+      // that is cut short ArgumentError: either is a key of no known form.
       try {
         Uri.decodeComponent(rest.substring(bar + 1));
         return !rest.substring(bar + 1).contains('|');
+      } on FormatException {
+        return false;
       } on ArgumentError {
         return false;
       }

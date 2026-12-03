@@ -264,6 +264,54 @@ bool _onlyIntegerNumbers(String raw) {
   return true;
 }
 
+/// Whether [token], a JSON number's text, is written as an integer.
+bool _isIntegerText(String? token) =>
+    token != null &&
+    !token.contains('.') &&
+    !token.contains('e') &&
+    !token.contains('E');
+
+/// The text of the number that [key] holds at the top level of the JSON
+/// object [raw], or null when it holds none. The value read decides only
+/// after the text does: dart2js reads `2.0` as the int 2.
+String? _topLevelNumberText(String raw, String key) {
+  final quoted = '"$key"';
+  var depth = 0;
+  var i = 0;
+  while (i < raw.length) {
+    final c = raw[i];
+    if (c == '"') {
+      final start = i;
+      i++;
+      while (i < raw.length && raw[i] != '"') {
+        i += raw[i] == r'\' ? 2 : 1;
+      }
+      i++;
+      if (depth == 1 && raw.substring(start, i) == quoted) {
+        var j = i;
+        while (j < raw.length && ' \t\r\n'.contains(raw[j])) {
+          j++;
+        }
+        if (j >= raw.length || raw[j] != ':') continue;
+        j++;
+        while (j < raw.length && ' \t\r\n'.contains(raw[j])) {
+          j++;
+        }
+        final from = j;
+        while (j < raw.length && '-+.eE0123456789'.contains(raw[j])) {
+          j++;
+        }
+        return j > from ? raw.substring(from, j) : null;
+      }
+    } else {
+      if (c == '{' || c == '[') depth++;
+      if (c == '}' || c == ']') depth--;
+      i++;
+    }
+  }
+  return null;
+}
+
 /// What a manifest key holds (design 4.7).
 sealed class StoredManifest {
   const StoredManifest(this.installationId, this.raw);
@@ -319,7 +367,7 @@ StoredManifest classifyManifest(String installationId, String raw) {
   if (decoded is! Map<String, dynamic>) {
     return CorruptManifest(installationId, raw, 'not an object');
   }
-  final shared = _sharedShape(decoded, installationId);
+  final shared = _sharedShape(decoded, raw, installationId);
   if (shared == null) {
     return CorruptManifest(installationId, raw, 'not of the manifest shape');
   }
@@ -361,11 +409,13 @@ StoredManifest classifyManifest(String installationId, String raw) {
 /// [InstallationManifest.tryParse].
 ({List<String> artifacts})? _sharedShape(
   Map<String, dynamic> json,
+  String raw,
   String installationId,
 ) {
   final role = json['role'];
   final files = json['files'];
   if (json['schema'] is! int ||
+      !_isIntegerText(_topLevelNumberText(raw, 'schema')) ||
       json['installationId'] != installationId ||
       !isInstallationId(installationId) ||
       role is! String ||

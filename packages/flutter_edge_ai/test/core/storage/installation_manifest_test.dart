@@ -332,6 +332,21 @@ void main() {
       }
     });
 
+    test('item 68: a schema written 2.0 or 2e0 is corrupt on every '
+        'platform (dart2js reads it as the int 2); a later schema\'s own '
+        'fractions elsewhere stay its own', () {
+      for (final written in ['2.0', '2e0', '2E0', '1.0']) {
+        final raw = jsonEncode({
+          ...json(),
+          'schema': 2,
+        }).replaceFirst('"schema":2', '"schema":$written');
+        expect(raw, contains('"schema":$written'));
+        expect(classifyManifest(_id, raw), isA<CorruptManifest>(), reason: raw);
+      }
+      final later = jsonEncode({...json(), 'schema': 2, 'weight': 0.5});
+      expect(classifyManifest(_id, later), isA<ForeignManifest>());
+    });
+
     for (final schema in [0, -1]) {
       test('corrupt: schema $schema, which no release wrote', () {
         expect(

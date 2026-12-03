@@ -111,7 +111,7 @@ Object? _sorted(Object? value) => switch (value) {
 /// Everything else (another app's container, a backup copy, App Group
 /// paths) is `abs:<path>`, with Android's two spellings of one directory
 /// made one. iOS's two spellings of the data volume, `/private/var/…` and
-/// `/var/…`, are one, in the path and in the root. A root that is the file
+/// `/var/…`, are one, in the path and in the root, and in an `abs:` path. A root that is the file
 /// system's own (`/`, or empty) is refused with [ArgumentError].
 ///
 /// Paths are used byte for byte: NFC and NFD spellings of one name give two
@@ -132,7 +132,7 @@ String canonicalFilePath(String path, {String? containerRoot}) {
       return 'container:${p.substring(root.length + 1)}';
     }
   }
-  return 'abs:${_androidAlias(path)}';
+  return 'abs:${_androidAlias(_iosVar(path))}';
 }
 
 /// iOS spells the data volume both `/private/var/…` and `/var/…` (a link):

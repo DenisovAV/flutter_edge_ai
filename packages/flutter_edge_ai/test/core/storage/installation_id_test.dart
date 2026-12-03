@@ -119,6 +119,24 @@ void main() {
           id: 'tts:ccb427b4d0985614',
         ),
         (
+          name: 'inference, an App Group file spelled under /private/var',
+          role: 'inference',
+          family: 'general',
+          fileType: 'task',
+          files: [
+            IdentityFile(
+              'm.task',
+              file(
+                '/private/var/mobile/Containers/Shared/AppGroup/'
+                'AAAAAAAA-1111-2222-3333-444444444444/m.task',
+              ),
+            ),
+          ],
+          json:
+              '{"family":"general","fileType":"task","files":[{"path":"m.task","source":"file:abs:/var/mobile/Containers/Shared/AppGroup/AAAAAAAA-1111-2222-3333-444444444444/m.task"}],"role":"inference","v":1}',
+          id: 'inference:e601de071e92aa5d',
+        ),
+        (
           name: 'tts, the same file spelled under /private/var',
           role: 'tts',
           family: 'matcha',
@@ -284,6 +302,11 @@ void main() {
           canonicalFilePath(p, containerRoot: root),
       };
       expect(ids, {'container:Documents/models/m.task'});
+      // Outside any root too (item 71).
+      expect(
+        canonicalFilePath('/private$own$tail'),
+        canonicalFilePath('$own$tail'),
+      );
       // Only /private before /var/: macOS's /private/tmp is not /tmp here.
       expect(
         canonicalFilePath('/private/tmp/m.task', containerRoot: '/tmp'),

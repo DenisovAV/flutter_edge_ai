@@ -210,12 +210,23 @@ class NetworkSourceHandler implements SourceHandler {
           }),
         ]);
       } on DownloadCancelledException {
+        // The install has already ended, so a failure here has nobody to
+        // reach: it is printed.
         unawaited(
-          lookup.then((handedOut) async {
-            if (handedOut != null) {
-              await completed.putBack(url, targetPath, handedOut);
-            }
-          }),
+          lookup
+              .then((handedOut) async {
+                if (handedOut != null) {
+                  await completed.putBack(url, targetPath, handedOut);
+                }
+              })
+              .catchError(
+                (Object error, StackTrace stackTrace) => warnInRelease(
+                  'looking up whether ${path.basename(targetPath)} finished '
+                  'downloading while the app was closed failed after the '
+                  'install was cancelled (${describeError(error)}).',
+                  stackTrace,
+                ),
+              ),
         );
         rethrow;
       }

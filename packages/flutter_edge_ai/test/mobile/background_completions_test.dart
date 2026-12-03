@@ -12,6 +12,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_edge_ai/src/mobile/background_completions.dart';
 import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _group = SmartDownloader.downloadGroup;

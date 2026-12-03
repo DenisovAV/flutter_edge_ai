@@ -25,7 +25,7 @@ typedef _Completion = ({int totalBytes, String statedBy, int generation});
 
 /// One stored completion (or none) for one URL and path.
 final class _Completed implements CompletedDownloads {
-  _Completed(this.completion, {this.whileAsked, this.answer});
+  _Completed(this.completion, {this.whileAsked, this.answer, this.failure});
 
   final _Completion? completion;
 
@@ -34,6 +34,9 @@ final class _Completed implements CompletedDownloads {
 
   /// When given, the lookup answers only once it completes.
   final Future<void>? answer;
+
+  /// When given, the lookup throws it instead of answering.
+  final Object? failure;
   final asked = <(String, String)>[];
   final tokens = <CancelToken?>[];
   final givenBack = <(String, String, _Completion)>[];
@@ -55,6 +58,7 @@ final class _Completed implements CompletedDownloads {
     tokens.add(cancelToken);
     whileAsked?.call();
     if (answer != null) await answer;
+    if (failure case final failure?) throw failure;
     return completion;
   }
 }
@@ -359,6 +363,38 @@ void main() {
       answer.complete();
       await pumpEventQueue();
       expect(completed.givenBack, [(_url, _path, _stated)]);
+    });
+
+    test('cancelled while the lookup waits, and the lookup then fails: the '
+        'failure is printed in release builds, not left unhandled', () async {
+      final token = CancelToken();
+      final answer = Completer<void>();
+      final completed = _Completed(
+        _stated,
+        answer: answer.future,
+        failure: StateError('lookup broke'),
+      );
+      final lines = await _printed(() async {
+        final install = NetworkSourceHandler(
+          downloadService: downloads,
+          fileSystem: files,
+          repository: repository,
+          completedDownloads: completed,
+        ).install(_source, cancelToken: token);
+        await pumpEventQueue();
+        token.cancel('user');
+        await expectLater(install, throwsA(isA<DownloadCancelledException>()));
+        answer.complete();
+        await pumpEventQueue();
+      });
+      expect(completed.givenBack, isEmpty);
+      final warning = lines.where((l) => l.startsWith('[flutter_edge_ai]'));
+      expect(warning.single, startsWith('[flutter_edge_ai] WARNING: '));
+      expect(warning.single, contains('lookup broke'));
+      expect(
+        warning.single,
+        contains('network_finished_while_closed_test.dart'),
+      );
     });
 
     test('cancelled after the lookup handed the completion out (during the '

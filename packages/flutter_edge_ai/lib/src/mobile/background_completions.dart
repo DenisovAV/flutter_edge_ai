@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/network_url.dart';
 
@@ -374,27 +373,4 @@ final class BackgroundCompletions {
     if (active) return null;
     return sameDownloadSource(completion.url, url) ? completion : null;
   }
-}
-
-/// [error] as a warning prints it: its type and message, never an excerpt of
-/// what failed to parse. A [FormatException] from a corrupt stored task quotes
-/// its JSON, and those tasks carry core's `Authorization` header.
-///
-/// Internal to core.
-String describeError(Object error) => switch (error) {
-  FormatException(:final message) => 'FormatException: $message',
-  PlatformException(:final code, :final message) =>
-    'PlatformException($code${message == null ? '' : ': $message'})',
-  Error() => '$error',
-  _ => '${error.runtimeType}',
-};
-
-/// A failure the app would not otherwise see, printed in release builds too,
-/// with [stackTrace] when there is one.
-///
-/// Internal to core.
-void warnInRelease(String message, [StackTrace? stackTrace]) {
-  final trace = stackTrace == null ? '' : '\n$stackTrace';
-  // ignore: avoid_print
-  print('[flutter_edge_ai] WARNING: ${sanitizeForLog('$message$trace')}');
 }

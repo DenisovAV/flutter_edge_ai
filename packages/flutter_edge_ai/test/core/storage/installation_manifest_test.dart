@@ -581,6 +581,27 @@ void main() {
       expect(relativePathProblem('a\u0000b'), 'a control character U+0000');
     });
 
+    test('item 86: control characters and CONIN\$/CONOUT\$ are refused', () {
+      expect(relativePathProblem('a\u0001b'), 'a control character U+0001');
+      expect(relativePathProblem('a\tb'), 'a control character U+0009');
+      expect(relativePathProblem('a\u001fb'), 'a control character U+001F');
+      expect(relativePathProblem('a\u0020b'), isNull);
+      for (final device in [
+        'CONIN\$',
+        'conout\$',
+        'CONIN\$.txt',
+        'd/CONOUT\$',
+      ]) {
+        expect(
+          relativePathProblem(device),
+          endsWith('reserved device name'),
+          reason: device,
+        );
+      }
+      expect(relativePathProblem('CONIN'), isNull);
+      expect(relativePathProblem('CONOUT\$x'), isNull);
+    });
+
     test('item 85: an installedAt refusal says why', () {
       for (final (bad, why) in [
         ('2026-12-01T10:00:00.000+02:00', 'not UTC: an offset or a local time'),

@@ -586,10 +586,10 @@ bool isSafeRelativePath(String path) => relativePathProblem(path) == null;
 
 /// Why [path] is not a safe relative path, or null when it is one:
 /// `/`-separated, not empty, not absolute, no backslash, no control
-/// character, and every segment a name Windows can hold: not empty, `.` or
-/// `..`, none of `:*?"<>|`, no reserved device name (CON, PRN, AUX, NUL,
-/// COM1-9, LPT1-9, in any case, with or without an extension), no trailing
-/// dot or space.
+/// character (U+0000 to U+001F), and every segment a name Windows can hold:
+/// not empty, `.` or `..`, none of `:*?"<>|`, no reserved device name (CON,
+/// PRN, AUX, NUL, COM1-9, LPT1-9, `CONIN$`, `CONOUT$`, in any case, with or
+/// without an extension), no trailing dot or space.
 String? relativePathProblem(String path) {
   if (path.isEmpty) return 'empty';
   if (path.startsWith('/')) return 'absolute';
@@ -606,7 +606,7 @@ String? relativePathProblem(String path) {
   return null;
 }
 
-final RegExp _control = RegExp('[\u0000]');
+final RegExp _control = RegExp('[\u0000-\u001F]');
 
 String? _segmentProblem(String segment) {
   if (segment.isEmpty) return 'empty';
@@ -624,7 +624,7 @@ String? _segmentProblem(String segment) {
 final RegExp _windowsForbidden = RegExp(r'[:*?"<>|]');
 
 final RegExp _windowsDevice = RegExp(
-  r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$',
+  r'^(con|prn|aux|nul|com[1-9]|lpt[1-9]|conin\$|conout\$)(\..*)?$',
   caseSensitive: false,
 );
 

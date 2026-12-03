@@ -374,6 +374,18 @@ void main() {
       }
     });
 
+    test('item 72: a repeated top-level schema key is corrupt', () {
+      final raw = jsonEncode(json()).replaceFirst('{', '{"schema":2,');
+      expect(RegExp('"schema"').allMatches(raw), hasLength(2));
+      expect(classifyManifest(_id, raw), isA<CorruptManifest>());
+      // A schema key nested deeper is not the manifest's.
+      final nested = jsonEncode({
+        ...json(),
+        'identity': {'schema': 9},
+      });
+      expect(classifyManifest(_id, nested), isA<OwnManifest>());
+    });
+
     for (final schema in [0, -1]) {
       test('corrupt: schema $schema, which no release wrote', () {
         expect(

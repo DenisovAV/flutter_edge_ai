@@ -273,10 +273,12 @@ bool _isIntegerText(String? token) =>
     !token.contains('e') &&
     !token.contains('E');
 
-/// The text of the number that [key] holds at the top level of the JSON
-/// object [raw], or null when it holds none. The value read decides only
-/// after the text does: dart2js reads `2.0` as the int 2.
-String? _topLevelNumberText(String raw, String key) {
+/// The text of each number [key] holds at the top level of the JSON object
+/// [raw], one per occurrence of the key (a repeated key is refused by the
+/// caller: `jsonDecode` keeps the last one silently). The value read decides
+/// only after the text does: dart2js reads `2.0` as the int 2.
+List<String> _topLevelNumberTexts(String raw, String key) {
+  final texts = <String>[];
   final quoted = '"$key"';
   var depth = 0;
   var i = 0;
@@ -303,7 +305,7 @@ String? _topLevelNumberText(String raw, String key) {
         while (j < raw.length && '-+.eE0123456789'.contains(raw[j])) {
           j++;
         }
-        return j > from ? raw.substring(from, j) : null;
+        texts.add(raw.substring(from, j));
       }
     } else {
       if (c == '{' || c == '[') depth++;
@@ -311,7 +313,7 @@ String? _topLevelNumberText(String raw, String key) {
       i++;
     }
   }
-  return null;
+  return texts;
 }
 
 /// What a manifest key holds (design 4.7).
@@ -420,8 +422,10 @@ StoredManifest classifyManifest(String installationId, String raw) {
       (artifacts: null, reason: field);
   final role = json['role'];
   final files = json['files'];
+  final schemaTexts = _topLevelNumberTexts(raw, 'schema');
   if (json['schema'] is! int ||
-      !_isIntegerText(_topLevelNumberText(raw, 'schema'))) {
+      schemaTexts.length != 1 ||
+      !_isIntegerText(schemaTexts.single)) {
     return bad('schema');
   }
   if (json['installationId'] != installationId ||

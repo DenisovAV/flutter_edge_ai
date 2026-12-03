@@ -457,6 +457,8 @@ void main() {
         'app:relative',
         'app:/data/../etc/m.task',
         r'app:C:\models\..\m.task',
+        // `//` starts a UNC path: `\` is a separator there (item 74).
+        r'app://server/share\..\m.task',
         r'app:\\server\share\..\m.task',
         r'app:C:\models\.\m.task',
         // Kinds later PRs add; this release reads none of them.

@@ -490,8 +490,9 @@ bool isArtifactKey(String key) {
       // An absolute native path: POSIX, a drive, UNC or `\\?\`, with no
       // `.` or `..` segment.
       // On a POSIX path `\` is part of a name; only a drive or UNC path
-      // (Windows) splits on it.
-      final separators = rest.startsWith('/') ? '/' : RegExp(r'[\\/]');
+      // (Windows; `//server/…` too) splits on it.
+      final posix = rest.startsWith('/') && !rest.startsWith('//');
+      final separators = posix ? '/' : RegExp(r'[\\/]');
       return isAbsoluteAppPath(rest) &&
           !rest.split(separators).any((s) => s == '.' || s == '..');
     default:

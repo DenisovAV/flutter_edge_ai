@@ -7941,7 +7941,7 @@
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
         "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
         "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
@@ -8022,7 +8022,7 @@
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
         "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
         "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
@@ -8090,13 +8090,13 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
         "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
         "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
         "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
         "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
@@ -8176,13 +8176,13 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
         "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
         "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
         "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
         "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
@@ -8253,7 +8253,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
         "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
         "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"

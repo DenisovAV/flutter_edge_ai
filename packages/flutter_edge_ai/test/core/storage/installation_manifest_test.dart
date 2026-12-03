@@ -459,6 +459,9 @@ void main() {
         ('"rev":3', '"rev":3.0'),
         ('"identity":{"name":"e"}', '"identity":{"name":"e","t":1.0}'),
         ('"identity":{"name":"e"}', '"identity":{"name":"e","t":1e3}'),
+        // item 84: the VM reads -0 as the int 0; no compiler may differ.
+        ('"rev":3', '"rev":-0'),
+        ('"identity":{"name":"e"}', '"identity":{"name":"e","t":-0}'),
       ]) {
         final raw = jsonEncode(json()).replaceFirst(from, to);
         expect(raw, contains(to));

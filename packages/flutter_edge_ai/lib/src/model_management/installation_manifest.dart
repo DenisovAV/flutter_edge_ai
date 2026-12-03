@@ -311,10 +311,13 @@ bool _onlyIntegerNumbers(String raw) {
 }
 
 /// Whether [token], a JSON number's text, is written as an integer every
-/// compiler reads exactly: no `.`, `e` or `E`, and at most 15 digits
-/// (dart2js holds integers exactly only below 2^53).
+/// compiler reads exactly: no `.`, `e` or `E`, at most 15 digits (dart2js
+/// holds integers exactly only below 2^53), and not `-0` (the VM reads it as
+/// the int 0, dart2js as the double -0.0).
 bool _isIntegerText(String? token) =>
-    token != null && RegExp(r'^-?[0-9]{1,15}$').hasMatch(token);
+    token != null && _integerText.hasMatch(token);
+
+final RegExp _integerText = RegExp(r'^(0|-?[1-9][0-9]{0,14})$');
 
 /// The text of each number [key] holds at the top level of the JSON object
 /// [raw], one per occurrence of the key (a repeated key is refused by the

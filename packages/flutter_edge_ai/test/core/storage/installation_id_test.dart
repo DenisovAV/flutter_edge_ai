@@ -119,6 +119,27 @@ void main() {
           id: 'tts:ccb427b4d0985614',
         ),
         (
+          name: 'tts, the same file spelled under /private/var',
+          role: 'tts',
+          family: 'matcha',
+          fileType: null,
+          files: [
+            IdentityFile(
+              'matcha__config.json',
+              file(
+                '/private/var/mobile/Containers/Data/Application/'
+                'AAAAAAAA-1111-2222-3333-444444444444/Documents/config.json',
+                containerRoot:
+                    '/var/mobile/Containers/Data/Application/'
+                    'AAAAAAAA-1111-2222-3333-444444444444',
+              ),
+            ),
+          ],
+          json:
+              '{"family":"matcha","fileType":null,"files":[{"path":"matcha__config.json","source":"file:container:Documents/config.json"}],"role":"tts","v":1}',
+          id: 'tts:ccb427b4d0985614',
+        ),
+        (
           name: 'inference, file outside a container',
           role: 'inference',
           family: 'general',
@@ -250,6 +271,32 @@ void main() {
         file('$own$tail', containerRoot: own),
       );
     }, testOn: 'vm');
+
+    test('item 67: /private/var and /var are one iOS container, in the path '
+        'and in the root; a root of / (or empty) is refused', () {
+      final ids = {
+        for (final (p, root) in [
+          ('$own$tail', own),
+          ('/private$own$tail', own),
+          ('$own$tail', '/private$own'),
+          ('/private$own$tail', '/private$own'),
+        ])
+          canonicalFilePath(p, containerRoot: root),
+      };
+      expect(ids, {'container:Documents/models/m.task'});
+      // Only /private before /var/: macOS's /private/tmp is not /tmp here.
+      expect(
+        canonicalFilePath('/private/tmp/m.task', containerRoot: '/tmp'),
+        'abs:/private/tmp/m.task',
+      );
+      for (final root in ['/', '']) {
+        expect(
+          () => canonicalFilePath('/var/m.task', containerRoot: root),
+          throwsArgumentError,
+          reason: root,
+        );
+      }
+    });
 
     test('only the own container is container:; another app\'s container, '
         'a backup copy with the iOS shape and a home all differ (item 57)', () {

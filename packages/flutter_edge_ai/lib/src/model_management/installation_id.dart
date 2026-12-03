@@ -110,21 +110,37 @@ Object? _sorted(Object? value) => switch (value) {
 /// `container:<relative>`, so it keeps its id when the container moves.
 /// Everything else (another app's container, a backup copy, App Group
 /// paths) is `abs:<path>`, with Android's two spellings of one directory
-/// made one.
+/// made one. iOS's two spellings of the data volume, `/private/var/…` and
+/// `/var/…`, are one, in the path and in the root. A root that is the file
+/// system's own (`/`, or empty) is refused with [ArgumentError].
 ///
 /// Paths are used byte for byte: NFC and NFD spellings of one name give two
 /// ids, and so do a Windows path's case and separator spellings.
 String canonicalFilePath(String path, {String? containerRoot}) {
-  if (containerRoot != null && containerRoot.isNotEmpty) {
-    final root = containerRoot.endsWith('/')
-        ? containerRoot.substring(0, containerRoot.length - 1)
-        : containerRoot;
-    if (path.startsWith('$root/')) {
-      return 'container:${path.substring(root.length + 1)}';
+  if (containerRoot != null) {
+    var root = _iosVar(containerRoot);
+    if (root.endsWith('/')) root = root.substring(0, root.length - 1);
+    if (root.isEmpty) {
+      throw ArgumentError.value(
+        containerRoot,
+        'containerRoot',
+        'not a container: the file system root',
+      );
+    }
+    final p = _iosVar(path);
+    if (p.startsWith('$root/')) {
+      return 'container:${p.substring(root.length + 1)}';
     }
   }
   return 'abs:${_androidAlias(path)}';
 }
+
+/// iOS spells the data volume both `/private/var/…` and `/var/…` (a link):
+/// one spelling, so a container compares equal whichever the caller holds.
+String _iosVar(String path) =>
+    path == '/private/var' || path.startsWith('/private/var/')
+    ? path.substring('/private'.length)
+    : path;
 
 /// One spelling for each Android path that has two: an app's data
 /// directory (`/data/data/<pkg>` is `/data/user/0/<pkg>` for the primary

@@ -14,15 +14,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// R1w); on Linux/Windows the plugin rewrites its whole file, and a kill
 /// during that rewrite can lose every key (R3).
 final class SharedPreferencesInstallStateStore implements InstallStateStore {
-  SharedPreferencesInstallStateStore({
-    Future<SharedPreferences> Function()? prefsProvider,
-  }) : _prefsProvider = prefsProvider ?? SharedPreferences.getInstance;
-
-  final Future<SharedPreferences> Function() _prefsProvider;
   SharedPreferences? _prefs;
 
   Future<SharedPreferences> get _store async =>
-      _prefs ??= await _prefsProvider();
+      _prefs ??= await SharedPreferences.getInstance();
 
   static String _full(String key) => '$installStateNamespace$key';
 

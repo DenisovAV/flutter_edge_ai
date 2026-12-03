@@ -87,6 +87,8 @@ void main() {
       SharedPreferences.resetStatic();
       final store = SharedPreferencesInstallStateStore();
       await store.open();
+      // The first load reads the platform too: count from here.
+      failing.reloads = 0;
       failing.fail = true;
       await expectLater(
         store.put('inst_a', 'v'),
@@ -100,7 +102,7 @@ void main() {
       );
       // The legacy API had cached the value; the reload dropped it.
       expect(await store.read('inst_a'), isNull);
-      expect(failing.reloads, greaterThan(0));
+      expect(failing.reloads, 1);
       failing.fail = false;
       await store.put('inst_a', 'v');
       failing.fail = true;

@@ -402,7 +402,8 @@ bool isArtifactKey(String key) {
     case 'legacy' || 'opfs':
       return isSafeRelativePath(rest);
     case 'bundle':
-      return !rest.contains('/') || isSafeRelativePath(rest);
+      // A resource name, or a relative path in the bundle; never `.`/`..`.
+      return isSafeRelativePath(rest);
     case 'app':
       // An absolute path natively (POSIX, a drive, UNC or `\\?\`); on the
       // web the absolute URL a `fromFile` names.

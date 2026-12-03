@@ -142,6 +142,20 @@ void main() {
           id: 'inference:cb704d4342518b38',
         ),
         (
+          name: 'inference, a file name outside ASCII (UTF-8, unescaped)',
+          role: 'inference',
+          family: 'general',
+          fileType: 'litertlm',
+          fileless: null,
+          customName: null,
+          files: [
+            IdentityFile('café.task', source(FileSource('/data/café.task'))),
+          ],
+          json:
+              '{"family":"general","fileType":"litertlm","fileless":null,"files":[{"path":"café.task","source":"file:abs:/data/café.task"}],"role":"inference","v":1}',
+          id: 'inference:0eb32d51be2b1840',
+        ),
+        (
           name: 'fileless',
           role: 'inference',
           family: 'general',

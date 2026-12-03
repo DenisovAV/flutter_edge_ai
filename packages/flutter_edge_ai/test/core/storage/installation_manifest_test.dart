@@ -238,6 +238,8 @@ void main() {
         // A role in a path segment: Windows refuses `:` there.
         'v2:inference:0123456789abcdef/m.task',
         'cache:c|a|b',
+        'bundle:..',
+        'bundle:.',
         // Not UTF-8 once decoded: FormatException, never a throw out of here.
         'cache:c|%FF',
         'legacy:/abs',

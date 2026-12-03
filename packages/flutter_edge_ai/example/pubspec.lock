@@ -281,6 +281,13 @@ packages:
       relative: true
     source: path
     version: "0.4.4"
+  flutter_edge_ai_any:
+    dependency: "direct main"
+    description:
+      path: "../../flutter_edge_ai_any"
+      relative: true
+    source: path
+    version: "0.2.0"
   flutter_edge_ai_builtin_ai:
     dependency: "direct main"
     description:

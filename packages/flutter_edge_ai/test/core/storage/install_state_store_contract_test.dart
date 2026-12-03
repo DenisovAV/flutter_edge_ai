@@ -135,6 +135,20 @@ void main() {
       expect(await store.read('inst_a'), isNull);
     });
 
+    test('item 59: remove reaches the platform for a key this engine\'s '
+        'cache does not hold (another tab or writer put it)', () async {
+      SharedPreferences.setMockInitialValues({});
+      final failing = _FailingStore();
+      SharedPreferencesStorePlatform.instance = failing;
+      SharedPreferences.resetStatic();
+      final store = SharedPreferencesInstallStateStore();
+      await store.read('warm');
+      failing.values['flutter.fea_v2_inst_x'] = 'theirs';
+      expect(await store.read('inst_x'), isNull, reason: 'not in the cache');
+      await store.remove('inst_x');
+      expect(failing.values, isNot(contains('flutter.fea_v2_inst_x')));
+    });
+
     test('item 58: a write that succeeds while a failed one reloads the '
         'cache is not dropped from it', () async {
       SharedPreferences.setMockInitialValues({});
@@ -216,7 +230,7 @@ void main() {
 /// (its snapshot taken when it starts, as a platform read is) or made to
 /// throw ([reloadThrows]).
 final class _FailingStore extends SharedPreferencesStorePlatform {
-  final Map<String, Object> _values = {};
+  final Map<String, Object> values = {};
   bool fail = false;
   final Set<String> failKeys = {};
   bool throwInstead = false;
@@ -232,7 +246,7 @@ final class _FailingStore extends SharedPreferencesStorePlatform {
   Future<Map<String, Object>> getAll() async {
     reloads++;
     if (reloadThrows) throw StateError('platform read failed');
-    final snapshot = Map.of(_values);
+    final snapshot = Map.of(values);
     if (reloadGate case final gate?) {
       if (!reloadStarted.isCompleted) reloadStarted.complete();
       await gate.future;
@@ -243,7 +257,7 @@ final class _FailingStore extends SharedPreferencesStorePlatform {
   @override
   Future<bool> remove(String key) async {
     if (fail) return false;
-    _values.remove(key);
+    values.remove(key);
     return true;
   }
 
@@ -253,7 +267,7 @@ final class _FailingStore extends SharedPreferencesStorePlatform {
       throw StateError('QuotaExceededError');
     }
     if (fail || failKeys.contains(key)) return false;
-    _values[key] = value;
+    values[key] = value;
     return true;
   }
 }

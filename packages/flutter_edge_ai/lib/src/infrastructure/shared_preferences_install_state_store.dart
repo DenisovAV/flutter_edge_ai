@@ -59,7 +59,8 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
   @override
   Future<void> remove(String key) => _serial(() async {
     final prefs = await _store;
-    if (!prefs.containsKey(_full(key))) return;
+    // Always to the platform: another tab or writer may hold the key where
+    // this engine's cache does not.
     await _checked(prefs, key, 'not removed', () => prefs.remove(_full(key)));
   });
 

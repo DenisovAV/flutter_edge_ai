@@ -14,6 +14,10 @@
 ///   quietly. The key is then indeterminate.
 /// - C7: every key is stored under [installStateNamespace].
 ///
+/// Reads come from this engine's view: the SharedPreferences implementation
+/// reads its in-memory cache, so a write by another tab or engine shows only
+/// after a reload. Cross-tab consistency (a reload under a lock) is PR W's.
+///
 /// Keys passed in are relative to the namespace.
 library;
 

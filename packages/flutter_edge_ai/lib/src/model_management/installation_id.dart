@@ -117,7 +117,7 @@ String canonicalSource(ModelSource source) => switch (source) {
   FileSource() => throw ArgumentError.value(
     source,
     'source',
-    'a fromFile source has no idv1 form yet; it comes with PR 2c',
+    'fromFile installations are not supported by install storage v2 yet',
   ),
 };
 

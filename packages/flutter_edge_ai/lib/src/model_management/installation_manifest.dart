@@ -94,14 +94,16 @@ final class ManifestFile {
     final artifact = json['artifact'];
     final size = json['sizeBytes'];
     final sha = json['sha256'];
-    if (path is! String || !isSafeRelativePath(path)) return bad('path');
+    if (path is! String) return bad('path');
+    if (relativePathProblem(path) case final why?) return bad('path ($why)');
     if (role is! String || role.isEmpty) return bad('role');
     if (required is! bool) return bad('required');
     if (source is! Map<String, dynamic> || source['type'] is! String) {
       return bad('source');
     }
-    if (artifact is! String || !isArtifactKey(artifact)) {
-      return bad('artifact');
+    if (artifact is! String) return bad('artifact');
+    if (artifactKeyProblem(artifact) case final why?) {
+      return bad('artifact ($why)');
     }
     if (size is! int || size < 0) return bad('sizeBytes');
     if (sha != null && (sha is! String || !_sha256Shape.hasMatch(sha))) {
@@ -202,8 +204,9 @@ final class InstallationManifest {
     if (identity != null && identity is! Map<String, dynamic>) {
       return bad('identity');
     }
-    if (installedAt is! String || !_isUtcMillis(installedAt)) {
-      return bad('installedAt');
+    if (installedAt is! String) return bad('installedAt');
+    if (_utcMillisProblem(installedAt) case final why?) {
+      return bad('installedAt ($why)');
     }
     if (filesJson is! List) return bad('files');
     final files = <ManifestFile>[];
@@ -245,69 +248,142 @@ String _utcMillis(DateTime time) => DateTime.fromMillisecondsSinceEpoch(
   isUtc: true,
 ).toIso8601String();
 
-/// Whether [text] is a time in exactly the form [_utcMillis] writes, so it
-/// reads back byte for byte on every compiler: an offset, a local time, a
-/// date alone, another precision or an out-of-range field (`2026-13-01`,
-/// which `DateTime.parse` rolls over) are refused.
-bool _isUtcMillis(String text) {
-  if (!_utcMillisShape.hasMatch(text)) return false;
+/// Why [text] is not a time in exactly the form [_utcMillis] writes, or
+/// null when it is: only that form reads back byte for byte on every
+/// compiler. An offset, a local time, a date alone, another precision or an
+/// out-of-range field (`2026-13-01`, which `DateTime.parse` rolls over) are
+/// refused.
+String? _utcMillisProblem(String text) {
+  if (!_dateAndTime.hasMatch(text)) return 'not a date and time';
+  if (!text.endsWith('Z')) return 'not UTC: an offset or a local time';
+  if (!_utcMillisShape.hasMatch(text)) return 'not to the millisecond';
   final time = DateTime.tryParse(text);
-  return time != null && _utcMillis(time) == text;
+  if (time == null || _utcMillis(time) != text) return 'not a real date';
+  return null;
 }
+
+final RegExp _dateAndTime = RegExp(
+  r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}',
+);
 
 final RegExp _utcMillisShape = RegExp(
   r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$',
 );
 
-/// [value], refused with [ArgumentError] when it holds a number that is not
-/// an integer, at any depth: schema 1 holds integers only, so what it writes
-/// reads back alike on every compiler.
+/// [value], refused with [ArgumentError] when it holds, at any depth, a
+/// number schema 1 cannot read back alike on every compiler: one that is not
+/// an integer, of more than 15 digits, or -0. The error's name is the key
+/// path ([name], then `.key` and `[index]`).
 T _integersOnly<T extends Object>(T value, String name) {
-  void check(Object? v) {
+  void check(Object? v, String path) {
     switch (v) {
-      case final int _ when v is! double || v == v.truncateToDouble():
-        // An int; under dart2js an integral double is one too.
-        break;
-      case num():
-        throw ArgumentError.value(value, name, 'holds $v, not an integer');
+      case num() when v is! int:
+        throw ArgumentError.value(v, path, 'schema 1 holds integers only');
+      case num() when v.abs() > _maxIntegerOf15Digits:
+        throw ArgumentError.value(v, path, 'more than 15 digits');
+      case num() when v == 0 && v.isNegative:
+        // Under dart2js -0.0 is an int; it would be written -0.
+        throw ArgumentError.value(v, path, 'is -0');
       case Map():
-        v.values.forEach(check);
+        for (final MapEntry(:key, value: item) in v.entries) {
+          check(item, '$path.$key');
+        }
       case List():
-        v.forEach(check);
+        for (final (index, item) in v.indexed) {
+          check(item, '$path[$index]');
+        }
     }
   }
 
-  check(value);
+  check(value, name);
   return value;
 }
 
-/// Whether every number in [raw], a JSON text, is written as an integer
-/// (no `.`, `e` or `E`). Schema 1 holds integers only, and dart2js reads
-/// `1.0` as the int 1 where the VM reads a double: the text decides, so
-/// every platform reads a manifest alike.
-bool _onlyIntegerNumbers(String raw) {
+const int _maxIntegerOf15Digits = 999999999999999;
+
+/// The first number in [raw], a JSON text `jsonDecode` has read, that is
+/// not written as an integer schema 1 holds ([_isIntegerText]), as
+/// `<key path> (<token>: <why>)`; null when there is none. Schema 1 holds
+/// integers only, and dart2js reads `1.0` as the int 1 where the VM reads a
+/// double: the text decides, so every platform reads a manifest alike.
+String? _numberProblem(String raw) {
   var i = 0;
-  while (i < raw.length) {
-    final c = raw.codeUnitAt(i);
-    if (c == 0x22) {
-      // A string: skip to its closing quote, past escapes.
-      i++;
-      while (i < raw.length && raw.codeUnitAt(i) != 0x22) {
-        i += raw.codeUnitAt(i) == 0x5C ? 2 : 1;
-      }
-      i++;
-    } else if (c == 0x2D || (c >= 0x30 && c <= 0x39)) {
-      // A number token: `-`, digits, `.`, `e`/`E`, `+`.
-      final start = i;
-      while (i < raw.length && '-+.eE0123456789'.contains(raw[i])) {
-        i++;
-      }
-      if (!_isIntegerText(raw.substring(start, i))) return false;
-    } else {
+  void skipSpace() {
+    while (i < raw.length && ' \t\r\n'.contains(raw[i])) {
       i++;
     }
   }
-  return true;
+
+  String readString() {
+    // At the opening quote: to past the closing one, past escapes.
+    final start = i;
+    i++;
+    while (i < raw.length && raw[i] != '"') {
+      i += raw[i] == r'\' ? 2 : 1;
+    }
+    i++;
+    return raw.substring(start, i);
+  }
+
+  String? value(String path) {
+    skipSpace();
+    final c = raw[i];
+    if (c == '{') {
+      i++;
+      skipSpace();
+      if (raw[i] == '}') {
+        i++;
+        return null;
+      }
+      while (true) {
+        skipSpace();
+        final key = jsonDecode(readString()) as String;
+        skipSpace();
+        i++; // :
+        final problem = value(path.isEmpty ? key : '$path.$key');
+        if (problem != null) return problem;
+        skipSpace();
+        if (raw[i++] == '}') return null;
+      }
+    }
+    if (c == '[') {
+      i++;
+      skipSpace();
+      if (raw[i] == ']') {
+        i++;
+        return null;
+      }
+      for (var index = 0; ; index++) {
+        final problem = value('$path[$index]');
+        if (problem != null) return problem;
+        skipSpace();
+        if (raw[i++] == ']') return null;
+      }
+    }
+    if (c == '"') {
+      readString();
+      return null;
+    }
+    final start = i;
+    while (i < raw.length && '-+.eE0123456789truefalsn'.contains(raw[i])) {
+      i++;
+    }
+    final token = raw.substring(start, i);
+    if (c != '-' && (c.codeUnitAt(0) < 0x30 || c.codeUnitAt(0) > 0x39)) {
+      return null; // true, false or null
+    }
+    if (_isIntegerText(token)) return null;
+    return '$path ($token: ${_whyNotInteger(token)})';
+  }
+
+  return value('');
+}
+
+String _whyNotInteger(String token) {
+  if (token.contains('.')) return "has '.'";
+  if (token.contains('e') || token.contains('E')) return "has 'e'";
+  if (token == '-0') return 'is -0';
+  return 'more than 15 digits';
 }
 
 /// Whether [token], a JSON number's text, is written as an integer every
@@ -443,13 +519,8 @@ StoredManifest classifyManifest(String installationId, String raw) {
   if (!known) {
     return ForeignManifest(installationId, raw, artifacts: artifacts);
   }
-  if (!_onlyIntegerNumbers(raw)) {
-    return CorruptManifest(
-      installationId,
-      raw,
-      'schema 1: a number that is '
-      'not written as an integer',
-    );
+  if (_numberProblem(raw) case final problem?) {
+    return CorruptManifest(installationId, raw, 'schema 1: $problem');
   }
   final (:manifest, :reason) = InstallationManifest._parse(
     decoded,
@@ -510,30 +581,44 @@ String _kindOf(String key) => key.substring(0, key.indexOf(':'));
 
 const Set<String> _knownArtifactKinds = {'v2'};
 
-/// Whether [path] is a safe relative path: `/`-separated, not empty, no
-/// empty, `.` or `..` segment, no backslash, no NUL, not absolute, and every
-/// segment a name Windows can hold: none of `:*?"<>|`, no reserved device
-/// name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, in any case, with or without
-/// an extension), no trailing dot or space.
-bool isSafeRelativePath(String path) {
-  if (path.isEmpty ||
-      path.startsWith('/') ||
-      path.contains(r'\') ||
-      path.contains('\u0000')) {
-    return false;
+/// Whether [path] is a safe relative path ([relativePathProblem]).
+bool isSafeRelativePath(String path) => relativePathProblem(path) == null;
+
+/// Why [path] is not a safe relative path, or null when it is one:
+/// `/`-separated, not empty, not absolute, no backslash, no control
+/// character, and every segment a name Windows can hold: not empty, `.` or
+/// `..`, none of `:*?"<>|`, no reserved device name (CON, PRN, AUX, NUL,
+/// COM1-9, LPT1-9, in any case, with or without an extension), no trailing
+/// dot or space.
+String? relativePathProblem(String path) {
+  if (path.isEmpty) return 'empty';
+  if (path.startsWith('/')) return 'absolute';
+  if (path.contains(r'\')) return 'a backslash';
+  if (_control.firstMatch(path) case final match?) {
+    final code = match[0]!.codeUnitAt(0).toRadixString(16).toUpperCase();
+    return 'a control character U+${code.padLeft(4, '0')}';
   }
   for (final segment in path.split('/')) {
-    if (segment.isEmpty ||
-        segment == '.' ||
-        segment == '..' ||
-        _windowsForbidden.hasMatch(segment) ||
-        _windowsDevice.hasMatch(segment) ||
-        segment.endsWith('.') ||
-        segment.endsWith(' ')) {
-      return false;
+    if (_segmentProblem(segment) case final why?) {
+      return 'segment "$segment": $why';
     }
   }
-  return true;
+  return null;
+}
+
+final RegExp _control = RegExp('[\u0000]');
+
+String? _segmentProblem(String segment) {
+  if (segment.isEmpty) return 'empty';
+  if (segment == '.' || segment == '..') return '"." or ".."';
+  if (_windowsForbidden.firstMatch(segment) case final match?) {
+    return 'invalid character "${match[0]}"';
+  }
+  if (_windowsDevice.hasMatch(segment)) return 'reserved device name';
+  if (segment.endsWith('.') || segment.endsWith(' ')) {
+    return 'trailing dot or space';
+  }
+  return null;
 }
 
 final RegExp _windowsForbidden = RegExp(r'[:*?"<>|]');
@@ -547,12 +632,21 @@ final RegExp _windowsDevice = RegExp(
 /// (design 4.2): `v2:<16 hex>/<relative path>`, the 16 hex digits of the
 /// installation's id. Later PRs add the kinds they write (`app:` for a
 /// `fromFile` file comes with PR 2c).
-bool isArtifactKey(String key) {
-  if (!key.startsWith('v2:')) return false;
+bool isArtifactKey(String key) => artifactKeyProblem(key) == null;
+
+/// Why [key] is not an artifact key of a form this release reads
+/// ([isArtifactKey]), or null when it is one.
+String? artifactKeyProblem(String key) {
+  if (!key.startsWith('v2:')) return 'not a v2: key';
   final rest = key.substring('v2:'.length);
-  if (rest.contains('\u0000')) return false;
   final slash = rest.indexOf('/');
-  return slash > 0 &&
-      RegExp(r'^[0-9a-f]{16}$').hasMatch(rest.substring(0, slash)) &&
-      isSafeRelativePath(rest.substring(slash + 1));
+  if (slash < 0 || !_digest.hasMatch(rest.substring(0, slash))) {
+    return 'no 16 hex installation digest';
+  }
+  if (relativePathProblem(rest.substring(slash + 1)) case final why?) {
+    return 'path: $why';
+  }
+  return null;
 }
+
+final RegExp _digest = RegExp(r'^[0-9a-f]{16}$');

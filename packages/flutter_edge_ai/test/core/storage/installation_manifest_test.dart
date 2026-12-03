@@ -318,7 +318,7 @@ void main() {
             ('rev', (j) => {...j, 'rev': '3'}),
             ('state', (j) => {...j, 'state': 'installing'}),
             (
-              'files[0].path',
+              'files[0].path (segment "..": "." or "..")',
               (j) => {
                 ...j,
                 'files': [
@@ -406,7 +406,7 @@ void main() {
         expect(stored, isA<CorruptManifest>(), reason: bad);
         expect(
           (stored as CorruptManifest).reason,
-          'schema 1: installedAt',
+          startsWith('schema 1: installedAt ('),
           reason: bad,
         );
       }
@@ -499,6 +499,156 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('item 85: a number refusal names its key path, its token and why', () {
+      for (final (from, to, reason) in [
+        (
+          '"sizeBytes":123',
+          '"sizeBytes":100000000000000000000',
+          'files[0].sizeBytes (100000000000000000000: more than 15 digits)',
+        ),
+        ('"rev":3', '"rev":3.0', "rev (3.0: has '.')"),
+        ('"rev":3', '"rev":-0', 'rev (-0: is -0)'),
+        (
+          '"identity":{"name":"e"}',
+          '"identity":{"name":"e","t":1e3}',
+          "identity.t (1e3: has 'e')",
+        ),
+        (
+          '"identity":{"name":"e"}',
+          '"identity":{"name":"e","l":[1,2.5]}',
+          "identity.l[1] (2.5: has '.')",
+        ),
+        (
+          '"identity":{"name":"e"}',
+          '"identity":{"name":"e","\\u0074":1.5}',
+          "identity.t (1.5: has '.')",
+        ),
+      ]) {
+        final raw = jsonEncode(json()).replaceFirst(from, to);
+        expect(raw, contains(to));
+        expect(
+          (classifyManifest(_id, raw) as CorruptManifest).reason,
+          'schema 1: $reason',
+          reason: to,
+        );
+      }
+    });
+
+    test('item 85: a path or artifact refusal says why', () {
+      Map<String, dynamic> withFirst(Map<String, Object?> change) => {
+        ...json(),
+        'files': [
+          {...(json()['files'] as List).first as Map, ...change},
+        ],
+      };
+      for (final (change, reason) in [
+        ({'path': '../x'}, 'files[0].path (segment "..": "." or "..")'),
+        (
+          {'path': 'CON.json'},
+          'files[0].path (segment "CON.json": reserved device name)',
+        ),
+        (
+          {'path': 'a /b'},
+          'files[0].path (segment "a ": trailing dot or space)',
+        ),
+        (
+          {'path': 'a|b'},
+          'files[0].path (segment "a|b": invalid character "|")',
+        ),
+        ({'path': '/x'}, 'files[0].path (absolute)'),
+        (
+          {'artifact': 'v2:3fa1c09be2d4417a/nul'},
+          'files[0].artifact (path: segment "nul": reserved device name)',
+        ),
+        (
+          {'artifact': 'v2:3FA1/x'},
+          'files[0].artifact (no 16 hex installation digest)',
+        ),
+      ]) {
+        expect(
+          (classifyManifest(_id, jsonEncode(withFirst(change)))
+                  as CorruptManifest)
+              .reason,
+          'schema 1: $reason',
+          reason: '$change',
+        );
+      }
+      expect(relativePathProblem('a/b.task'), isNull);
+      expect(relativePathProblem(''), 'empty');
+      expect(relativePathProblem(r'a\b'), 'a backslash');
+      expect(relativePathProblem('a//b'), 'segment "": empty');
+      expect(relativePathProblem('a\u0000b'), 'a control character U+0000');
+    });
+
+    test('item 85: an installedAt refusal says why', () {
+      for (final (bad, why) in [
+        ('2026-12-01T10:00:00.000+02:00', 'not UTC: an offset or a local time'),
+        ('2026-12-01T08:00:00.000', 'not UTC: an offset or a local time'),
+        ('2026-12-01', 'not a date and time'),
+        ('2026-12-01 08:00:00.000Z', 'not a date and time'),
+        ('2026-12-01T08:00:00Z', 'not to the millisecond'),
+        ('2026-12-01T08:00:00.000123Z', 'not to the millisecond'),
+        ('2026-13-01T08:00:00.000Z', 'not a real date'),
+      ]) {
+        expect(
+          (classifyManifest(_id, jsonEncode({...json(), 'installedAt': bad}))
+                  as CorruptManifest)
+              .reason,
+          'schema 1: installedAt ($why)',
+          reason: bad,
+        );
+      }
+    });
+
+    test('item 85: the constructor refusal names the key path and applies '
+        'the 15-digit cap', () {
+      InstallationManifest withIdentity(Map<String, Object?> identity) =>
+          InstallationManifest(
+            installationId: _id,
+            role: 'embedding',
+            displayName: 'e',
+            state: InstallationState.installed,
+            rev: 1,
+            identity: identity,
+            installedAt: DateTime.utc(2026),
+            files: const [],
+          );
+      expect(
+        () => withIdentity(const {'big': 1000000000000000}),
+        throwsA(
+          isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'identity.big')
+              .having((e) => e.message, 'message', 'more than 15 digits'),
+        ),
+      );
+      expect(
+        () => withIdentity(const {'big': -999999999999999}),
+        returnsNormally,
+      );
+      expect(
+        () => ManifestFile(
+          path: 'e.tflite',
+          role: 'model',
+          required: true,
+          source: const {
+            'type': 'network',
+            'n': [1, 1.5],
+          },
+          artifact: 'v2:3fa1c09be2d4417a/e.tflite',
+          sizeBytes: 1,
+        ),
+        throwsA(
+          isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'source.n[1]')
+              .having(
+                (e) => e.message,
+                'message',
+                'schema 1 holds integers only',
+              ),
+        ),
+      );
+    }, testOn: 'vm');
 
     test('item 73: a schema of more than 15 digits is corrupt (dart2js reads '
         'it as an int it cannot hold exactly)', () {
@@ -663,6 +813,39 @@ void main() {
             (e) => e.message,
             'message',
             contains('x.task -> app:assets/x.task'),
+          ),
+        ),
+      );
+      expect(state.snapshot, isEmpty);
+    });
+
+    test('item 85: put names why a manifest would not read back', () async {
+      final bad = InstallationManifest(
+        installationId: _id,
+        role: 'embedding',
+        displayName: 'e',
+        state: InstallationState.installed,
+        rev: 1,
+        identity: null,
+        installedAt: DateTime.utc(2026),
+        files: [
+          ManifestFile(
+            path: 'CON',
+            role: 'model',
+            required: true,
+            source: const {'type': 'network', 'url': 'https://h/c'},
+            artifact: 'v2:3fa1c09be2d4417a/CON',
+            sizeBytes: 1,
+          ),
+        ],
+      );
+      await expectLater(
+        store.put(bad),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('files[0].path (segment "CON": reserved device name)'),
           ),
         ),
       );

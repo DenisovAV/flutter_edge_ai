@@ -193,7 +193,14 @@ void main() {
         'FileSource is native only)', () {
       expect(
         () => canonicalSource(FileSource('/data/user/0/dev.app/m.task')),
-        throwsArgumentError,
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            'fromFile installations are not supported by install storage v2 '
+                'yet',
+          ),
+        ),
       );
     }, testOn: 'vm');
 

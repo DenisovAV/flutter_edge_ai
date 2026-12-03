@@ -456,6 +456,8 @@ void main() {
         r'app:\\?\C:\m.task',
         // On POSIX a backslash is part of a name, not a separator (item 70).
         r'app:/data/a\..\b.task',
+        // Three or more leading slashes are POSIX, not UNC (item 76).
+        r'app:///tmp/name\..\model',
       ]) {
         expect(isArtifactKey(good), isTrue, reason: good);
       }

@@ -36,15 +36,15 @@ enum InstallationState {
 
 /// One file an installation uses.
 final class ManifestFile {
-  const ManifestFile({
+  ManifestFile({
     required this.path,
     required this.role,
     required this.required,
-    required this.source,
+    required Map<String, Object?> source,
     required this.artifact,
     required this.sizeBytes,
     this.sha256,
-  });
+  }) : source = Map.unmodifiable(source);
 
   /// The install path relative to the installation, `/`-separated. For the
   /// four old roles it is also the 2.8 record id.
@@ -80,8 +80,11 @@ final class ManifestFile {
     'sha256': ?sha256,
   };
 
-  static ManifestFile? tryParse(Object? json) {
-    if (json is! Map<String, dynamic>) return null;
+  /// The file in [json], or why it is not one: the failing field.
+  static ({ManifestFile? file, String? reason}) parse(Object? json) {
+    ({ManifestFile? file, String? reason}) bad(String field) =>
+        (file: null, reason: field);
+    if (json is! Map<String, dynamic>) return bad('not an object');
     final path = json['path'];
     final role = json['role'];
     final required = json['required'];
@@ -89,27 +92,28 @@ final class ManifestFile {
     final artifact = json['artifact'];
     final size = json['sizeBytes'];
     final sha = json['sha256'];
-    if (path is! String ||
-        !isSafeRelativePath(path) ||
-        role is! String ||
-        role.isEmpty ||
-        required is! bool ||
-        source is! Map<String, dynamic> ||
-        source['type'] is! String ||
-        artifact is! String ||
-        !isArtifactKey(artifact) ||
-        size is! int ||
-        (sha != null && sha is! String)) {
-      return null;
+    if (path is! String || !isSafeRelativePath(path)) return bad('path');
+    if (role is! String || role.isEmpty) return bad('role');
+    if (required is! bool) return bad('required');
+    if (source is! Map<String, dynamic> || source['type'] is! String) {
+      return bad('source');
     }
-    return ManifestFile(
-      path: path,
-      role: role,
-      required: required,
-      source: Map.unmodifiable(source),
-      artifact: artifact,
-      sizeBytes: size,
-      sha256: sha as String?,
+    if (artifact is! String || !isArtifactKey(artifact)) {
+      return bad('artifact');
+    }
+    if (size is! int) return bad('sizeBytes');
+    if (sha != null && sha is! String) return bad('sha256');
+    return (
+      file: ManifestFile(
+        path: path,
+        role: role,
+        required: required,
+        source: source,
+        artifact: artifact,
+        sizeBytes: size,
+        sha256: sha as String?,
+      ),
+      reason: null,
     );
   }
 }
@@ -122,10 +126,11 @@ final class InstallationManifest {
     required this.displayName,
     required this.state,
     required this.rev,
-    required this.identity,
+    required Map<String, Object?>? identity,
     required this.installedAt,
     required List<ManifestFile> files,
-  }) : files = List.unmodifiable(files);
+  }) : identity = identity == null ? null : Map.unmodifiable(identity),
+       files = List.unmodifiable(files);
 
   final String installationId;
   final String role;
@@ -154,16 +159,18 @@ final class InstallationManifest {
 
   String encode() => jsonEncode(toJson());
 
-  /// The manifest in [json], stored under [installationId]; null when it is
-  /// not a manifest of this release.
-  static InstallationManifest? tryParse(
+  /// The manifest in [json], stored under [installationId], or why it is
+  /// not a manifest of this release: the failing field.
+  static ({InstallationManifest? manifest, String? reason}) parse(
     Map<String, dynamic> json,
     String installationId,
   ) {
-    if (json['schema'] != manifestSchema ||
-        json['installationId'] != installationId ||
+    ({InstallationManifest? manifest, String? reason}) bad(String field) =>
+        (manifest: null, reason: field);
+    if (json['schema'] != manifestSchema) return bad('schema');
+    if (json['installationId'] != installationId ||
         !isInstallationId(installationId)) {
-      return null;
+      return bad('installationId');
     }
     final role = json['role'];
     final displayName = json['displayName'];
@@ -177,40 +184,45 @@ final class InstallationManifest {
         .firstOrNull;
     if (role is! String ||
         !knownManifestRoles.contains(role) ||
-        !installationId.startsWith('$role:') ||
-        displayName is! String ||
-        state == null ||
-        rev is! int ||
-        (identity != null && identity is! Map<String, dynamic>) ||
-        installedAt is! String ||
-        DateTime.tryParse(installedAt) == null ||
-        filesJson is! List) {
-      return null;
+        !installationId.startsWith('$role:')) {
+      return bad('role');
     }
+    if (displayName is! String) return bad('displayName');
+    if (state == null) return bad('state');
+    if (rev is! int) return bad('rev');
+    if (identity != null && identity is! Map<String, dynamic>) {
+      return bad('identity');
+    }
+    if (installedAt is! String || DateTime.tryParse(installedAt) == null) {
+      return bad('installedAt');
+    }
+    if (filesJson is! List) return bad('files');
     final files = <ManifestFile>[];
     final paths = <String>{};
     // A `v2:` key names a file in this installation's own directory.
     final ownV2 =
         'v2:${installationId.substring(installationId.indexOf(':') + 1)}/';
-    for (final entry in filesJson) {
-      final file = ManifestFile.tryParse(entry);
-      if (file == null || !paths.add(file.path)) return null;
+    for (final (index, entry) in filesJson.indexed) {
+      final (:file, :reason) = ManifestFile.parse(entry);
+      if (file == null) return bad('files[$index].$reason');
+      if (!paths.add(file.path)) return bad('files[$index].path (twice)');
       if (file.artifact.startsWith('v2:') && !file.artifact.startsWith(ownV2)) {
-        return null;
+        return bad('files[$index].artifact (another installation)');
       }
       files.add(file);
     }
-    return InstallationManifest(
-      installationId: installationId,
-      role: role,
-      displayName: displayName,
-      state: state,
-      rev: rev,
-      identity: identity == null
-          ? null
-          : Map.unmodifiable(identity as Map<String, dynamic>),
-      installedAt: DateTime.parse(installedAt),
-      files: files,
+    return (
+      manifest: InstallationManifest(
+        installationId: installationId,
+        role: role,
+        displayName: displayName,
+        state: state,
+        rev: rev,
+        identity: identity as Map<String, dynamic>?,
+        installedAt: DateTime.parse(installedAt),
+        files: files,
+      ),
+      reason: null,
     );
   }
 }
@@ -237,11 +249,11 @@ final class OwnManifest extends StoredManifest {
 /// every manifest shares. Kept byte for byte; never activated, listed or
 /// removed; its artifacts block install and uninstall.
 final class ForeignManifest extends StoredManifest {
-  const ForeignManifest(
+  ForeignManifest(
     super.installationId,
     super.raw, {
-    required this.artifacts,
-  });
+    required List<String> artifacts,
+  }) : artifacts = List.unmodifiable(artifacts);
 
   /// Every artifact its files name.
   final List<String> artifacts;
@@ -281,9 +293,12 @@ StoredManifest classifyManifest(String installationId, String raw) {
   if (!known) {
     return ForeignManifest(installationId, raw, artifacts: shared.artifacts);
   }
-  final manifest = InstallationManifest.tryParse(decoded, installationId);
+  final (:manifest, :reason) = InstallationManifest.parse(
+    decoded,
+    installationId,
+  );
   if (manifest == null) {
-    return CorruptManifest(installationId, raw, 'unreadable schema 1');
+    return CorruptManifest(installationId, raw, 'schema 1: $reason');
   }
   return OwnManifest(installationId, raw, manifest);
 }

@@ -24,7 +24,7 @@ InstallationManifest _manifest({
   rev: 3,
   identity: const {'name': 'e'},
   installedAt: DateTime.utc(2026, 12, 1, 8),
-  files: const [
+  files: [
     ManifestFile(
       path: 'e.tflite',
       role: 'model',
@@ -58,6 +58,38 @@ void main() {
     expect(json['installedAt'], '2026-12-01T08:00:00.000Z');
     final tokenizer = (json['files'] as List)[1] as Map<String, dynamic>;
     expect(tokenizer.keys, isNot(contains('sha256')));
+  });
+
+  test('item 63: the value types cannot be changed through what they were '
+      'built from or what they give out', () {
+    final source = <String, Object?>{'type': 'network', 'url': 'https://h/e'};
+    final identity = <String, Object?>{'name': 'e'};
+    final file = ManifestFile(
+      path: 'e.tflite',
+      role: 'model',
+      required: true,
+      source: source,
+      artifact: 'v2:3fa1c09be2d4417a/e.tflite',
+      sizeBytes: 1,
+    );
+    final manifest = InstallationManifest(
+      installationId: _id,
+      role: 'embedding',
+      displayName: 'e',
+      state: InstallationState.installed,
+      rev: 1,
+      identity: identity,
+      installedAt: DateTime.utc(2026),
+      files: [file],
+    );
+    source['url'] = 'https://other/e';
+    identity['name'] = 'other';
+    expect(file.source['url'], 'https://h/e');
+    expect(manifest.identity!['name'], 'e');
+    expect(() => file.source['url'] = 'x', throwsUnsupportedError);
+    expect(() => manifest.identity!['name'] = 'x', throwsUnsupportedError);
+    final foreign = ForeignManifest(_id, '{}', artifacts: ['v2:a']);
+    expect(() => foreign.artifacts.add('x'), throwsUnsupportedError);
   });
 
   group('classifier', () {
@@ -226,6 +258,40 @@ void main() {
       });
     }
 
+    test('item 63: a corrupt manifest names the field that failed', () {
+      for (final (field, mutate)
+          in <(String, Map<String, dynamic> Function(Map<String, dynamic>))>[
+            ('rev', (j) => {...j, 'rev': '3'}),
+            ('state', (j) => {...j, 'state': 'installing'}),
+            (
+              'files[0].path',
+              (j) => {
+                ...j,
+                'files': [
+                  {...(j['files'] as List).first as Map, 'path': '../x'},
+                ],
+              },
+            ),
+            (
+              'files[1].path (twice)',
+              (j) => {
+                ...j,
+                'files': [
+                  (j['files'] as List).first,
+                  (j['files'] as List).first,
+                ],
+              },
+            ),
+          ]) {
+        final stored = classifyManifest(_id, jsonEncode(mutate(json())));
+        expect(
+          (stored as CorruptManifest).reason,
+          'schema 1: $field',
+          reason: field,
+        );
+      }
+    });
+
     for (final schema in [0, -1]) {
       test('corrupt: schema $schema, which no release wrote', () {
         expect(
@@ -318,7 +384,7 @@ void main() {
         rev: 1,
         identity: null,
         installedAt: DateTime.utc(2026),
-        files: const [
+        files: [
           ManifestFile(
             path: 'x.task',
             role: 'model',

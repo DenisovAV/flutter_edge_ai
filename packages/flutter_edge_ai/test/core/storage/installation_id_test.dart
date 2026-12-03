@@ -4,6 +4,7 @@
 // canonical form, the key order or the digest turns a vector red.
 //
 // Run: flutter test test/core/storage/installation_id_test.dart
+// (in a browser through test/web/storage_formats_web_test.dart)
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
@@ -11,6 +12,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   String source(ModelSource s) => canonicalSource(s);
+  // The canonical form of a FileSource, which the web refuses to build:
+  // these vectors run in the browser too.
+  String file(String path, {String? containerRoot}) =>
+      'file:${canonicalFilePath(path, containerRoot: containerRoot)}';
 
   final vectors =
       <
@@ -100,11 +105,9 @@ void main() {
           files: [
             IdentityFile(
               'matcha__config.json',
-              canonicalSource(
-                FileSource(
-                  '/var/mobile/Containers/Data/Application/'
-                  'AAAAAAAA-1111-2222-3333-444444444444/Documents/config.json',
-                ),
+              file(
+                '/var/mobile/Containers/Data/Application/'
+                'AAAAAAAA-1111-2222-3333-444444444444/Documents/config.json',
                 containerRoot:
                     '/var/mobile/Containers/Data/Application/'
                     'AAAAAAAA-1111-2222-3333-444444444444',
@@ -123,7 +126,7 @@ void main() {
           files: [
             IdentityFile(
               'm.litertlm',
-              source(FileSource('/data/user/0/app/files/m.litertlm')),
+              file('/data/user/0/app/files/m.litertlm'),
             ),
           ],
           json:
@@ -135,9 +138,7 @@ void main() {
           role: 'inference',
           family: 'general',
           fileType: 'litertlm',
-          files: [
-            IdentityFile('café.task', source(FileSource('/data/café.task'))),
-          ],
+          files: [IdentityFile('café.task', file('/data/café.task'))],
           json:
               '{"family":"general","fileType":"litertlm","files":[{"path":"café.task","source":"file:abs:/data/café.task"}],"role":"inference","v":1}',
           id: 'inference:781f900314ad1d6f',
@@ -236,17 +237,19 @@ void main() {
       const moved =
           '/var/mobile/Containers/Data/Application/'
           'BBBBBBBB-5555-6666-7777-888888888888';
-      final before = canonicalSource(
-        FileSource('$own$tail'),
-        containerRoot: own,
-      );
-      final after = canonicalSource(
-        FileSource('$moved$tail'),
-        containerRoot: moved,
-      );
+      final before = file('$own$tail', containerRoot: own);
+      final after = file('$moved$tail', containerRoot: moved);
       expect(before, 'file:container:Documents/models/m.task');
       expect(after, before);
     });
+
+    test('a FileSource is file: and canonicalFilePath (FileSource is native '
+        'only)', () {
+      expect(
+        canonicalSource(FileSource('$own$tail'), containerRoot: own),
+        file('$own$tail', containerRoot: own),
+      );
+    }, testOn: 'vm');
 
     test('only the own container is container:; another app\'s container, '
         'a backup copy with the iOS shape and a home all differ (item 57)', () {

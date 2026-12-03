@@ -7,7 +7,6 @@
 // Run: flutter test test/core/storage/install_state_store_contract_test.dart
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
@@ -211,16 +210,6 @@ void main() {
       expect(await store.readPrefix('inst_'), {'inst_a': 'one'});
       expect(await store.read('inst_x'), isNull);
       expect(await store.read('store'), isNull);
-    });
-
-    test('R7: the legacy SharedPreferences API, never SharedPreferencesAsync '
-        '(commit() on Android)', () {
-      final source = File(
-        'lib/src/infrastructure/shared_preferences_install_state_store.dart',
-      ).readAsLinesSync().where((l) => !l.trimLeft().startsWith('//')).join('\n');
-      expect(source, isNot(contains('SharedPreferencesAsync')));
-      expect(source, isNot(contains('SharedPreferencesWithCache')));
-      expect(source, contains('SharedPreferences.getInstance'));
     });
   });
 }

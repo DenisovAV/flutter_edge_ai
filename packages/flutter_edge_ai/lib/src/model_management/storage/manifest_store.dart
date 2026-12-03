@@ -28,8 +28,10 @@ final class ManifestStore {
   }
 
   /// Refuses, before any write, a manifest this release would read back as
-  /// anything but its own: what it writes, it reads.
+  /// anything but its own (what it writes, it reads), and a key that holds a
+  /// later release's manifest, which stays byte for byte (4.7).
   Future<void> put(InstallationManifest manifest) async {
+    await _refuseForeign(manifest.installationId, 'put');
     final raw = manifest.encode();
     final back = classifyManifest(manifest.installationId, raw);
     if (back is! OwnManifest) {
@@ -44,6 +46,18 @@ final class ManifestStore {
     await _store.put(_key(manifest.installationId), raw);
   }
 
-  Future<void> delete(String installationId) =>
-      _store.remove(_key(installationId));
+  /// Refuses a key that holds a later release's manifest, as [put] does.
+  Future<void> delete(String installationId) async {
+    await _refuseForeign(installationId, 'delete');
+    await _store.remove(_key(installationId));
+  }
+
+  Future<void> _refuseForeign(String installationId, String operation) async {
+    if (await read(installationId) is ForeignManifest) {
+      throw StateError(
+        'Cannot $operation $installationId: it holds a later release\'s '
+        'manifest, which this release keeps as it is.',
+      );
+    }
+  }
 }

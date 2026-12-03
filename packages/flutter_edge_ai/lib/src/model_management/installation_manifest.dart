@@ -12,6 +12,9 @@ import 'dart:convert';
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
 
 /// The manifest schema this release writes and reads.
+///
+/// Any field added after 2.9.0 is a new schema: this release reads only the
+/// fields it knows, and a rewrite of a manifest by it would drop the others.
 const int manifestSchema = 1;
 
 /// The roles this release knows. A manifest of another role is foreign.
@@ -279,30 +282,31 @@ StoredManifest classifyManifest(String installationId, String raw) {
   return OwnManifest(installationId, raw, manifest);
 }
 
-/// The shape every manifest shares, whatever its schema (4.7): an int
-/// `schema` and `rev`, the `installationId` it is stored under, a string
-/// `role`, an optional `catalog` object, and `files` whose entries each have
-/// a grammar-valid `path` and `artifact` and a string `role`.
+/// What protecting a manifest of any schema needs (4.7): an int `schema`,
+/// the `installationId` it is stored under, of the id shape and prefixed by
+/// its string `role`, and `files` whose entries each name an `artifact` of
+/// the `<kind>:<value>` form. A later schema's own rules (rev, paths, its
+/// kinds' grammar) are its own; schema 1's are checked by
+/// [InstallationManifest.tryParse].
 ({List<String> artifacts})? _sharedShape(
   Map<String, dynamic> json,
   String installationId,
 ) {
+  final role = json['role'];
   final files = json['files'];
   if (json['schema'] is! int ||
-      json['rev'] is! int ||
       json['installationId'] != installationId ||
-      json['role'] is! String ||
+      !isInstallationId(installationId) ||
+      role is! String ||
+      !installationId.startsWith('$role:') ||
       files is! List) {
     return null;
   }
   final artifacts = <String>[];
   for (final file in files) {
     if (file is! Map ||
-        file['path'] is! String ||
-        !isSafeRelativePath(file['path'] as String) ||
-        file['role'] is! String ||
         file['artifact'] is! String ||
-        !_isWellFormedKey(file['artifact'] as String)) {
+        !_anyKindKey.hasMatch(file['artifact'] as String)) {
       return null;
     }
     artifacts.add(file['artifact'] as String);
@@ -310,15 +314,8 @@ StoredManifest classifyManifest(String installationId, String raw) {
   return (artifacts: artifacts);
 }
 
-/// Any `<kind>:<non-empty>` key: the shape a later release's artifact keys
-/// share. Only the kinds this release reads are held to [isArtifactKey].
-bool _isWellFormedKey(String key) {
-  final colon = key.indexOf(':');
-  if (colon <= 0 || colon == key.length - 1) return false;
-  return RegExp(r'^[a-z][a-zA-Z0-9]*$').hasMatch(key.substring(0, colon)) &&
-      (!_knownArtifactKinds.contains(key.substring(0, colon)) ||
-          isArtifactKey(key));
-}
+/// `<kind>:<value>`: the form an artifact key of any release has.
+final RegExp _anyKindKey = RegExp(r'^[a-z][a-zA-Z0-9]*:.+$', dotAll: true);
 
 String _kindOf(String key) => key.substring(0, key.indexOf(':'));
 

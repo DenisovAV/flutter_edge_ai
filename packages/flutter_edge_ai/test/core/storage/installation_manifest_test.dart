@@ -168,6 +168,52 @@ void main() {
       expect(classifyManifest(_id, raw), isA<ForeignManifest>());
     });
 
+    test('item 60: a later schema is foreign on what protection needs only: '
+        'its own rules for rev, paths, roles and kinds are its own', () {
+      final raw = jsonEncode({
+        ...json(),
+        'schema': 2,
+        'rev': '7',
+        'role': 'decision',
+        'installationId': 'decision:3fa1c09be2d4417a',
+        'files': [
+          {'path': '../elsewhere', 'artifact': 'v2:3fa1c09be2d4417a/../x'},
+          {'artifact': 'blob:sha256/abc'},
+        ],
+      });
+      final stored = classifyManifest('decision:3fa1c09be2d4417a', raw);
+      expect(stored, isA<ForeignManifest>());
+      expect((stored as ForeignManifest).artifacts, [
+        'v2:3fa1c09be2d4417a/../x',
+        'blob:sha256/abc',
+      ]);
+    });
+
+    for (final (name, mutate)
+        in <(String, Map<String, dynamic> Function(Map<String, dynamic>))>[
+          (
+            'an id not of the id shape',
+            (j) => {...j, 'installationId': 'embedding:XYZ'},
+          ),
+          ('an id whose prefix is not its role', (j) => {...j, 'role': 'stt'}),
+          (
+            'an artifact not of the <kind>:<value> form',
+            (j) => {
+              ...j,
+              'files': [
+                {'artifact': 'nokind'},
+              ],
+            },
+          ),
+          ('a schema that is not an int', (j) => {...j, 'schema': '2'}),
+        ]) {
+      test('item 60: corrupt, even at a later schema: $name', () {
+        final raw = jsonEncode(mutate({...json(), 'schema': 2}));
+        final id = (jsonDecode(raw) as Map)['installationId'] as String;
+        expect(classifyManifest(id, raw), isA<CorruptManifest>());
+      });
+    }
+
     for (final schema in [0, -1]) {
       test('corrupt: schema $schema, which no release wrote', () {
         expect(
@@ -282,6 +328,18 @@ void main() {
         ),
       );
       expect(state.snapshot, isEmpty);
+    });
+
+    test('item 60: put and delete refuse a key that holds a foreign '
+        'manifest; it stays byte for byte', () async {
+      final foreign = jsonEncode({
+        ...jsonDecode(_manifest().encode()) as Map,
+        'schema': 2,
+      });
+      await state.put('inst_$_id', foreign);
+      await expectLater(store.put(_manifest()), throwsStateError);
+      await expectLater(store.delete(_id), throwsStateError);
+      expect(state.snapshot['inst_$_id'], foreign);
     });
 
     test('readAll classifies every manifest', () async {

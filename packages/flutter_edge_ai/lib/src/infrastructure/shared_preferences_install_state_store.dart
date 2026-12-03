@@ -1,4 +1,3 @@
-import 'package:flutter_edge_ai/src/infrastructure/checked_prefs_writes.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -55,22 +54,48 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
   @override
   Future<void> put(String key, String value) async {
     final prefs = await _store;
-    try {
-      await checkedSetString(prefs, _full(key), value);
-    } on PrefsWriteException catch (e) {
-      throw InstallStateWriteException(key, 'not stored', cause: e);
-    }
+    await _checked(
+      prefs,
+      key,
+      'not stored',
+      () => prefs.setString(_full(key), value),
+    );
   }
 
   @override
   Future<void> remove(String key) async {
     final prefs = await _store;
     if (!prefs.containsKey(_full(key))) return;
+    await _checked(prefs, key, 'not removed', () => prefs.remove(_full(key)));
+  }
+
+  /// C6. The legacy API answers `false` for a write the platform did not
+  /// store, and has already changed its in-memory cache by then: the cache
+  /// is reloaded from the platform, and the failure thrown, never returned
+  /// quietly. On the web a write can throw instead (`QuotaExceededError`,
+  /// or a `SecurityError` where site data is blocked).
+  static Future<void> _checked(
+    SharedPreferences prefs,
+    String key,
+    String message,
+    Future<bool> Function() write,
+  ) async {
+    Object? cause;
     try {
-      await checkedRemove(prefs, _full(key));
-    } on PrefsWriteException catch (e) {
-      throw InstallStateWriteException(key, 'not removed', cause: e);
+      if (await write()) return;
+    } catch (e) {
+      cause = e;
     }
+    try {
+      await prefs.reload();
+    } catch (_) {
+      // The write's own failure is the one to report.
+    }
+    throw InstallStateWriteException(
+      key,
+      cause == null ? '$message (the platform answered false)' : message,
+      cause: cause,
+    );
   }
 
   @override

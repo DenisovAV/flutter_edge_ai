@@ -1,6 +1,9 @@
 /// Centralized SharedPreferences keys for model management
 ///
 /// SINGLE SOURCE OF TRUTH for all preference keys used by the plugin
+///
+/// Install storage v2 keeps its own keys apart, under `fea_v2_`
+/// (`installStateNamespace`, through `InstallStateStore`).
 class PreferencesKeys {
   // Private constructor to prevent instantiation
   PreferencesKeys._();

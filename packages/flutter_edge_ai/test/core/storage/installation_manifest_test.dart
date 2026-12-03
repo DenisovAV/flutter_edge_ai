@@ -34,14 +34,6 @@ InstallationManifest _manifest({
       artifact: 'legacy:e.tflite',
       sizeBytes: 123,
       sha256: 'ab',
-      record: {
-        'id': 'e.tflite',
-        'source': {'type': 'network', 'url': 'https://h/e.tflite'},
-        'installedAt': '2026-11-01T00:00:00.000Z',
-        'sizeBytes': 123,
-        'type': 'ModelType.embedding',
-        'hasLoraWeights': false,
-      },
     ),
     ManifestFile(
       path: 'e__tok.model',
@@ -63,14 +55,10 @@ void main() {
     final back = (stored as OwnManifest).manifest;
     expect(back.encode(), manifest.encode());
     final json = jsonDecode(manifest.encode()) as Map<String, dynamic>;
-    expect(json.keys, isNot(contains('publishedBy')));
-    expect(json.keys, isNot(contains('ownsDirectory')));
-    expect(json.keys, isNot(contains('legacyHolderFor')));
     expect(json['schema'], 1);
     expect(json['installedAt'], '2026-12-01T08:00:00.000Z');
     final tokenizer = (json['files'] as List)[1] as Map<String, dynamic>;
     expect(tokenizer.keys, isNot(contains('sha256')));
-    expect(tokenizer.keys, isNot(contains('record')));
   });
 
   group('classifier', () {
@@ -95,11 +83,9 @@ void main() {
         ...json(),
         'installationId': id,
         'role': 'decision',
-        'ownsDirectory': 'laya',
       });
       final stored = classifyManifest(id, raw);
       expect(stored, isA<ForeignManifest>());
-      expect((stored as ForeignManifest).ownsDirectory, 'laya');
     });
 
     for (final (name, mutate)
@@ -195,41 +181,6 @@ void main() {
       expect(classifyManifest(_id, raw), isA<ForeignManifest>());
     });
 
-    test('corrupt: a record image this release cannot read back', () {
-      final file = Map<String, dynamic>.of(
-        (json()['files'] as List).first as Map<String, dynamic>,
-      );
-      file['record'] = {'id': 'e.tflite', 'type': 'ModelType.embedding'};
-      expect(
-        classifyManifest(
-          _id,
-          jsonEncode({
-            ...json(),
-            'files': [file],
-          }),
-        ),
-        isA<CorruptManifest>(),
-      );
-    });
-
-    test('a schema-1 manifest whose record image is of a later release '
-        '(source type future) is foreign, kept byte for byte', () {
-      final file = Map<String, dynamic>.of(
-        (json()['files'] as List).first as Map<String, dynamic>,
-      );
-      file['record'] = {
-        ...file['record'] as Map<String, dynamic>,
-        'source': {'type': 'future', 'blob': 'sha256/abc'},
-      };
-      final raw = jsonEncode({
-        ...json(),
-        'files': [file],
-      });
-      final stored = classifyManifest(_id, raw);
-      expect(stored, isA<ForeignManifest>());
-      expect(stored.raw, raw);
-    });
-
     for (final schema in [0, -1]) {
       test('corrupt: schema $schema, which no release wrote', () {
         expect(
@@ -309,19 +260,13 @@ void main() {
       store = InstallStateManifestStore(state);
     });
 
-    test(
-      'stores each manifest under inst_<id>, the marker under store',
-      () async {
-        await store.put(_manifest());
-        await store.writeMarker(const StoreMarker(schema: 1));
-        expect(state.snapshot.keys, unorderedEquals(['inst_$_id', 'store']));
-        expect(state.snapshot['store'], '{"schema":1}');
-        expect((await store.readMarker())!.schema, 1);
-        expect(await store.read(_id), isA<OwnManifest>());
-        await store.delete(_id);
-        expect(await store.read(_id), isNull);
-      },
-    );
+    test('stores each manifest under inst_<id>', () async {
+      await store.put(_manifest());
+      expect(state.snapshot.keys, ['inst_$_id']);
+      expect(await store.read(_id), isA<OwnManifest>());
+      await store.delete(_id);
+      expect(await store.read(_id), isNull);
+    });
 
     test('put refuses, before any write, a manifest that would read back '
         'as anything but its own', () async {
@@ -329,7 +274,7 @@ void main() {
         installationId: _id,
         role: 'embedding',
         displayName: 'e',
-        state: InstallationState.legacy,
+        state: InstallationState.installed,
         rev: 1,
         identity: null,
         installedAt: DateTime.utc(2026),
@@ -357,8 +302,7 @@ void main() {
       expect(state.snapshot, isEmpty);
     });
 
-    test('readAll classifies every manifest; deleteCorrupt removes only the '
-        'value it read', () async {
+    test('readAll classifies every manifest', () async {
       await store.put(_manifest());
       await state.put('inst_stt:0000000000000001', 'not json');
       await state.put(
@@ -375,13 +319,6 @@ void main() {
         'OwnManifest',
         'CorruptManifest',
       ]);
-      final corrupt = all.whereType<CorruptManifest>().single;
-      await state.put('inst_stt:0000000000000001', 'rewritten');
-      await store.deleteCorrupt(corrupt);
-      expect(await state.read('inst_stt:0000000000000001'), 'rewritten');
-      await state.put('inst_stt:0000000000000001', 'not json');
-      await store.deleteCorrupt(corrupt);
-      expect(await state.read('inst_stt:0000000000000001'), isNull);
     });
   });
 }

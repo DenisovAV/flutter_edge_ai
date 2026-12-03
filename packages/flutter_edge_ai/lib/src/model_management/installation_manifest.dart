@@ -1,20 +1,15 @@
-/// Installation manifests, `schema: 1` (design 4.4, trimmed in r21).
+/// Installation manifests, `schema: 1` (design 4.4).
 ///
 /// One manifest per installation, keyed by its `installationId`
 /// ([installationIdV1]). It names each file the installation uses as an
 /// artifact, where the bytes are, with the fingerprint that tells whether the
-/// reference still holds.
-///
-/// In 2.9.0's first PR the manifests are bookkeeping: they follow every
-/// install and removal of the four old roles, which still write their files
-/// into the legacy storage root with a 2.8 flat record, and nothing reads them
-/// for a decision yet.
+/// reference still holds. The fields here are those the format needs today;
+/// later PRs of 2.9.0 add theirs before the schema is frozen at the release.
 library;
 
 import 'dart:convert';
 
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
-import 'package:flutter_edge_ai/src/services/model_repository.dart';
 
 /// The manifest schema this release writes and reads.
 const int manifestSchema = 1;
@@ -28,19 +23,12 @@ const Set<String> knownManifestRoles = {'inference', 'embedding', 'stt', 'tts'};
 /// schema, so this release classifies its manifests as foreign instead of
 /// corrupt.
 enum InstallationState {
-  /// Installed by this release, or adopted from an active identity.
+  /// Installed by this release.
   installed,
-
-  /// Adopted from a 2.8 record no active identity names: listed and
-  /// uninstallable, never activated by id.
-  legacy,
 
   /// A required reference failed its fingerprint and was detached. Never
   /// activated; a reinstall of the same id repairs it.
   damaged,
-
-  /// A durable removal runs on it (PR 2).
-  removing,
 }
 
 /// One file an installation uses.
@@ -53,7 +41,6 @@ final class ManifestFile {
     required this.artifact,
     required this.sizeBytes,
     this.sha256,
-    this.record,
   });
 
   /// The install path relative to the installation, `/`-separated. For the
@@ -80,10 +67,6 @@ final class ManifestFile {
   /// Present only when the install hashed the file.
   final String? sha256;
 
-  /// The 2.8 record, byte for byte as decoded, on every adopted
-  /// installation: a lost record write is rebuilt from it.
-  final Map<String, Object?>? record;
-
   Map<String, Object?> toJson() => {
     'path': path,
     'role': role,
@@ -92,7 +75,6 @@ final class ManifestFile {
     'artifact': artifact,
     'sizeBytes': sizeBytes,
     'sha256': ?sha256,
-    'record': ?record,
   };
 
   static ManifestFile? tryParse(Object? json) {
@@ -104,7 +86,6 @@ final class ManifestFile {
     final artifact = json['artifact'];
     final size = json['sizeBytes'];
     final sha = json['sha256'];
-    final record = json['record'];
     if (path is! String ||
         !isSafeRelativePath(path) ||
         role is! String ||
@@ -115,8 +96,7 @@ final class ManifestFile {
         artifact is! String ||
         !isArtifactKey(artifact) ||
         size is! int ||
-        (sha != null && sha is! String) ||
-        (record != null && !_isReadableRecord(record, path))) {
+        (sha != null && sha is! String)) {
       return null;
     }
     return ManifestFile(
@@ -127,20 +107,7 @@ final class ManifestFile {
       artifact: artifact,
       sizeBytes: size,
       sha256: sha as String?,
-      record: record == null ? null : Map.unmodifiable(record as Map),
     );
-  }
-
-  /// A record image this release can rebuild a 2.8 record from: the record
-  /// [path] names, readable by [ModelInfo.fromJson].
-  static bool _isReadableRecord(Object record, String path) {
-    if (record is! Map<String, dynamic> || record['id'] != path) return false;
-    try {
-      ModelInfo.fromJson(record);
-      return true;
-    } on Object {
-      return false;
-    }
   }
 }
 
@@ -166,14 +133,8 @@ final class InstallationManifest {
     required this.identity,
     required this.installedAt,
     required List<ManifestFile> files,
-    this.publishedBy,
     this.catalog,
-    this.ownsDirectory,
-    List<String>? legacyHolderFor,
-  }) : files = List.unmodifiable(files),
-       legacyHolderFor = legacyHolderFor == null
-           ? null
-           : List.unmodifiable(legacyHolderFor);
+  }) : files = List.unmodifiable(files);
 
   final String installationId;
   final String role;
@@ -183,21 +144,12 @@ final class InstallationManifest {
   /// Raised by every write of this manifest.
   final int rev;
 
-  /// Present only when a journaled install published the manifest (PR 2c).
-  final String? publishedBy;
   final CatalogPin? catalog;
 
-  /// The role-typed identity that rebuilds the spec, or null for an adopted
-  /// record no identity names.
+  /// The role-typed identity that rebuilds the spec.
   final Map<String, Object?>? identity;
   final DateTime installedAt;
   final List<ManifestFile> files;
-
-  /// The directory an adopted ORT-GenAI installation owns.
-  final String? ownsDirectory;
-
-  /// The installations a legacy holder keeps a companion for (Q4).
-  final List<String>? legacyHolderFor;
 
   Map<String, Object?> toJson() => {
     'schema': manifestSchema,
@@ -206,13 +158,10 @@ final class InstallationManifest {
     'displayName': displayName,
     'state': state.name,
     'rev': rev,
-    'publishedBy': ?publishedBy,
     'catalog': ?catalog?.toJson(),
     'identity': identity,
     'installedAt': installedAt.toUtc().toIso8601String(),
     'files': [for (final file in files) file.toJson()],
-    'ownsDirectory': ?ownsDirectory,
-    'legacyHolderFor': ?legacyHolderFor,
   };
 
   String encode() => jsonEncode(toJson());
@@ -232,13 +181,10 @@ final class InstallationManifest {
     final displayName = json['displayName'];
     final stateName = json['state'];
     final rev = json['rev'];
-    final publishedBy = json['publishedBy'];
     final catalog = json['catalog'];
     final identity = json['identity'];
     final installedAt = json['installedAt'];
     final filesJson = json['files'];
-    final owns = json['ownsDirectory'];
-    final holder = json['legacyHolderFor'];
     final state = InstallationState.values
         .where((s) => s.name == stateName)
         .firstOrNull;
@@ -248,14 +194,10 @@ final class InstallationManifest {
         displayName is! String ||
         state == null ||
         rev is! int ||
-        (publishedBy != null && publishedBy is! String) ||
         (identity != null && identity is! Map<String, dynamic>) ||
         installedAt is! String ||
         DateTime.tryParse(installedAt) == null ||
-        filesJson is! List ||
-        (owns != null && (owns is! String || !isSafeRelativePath(owns))) ||
-        (holder != null &&
-            (holder is! List || holder.any((id) => id is! String)))) {
+        filesJson is! List) {
       return null;
     }
     CatalogPin? pin;
@@ -282,38 +224,13 @@ final class InstallationManifest {
       displayName: displayName,
       state: state,
       rev: rev,
-      publishedBy: publishedBy as String?,
       catalog: pin,
       identity: identity == null
           ? null
           : Map.unmodifiable(identity as Map<String, dynamic>),
       installedAt: DateTime.parse(installedAt),
       files: files,
-      ownsDirectory: owns as String?,
-      legacyHolderFor: holder == null ? null : (holder as List).cast<String>(),
     );
-  }
-}
-
-/// The store marker `{"schema": 1}`, written last by migration (10.1).
-/// With it present, migration has run to its end on this store.
-final class StoreMarker {
-  const StoreMarker({required this.schema});
-
-  final int schema;
-
-  String encode() => jsonEncode({'schema': schema});
-
-  static StoreMarker? tryDecode(String? raw) {
-    if (raw == null) return null;
-    try {
-      if (jsonDecode(raw) case {'schema': final int schema}) {
-        return StoreMarker(schema: schema);
-      }
-    } on FormatException {
-      return null;
-    }
-    return null;
   }
 }
 
@@ -337,18 +254,16 @@ final class OwnManifest extends StoredManifest {
 
 /// A later release's manifest: an unknown `schema` or `role` with the shape
 /// every manifest shares. Kept byte for byte; never activated, listed or
-/// removed; its artifacts and directory block install and uninstall.
+/// removed; its artifacts block install and uninstall.
 final class ForeignManifest extends StoredManifest {
   const ForeignManifest(
     super.installationId,
     super.raw, {
     required this.artifacts,
-    this.ownsDirectory,
   });
 
   /// Every artifact its files name.
   final List<String> artifacts;
-  final String? ownsDirectory;
 }
 
 /// Anything else: unreadable, or breaking the path grammar. Removed.
@@ -381,15 +296,9 @@ StoredManifest classifyManifest(String installationId, String raw) {
   final known =
       schema == manifestSchema &&
       knownManifestRoles.contains(decoded['role']) &&
-      shared.artifacts.every((a) => _knownArtifactKinds.contains(_kindOf(a))) &&
-      !shared.foreignRecords;
+      shared.artifacts.every((a) => _knownArtifactKinds.contains(_kindOf(a)));
   if (!known) {
-    return ForeignManifest(
-      installationId,
-      raw,
-      artifacts: shared.artifacts,
-      ownsDirectory: shared.ownsDirectory,
-    );
+    return ForeignManifest(installationId, raw, artifacts: shared.artifacts);
   }
   final manifest = InstallationManifest.tryParse(decoded, installationId);
   if (manifest == null) {
@@ -402,22 +311,21 @@ StoredManifest classifyManifest(String installationId, String raw) {
 /// `schema` and `rev`, the `installationId` it is stored under, a string
 /// `role`, an optional `catalog` object, and `files` whose entries each have
 /// a grammar-valid `path` and `artifact` and a string `role`.
-({List<String> artifacts, String? ownsDirectory, bool foreignRecords})?
-_sharedShape(Map<String, dynamic> json, String installationId) {
+({List<String> artifacts})? _sharedShape(
+  Map<String, dynamic> json,
+  String installationId,
+) {
   final files = json['files'];
-  final owns = json['ownsDirectory'];
   final catalog = json['catalog'];
   if (json['schema'] is! int ||
       json['rev'] is! int ||
       json['installationId'] != installationId ||
       json['role'] is! String ||
       (catalog != null && catalog is! Map) ||
-      files is! List ||
-      (owns != null && (owns is! String || !isSafeRelativePath(owns)))) {
+      files is! List) {
     return null;
   }
   final artifacts = <String>[];
-  var foreignRecords = false;
   for (final file in files) {
     if (file is! Map ||
         file['path'] is! String ||
@@ -428,19 +336,8 @@ _sharedShape(Map<String, dynamic> json, String installationId) {
       return null;
     }
     artifacts.add(file['artifact'] as String);
-    // A record image of a type or source type this release does not know
-    // is a later release's (#910's rule for the flat records).
-    final record = file['record'];
-    if (record is Map<String, dynamic> &&
-        ModelInfo.isForeignRecord(record, file['path'] as String)) {
-      foreignRecords = true;
-    }
   }
-  return (
-    artifacts: artifacts,
-    ownsDirectory: owns as String?,
-    foreignRecords: foreignRecords,
-  );
+  return (artifacts: artifacts);
 }
 
 /// Any `<kind>:<non-empty>` key: the shape a later release's artifact keys

@@ -12,24 +12,16 @@ abstract interface class InstallationManifestStore {
   Future<void> put(InstallationManifest manifest);
 
   Future<void> delete(String installationId);
-
-  /// Removes [corrupt], only when it still holds the value it was read with.
-  Future<void> deleteCorrupt(CorruptManifest corrupt);
-
-  Future<StoreMarker?> readMarker();
-
-  Future<void> writeMarker(StoreMarker marker);
 }
 
 /// [InstallationManifestStore] over an [InstallStateStore]: each manifest
-/// under `inst_<installationId>`, the marker under `store`.
+/// under `inst_<installationId>`.
 final class InstallStateManifestStore implements InstallationManifestStore {
   InstallStateManifestStore(this._store);
 
   final InstallStateStore _store;
 
   static const String _prefix = 'inst_';
-  static const String _markerKey = 'store';
 
   static String _key(String installationId) => '$_prefix$installationId';
 
@@ -71,18 +63,4 @@ final class InstallStateManifestStore implements InstallationManifestStore {
   @override
   Future<void> delete(String installationId) =>
       _store.remove(_key(installationId));
-
-  @override
-  Future<void> deleteCorrupt(CorruptManifest corrupt) async {
-    final key = _key(corrupt.installationId);
-    if (await _store.read(key) == corrupt.raw) await _store.remove(key);
-  }
-
-  @override
-  Future<StoreMarker?> readMarker() async =>
-      StoreMarker.tryDecode(await _store.read(_markerKey));
-
-  @override
-  Future<void> writeMarker(StoreMarker marker) =>
-      _store.put(_markerKey, marker.encode());
 }

@@ -43,7 +43,12 @@ abstract interface class InstallStateStore {
 /// A write the store could not complete (C6). The key is
 /// indeterminate afterwards: it may hold the old value or the new one.
 final class InstallStateWriteException implements Exception {
-  InstallStateWriteException(this.key, this.message, {this.cause});
+  InstallStateWriteException(
+    this.key,
+    this.message, {
+    this.cause,
+    this.reloadError,
+  });
 
   /// The key, relative to [installStateNamespace].
   final String key;
@@ -54,10 +59,15 @@ final class InstallStateWriteException implements Exception {
   /// The platform error, when there was one.
   final Object? cause;
 
+  /// Why the cache could not be reloaded after the failure, when it could
+  /// not: the store's reads may then show the refused write.
+  final Object? reloadError;
+
   @override
   String toString() =>
       'InstallStateWriteException($key): $message'
-      '${cause == null ? '' : ' ($cause)'}';
+      '${cause == null ? '' : ' ($cause)'}'
+      '${reloadError == null ? '' : '; cache not reloaded: $reloadError'}';
 }
 
 /// The store of web `none` mode and of tests: a map, lost with the process.

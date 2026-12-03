@@ -16,6 +16,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 final class SharedPreferencesInstallStateStore implements InstallStateStore {
   SharedPreferences? _prefs;
 
+  /// The last write queued: writes run one at a time, so the reload after a
+  /// failed one cannot replace the cache while another write is in it.
+  Future<void> _writes = Future<void>.value();
+
   Future<SharedPreferences> get _store async =>
       _prefs ??= await SharedPreferences.getInstance();
 
@@ -42,7 +46,7 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
   }
 
   @override
-  Future<void> put(String key, String value) async {
+  Future<void> put(String key, String value) => _serial(() async {
     final prefs = await _store;
     await _checked(
       prefs,
@@ -50,13 +54,19 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
       'not stored',
       () => prefs.setString(_full(key), value),
     );
-  }
+  });
 
   @override
-  Future<void> remove(String key) async {
+  Future<void> remove(String key) => _serial(() async {
     final prefs = await _store;
     if (!prefs.containsKey(_full(key))) return;
     await _checked(prefs, key, 'not removed', () => prefs.remove(_full(key)));
+  });
+
+  Future<void> _serial(Future<void> Function() write) {
+    final done = _writes.then((_) => write());
+    _writes = done.then<void>((_) {}, onError: (_) {});
+    return done;
   }
 
   /// C6. The legacy API answers `false` for a write the platform did not
@@ -76,15 +86,21 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
     } catch (e) {
       cause = e;
     }
+    Object? reloadError;
     try {
       await prefs.reload();
-    } catch (_) {
-      // The write's own failure is the one to report.
+    } catch (e) {
+      reloadError = e;
     }
     throw InstallStateWriteException(
       key,
-      cause == null ? '$message (the platform answered false)' : message,
+      [
+        message,
+        if (cause == null) '(the platform answered false)',
+        if (reloadError != null) '; cache not reloaded',
+      ].join(' '),
       cause: cause,
+      reloadError: reloadError,
     );
   }
 }

@@ -6,6 +6,7 @@
 //
 // Run: flutter test test/core/storage/install_state_store_contract_test.dart
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
@@ -130,6 +131,58 @@ void main() {
           ),
         ),
       );
+      // The cache was reloaded from the platform: the value is gone.
+      expect(await store.read('inst_a'), isNull);
+    });
+
+    test('item 58: a write that succeeds while a failed one reloads the '
+        'cache is not dropped from it', () async {
+      SharedPreferences.setMockInitialValues({});
+      final failing = _FailingStore()..failKeys.add('flutter.fea_v2_inst_a');
+      SharedPreferencesStorePlatform.instance = failing;
+      SharedPreferences.resetStatic();
+      final store = SharedPreferencesInstallStateStore();
+      await store.read('warm');
+      failing.reloadGate = Completer<void>();
+      final a = store.put('inst_a', 'v');
+      await failing.reloadStarted.future;
+      // B is put while A's reload, snapshot taken, is still running.
+      final b = store.put('inst_b', 'w');
+      await Future<void>.delayed(Duration.zero);
+      failing.reloadGate!.complete();
+      await expectLater(a, throwsA(isA<InstallStateWriteException>()));
+      await b;
+      expect(await store.read('inst_b'), 'w');
+      expect(await store.readPrefix('inst_'), {'inst_b': 'w'});
+    });
+
+    test('item 58: a reload that fails is reported in the write\'s '
+        'exception, not swallowed', () async {
+      SharedPreferences.setMockInitialValues({});
+      final failing = _FailingStore();
+      SharedPreferencesStorePlatform.instance = failing;
+      SharedPreferences.resetStatic();
+      final store = SharedPreferencesInstallStateStore();
+      await store.read('warm');
+      failing
+        ..fail = true
+        ..reloadThrows = true;
+      await expectLater(
+        store.put('inst_a', 'v'),
+        throwsA(
+          isA<InstallStateWriteException>()
+              .having(
+                (e) => '${e.reloadError}',
+                'reloadError',
+                contains('platform read failed'),
+              )
+              .having(
+                (e) => e.message,
+                'message',
+                contains('cache not reloaded'),
+              ),
+        ),
+      );
     });
 
     test('a value of another type under fea_v2_ reads as absent; the '
@@ -158,12 +211,19 @@ void main() {
   });
 }
 
-/// A plugin store whose writes the platform refuses while [fail] is set.
+/// A plugin store whose writes the platform refuses while [fail] is set,
+/// or for the keys in [failKeys]. A reload can be held open at [reloadGate]
+/// (its snapshot taken when it starts, as a platform read is) or made to
+/// throw ([reloadThrows]).
 final class _FailingStore extends SharedPreferencesStorePlatform {
   final Map<String, Object> _values = {};
   bool fail = false;
+  final Set<String> failKeys = {};
   bool throwInstead = false;
   int reloads = 0;
+  Completer<void>? reloadGate;
+  final Completer<void> reloadStarted = Completer<void>();
+  bool reloadThrows = false;
 
   @override
   Future<bool> clear() async => true;
@@ -171,7 +231,13 @@ final class _FailingStore extends SharedPreferencesStorePlatform {
   @override
   Future<Map<String, Object>> getAll() async {
     reloads++;
-    return Map.of(_values);
+    if (reloadThrows) throw StateError('platform read failed');
+    final snapshot = Map.of(_values);
+    if (reloadGate case final gate?) {
+      if (!reloadStarted.isCompleted) reloadStarted.complete();
+      await gate.future;
+    }
+    return snapshot;
   }
 
   @override
@@ -183,8 +249,10 @@ final class _FailingStore extends SharedPreferencesStorePlatform {
 
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
-    if (fail && throwInstead) throw StateError('QuotaExceededError');
-    if (fail) return false;
+    if ((fail || failKeys.contains(key)) && throwInstead) {
+      throw StateError('QuotaExceededError');
+    }
+    if (fail || failKeys.contains(key)) return false;
     _values[key] = value;
     return true;
   }

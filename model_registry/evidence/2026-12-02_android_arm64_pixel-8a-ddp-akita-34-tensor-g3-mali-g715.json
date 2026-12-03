@@ -1,0 +1,39 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-02",
+  "host": "android_arm64",
+  "device": "Pixel 8a (DDP akita-34, Tensor G3, Mali-G715)",
+  "commit": "9785fbeff8dec6e4939ba84857e839933ce8f015",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.2",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "cc883dd7d31fc48143c4e087274e5953c56f9c7f419b3d00633e45595e966525",
+  "log_sha256": "5f51d10a56f9fdc17d79c78056ed6459944c993932e01aefe39db46b032860d2",
+  "log_url": null,
+  "cells": {
+    "functiongemma-270m-it/generic": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "tool call",
+        "tool call across sessions",
+        "vision"
+      ],
+      "gpu": [
+        "text",
+        "tool call",
+        "tool call across sessions"
+      ]
+    }
+  }
+}

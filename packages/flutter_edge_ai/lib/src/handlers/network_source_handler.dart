@@ -61,11 +61,12 @@ class NetworkSourceHandler implements SourceHandler {
 
     // Download file with cancellation support, unless it already finished
     // while the app was closed (#873).
-    if (!await _finishedWhileClosed(
+    final finished = await _finishedWhileClosed(
       source.url,
       targetPath,
       cancelToken: cancelToken,
-    )) {
+    );
+    if (finished == null) {
       await downloadService.download(
         source.url,
         targetPath,
@@ -94,6 +95,10 @@ class NetworkSourceHandler implements SourceHandler {
     );
 
     await repository.saveModel(modelInfo);
+    // Recorded: the evidence is used up (#873).
+    if (finished != null) {
+      await completedDownloads?.consume(targetPath, finished);
+    }
   }
 
   @override
@@ -114,11 +119,12 @@ class NetworkSourceHandler implements SourceHandler {
         targetFilename ?? path.basename(Uri.parse(source.url).path);
     final targetPath = await fileSystem.getWriteTargetPath(filename);
 
-    if (await _finishedWhileClosed(
+    final finished = await _finishedWhileClosed(
       source.url,
       targetPath,
       cancelToken: cancelToken,
-    )) {
+    );
+    if (finished != null) {
       // Finished while the app was closed (#873): nothing to download, but the
       // caller still sees the stream end on 100.
       yield 100;
@@ -156,6 +162,10 @@ class NetworkSourceHandler implements SourceHandler {
     );
 
     await repository.saveModel(modelInfo);
+    // Recorded: the evidence is used up (#873).
+    if (finished != null) {
+      await completedDownloads?.consume(targetPath, finished);
+    }
   }
 
   @override
@@ -164,29 +174,37 @@ class NetworkSourceHandler implements SourceHandler {
     return source.supportsResume;
   }
 
-  /// Whether the file at [targetPath] is a download of [url] that finished
-  /// while the app was closed, to be recorded instead of downloaded again
-  /// (#873).
+  /// The evidence that the file at [targetPath] is a download of [url] that
+  /// finished while the app was closed, to be recorded instead of downloaded
+  /// again (#873), or null when it is to be downloaded.
   ///
   /// Only on evidence: [completedDownloads] has a completion of this source
   /// for it, with no live or paused task, and the file is exactly the size
   /// the download's final response stated. Anything less, and the file is
   /// downloaded as before, over whatever is there; nothing is deleted first.
+  /// A same-size file an asset install wrote to the path is not told apart
+  /// (a known limit, [CompletedDownloads]).
+  ///
+  /// The lookup does not use the evidence up. The caller consumes what this
+  /// returns once it has recorded the file; a size mismatch consumes it here,
+  /// since that evidence will never match this file, and so does a failure to
+  /// read the file's size, which would likely repeat — even when the install
+  /// was cancelled meanwhile: a failed size read is not retried. An install
+  /// that ends otherwise — cancelled, failed — leaves it for the next one.
   ///
   /// The decision is printed in release builds too, once there is a
   /// completion: a file recorded without a download should leave a trace.
   /// The URL is printed without its query ([urlForLog]), which can carry a
   /// token. Throws [DownloadCancelledException] when [cancelToken] was
   /// cancelled before the lookup, during it (at once, not when the lookup
-  /// ends), or before the file could be recorded. A completion the lookup
-  /// handed out before the cancel is given back ([CompletedDownloads.putBack]).
-  Future<bool> _finishedWhileClosed(
+  /// ends), or by the time the file's size was read.
+  Future<CompletedDownload?> _finishedWhileClosed(
     String url,
     String targetPath, {
     CancelToken? cancelToken,
   }) async {
     final completed = completedDownloads;
-    if (completed == null) return false;
+    if (completed == null) return null;
     // Before the lookup too, which can wait for the replay and the task check.
     cancelToken?.throwIfCancelled();
     final lookup = completed.completedWhileAway(
@@ -195,9 +213,8 @@ class NetworkSourceHandler implements SourceHandler {
       cancelToken: cancelToken,
     );
     // A cancel during that wait ends the install at once. The lookup carries
-    // on: it keeps the evidence itself, and gives back what it hands out after
-    // the cancel all the same.
-    final ({int totalBytes, String statedBy})? completion;
+    // on by itself; what it finds stays where it is.
+    final CompletedDownload? completion;
     if (cancelToken == null) {
       completion = await lookup;
     } else {
@@ -210,36 +227,50 @@ class NetworkSourceHandler implements SourceHandler {
           }),
         ]);
       } on DownloadCancelledException {
+        // The install has already ended, so a failure of the lookup has
+        // nobody to reach: it is printed.
         unawaited(
-          lookup.then((handedOut) async {
-            if (handedOut != null) {
-              await completed.putBack(url, targetPath, handedOut);
-            }
-          }),
+          lookup.then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stackTrace) => warnInRelease(
+              'looking up the download of ${path.basename(targetPath)} that '
+              'finished while the app was closed failed after the install '
+              'was cancelled (${describeError(error)}).',
+              stackTrace,
+            ),
+          ),
         );
         rethrow;
       }
     }
-    if (completion == null) return false;
+    if (completion == null) return null;
     final int size;
     try {
       size = await fileSystem.getFileSize(targetPath);
-      cancelToken?.throwIfCancelled();
-    } on DownloadCancelledException {
-      // Cancelled after the lookup handed the evidence out: give it back.
-      await completed.putBack(url, targetPath, completion);
+    } catch (error) {
+      // A stat that fails now likely fails again: the next install downloads
+      // instead of failing the same way. Consumed even if the install was
+      // cancelled meanwhile: a failed size read is not retried.
+      _notice(
+        '$targetPath (${urlForLog(url)}) finished downloading while the app '
+        'was closed, but reading its size failed (${describeError(error)}); '
+        'the next install downloads it.',
+      );
+      await completed.consume(targetPath, completion);
       rethrow;
     }
+    cancelToken?.throwIfCancelled();
     final what =
         '$targetPath (${urlForLog(url)}) finished downloading while '
         'the app was closed; the file is $size bytes, the response stated '
         '${completion.totalBytes} (${completion.statedBy})';
     if (size != completion.totalBytes) {
       _notice('$what: downloading it again.');
-      return false;
+      await completed.consume(targetPath, completion);
+      return null;
     }
     _notice('$what: recording it instead of downloading again.');
-    return true;
+    return completion;
   }
 
   /// Printed in every build: [edgeAiLog] is silent in release.

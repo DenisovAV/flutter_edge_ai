@@ -35,6 +35,6 @@ RemoteSizeProbe createRemoteSizeProbe() => HttpRemoteSizeProbe();
 /// Downloads that finished while the app was closed (#873), for core's own
 /// [BackgroundDownloaderService]. Returned on every `dart:io` platform; only
 /// on Android does it find any — elsewhere its answer is always null (the
-/// platform check is in `SmartDownloader.completedWhileAway`).
+/// platform check is in `SmartDownloader.debugCompletedWhileAway`).
 CompletedDownloads? createCompletedDownloads() =>
     const BackgroundCompletedDownloads();

@@ -2,14 +2,21 @@ import 'dart:async';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/network_url.dart';
 
 /// A download of core's that finished while the app was not running (#873).
+///
+/// Compared by identity: [BackgroundCompletions.consume] drops only the very
+/// object [BackgroundCompletions.lookUp] handed out, never an equal one kept
+/// since. So the constructor is not `const`, which would merge equal ones.
 @immutable
-final class BackgroundCompletion {
-  const BackgroundCompletion({
+final class BackgroundCompletion implements CompletedDownload {
+  // Not const: a const call site would be canonicalised into an equal
+  // completion handed out earlier, and consume would drop the wrong one.
+  // ignore: prefer_const_constructors_in_immutables
+  BackgroundCompletion({
     required this.url,
     required this.totalBytes,
     required this.statedBy,
@@ -22,10 +29,12 @@ final class BackgroundCompletion {
   final String url;
 
   /// The size of the whole file, as the final response stated it.
+  @override
   final int totalBytes;
 
   /// The header that stated [totalBytes]: `Content-Range`, `X-Linked-Size` or
   /// `Content-Length`.
+  @override
   final String statedBy;
 }
 
@@ -84,11 +93,12 @@ final class BackgroundCompletion {
 /// isolate — popping it as it does, so an update nobody listens to then is
 /// gone for good. [reconcile] listens to the stream core's downloads use,
 /// makes that one call and keeps the downloads of its group that really
-/// finished, for the network install to [takeFor] before it downloads a file
-/// again. It then stays subscribed for the life of the isolate, moving to the
-/// new stream whenever core's changes, and keeps only completions of tasks
-/// core did not enqueue or attach to in this isolate ([claim]): those reach
-/// their own download listener.
+/// finished, for the network install to [lookUp] before it downloads a file
+/// again, and to [consume] once it has recorded the file. It then stays
+/// subscribed for the life of the isolate, moving to the new stream whenever
+/// core's changes, and keeps only completions of tasks core did not enqueue
+/// or attach to in this isolate ([claim]): those reach their own download
+/// listener.
 ///
 /// Not covered: a host that calls `resumeFromBackground()` itself (the replay
 /// then goes to the host, and nothing is kept here); an update that a
@@ -110,12 +120,12 @@ final class BackgroundCompletions {
   final Future<void> Function() _resume;
   final String _group;
 
-  /// How long [takeFor] waits for the replay before it gives up on the
+  /// How long [lookUp] waits for the replay before it gives up on the
   /// evidence and lets the file be downloaded. Long, because giving up costs
   /// a download of the whole model.
   final Duration _replayWaitLimit;
 
-  /// How long [takeFor] waits for the task lookup.
+  /// How long [lookUp] waits for the task lookup.
   final Duration _lookupWaitLimit;
 
   final Map<String, BackgroundCompletion> _byTaskId = {};
@@ -194,7 +204,8 @@ final class BackgroundCompletions {
 
   /// Core enqueues a download for [taskId], or attaches to one: its updates
   /// go to that download's listener, so a completion kept for the id is
-  /// dropped, and later ones are not kept.
+  /// dropped — a [lookUp] that handed it out no longer finds it, and its
+  /// install's [consume] does nothing — and later ones are not kept.
   void claim(String taskId) {
     _claimed.add(taskId);
     _byTaskId.remove(taskId);
@@ -213,13 +224,12 @@ final class BackgroundCompletions {
   /// the capture had heard it.
   void keepAbsorbed(TaskUpdate update) => _keep(update);
 
-  /// Puts back [completion], which [takeFor] gave out for [taskId], when the
-  /// install that took it was cancelled before it could record the file. Not
-  /// when core has enqueued or attached to a download for [taskId] since, or
-  /// a newer completion was kept for it.
-  void putBack(String taskId, BackgroundCompletion completion) {
-    if (_claimed.contains(taskId)) return;
-    _byTaskId.putIfAbsent(taskId, () => completion);
+  /// Drops [completion], which [lookUp] handed out for [taskId], once its
+  /// install has recorded the file or found it is not the stated size. Only
+  /// when it is still the very completion kept for [taskId]: a claim since
+  /// dropped it already, and a newer one kept since stays.
+  void consume(String taskId, CompletedDownload completion) {
+    if (identical(_byTaskId[taskId], completion)) _byTaskId.remove(taskId);
   }
 
   /// Whether a stream is listened to now.
@@ -298,25 +308,33 @@ final class BackgroundCompletions {
   /// path handles it), or when what was kept downloaded another source under
   /// the same name ([sameDownloadSource]).
   ///
-  /// A completion is used once [isActive] has answered: it is removed
-  /// whatever the answer. When the lookup times out or throws, it is kept;
-  /// [isActive]'s error is thrown on. When [isCancelled] says the install was
-  /// cancelled meanwhile, null, and the completion is kept for the next one.
+  /// The completion is not removed, whatever the answer: the install
+  /// [consume]s it once it has recorded the file, and one that ends otherwise
+  /// leaves it for the next. [isActive]'s error is thrown on. Null when
+  /// [isCancelled] says the install was cancelled meanwhile, and when core
+  /// claimed [taskId] while [isActive] ran.
+  ///
+  /// A completion found and not handed out — the task is live, another
+  /// source, or the id claimed meanwhile — is printed in release builds too.
+  /// After a cancel only the warnings print, and they say it was cancelled.
   ///
   /// Once an install has given up waiting for the replay, later ones do not
   /// wait for it again: until it answers, they download straight away.
-  Future<BackgroundCompletion?> takeFor(
+  Future<BackgroundCompletion?> lookUp(
     String taskId,
     String url, {
     required Future<bool> Function(String taskId) isActive,
     bool Function()? isCancelled,
   }) async {
     bool cancelled() => isCancelled?.call() ?? false;
+    // What happens next, for the warnings below.
+    String next() =>
+        cancelled() ? 'the install was cancelled' : 'downloading the model';
     final replay = reconcile();
     if (_replayTimedOut && !_replayAnswered) {
       warnInRelease(
         'replaying the downloads that finished while the app was closed has '
-        'still not answered; downloading the model.',
+        'still not answered; ${next()}.',
       );
       return null;
     }
@@ -329,8 +347,7 @@ final class BackgroundCompletions {
       _replayTimedOut = true;
       warnInRelease(
         'replaying the downloads that finished while the app was closed did '
-        'not answer within ${_replayWaitLimit.inSeconds} s; downloading the '
-        'model.',
+        'not answer within ${_replayWaitLimit.inSeconds} s; ${next()}.',
       );
       return null;
     }
@@ -343,38 +360,41 @@ final class BackgroundCompletions {
     } on TimeoutException {
       warnInRelease(
         'looking up download $taskId did not answer within '
-        '${_lookupWaitLimit.inSeconds} s; downloading the model.',
+        '${_lookupWaitLimit.inSeconds} s; ${next()}.',
       );
       return null;
     }
-    // Another install took it, or core claimed the id, while this one waited.
-    if (!identical(_byTaskId[taskId], completion)) return null;
     if (cancelled()) return null;
-    _byTaskId.remove(taskId);
-    if (active) return null;
-    return sameDownloadSource(completion.url, url) ? completion : null;
+    final what =
+        'download $taskId (${urlForLog(completion.url)}) finished while the '
+        'app was closed';
+    // Core claimed the id, or another install consumed it, while this one
+    // waited.
+    if (!identical(_byTaskId[taskId], completion)) {
+      _notice(
+        '$what, but core started a download to its path, or another install '
+        'used it, while it was looked up: downloading the model.',
+      );
+      return null;
+    }
+    if (active) {
+      _notice(
+        '$what, but its task is live or paused; the install attaches to '
+        'it.',
+      );
+      return null;
+    }
+    if (!sameDownloadSource(completion.url, url)) {
+      _notice('$what from another source: downloading ${urlForLog(url)}.');
+      return null;
+    }
+    return completion;
   }
-}
 
-/// [error] as a warning prints it: its type and message, never an excerpt of
-/// what failed to parse. A [FormatException] from a corrupt stored task quotes
-/// its JSON, and those tasks carry core's `Authorization` header.
-///
-/// Internal to core.
-String describeError(Object error) => switch (error) {
-  FormatException(:final message) => 'FormatException: $message',
-  PlatformException(:final code, :final message) =>
-    'PlatformException($code${message == null ? '' : ': $message'})',
-  Error() => '$error',
-  _ => '${error.runtimeType}',
-};
-
-/// A failure the app would not otherwise see, printed in release builds too,
-/// with [stackTrace] when there is one.
-///
-/// Internal to core.
-void warnInRelease(String message, [StackTrace? stackTrace]) {
-  final trace = stackTrace == null ? '' : '\n$stackTrace';
-  // ignore: avoid_print
-  print('[flutter_edge_ai] WARNING: ${sanitizeForLog('$message$trace')}');
+  /// Printed in every build: a model downloaded in full again, when a
+  /// finished download was kept for its path, should leave a trace.
+  static void _notice(String message) {
+    // ignore: avoid_print
+    print('[flutter_edge_ai] ${sanitizeForLog(message)}');
+  }
 }

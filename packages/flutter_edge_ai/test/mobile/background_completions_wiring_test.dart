@@ -109,41 +109,36 @@ Future<List<String>> _printed(Future<void> Function() body) async {
 
 class _Downloads extends Mock implements DownloadService {}
 
-/// Core's [CompletedDownloads] as on Android: the lookup with
-/// `FileDownloader().taskForId`, past the platform gate.
-final class _OnAndroid implements CompletedDownloads {
-  const _OnAndroid();
+/// Core's [CompletedDownloads] as on Android, running [afterLookup] once its
+/// lookup has answered: before the install checks the file and records it.
+final class _AfterLookup implements CompletedDownloads {
+  _AfterLookup(this.afterLookup);
+
+  final void Function() afterLookup;
+  static const _core = BackgroundCompletedDownloads(isAndroid: true);
+
+  /// What the lookups answered.
+  final found = <CompletedDownload?>[];
 
   @override
-  Future<({int totalBytes, String statedBy})?> completedWhileAway(
+  Future<CompletedDownload?> completedWhileAway(
     String url,
     String targetPath, {
     CancelToken? cancelToken,
   }) async {
-    final completion = await SmartDownloader.debugCompletedWhileAway(
+    final completion = await _core.completedWhileAway(
       url,
       targetPath,
-      isAndroid: true,
-      isActive: (taskId) async =>
-          await FileDownloader().taskForId(taskId) != null,
       cancelToken: cancelToken,
     );
-    return completion == null
-        ? null
-        : (totalBytes: completion.totalBytes, statedBy: completion.statedBy);
+    found.add(completion);
+    afterLookup();
+    return completion;
   }
 
   @override
-  Future<void> putBack(
-    String url,
-    String targetPath,
-    ({int totalBytes, String statedBy}) completion,
-  ) => SmartDownloader.putBackCompletion(
-    url,
-    targetPath,
-    totalBytes: completion.totalBytes,
-    statedBy: completion.statedBy,
-  );
+  Future<void> consume(String targetPath, CompletedDownload completion) =>
+      _core.consume(targetPath, completion);
 }
 
 void main() {
@@ -197,7 +192,7 @@ void main() {
         resume: () async => FileDownloader().downloaderForTesting
             .processStatusUpdate(_complete('model')),
       );
-      final completion = await SmartDownloader.backgroundCompletions.takeFor(
+      final completion = await SmartDownloader.backgroundCompletions.lookUp(
         'model',
         _url,
         isActive: _inactive,
@@ -213,7 +208,7 @@ void main() {
         resume: () async => hub.add(_complete('model')),
       );
       expect(
-        await SmartDownloader.backgroundCompletions.takeFor(
+        await SmartDownloader.backgroundCompletions.lookUp(
           'model',
           _url,
           isActive: _inactive,
@@ -237,7 +232,7 @@ void main() {
             .processStatusUpdate(_complete('model')),
       );
       expect(
-        await SmartDownloader.backgroundCompletions.takeFor(
+        await SmartDownloader.backgroundCompletions.lookUp(
           'model',
           _url,
           isActive: _inactive,
@@ -323,24 +318,58 @@ void main() {
       );
     });
 
-    test('a completion given back for a path is found by the next install '
-        'of it', () async {
+    test('core\'s CompletedDownloads: a lookup leaves the completion, and '
+        'consume drops it', () async {
+      const completed = BackgroundCompletedDownloads(isAndroid: true);
+      // Its task lookup asks background_downloader's native side: no task.
+      _captureEnqueues();
       final target = '$support/model.litertlm';
-      SmartDownloader.debugResetBackgroundCompletions(resume: () async {});
-      await SmartDownloader.putBackCompletion(
-        _url,
-        target,
-        totalBytes: 2048,
-        statedBy: 'Content-Length',
+      final taskId = await SmartDownloader.taskIdFor(target);
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => _deliver(_complete(taskId)),
       );
-      final completion = await SmartDownloader.debugCompletedWhileAway(
-        _url,
-        target,
-        isAndroid: true,
-        isActive: _inactive,
+      final found = await completed.completedWhileAway(_url, target);
+      expect(found?.totalBytes, 2048);
+      expect(await completed.completedWhileAway(_url, target), same(found));
+      await completed.consume(target, found!);
+      expect(await completed.completedWhileAway(_url, target), isNull);
+    });
+
+    test('core\'s CompletedDownloads: consume leaves a completion kept for '
+        'the path since the lookup', () async {
+      const completed = BackgroundCompletedDownloads(isAndroid: true);
+      _captureEnqueues();
+      final target = '$support/model.litertlm';
+      final taskId = await SmartDownloader.taskIdFor(target);
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => _deliver(_complete(taskId)),
       );
-      expect(completion?.totalBytes, 2048);
-      expect(completion?.statedBy, 'Content-Length');
+      final found = await completed.completedWhileAway(_url, target);
+      expect(found, isNotNull);
+      // The path downloaded again and finished, unclaimed (#873 gap).
+      _deliver(_complete(taskId));
+      await pumpEventQueue();
+      await completed.consume(target, found!);
+      final newer = await completed.completedWhileAway(_url, target);
+      expect(newer, isNotNull);
+      expect(newer, isNot(same(found)));
+    });
+
+    test('core\'s CompletedDownloads: a download core starts for the path '
+        'after the lookup drops the completion, even once let go', () async {
+      const completed = BackgroundCompletedDownloads(isAndroid: true);
+      _captureEnqueues();
+      final target = '$support/model.litertlm';
+      final taskId = await SmartDownloader.taskIdFor(target);
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => _deliver(_complete(taskId)),
+      );
+      final found = await completed.completedWhileAway(_url, target);
+      expect(found, isNotNull);
+      SmartDownloader.backgroundCompletions
+        ..claim(taskId)
+        ..release(taskId);
+      expect(await completed.completedWhileAway(_url, target), isNull);
     });
 
     test('a lookup that fails is printed in release builds, with its stack '
@@ -365,6 +394,30 @@ void main() {
       expect(lines.single, contains('PlatformException(taskForId: gone)'));
       expect(lines.single, contains('background_completions_wiring_test.dart'));
     });
+
+    test('a lookup that fails after the install was cancelled says so, not '
+        'that the model is downloaded', () async {
+      final target = '$support/model.litertlm';
+      final taskId = await SmartDownloader.taskIdFor(target);
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => _deliver(_complete(taskId)),
+      );
+      final token = CancelToken();
+      final lines = await _printed(
+        () => SmartDownloader.debugCompletedWhileAway(
+          _url,
+          target,
+          isAndroid: true,
+          isActive: (_) async {
+            token.cancel('user');
+            throw PlatformException(code: 'taskForId', message: 'gone');
+          },
+          cancelToken: token,
+        ),
+      );
+      expect(lines.single, contains('the install was cancelled'));
+      expect(lines.single, isNot(contains('downloading the model')));
+    });
   });
 
   group('Android only', () {
@@ -384,7 +437,7 @@ void main() {
         );
         // The host the tests run on is not Android.
         expect(
-          await SmartDownloader.completedWhileAway(
+          await const BackgroundCompletedDownloads().completedWhileAway(
             _url,
             '$support/model.litertlm',
           ),
@@ -443,7 +496,7 @@ void main() {
         isFalse,
       );
       // An install afterwards reuses that replay rather than making another.
-      await SmartDownloader.backgroundCompletions.takeFor(
+      await SmartDownloader.backgroundCompletions.lookUp(
         'model',
         _url,
         isActive: _inactive,
@@ -456,7 +509,7 @@ void main() {
       SmartDownloader.debugResetBackgroundCompletions(
         resume: () async => resumes += 1,
       );
-      await SmartDownloader.backgroundCompletions.takeFor(
+      await SmartDownloader.backgroundCompletions.lookUp(
         'model',
         _url,
         isActive: _inactive,
@@ -510,7 +563,7 @@ void main() {
       hub.add(_complete('model'));
       await pumpEventQueue();
       expect(
-        await SmartDownloader.backgroundCompletions.takeFor(
+        await SmartDownloader.backgroundCompletions.lookUp(
           'model',
           _url,
           isActive: _inactive,
@@ -522,13 +575,18 @@ void main() {
     // FlutterEdgeAi.reset() resets the registry, and initialize() sets it up
     // again. The handler is the registry's, but past the Android gate: these
     // tests run on the host.
-    NetworkSourceHandler handler() {
+    NetworkSourceHandler handler({
+      CompletedDownloads completed = const BackgroundCompletedDownloads(
+        isAndroid: true,
+      ),
+      DownloadService? downloadService,
+    }) {
       final registry = ServiceRegistry.instance;
       return NetworkSourceHandler(
-        downloadService: registry.downloadService,
+        downloadService: downloadService ?? registry.downloadService,
         fileSystem: registry.fileSystemService,
         repository: registry.modelRepository,
-        completedDownloads: const _OnAndroid(),
+        completedDownloads: completed,
       );
     }
 
@@ -565,7 +623,109 @@ void main() {
         'model.litertlm',
       );
       expect(record?.sizeBytes, 2048);
+      // Recorded: the completion is consumed.
+      expect(
+        await SmartDownloader.backgroundCompletions.lookUp(
+          await SmartDownloader.taskIdFor(target),
+          _url,
+          isActive: _inactive,
+        ),
+        isNull,
+      );
     }
+
+    /// A completion of [source] for its path, delivered with a file of
+    /// [fileBytes] there: the target path and the tasks enqueued from now.
+    Future<(String, List<Task>)> finishedWhileClosed({
+      int fileBytes = 2048,
+    }) async {
+      await SmartDownloader.backgroundCompletions.reconcile();
+      await ServiceRegistry.initialize();
+      final target = await ServiceRegistry.instance.fileSystemService
+          .getWriteTargetPath('model.litertlm');
+      // The task lookup asks background_downloader's native side: no task.
+      final enqueued = _captureEnqueues();
+      File(target).writeAsBytesSync(List.filled(fileBytes, 0));
+      _deliver(_complete(await SmartDownloader.taskIdFor(target)));
+      await pumpEventQueue();
+      return (target, enqueued);
+    }
+
+    test('an install cancelled after the lookup found the completion leaves '
+        'it: the next install records the file without enqueuing', () async {
+      final (target, enqueued) = await finishedWhileClosed();
+      final token = CancelToken();
+      final completed = _AfterLookup(() => token.cancel('user'));
+      await expectLater(
+        handler(completed: completed).install(source, cancelToken: token),
+        throwsA(isA<DownloadCancelledException>()),
+      );
+      expect(completed.found, [isNotNull]);
+      expect(
+        await ServiceRegistry.instance.modelRepository.loadModel(
+          'model.litertlm',
+        ),
+        isNull,
+      );
+      await expectRecorded(target, enqueued, 0);
+    });
+
+    test('a download core starts for the path after the lookup drops the '
+        'completion: the next install downloads', () async {
+      final (target, enqueued) = await finishedWhileClosed();
+      final taskId = await SmartDownloader.taskIdFor(target);
+      final token = CancelToken();
+      final completed = _AfterLookup(() {
+        SmartDownloader.backgroundCompletions
+          ..claim(taskId)
+          ..release(taskId);
+        token.cancel('user');
+      });
+      await expectLater(
+        handler(completed: completed).install(source, cancelToken: token),
+        throwsA(isA<DownloadCancelledException>()),
+      );
+      expect(completed.found, [isNotNull]);
+      final install = handler().install(source);
+      await _untilEnqueued(enqueued);
+      expect(enqueued, hasLength(1));
+      // Let the download finish.
+      _deliver(_completeOf(enqueued.single));
+      await install;
+    });
+
+    test('a file of another size: the completion is consumed, so it is not '
+        'tried again', () async {
+      final (target, enqueued) = await finishedWhileClosed(fileBytes: 1000);
+      // Downloads nothing: what is left is what the lookup left.
+      final downloads = _Downloads();
+      when(
+        () => downloads.download(
+          any(),
+          any(),
+          token: any(named: 'token'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async {});
+      await handler(downloadService: downloads).install(source);
+      verify(
+        () => downloads.download(
+          _url,
+          target,
+          token: any(named: 'token'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).called(1);
+      expect(enqueued, isEmpty);
+      expect(
+        await SmartDownloader.backgroundCompletions.lookUp(
+          await SmartDownloader.taskIdFor(target),
+          _url,
+          isActive: _inactive,
+        ),
+        isNull,
+      );
+    });
 
     test('FlutterEdgeAi.reset() during a download: the task completes after '
         're-initialisation, and the next install of that URL records it '
@@ -643,7 +803,7 @@ void main() {
       _deliver(_complete('model'));
       await pumpEventQueue();
       expect(
-        await SmartDownloader.backgroundCompletions.takeFor(
+        await SmartDownloader.backgroundCompletions.lookUp(
           'model',
           _url,
           isActive: _inactive,
@@ -706,7 +866,7 @@ void main() {
       expect(done, isFalse);
       // The capture does not keep it either: core claimed the id.
       expect(
-        await SmartDownloader.backgroundCompletions.takeFor(
+        await SmartDownloader.backgroundCompletions.lookUp(
           taskId,
           _url,
           isActive: _inactive,
@@ -724,7 +884,7 @@ void main() {
       _deliver(_completeOf(enqueued.single));
       await pumpEventQueue();
       expect(
-        await SmartDownloader.backgroundCompletions.takeFor(
+        await SmartDownloader.backgroundCompletions.lookUp(
           taskId,
           _url,
           isActive: _inactive,

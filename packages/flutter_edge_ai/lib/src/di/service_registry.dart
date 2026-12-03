@@ -284,8 +284,9 @@ class ServiceRegistry {
       modelRepository: modelRepository,
       protectedFilesRegistry: protectedFilesRegistry,
       remoteSizeProbe: remoteSizeProbe ?? platform.createRemoteSizeProbe(),
-      // Reads core's own downloader's state, so only with that downloader:
-      // an injected DownloadService has its own (#873).
+      // Reads core's own downloader's state, so only with that downloader,
+      // and relies on that downloader's claim to drop a kept completion: an
+      // injected DownloadService has its own (#873).
       completedDownloads: downloadService == null
           ? platform.createCompletedDownloads()
           : null,

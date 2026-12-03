@@ -139,6 +139,26 @@ void main() {
       expect(await store.read('inst_a'), isNull);
     });
 
+    test('item 87: a failed reload keeps its stack trace', () async {
+      SharedPreferences.setMockInitialValues({});
+      final failing = _FailingStore();
+      SharedPreferencesStorePlatform.instance = failing;
+      SharedPreferences.resetStatic();
+      final store = SharedPreferencesInstallStateStore();
+      await store.read('warm');
+      failing
+        ..fail = true
+        ..reloadThrows = true;
+      InstallStateWriteException? failure;
+      try {
+        await store.put('inst_a', 'v');
+      } on InstallStateWriteException catch (e) {
+        failure = e;
+      }
+      expect(failing.reloadTrace, isNotNull);
+      expect('${failure!.reloadStackTrace}', '${failing.reloadTrace}');
+    });
+
     test('item 81: a platform error keeps its stack trace', () async {
       SharedPreferences.setMockInitialValues({});
       final failing = _FailingStore()..throwInstead = true;
@@ -269,6 +289,7 @@ final class _FailingStore extends SharedPreferencesStorePlatform {
   final Set<String> failKeys = {};
   bool throwInstead = false;
   StackTrace? thrownTrace;
+  StackTrace? reloadTrace;
   int reloads = 0;
   Completer<void>? reloadGate;
   final Completer<void> reloadStarted = Completer<void>();
@@ -280,7 +301,10 @@ final class _FailingStore extends SharedPreferencesStorePlatform {
   @override
   Future<Map<String, Object>> getAll() async {
     reloads++;
-    if (reloadThrows) throw StateError('platform read failed');
+    if (reloadThrows) {
+      final trace = reloadTrace = StackTrace.current;
+      Error.throwWithStackTrace(StateError('platform read failed'), trace);
+    }
     final snapshot = Map.of(values);
     if (reloadGate case final gate?) {
       if (!reloadStarted.isCompleted) reloadStarted.complete();

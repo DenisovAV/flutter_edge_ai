@@ -84,8 +84,9 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
   /// reloaded from the platform's view, and the failure thrown, never
   /// returned quietly. The platform's view is not necessarily the disk:
   /// Android keeps a refused value in memory, so the reload may bring it
-  /// back, and the key stays indeterminate until its next completed write. On the web a write can throw instead (`QuotaExceededError`,
-  /// or a `SecurityError` where site data is blocked).
+  /// back, and the key stays indeterminate until its next completed write.
+  /// On the web a write can throw instead (`QuotaExceededError`, or a
+  /// `SecurityError` where site data is blocked).
   ///
   /// The reload replaces the cache of the app-wide SharedPreferences
   /// singleton with what the platform holds: a 2.8 key other code has put
@@ -106,10 +107,12 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
       causeTrace = st;
     }
     Object? reloadError;
+    StackTrace? reloadStackTrace;
     try {
       await prefs.reload();
-    } catch (e) {
+    } catch (e, st) {
       reloadError = e;
+      reloadStackTrace = st;
     }
     final failure = InstallStateWriteException(
       key,
@@ -118,6 +121,7 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
       '${reloadError == null ? '' : '; cache not reloaded'}',
       cause: cause,
       reloadError: reloadError,
+      reloadStackTrace: reloadStackTrace,
     );
     // A platform error keeps its own stack trace.
     if (causeTrace != null) Error.throwWithStackTrace(failure, causeTrace);

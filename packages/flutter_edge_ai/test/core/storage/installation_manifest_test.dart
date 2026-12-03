@@ -669,7 +669,34 @@ void main() {
               ),
         ),
       );
-    }, testOn: 'vm');
+    });
+
+    test('item 87: an integral double in identity, per compiler: refused '
+        'where it is a double, written as an integer where it is an int', () {
+      InstallationManifest build() => InstallationManifest(
+        installationId: _id,
+        role: 'embedding',
+        displayName: 'e',
+        state: InstallationState.installed,
+        rev: 1,
+        identity: const {'t': 1.0},
+        installedAt: DateTime.utc(2026),
+        files: const [],
+      );
+      // dart2js: 1.0 is the int 1. The VM and dart2wasm: a double.
+      if (identical(1.0, 1)) {
+        final raw = build().encode();
+        expect(raw, contains('"t":1}'));
+        expect(classifyManifest(_id, raw), isA<OwnManifest>());
+      } else {
+        expect(
+          build,
+          throwsA(
+            isA<ArgumentError>().having((e) => e.name, 'name', 'identity.t'),
+          ),
+        );
+      }
+    });
 
     test('item 73: a schema of more than 15 digits is corrupt (dart2js reads '
         'it as an int it cannot hold exactly)', () {

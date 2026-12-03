@@ -57,6 +57,7 @@ final class InstallStateWriteException implements Exception {
     this.message, {
     this.cause,
     this.reloadError,
+    this.reloadStackTrace,
   });
 
   /// The key, relative to [installStateNamespace].
@@ -71,6 +72,9 @@ final class InstallStateWriteException implements Exception {
   /// Why the cache could not be reloaded after the failure, when it could
   /// not: the store's reads may then show the refused write.
   final Object? reloadError;
+
+  /// Where [reloadError] was thrown, when it was.
+  final StackTrace? reloadStackTrace;
 
   @override
   String toString() =>

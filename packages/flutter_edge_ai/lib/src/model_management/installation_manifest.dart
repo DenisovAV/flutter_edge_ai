@@ -278,7 +278,6 @@ bool _isIntegerText(String? token) =>
 /// only after the text does: dart2js reads `2.0` as the int 2.
 List<String> _topLevelNumberTexts(String raw, String key) {
   final texts = <String>[];
-  final quoted = '"$key"';
   var depth = 0;
   var i = 0;
   while (i < raw.length) {
@@ -290,7 +289,7 @@ List<String> _topLevelNumberTexts(String raw, String key) {
         i += raw[i] == r'\' ? 2 : 1;
       }
       i++;
-      if (depth == 1 && raw.substring(start, i) == quoted) {
+      if (depth == 1 && _isKey(raw.substring(start, i), key)) {
         var j = i;
         while (j < raw.length && ' \t\r\n'.contains(raw[j])) {
           j++;
@@ -314,6 +313,13 @@ List<String> _topLevelNumberTexts(String raw, String key) {
   }
   return texts;
 }
+
+/// Whether [token], a JSON string's text with its quotes, names [key]: as
+/// decoded, so an escaped spelling (`"sch\u0065ma"`) is the same key, as it
+/// is to `jsonDecode`.
+bool _isKey(String token, String key) => token.contains(r'\')
+    ? (jsonDecode(token) as String) == key
+    : token == '"$key"';
 
 /// What a manifest key holds (design 4.7).
 sealed class StoredManifest {

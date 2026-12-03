@@ -386,6 +386,16 @@ void main() {
       expect(classifyManifest(_id, nested), isA<OwnManifest>());
     });
 
+    test('item 75: a schema key written with an escape is the same key', () {
+      final escaped = jsonEncode(
+        json(),
+      ).replaceFirst('"schema":1', r'"sch\u0065ma":1');
+      expect(escaped, contains(r'sch\u0065ma'));
+      expect(classifyManifest(_id, escaped), isA<OwnManifest>());
+      final twice = jsonEncode(json()).replaceFirst('{', r'{"sch\u0065ma":2,');
+      expect(classifyManifest(_id, twice), isA<CorruptManifest>());
+    });
+
     test('item 73: a schema of more than 15 digits is corrupt (dart2js reads '
         'it as an int it cannot hold exactly)', () {
       for (final digits in ['1000000000000000', '100000000000000000000']) {

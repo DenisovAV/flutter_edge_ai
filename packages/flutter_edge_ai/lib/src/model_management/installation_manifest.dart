@@ -189,9 +189,15 @@ final class InstallationManifest {
     }
     final files = <ManifestFile>[];
     final paths = <String>{};
+    // A `v2:` key names a file in this installation's own directory.
+    final ownV2 =
+        'v2:${installationId.substring(installationId.indexOf(':') + 1)}/';
     for (final entry in filesJson) {
       final file = ManifestFile.tryParse(entry);
       if (file == null || !paths.add(file.path)) return null;
+      if (file.artifact.startsWith('v2:') && !file.artifact.startsWith(ownV2)) {
+        return null;
+      }
       files.add(file);
     }
     return InstallationManifest(

@@ -132,6 +132,18 @@ void main() {
               ],
             },
           ),
+          (
+            'a v2: key under another installation\'s id (item 61)',
+            (j) => {
+              ...j,
+              'files': [
+                {
+                  ...(j['files'] as List).first as Map,
+                  'artifact': 'v2:0123456789abcdef/e.tflite',
+                },
+              ],
+            },
+          ),
           ('a rev that is not an int', (j) => {...j, 'rev': '3'}),
           (
             'an unknown state of schema 1',

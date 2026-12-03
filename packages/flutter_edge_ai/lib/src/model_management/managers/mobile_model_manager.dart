@@ -58,7 +58,7 @@ class MobileModelManager extends ModelFileManager
     // process-killed downloads (#383). Fire-and-forget: it must never block or
     // fail app startup, and it self-delays past WorkManager rescheduling before
     // reading the "no active downloads" gate.
-    unawaited(_reclaimOrphanedDownloadTemps());
+    unawaited(reclaimOrphanedDownloadTemps());
   }
 
   /// Deletes orphaned `background_downloader` partial temp files left in the
@@ -76,97 +76,123 @@ class MobileModelManager extends ModelFileManager
   /// visible from Dart, so the sweep bails if any task is active, skips temps
   /// touched recently (a just-(re)started download), and preserves temps a
   /// valid pending resume would reuse.
-  Future<void> _reclaimOrphanedDownloadTemps() async {
+  ///
+  /// Tests pass [isAndroid] in place of `Platform.isAndroid`, [delay] in place
+  /// of the 5 s startup delay and [recordsAndSweep] in place of the
+  /// reconcile-and-sweep.
+  ///
+  /// After the delay it makes the one `resumeFromBackground()` of the isolate
+  /// through [SmartDownloader.backgroundCompletions], with a listener
+  /// attached, so the completions it replays are kept, not dropped (#873); an
+  /// install that ran before this has already triggered it, and then this
+  /// only waits. A replay that failed has not put the resume records back into
+  /// storage, so their temps would not be kept and the sweep could delete a
+  /// resumable partial download: then nothing is reclaimed this run.
+  @visibleForTesting
+  Future<void> reclaimOrphanedDownloadTemps({
+    bool? isAndroid,
+    Duration delay = const Duration(seconds: 5),
+    Future<void> Function()? recordsAndSweep,
+  }) async {
     // Temp-file lifecycle + `filesDir` location are Android-specific; on iOS the
     // resume data is opaque (not a temp path) and the leak doesn't apply.
-    if (!Platform.isAndroid) return;
+    if (!(isAndroid ?? Platform.isAndroid)) return;
     try {
       // Let WorkManager finish re-registering any process-killed download so
       // the active-tasks gate below reflects reality (avoids racing — and then
       // deleting — a just-restarted download's temp on cold start).
-      await Future<void>.delayed(const Duration(seconds: 5));
-      final downloader = FileDownloader();
-      await downloader.resumeFromBackground();
-
-      // Narrow the blanket gate to GENUINELY-RUNNING native tasks. A legacy
-      // record re-materialized by resumeFromBackground() shows up as a *paused*
-      // task; gating on "any active task" would let one stale paused record wedge
-      // reclaim forever — exactly the R2 upgrade-mid-download scenario (#383).
-      // ignore: invalid_use_of_visible_for_testing_member
-      final storage = downloader.database.storage;
-      final pausedIds = (await storage.retrieveAllPausedTasks())
-          .map((t) => t.taskId)
-          .toSet();
-      final allIds = (await downloader.allTasks(
-        allGroups: true,
-      )).map((t) => t.taskId).toSet();
-      final nativeRunningIds = allIds.difference(pausedIds);
-
-      // Reconcile every group-scoped resume record against the current scheme,
-      // BEFORE the blanket sweep. Purge legacy records (temp + resume/paused/db
-      // state); keep current-scheme and still-running temps.
-      final resumeData = await storage.retrieveAllResumeData();
-      final keep = <String>{};
-      for (final r in resumeData) {
-        if (r.task.group != SmartDownloader.downloadGroup) continue;
-        try {
-          final expectedId = computeTaskId(
-            r.task.baseDirectory,
-            r.task.directory,
-            r.task.filename,
-          );
-          Duration tempAge;
-          try {
-            tempAge = DateTime.now().difference(
-              await File(r.tempFilepath).lastModified(),
-            );
-          } catch (_) {
-            tempAge =
-                kDownloadTempMinReclaimAge; // treat unknown mtime as eligible-old
-          }
-          final decision = reconcileResumeRecord(
-            taskId: r.task.taskId,
-            expectedId: expectedId,
-            isNativeRunning: nativeRunningIds.contains(r.task.taskId),
-            tempAge: tempAge,
-          );
-          switch (decision) {
-            case ReclaimDecision.keep:
-              keep.add(r.tempFilepath);
-            case ReclaimDecision.skip:
-              break;
-            case ReclaimDecision.purge:
-              try {
-                await File(r.tempFilepath).delete();
-              } catch (_) {}
-              await storage.removeResumeData(r.task.taskId);
-              await storage.removePausedTask(r.task.taskId);
-              await downloader.database.deleteRecordWithId(r.task.taskId);
-              edgeAiLog(
-                'Reclaimed legacy download record ${r.task.taskId} (#383)',
-              );
-          }
-        } catch (e) {
-          edgeAiLog('Reclaim: skipped record ${r.task.taskId} ($e) (#383)');
-          continue;
-        }
-      }
-
-      // Blanket filesystem sweep only when nothing is actively writing a temp.
-      if (nativeRunningIds.isNotEmpty) {
-        edgeAiLog(
-          'Download-temp sweep skipped: ${nativeRunningIds.length} running task(s) (#383)',
-        );
+      await Future<void>.delayed(delay);
+      if (!await SmartDownloader.backgroundCompletions.reconcile()) {
+        edgeAiLog('Download-temp reclaim skipped: the replay failed (#383)');
         return;
       }
-      final dir = await getApplicationSupportDirectory();
-      final reclaimed = await sweepOrphanedDownloadTemps(dir, keepPaths: keep);
-      edgeAiLog(
-        'Download-temp reclaim: kept ${keep.length}, reclaimed $reclaimed (#383)',
-      );
+      await (recordsAndSweep ?? _reclaimRecordsAndSweep)();
     } catch (e, st) {
       edgeAiLog('Orphaned download-temp reclaim failed (non-fatal): $e\n$st');
     }
+  }
+
+  /// Reconciles core's resume records and sweeps the orphaned temps (#383).
+  /// Runs after [reclaimOrphanedDownloadTemps]'s replay.
+  Future<void> _reclaimRecordsAndSweep() async {
+    final downloader = FileDownloader();
+
+    // Narrow the blanket gate to GENUINELY-RUNNING native tasks. A legacy
+    // record re-materialized by resumeFromBackground() shows up as a *paused*
+    // task; gating on "any active task" would let one stale paused record wedge
+    // reclaim forever — exactly the R2 upgrade-mid-download scenario (#383).
+    // ignore: invalid_use_of_visible_for_testing_member
+    final storage = downloader.database.storage;
+    final pausedIds = (await storage.retrieveAllPausedTasks())
+        .map((t) => t.taskId)
+        .toSet();
+    final allIds = (await downloader.allTasks(
+      allGroups: true,
+    )).map((t) => t.taskId).toSet();
+    final nativeRunningIds = allIds.difference(pausedIds);
+
+    // Reconcile every group-scoped resume record against the current scheme,
+    // BEFORE the blanket sweep. Purge legacy records (temp + resume/paused/db
+    // state); keep current-scheme and still-running temps.
+    final resumeData = await storage.retrieveAllResumeData();
+    final keep = <String>{};
+    for (final r in resumeData) {
+      if (r.task.group != SmartDownloader.downloadGroup) continue;
+      try {
+        final expectedId = computeTaskId(
+          r.task.baseDirectory,
+          r.task.directory,
+          r.task.filename,
+        );
+        Duration tempAge;
+        try {
+          tempAge = DateTime.now().difference(
+            await File(r.tempFilepath).lastModified(),
+          );
+        } catch (_) {
+          tempAge =
+              kDownloadTempMinReclaimAge; // treat unknown mtime as eligible-old
+        }
+        final decision = reconcileResumeRecord(
+          taskId: r.task.taskId,
+          expectedId: expectedId,
+          isNativeRunning: nativeRunningIds.contains(r.task.taskId),
+          tempAge: tempAge,
+        );
+        switch (decision) {
+          case ReclaimDecision.keep:
+            keep.add(r.tempFilepath);
+          case ReclaimDecision.skip:
+            break;
+          case ReclaimDecision.purge:
+            try {
+              await File(r.tempFilepath).delete();
+            } catch (_) {}
+            await storage.removeResumeData(r.task.taskId);
+            await storage.removePausedTask(r.task.taskId);
+            await downloader.database.deleteRecordWithId(r.task.taskId);
+            edgeAiLog(
+              'Reclaimed legacy download record ${r.task.taskId} (#383)',
+            );
+        }
+      } catch (e) {
+        edgeAiLog('Reclaim: skipped record ${r.task.taskId} ($e) (#383)');
+        continue;
+      }
+    }
+
+    // Blanket filesystem sweep only when nothing is actively writing a temp.
+    if (nativeRunningIds.isNotEmpty) {
+      edgeAiLog(
+        'Download-temp sweep skipped: ${nativeRunningIds.length} running task(s) (#383)',
+      );
+      return;
+    }
+    final dir = await getApplicationSupportDirectory();
+    final reclaimed = await sweepOrphanedDownloadTemps(dir, keepPaths: keep);
+    edgeAiLog(
+      'Download-temp reclaim: kept ${keep.length}, reclaimed $reclaimed (#383)',
+    );
   }
 
   /// Rehydrate `_activeInferenceModel` from the identity that

@@ -4,7 +4,7 @@
 /// pure unit test, the sweep as an on-device integration test — without the
 /// surrounding `FileDownloader` / `path_provider` / gate machinery.
 ///
-/// `MobileModelManager._reclaimOrphanedDownloadTemps` owns the SAFETY GATES
+/// `MobileModelManager.reclaimOrphanedDownloadTemps` owns the SAFETY GATES
 /// (Android-only, no active downloads, `resumeFromBackground()` first, the
 /// resume keep-set) and calls [sweepOrphanedDownloadTemps] to do the walk.
 library;

@@ -236,6 +236,23 @@ class FlutterEdgeAi {
     /// that stream takes a single subscription, so forwarding it here recreates
     /// the exact conflict this option once existed to work around. Pass a hub
     /// only if you genuinely synthesise task updates from somewhere else.
+    ///
+    /// Each update must carry the [Task] the download enqueued: forward it
+    /// unchanged, or as a `copyWith` of it, which keeps its `taskId` and
+    /// `creationTime`. On iOS and Android a download takes only the updates of
+    /// its own task, by both; an update whose task was rebuilt (a new
+    /// `creationTime`) is ignored with a warning. A fresh download has no
+    /// watchdog, so it then waits until it is cancelled.
+    ///
+    /// A hub must forward each update as it arrives, not after a timer or
+    /// other I/O. On Android flutter_edge_ai calls
+    /// `FileDownloader().resumeFromBackground()` at startup and keeps the
+    /// downloads of its own that finished while the app was closed, so that an
+    /// install records the file instead of downloading it again; a replayed
+    /// update the hub forwards late comes too late for that install. Not
+    /// covered either way: an app that calls `resumeFromBackground()` itself
+    /// (the replay then goes to the app), an update the app handles in a
+    /// background engine, and iOS.
     Stream<Object>? downloadUpdatesStream,
 
     /// Optional custom model file storage (e.g. outside Documents).

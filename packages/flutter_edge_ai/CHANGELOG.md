@@ -8,6 +8,7 @@
 - **Breaking:** `uninstallModel` refuses another active role's file; use `uninstallEmbedder`/`Stt`/`Tts`.
 - An install record of a model type added by a later release is kept, and cleanup keeps its files.
 - `uninstallModel` leaves the active built-in model open when a file shares its carrier name.
+- Android: a model download that finished while the app was closed is not downloaded again (#873).
 
 ## 2.8.0
 - **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.

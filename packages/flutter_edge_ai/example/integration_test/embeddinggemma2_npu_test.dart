@@ -22,8 +22,8 @@
 //   image golden (min/mean); text → image top-1 on the ten scenes;
 // - load and per-embed times.
 //
-// The bundle is picked by SoC: --dart-define=EG2_NPU_SOC=<SM8850|SM8650|
-// QCS8275>, else the device's own (Android `ro.soc.model`), else the first SoC
+// The bundle is picked by SoC: --dart-define=EG2_NPU_SOC=<SM8850|SM8750|
+// SM8650|QCS8275>, else the device's own (Android `ro.soc.model`), else the first SoC
 // whose 270m is staged. Bundles are staged under their Hugging Face names (the
 // generic 270m for the refusal too; it is downloaded when absent):
 //   Android  /data/local/tmp/flutter_gemma_test/  (adb push, or on a DDP
@@ -54,6 +54,7 @@ import 'package:integration_test/integration_test.dart';
 
 import 'goldens/eg2_image_golden.dart';
 import 'goldens/eg2_text_golden.dart';
+import 'registry_evidence.dart';
 
 const _socDefine = String.fromEnvironment('EG2_NPU_SOC');
 const _dirDefine = String.fromEnvironment('EG2_NPU_DIR');
@@ -65,6 +66,10 @@ const _pins = <String, (String, String)>{
   'SM8850': (
     '72992b649c812ae9e30ffa9ad88fc662e649f7b643500d28051fbd457ad0d22a',
     '661369235aa9fc23cf04a213d4e445c4634073832279f5a261ed22650a8ebc5b',
+  ),
+  'SM8750': (
+    'b5615709768db4ca4fb4f04514e7e41b0680ccb12dd5f90371193f7fd12e7c99',
+    'c5c05cb59833541a2d0d9374c7b50d2c3a406a4a84c85762775e5f9c6d96cd0c',
   ),
   'SM8650': (
     '7dabcb17eed982d6de4435aaf29cc56147a627f6ab20a1e37aadd7af5399457b',
@@ -189,6 +194,19 @@ Future<void> _ensureGeneric() async {
   }
   await builder.install();
 }
+
+/// Registry evidence that [check] passed on the staged [bundle] of the SoC
+/// under test (picked by `_ensureNpu270m`, which every check runs first), on
+/// the backend [model] ran.
+Future<void> _evidence(
+  String Function(String soc) bundle,
+  EmbeddingModel model,
+  String check,
+) => recordEvidence(
+  path: bundle(_soc!),
+  backend: model.activeBackend,
+  check: check,
+);
 
 /// The active embedder on the NPU.
 Future<EmbeddingModel> _npu({bool images = false}) =>
@@ -393,6 +411,7 @@ void main() {
       final best = scores.indexOf(scores.reduce(math.max));
       expect(best, i, reason: 'q$i ranks d$best first: $scores');
     }
+    await _evidence(_bundle270m, model, 'golden text ranking');
   }, timeout: const Timeout(Duration(minutes: 10)));
 
   testWidgets('refusals: the NPU bundle without npu, the generic bundle with '
@@ -529,6 +548,7 @@ void main() {
     }
     _log('soc=$_soc text→image top-1 $top1/10 $misses');
     expect(top1, 10, reason: '$misses');
+    await _evidence(_bundle440m, model, 'text to image retrieval');
     await model.close();
   }, timeout: const Timeout(Duration(minutes: 20)));
 }

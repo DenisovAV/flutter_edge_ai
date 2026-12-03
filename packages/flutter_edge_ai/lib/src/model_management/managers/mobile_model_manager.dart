@@ -429,6 +429,12 @@ class MobileModelManager extends ModelFileManager
     if (namespaced == persistedFilename) return;
 
     final repository = ServiceRegistry.instance.modelRepository;
+    // A newer version of the app holds either name: adopt nothing, rename
+    // nothing, write no record over it.
+    if (await repository.isUnknownRecord(persistedFilename) ||
+        await repository.isUnknownRecord(namespaced)) {
+      return;
+    }
     final prefs = await SharedPreferences.getInstance();
     final original = await repository.loadModel(persistedFilename);
     final current = await repository.loadModel(namespaced);
@@ -980,6 +986,9 @@ class MobileModelManager extends ModelFileManager
     ModelSpec spec, {
     String? token,
   }) async* {
+    // Before any byte, and outside the try: its catch deletes the spec's
+    // files, and a file a newer version of the app installed must stay.
+    await refuseForeignRecords(spec.files);
     try {
       final totalFiles = spec.files.length;
 
@@ -1191,9 +1200,7 @@ class MobileModelManager extends ModelFileManager
         ])
           // Another role's: this role's active model is the one going. A
           // built-in OS model reads no file: its spec's name is a carrier.
-          if (model.type != spec.type &&
-              !(model is InferenceModelSpec &&
-                  model.fileType == ModelFileType.builtIn))
+          if (model.type != spec.type && !readsNoFile(model))
             for (final file in model.files) file.filename,
       };
       var kept = false;
@@ -1328,18 +1335,32 @@ class MobileModelManager extends ModelFileManager
   /// An app's tokenizer in its Documents (core's directory on Android and
   /// iOS) keeps its own name while its record has the namespaced one, and
   /// must never be swept as an orphan.
-  Future<List<String>> _getAllProtectedFiles() async {
-    final registry = ServiceRegistry.instance;
-    final repository = registry.modelRepository;
+  Future<List<String>> _getAllProtectedFiles() async => [
+    ...await _knownProtectedFiles(),
+    ...await _foreignProtectedFiles(),
+  ];
 
-    final allModels = await repository.listInstalled();
-    return [
-      for (final info in allModels) ...[
-        info.id,
-        if (info.source case FileSource(path: final file)) path.basename(file),
-      ],
-    ];
-  }
+  /// The files this release's records hold.
+  Future<List<String>> _knownProtectedFiles() async => [
+    for (final info
+        in await ServiceRegistry.instance.modelRepository.listInstalled()) ...[
+      info.id,
+      if (info.source case FileSource(path: final file)) path.basename(file),
+    ],
+  ];
+
+  /// The names records of a type this release does not know (a later
+  /// release's) hold: listInstalled leaves them out, and their files must
+  /// stay too. The scan compares base names; storage stats read the relative
+  /// paths.
+  Future<List<String>> _foreignProtectedFiles() async => [
+    for (final name
+        in await ServiceRegistry.instance.modelRepository
+            .listUnknownRecordFileNames()) ...[
+      if (!path.isAbsolute(name)) name,
+      path.basename(name),
+    ],
+  ];
 
   /// Validates all files for a model specification
   @override
@@ -1691,16 +1712,24 @@ class MobileModelManager extends ModelFileManager
     try {
       final stats = <String, int>{};
 
-      // Get protected files from ModelRepository
-      final protectedFiles = await _getAllProtectedFiles();
-      stats['protectedFiles'] = protectedFiles.length;
-
-      // Calculate total size of protected files
+      // This release's records count as they always have, whether or not
+      // the file is there, but each name once: a fromFile record's id and
+      // its source's base name are one file. A newer version's record also
+      // mentions names that are no file (a host, a date): of those, only
+      // files in storage count.
+      final known = (await _knownProtectedFiles()).toSet();
+      final protectedFiles = {...known};
+      for (final name in (await _foreignProtectedFiles()).toSet()) {
+        if (known.contains(name)) continue;
+        final path = await ModelFileSystemManager.getModelFilePath(name);
+        if (File(path).existsSync()) protectedFiles.add(name);
+      }
       int totalSize = 0;
       for (final filename in protectedFiles) {
         final path = await ModelFileSystemManager.getModelFilePath(filename);
         totalSize += await ModelFileSystemManager.getFileSize(path);
       }
+      stats['protectedFiles'] = protectedFiles.length;
       stats['totalSizeBytes'] = totalSize;
       stats['totalSizeMB'] = (totalSize / (1024 * 1024)).round();
 

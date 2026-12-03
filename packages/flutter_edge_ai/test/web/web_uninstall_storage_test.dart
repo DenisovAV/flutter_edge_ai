@@ -5,6 +5,10 @@
 // keeps the record so the uninstall can be retried, and WebStorageMode.none,
 // which stores nothing, deletes nothing.
 //
+// A streaming install of a new source under an installed name downloads it
+// instead of keeping the old OPFS file, or the empty file a failed download
+// left; the same source again keeps the file.
+//
 // The test page loads neither of the page scripts an app loads, so the suite
 // evaluates web_page_script_stand_ins.js (the calls core makes on
 // cache_api.js and opfs_helper.js; test/core/web_page_script_stand_ins_test.dart
@@ -24,11 +28,13 @@ import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
     show activateInstalledModel;
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -53,6 +59,12 @@ extension type _Response._(JSObject _) implements JSObject {
 @JS('__uninstallTest.serve')
 external void _serve(JSString url, JSUint8Array bytes);
 
+@JS('__uninstallTest.serveStatus')
+external void _serveStatus(JSString url, int status);
+
+@JS('__uninstallTest.fetchCount')
+external int _fetchCount(JSString url);
+
 @JS('__uninstallTest.cacheHas')
 external JSPromise<JSBoolean> _cacheHas(JSString cache, JSString key);
 
@@ -62,6 +74,12 @@ external JSPromise<JSAny?> _cachePut(
   JSString key,
   JSUint8Array bytes,
 );
+
+@JS('__uninstallTest.opfsSize')
+external JSPromise<JSNumber?> _opfsSize(JSString name);
+
+@JS('__uninstallTest.opfsWrite')
+external JSPromise<JSAny?> _opfsWrite(JSString name, JSUint8Array bytes);
 
 @JS('__uninstallTest.opfsHas')
 external JSPromise<JSBoolean> _opfsHas(JSString name);
@@ -92,10 +110,15 @@ external JSPromise<JSAny?> _reset(JSString cache, JSString mark);
 const _helpers = r'''
 const served = new Map();
 const realFetch = window.fetch.bind(window);
+const hits = new Map();
 window.fetch = (input, init) => {
   const url = typeof input === 'string' ? input : input.url;
   const bytes = served.get(url);
   if (bytes === undefined) return realFetch(input, init);
+  hits.set(url, (hits.get(url) ?? 0) + 1);
+  if (typeof bytes === 'number') {
+    return Promise.resolve(new Response('', {status: bytes, statusText: 'Not Found'}));
+  }
   return Promise.resolve(new Response(bytes, {
     status: 200,
     headers: {'Content-Length': String(bytes.length)},
@@ -110,11 +133,23 @@ const failOnce = (proto, name, error) => {
 };
 window.__uninstallTest = {
   serve(url, bytes) { served.set(url, bytes); },
+  serveStatus(url, status) { served.set(url, status); },
+  fetchCount(url) { return hits.get(url) ?? 0; },
   async cacheHas(cache, key) {
     return (await (await caches.open(cache)).match(key)) !== undefined;
   },
   async cachePut(cache, key, bytes) {
     await (await caches.open(cache)).put(key, new Response(bytes));
+  },
+  async opfsSize(name) {
+    const dir = await navigator.storage.getDirectory();
+    try { return (await (await dir.getFileHandle(name)).getFile()).size; } catch (_) { return null; }
+  },
+  async opfsWrite(name, bytes) {
+    const dir = await navigator.storage.getDirectory();
+    const w = await (await dir.getFileHandle(name, {create: true})).createWritable();
+    await w.write(bytes);
+    await w.close();
   },
   async opfsHas(name) {
     const dir = await navigator.storage.getDirectory();
@@ -179,6 +214,10 @@ Future<void> _seedCache(String key, List<int> bytes) => _cachePut(
   Uint8List.fromList(bytes).toJS,
 ).toDart;
 
+/// The size of the OPFS file [name], or null when there is none.
+Future<int?> _opfsBytes(String name) async =>
+    (await _opfsSize(name.toJS).toDart)?.toDartInt;
+
 Future<bool> _inOpfs(String name) async =>
     (await _opfsHas(name.toJS).toDart).toDart;
 
@@ -187,6 +226,46 @@ Future<void> _installLlm(String url, String filename) =>
       modelType: ModelType.gemma4,
       fileType: ModelFileType.litertlm,
     ).fromNetwork(url, filename: filename).install();
+
+/// Records as core keeps them, except that the next delete fails.
+final class _DeleteFailsOnce implements repo.ModelRepository {
+  final _records = SharedPreferencesModelRepository();
+  var _fail = false;
+
+  void failNextDelete() => _fail = true;
+
+  @override
+  Future<void> deleteModel(String id) async {
+    if (_fail) {
+      _fail = false;
+      throw StateError('record delete failed');
+    }
+    await _records.deleteModel(id);
+  }
+
+  @override
+  Future<void> saveModel(repo.ModelInfo info) => _records.saveModel(info);
+
+  @override
+  Future<repo.ModelInfo?> loadModel(String id) => _records.loadModel(id);
+
+  @override
+  Future<List<repo.ModelInfo>> listInstalled() => _records.listInstalled();
+
+  @override
+  Future<bool> isInstalled(String id) => _records.isInstalled(id);
+
+  @override
+  Future<List<String>> listUnknownRecordFileNames() =>
+      _records.listUnknownRecordFileNames();
+
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() =>
+      _records.listUnknownRecordOwnedFileNames();
+
+  @override
+  Future<bool> isUnknownRecord(String id) => _records.isUnknownRecord(id);
+}
 
 final class _Backend extends EmbeddingBackendProvider {
   const _Backend();
@@ -623,6 +702,127 @@ void main() {
       expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
       expect(await _cached(url), isFalse);
     });
+  });
+
+  group('WebStorageMode.streaming, a new source under an installed name', () {
+    setUp(() => start(WebStorageMode.streaming));
+
+    Future<repo.ModelInfo?> recordOf(String name) =>
+        ServiceRegistry.instance.modelRepository.loadModel(name);
+
+    test('the new source is downloaded, not the old file kept', () async {
+      const name = '${_mark}_renamed.litertlm';
+      await _installLlm(_url([1, 2, 3]), name);
+      expect(await _opfsBytes(name), 3);
+
+      final newer = _url([9, 9, 9, 9, 9]);
+      await _installLlm(newer, name);
+
+      expect(await _opfsBytes(name), 5, reason: 'the new source\'s bytes');
+      expect(((await recordOf(name))!.source as NetworkSource).url, newer);
+    });
+
+    test('the same source again keeps the file, not downloads it', () async {
+      final url = _url([1, 2, 3]);
+      final spec = InferenceModelSpec(
+        name: '${_mark}_same',
+        modelSource: ModelSource.network(url),
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      );
+      final manager = FlutterEdgeAiPlugin.instance.modelManager;
+      await manager.downloadModel(spec);
+      await manager.downloadModel(spec);
+
+      expect(_fetchCount(url.toJS), 1);
+      expect(await _opfsBytes(_nameOf(url)), 3);
+    });
+
+    Future<String> failedReplacement(String name) async {
+      final older = _url([1, 2, 3]);
+      await _installLlm(older, name);
+      const missing = 'https://models.test/${_mark}_missing.litertlm';
+      _serveStatus(missing.toJS, 404);
+      await expectLater(
+        _installLlm(missing, name),
+        throwsA(isA<DownloadException>()),
+      );
+      return older;
+    }
+
+    test('a replacement that fails leaves the name uninstalled, not '
+        'recorded over a deleted file', () async {
+      const name = '${_mark}_failed.litertlm';
+      final older = await failedReplacement(name);
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+      expect(await _opfsBytes(name), isNull);
+
+      // The old source installs again: nothing claims it is still there.
+      await _installLlm(older, name);
+      expect(await _opfsBytes(name), 3);
+    });
+
+    test('a replacement that fails leaves no URL for the old file', () async {
+      const name = '${_mark}_unregistered.litertlm';
+      await failedReplacement(name);
+      final files =
+          ServiceRegistry.instance.fileSystemService as WebFileSystemService;
+      expect(files.getUrl(name), isNull);
+    });
+
+    test('a cancelled install deletes nothing', () async {
+      const name = '${_mark}_cancelled.litertlm';
+      final older = _url([1, 2, 3]);
+      await _installLlm(older, name);
+      final newer = ModelSource.network(_url([9, 9, 9, 9, 9]));
+      final token = CancelToken()..cancel();
+
+      await expectLater(
+        ServiceRegistry.instance.sourceHandlerRegistry
+            .getHandler(newer)!
+            .install(newer, cancelToken: token, targetFilename: name),
+        throwsA(isA<DownloadCancelledException>()),
+      );
+      expect(await _opfsBytes(name), 3);
+      expect(((await recordOf(name))!.source as NetworkSource).url, older);
+    });
+
+    test('a record delete that fails leaves the record and its file', () async {
+      final records = _DeleteFailsOnce();
+      ServiceRegistry.reset();
+      await ServiceRegistry.initialize(
+        webStorageMode: WebStorageMode.streaming,
+        modelRepository: records,
+      );
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
+      const name = '${_mark}_record_first.litertlm';
+      final older = _url([1, 2, 3]);
+      await _installLlm(older, name);
+
+      records.failNextDelete();
+      await expectLater(
+        _installLlm(_url([9, 9, 9, 9, 9]), name),
+        throwsA(isA<StateError>()),
+      );
+      expect(((await recordOf(name))!.source as NetworkSource).url, older);
+      expect(await _opfsBytes(name), 3, reason: 'the file the record names');
+    });
+
+    test(
+      'an OPFS file no record names is not taken for the download',
+      () async {
+        // What a download that failed leaves: opfs_helper.js writes through
+        // createWritable, whose swap file is dropped on failure, and the file
+        // it created stays empty; no record was written.
+        const name = '${_mark}_empty.litertlm';
+        await _opfsWrite(name.toJS, Uint8List(0).toJS).toDart;
+        expect(await _opfsBytes(name), 0);
+
+        await _installLlm(_url([9, 9, 9, 9, 9]), name);
+
+        expect(await _opfsBytes(name), 5, reason: 'downloaded, not the file');
+      },
+    );
   });
 
   group('WebStorageMode.none', () {

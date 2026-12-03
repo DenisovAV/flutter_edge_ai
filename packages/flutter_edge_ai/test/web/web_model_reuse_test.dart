@@ -205,6 +205,47 @@ void main() {
     );
   });
 
+  for (final fileType in [ModelFileType.builtIn, ModelFileType.onnx]) {
+    test('the active fileless ${fileType.name} model stays open and active '
+        'when a record of its carrier name is uninstalled', () async {
+      await ServiceRegistry.initialize();
+      final manager =
+          FlutterEdgeAiPlugin.instance.modelManager as WebModelManager;
+      // Another model's file, named as the fileless model's carrier.
+      await ServiceRegistry.instance.modelRepository.saveModel(
+        repo.ModelInfo(
+          id: 'nano.task',
+          source: ModelSource.network('https://x/nano.task'),
+          installedAt: DateTime.now(),
+          sizeBytes: 1,
+          type: repo.ModelType.inference,
+          hasLoraWeights: false,
+        ),
+      );
+      final fileless = InferenceModelSpec(
+        name: 'nano',
+        modelSource: ModelSource.network('https://x/nano.task'),
+        modelType: ModelType.general,
+        fileType: fileType,
+      );
+      expect(fileless.files.single.filename, 'nano.task');
+      await manager.activateInstalledModel(fileless);
+      final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+
+      await FlutterEdgeAi.uninstallModel('nano.task');
+
+      expect((built as _FakeModel).isClosed, isFalse, reason: 'reads no file');
+      expect(
+        (manager.activeInferenceModel as InferenceModelSpec?)?.fileType,
+        fileType,
+      );
+      expect(
+        await ServiceRegistry.instance.modelRepository.loadModel('nano.task'),
+        isNull,
+      );
+    });
+  }
+
   test('uninstallModel refuses a file the active embedder reads', () async {
     await ServiceRegistry.initialize();
     final manager =

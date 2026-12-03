@@ -31,8 +31,48 @@ abstract interface class ModelRepository {
   /// Lists all installed models
   Future<List<ModelInfo>> listInstalled();
 
-  /// Checks if a model is installed by ID
+  /// Whether a model of this release is installed under [id]: a foreign
+  /// record ([isUnknownRecord]) is not one, since this release can neither
+  /// activate nor load it.
   Future<bool> isInstalled(String id);
+
+  /// The file names that foreign records (see [ModelInfo.isForeignRecord])
+  /// refer to, each once: the record's id and every string it holds, in any
+  /// field, as written (a relative path keeps its directory; an absolute one
+  /// stays absolute). Such a record was written by a later release; it
+  /// is kept as it is, and cleanup must not delete its files. A name that is
+  /// not a file (a date, a host) is harmless here: a false positive only keeps
+  /// more files.
+  Future<List<String>> listUnknownRecordFileNames();
+
+  /// The file names foreign records own, each once: each record's id, for a
+  /// `file` source its `source.path`, for a `bundled` source its
+  /// `resourceName` where bundled resources are copied into storage
+  /// (Android; the iOS bundle is read in place), and for a source
+  /// type this release does not know every string in that source but its
+  /// type, as written. Only these stop an
+  /// install of the same name; a name a record merely mentions
+  /// ([listUnknownRecordFileNames]), such as the model a decision was fitted
+  /// on, stays its owner's to remove and install again.
+  Future<List<String>> listUnknownRecordOwnedFileNames();
+
+  /// Whether the record stored under [id] is foreign
+  /// ([ModelInfo.isForeignRecord]): installed by a later release, which this
+  /// release must neither replace nor remove.
+  Future<bool> isUnknownRecord(String id);
+}
+
+/// Thrown by [ModelInfo.fromJson] for a record naming a model type or a source
+/// type this release does not know. Whether it is a later release's record or
+/// a corrupt one is decided by [ModelInfo.isForeignRecord].
+final class UnknownModelRecordException implements Exception {
+  const UnknownModelRecordException(this.reason);
+
+  /// What this release does not know, such as `type ModelType.imageGen`.
+  final String reason;
+
+  @override
+  String toString() => 'UnknownModelRecordException: $reason';
 }
 
 /// Model metadata stored in repository
@@ -62,14 +102,91 @@ class ModelInfo {
     'hasLoraWeights': hasLoraWeights,
   };
 
-  factory ModelInfo.fromJson(Map<String, dynamic> json) => ModelInfo(
-    id: json['id'] as String,
-    source: _sourceFromJson(json['source'] as Map<String, dynamic>),
-    installedAt: DateTime.parse(json['installedAt'] as String),
-    sizeBytes: json['sizeBytes'] as int,
-    type: ModelType.values.firstWhere((e) => e.toString() == json['type']),
-    hasLoraWeights: json['hasLoraWeights'] as bool,
-  );
+  /// Throws [FormatException] when [json] does not have the shape every
+  /// record shares ([_hasRecordShape]), whatever its type; then
+  /// [UnknownModelRecordException] when `type` names no [ModelType] of this
+  /// release, or `source.type` names no source type of this release.
+  factory ModelInfo.fromJson(Map<String, dynamic> json) {
+    if (!_hasRecordShape(json)) {
+      throw const FormatException('malformed model record');
+    }
+    final typeName = json['type'] as String;
+    final type = ModelType.values
+        .where((e) => e.toString() == typeName)
+        .firstOrNull;
+    if (type == null) throw UnknownModelRecordException('type $typeName');
+    final sourceType = _sourceTypeOf(json);
+    if (sourceType != null && !_knownSourceTypes.contains(sourceType)) {
+      throw UnknownModelRecordException('source type $sourceType');
+    }
+    return ModelInfo(
+      id: json['id'] as String,
+      source: _sourceFromJson(json['source'] as Map<String, dynamic>),
+      installedAt: DateTime.parse(json['installedAt'] as String),
+      sizeBytes: json['sizeBytes'] as int,
+      type: type,
+      hasLoraWeights: json['hasLoraWeights'] as bool,
+    );
+  }
+
+  /// Whether [json], stored under [id], is a later release's record, which
+  /// this release keeps as it is: a record of the shared shape
+  /// ([_hasRecordShape]) whose `id` is [id] (the record names itself) and
+  /// whose `type` or `source.type` this release does not know. Anything else
+  /// that fails [ModelInfo.fromJson] is corrupt.
+  static bool isForeignRecord(Map<String, dynamic> json, String id) {
+    if (!_hasRecordShape(json) || json['id'] != id) return false;
+    final typeName = json['type'] as String;
+    if (!ModelType.values.any((e) => e.toString() == typeName)) return true;
+    final sourceType = _sourceTypeOf(json);
+    return sourceType != null && !_knownSourceTypes.contains(sourceType);
+  }
+
+  /// The shape every record shares, whatever its type: string `id` and
+  /// `type`, an ISO 8601 `installedAt`, int `sizeBytes`, bool
+  /// `hasLoraWeights`, and a `source` object with a string `type` and, for a
+  /// source type this release knows, its string field. Checked before the
+  /// type is read, so a malformed record is corrupt, never foreign.
+  static bool _hasRecordShape(Map<String, dynamic> json) {
+    final installedAt = json['installedAt'];
+    final source = json['source'];
+    if (json['id'] is! String ||
+        json['type'] is! String ||
+        json['sizeBytes'] is! int ||
+        json['hasLoraWeights'] is! bool ||
+        installedAt is! String ||
+        DateTime.tryParse(installedAt) == null ||
+        source is! Map<String, dynamic>) {
+      return false;
+    }
+    final sourceType = source['type'];
+    if (sourceType is! String) return false;
+    final field = _sourceFields[sourceType];
+    return field == null || source[field] is String;
+  }
+
+  /// The source types [_sourceFromJson] reads, each with its string field.
+  static const _sourceFields = {
+    'network': 'url',
+    'asset': 'path',
+    'bundled': 'resourceName',
+    'file': 'path',
+  };
+
+  /// The source types [_sourceFromJson] reads.
+  static final _knownSourceTypes = _sourceFields.keys.toSet();
+
+  /// Whether [type] is a `source.type` this release reads.
+  static bool isKnownSourceType(String type) =>
+      _knownSourceTypes.contains(type);
+
+  /// `source.type` when it is a string, else null.
+  static String? _sourceTypeOf(Map<String, dynamic> json) {
+    final source = json['source'];
+    if (source is! Map) return null;
+    final type = source['type'];
+    return type is String ? type : null;
+  }
 
   static Map<String, dynamic> _sourceToJson(ModelSource source) =>
       switch (source) {

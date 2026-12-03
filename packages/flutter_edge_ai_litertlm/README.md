@@ -46,7 +46,7 @@ other engines (e.g. `MediaPipeEngine` from `flutter_edge_ai_mediapipe`) if your 
 uses both formats.
 
 Depend on both packages (`flutter_edge_ai: ^2.8.0`,
-`flutter_edge_ai_litertlm: ^1.22.1`) and install `.litertlm` files with
+`flutter_edge_ai_litertlm: ^1.22.2`) and install `.litertlm` files with
 `fileType: ModelFileType.litertlm`: `installModel` defaults to
 `ModelFileType.task`, which routes the file to MediaPipe.
 
@@ -1132,7 +1132,7 @@ Native platforms need no web setup.
 | Windows  | ✅ FFI on x64 (CPU + GPU via DirectX 12 + Intel NPU); ARM64 has no native archive, see [Troubleshooting](#windows-arm64-litert-lm-inference-is-not-available) |
 | Web      | ⚠️ early preview via `@litert-lm/core` 0.20.0 (CDN; LLM text, images and audio with Gemma 4 E2B's GPU export; EmbeddingGemma 2 text, images and audio on WebGPU) |
 
-The native library (`native-v0.20.0`, LiteRT-LM v0.20.0) is fetched at build
+The native library (`native-v0.20.0-a`, LiteRT-LM v0.20.0) is fetched at build
 time by `hook/build.dart` from a SHA256-verified GitHub release. The app still
 needs its platform setup: Android `minSdk 30`, iOS 15.0 and the memory
 entitlements, and macOS 14.0. Since 1.22.0 macOS needs no companion
@@ -1598,31 +1598,58 @@ changes. FP32 costs first-token time (1.5 s against 3.8 s on that Intel
 prompt) and GPU memory; on older versions pass
 `activationDataType: ActivationDataType.float32` to `getActiveModel` yourself.
 
-On Android this package does not switch Gemma 4 to float32 by itself (since
-1.21.0; the FunctionGemma rule above still applies):
-with the current native build, float32 fails at the first token on Adreno 8xx
-GPUs (a Galaxy S25 Ultra: `Invalid work group size` in the native log), at
-any `maxTokens`, so a Gemma 4 GPU load above 2,048 tokens keeps the file's
-float16 and prints one WARNING line, in release builds too. `activationDataType:
-ActivationDataType.float32` still asks for it, but do not ask on an Adreno 8xx
-GPU; if a turn then fails with `Stream error: INTERNAL`, the error names
-float32 as the likely cause.
+Android follows the same rule from 1.22.2 (`litertlm_dart` 0.20.0+4). From
+1.21.0 to 1.22.1 this package kept Gemma 4 at the file's float16 there and
+printed one WARNING line, because float32 failed at the first token on Adreno
+8xx GPUs (a Galaxy S25 Ultra: `Invalid work group size` in the native log).
+The native build of 1.22.2 loads and answers at float32 on an Adreno 830, an
+Adreno 610 and a Mali-G715.
+
+On Android, what `float32` by default costs, measured with Gemma 4 E2B at a
+4096-token context (`flutter_edge_ai_litertlm` 1.22.2):
+
+- **Decode:** about 2% slower on a Galaxy S25 Ultra (Adreno 830), 25% on a
+  Pixel 8a (Mali-G715) and 42% on a Galaxy A05s (Adreno 610: 1.1 against
+  1.9 tokens/s).
+- **First token:** a Galaxy S25 Ultra took 5.1–6.1 s to the first token of a
+  3,459-token prompt at `float32` against 4.2–4.9 s at `float16` (4,029 tokens:
+  6.8–7.0 s against 5.5–6.1 s); a Galaxy A05s took 6.6 s on a short prompt
+  against 3.9–4.2 s.
+- **Load:** on an Adreno 830 every cold `float32` start (empty program cache)
+  lowers an OpenCL work-group limit and creates the engine again: 8.3 s against
+  5.5–6.1 s for a cold `float16` start (Galaxy S25 Ultra, 4096 tokens, two cold
+  starts each), and about 2.5–3 s from the program cache afterwards. The lowered
+  limit holds until the process ends, for every GPU model built after it.
+- **First load after updating:** the GPU programs are compiled again once (a
+  Pixel 8a took 28 s instead of 3 s). The `float16` programs do not serve
+  `float32`: on that Pixel 8a a `float32` load at 1024 tokens took 28.3 s right
+  after a `float16` load came from the cache in 4.0 s, and a `float32` load at
+  4096 then took 26.7 s again.
+- **Memory:** on a 4 GB phone (Galaxy A05s) `float32` left 244 MiB available
+  after the load, and the system killed the app during a 3,649-token prompt;
+  `float16` left 396 MiB and completed it, slowly (about 2 minutes to the first
+  token), though both answers copied the wrong digits (0 of 2).
+
+An app that targets low-RAM phones should set
+`activationDataType: ActivationDataType.float16`; elsewhere keep half precision
+that way where these costs matter.
 
 ### Gemma 4 on an Adreno GPU fails at the first token
 
-Symptom: an Android GPU load succeeds, then the first turn fails with
-`Stream error: INTERNAL … Failed to invoke the compiled model`, and logcat
-shows `Invalid work group size` from `delegate_opencl.cc`.
+Symptom (1.22.1 and older): an Android GPU load succeeds, then the first turn
+fails with `Stream error: INTERNAL … Failed to invoke the compiled model`, and
+logcat shows `Invalid work group size` from `delegate_opencl.cc`.
 
-Cause: with the current native build, LiteRT's GPU kernels ask for more work
-items than some Adreno GPUs allow: an Adreno 610 at the default half precision
+Cause: some LiteRT GPU kernels ask for more work items than the compiled
+kernel allows on some Adreno GPUs: an Adreno 610 at the default half precision
 (a Galaxy A05s at `maxTokens` 4096;
-[LiteRT #12075](https://github.com/google-ai-edge/LiteRT/pull/12075)) and
-an Adreno 830 at `ActivationDataType.float32` (a Galaxy S25 Ultra). Since 1.21.0
-the error message names this.
+[LiteRT #12075](https://github.com/google-ai-edge/LiteRT/pull/12075)) and an
+Adreno 830 at `ActivationDataType.float32` (a Galaxy S25 Ultra).
 
-Fix: load the model on the CPU (`preferredBackend: PreferredBackend.cpu`). A
-future native build is expected to fix it.
+Fix: update to 1.22.2 (`litertlm_dart` 0.20.0+4). Its engine create lowers the
+work-group limit and creates the engine again; both phones then load and
+answer. On an older version, load the model on the CPU
+(`preferredBackend: PreferredBackend.cpu`).
 
 ### `Qwen3-0.6B.litertlm` fails to load
 
@@ -1783,7 +1810,7 @@ package's `LiteRtEmbeddingBackend` and `flutter_edge_ai_speech` both use it
 through `litertlm_dart`. A stale Native-Assets cache after a
 native version bump can leave the library unbundled, surfacing as an opaque
 `dlopen` "no such file" on the first inference. The hook caches each release
-under its own tag (`<cache>/litertlm_dart/native/native-v0.20.0/<platform>`).
+under its own tag (`<cache>/litertlm_dart/native/native-v0.20.0-a/<platform>`).
 Fix with a clean rebuild:
 
 ```bash

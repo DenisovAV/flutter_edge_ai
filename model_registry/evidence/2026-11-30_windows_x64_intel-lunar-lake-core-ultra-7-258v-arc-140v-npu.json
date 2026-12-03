@@ -1,0 +1,59 @@
+{
+  "schema_version": 2,
+  "date": "2026-11-30",
+  "host": "windows_x64",
+  "device": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU)",
+  "commit": "d3c747474284269b779a77976d5a283f411ba15b",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.1",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "ff8da8c4c7757b4d0bbcd40206e6866bcd8fb6fb92dd4a44b0199ebea5b9b95e",
+  "log_sha256": "2a73f7351871b0551f557cceece4f7d13c5521528639dcb20f744c44cdc88046",
+  "log_url": null,
+  "cells": {
+    "functiongemma-270m-it/generic": {
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "inflect-nano-v2/bundle": {
+      "cpu": [
+        "synthesizes non-silent audio"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ],
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "moonshine-tiny/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "whisper-base/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "whisper-tiny/f32": {
+      "cpu": [
+        "transcribes per-call language",
+        "transcribes the bundled clip"
+      ],
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "whisper-tiny/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

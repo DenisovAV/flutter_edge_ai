@@ -15,6 +15,8 @@ import 'package:flutter_web_plugins/flutter_web_plugins.dart';
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart';
 import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart';
 import 'package:flutter_edge_ai/src/embedding/embedder_loader.dart';
+import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
+    show refuseForeignRecords;
 
 class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
   FlutterEdgeAiWeb() {
@@ -266,6 +268,9 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
         // Get the actual model file paths through unified system
         final modelFilePaths = await manager.getModelFilePaths(activeModel);
         if (modelFilePaths == null || modelFilePaths.isEmpty) {
+          // A file a newer version of the app installed: say so, not that it
+          // is missing.
+          await refuseForeignRecords(activeModel.files, operation: 'load');
           throw StateError(
             'STT model file paths not found. Use the `modelManager` to load the model first',
           );

@@ -28,9 +28,12 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart'
+    show LiteRtLmModels;
 
 import 'inference_test_helpers.dart' show registerTestEngines;
 import 'local_model_file_io.dart' show macosStagedFilePath;
+import 'registry_evidence.dart';
 
 // Default model for groups A/B. Must be pre-installed in the sandbox.
 const _modelFileName = 'gemma-3n-E2B-it-int4.litertlm';
@@ -117,6 +120,11 @@ void main() {
             reason:
                 'First message must produce a response. '
                 'SIGSEGV here = Metal accelerator missing (Bug A).',
+          );
+          await recordEvidence(
+            path: modelPath,
+            backend: model.activeBackend,
+            check: 'text',
           );
         } finally {
           await model.close();
@@ -357,7 +365,7 @@ void main() {
         fail(
           'Qwen model not found: $qwenModelPath\n'
           'Download from HuggingFace:\n'
-          '  curl -L "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/$_qwenModelFileName" \\\n'
+          '  curl -L "${LiteRtLmModels.qwen2_5_1_5bInstruct.q8Ekv4096.files.first.url}" \\\n'
           '    -o ~/models/$_qwenModelFileName',
         );
       }
@@ -408,6 +416,11 @@ void main() {
               'First message on Qwen 2.5 must complete without SIGSEGV. '
               'Original crash: jni_CallVoidMethodV → nativeSendMessageAsync '
               '→ Tasks::Decode. See issue #219.',
+        );
+        await recordEvidence(
+          path: qwenModelPath,
+          backend: model.activeBackend,
+          check: 'text',
         );
       } finally {
         await model.close();

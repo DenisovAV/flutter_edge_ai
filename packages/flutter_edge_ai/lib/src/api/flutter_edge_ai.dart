@@ -5,6 +5,10 @@ import 'package:flutter/foundation.dart'
         listEquals,
         TargetPlatform,
         visibleForTesting;
+import 'package:path/path.dart' as path;
+import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
+import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
+    show FileIdentity, appFileLocator, compareFiles, filesUnder;
 import 'package:flutter_edge_ai/src/api/inference_installation_builder.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show activeModelsOf, refuseRemovingActive, refuseRemovingFor;
@@ -18,7 +22,13 @@ import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart'
     show inferenceModelCacheOf;
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
-    show coreCopyLocation, recordedFileLocation;
+    show
+        coreCopyLocation,
+        foreignReaderMessage,
+        foreignRecordMessage,
+        foreignRecordOwnedStoragePaths,
+        foreignRecordStoragePaths,
+        recordedFileLocation;
 import 'package:flutter_edge_ai/src/api/stt_installation_builder.dart';
 import 'package:flutter_edge_ai/src/api/tts_installation_builder.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -500,14 +510,27 @@ class FlutterEdgeAi {
 
   /// Check if a model is installed
   ///
+  /// True also for a file a newer version of the app installed as a kind of
+  /// model this version does not know: it is installed under that name, but
+  /// [listInstalledModels] does not list it, and this version neither loads
+  /// nor activates it: an install or activation of that file is refused with
+  /// a [ModelStorageException].
+  ///
   /// Parameters:
   /// - [modelId]: Model filename (e.g., 'gemma-2b-it-cpu-int4.bin')
   static Future<bool> isModelInstalled(String modelId) async {
     final repository = ServiceRegistry.instance.modelRepository;
-    return await repository.isInstalled(modelId);
+    // The name is taken either way; activating it is refused.
+    return await repository.isInstalled(modelId) ||
+        await repository.isUnknownRecord(modelId);
   }
 
   /// List all installed models
+  ///
+  /// The models this version of the app can load. A file a newer version
+  /// installed as a kind of model this version does not know is not listed,
+  /// though [isModelInstalled] answers true for it; it is kept, and
+  /// [cleanupStorage] keeps its files.
   static Future<List<String>> listInstalledModels() async {
     final repository = ServiceRegistry.instance.modelRepository;
     final models = await repository.listInstalled();
@@ -1420,6 +1443,10 @@ class FlutterEdgeAi {
   /// uninstalled by its name, the `spec.name` its install returned: every
   /// file of it and its directory go.
   ///
+  /// A file a newer version of the app installed — as a kind of model this
+  /// version does not know — is not uninstalled: a [ModelStorageException]
+  /// says so, and nothing is deleted.
+  ///
   /// Parameters:
   /// - [modelId]: Model filename to uninstall, or a directory model's name
   static Future<void> uninstallModel(String modelId) async {
@@ -1430,12 +1457,58 @@ class FlutterEdgeAi {
     // The active model is restored at start; it is known once that is done.
     await manager.ensureInitialized();
 
+    // A newer version of the app installed it, or reads it as its own file
+    // (its file or bundled source, or a source this release does not know):
+    // this version leaves it.
+    final owned = await foreignRecordOwnedStoragePaths();
+    if (await repository.isUnknownRecord(modelId) ||
+        owned.any((name) => path.equals(name, modelId))) {
+      throw ModelStorageException(
+        foreignRecordMessage(modelId),
+        null,
+        'uninstall',
+      );
+    }
+
     // Get model info
     final modelInfo = await repository.loadModel(modelId);
     if (modelInfo == null) {
       // A directory (ORT-GenAI) model has no record of its own: each of its
-      // files is recorded as `<modelId>/<file>`.
+      // files is recorded as `<modelId>/<file>`. Removing it deletes the whole
+      // directory, so a file in it that is not one of its members and that a
+      // newer version of the app owns or mentions stops the uninstall. A
+      // mention of a member (the model a decision was fitted on) does not:
+      // the member is this model's to remove; a file a newer version owns
+      // (its id, or its file source's path) stops it even when it is a
+      // member. With no directory model of this release nothing would be
+      // deleted: only an owned file there makes the answer its, not "not
+      // found".
       final directory = await _installedDirectoryModel(modelId);
+      final members = {
+        for (final file in directory?.files ?? const <ModelFile>[])
+          path.normalize(file.filename),
+      };
+      // Owned: the directory itself, or a path in it.
+      final inside = owned.where(
+        (name) => path.equals(modelId, name) || path.isWithin(modelId, name),
+      );
+      final mentionedInside = directory == null
+          ? const <String>[]
+          : (await foreignRecordStoragePaths()).where(
+              (name) => path.isWithin(modelId, name) && !members.contains(name),
+            );
+      final foreignInside =
+          [...inside, ...mentionedInside].firstOrNull ??
+          (directory == null
+              ? null
+              : await _foreignFileInDirectory(modelId, members));
+      if (foreignInside != null) {
+        throw ModelStorageException(
+          foreignRecordMessage(foreignInside),
+          null,
+          'uninstall',
+        );
+      }
       if (directory == null) throw Exception('Model not found: $modelId');
       // Another role's file can be named `<modelId>/<file>` too: a URL's last
       // segment is decoded, so `%2F` gives it a slash.
@@ -1458,6 +1531,37 @@ class FlutterEdgeAi {
     // read the file this deletes.
     final names = {modelId, ...await _sharingCopy(copy, except: modelId)};
 
+    if (copy != null && !kIsWeb) {
+      // A foreign record that owns the copy reads the same file: checked
+      // before the cached model is closed for the removal (on web a model is
+      // no file in a storage directory). Each owned name is the file it
+      // names now — a relative one in storage, an absolute one rebased as a
+      // moved iOS container is, and the desktop's pre-0.15.1 Documents path
+      // is outside storage — compared by spelling and by identity: a link,
+      // or another case on a case-insensitive volume (APFS by default), is
+      // the same file.
+      final storage = await fileSystem.getModelStorageDirectory();
+      final locate = await appFileLocator();
+      for (final owner in await repository.listUnknownRecordOwnedFileNames()) {
+        final location = path.isAbsolute(owner)
+            ? locate(owner)
+            : path.join(storage, owner);
+        if (path.equals(location, copy) ||
+            await compareFiles(location, copy) != FileIdentity.different) {
+          throw ModelStorageException(
+            foreignReaderMessage(
+              modelId,
+              path.isWithin(storage, copy)
+                  ? path.relative(copy, from: storage)
+                  : copy,
+            ),
+            null,
+            'uninstall',
+          );
+        }
+      }
+    }
+
     // Before anything is closed or deleted: another role's active model
     // would be left reading a file that is gone.
     refuseRemovingActive(names, activeModelsOf(manager));
@@ -1477,8 +1581,12 @@ class FlutterEdgeAi {
       refuseRemovingActive(sharing, activeModelsOf(manager));
       _refuseInferenceSharingCopy(sharing, modelId, manager);
       final active = manager.activeInferenceModel;
+      // A fileless model (a built-in OS model, ONNX on the web) reads none:
+      // its spec's file name is a carrier.
       final readsIt =
-          active != null && active.files.any((f) => f.filename == modelId);
+          active != null &&
+          !readsNoFile(active) &&
+          active.files.any((f) => f.filename == modelId);
       // Another role's active model reading this file was refused above;
       // on the web one may still read a file of the same cache key (installed
       // from the same URL under another name), and keeps the stored bytes.
@@ -1487,11 +1595,7 @@ class FlutterEdgeAi {
       final readers = kIsWeb
           ? activeModelsOf(manager)
                 .where(
-                  (m) =>
-                      !(readsIt && identical(m, active)) &&
-                      !(m is InferenceModelSpec &&
-                          (m.fileType == ModelFileType.builtIn ||
-                              m.fileType == ModelFileType.onnx)),
+                  (m) => !(readsIt && identical(m, active)) && !readsNoFile(m),
                 )
                 .toList()
           : const <ModelSpec>[];
@@ -1686,11 +1790,83 @@ class FlutterEdgeAi {
     ModelFileManager manager,
   ) {
     final active = manager.activeInferenceModel;
-    if (active == null) return;
+    // A fileless model reads no copy: its spec's file name is a carrier.
+    if (active == null || readsNoFile(active)) return;
     for (final file in active.files) {
       if (file.filename == modelId || !names.contains(file.filename)) continue;
       refuseRemovingFor(modelId, active, reads: file.filename);
     }
+  }
+
+  /// The foreign name that names a file in [modelId]'s directory by file
+  /// identity, or null: a name another case spells (a case-insensitive
+  /// volume, APFS by default) or one reached through a link is in the
+  /// directory the uninstall deletes whole, though not by its string. An
+  /// owned name stops it even on one of the model's [members]; a mention
+  /// only off them. Native only: on web no model is a file in a directory.
+  ///
+  /// A hard link in the directory to a file a foreign record reads stops the
+  /// uninstall too, although deleting that entry would lose nothing (the
+  /// other link keeps the file): identity cannot tell the two entries apart,
+  /// and refusing errs on the side of the newer version's file.
+  static Future<String?> _foreignFileInDirectory(
+    String modelId,
+    Set<String> members,
+  ) async {
+    if (kIsWeb) return null;
+    final registry = ServiceRegistry.instance;
+    final repository = registry.modelRepository;
+    final storage = await registry.fileSystemService.getModelStorageDirectory();
+    final ownedNames = await repository.listUnknownRecordOwnedFileNames();
+    final mentionedNames = await repository.listUnknownRecordFileNames();
+    // No foreign record: nothing to find, and no directory to walk.
+    if (ownedNames.isEmpty && mentionedNames.isEmpty) return null;
+    final directory = path.join(storage, modelId);
+    final List<String> files;
+    try {
+      files = await filesUnder(directory);
+    } on Exception catch (e) {
+      throw ModelStorageException(
+        'Cannot read $directory to check it holds no file of a newer version '
+            'of the app before uninstalling $modelId: $e',
+        e,
+        'uninstall',
+      );
+    }
+    if (files.isEmpty) return null;
+    final locate = await appFileLocator();
+    String at(String name) =>
+        path.isAbsolute(name) ? locate(name) : path.join(storage, name);
+    final owned = [for (final name in ownedNames) (name, at(name))];
+    final mentioned = [for (final name in mentionedNames) (name, at(name))];
+    final memberFiles = [for (final m in members) path.join(storage, m)];
+    Future<String?> firstReading(
+      List<(String, String)> names,
+      String file,
+    ) async {
+      for (final (name, location) in names) {
+        if (await compareFiles(location, file) != FileIdentity.different) {
+          return name;
+        }
+      }
+      return null;
+    }
+
+    for (final file in files) {
+      if (await firstReading(owned, file) case final name?) return name;
+      var member = false;
+      for (final memberFile in memberFiles) {
+        if (await compareFiles(memberFile, file) == FileIdentity.same) {
+          member = true;
+          break;
+        }
+      }
+      if (member) continue;
+      if (await firstReading(mentioned, file) case final name?) {
+        return name;
+      }
+    }
+    return null;
   }
 
   /// The directory model [modelId] as its install records describe it, or

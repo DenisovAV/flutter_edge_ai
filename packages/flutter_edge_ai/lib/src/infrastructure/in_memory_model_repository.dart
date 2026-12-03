@@ -64,6 +64,16 @@ class InMemoryModelRepository implements ModelRepository {
     return models;
   }
 
+  /// Holds only [ModelInfo]s of this release, so no record of an unknown type.
+  @override
+  Future<List<String>> listUnknownRecordFileNames() async => const [];
+
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() async => const [];
+
+  @override
+  Future<bool> isUnknownRecord(String id) async => false;
+
   @override
   Future<bool> isInstalled(String id) async {
     if (id.isEmpty) {

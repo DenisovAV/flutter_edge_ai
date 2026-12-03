@@ -106,7 +106,9 @@ BUILDEOF
 fi
 
 # 3b. Apply C API patch.
-bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
+# Section 34 (OpenCL work groups that do not fit the compiled kernel) is the
+# Android build's alone: only Android links the OpenCL delegate.
+LITERTLM_KERNEL_WG_PATCH=1 bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
 
 # 4. No prebuilt companion. Up to native-v0.19.1 this fetched Google's prebuilt
 # libGemmaModelConstraintProvider.so (FST tool-call constraints) and checked its
@@ -175,6 +177,16 @@ if [ "$gpu_names" != "GPU OpenCL" ] || [ -n "$gl_switch" ]; then
   exit 1
 fi
 echo "  GPU accelerator: OpenCL only"
+# Section 34 compiled in: the program-cache key suffix and the create retry.
+# The positive test on the file itself (no pipe: SIGPIPE under pipefail): a
+# missing or unreadable file fails it too.
+for marker in '|wgcheck1' 'Creating the engine again'; do
+  if ! LC_ALL=C grep -q -a -F "$marker" "$PREBUILT_DIR/libLiteRtLm.so"; then
+    echo "ERROR: libLiteRtLm.so lacks '$marker': patch_c_api.sh section 34 did not compile in" >&2
+    exit 1
+  fi
+done
+echo "  section 34: work-group check, cap and create retry compiled in"
 
 # Google Tensor NPU dispatch bridge. The target's sources and BUILD file in the
 # pinned LiteRT tree carry Apache-2.0 headers. It is built from the exact LiteRT

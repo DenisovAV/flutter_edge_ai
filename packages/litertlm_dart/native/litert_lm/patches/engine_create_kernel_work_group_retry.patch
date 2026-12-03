@@ -1,0 +1,90 @@
+--- a/c/engine.cc
++++ b/c/engine.cc
+@@ -1132,7 +1132,75 @@
+       advanced_settings);
+   return kLiteRtLmStatusOk;
+ }
++
++#if defined(__ANDROID__)
++// Defined in the ML Drift delegate (litert, patch_c_api.sh section 34), linked
++// into this library on Android, hidden.
++extern "C" int flutter_edge_ai_kernel_work_group_cap();
++extern "C" void flutter_edge_ai_kernel_work_group_begin_create();
++extern "C" void flutter_edge_ai_kernel_work_group_begin_attempt();
++extern "C" int flutter_edge_ai_kernel_work_group_recorded();
++// Bits of flutter_edge_ai_kernel_work_group_recorded(), as the delegate sets
++// them (kLimitLowered, kEntryRefused there).
++constexpr int kFlutterEdgeAiWorkGroupLimitLowered = 1 << 0;
++constexpr int kFlutterEdgeAiWorkGroupEntryRefused = 1 << 1;
++#endif
+ 
++namespace {
++// flutter_edge_ai (native-v0.20.0-a, patch_c_api.sh section 34): on Android,
++// when an OpenCL kernel's work group exceeds what the driver allows for the
++// compiled kernel, the ML Drift delegate lowers a process-wide work-group limit
++// (or refuses a program-cache entry whose kernels do not fit) and the create
++// fails. Create the engine again while each attempt makes progress: the limit
++// ends below the one the attempt started with (powers of two, never below 64),
++// or an entry not refused before in this create was refused (a finite set). An
++// attempt with neither ends the loop with its error. The failed engine is
++// destroyed before the next attempt. Elsewhere: one attempt.
++//
++// Only a work-group failure can ask for a retry. The recorded reasons are
++// thread-local, reset at each attempt, and set in two places of the delegate
++// alone: RecordKernelWorkGroupLimit, which returns before setting anything
++// unless the failing status carries the payload kKernelWorkGroupLimitPayload
++// with a limit of at least 64, and RefuseRestoredEntry, called only for a
++// restore whose status carries that payload. The one producer of the payload is
++// ml_drift's InferenceContext::CheckWorkGroupsFitKernels (kernels whose work
++// group exceeds CL_KERNEL_WORK_GROUP_SIZE). An attempt that fails for any
++// other reason records nothing and ends the loop with its own error. Payloads
++// are not read from the error this function returns: LiteRT-LM's layers may
++// rewrap it, and the delegate's record does not depend on them. When a
++// work-group failure and another failure meet in one attempt, the attempt is
++// retried at the lower limit; the next attempt ends the loop unless it lowers
++// the limit again (powers of two, at least 64) or refuses another entry.
++absl::StatusOr<std::unique_ptr<Engine>> CreateEngine(
++    const litert::lm::EngineSettings& settings) {
++#if defined(__ANDROID__)
++  flutter_edge_ai_kernel_work_group_begin_create();
++  absl::StatusOr<std::unique_ptr<Engine>> engine;
++  for (int attempt = 1;; ++attempt) {
++    flutter_edge_ai_kernel_work_group_begin_attempt();
++    engine = EngineFactory::CreateDefault(settings);
++    const int reason = flutter_edge_ai_kernel_work_group_recorded();
++    if (engine.ok() || reason == 0) return engine;
++    ABSL_LOG(WARNING)
++        << "Engine create failed: " << engine.status()
++        << ". Creating the engine again (attempt " << attempt + 1 << "): "
++        << ((reason & kFlutterEdgeAiWorkGroupLimitLowered) != 0
++                ? "OpenCL work groups are now limited to " +
++                      std::to_string(flutter_edge_ai_kernel_work_group_cap()) +
++                      " work items"
++                : (reason & kFlutterEdgeAiWorkGroupEntryRefused) != 0
++                    ? std::string("a cached program whose work groups do not "
++                                  "fit was refused and is rebuilt")
++                    : std::string("reason ") + std::to_string(reason))
++        << ".";
++    engine = absl::InternalError("superseded by the next attempt");
++  }
++#else
++  return EngineFactory::CreateDefault(settings);
++#endif
++}
++}  // namespace
++
+ LiteRtLmStatusCode litert_lm_engine_create(
+     const LiteRtLmEngineSettings* settings, LiteRtLmEngine** out_engine) {
+   LITERT_LM_C_RETURN_IF_NULL(out_engine);
+@@ -1140,9 +1208,8 @@
+   if (!IsValidEngineSettings(settings)) {
+     return kLiteRtLmStatusInvalidArgument;
+   }
+-  LITERT_LM_C_ASSIGN_OR_RETURN(
+-      std::unique_ptr<Engine> engine,
+-      EngineFactory::CreateDefault(*settings->settings));
++  LITERT_LM_C_ASSIGN_OR_RETURN(std::unique_ptr<Engine> engine,
++                               CreateEngine(*settings->settings));
+   auto c_engine = std::make_unique<LiteRtLmEngine>();
+   c_engine->engine = std::move(engine);
+   *out_engine = c_engine.release();

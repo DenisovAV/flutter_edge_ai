@@ -56,7 +56,7 @@ Auth errors (401/403/404) fail fast after one attempt — they are not retried. 
 - **iOS:** ensure `Runner.entitlements` contains the memory entitlements and the deployment target is at least 15.0 (16.0 with `flutter_edge_ai_mediapipe`, 16.4 with `flutter_edge_ai_llama`) — in Xcode on the Runner target under SPM, or in the `Podfile` when one exists. See [Installation → iOS](/docs/installation#ios).
 - **iOS, MediaPipe `.task` on GPU:** the app is terminated while the model loads, with the entitlements present and no crash report. Run `.task` models on `PreferredBackend.cpu` on iOS, or use the `.litertlm` build. See [MediaPipe → Backends](/docs/mediapipe#backends).
 - Reduce `maxTokens` if you hit memory pressure — but **keep it at 1024 or higher for `.litertlm` models** (see "maxTokens vs maxOutputTokens" below). To shorten replies, use `maxOutputTokens`, not a smaller `maxTokens`.
-- Use smaller models (1B-2B parameters) for devices with <6GB RAM. Gemma 4 E2B needs 6 GB or more (a 4 GB phone is killed while it loads); the larger Gemma 4 E4B and Gemma 3n files have no measured floor.
+- Use smaller models (1B-2B parameters) for devices with <6GB RAM. Gemma 4 E2B loads on a 4 GB phone (a Galaxy A05s, GPU, 4096 tokens, at `float16` and at `float32`), but at `float32` the system killed the app during a 3,649-token prompt; at `float16` that prompt completed (see [Wrong numbers on GPU](#wrong-numbers-on-gpu)). The larger Gemma 4 E4B and Gemma 3n files have no measured floor.
 - Close sessions and models when not needed; monitor usage with `sizeInTokens()`.
 - To see what a model actually costs, measure the memory the OS cannot reclaim before and after loading it with [`flutter_edge_ai_diagnostics`](/docs/diagnostics) (Android + iOS + macOS + Linux + Windows). The RSS a profiler shows also counts mmapped weights the OS can drop, so it does not show that cost.
 
@@ -95,7 +95,7 @@ final chat = await model.openChat(maxOutputTokens: 100);        // reply cap
 - **`.litertlm` / embeddings / vision are `arm64-v8a` only.** MediaPipe text inference (`.task` / `.bin`) also runs on `x86_64` and `armeabi-v7a`. If you only use arm64-only features, add `ndk { abiFilters 'arm64-v8a' }` (in `build.gradle.kts`: `ndk { abiFilters += listOf("arm64-v8a") }`) so the Play Store doesn't offer broken APKs. See [Installation → Android architecture](/docs/installation#android-architecture-support).
 - **GPU:** nothing to add — the OpenCL `<uses-native-library>` entries come from the core plugin's own manifest (`flutter_gemma` 1.2.0+) through the manifest merger. If the GPU backend still falls back, check that the merged manifest contains `libvndksupport.so` and `libOpenCL.so`. See [Installation → Android](/docs/installation#android).
 - **Which GPU flush ran (`kernel_batch_size`).** On an Adreno GPU (`/dev/kgsl-3d0` exists) the GPU load asks LiteRT-LM to flush every 2 kernels, so the UI keeps drawing during a long prefill ([#364](https://github.com/DenisovAV/flutter_edge_ai/issues/364)); on every other Android GPU it sets nothing and the engine's default applies, which is faster on Mali ([#763](https://github.com/DenisovAV/flutter_edge_ai/issues/763)). Debug builds log the choice (`[LiteRtLmFfi] Android GPU (Adreno): hint_kernel_batch_size=2`). In a release build, create the engine with `LiteRtLmEngine(nativeLogLevel: LiteRtLmLogLevel.verbose)` and look in logcat for the engine's `kernel_batch_size` line at load: `-1` is the engine default (no flush), as reported in #763.
-- **Gemma 4 on an Adreno GPU fails at the first token: `Stream error: INTERNAL … Failed to invoke the compiled model`, with `Invalid work group size` in logcat.** The model loads, then the first decode fails. LiteRT's GPU kernels ask for more work items than some Adreno GPUs allow with the current native build: an Adreno 610 at the default half precision (a Galaxy A05s at `maxTokens` 4096; [LiteRT #12075](https://github.com/google-ai-edge/LiteRT/pull/12075)), and an Adreno 830 at `ActivationDataType.float32` (a Galaxy S25 Ultra). Load the model on the CPU (`preferredBackend: PreferredBackend.cpu`); a future native build is expected to fix it. Since `flutter_edge_ai_litertlm` 1.21.0 the error message says so.
+- **Gemma 4 on an Adreno GPU fails at the first token: `Stream error: INTERNAL … Failed to invoke the compiled model`, with `Invalid work group size` in logcat.** Fixed in `flutter_edge_ai_litertlm` 1.22.2 (`litertlm_dart` 0.20.0+4). Up to 1.22.1 the model loads, then the first decode fails: some LiteRT GPU kernels ask for more work items than the compiled kernel allows on an Adreno 610 at the default half precision (a Galaxy A05s at `maxTokens` 4096; [LiteRT #12075](https://github.com/google-ai-edge/LiteRT/pull/12075)) and on an Adreno 830 at `ActivationDataType.float32` (a Galaxy S25 Ultra). 1.22.2 lowers the work-group limit when it creates the engine and creates it again; on an older version, load the model on the CPU (`preferredBackend: PreferredBackend.cpu`).
 - **Google Play rejects the release: "Your app does not support 16 KB memory page sizes".** Fixed in `flutter_gemma_litertlm` 1.8.0; every `flutter_edge_ai_litertlm` release includes the fix. Nothing fails at build or run time — the rejection happens at submission. The Qualcomm Hexagon DSP blobs of the NPU path (`libQnnHtpV{73,75,79,81}Skel.so`) come from Qualcomm with a 4 KB `p_align`, and Play scans `lib/**/*.so` without caring that a Hexagon image is loaded by the DSP rather than mapped by the kernel. Since 1.10.0 they ship only in apps that set `qualcomm_npu: true`, and the build hook raises them to 16 KB. Check your own build with Google’s `check_elf_alignment.sh` against the APK. See [#529](https://github.com/DenisovAV/flutter_edge_ai/issues/529).
 - **GPU backend crashes at `engine_create` on Mali GPUs (`SIGSEGV`, `pc 0` in `libLiteRtOpenClAccelerator.so`).** Fixed in `flutter_gemma_litertlm` 1.8.2; every `flutter_edge_ai_litertlm` release includes the fix. In 1.7.0–1.8.1 the OpenCL and GPU accelerators called `AHardwareBuffer_allocate` without declaring `libandroid.so`, so Android bound the call to address 0; only Mali GPUs (Samsung A-series, MediaTek, Google Tensor) take that path, so CPU and Adreno were unaffected. See [#545](https://github.com/DenisovAV/flutter_edge_ai/issues/545).
 - **Zero chunks and `Stream error: <U+FFFD>`, then `SIGABRT`.** Fixed in `flutter_gemma_litertlm` 1.5.2; every `flutter_edge_ai_litertlm` release includes the fix. On Android the first `dlopen` of `libLiteRtLm` decides for the whole process whether its symbols are reachable from the default search scope, and bionic never promotes it afterwards — so an app that embedded or transcribed anything before its first generation left the stream-callback ABI probe blind and the wrong callback shape was registered. If your own or third-party code loads `libLiteRtLm` first, load it with `RTLD_GLOBAL` — the package cannot repair that case, but it raises a `StateError` naming it rather than generating corrupt text. See [#447](https://github.com/DenisovAV/flutter_edge_ai/issues/447).
@@ -170,10 +170,10 @@ distinct ([LiteRT-LM #4001](https://github.com/google-ai-edge/LiteRT-LM/issues/4
 Since `flutter_edge_ai_litertlm` 1.20.1 a model installed as `ModelType.gemma4`
 and loaded with `maxTokens` above 2,048 and no `activationDataType` gets full
 precision on its GPU attempt
-by itself, except on Android (litertlm 1.21.0 keeps half precision there and
-prints a WARNING). With an older version, or a smaller `maxTokens`, ask for
-it, but not on an Adreno 8xx GPU (a Galaxy S25, for one): with the current
-native build float32 fails there at the first token, at any `maxTokens`:
+by itself; on Android since 1.22.2 (1.21.0 to 1.22.1 kept half precision there
+and printed a WARNING, because float32 failed at the first token on Adreno 8xx
+GPUs). With an older version, or a smaller `maxTokens`, ask for it (on an
+Adreno 8xx GPU only from 1.22.2):
 
 ```dart
 final model = await FlutterEdgeAi.getActiveModel(
@@ -182,10 +182,39 @@ final model = await FlutterEdgeAi.getActiveModel(
 );
 ```
 
-Prefill gets slower (about 3× on a Snapdragon 8 Elite and an iPhone 11, under
-1.5× on an Apple M3 Max); decode speed barely changes. Upstream:
+Prefill gets slower (about 3× on an iPhone 11, under 1.5× on an Apple M3 Max); decode speed barely changes on Apple GPUs and on
+flagship Adreno, but not on every Android GPU (below). Upstream:
 [LiteRT-LM#3012](https://github.com/google-ai-edge/LiteRT-LM/issues/3012) (Adreno),
 [LiteRT-LM#2814](https://github.com/google-ai-edge/LiteRT-LM/issues/2814) (Metal).
+
+On Android, what `float32` by default costs, measured with Gemma 4 E2B at a
+4096-token context (`flutter_edge_ai_litertlm` 1.22.2):
+
+- **Decode:** about 2% slower on a Galaxy S25 Ultra (Adreno 830), 25% on a
+  Pixel 8a (Mali-G715) and 42% on a Galaxy A05s (Adreno 610: 1.1 against
+  1.9 tokens/s).
+- **First token:** a Galaxy S25 Ultra took 5.1–6.1 s to the first token of a
+  3,459-token prompt at `float32` against 4.2–4.9 s at `float16` (4,029 tokens:
+  6.8–7.0 s against 5.5–6.1 s); a Galaxy A05s took 6.6 s on a short prompt
+  against 3.9–4.2 s.
+- **Load:** on an Adreno 830 every cold `float32` start (empty program cache)
+  lowers an OpenCL work-group limit and creates the engine again: 8.3 s against
+  5.5–6.1 s for a cold `float16` start (Galaxy S25 Ultra, 4096 tokens, two cold
+  starts each), and about 2.5–3 s from the program cache afterwards. The lowered
+  limit holds until the process ends, for every GPU model built after it.
+- **First load after updating:** the GPU programs are compiled again once (a
+  Pixel 8a took 28 s instead of 3 s). The `float16` programs do not serve
+  `float32`: on that Pixel 8a a `float32` load at 1024 tokens took 28.3 s right
+  after a `float16` load came from the cache in 4.0 s, and a `float32` load at
+  4096 then took 26.7 s again.
+- **Memory:** on a 4 GB phone (Galaxy A05s) `float32` left 244 MiB available
+  after the load, and the system killed the app during a 3,649-token prompt;
+  `float16` left 396 MiB and completed it, slowly (about 2 minutes to the first
+  token), though both answers copied the wrong digits (0 of 2).
+
+An app that targets low-RAM phones should set
+`activationDataType: ActivationDataType.float16`; elsewhere keep half precision
+that way where these costs matter.
 
 **Not on web.** The web engine ignores `activationDataType` — it has no such
 setting — and so do MediaPipe, ONNX and built-in AI. On the engines that read

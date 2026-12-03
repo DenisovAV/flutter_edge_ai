@@ -25,6 +25,24 @@ final class _FlakyRepository implements repo.ModelRepository {
   final _models = <String, repo.ModelInfo>{};
   bool down = false;
 
+  @override
+  Future<List<String>> listUnknownRecordFileNames() async {
+    _check();
+    return const [];
+  }
+
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() async {
+    _check();
+    return const [];
+  }
+
+  @override
+  Future<bool> isUnknownRecord(String id) async {
+    _check();
+    return false;
+  }
+
   void _check() {
     if (down) throw const _RepositoryDown();
   }

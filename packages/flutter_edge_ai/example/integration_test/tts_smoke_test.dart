@@ -1,13 +1,14 @@
 // Portable cross-platform on-device TTS e2e (Matcha). Runs the full public
 // flow (initialize -> installTts().fromCatalog -> getActiveTts -> synthesize) on the
 // registry's Matcha bundle, pinned to its Hugging Face commit, and asserts a
-// TOLERANCE oracle (non-silent + duration/sample-count/RMS within ±tolerance
-// of the macOS-CPU golden), NOT a byte-exact match: a different arch/libm/
-// accelerator can legitimately differ in the low float bits. Byte-identity to
-// the committed golden is reported informationally. This is the portable
-// counterpart to the byte-exact `tts_matcha_test.dart` (which is macOS-CPU
-// specific) — it is meant to pass on every native platform. A pass prints the
-// registry evidence line.
+// loose TOLERANCE oracle (non-silent + duration/sample-count/RMS within
+// ±tolerance of the macOS-CPU golden): a different arch/libm/accelerator can
+// legitimately differ in the low float bits. Byte-identity to the committed
+// golden is reported informationally. `tts_matcha_test.dart` compares the
+// same golden sample by sample (max 8 LSB, error RMS 3e-5) with the bundle
+// on SPEECH_BACKEND; this test only checks that synthesis runs and sounds
+// plausible, on every native platform. A pass prints the registry evidence
+// line.
 //
 // Run: cd packages/flutter_edge_ai/example && \
 //   flutter test integration_test/tts_smoke_test.dart -d <device>
@@ -19,7 +20,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart'
-    show FlutterEdgeAi, PreferredBackend, TtsModelType;
+    show FlutterEdgeAi, TtsModelType;
 import 'package:flutter_edge_ai_speech/flutter_edge_ai_speech.dart'
     show LiteRtSpeechModels, LiteRtTtsBackend;
 
@@ -41,6 +42,7 @@ void main() {
   testWidgets(
     'cross-platform smoke: install -> getActiveTts -> synthesize (tolerance oracle)',
     (_) async {
+      final speechBackend = speechBackendFromDefine();
       await FlutterEdgeAi.initialize(ttsBackends: const [LiteRtTtsBackend()]);
 
       final variant = LiteRtSpeechModels.matchaTts.bundle;
@@ -53,7 +55,9 @@ void main() {
         await FlutterEdgeAi.installTts().fromCatalog(variant).install();
       }
 
-      final synth = await FlutterEdgeAi.getActiveTts();
+      final synth = await FlutterEdgeAi.getActiveTts(
+        preferredBackend: speechBackend,
+      );
 
       try {
         final pcm = await synth.synthesize('Hello world.');
@@ -123,17 +127,18 @@ void main() {
           closeTo(_goldenRms, 0.02),
           reason: 'RMS out of ±0.02 tolerance vs golden ($_goldenRms)',
         );
-        // No preferredBackend: the synthesizer runs on the CPU.
+        // Speech ran on SPEECH_BACKEND: it fails rather than fall back.
         if (_bundleDir.isNotEmpty) {
           await recordEvidence(
             path: '$_bundleDir/${variant.files.first.installFilename}',
-            backend: PreferredBackend.cpu,
+            backend: speechBackend,
             check: 'synthesizes within the golden tolerance',
+            companions: await installedFilePaths(FlutterEdgeAi.activeTtsSpec),
           );
         } else {
           await recordCatalogEvidence(
             variant,
-            backend: PreferredBackend.cpu,
+            backend: speechBackend,
             check: 'synthesizes within the golden tolerance',
           );
         }

@@ -75,6 +75,9 @@ jobs:
           git lfs pull --include="prebuilt/windows_x86_64/*"
 
       - name: Patch C API
+        env:
+          # patch_c_api.sh section 34 is the Android build's alone.
+          LITERTLM_KERNEL_WG_PATCH: '0'
         shell: bash
         run: bash packages/litertlm_dart/native/litert_lm/patch_c_api.sh C:/LiteRT-LM
 

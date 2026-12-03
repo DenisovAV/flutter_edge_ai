@@ -1,0 +1,43 @@
+{
+  "schema_version": 2,
+  "date": "2026-11-30",
+  "host": "android_arm64",
+  "device": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750)",
+  "commit": "678d10cac3fc71a047d0f9fed1da790091820afb",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.1",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "dbce6e6d333fcc4aa3dce086a832dc2ed5df7eeeb9b06e2a863f1d535c006bf3",
+  "log_sha256": "28b1dba47c07653d06889633246527a2cafe6491ee2afdba5e2aef5e21f62df0",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/npu-sm8650": {
+      "npu": [
+        "golden text ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/npu-sm8650": {
+      "npu": [
+        "text to image retrieval"
+      ]
+    },
+    "gemma-3-1b-it/q4-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "gemma-3n-e2b-it/generic": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    }
+  }
+}

@@ -64,7 +64,8 @@ fi
 # 6-arg conversation_config_create, etc). git checkout above resets the
 # source tree, so we re-apply on every build. Use SCRIPT_DIR captured
 # at top of file (we are now in $LITERT_LM_DIR after cd above).
-bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
+# Section 34 is Android's alone: never inherit LITERTLM_KERNEL_WG_PATCH=1.
+LITERTLM_KERNEL_WG_PATCH=0 bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
 
 # 4. No prebuilt companion. Up to native-v0.19.1 this pulled Google's prebuilt
 # libGemmaModelConstraintProvider (FST tool-call constraints) from upstream's

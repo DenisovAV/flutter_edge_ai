@@ -23,6 +23,7 @@ import 'codelabs/codelabs_page.dart';
 import 'components/clicker.dart';
 import 'contributors/contributors_page.dart';
 import 'landing/landing_page.dart';
+import 'registry/registry_filters.dart';
 import 'seo.dart';
 import 'showcase/showcase_page.dart';
 import 'showcase/submit/submit_page.dart';
@@ -130,6 +131,12 @@ void main() {
           CustomComponent(
             pattern: 'Clicker',
             builder: (_, _, _) => Clicker(),
+          ),
+          // Search and filters on the Model Registry page, whose markdown
+          // tool/model_registry writes with one <RegistryFilters> tag.
+          CustomComponent(
+            pattern: 'RegistryFilters',
+            builder: (_, _, _) => const RegistryFilters(),
           ),
           // Adds zooming and caption support to images.
           Image(zoom: true),

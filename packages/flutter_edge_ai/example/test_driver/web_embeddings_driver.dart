@@ -27,10 +27,23 @@ const _responseFileKey = 'responseFile';
 /// suite's record. The run then fails.
 const _unnamed = 'web_embeddings_unnamed_response';
 
+/// `webEvidenceKey` in integration_test/registry_evidence_web.dart: the
+/// registry evidence lines, printed here because a browser's `print` never
+/// reaches the drive log.
+const _evidenceKey = 'fea_evidence';
+
+void _printEvidence(Map<String, dynamic>? data) {
+  for (final line in (data?[_evidenceKey] as List?) ?? const []) {
+    // ignore: avoid_print
+    print(line);
+  }
+}
+
 Future<void> main() => integrationDriver(
   timeout: const Duration(minutes: 90),
   writeResponseOnFailure: true,
   responseDataCallback: (data) async {
+    _printEvidence(data);
     final name = data?[_responseFileKey];
     if (name is String && name.isNotEmpty) {
       await writeResponseData(data, testOutputFilename: name);

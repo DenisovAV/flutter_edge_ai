@@ -17,6 +17,8 @@
 # 29. Tool-call constraints from LLGuidance (every tool_choice), not FST
 # 30. Windows: c/engine.cc builds with MSVC (no #if inside a macro's arguments)
 # 31. FunctionGemma: tool-call arguments in the declared order under LLGuidance
+# 34. Android OpenCL: a work group that does not fit the compiled kernel fails
+#     at engine create, and the create is retried with a lower limit
 #
 # v0.20.0 migration: sections 15, 22, 24 and 27 are anchors only now (upstream
 # a48771d2, 9738e180, e0dcad4e and 3db1cfd0ab ship what they patched); section
@@ -58,6 +60,11 @@
 set -euo pipefail
 
 DIR="${1:?Usage: patch_c_api.sh <litert_lm_dir>}"
+# Section 34 switch: 1 only from build_android.sh, 0 (or unset) everywhere else.
+case "${LITERTLM_KERNEL_WG_PATCH:-0}" in
+  0|1) ;;
+  *) echo "  ERROR: LITERTLM_KERNEL_WG_PATCH must be 0 or 1, not '$LITERTLM_KERNEL_WG_PATCH'" >&2; exit 1 ;;
+esac
 
 echo "Patching LiteRT-LM C API in $DIR..."
 
@@ -420,6 +427,14 @@ LITERT_PATCHES=(
   litert_ocl_ahwb_import_arm_only
   litert_intel_webgpu_no_dp4a
 )
+# Section 34's LiteRT half (the OpenCL work-group limit in the ML Drift
+# delegate) rides on this list, so a tree patched once queues exactly it. Only
+# build_android.sh turns it on (LITERTLM_KERNEL_WG_PATCH=1): the delegate and
+# its program-cache key are shared by every platform, and an Apple, Linux or
+# Windows rebuild must stay what native-v0.20.0 shipped.
+if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" = "1" ]; then
+  LITERT_PATCHES+=(litert_kernel_work_group_cap)
+fi
 export WORKSPACE_FILE="$DIR/WORKSPACE"
 export LITERT_PATCH_LABELS="$(printf '//:flutter_gemma_%s.patch ' "${LITERT_PATCHES[@]}")"
 [ -f "$WORKSPACE_FILE" ] || { echo "  ERROR: $WORKSPACE_FILE not found; section 10b cannot apply" >&2; exit 1; }
@@ -1168,5 +1183,147 @@ for LORA_PATCH in "$LORA_DIR/litert_lm_zero_lora_buffers_4d4fd6e5.patch" \
 done
 grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_model_executor.cc" ||
   { echo "  ERROR: section 33: the active LoRA is not bound in RunSignature" >&2; exit 1; }
+
+# ── 34. OpenCL work groups that do not fit the compiled kernel (Android) ──
+# Some ML Drift ops choose their work group before the kernel is compiled and
+# write it into the source (loop strides, local memory sizes), so it cannot be
+# shrunk at dispatch. Adreno compiles a register-heavy kernel for fewer work
+# items than the device limit, and the first dispatch then fails with
+# CL_INVALID_WORK_GROUP_SIZE at the first decode. Measured on DDP with a
+# diagnostic build of native-v0.19.1-c (2026-11-21): Gemma 4 E2B FP32 on a
+# Galaxy S25 Ultra (Adreno 830): FullyConnected int8 (fc1x1_int8_weights) 256
+# work items, the compiled kernel allows 192, 35 of 1287 nodes; any precision
+# on a Galaxy A05s (Adreno 610): the RMSNorm reduction {1,1,512}, 384 at FP16
+# and 320 at FP32. native-v0.20.0 fails the same way on the S25 Ultra
+# ("Invalid work group size: {64, 4, 1}" = 256 work items; FullyConnected
+# still picks 256 for quantized weights on Adreno gen 7 and later), and so
+# does Google's litertlm-android 0.20.0 AAR (LiteRT-LM #4825). Upstream ML
+# Drift (e9229fa8 at this pin, main of 2026-11-29) keeps e420a73d9's clamp of
+# the RMSNorm work group to the device limit, but not its dispatch clamp
+# (reverted in 0848ea1), and nothing compares a work group with
+# CL_KERNEL_WORK_GROUP_SIZE; google-ai-edge/ml-drift#30 (ours) is open.
+# Up to native-v0.19.1-d this was section 28.
+# patches/ml_drift_kernel_work_group_limit.patch (ml_drift archive): the
+# OpenCL InferenceContext checks every kernel after tuning and after a restore
+# from the program cache, and fails with the smallest limit as a status
+# payload (key in ml_drift/common/gpu_info.h); FullyConnected keeps its work
+# group within the device limit.
+# patches/litert_kernel_work_group_cap.patch (litert archive, queued by
+# section 10b): the delegate lowers a process-wide work-group limit
+# (std::atomic, a power of two, never below 64) and returns the error; every
+# GpuModel built later in the process starts from a GpuInfo with that limit,
+# whichever engine, model or Dart isolate builds it (speech graphs on the GPU
+# too). What one create attempt found is kept per thread: begin_create,
+# begin_attempt, CreateDefault and recorded all run inside one synchronous FFI
+# call, which stays on one OS thread, so creates on several isolates at once
+# each read only their own records.
+# It does not rebuild in place: GraphToGpuModel cannot run twice on one graph
+# (a second run SIGSEGVed in it on the S25, 2026-11-21). The weight-conversion
+# contexts record the limit the same way. The program-cache key carries
+# "|wgcheck1", so entries written by native-v0.20.0 and earlier are not looked
+# up at all. ML Drift's program-cache file is append-only: those entries stay
+# in it, unread, and the first load after the upgrade adds a full set under
+# the new keys (measured: 15.2 to 30.3 MB on a Galaxy S25 Ultra, 27.8 to
+# 55.7 MB on a Pixel 8a); a later change of the suffix would add another, and
+# an entry refused and rebuilt adds its rebuild. Only deleting the file (or
+# the app's data) shrinks it. An entry whose kernels do not fit the limit
+# (written before a later lowering) is refused: the limit is recorded, the
+# entry (cache file identity, key) is skipped until a rebuild of it is
+# stored, and the create fails, so the next attempt starts from a clean
+# engine.
+# patches/engine_create_kernel_work_group_retry.patch (c/engine.cc, Android):
+# litert_lm_engine_create creates the engine again while each attempt makes
+# progress: the limit ends below the one the attempt started with, or an entry
+# not refused before in this create was refused. No error-text matching and no
+# fixed count: the limit only goes down and the entries are finite, so an
+# attempt without progress ends the loop and keeps its error. Each retry logs
+# a WARNING with the error (kernel, both sizes) and its reason. The accessors
+# are hidden. The lowered limit stays for the life of the process and is
+# reported only by those WARNING lines in the native log (logcat): no C API
+# call returns it.
+# Not covered, and loud rather than silent: ops that ignore the limit (a
+# retry regenerates the same kernel and the error stands); GPU vision and
+# audio encoders loaded lazily after the create, which get no create retry.
+# Only Android links the OpenCL delegate (section 19); Apple, Linux and
+# Windows compile the same sources and never see the payload.
+# The patches are written against ML Drift e9229fa8 and LiteRT bf49eb62: a
+# WORKSPACE that pins anything else fails here, before any fetch.
+# Comes after section 33, which also patches c/engine.cc.
+# On only with LITERTLM_KERNEL_WG_PATCH=1, which build_android.sh sets: the ML
+# Drift and LiteRT halves change platform-neutral code and the program-cache
+# key, so every other platform's build leaves them out (and section 10b's
+# entry), and the check below proves its tree carries none of section 34.
+if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" != "1" ]; then
+  wg_left=""
+  grep -q 'kernel_work_group' "$WORKSPACE_FILE" && wg_left="WORKSPACE"
+  grep -q 'flutter_edge_ai_kernel_work_group' "$DIR/c/engine.cc" && wg_left="$wg_left c/engine.cc"
+  if [ -n "$wg_left" ]; then
+    echo "  ERROR: section 34 is off (not an Android build), but $wg_left already carry it;" \
+      "start from a fresh LiteRT-LM tree" >&2
+    exit 1
+  fi
+  echo "  SKIP: section 34 (Android only: LITERTLM_KERNEL_WG_PATCH=1; delegate and engine.cc untouched)"
+else
+WG_SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+python3 << 'PYEOF' || exit 1
+import os, re
+ws = os.environ['WORKSPACE_FILE']
+c = open(ws).read()
+def fail(msg):
+    raise SystemExit("  ERROR: section 34: " + msg)
+pins = {
+    'ML_DRIFT_COMMIT': 'e9229fa80c4a99f1855721aec8282f7f4ce86fe4',
+    'LITERT_REF': 'bf49eb62406d15948261a840c9dcd8e4f13b478c',
+}
+for name, want in pins.items():
+    m = re.search(r'^' + name + r' = "([0-9a-f]+)"', c, re.M)
+    if not m:
+        fail(f"{name} is not in WORKSPACE")
+    if m.group(1) != want:
+        fail(f"{name} is {m.group(1)}, the patches are written for {want}; "
+             "re-create patches/ml_drift_kernel_work_group_limit.patch and "
+             "patches/litert_kernel_work_group_cap.patch against the new pin")
+def block(name):
+    anchor = '    name = "' + name + '",\n'
+    if c.count(anchor) != 1:
+        fail(f"the {name} http_archive is not in WORKSPACE")
+    start = c.index(anchor)
+    return start, c.find('\n)', start)
+md_patch = '"//:flutter_gemma_ml_drift_kernel_work_group_limit.patch"'
+if md_patch not in c:
+    start, end = block('ml_drift')
+    if 'patches =' in c[start:end] or 'patch_args' in c[start:end]:
+        fail("the ml_drift archive already has patches or patch_args; merge ours into them")
+    anchor = '    name = "ml_drift",\n'
+    c = c.replace(anchor, anchor + '    patches = [' + md_patch + '],\n'
+                  '    patch_args = ["-p1"],\n', 1)
+    open(ws, 'w').write(c)
+    print("  OK: section 34: ml_drift archive applies patches/ml_drift_kernel_work_group_limit.patch")
+else:
+    print("  SKIP: section 34: ml_drift archive already queues its patch")
+# Post-check: each entry inside its own archive's block.
+for name, entry in (('litert', '"//:flutter_gemma_litert_kernel_work_group_cap.patch"'),
+                    ('ml_drift', md_patch)):
+    start, end = block(name)
+    if entry not in c[start:end]:
+        fail(f"the {name} archive does not list {entry}")
+PYEOF
+cp "$WG_SRC_DIR/patches/ml_drift_kernel_work_group_limit.patch" \
+  "$DIR/flutter_gemma_ml_drift_kernel_work_group_limit.patch"
+WG_RETRY_PATCH="$WG_SRC_DIR/patches/engine_create_kernel_work_group_retry.patch"
+if git -C "$DIR" apply --check "$WG_RETRY_PATCH" 2>/dev/null; then
+  git -C "$DIR" apply "$WG_RETRY_PATCH"
+  echo "  OK: section 34: litert_lm_engine_create retries while an attempt lowered the work-group limit"
+elif git -C "$DIR" apply --reverse --check "$WG_RETRY_PATCH" 2>/dev/null; then
+  echo "  SKIP: section 34: engine create work-group retry already applied"
+else
+  echo "  ERROR: $WG_RETRY_PATCH does not apply to this LiteRT-LM revision" >&2
+  exit 1
+fi
+if ! grep -q 'flutter_edge_ai_kernel_work_group_cap()' "$DIR/c/engine.cc"; then
+  echo "  ERROR: section 34: litert_lm_engine_create has no work-group retry" >&2
+  exit 1
+fi
+fi
 
 echo "Patch complete."

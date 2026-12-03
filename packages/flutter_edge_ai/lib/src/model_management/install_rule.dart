@@ -39,6 +39,105 @@ import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/network_url.dart';
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
 
+/// The paths foreign records mention
+/// (`ModelRepository.listUnknownRecordFileNames`), relative to the model
+/// storage root ([_storagePaths]): what an operation must not delete as a
+/// side effect of removing something else.
+Future<Set<String>> foreignRecordStoragePaths() async => _storagePaths(
+  await ServiceRegistry.instance.modelRepository.listUnknownRecordFileNames(),
+);
+
+/// The paths foreign records own
+/// (`ModelRepository.listUnknownRecordOwnedFileNames`), relative to the model
+/// storage root ([_storagePaths]): what an install must not write over.
+Future<Set<String>> foreignRecordOwnedStoragePaths() async => _storagePaths(
+  await ServiceRegistry.instance.modelRepository
+      .listUnknownRecordOwnedFileNames(),
+);
+
+/// [names] relative to the model storage root: a relative one as written
+/// (normalized), an absolute one inside the storage root made relative, an
+/// absolute one outside it dropped (a copy of it in storage is recorded under
+/// its own id). Compared with an operation's own target path, never by base
+/// name: directory models share leaf names (`genai_config.json`,
+/// `tokenizer.json`, `model.onnx`).
+Future<Set<String>> _storagePaths(List<String> names) async {
+  final registry = ServiceRegistry.instance;
+  final root = kIsWeb
+      ? null
+      : await registry.fileSystemService.getModelStorageDirectory();
+  // An absolute name is taken where it is now: one recorded in an earlier
+  // iOS app container lies in the current one.
+  final locate = await appFileLocator();
+  return {
+    for (final name in names)
+      if (!path.isAbsolute(name))
+        path.normalize(name)
+      else if (root != null && path.isWithin(root, locate(name)))
+        path.relative(locate(name), from: root),
+  };
+}
+
+/// Throws a [ModelStorageException] naming the first of [files] whose path,
+/// relative to the model storage root, a foreign record owns
+/// ([foreignRecordOwnedStoragePaths]: its id, or its `file` source's path),
+/// before any byte is downloaded or written. A name such a record only
+/// mentions does not stop the install: it is its owner's to remove and
+/// install again. [operation] names what is refused (`install`, or `load`
+/// where a model of such a file was asked for).
+Future<void> refuseForeignRecords(
+  List<ModelFile> files, {
+  String operation = 'install',
+}) async {
+  final registry = ServiceRegistry.instance;
+  final repository = registry.modelRepository;
+  final foreignPaths = await foreignRecordOwnedStoragePaths();
+  // Natively a target is also compared with each owned file by identity:
+  // another case on a case-insensitive volume (APFS by default) is the same
+  // file.
+  final storage = kIsWeb
+      ? null
+      : await registry.fileSystemService.getModelStorageDirectory();
+  Future<bool> sameFile(String owner, String target) async =>
+      storage != null &&
+      await compareFiles(
+            path.join(storage, owner),
+            path.join(storage, target),
+          ) !=
+          FileIdentity.different;
+  for (final file in files) {
+    var owned =
+        await repository.isUnknownRecord(file.filename) ||
+        foreignPaths.any((name) => path.equals(name, file.filename));
+    for (final name in foreignPaths) {
+      if (owned) break;
+      owned = await sameFile(name, file.filename);
+    }
+    if (owned) {
+      throw ModelStorageException(
+        foreignRecordMessage(file.filename),
+        null,
+        operation,
+      );
+    }
+  }
+}
+
+/// Why this release does not remove [modelId]: its file [file] is one a
+/// newer version of the app reads, as a model type or source this release
+/// does not know.
+String foreignReaderMessage(String modelId, String file) =>
+    '$modelId was not removed: its file $file is read by a newer version of '
+    'the app, as a kind of model this version does not know; this version '
+    'neither replaces nor removes it.';
+
+/// Why this release leaves [filename] alone: a newer version of the app
+/// installed it, as a model type or source this release does not know.
+String foreignRecordMessage(String filename) =>
+    '$filename was installed by a newer version of the app, as a kind of '
+    'model this version does not know; this version neither replaces nor '
+    'removes it.';
+
 /// What installing one file of a spec does, as [planInstall] decided it.
 @immutable
 final class FileInstallStep {
@@ -64,11 +163,14 @@ final class FileInstallStep {
 /// Throws a [ModelStorageException] before anything is installed when a file
 /// the app passed with `fromFile` is not there (naming every such file), when
 /// a copy core would make lands on a file the app installed with `fromFile` —
-/// installing it would overwrite the app's file —, or when no handler
-/// installs a file's source.
+/// installing it would overwrite the app's file —, when no handler
+/// installs a file's source, or when a newer version of the app installed a
+/// file of the same name ([refuseForeignRecords]).
 Future<List<FileInstallStep>> planInstall(List<ModelFile> files) async {
   final registry = ServiceRegistry.instance;
   final repository = registry.modelRepository;
+
+  await refuseForeignRecords(files);
 
   if (!kIsWeb) {
     final missing = [
@@ -481,10 +583,13 @@ Future<void> _releaseJournaled({
       for (final spec in stillActive)
         for (final file in spec.files) file.filename,
     };
-    // Where every record — of every name — reads its file.
+    // Where every record — of every name — reads its file, a foreign one's
+    // (which listInstalled leaves out) included.
     final read = [
       for (final info in await registry.modelRepository.listInstalled())
         ?await _readLocation(info),
+      for (final name in await foreignRecordStoragePaths())
+        path.join(storage, name),
     ];
 
     final kept = <_PendingCopy>[];

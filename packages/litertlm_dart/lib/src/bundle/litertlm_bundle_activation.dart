@@ -115,7 +115,7 @@ Future<Uint8List> _readExactly(
 }
 
 /// The largest context Gemma 4 keeps at the GPU's FP16 default: above it a
-/// GPU attempt runs at FP32 (LiteRT-LM #4001), except on Android.
+/// GPU attempt runs at FP32 (LiteRT-LM #4001).
 const gemma4Fp16MaxContextTokens = 2048;
 
 /// Why `gpuActivationFor` (`Engine.create`) chose the activation of a GPU
@@ -126,11 +126,4 @@ enum GpuActivationReason {
 
   /// FP32: Gemma 4 with a context above [gemma4Fp16MaxContextTokens].
   gemma4LongContext,
-
-  /// The bundle's own (FP16): Gemma 4 with a context above
-  /// [gemma4Fp16MaxContextTokens] on an Android GPU, where FP32 fails on
-  /// Adreno 8xx (OpenCL "Invalid work group size" at the first decode,
-  /// measured on a Galaxy S25 Ultra with LiteRT-LM 0.19 and 0.20,
-  /// google-ai-edge/LiteRT-LM#4825).
-  gemma4LongContextAndroid,
 }

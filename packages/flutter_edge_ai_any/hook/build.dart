@@ -45,7 +45,7 @@ const _releaseBase =
 /// a missing or mismatching archive then fails the build.
 const Map<String, String> _checksums = {
   'any-shim-android_arm64.tar.gz':
-      '1b77af5e100da9a22f285328cda215c0973849df2ed49ca8ffd80b5fea3df1b3',
+      '63745d07fc9e67dfa97f7782408e10f8f72af49b5177dd8d59dc55abcb8b946c',
   'any-shim-ios_arm64.tar.gz':
       '5c13858713d8682f2b4cf86991ed22d41c60aacc86ff46dfd24568d16f60d7d3',
   'any-shim-ios_sim_arm64.tar.gz':

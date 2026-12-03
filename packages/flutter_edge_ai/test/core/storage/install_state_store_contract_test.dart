@@ -137,6 +137,23 @@ void main() {
       expect(await store.read('inst_a'), isNull);
     });
 
+    test('item 81: a platform error keeps its stack trace', () async {
+      SharedPreferences.setMockInitialValues({});
+      final failing = _FailingStore()..throwInstead = true;
+      SharedPreferencesStorePlatform.instance = failing;
+      SharedPreferences.resetStatic();
+      final store = SharedPreferencesInstallStateStore();
+      await store.read('warm');
+      failing.fail = true;
+      StackTrace? trace;
+      try {
+        await store.put('inst_a', 'v');
+      } on InstallStateWriteException catch (_, st) {
+        trace = st;
+      }
+      expect('$trace', contains('_FailingStore.setValue'));
+    });
+
     test('item 59: remove reaches the platform for a key this engine\'s '
         'cache does not hold (another tab or writer put it)', () async {
       SharedPreferences.setMockInitialValues({});
@@ -170,6 +187,27 @@ void main() {
       await b;
       expect(await store.read('inst_b'), 'w');
       expect(await store.readPrefix('inst_'), {'inst_b': 'w'});
+    });
+
+    test('item 81: writes through two store instances share one lane, so '
+        'a failed write\'s reload does not drop the other\'s', () async {
+      SharedPreferences.setMockInitialValues({});
+      final failing = _FailingStore()..failKeys.add('flutter.fea_v2_inst_a');
+      SharedPreferencesStorePlatform.instance = failing;
+      SharedPreferences.resetStatic();
+      final first = SharedPreferencesInstallStateStore();
+      final second = SharedPreferencesInstallStateStore();
+      await first.read('warm');
+      failing.reloadGate = Completer<void>();
+      final a = first.put('inst_a', 'v');
+      await failing.reloadStarted.future;
+      final b = second.put('inst_b', 'w');
+      await Future<void>.delayed(Duration.zero);
+      failing.reloadGate!.complete();
+      await expectLater(a, throwsA(isA<InstallStateWriteException>()));
+      await b;
+      expect(await first.read('inst_b'), 'w');
+      expect(await second.readPrefix('inst_'), {'inst_b': 'w'});
     });
 
     test('item 58: a reload that fails is reported in the write\'s '

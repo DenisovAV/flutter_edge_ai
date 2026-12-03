@@ -16,12 +16,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// An app that calls `SharedPreferences.setPrefix` with an allow list must
 /// let `fea_v2_` keys through, or this store reads and writes nothing.
+///
+/// Writes run one at a time across every instance in the isolate, as they
+/// all share the one SharedPreferences cache. A read made while a write the
+/// platform refuses is running can return the refused value: the cache
+/// holds it until the reload after the failure (C6).
 final class SharedPreferencesInstallStateStore implements InstallStateStore {
   SharedPreferences? _prefs;
 
-  /// The last write queued: writes run one at a time, so the reload after a
-  /// failed one cannot replace the cache while another write is in it.
-  Future<void> _writes = Future<void>.value();
+  /// The last write queued by any instance: writes run one at a time, so
+  /// the reload after a failed one cannot replace the shared cache while
+  /// another write is in it.
+  static Future<void> _writes = Future<void>.value();
 
   Future<SharedPreferences> get _store async =>
       _prefs ??= await SharedPreferences.getInstance();
@@ -67,7 +73,7 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
     await _checked(prefs, key, 'not removed', () => prefs.remove(_full(key)));
   });
 
-  Future<void> _serial(Future<void> Function() write) {
+  static Future<void> _serial(Future<void> Function() write) {
     final done = _writes.then((_) => write());
     _writes = done.then<void>((_) {}, onError: (_) {});
     return done;
@@ -92,10 +98,12 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
     Future<bool> Function() write,
   ) async {
     Object? cause;
+    StackTrace? causeTrace;
     try {
       if (await write()) return;
-    } catch (e) {
+    } catch (e, st) {
       cause = e;
+      causeTrace = st;
     }
     Object? reloadError;
     try {
@@ -103,7 +111,7 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
     } catch (e) {
       reloadError = e;
     }
-    throw InstallStateWriteException(
+    final failure = InstallStateWriteException(
       key,
       '$message'
       '${cause == null ? ' (the platform answered false)' : ''}'
@@ -111,5 +119,8 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
       cause: cause,
       reloadError: reloadError,
     );
+    // A platform error keeps its own stack trace.
+    if (causeTrace != null) Error.throwWithStackTrace(failure, causeTrace);
+    throw failure;
   }
 }

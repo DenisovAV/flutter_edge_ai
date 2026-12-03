@@ -341,6 +341,38 @@ void main() {
     });
   });
 
+  test('item 64: a role outside the id shape and two files at one path are '
+      'refused', () {
+    for (final role in ['Inference', 'emb-edding', '', 'stt2', 'a:b']) {
+      expect(
+        () => installationIdV1(role: role, files: const []),
+        throwsArgumentError,
+        reason: role,
+      );
+    }
+    expect(
+      () => installationIdV1(
+        role: 'inference',
+        files: const [
+          IdentityFile('m.task', 'network:https://h:443/a'),
+          IdentityFile('m.task', 'network:https://h:443/b'),
+        ],
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('item 64: an IPv6 host keeps its brackets', () {
+    expect(
+      canonicalSource(NetworkSource('http://[::1]:8080/m.task')),
+      'network:http://[::1]:8080/m.task',
+    );
+    expect(
+      canonicalSource(NetworkSource('https://[2001:DB8::1]/m.task')),
+      'network:https://[2001:db8::1]:443/m.task',
+    );
+  });
+
   test('canonicalJson sorts keys at every level', () {
     expect(
       canonicalJson({

@@ -32,7 +32,8 @@ InstallationManifest _manifest({
       source: {'type': 'network', 'url': 'https://h/e.tflite'},
       artifact: 'v2:3fa1c09be2d4417a/e.tflite',
       sizeBytes: 123,
-      sha256: 'ab',
+      sha256:
+          'abababababababababababababababababababababababababababababababab',
     ),
     ManifestFile(
       path: 'e__tok.model',
@@ -258,6 +259,45 @@ void main() {
       });
     }
 
+    test('item 64: a negative size, a sha256 that is not 64 lowercase hex '
+        'and a number written with a fraction or an exponent are corrupt', () {
+      Map<String, dynamic> withFirst(Map<String, Object?> change) => {
+        ...json(),
+        'files': [
+          {...(json()['files'] as List).first as Map, ...change},
+        ],
+      };
+      for (final (field, value) in [
+        ('sizeBytes', withFirst({'sizeBytes': -1})),
+        ('sha256', withFirst({'sha256': 'AB' * 32})),
+        ('sha256', withFirst({'sha256': 'ab'})),
+      ]) {
+        final stored = classifyManifest(_id, jsonEncode(value));
+        expect(
+          (stored as CorruptManifest).reason,
+          'schema 1: files[0].$field',
+          reason: '$value',
+        );
+      }
+      // 1.0 is the int 1 under dart2js and a double on the VM: the text
+      // decides, alike on every platform.
+      for (final raw in [
+        jsonEncode(json()).replaceFirst('"rev":3', '"rev":3.0'),
+        jsonEncode(json()).replaceFirst('"rev":3', '"rev":3e0'),
+      ]) {
+        expect(raw, isNot(jsonEncode(json())));
+        expect(classifyManifest(_id, raw), isA<CorruptManifest>(), reason: raw);
+      }
+      // A string may hold anything.
+      expect(
+        classifyManifest(
+          _id,
+          jsonEncode({...json(), 'displayName': '1.5e3 true'}),
+        ),
+        isA<OwnManifest>(),
+      );
+    });
+
     test('item 63: a corrupt manifest names the field that failed', () {
       for (final (field, mutate)
           in <(String, Map<String, dynamic> Function(Map<String, dynamic>))>[
@@ -343,6 +383,8 @@ void main() {
         // A role in a path segment: Windows refuses `:` there.
         'v2:inference:0123456789abcdef/m.task',
         'app:relative',
+        'app:/data/../etc/m.task',
+        r'app:C:\models\.\m.task',
         // Kinds later PRs add; this release reads none of them.
         'legacy:m.task',
         'cache:c|k',

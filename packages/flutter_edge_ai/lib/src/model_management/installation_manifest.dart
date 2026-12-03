@@ -101,8 +101,10 @@ final class ManifestFile {
     if (artifact is! String || !isArtifactKey(artifact)) {
       return bad('artifact');
     }
-    if (size is! int) return bad('sizeBytes');
-    if (sha != null && sha is! String) return bad('sha256');
+    if (size is! int || size < 0) return bad('sizeBytes');
+    if (sha != null && (sha is! String || !_sha256Shape.hasMatch(sha))) {
+      return bad('sha256');
+    }
     return (
       file: ManifestFile(
         path: path,
@@ -227,6 +229,40 @@ final class InstallationManifest {
   }
 }
 
+final RegExp _sha256Shape = RegExp(r'^[0-9a-f]{64}$');
+
+/// Whether every number in [raw], a JSON text, is written as an integer
+/// (no `.`, `e` or `E`). Schema 1 holds integers only, and dart2js reads
+/// `1.0` as the int 1 where the VM reads a double: the text decides, so
+/// every platform reads a manifest alike.
+bool _onlyIntegerNumbers(String raw) {
+  var i = 0;
+  while (i < raw.length) {
+    final c = raw.codeUnitAt(i);
+    if (c == 0x22) {
+      // A string: skip to its closing quote, past escapes.
+      i++;
+      while (i < raw.length && raw.codeUnitAt(i) != 0x22) {
+        i += raw.codeUnitAt(i) == 0x5C ? 2 : 1;
+      }
+      i++;
+    } else if (c == 0x2D || (c >= 0x30 && c <= 0x39)) {
+      // A number token: `-`, digits, `.`, `e`/`E`, `+`.
+      final start = i;
+      while (i < raw.length && '-+.eE0123456789'.contains(raw[i])) {
+        i++;
+      }
+      final token = raw.substring(start, i);
+      if (token.contains('.') || token.contains('e') || token.contains('E')) {
+        return false;
+      }
+    } else {
+      i++;
+    }
+  }
+  return true;
+}
+
 /// What a manifest key holds (design 4.7).
 sealed class StoredManifest {
   const StoredManifest(this.installationId, this.raw);
@@ -292,6 +328,14 @@ StoredManifest classifyManifest(String installationId, String raw) {
       shared.artifacts.every((a) => _knownArtifactKinds.contains(_kindOf(a)));
   if (!known) {
     return ForeignManifest(installationId, raw, artifacts: shared.artifacts);
+  }
+  if (!_onlyIntegerNumbers(raw)) {
+    return CorruptManifest(
+      installationId,
+      raw,
+      'schema 1: a number that is '
+      'not written as an integer',
+    );
   }
   final (:manifest, :reason) = InstallationManifest.parse(
     decoded,
@@ -375,8 +419,10 @@ bool isArtifactKey(String key) {
           RegExp(r'^[0-9a-f]{16}$').hasMatch(rest.substring(0, slash)) &&
           isSafeRelativePath(rest.substring(slash + 1));
     case 'app':
-      // An absolute native path: POSIX, a drive, UNC or `\\?\`.
-      return isAbsoluteAppPath(rest);
+      // An absolute native path: POSIX, a drive, UNC or `\\?\`, with no
+      // `.` or `..` segment.
+      return isAbsoluteAppPath(rest) &&
+          !rest.split(RegExp(r'[\\/]')).any((s) => s == '.' || s == '..');
     default:
       return false;
   }

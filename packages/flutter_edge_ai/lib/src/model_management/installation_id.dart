@@ -48,12 +48,28 @@ String idv1Json({
 }
 
 /// `<role>:<16 hex>`: the first 64 bits of the SHA-256 of [idv1Json].
+///
+/// Throws [ArgumentError] for a [role] that is not an id's role token, and
+/// for two files at one path.
 String installationIdV1({
   required String role,
   String? family,
   String? fileType,
   required List<IdentityFile> files,
 }) {
+  if (!_roleShape.hasMatch(role)) {
+    throw ArgumentError.value(
+      role,
+      'role',
+      'not a role token ([a-z][a-zA-Z]*)',
+    );
+  }
+  final paths = <String>{};
+  for (final file in files) {
+    if (!paths.add(file.path)) {
+      throw ArgumentError.value(file.path, 'files', 'two files at one path');
+    }
+  }
   final json = idv1Json(
     role: role,
     family: family,
@@ -69,6 +85,8 @@ String installationIdV1({
 bool isInstallationId(String id) => _idShape.hasMatch(id);
 
 final RegExp _idShape = RegExp(r'^[a-z][a-zA-Z]*:[0-9a-f]{16}$');
+
+final RegExp _roleShape = RegExp(r'^[a-z][a-zA-Z]*$');
 
 /// JSON with every object's keys sorted and no whitespace.
 String canonicalJson(Object? value) => jsonEncode(_sorted(value));
@@ -141,8 +159,10 @@ String canonicalSource(ModelSource source, {String? containerRoot}) =>
     };
 
 String _canonicalUrl(String url) {
-  // Uri.parse already writes the scheme and host in lower case.
+  // Uri.parse already writes the scheme and host in lower case. An IPv6
+  // host keeps its brackets, so its colons are not read as the port's.
   final uri = Uri.parse(url);
   final path = uri.path.isEmpty ? '/' : uri.path;
-  return '${uri.scheme}://${uri.host}:${uri.port}$path';
+  final host = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
+  return '${uri.scheme}://$host:${uri.port}$path';
 }

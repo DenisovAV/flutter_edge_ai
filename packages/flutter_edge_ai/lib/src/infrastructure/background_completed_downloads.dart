@@ -11,9 +11,8 @@ final class BackgroundCompletedDownloads implements CompletedDownloads {
   /// [isAndroid] stands in for `Platform.isAndroid` when given: tests run the
   /// Android path on the host.
   const BackgroundCompletedDownloads({@visibleForTesting bool? isAndroid})
-    // Not a private named initializing formal (`this._isAndroid`): review
-    // doubted that form under the package's Dart 3.12 floor, so the public
-    // parameter is assigned instead.
+    // A public named parameter assigned in the initializer keeps the test
+    // seam out of the private name.
     // ignore: prefer_initializing_formals
     : _isAndroid = isAndroid;
 

@@ -378,7 +378,10 @@ final class BackgroundCompletions {
       return null;
     }
     if (active) {
-      _notice('$what, but its task is live or paused; downloading the model.');
+      _notice(
+        '$what, but its task is live or paused; the install attaches to '
+        'it.',
+      );
       return null;
     }
     if (!sameDownloadSource(completion.url, url)) {

@@ -479,7 +479,7 @@ void main() {
           allOf(
             startsWith('[flutter_edge_ai] download model ($_url) finished'),
             contains('live or paused'),
-            endsWith('; downloading the model.'),
+            endsWith('; the install attaches to it.'),
           ),
         );
         expect(

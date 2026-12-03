@@ -182,21 +182,22 @@ class NetworkSourceHandler implements SourceHandler {
   /// for it, with no live or paused task, and the file is exactly the size
   /// the download's final response stated. Anything less, and the file is
   /// downloaded as before, over whatever is there; nothing is deleted first.
-  /// A same-size file an asset or bundled install wrote to the path is not
-  /// told apart (a known limit, [CompletedDownloads]).
+  /// A same-size file an asset install wrote to the path is not told apart
+  /// (a known limit, [CompletedDownloads]).
   ///
   /// The lookup does not use the evidence up. The caller consumes what this
   /// returns once it has recorded the file; a size mismatch consumes it here,
   /// since that evidence will never match this file, and so does a failure to
-  /// read the file's size, which would likely repeat. An install that ends
-  /// otherwise — cancelled, failed — leaves it for the next install.
+  /// read the file's size, which would likely repeat — even when the install
+  /// was cancelled meanwhile: a failed size read is not retried. An install
+  /// that ends otherwise — cancelled, failed — leaves it for the next one.
   ///
   /// The decision is printed in release builds too, once there is a
   /// completion: a file recorded without a download should leave a trace.
   /// The URL is printed without its query ([urlForLog]), which can carry a
   /// token. Throws [DownloadCancelledException] when [cancelToken] was
   /// cancelled before the lookup, during it (at once, not when the lookup
-  /// ends), or before the file's size was read.
+  /// ends), or by the time the file's size was read.
   Future<CompletedDownload?> _finishedWhileClosed(
     String url,
     String targetPath, {
@@ -248,7 +249,8 @@ class NetworkSourceHandler implements SourceHandler {
       size = await fileSystem.getFileSize(targetPath);
     } catch (error) {
       // A stat that fails now likely fails again: the next install downloads
-      // instead of failing the same way.
+      // instead of failing the same way. Consumed even if the install was
+      // cancelled meanwhile: a failed size read is not retried.
       _notice(
         '$targetPath (${urlForLog(url)}) finished downloading while the app '
         'was closed, but reading its size failed (${describeError(error)}); '

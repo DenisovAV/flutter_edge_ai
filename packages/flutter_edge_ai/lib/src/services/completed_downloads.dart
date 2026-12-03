@@ -23,8 +23,8 @@ abstract interface class CompletedDownload {
 /// ends any other way — cancelled, failed — does nothing, and the evidence
 /// stays for the next install. A download core starts for the path drops it.
 ///
-/// A known limit: a file of the same size that an asset or bundled install
-/// wrote to the path since is not told apart from the download.
+/// A known limit: a file of the same size that an asset install wrote to the
+/// path since is not told apart from the download.
 ///
 /// Internal to core: the network handler asks it before downloading. Only
 /// Android answers; elsewhere there is no evidence and nothing changes.

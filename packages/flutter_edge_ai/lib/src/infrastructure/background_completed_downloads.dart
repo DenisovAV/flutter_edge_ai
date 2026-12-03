@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
@@ -7,42 +10,23 @@ import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 final class BackgroundCompletedDownloads implements CompletedDownloads {
   /// [isAndroid] stands in for `Platform.isAndroid` when given: tests run the
   /// Android path on the host.
-  const BackgroundCompletedDownloads({this._isAndroid});
+  const BackgroundCompletedDownloads({@visibleForTesting this._isAndroid});
 
   final bool? _isAndroid;
 
   @override
-  Future<({int totalBytes, String statedBy, int generation})?>
-  completedWhileAway(
+  Future<CompletedDownload?> completedWhileAway(
     String url,
     String targetPath, {
     CancelToken? cancelToken,
-  }) async {
-    final completion = await SmartDownloader.completedWhileAway(
-      url,
-      targetPath,
-      cancelToken: cancelToken,
-      isAndroid: _isAndroid,
-    );
-    return completion == null
-        ? null
-        : (
-            totalBytes: completion.totalBytes,
-            statedBy: completion.statedBy,
-            generation: completion.generation,
-          );
-  }
-
-  @override
-  Future<void> putBack(
-    String url,
-    String targetPath,
-    ({int totalBytes, String statedBy, int generation}) completion,
-  ) => SmartDownloader.putBackCompletion(
+  }) => SmartDownloader.completedWhileAway(
     url,
     targetPath,
-    totalBytes: completion.totalBytes,
-    statedBy: completion.statedBy,
-    generation: completion.generation,
+    isAndroid: _isAndroid ?? Platform.isAndroid,
+    cancelToken: cancelToken,
   );
+
+  @override
+  Future<void> consume(String targetPath, CompletedDownload completion) =>
+      SmartDownloader.consumeCompletion(targetPath, completion);
 }

@@ -2,17 +2,17 @@ import 'dart:async';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/network_url.dart';
 
 /// A download of core's that finished while the app was not running (#873).
 @immutable
-final class BackgroundCompletion {
+final class BackgroundCompletion implements CompletedDownload {
   const BackgroundCompletion({
     required this.url,
     required this.totalBytes,
     required this.statedBy,
-    required this.generation,
   });
 
   /// The URL the finished task downloaded. The task id is derived from the
@@ -22,19 +22,13 @@ final class BackgroundCompletion {
   final String url;
 
   /// The size of the whole file, as the final response stated it.
+  @override
   final int totalBytes;
 
   /// The header that stated [totalBytes]: `Content-Range`, `X-Linked-Size` or
   /// `Content-Length`.
+  @override
   final String statedBy;
-
-  /// How many times core had claimed the task id
-  /// ([BackgroundCompletions.claim]) when this was kept. A claim drops what is
-  /// kept for the id, so a completion [BackgroundCompletions.takeFor] hands
-  /// out still carries the count of that moment, and
-  /// [BackgroundCompletions.putBack] refuses it once the id has been claimed
-  /// again since.
-  final int generation;
 }
 
 /// The size of the whole file as a finished download's final response stated
@@ -92,11 +86,12 @@ final class BackgroundCompletion {
 /// isolate — popping it as it does, so an update nobody listens to then is
 /// gone for good. [reconcile] listens to the stream core's downloads use,
 /// makes that one call and keeps the downloads of its group that really
-/// finished, for the network install to [takeFor] before it downloads a file
-/// again. It then stays subscribed for the life of the isolate, moving to the
-/// new stream whenever core's changes, and keeps only completions of tasks
-/// core did not enqueue or attach to in this isolate ([claim]): those reach
-/// their own download listener.
+/// finished, for the network install to [lookUp] before it downloads a file
+/// again, and to [consume] once it has recorded the file. It then stays
+/// subscribed for the life of the isolate, moving to the new stream whenever
+/// core's changes, and keeps only completions of tasks core did not enqueue
+/// or attach to in this isolate ([claim]): those reach their own download
+/// listener.
 ///
 /// Not covered: a host that calls `resumeFromBackground()` itself (the replay
 /// then goes to the host, and nothing is kept here); an update that a
@@ -118,22 +113,18 @@ final class BackgroundCompletions {
   final Future<void> Function() _resume;
   final String _group;
 
-  /// How long [takeFor] waits for the replay before it gives up on the
+  /// How long [lookUp] waits for the replay before it gives up on the
   /// evidence and lets the file be downloaded. Long, because giving up costs
   /// a download of the whole model.
   final Duration _replayWaitLimit;
 
-  /// How long [takeFor] waits for the task lookup.
+  /// How long [lookUp] waits for the task lookup.
   final Duration _lookupWaitLimit;
 
   final Map<String, BackgroundCompletion> _byTaskId = {};
 
   /// Task ids core enqueued or attached to in this isolate.
   final Set<String> _claimed = {};
-
-  /// How many times each task id was claimed in this isolate, released or
-  /// not: [BackgroundCompletion.generation].
-  final Map<String, int> _generations = {};
 
   Future<bool>? _reconciled;
 
@@ -206,14 +197,12 @@ final class BackgroundCompletions {
 
   /// Core enqueues a download for [taskId], or attaches to one: its updates
   /// go to that download's listener, so a completion kept for the id is
-  /// dropped, and later ones are not kept.
+  /// dropped — a [lookUp] that handed it out no longer finds it, and its
+  /// install's [consume] does nothing — and later ones are not kept.
   void claim(String taskId) {
     _claimed.add(taskId);
-    _generations[taskId] = _generationOf(taskId) + 1;
     _byTaskId.remove(taskId);
   }
-
-  int _generationOf(String taskId) => _generations[taskId] ?? 0;
 
   /// The last download listener for [taskId] stopped before it saw its task
   /// complete — `FlutterEdgeAi.reset()`/`dispose()` closed the stream it
@@ -228,16 +217,12 @@ final class BackgroundCompletions {
   /// the capture had heard it.
   void keepAbsorbed(TaskUpdate update) => _keep(update);
 
-  /// Puts back [completion], which [takeFor] gave out for [taskId], when the
-  /// install that took it was cancelled before it could record the file. Not
-  /// when core has enqueued or attached to a download for [taskId] since it
-  /// was taken — even one that has been released again, for that download may
-  /// have changed the file — nor when a newer completion was kept for it.
-  void putBack(String taskId, BackgroundCompletion completion) {
-    // A claim now is a claim since: takeFor hands out only what is kept, and
-    // nothing is kept for a claimed id.
-    if (completion.generation != _generationOf(taskId)) return;
-    _byTaskId.putIfAbsent(taskId, () => completion);
+  /// Drops [completion], which [lookUp] handed out for [taskId], once its
+  /// install has recorded the file or found it is not the stated size. Only
+  /// when it is still the very completion kept for [taskId]: a claim since
+  /// dropped it already, and a newer one kept since stays.
+  void consume(String taskId, CompletedDownload completion) {
+    if (identical(_byTaskId[taskId], completion)) _byTaskId.remove(taskId);
   }
 
   /// Whether a stream is listened to now.
@@ -301,7 +286,6 @@ final class BackgroundCompletions {
       url: task.url,
       totalBytes: total.bytes,
       statedBy: total.header,
-      generation: _generationOf(task.taskId),
     );
   }
 
@@ -317,14 +301,15 @@ final class BackgroundCompletions {
   /// path handles it), or when what was kept downloaded another source under
   /// the same name ([sameDownloadSource]).
   ///
-  /// A completion is used once [isActive] has answered: it is removed
-  /// whatever the answer. When the lookup times out or throws, it is kept;
-  /// [isActive]'s error is thrown on. When [isCancelled] says the install was
-  /// cancelled meanwhile, null, and the completion is kept for the next one.
+  /// The completion is not removed, whatever the answer: the install
+  /// [consume]s it once it has recorded the file, and one that ends otherwise
+  /// leaves it for the next. [isActive]'s error is thrown on. Null when
+  /// [isCancelled] says the install was cancelled meanwhile, and when core
+  /// claimed [taskId] while [isActive] ran.
   ///
   /// Once an install has given up waiting for the replay, later ones do not
   /// wait for it again: until it answers, they download straight away.
-  Future<BackgroundCompletion?> takeFor(
+  Future<BackgroundCompletion?> lookUp(
     String taskId,
     String url, {
     required Future<bool> Function(String taskId) isActive,
@@ -366,11 +351,10 @@ final class BackgroundCompletions {
       );
       return null;
     }
-    // Another install took it, or core claimed the id, while this one waited.
+    // Core claimed the id, or another install consumed it, while this one
+    // waited.
     if (!identical(_byTaskId[taskId], completion)) return null;
-    if (cancelled()) return null;
-    _byTaskId.remove(taskId);
-    if (active) return null;
+    if (cancelled() || active) return null;
     return sameDownloadSource(completion.url, url) ? completion : null;
   }
 }

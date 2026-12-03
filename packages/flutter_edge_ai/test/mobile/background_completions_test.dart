@@ -106,7 +106,7 @@ void main() {
       final h = _harness([_complete()]);
       expect(await h.completions.reconcile(), isTrue);
       expect(await h.completions.reconcile(), isTrue);
-      await h.completions.takeFor('model', _url, isActive: _inactive);
+      await h.completions.lookUp('model', _url, isActive: _inactive);
       expect(h.resumes(), 1);
       expect(h.listenedAtResume, [isTrue]);
     });
@@ -115,7 +115,7 @@ void main() {
       'keeps a replayed completion of core\'s group, with its size',
       () async {
         final h = _harness([_complete()]);
-        final completion = await h.completions.takeFor(
+        final completion = await h.completions.lookUp(
           'model',
           _url,
           isActive: _inactive,
@@ -138,7 +138,7 @@ void main() {
       ]);
       for (final id in ['host', 'failed', 'paused', 'progress']) {
         expect(
-          await h.completions.takeFor(id, _url, isActive: _inactive),
+          await h.completions.lookUp(id, _url, isActive: _inactive),
           isNull,
           reason: id,
         );
@@ -172,12 +172,12 @@ void main() {
       ]);
       for (final id in ['tracked', 'skipped', 'no size', 'zero']) {
         expect(
-          await h.completions.takeFor(id, _url, isActive: _inactive),
+          await h.completions.lookUp(id, _url, isActive: _inactive),
           isNull,
           reason: id,
         );
       }
-      final resumed = await h.completions.takeFor(
+      final resumed = await h.completions.lookUp(
         'resumed',
         _url,
         isActive: _inactive,
@@ -199,7 +199,7 @@ void main() {
       // With its stack trace.
       expect(lines.single, contains('background_completions_test.dart'));
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNull,
       );
       expect(h.resumes(), 1);
@@ -209,9 +209,9 @@ void main() {
       'an install before core\'s startup call triggers the replay',
       () async {
         final h = _harness([_complete()]);
-        // takeFor first, as an install racing the delayed startup reclaim does.
+        // lookUp first, as an install racing the delayed startup reclaim does.
         expect(
-          await h.completions.takeFor('model', _url, isActive: _inactive),
+          await h.completions.lookUp('model', _url, isActive: _inactive),
           isNotNull,
         );
         // The startup call then only waits.
@@ -262,7 +262,7 @@ void main() {
         h.stream().add(_complete());
         await pumpEventQueue();
         expect(
-          await h.completions.takeFor('model', _url, isActive: _inactive),
+          await h.completions.lookUp('model', _url, isActive: _inactive),
           isNotNull,
         );
       },
@@ -275,14 +275,14 @@ void main() {
       // Claiming drops what was kept for the id ...
       h.completions.claim('model');
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNull,
       );
       // ... and later completions for it are not kept.
       h.stream().add(_complete());
       await pumpEventQueue();
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNull,
       );
     });
@@ -297,7 +297,7 @@ void main() {
       h.stream().add(_complete());
       await pumpEventQueue();
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNotNull,
       );
     });
@@ -308,40 +308,56 @@ void main() {
       await h.completions.reconcile();
       h.completions.keepAbsorbed(_complete());
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNotNull,
       );
     });
 
-    test('putBack: a completion given back is there for the next install; '
-        'not when core claimed the id since, nor over a newer one', () async {
+    test(
+      'a lookup does not use the completion up: an install that ends '
+      'without consuming it (cancelled, failed) leaves it for the next',
+      () async {
+        final h = _harness([_complete()]);
+        final first = await h.completions.lookUp(
+          'model',
+          _url,
+          isActive: _inactive,
+        );
+        expect(first, isNotNull);
+        expect(
+          await h.completions.lookUp('model', _url, isActive: _inactive),
+          same(first),
+        );
+      },
+    );
+
+    test('consume drops the completion it is given', () async {
       final h = _harness([_complete()]);
-      final taken = await h.completions.takeFor(
+      final found = await h.completions.lookUp(
         'model',
         _url,
         isActive: _inactive,
       );
-      expect(taken, isNotNull);
-      h.completions.putBack('model', taken!);
+      h.completions.consume('model', found!);
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
-        same(taken),
-      );
-
-      h.completions
-        ..claim('model')
-        ..putBack('model', taken);
-      expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNull,
       );
+    });
 
-      h.completions.release('model');
+    test('consume leaves a newer completion kept for the id since', () async {
+      final h = _harness([_complete()]);
+      final found = await h.completions.lookUp(
+        'model',
+        _url,
+        isActive: _inactive,
+      );
+      // Another download of the path finished after the lookup.
       h.stream().add(_complete(headers: const {'content-length': '4096'}));
       await pumpEventQueue();
-      h.completions.putBack('model', taken);
+      h.completions.consume('model', found!);
       expect(
-        (await h.completions.takeFor(
+        (await h.completions.lookUp(
           'model',
           _url,
           isActive: _inactive,
@@ -350,42 +366,37 @@ void main() {
       );
     });
 
-    test('putBack: not after core claimed the id and released it again since '
-        'the completion was taken', () async {
-      // The install's put-back awaits the task id first; meanwhile another
-      // install can enqueue a download for the id and let it go, and that
-      // download may have changed the file.
+    test('consume of another id leaves this one', () async {
       final h = _harness([_complete()]);
-      final taken = await h.completions.takeFor(
+      final found = await h.completions.lookUp(
         'model',
         _url,
         isActive: _inactive,
       );
-      expect(taken, isNotNull);
-      h.completions
-        ..claim('model')
-        ..release('model')
-        ..putBack('model', taken!);
+      h.completions.consume('other', found!);
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
-        isNull,
+        await h.completions.lookUp('model', _url, isActive: _inactive),
+        same(found),
       );
     });
 
-    test('putBack: a claim of another id does not stop it', () async {
+    test('a claim after the lookup drops the completion, even once released: '
+        'that download may have changed the file', () async {
       final h = _harness([_complete()]);
-      final taken = await h.completions.takeFor(
+      final found = await h.completions.lookUp(
         'model',
         _url,
         isActive: _inactive,
       );
+      expect(found, isNotNull);
       h.completions
-        ..claim('other')
-        ..release('other')
-        ..putBack('model', taken!);
+        ..claim('model')
+        ..release('model')
+        // The cancelled install's consume finds nothing to drop.
+        ..consume('model', found!);
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
-        same(taken),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
+        isNull,
       );
     });
 
@@ -399,7 +410,7 @@ void main() {
       h.stream().add(_complete());
       await pumpEventQueue();
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNotNull,
       );
     });
@@ -415,7 +426,7 @@ void main() {
       h.stream().add(_complete());
       await pumpEventQueue();
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNotNull,
       );
     });
@@ -448,16 +459,17 @@ void main() {
     });
   });
 
-  group('takeFor', () {
-    test('a live or paused task is left to the attach/resume path, and the '
-        'completion is used up all the same', () async {
+  group('lookUp', () {
+    test('a live or paused task is left to the attach/resume path; the '
+        'completion stays until that attach claims the id', () async {
       final h = _harness([_complete()]);
       expect(
-        await h.completions.takeFor('model', _url, isActive: (_) async => true),
+        await h.completions.lookUp('model', _url, isActive: (_) async => true),
         isNull,
       );
+      h.completions.claim('model');
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNull,
       );
     });
@@ -471,7 +483,7 @@ void main() {
           _complete(task: _task(url: 'https://example.invalid/old.litertlm')),
         ]);
         expect(
-          await h.completions.takeFor('model', _url, isActive: _inactive),
+          await h.completions.lookUp('model', _url, isActive: _inactive),
           isNull,
         );
       },
@@ -483,7 +495,7 @@ void main() {
         _complete(task: _task(url: '$drive?id=A&export=download')),
       ]);
       expect(
-        await h.completions.takeFor(
+        await h.completions.lookUp(
           'model',
           '$drive?id=B&export=download',
           isActive: _inactive,
@@ -498,7 +510,7 @@ void main() {
         _complete(task: _task(url: '$drive?id=A&export=download')),
       ]);
       expect(
-        await h.completions.takeFor(
+        await h.completions.lookUp(
           'model',
           '$drive?export=download&id=A',
           isActive: _inactive,
@@ -517,7 +529,7 @@ void main() {
         ),
       ]);
       expect(
-        await h.completions.takeFor(
+        await h.completions.lookUp(
           'model',
           '$_url?rev=main&X-Amz-Signature=new&X-Amz-Date=2&X-Amz-Expires=2',
           isActive: _inactive,
@@ -526,30 +538,17 @@ void main() {
       );
     });
 
-    test('a completion is used once', () async {
-      final h = _harness([_complete()]);
+    test('a completion for another source stays: an install of that source '
+        'can still use it', () async {
+      const old = 'https://example.invalid/old.litertlm';
+      final h = _harness([_complete(task: _task(url: old))]);
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
+        isNull,
+      );
+      expect(
+        await h.completions.lookUp('model', old, isActive: _inactive),
         isNotNull,
-      );
-      expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
-        isNull,
-      );
-    });
-
-    test('a completion for another source is discarded, not kept', () async {
-      final h = _harness([
-        _complete(task: _task(url: 'https://example.invalid/old.litertlm')),
-      ]);
-      await h.completions.takeFor('model', _url, isActive: _inactive);
-      expect(
-        await h.completions.takeFor(
-          'model',
-          'https://example.invalid/old.litertlm',
-          isActive: _inactive,
-        ),
-        isNull,
       );
     });
   });
@@ -565,7 +564,7 @@ void main() {
       );
       BackgroundCompletion? completion;
       final lines = await _printed(
-        () async => completion = await h.completions.takeFor(
+        () async => completion = await h.completions.lookUp(
           'model',
           _url,
           isActive: _inactive,
@@ -583,7 +582,7 @@ void main() {
       gate.complete();
       expect(await h.completions.reconcile(), isTrue);
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNotNull,
       );
       expect(h.resumes(), 1);
@@ -596,7 +595,7 @@ void main() {
       ], lookupWaitLimit: const Duration(milliseconds: 20));
       BackgroundCompletion? completion;
       final lines = await _printed(
-        () async => completion = await h.completions.takeFor(
+        () async => completion = await h.completions.lookUp(
           'model',
           _url,
           isActive: (_) => Completer<bool>().future,
@@ -605,7 +604,7 @@ void main() {
       expect(completion, isNull);
       expect(lines.single, startsWith('[flutter_edge_ai] WARNING: '));
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNotNull,
       );
     });
@@ -615,7 +614,7 @@ void main() {
       () async {
         final h = _harness([_complete()]);
         await expectLater(
-          h.completions.takeFor(
+          h.completions.lookUp(
             'model',
             _url,
             isActive: (_) async => throw PlatformException(code: 'taskForId'),
@@ -623,7 +622,7 @@ void main() {
           throwsA(isA<PlatformException>()),
         );
         expect(
-          await h.completions.takeFor('model', _url, isActive: _inactive),
+          await h.completions.lookUp('model', _url, isActive: _inactive),
           isNotNull,
         );
       },
@@ -632,7 +631,7 @@ void main() {
     test('claimed while the lookup ran: not reused', () async {
       final h = _harness([_complete()]);
       expect(
-        await h.completions.takeFor(
+        await h.completions.lookUp(
           'model',
           _url,
           isActive: (id) async {
@@ -649,7 +648,7 @@ void main() {
       final h = _harness([_complete()]);
       var cancelled = false;
       expect(
-        await h.completions.takeFor(
+        await h.completions.lookUp(
           'model',
           _url,
           isActive: (_) async {
@@ -661,7 +660,7 @@ void main() {
         isNull,
       );
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNotNull,
       );
     });
@@ -672,7 +671,7 @@ void main() {
       final h = _harness([_complete()], resumeGate: gate.future);
       var cancelled = false;
       final asked = <String>[];
-      final take = h.completions.takeFor(
+      final take = h.completions.lookUp(
         'model',
         _url,
         isActive: (id) async {
@@ -686,7 +685,7 @@ void main() {
       expect(await take, isNull);
       expect(asked, isEmpty);
       expect(
-        await h.completions.takeFor('model', _url, isActive: _inactive),
+        await h.completions.lookUp('model', _url, isActive: _inactive),
         isNotNull,
       );
     });
@@ -703,7 +702,7 @@ void main() {
               var done = false;
               BackgroundCompletion? completion;
               h.completions
-                  .takeFor('model', _url, isActive: _inactive)
+                  .lookUp('model', _url, isActive: _inactive)
                   .then((c) => (done, completion) = (true, c));
               async.flushMicrotasks();
               return (done, completion);
@@ -712,7 +711,7 @@ void main() {
             // The first waits its 30 s ...
             var first = false;
             h.completions
-                .takeFor('model', _url, isActive: _inactive)
+                .lookUp('model', _url, isActive: _inactive)
                 .then((_) => first = true);
             async.elapse(const Duration(seconds: 29));
             expect(first, isFalse);
@@ -755,7 +754,7 @@ void main() {
         BackgroundCompletion? completion;
         var done = false;
         completions
-            .takeFor('model', _url, isActive: _inactive)
+            .lookUp('model', _url, isActive: _inactive)
             .then((c) => (completion, done) = (c, true));
         async.elapse(const Duration(seconds: 29));
         expect(done, isFalse);

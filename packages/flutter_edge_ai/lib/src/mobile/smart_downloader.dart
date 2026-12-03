@@ -10,6 +10,7 @@ import 'package:flutter_edge_ai/src/domain/download_error.dart';
 import 'package:flutter_edge_ai/src/mobile/background_completions.dart';
 import 'package:flutter_edge_ai/src/domain/download_exception.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
 /// Decision for a failed download: whether to resume, do a fresh retry, or give
@@ -797,54 +798,41 @@ class SmartDownloader {
 
   /// A completion of a download of [url] to [targetPath] that finished while
   /// the app was not running, when the file may be reused instead of being
-  /// downloaded again (#873); see [BackgroundCompletions.takeFor].
+  /// downloaded again (#873); see [BackgroundCompletions.lookUp].
   ///
   /// Android only. iOS finishes a background download only when the system,
   /// not the user, ended the app, and core does not call
   /// `resumeFromBackground()` there; desktop downloads cannot outlive the
-  /// process. Never throws: a failure means no evidence. A completion is not
-  /// used up for an install whose [cancelToken] was cancelled. [isAndroid]
-  /// stands in for `Platform.isAndroid` when given (tests on the host).
+  /// process: null unless [isAndroid] (`Platform.isAndroid`). Never throws:
+  /// a failure means no evidence. The lookup does not use the completion up;
+  /// [consumeCompletion] does.
   static Future<BackgroundCompletion?> completedWhileAway(
     String url,
     String targetPath, {
+    required bool isAndroid,
     CancelToken? cancelToken,
-    bool? isAndroid,
   }) => debugCompletedWhileAway(
     url,
     targetPath,
-    isAndroid: isAndroid ?? Platform.isAndroid,
+    isAndroid: isAndroid,
     isActive: (taskId) async =>
         await FileDownloader().taskForId(taskId) != null,
     cancelToken: cancelToken,
   );
 
-  /// Gives back a completion [completedWhileAway] returned for [url] and
-  /// [targetPath], when the install that took it was cancelled before it
-  /// recorded the file ([BackgroundCompletions.putBack]). Never throws.
-  static Future<void> putBackCompletion(
-    String url,
-    String targetPath, {
-    required int totalBytes,
-    required String statedBy,
-    required int generation,
-  }) async {
+  /// Drops [completion], which [completedWhileAway] returned for
+  /// [targetPath], once the install has recorded the file or found it is not
+  /// the stated size ([BackgroundCompletions.consume]). Never throws.
+  static Future<void> consumeCompletion(
+    String targetPath,
+    CompletedDownload completion,
+  ) async {
     try {
-      // The generation, not the moment of this call, decides: core may claim
-      // the id while the task id is computed.
-      backgroundCompletions.putBack(
-        await taskIdFor(targetPath),
-        BackgroundCompletion(
-          url: url,
-          totalBytes: totalBytes,
-          statedBy: statedBy,
-          generation: generation,
-        ),
-      );
+      backgroundCompletions.consume(await taskIdFor(targetPath), completion);
     } catch (error, stackTrace) {
       warnInRelease(
-        'keeping the finished download of ${p.basename(targetPath)} for the '
-        'next install failed (${describeError(error)}).',
+        'forgetting the finished download of ${p.basename(targetPath)} '
+        'once it was used failed (${describeError(error)}).',
         stackTrace,
       );
     }
@@ -865,7 +853,7 @@ class SmartDownloader {
   }) async {
     if (!isAndroid) return null;
     try {
-      return await backgroundCompletions.takeFor(
+      return await backgroundCompletions.lookUp(
         await taskIdFor(targetPath),
         url,
         isActive: isActive,

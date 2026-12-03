@@ -221,9 +221,10 @@ class NetworkSourceHandler implements SourceHandler {
               })
               .catchError(
                 (Object error, StackTrace stackTrace) => warnInRelease(
-                  'looking up whether ${path.basename(targetPath)} finished '
-                  'downloading while the app was closed failed after the '
-                  'install was cancelled (${describeError(error)}).',
+                  'looking up or keeping for the next install the download '
+                  'of ${path.basename(targetPath)} that finished while the '
+                  'app was closed failed after the install was cancelled '
+                  '(${describeError(error)}).',
                   stackTrace,
                 ),
               ),

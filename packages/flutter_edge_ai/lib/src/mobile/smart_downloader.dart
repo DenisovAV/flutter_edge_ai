@@ -803,15 +803,17 @@ class SmartDownloader {
   /// not the user, ended the app, and core does not call
   /// `resumeFromBackground()` there; desktop downloads cannot outlive the
   /// process. Never throws: a failure means no evidence. A completion is not
-  /// used up for an install whose [cancelToken] was cancelled.
+  /// used up for an install whose [cancelToken] was cancelled. [isAndroid]
+  /// stands in for `Platform.isAndroid` when given (tests on the host).
   static Future<BackgroundCompletion?> completedWhileAway(
     String url,
     String targetPath, {
     CancelToken? cancelToken,
+    bool? isAndroid,
   }) => debugCompletedWhileAway(
     url,
     targetPath,
-    isAndroid: Platform.isAndroid,
+    isAndroid: isAndroid ?? Platform.isAndroid,
     isActive: (taskId) async =>
         await FileDownloader().taskForId(taskId) != null,
     cancelToken: cancelToken,

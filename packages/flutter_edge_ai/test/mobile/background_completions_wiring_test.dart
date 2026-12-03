@@ -19,7 +19,6 @@ import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager;
 import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
-import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_test/flutter_test.dart';
@@ -108,49 +107,6 @@ Future<List<String>> _printed(Future<void> Function() body) async {
 }
 
 class _Downloads extends Mock implements DownloadService {}
-
-/// Core's [CompletedDownloads] as on Android: the lookup with
-/// `FileDownloader().taskForId`, past the platform gate.
-final class _OnAndroid implements CompletedDownloads {
-  const _OnAndroid();
-
-  @override
-  Future<({int totalBytes, String statedBy, int generation})?>
-  completedWhileAway(
-    String url,
-    String targetPath, {
-    CancelToken? cancelToken,
-  }) async {
-    final completion = await SmartDownloader.debugCompletedWhileAway(
-      url,
-      targetPath,
-      isAndroid: true,
-      isActive: (taskId) async =>
-          await FileDownloader().taskForId(taskId) != null,
-      cancelToken: cancelToken,
-    );
-    return completion == null
-        ? null
-        : (
-            totalBytes: completion.totalBytes,
-            statedBy: completion.statedBy,
-            generation: completion.generation,
-          );
-  }
-
-  @override
-  Future<void> putBack(
-    String url,
-    String targetPath,
-    ({int totalBytes, String statedBy, int generation}) completion,
-  ) => SmartDownloader.putBackCompletion(
-    url,
-    targetPath,
-    totalBytes: completion.totalBytes,
-    statedBy: completion.statedBy,
-    generation: completion.generation,
-  );
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -425,6 +381,50 @@ void main() {
       );
     });
 
+    test('core\'s CompletedDownloads gives a completion back when nothing '
+        'claimed its path since it was taken', () async {
+      const completed = BackgroundCompletedDownloads(isAndroid: true);
+      // Its task lookup asks background_downloader's native side: no task.
+      _captureEnqueues();
+      final target = '$support/model.litertlm';
+      final taskId = await SmartDownloader.taskIdFor(target);
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => FileDownloader().downloaderForTesting
+            .processStatusUpdate(_complete(taskId)),
+      );
+      // An earlier download in this isolate, let go before the replay: the
+      // completion's generation is not the first.
+      SmartDownloader.backgroundCompletions
+        ..claim(taskId)
+        ..release(taskId);
+      final taken = await completed.completedWhileAway(_url, target);
+      expect(taken?.totalBytes, 2048);
+      await completed.putBack(_url, target, taken!);
+      expect(await completed.completedWhileAway(_url, target), taken);
+    });
+
+    test('core\'s CompletedDownloads does not give a completion back when '
+        'core claimed its path and let it go since it was taken', () async {
+      const completed = BackgroundCompletedDownloads(isAndroid: true);
+      // Its task lookup asks background_downloader's native side: no task.
+      _captureEnqueues();
+      final target = '$support/model.litertlm';
+      final taskId = await SmartDownloader.taskIdFor(target);
+      SmartDownloader.debugResetBackgroundCompletions(
+        resume: () async => FileDownloader().downloaderForTesting
+            .processStatusUpdate(_complete(taskId)),
+      );
+      final taken = await completed.completedWhileAway(_url, target);
+      expect(taken, isNotNull);
+      final givenBack = completed.putBack(_url, target, taken!);
+      // While the put-back awaits the task id.
+      SmartDownloader.backgroundCompletions
+        ..claim(taskId)
+        ..release(taskId);
+      await givenBack;
+      expect(await completed.completedWhileAway(_url, target), isNull);
+    });
+
     test('a lookup that fails is printed in release builds, with its stack '
         'trace, and is no evidence', () async {
       final target = '$support/model.litertlm';
@@ -610,7 +610,7 @@ void main() {
         downloadService: registry.downloadService,
         fileSystem: registry.fileSystemService,
         repository: registry.modelRepository,
-        completedDownloads: const _OnAndroid(),
+        completedDownloads: const BackgroundCompletedDownloads(isAndroid: true),
       );
     }
 

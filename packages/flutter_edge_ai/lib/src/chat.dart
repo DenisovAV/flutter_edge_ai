@@ -320,7 +320,7 @@ class InferenceChat {
   ///
   /// An asynchronous broadcast stream: the snapshot is taken when the change
   /// is made and delivered later, so the chat may have moved on by then.
-  /// [close] closes it after the session.
+  /// [close] closes it after the session; closing the model alone does not.
   ///
   /// Experimental: may change in a minor release while the API settles.
   @experimental
@@ -2036,12 +2036,14 @@ class InferenceChat {
     return session.stopGeneration();
   }
 
-  /// Closes the session, then [contextWindowChanges].
+  /// Closes the session, then [contextWindowChanges]. It does not wait for
+  /// the stream's listeners: one paused in an `await for` body that calls
+  /// this gets its done event once it resumes.
   Future<void> close() async {
     try {
       await session.close();
     } finally {
-      await _windowController.close();
+      unawaited(_windowController.close());
     }
   }
 
@@ -2416,7 +2418,8 @@ base class ChatTurnHooks {
 ///
 /// What a change dropped is the difference between two snapshots: the
 /// earlier one's [start] to this one's, in the same history (not across a
-/// [ChatContextWindowChangeKind.cleared]).
+/// [ChatContextWindowChangeKind.cleared]). With an engine that reports its
+/// own start, that difference includes what the engine evicted.
 ///
 /// Messages are in the form the app gave them: neither Qwen3's ` /no_think`
 /// nor the tools prompt is in them.
@@ -2461,8 +2464,8 @@ final class ChatContextWindow {
 
 /// Which core change sent a [ChatContextWindow] to
 /// [InferenceChat.contextWindowChanges]. The stream follows these three
-/// changes only, and only while the start is known: on the web it never
-/// fires.
+/// changes only, and only while the start is known: for llama and the
+/// browser's Prompt API it never fires.
 ///
 /// Experimental: may change in a minor release while the API settles. Switch
 /// over it with a default: a later release may add a kind.

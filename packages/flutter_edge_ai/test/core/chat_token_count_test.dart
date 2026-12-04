@@ -1657,11 +1657,39 @@ void main() {
           onDone: () => sessionClosedAtDone = sessions.single.closed,
         );
         await chat.close();
+        await _settle();
         expect(sessionClosedAtDone, isTrue);
         // The chat may still be used to start over; it only has no events.
         await chat.clearHistory();
         await _settle();
         expect(_watchOf(chat).events, isEmpty);
+      });
+
+      test('close() inside an await for over the stream returns', () async {
+        final (chat, _) = await _chat(maxTokens: 1000);
+        final closed = () async {
+          await for (final _ in chat.contextWindowChanges) {
+            await chat.close();
+          }
+        }();
+        await chat.clearHistory();
+        await closed.timeout(const Duration(seconds: 5));
+      });
+
+      test('a replay over the limit sends one cleared and no trim', () async {
+        final (chat, _) = await _chat(maxTokens: 10);
+        await chat.clearHistory(
+          replayHistory: const [
+            Message(text: 'aaaa', isUser: true),
+            Message(text: 'bbbb'),
+            Message(text: 'cccc', isUser: true),
+          ],
+        );
+        await _settle();
+        expect(_watchOf(chat).events.map((e) => e.kind), [
+          ChatContextWindowChangeKind.cleared,
+        ]);
+        expect(chat.contextWindow.start, 0);
       });
 
       test('snapshots cannot be changed by a listener', () async {

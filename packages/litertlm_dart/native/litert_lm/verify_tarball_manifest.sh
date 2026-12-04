@@ -766,6 +766,43 @@ if [[ $wg_fail -eq 1 ]]; then
 fi
 
 echo
+echo "==> Checking every archive keys its GPU program cache by its ML Drift (section 38)"
+# patches/litert_program_cache_mldrift_key.patch: an app upgraded across an ML
+# Drift change must not restore kernels another ML Drift generated. The marker
+# is the key suffix itself; a release that forgets to change it with the ML
+# Drift ref ships the same suffix, which this check cannot see (review it).
+mdk_fail=0
+for d in "$align_tmp"/litertlm-*; do
+  [[ -d "$d" ]] || continue
+  if ! python3 - "$d" "$(basename "$d")" <<'PYEOF_MDK'
+import os
+import sys
+root, label = sys.argv[1], sys.argv[2]
+marker = b"|mldrift=1b18771f+s37"
+carriers = []
+for folder, _, files in os.walk(root):
+    for name in files:
+        path = os.path.join(folder, name)
+        if os.path.islink(path):
+            continue
+        if marker in open(path, "rb").read():
+            carriers.append(os.path.relpath(path, root))
+if not carriers:
+    print(f"  [FAIL] {label} — no file carries the program-cache key {marker.decode()}")
+    sys.exit(1)
+print(f"  [ok]   {label} — program-cache key {marker.decode()} in {', '.join(sorted(carriers))}")
+PYEOF_MDK
+  then
+    mdk_fail=1
+  fi
+done
+if [[ $mdk_fail -eq 1 ]]; then
+  echo
+  echo "❌ SECTION 38 CHECK FAILED — every archive must key its GPU program cache by its ML Drift."
+  exit 1
+fi
+
+echo
 echo "==> Checking the Windows C++ runtime against what the docs promise"
 # The docs tell Windows end-users what they must install. That sentence is a
 # claim about the bundle's import tables, and it drifted for a year: the pages

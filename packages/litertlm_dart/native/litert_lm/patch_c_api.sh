@@ -24,6 +24,7 @@
 #     scaled to its size, so large graphs restore from the program cache
 # 36. ML Drift: VulkanInfo's initializers build with MSVC (6f429d3 backport)
 # 37. ML Drift: fixes between 1b18771f and e9229fa8 (v0.20.0's ML Drift)
+# 38. GPU program-cache key names the ML Drift build (every platform)
 #
 # v0.20.1 migration: the LiteRT pin 28e1e805 (v2.4.1) contains three of the
 # 10b backports (aa9e40cd5, 435efa884, 4be73079f) and upstream's own litert
@@ -418,6 +419,14 @@ fi
 #   - patches/litert_adreno_flash_decode_keys.patch: LiteRT 95d3d567b
 #     (Gemma 4 float32 on Adreno 8xx). Not in the v0.20.1 pin 28e1e805, which
 #     forked from main before it.
+#   - patches/litert_program_cache_mldrift_key.patch (ours, section 38, every
+#     platform): the GPU program-cache key names the ML Drift that generated
+#     the kernels ("|mldrift=1b18771f+s37"), so an app upgraded from
+#     native-v0.20.0-a (ML Drift e9229fa8) recompiles instead of restoring
+#     another ML Drift's kernels. Bump the label whenever the ML Drift commit
+#     or our ML Drift patches (sections 34 to 37) change; verify_tarball_
+#     manifest.sh checks every archive carries it. Android's key also ends
+#     with section 34's |wgcheck2, which stays.
 #   - patches/litert_intel_webgpu_no_dp4a.patch: LiteRT aec6afeb85, which
 #     upstream reverted (9d3824510e, also in the pin): no int8 src-quantized
 #     (dp4a) FC/conv on an Intel GPU, whose outputs are corrupted on D3D12
@@ -439,6 +448,7 @@ LITERT_PATCHES=(
   litert_libLiteRt_static_crt
   litert_adreno_flash_decode_keys
   litert_intel_webgpu_no_dp4a
+  litert_program_cache_mldrift_key
 )
 # Section 34's LiteRT half (the OpenCL work-group limit in the ML Drift
 # delegate) rides on this list, so a tree patched once queues exactly it. Only
@@ -1529,7 +1539,8 @@ cp "$VT_SRC_DIR/patches/ml_drift_msvc_vulkan_info.patch" \
 # the pin). The patch header names every other commit between the two refs
 # and why it is not carried (performance-only tuning, kernels not selected at
 # 1b18771f, profiling and samples, OpenGL, clvk, docs and tests, upstream
-# build wiring). It is queued first in the ml_drift archive,
+# build wiring). A change to this patch or to the ML Drift ref bumps section
+# 38's program-cache label. It is queued first in the ml_drift archive,
 # so sections 34 to 36 apply on top of it. Drop it when the pin contains
 # e9229fa8.
 # ---------------------------------------------------------------------------

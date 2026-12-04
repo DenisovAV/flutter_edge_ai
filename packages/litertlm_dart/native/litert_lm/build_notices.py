@@ -28,7 +28,7 @@ import urllib.request
 import zipfile
 
 # LiteRT-LM tag the native bundles are built from (build_*.sh DEFAULT_REF).
-LITERTLM_REF = "95df4c2a932b4917ace66fcfef6c154e8d2a6699"  # v0.20.0
+LITERTLM_REF = "12e5b6543934ee7a8707dbf8b8093dd232ce52d9"  # v0.20.1
 # Google's Android library for the same LiteRT-LM release: its
 # THIRD_PARTY_NOTICE.txt is Google's own list for the code the runtime links.
 LITERTLM_AAR = (
@@ -38,7 +38,7 @@ LITERTLM_AAR = (
 # Linux and Windows bundles: Dawn. libwebgpu_dawn.so / webgpu_dawn.dll are
 # Google's prebuilt from LiteRT-LM's prebuilt/ at LITERTLM_REF; our WebGPU
 # accelerator is compiled against Dawn's headers at the release LiteRT's
-# third_party/dawn/workspace.bzl pins (LiteRT bf49eb62, the LITERT_REF of
+# third_party/dawn/workspace.bzl pins (LiteRT 28e1e805, the LITERT_REF of
 # LITERTLM_REF's WORKSPACE). Google's 0.20.0 AAR no longer lists Dawn (Android
 # ships none), so its licence is read from Dawn itself.
 DAWN_TAG = "v20260720.160313"
@@ -48,14 +48,13 @@ DXC_ZIP = (
     "v1.9.2602/dxc_2026_02_20.zip"
 )
 # Windows bundle: OpenVINO + oneTBB, the build LiteRT's
-# third_party/intel_openvino/openvino_version.bzl names once
-# patches/litert_openvino_2026_4_1.patch is applied over the LiteRT ref (the
-# workflows' $ovRelease).
-OPENVINO_VERSION = "2026.4.1"
-OPENVINO_ROOT = "openvino_toolkit_windows_2026.4.1.22982.07f9c262b05_x86_64/"
+# third_party/intel_openvino/openvino_version.bzl names at the LiteRT ref (the
+# workflows' $ovRelease): the 2026.5.0 pre-release at LiteRT 28e1e805.
+OPENVINO_VERSION = "2026.5.0.dev20261106"
+OPENVINO_ROOT = "openvino_toolkit_windows_2026.5.0.dev20261106_x86_64/"
 OPENVINO_ZIP = (
     "https://storage.openvinotoolkit.org/repositories/openvino/packages/"
-    f"{OPENVINO_VERSION}/windows/{OPENVINO_ROOT[:-1]}.zip"
+    f"pre-release/2026.5.0rc1/{OPENVINO_ROOT[:-1]}.zip"
 )
 # Android opt-in: what the hook fetches (lib/src/hook/qnn_runtime.dart).
 QNN_AAR = (
@@ -64,7 +63,7 @@ QNN_AAR = (
 )
 # Linux arm64 opt-in: the QAIRT SDK zip the hook reads the QNN libraries out of
 # (lib/src/hook/qairt_linux.dart qairtBuild / qairtZipUrl).
-QAIRT_LINUX_BUILD = "2.51.1.261002"
+QAIRT_LINUX_BUILD = "2.52.0.261104"
 QAIRT_LINUX_ZIP = (
     "https://softwarecenter.qualcomm.com/api/download/software/sdks/"
     f"Qualcomm_AI_Runtime_Community/All/{QAIRT_LINUX_BUILD}/"
@@ -175,11 +174,9 @@ def main():
     google = _zip_members(LITERTLM_AAR, ["THIRD_PARTY_NOTICE.txt"])
     dxc = _zip_members(DXC_ZIP, ["LICENSE-MS.txt", "LICENSE-LLVM.txt", "LICENSE-MIT.txt"])
     ov = _zip_members(OPENVINO_ZIP, [
-        OPENVINO_ROOT + "docs/licensing/EULA.txt",
-        OPENVINO_ROOT + "docs/licensing/redist.txt",
+        OPENVINO_ROOT + "docs/licensing/LICENSE",
         OPENVINO_ROOT + "docs/licensing/runtime-third-party-programs.txt",
         OPENVINO_ROOT + "runtime/3rdparty/tbb/TBB-LICENSE",
-        OPENVINO_ROOT + "docs/licensing/onetbb_third-party-programs.txt",
     ])
     qnn = _zip_members(QNN_AAR, ["NOTICE.txt"])
     # The file the hook copies beside the Linux libraries (qairtNoticeFiles).
@@ -222,13 +219,10 @@ def main():
         _entry(
             ["OpenVINO"],
             "The openvino*.dll libraries in the Windows bundle (the Intel NPU "
-            "path) are Redistributables of the Intel Distribution of OpenVINO "
-            f"toolkit {OPENVINO_VERSION}, unmodified, and are licensed under the "
-            "Intel "
-            "OpenVINO Distribution License below. Their third-party programs "
-            "follow it.",
-            _section("EULA.txt", ov[lic + "EULA.txt"]),
-            _section("redist.txt", ov[lic + "redist.txt"]),
+            "path) come unmodified from the Intel Distribution of OpenVINO "
+            f"toolkit {OPENVINO_VERSION} for Windows. The licence and the "
+            "third-party programs file that distribution carries follow.",
+            _section("LICENSE", ov[lic + "LICENSE"]),
             _section("runtime-third-party-programs.txt",
                      ov[lic + "runtime-third-party-programs.txt"]),
         ),
@@ -237,8 +231,6 @@ def main():
             "The tbb*.dll libraries in the Windows bundle come unmodified from "
             f"the same OpenVINO {OPENVINO_VERSION} distribution.",
             _section("TBB-LICENSE", ov[OPENVINO_ROOT + "runtime/3rdparty/tbb/TBB-LICENSE"]),
-            _section("onetbb_third-party-programs.txt",
-                     ov[lic + "onetbb_third-party-programs.txt"]),
         ),
         _entry(
             ["Qualcomm AI Engine Direct (QNN) runtime"],

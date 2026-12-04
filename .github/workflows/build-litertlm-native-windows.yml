@@ -300,7 +300,7 @@ jobs:
           $dispatch = $dispatchAll[0]
           Copy-Item $dispatch.FullName "artifacts\LiteRtDispatch.dll"
           # openvino.bzl takes the SDK from OPENVINO_NATIVE_DIR when it is set
-          # (local_path_env), past patches/litert_openvino_2026_4_1.patch: a
+          # (local_path_env), past the openvino_version.bzl of the LiteRT pin: a
           # runner with it set would ship whatever that directory holds.
           if ($env:OPENVINO_NATIVE_DIR) {
             throw "OPENVINO_NATIVE_DIR is set ($env:OPENVINO_NATIVE_DIR): the OpenVino SDK would bypass the pinned release"
@@ -427,11 +427,11 @@ jobs:
             throw "shipped openvino.dll reports '$($embedded -join ', ')' but the dispatch was built against '$sdkBuild'"
           }
           # The checks above prove the SDK agrees with itself; this is the release
-          # patches/litert_openvino_2026_4_1.patch pins (npu_build_consistency_test.dart
+          # LiteRT pin's openvino_version.bzl names (npu_build_consistency_test.dart
           # holds the two equal).
-          $ovRelease = '2026.4.1-22982'
+          $ovRelease = '2026.5.0-23816'
           if ($sdkRelease -ne $ovRelease) {
-            throw "the OpenVino SDK Bazel fetched is $sdkRelease; the pin's patch says $ovRelease"
+            throw "the OpenVino SDK Bazel fetched is $sdkRelease; the LiteRT pin names $ovRelease"
           }
           # The property all of this protects is "every shipped OpenVino/TBB DLL
           # is the file from the SDK the dispatch linked against". Assert that
@@ -452,16 +452,16 @@ jobs:
           # app); npu_build_consistency_test.dart holds them to intelNpuLibs.
           # Update both with $ovRelease.
           $ovSha256 = @{
-            'openvino.dll' = 'a4ea3aa9dc4dc5136aa9d2abd94edafa67d7e0798829a0b93e5f289b9ee36892'
-            'openvino_intel_npu_compiler.dll' = 'ac888208cf84081acf6e88edabcc32b56f6b0d5840f1ea6db17d1bd2b7112ce7'
-            'openvino_intel_npu_compiler_loader.dll' = '8a6523265e229f53531e68ddbbb631763445c7d61e64284247c9e2940e8c1002'
-            'openvino_intel_npu_plugin.dll' = '6155f114669572df0ff6650f216b2c040a8569769dfa1a9888f6d15add08ecb5'
-            'openvino_intel_npu_vm_runtime.dll' = '05c9b2d2c7d17bdaec45b37da84ec880a084f9470f87ea6ee9146e4ae25f82b1'
-            'openvino_tensorflow_lite_frontend.dll' = 'e35d9dbe1b621d373140ee1cd5635f88ae78a8d89566a0c6790a31d34369b1f8'
-            'tbb12.dll' = 'd7603904d45426c05db2d5cb5541aaa861ad36dc481c7fbf3befd11acd596343'
-            'tbbbind_2_5.dll' = '9a54a33b5c33866c3846e7b8939609dd08449f9037cff568d92dae88baad01dc'
-            'tbbmalloc.dll' = 'ef627edf5b1c19ead180f8fdf027b5800c4ffdfbfcc00d67c7e66df7d62b4f92'
-            'tbbmalloc_proxy.dll' = 'eeb7a129d60a9b700cf4236dfc198bf596b391f6151db126749a6fb4bcf819d8'
+            'openvino.dll' = '1c4027f38b8d152a367fcba9be4237d2ee4b414c69a8a5876deb13d3b62557f3'
+            'openvino_intel_npu_compiler.dll' = '626bd5864f505d6d4250468c0d13508e8d0b720e053bc511bd2ace81e9f086c5'
+            'openvino_intel_npu_compiler_loader.dll' = 'a9a8d45fc0fc6655ba6ff25c829c1297c00bb01cb229602c87c198f3c1056988'
+            'openvino_intel_npu_plugin.dll' = '0720161a3929a4029ad6b90be681c0331ced1fbc5c0071ba9f4d688edaaa5e45'
+            'openvino_intel_npu_vm_runtime.dll' = '3f85a1572f803465c920ac4b5a09f8cd902b0a4baa5aebef9a8d2eb24786a609'
+            'openvino_tensorflow_lite_frontend.dll' = '21675b003e1e224c8e4a4fa037cbad4bc8244ba20dec4cba69eba89aa03dccf5'
+            'tbb12.dll' = '411d4bf7f30db5cdae57d8243735c5d15a461dd6965208afce20dcb8c0d6c67c'
+            'tbbbind_2_5.dll' = 'b19638acd76775910a9d347d27cef3c733a080fc98e7e65a409cd32de15fb9e2'
+            'tbbmalloc.dll' = 'd059279b79637b1ea27fee5f9349f8f0e9ef8fc0f1f9360b6088c80cca9e1f95'
+            'tbbmalloc_proxy.dll' = '24e362d1be6807df5c5abe894b81a451ca7d882e02f2322deadcb7458a3df31d'
           }
           $staged = (@($ovDlls.Name | Sort-Object -Unique) -join ', ')
           $pinned = (@($ovSha256.Keys | Sort-Object) -join ', ')

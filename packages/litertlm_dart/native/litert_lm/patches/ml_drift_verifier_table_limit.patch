@@ -1,8 +1,8 @@
 diff --git a/ml_drift/cl/BUILD b/ml_drift/cl/BUILD
-index 7051ff4..672587b 100644
+index 735fef6..45558c3 100644
 --- a/ml_drift/cl/BUILD
 +++ b/ml_drift/cl/BUILD
-@@ -476,6 +476,7 @@ cc_library(
+@@ -475,6 +475,7 @@ cc_library(
          ":serialization_cc_fbs",
          ":tensor",
          "//ml_drift/common:data_type",
@@ -11,7 +11,7 @@ index 7051ff4..672587b 100644
          "//ml_drift/common:gpu_model",
          "//ml_drift/common:gpu_model_builder",
 diff --git a/ml_drift/cl/inference_context.cc b/ml_drift/cl/inference_context.cc
-index 62f8226..af08092 100644
+index 2145ca6..06c275a 100644
 --- a/ml_drift/cl/inference_context.cc
 +++ b/ml_drift/cl/inference_context.cc
 @@ -52,6 +52,7 @@
@@ -22,10 +22,10 @@ index 62f8226..af08092 100644
  #include "ml_drift/common/gpu_info.h"
  #include "ml_drift/common/gpu_model.h"
  #include "ml_drift/common/gpu_model_builder.h"
-@@ -293,8 +294,9 @@ absl::Status InferenceContext::RestoreDeserialized(
+@@ -292,8 +293,9 @@ absl::Status InferenceContext::AddToCommandBuffer(cl_command_buffer_khr cb) {
+ absl::Status InferenceContext::RestoreDeserialized(
      const absl::Span<const uint8_t> serialized_model, Environment* env,
      const CreateGpuModelInfo* create_info) {
-   gpu_info_ = env->device().GetInfo();
 -  flatbuffers::Verifier verifier(serialized_model.data(),
 -                                 serialized_model.size());
 +  flatbuffers::Verifier verifier(
@@ -34,7 +34,7 @@ index 62f8226..af08092 100644
    if (!data::VerifyInferenceContextBuffer(verifier)) {
      return absl::DataLossError("Deserialization failed.");
    }
-@@ -930,8 +932,9 @@ InferenceContext::Encode(
+@@ -929,8 +931,9 @@ InferenceContext::Encode(
  absl::Status GetInOutRefs(const absl::Span<const uint8_t> serialized_model,
                            std::vector<int64_t>* in_refs,
                            std::vector<int64_t>* out_refs) {
@@ -47,10 +47,10 @@ index 62f8226..af08092 100644
      return absl::DataLossError("Deserialization failed.");
    }
 diff --git a/ml_drift/common/BUILD b/ml_drift/common/BUILD
-index 87dd87e..7f69877 100644
+index df27957..d2b59a8 100644
 --- a/ml_drift/common/BUILD
 +++ b/ml_drift/common/BUILD
-@@ -35,6 +35,12 @@ cc_library(
+@@ -37,6 +37,12 @@ cc_library(
      hdrs = ["executor.h"],
  )
  
@@ -121,7 +121,7 @@ index 0000000..81c223f
 +
 +#endif  // ML_DRIFT_COMMON_FLATBUFFER_VERIFIER_H_
 diff --git a/ml_drift/gl/BUILD b/ml_drift/gl/BUILD
-index 62b2a89..10e0248 100644
+index 9384be5..02567a2 100644
 --- a/ml_drift/gl/BUILD
 +++ b/ml_drift/gl/BUILD
 @@ -170,6 +170,7 @@ cc_library(
@@ -133,7 +133,7 @@ index 62b2a89..10e0248 100644
          "//ml_drift/common:gpu_model",
          "//ml_drift/common:gpu_model_builder",
 diff --git a/ml_drift/gl/gl_inference_context.cc b/ml_drift/gl/gl_inference_context.cc
-index e09c025..f0c12c1 100644
+index ee0ef83..081ba1d 100644
 --- a/ml_drift/gl/gl_inference_context.cc
 +++ b/ml_drift/gl/gl_inference_context.cc
 @@ -30,6 +30,7 @@
@@ -193,10 +193,10 @@ index 9596b9c..77be5f1 100644
      return absl::DataLossError("Deserialization failed.");
    }
 diff --git a/ml_drift/webgpu/BUILD b/ml_drift/webgpu/BUILD
-index f782092..4a44bf5 100644
+index 8214460..1e6c3c6 100644
 --- a/ml_drift/webgpu/BUILD
 +++ b/ml_drift/webgpu/BUILD
-@@ -286,6 +286,7 @@ cc_library(
+@@ -285,6 +285,7 @@ cc_library(
          ":webgpu_api_util",
          ":webgpu_headers",
          "//ml_drift/common:data_type",

@@ -25,12 +25,12 @@ import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 ///
 /// Its own release, not [qnnRuntimeVersion]: Linux has no Maven artifact, so
 /// it can take the exact QAIRT LiteRT pins (`third_party/qairt/workspace.bzl`
-/// at `bf49eb62`: 2.51.1.261002), which Maven Central does not carry for
+/// at `28e1e805`: 2.52.0.261104), which Maven Central does not carry for
 /// Android. The Linux dispatch is built against the header slice
 /// `fetch_qairt_sdk_slim.py` reads from this same zip, and
 /// `build_qualcomm_dispatch.sh TARGET=linux_arm64` refuses an SDK of any other
 /// release.
-const qairtBuild = '2.51.1.261002';
+const qairtBuild = '2.52.0.261104';
 
 /// Qualcomm's public download of [qairtBuild] (no login). Redirects once to
 /// an API gateway that serves byte ranges.
@@ -39,42 +39,42 @@ final qairtZipUrl = Uri.parse(
   'Qualcomm_AI_Runtime_Community/All/$qairtBuild/v$qairtBuild.zip',
 );
 
-/// Size of `v2.51.1.261002.zip` (read from a range response, 2026-11-25). A
+/// Size of `v2.52.0.261104.zip` (read from a range response, 2026-12-04). A
 /// range response for any other total is a different file, and is refused.
-const qairtZipLength = 2971039746;
+const qairtZipLength = 3036597557;
 
 /// SHA-256 of each library as it sits in the zip, measured from the zip by
-/// range reads on 2026-11-25: the exact QAIRT LiteRT bf49eb62 pins. Not run
+/// range reads on 2026-12-04: the exact QAIRT LiteRT 28e1e805 pins. Not run
 /// on a Qualcomm Linux board (QCS8275) yet.
 const qairtLinuxSha256 = {
   'libQnnHtp.so':
-      'bf77968b801cccca89dc3f99aca9894bab45980a2e3a4b6d629b022c8617beac',
+      '9e4255df5076183c1968f70b1fe7cbd9f3a6157a825a3a504f2b279b29f66092',
   'libQnnSystem.so':
-      '3c0238ace64db39a3c6b0c9e1aee01bfbf71baabad66e421408d044d01840203',
+      'eca36dc7b9708ac2084049fe782e1970622c68f2268b3769b958e105faa1023b',
   'libQnnHtpV68Stub.so':
-      '538fc29e04d83822d47083a79bde0e18cd37d08dd8f0da8f5a2f11f407fbe90a',
+      'bcab48b4301964216aa954fe4a28f167aaaed22ce3d66333d8195d36b30f4dec',
   'libQnnHtpV68Skel.so':
-      'b6b2e99f7cec3ad7bd73a8b928fee2aa9fda7510a17bc783824a46c90ee6515e',
+      '63d756cb824cecf85241913079a925a69b1398da43c432d9370cb0e148503cca',
   'libQnnHtpV69Stub.so':
-      'cd0335bfc63564a9c2a372bb6e24fe834083aa0de317ce3c0459e326f91c31b7',
+      '0a531f10ee63d508b05a4a3d3338d793d5f2f34244c71f7fb61f454be5aeb66d',
   'libQnnHtpV69Skel.so':
-      '2300b76f11e65f6593a44c786c92fdfee93163225a94aeae4e88a57ef0c686a7',
+      'a5a7d11eb221a2ee2215d886267c351e9223b71c55cccece63d6a22e16315688',
   'libQnnHtpV73Stub.so':
-      'a714ca8e00c32e3aeb0bf38fb8797dee3068387e8dabcd63967fb752247fa11e',
+      '6debc0f68122f92602fc8c9393798a538f1bfd9c3e6a37d2dd815aab93735e1e',
   'libQnnHtpV73Skel.so':
-      'c1e3e23ef676f092d69aa4a32301af78014ca19828a7020d56019d2eae832426',
+      'e62cfd3e822b8a4ac06350f419912180ac4a3f2d3538e09e62874dfcedb92c44',
   'libQnnHtpV75Stub.so':
-      '9e81df5cd8c4a945adc8465d5568c7146ef2cec764ee1f185a49c51bcfcff1e2',
+      '410e9366c89ffb049778373efd9f7bcc2f18f9dd44ea2ee82251297ef8c408d4',
   'libQnnHtpV75Skel.so':
-      '3514dd6a25842cd33a2d3168e42f2fcb89ade0631fd3299b839c6a4f758be990',
+      'd469c99cd295fc2d9fa5a576bc977ad78a42505afb12729b19028fd429e0f92f',
   'libQnnHtpV79Stub.so':
-      'cf474e74bcc75dcb8bdbd2b232be232b58370450bd31e9ec5ed7f77068745bfd',
+      '059cb56de97a046c34174f259c9690906f8a904730176ccfe20e06f12455270f',
   'libQnnHtpV79Skel.so':
-      '6ffe158665620af47011c6f41a45b89ae572038f31edc99c8d4e7e87e15b5206',
+      'f4fd254a5e1571a9c62e1e10c06228ff89a29c08168d67bcabf5fd7f6c8a69b3',
   'libQnnHtpV81Stub.so':
-      'f5aad77022117dc238ae0407204a4366fa5b6026d73be249bf7cd079c77a76af',
+      'd24f43329332ee99b49a1de943829fb0f575fbbd41843c489b37679e8ea7256a',
   'libQnnHtpV81Skel.so':
-      '839f1665f103982d3fb26bd3e9168f8c87f50101eb21d5a6ff9f22e31809a91b',
+      '7e7f3400b302d023e406b6f2581950ce4e6c456a0f460167fb3cae3c232c6610',
 };
 
 /// Qualcomm's licence and notices, kept beside the libraries in the cache.

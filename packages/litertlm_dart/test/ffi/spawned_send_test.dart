@@ -134,6 +134,7 @@ void main() {
             required int conversationAddr,
             required String? exchangeJson,
             String? extraContext,
+            required library,
           }) async => (
             code: 0,
             lastTurnEnd: NativeLastTurnEnd.cancelled.index,

@@ -21,6 +21,7 @@ abstract final class LiteRtLmModels {
     gemma3_270mIt,
     gemma3nE2bIt,
     gemma3nE4bIt,
+    gemma4_26bA4bIt,
     gemma4E2bIt,
     gemma4E4bIt,
     lfm2_5_230m,
@@ -68,6 +69,9 @@ abstract final class LiteRtLmModels {
 
   /// Gemma 3n E4B (`gemma-3n-e4b-it`).
   static const gemma3nE4bIt = LiteRtLmGemma3nE4bIt._();
+
+  /// Gemma 4 26B A4B (`gemma-4-26b-a4b-it`).
+  static const gemma4_26bA4bIt = LiteRtLmGemma4_26bA4bIt._();
 
   /// Gemma 4 E2B (`gemma-4-e2b-it`).
   static const gemma4E2bIt = LiteRtLmGemma4E2bIt._();
@@ -927,6 +931,50 @@ const _gemma3nE4bIt$web = LiteRtLmVariant._(
   textBackends: {PreferredBackend.gpu},
 );
 
+/// Gemma 4 26B A4B (`gemma-4-26b-a4b-it`), apache-2.0.
+final class LiteRtLmGemma4_26bA4bIt extends LiteRtLmModel {
+  const LiteRtLmGemma4_26bA4bIt._()
+    : super._(
+        id: 'gemma-4-26b-a4b-it',
+        displayName: 'Gemma 4 26B A4B',
+        family: 'gemma4',
+        archClass: 'moe',
+        license: 'apache-2.0',
+        licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0',
+        variants: const [_gemma4_26bA4bIt$gpu],
+      );
+
+  /// `gemma-4-26B-A4B-it-gpu.litertlm`, 16.39 GB.
+  LiteRtLmVariant get gpu => _gemma4_26bA4bIt$gpu;
+}
+
+const _gemma4_26bA4bIt$gpu = LiteRtLmVariant._(
+  id: 'gemma-4-26b-a4b-it/gpu',
+  modelId: 'gemma-4-26b-a4b-it',
+  file: ModelArtifact(
+    repo: 'litert-community/gemma-4-26B-A4B-it-litert-lm',
+    revision: '47cb26910fef6709504358c0f8129ccd1175a4d7',
+    path: 'gemma-4-26B-A4B-it-gpu.litertlm',
+    sha256: '9a321665dcac4ce322ffd974c2f0e2ddbc51c90a346fcae83c4d3470e698cd1d',
+    sizeBytes: 16391646836,
+    installFilename: 'gemma-4-26B-A4B-it-gpu.litertlm',
+  ),
+  modelType: ModelType.gemma4,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 8192,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: true,
+  supportsThinking: true,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu},
+  gpuArtisan: true,
+);
+
 /// Gemma 4 E2B (`gemma-4-e2b-it`), apache-2.0.
 final class LiteRtLmGemma4E2bIt extends LiteRtLmModel {
   const LiteRtLmGemma4E2bIt._()
@@ -1037,7 +1085,8 @@ const _gemma4E2bIt$gpu = LiteRtLmVariant._(
   supportsFunctionCalls: true,
   supportsThinking: true,
   isWebBundle: false,
-  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  textBackends: {PreferredBackend.gpu},
+  gpuArtisan: true,
   withheld: {PreferredBackend.cpu, PreferredBackend.gpu, PreferredBackend.npu},
 );
 
@@ -1064,7 +1113,7 @@ const _gemma4E2bIt$web = LiteRtLmVariant._(
   supportsFunctionCalls: true,
   supportsThinking: true,
   isWebBundle: true,
-  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  textBackends: {PreferredBackend.gpu},
   withheld: {PreferredBackend.cpu, PreferredBackend.gpu, PreferredBackend.npu},
 );
 
@@ -1091,7 +1140,7 @@ const _gemma4E2bIt$webGpu = LiteRtLmVariant._(
   supportsFunctionCalls: true,
   supportsThinking: true,
   isWebBundle: true,
-  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  textBackends: {PreferredBackend.gpu},
 );
 
 const _gemma4E2bIt$npuTensorG5 = LiteRtLmVariant._(
@@ -1344,7 +1393,8 @@ const _gemma4E4bIt$gpu = LiteRtLmVariant._(
   supportsFunctionCalls: true,
   supportsThinking: true,
   isWebBundle: false,
-  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  textBackends: {PreferredBackend.gpu},
+  gpuArtisan: true,
   withheld: {PreferredBackend.cpu, PreferredBackend.gpu, PreferredBackend.npu},
 );
 
@@ -1371,7 +1421,7 @@ const _gemma4E4bIt$web = LiteRtLmVariant._(
   supportsFunctionCalls: true,
   supportsThinking: true,
   isWebBundle: true,
-  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  textBackends: {PreferredBackend.gpu},
   withheld: {PreferredBackend.cpu, PreferredBackend.gpu, PreferredBackend.npu},
 );
 

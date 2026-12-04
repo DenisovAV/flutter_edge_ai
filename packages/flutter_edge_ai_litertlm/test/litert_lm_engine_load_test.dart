@@ -67,6 +67,9 @@ class _FakeHost extends EngineHost implements LiteRtLmNpuHost {
   final activationDataTypes = <int?>[];
   final gpuActivationReasons = <GpuActivationReason?>[];
 
+  /// The library each create went to.
+  final libraries = <LiteRtLmLibrary>[];
+
   /// Creates running at this moment, and the most there ever were.
   int creating = 0;
   int mostCreatingAtOnce = 0;
@@ -137,7 +140,9 @@ class _FakeHost extends EngineHost implements LiteRtLmNpuHost {
     required LiteRtLmLogLevel? nativeLogLevel,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
+    LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
+    libraries.add(library);
     gpuActivationReasons.add(gpuActivationReason);
     nativeLogLevels.add(nativeLogLevel);
     activationDataTypes.add(activationDataType);
@@ -210,6 +215,7 @@ class _InitCapturingClient extends LiteRtLmFfiClient {
     int? thinkingTokenBudget,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
+    LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
     this.gpuActivationReason = gpuActivationReason;
     this.nativeLogLevel = nativeLogLevel;
@@ -416,6 +422,43 @@ void main() {
     expect((plain as FfiInferenceModel).thinkingTokenBudget, isNull);
     await budgeted.close();
     await plain.close();
+  });
+
+  test('a GPU_ARTISAN bundle loads through Google\'s library on the GPU '
+      'only, without the Gemma 4 float32 rule, and refuses ToolChoice.required '
+      'by name', () async {
+    final path = write(
+      'a-gpu.litertlm',
+      litertlmContainer([
+        (
+          type: sectionTfliteModel,
+          modelType: 'tf_lite_artisan_text_decoder',
+          bytes: tfliteModel({}),
+        ),
+        // LlmMetadata naming Gemma 4 (llm_model_type case 8).
+        (type: 5, modelType: null, bytes: [0x32, 2, (8 << 3) | 2, 0]),
+      ]),
+    );
+    final model =
+        await load(path, modelType: ModelType.gemma4, maxTokens: 4096)
+            as FfiInferenceModel;
+    expect(host.attempts.map((a) => a.backend), ['gpu']);
+    expect(host.libraries, [LiteRtLmLibrary.gpuArtisan]);
+    expect(host.activationDataTypes, [null]);
+    expect(host.gpuActivationReasons, [null]);
+    expect(model.activeBackend, PreferredBackend.gpu);
+    expect(model.toolChoiceRefusal, gpuArtisanToolChoiceRefusal);
+    await model.close();
+
+    for (final backend in [PreferredBackend.cpu, PreferredBackend.npu]) {
+      await expectLater(
+        load(path, preferredBackend: backend, backendFallback: false),
+        throwsA(
+          predicate((e) => '$e'.contains('GPU_ARTISAN build'), 'names it'),
+        ),
+      );
+    }
+    expect(host.attempts, hasLength(1), reason: 'refused before any engine');
   });
 
   test('Gemma 4: maxTokens reaches the activation default, and only the GPU '

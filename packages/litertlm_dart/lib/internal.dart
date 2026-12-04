@@ -30,6 +30,14 @@ export 'src/runtime/load_errors.dart'
         markLibraryLoadFailure,
         LiteRtLmEngineCreateException,
         NpuDispatchUnavailableException;
+export 'src/runtime/gpu_artisan.dart'
+    show
+        gpuArtisanAbis,
+        gpuArtisanLibName,
+        gpuArtisanLibraryMissing,
+        gpuArtisanSectionType,
+        gpuArtisanToolChoiceRefusal,
+        gpuArtisanUserDefine;
 export 'src/runtime/litert_lm_log_level.dart' show LiteRtLmLogLevel;
 export 'src/runtime/npu_stacks.dart'
     show

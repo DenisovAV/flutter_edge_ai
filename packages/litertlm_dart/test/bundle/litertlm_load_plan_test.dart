@@ -77,6 +77,30 @@ final gemma3n = bundle(
 /// A text-only bundle (FunctionGemma): no encoder sections.
 final textOnly = bundle(withEncoders: false);
 
+/// Gemma 4 26B A4B's `-gpu` build: a GPU_ARTISAN text decoder and a vision
+/// encoder, no `tf_lite_prefill_decode` (read from the published file).
+final artisan = BundleInfo(
+  majorVersion: 1,
+  minorVersion: 9,
+  patchVersion: 0,
+  systemMetadata: const {},
+  sections: [
+    BundleSection(
+      dataType: 'TFLiteModel',
+      begin: 0,
+      end: 100,
+      items: const {'model_type': 'tf_lite_artisan_text_decoder'},
+    ),
+    BundleSection(
+      dataType: 'TFLiteModel',
+      begin: 100,
+      end: 200,
+      items: const {'model_type': 'tf_lite_vision_encoder'},
+    ),
+  ],
+  fileLength: 200,
+);
+
 void main() {
   var npuAsked = 0;
 
@@ -838,5 +862,69 @@ void main() {
       ),
     );
     expect(npuAsked, 0);
+  });
+
+  group('GPU_ARTISAN', () {
+    const runsOnGpu =
+        'model.litertlm is a GPU_ARTISAN build (its text model is a '
+        'tf_lite_artisan_text_decoder section), which runs only on '
+        "LiteRT-LM's GPU artisan executor: on the GPU";
+
+    test('is recognised by its text decoder section, and nothing else is', () {
+      expect(bundleIsGpuArtisan(artisan), isTrue);
+      for (final other in [officialSm8750, allNpu, textOnly, bundle(), null]) {
+        expect(bundleIsGpuArtisan(other), isFalse);
+      }
+    });
+
+    test('runs on the GPU, asked or not, and says the plan is artisan', () {
+      for (final preferred in [null, gpu]) {
+        final p = plan(info: artisan, preferred: preferred, abi: 'macos_arm64');
+        expect(p.textBackends, [gpu]);
+        expect(p.gpuArtisan, isTrue);
+        // The GPU's fallback, the CPU, is said to be ruled out.
+        expect(
+          p.dropped,
+          preferred == null ? isEmpty : {cpu: '$runsOnGpu, not on cpu'},
+        );
+      }
+      expect(plan(info: bundle(), abi: 'macos_arm64').gpuArtisan, isFalse);
+      expect(npuAsked, 0);
+    });
+
+    test('the CPU and the NPU are refused by name without a fallback', () {
+      for (final asked in [cpu, npu]) {
+        expect(
+          () => plan(info: artisan, preferred: asked, fallback: false),
+          refusedWith(
+            LiteRtLmBundleProblem.wrongBackend,
+            '$runsOnGpu, not on ${asked.name}. Load it on the GPU '
+            '(Backend.gpu()).',
+          ),
+        );
+      }
+      expect(npuAsked, 0);
+    });
+
+    test('with a fallback, the NPU is dropped by name and the GPU tried; the '
+        'CPU has nothing to fall to', () {
+      final p = plan(info: artisan, preferred: npu);
+      expect(p.textBackends, [gpu]);
+      expect(p.dropped, {
+        npu: '$runsOnGpu, not on npu',
+        cpu: '$runsOnGpu, not on cpu',
+      });
+      expect(npuAsked, 0, reason: 'the NPU is never one of its backends');
+      expect(
+        () => plan(info: artisan, preferred: cpu),
+        refused(LiteRtLmBundleProblem.wrongBackend, runsOnGpu),
+      );
+    });
+
+    test('its vision encoder follows the usual rules', () {
+      final p = plan(info: artisan, image: true, abi: 'macos_arm64');
+      expect(p.textBackends, [gpu]);
+      expect(p.visionBackend, cpu);
+    });
   });
 }

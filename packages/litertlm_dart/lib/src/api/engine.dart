@@ -27,12 +27,14 @@ import '../ffi/backend_preference.dart'
 import '../ffi/channel_content_filter.dart';
 import '../ffi/conversation_handles.dart';
 import '../ffi/litert_lm_client.dart';
+import '../ffi/litert_lm_library.dart' show LiteRtLmLibrary;
 import '../ffi/npu_vendor_host.dart';
 import '../ffi/open_session_backing.dart';
 import '../runtime/constrained_decoding_hosts.dart';
 import '../ffi/send_options.dart';
 import '../ffi/session_ffi.dart' show NativeSessionHandle;
 import '../runtime/errors.dart';
+import '../runtime/gpu_artisan.dart' show gpuArtisanToolChoiceRefusal;
 import '../runtime/litert_lm_log_level.dart';
 import '../runtime/load_errors.dart'
     show LibraryLoadFailure, LiteRtLmLibraryException;
@@ -234,6 +236,7 @@ class EngineHost {
     required LiteRtLmLogLevel? nativeLogLevel,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
+    LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) => client.initialize(
     modelPath: modelPath,
     backend: backend,
@@ -258,6 +261,7 @@ class EngineHost {
     nativeLogLevel: nativeLogLevel,
     benchmarkTokens: benchmarkTokens,
     maxVisionTokensPerImage: maxVisionTokensPerImage,
+    library: library,
   );
 
   /// Whether the model at [path] keeps linear attention state; null when the
@@ -315,7 +319,11 @@ final class Engine {
     this._toolChoiceRefusal,
     this._sessionRefusal,
     this._speculates = false,
+    this._gpuArtisan = false,
   });
+
+  /// Whether the engine runs on Google's GPU_ARTISAN library.
+  final bool _gpuArtisan;
 
   /// Why a tool choice other than auto is refused on this engine's model
   /// ([liteRtLmToolChoiceRefusal]); null where its family applies one.
@@ -541,6 +549,9 @@ final class Engine {
       NpuChosen(:final vendor) => vendor,
       _ => null,
     };
+    // A GPU_ARTISAN bundle runs through Google's prebuilt library, the plan
+    // having kept it on the GPU (runtime/gpu_artisan.dart).
+    final artisan = plan.gpuArtisan;
 
     // Read whenever the caller set none, also when the bundle reader refused
     // the file: LiteRT-LM reads the metadata of a container it parses
@@ -582,7 +593,12 @@ final class Engine {
     // the engine's rule for a GPU load.
     var activation = config.activationDataType;
     GpuActivationReason? reason;
-    if (activation == null &&
+    if (artisan) {
+      // Neither rule: the artisan executor honours float32, but at float32
+      // Gemma 4 26B copied the same digits as at its default (8/8 records at
+      // 3.9K tokens, 7/8 at 7.7K, macOS Metal, 2026-12-04), only slower. The
+      // caller's own type is still sent.
+    } else if (activation == null &&
         kind == BackendKind.gpu &&
         gpuActivation != null) {
       // The caller decided by its own rule (the Flutter adapter, by the model
@@ -747,6 +763,7 @@ final class Engine {
         nativeLogLevel: nativeLevel,
         benchmarkTokens: benchmarkTokens,
         maxVisionTokensPerImage: config.visualTokenBudget,
+        library: artisan ? LiteRtLmLibrary.gpuArtisan : LiteRtLmLibrary.own,
       );
     } on LiteRtLmEngineCreateException catch (e, st) {
       await _shutdownAfterFailure(client);
@@ -774,12 +791,17 @@ final class Engine {
       final androidGpu = kind == BackendKind.gpu
           ? host.androidGpuFamily()
           : null;
-      final backing = liteRtLmOpenSessionBacking(
-        abi: abi,
-        backend: kind,
-        npuVendor: vendor,
-        androidGpu: androidGpu,
-      );
+      // Several native conversations on one artisan engine have not been
+      // run: its sessions share one by replay, as on the backends where
+      // they have not passed either.
+      final backing = artisan
+          ? OpenSessionBacking.virtual
+          : liteRtLmOpenSessionBacking(
+              abi: abi,
+              backend: kind,
+              npuVendor: vendor,
+              androidGpu: androidGpu,
+            );
       runtimeLog(
         '[LiteRtLmEngine] open sessions: ${backing.name} conversations on '
         '${kind.name} ($abi); linear attention state: '
@@ -812,13 +834,16 @@ final class Engine {
         modelPath: path,
         visualTokenBudget: config.visualTokenBudget,
         visionBudgets: visionBudgets,
-        toolChoiceRefusal: await _toolChoiceRefusalFor(path, bundle),
+        toolChoiceRefusal: artisan
+            ? gpuArtisanToolChoiceRefusal
+            : await _toolChoiceRefusalFor(path, bundle),
         sessionRefusal: liteRtLmSessionRefusal(
           backend: kind,
           npuVendor: kind == BackendKind.npu ? vendor : null,
           androidGpu: androidGpu,
         ),
         speculates: speculatesWith(speculative),
+        gpuArtisan: artisan,
       );
     } catch (_) {
       // The engine exists: it is deleted before the failure reaches the
@@ -1446,6 +1471,10 @@ Future<Conversation> createConversationWithDefault(
 
 /// The NPU vendor [engine] loaded on; null off the NPU.
 NpuStack? engineNpuVendor(Engine engine) => engine._npuVendor;
+
+/// Whether [engine] runs on Google's GPU_ARTISAN library
+/// (runtime/gpu_artisan.dart).
+bool engineRunsGpuArtisan(Engine engine) => engine._gpuArtisan;
 
 /// The sampler [engine]'s model file carries.
 BundleSampler engineBundleSampler(Engine engine) =>

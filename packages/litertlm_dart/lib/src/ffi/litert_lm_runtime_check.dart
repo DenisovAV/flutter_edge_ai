@@ -172,6 +172,20 @@ DynamicLibrary requireOwnLiteRtLmBuild(DynamicLibrary library, String path) {
   return library;
 }
 
+/// Returns [library], Google's prebuilt LiteRT-LM library opened as [path]
+/// for GPU_ARTISAN bundles, after [checkLiteRtLmCApiVersion] on it. It is not
+/// this package's build ([checkOwnLiteRtLmBuild] does not apply): it lacks
+/// the patched calls, which the client finds missing by name and does
+/// without (a stopped turn rebuilt instead of rewound, no turn-end record).
+DynamicLibrary requireGpuArtisanBuild(DynamicLibrary library, String path) {
+  checkLiteRtLmCApiVersion(
+    library.providesSymbol,
+    () => _readApiVersion(library),
+    path: path,
+  );
+  return library;
+}
+
 /// Whether [library] passes [requireOwnLiteRtLmBuild]: this package's build,
 /// on C API [liteRtLmCApiMajor].x. For choosing among development copies on a
 /// host, where a stale one is skipped rather than refused.

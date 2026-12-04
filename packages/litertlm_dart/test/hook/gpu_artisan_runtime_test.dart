@@ -1,0 +1,182 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:litertlm_dart/src/hook/gpu_artisan_runtime.dart';
+import 'package:litertlm_dart/src/runtime/gpu_artisan.dart';
+import 'package:test/test.dart';
+
+import 'zip_fixture.dart';
+
+/// Google's zip, when this machine has it (LITERTLM_GPU_ARTISAN_ZIP): the
+/// cache is then written from the real bytes.
+final _realZip = Platform.environment['LITERTLM_GPU_ARTISAN_ZIP'];
+
+void main() {
+  late Directory tmp;
+  setUp(() => tmp = Directory.systemTemp.createTempSync('gpu_artisan_'));
+  tearDown(() => tmp.deleteSync(recursive: true));
+
+  test(
+    'one pinned library per bundled target, named as the loader opens it',
+    () {
+      expect(gpuArtisanLibraries.keys.toSet(), gpuArtisanAbis.toSet());
+      for (final MapEntry(key: abi, value: pin)
+          in gpuArtisanLibraries.entries) {
+        expect(pin.sha256, matches(RegExp(r'^[0-9a-f]{64}$')), reason: abi);
+        final os = abi.split('_').first;
+        expect(pin.fileName, switch (os) {
+          'windows' => '$gpuArtisanLibName.dll',
+          'macos' => 'lib$gpuArtisanLibName.dylib',
+          _ => 'lib$gpuArtisanLibName.so',
+        }, reason: abi);
+        expect(pin.entry, startsWith('lib/'), reason: abi);
+      }
+      expect(gpuArtisanAbis, isNot(contains('ios_arm64')));
+      expect(
+        gpuArtisanZipUrl.toString(),
+        endsWith('/v0.20.1/$gpuArtisanZipName'),
+      );
+    },
+  );
+
+  test('a library whose bytes are not the pinned ones is refused', () {
+    expect(
+      () => prepareGpuArtisanLibrary('macos_arm64', Uint8List.fromList([1])),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('expected ${gpuArtisanLibraries['macos_arm64']!.sha256}'),
+        ),
+      ),
+    );
+    expect(
+      () => prepareGpuArtisanLibrary('ios_arm64', Uint8List(0)),
+      throwsArgumentError,
+    );
+  });
+
+  test('zipEntryNamesFromFile lists every entry, directories included', () {
+    final zip = File('${tmp.path}/z.zip')
+      ..writeAsBytesSync(
+        buildZip({
+          'LICENSE': [1],
+          'licenses/': <int>[],
+          'licenses/a.html': [2],
+          'lib/macos_arm64/liblitert-lm.dylib': [3],
+        }),
+      );
+    expect(zipEntryNamesFromFile(zip), [
+      'LICENSE',
+      'licenses/',
+      'licenses/a.html',
+      'lib/macos_arm64/liblitert-lm.dylib',
+    ]);
+  });
+
+  test('a local zip that is not the pinned one is refused by name', () async {
+    final zip = File('${tmp.path}/$gpuArtisanZipName')
+      ..writeAsBytesSync(
+        buildZip({
+          'LICENSE': [1],
+        }),
+      );
+    await expectLater(
+      ensureGpuArtisanCache(
+        abi: 'macos_arm64',
+        entryRoot: Directory('${tmp.path}/entries'),
+        zipRoot: Directory('${tmp.path}/zip'),
+        localZip: zip,
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains(zip.path), contains(gpuArtisanZipSha256)),
+        ),
+      ),
+    );
+    await expectLater(
+      ensureGpuArtisanCache(
+        abi: 'macos_arm64',
+        entryRoot: Directory('${tmp.path}/entries'),
+        zipRoot: Directory('${tmp.path}/zip'),
+        localZip: File('${tmp.path}/missing.zip'),
+      ),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('a failed download says how to build offline, and leaves no temp '
+      'directory', () async {
+    final zipRoot = Directory('${tmp.path}/zip');
+    await expectLater(
+      ensureGpuArtisanCache(
+        abi: 'linux_x64',
+        entryRoot: Directory('${tmp.path}/entries'),
+        zipRoot: zipRoot,
+        download: (url, dest, sha) async =>
+            throw const HttpException('HTTP 404'),
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('HTTP 404'),
+            contains('litertlm_dart.$gpuArtisanZipUserDefine'),
+            contains(gpuArtisanZipUrl.toString()),
+          ),
+        ),
+      ),
+    );
+    expect(zipRoot.listSync(), isEmpty);
+  });
+
+  test(
+    'from the real zip: the library with its pinned bytes, the LICENSE and '
+    'the third-party notices; the zip kept for the next target',
+    () async {
+      final real = File(_realZip!);
+      final zipRoot = Directory('${tmp.path}/zip')..createSync();
+      var downloads = 0;
+      Future<void> fakeDownload(Uri url, File dest, String sha) async {
+        downloads++;
+        real.copySync(dest.path);
+      }
+
+      for (final abi in ['macos_arm64', 'android_arm64']) {
+        final entry = await ensureGpuArtisanCache(
+          abi: abi,
+          entryRoot: Directory('${tmp.path}/entries/$abi'),
+          zipRoot: zipRoot,
+          download: fakeDownload,
+        );
+        final pin = gpuArtisanLibraries[abi]!;
+        final lib = File('${entry.path}/${pin.fileName}');
+        expect(sha256.convert(lib.readAsBytesSync()).toString(), pin.sha256);
+        expect(File('${entry.path}/LICENSE').existsSync(), isTrue);
+        expect(
+          File('${entry.path}/licenses/oss_licenses_index.txt').existsSync(),
+          isTrue,
+        );
+        expect(
+          Directory('${entry.path}/licenses').listSync().length,
+          greaterThan(200),
+        );
+      }
+      expect(downloads, 1, reason: 'the second target reuses the kept zip');
+      // A second build finds the entry complete.
+      final again = await ensureGpuArtisanCache(
+        abi: 'macos_arm64',
+        entryRoot: Directory('${tmp.path}/entries/macos_arm64'),
+        zipRoot: Directory('${tmp.path}/nowhere'),
+        download: (_, _, _) => fail('no download for a complete entry'),
+      );
+      expect(again.path, endsWith(gpuArtisanCacheEntryName('macos_arm64')));
+    },
+    skip: _realZip == null ? 'set LITERTLM_GPU_ARTISAN_ZIP' : false,
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+}

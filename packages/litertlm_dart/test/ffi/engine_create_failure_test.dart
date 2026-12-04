@@ -14,25 +14,41 @@ String _message({
   String? nativeMessage = 'INTERNAL: out of memory',
   int? activationDataType,
   GpuActivationReason? reason,
+  String abi = 'macos_arm64',
 }) => engineCreateFailureMessage(
   backend: backend,
   modelPath: '/m/model.litertlm',
   nativeMessage: nativeMessage,
   activationDataType: activationDataType,
   gpuActivationReason: reason,
+  abi: abi,
 );
 
 void main() {
   group('GPU-artisan build', () {
-    test('is named, with a CompiledModel build as the way out', () {
+    test('is named, with the gpu_artisan define as the way out', () {
       final message = _message(nativeMessage: _artisanRefusal);
-      expect(message, contains('GPU-artisan build'));
-      expect(message, contains('open-source LiteRT-LM runtime'));
-      expect(message, contains('any native platform'));
-      expect(message, contains('CPU/GPU CompiledModel backends'));
-      expect(message, contains('the generic file beside them'));
+      expect(message, contains('GPU_ARTISAN build'));
+      expect(message, contains("not in LiteRT-LM's open source"));
+      expect(
+        message,
+        contains('hooks: user_defines: litertlm_dart: gpu_artisan: true'),
+      );
+      expect(message, contains('no available engine for backend GPU_ARTISAN'));
       expect(message, contains('/m/model.litertlm'));
+      expect(message, isNot(contains('generic file')));
       expect(message, isNot(startsWith('Failed to create engine')));
+    });
+
+    test('names the targets it is bundled on, off them', () {
+      final message = _message(
+        nativeMessage: _artisanRefusal,
+        abi: 'ios_arm64',
+      );
+      expect(message, contains('GPU_ARTISAN build'));
+      expect(message, contains('this is ios_arm64'));
+      expect(message, contains('android_arm64'));
+      expect(message, isNot(contains('user_defines')));
     });
 
     test('gets no float32 hint, whatever ran at float32', () {
@@ -42,7 +58,7 @@ void main() {
           activationDataType: 0,
           reason: reason,
         );
-        expect(message, contains('GPU-artisan build'));
+        expect(message, contains('GPU_ARTISAN build'));
         expect(message, isNot(contains('float32')));
         expect(message, isNot(contains('ActivationDataType')));
       }
@@ -59,7 +75,7 @@ void main() {
         for (final backend in ['gpu', 'cpu', 'npu']) {
           expect(
             _message(backend: backend, nativeMessage: native),
-            contains('GPU-artisan build'),
+            contains('GPU_ARTISAN build'),
           );
         }
       }

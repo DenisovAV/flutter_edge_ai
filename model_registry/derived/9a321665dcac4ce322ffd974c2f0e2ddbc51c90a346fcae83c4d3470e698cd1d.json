@@ -1,0 +1,68 @@
+{
+  "container_version": "1.9.0",
+  "size": 16391646836,
+  "npu_target": null,
+  "llm_metadata_max_num_tokens": 8192,
+  "system_metadata": {
+    "author": "The ODML Authors",
+    "uuid": "520d9443-ea19-4b0d-958e-51e172e84fea",
+    "creation_timestamp": "2026-10-28T08:41:51.385067+00:00"
+  },
+  "sections": [
+    {
+      "data_type": "LlmMetadataProto",
+      "length": 8528
+    },
+    {
+      "data_type": "SP_Tokenizer",
+      "length": 4689013
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_artisan_text_decoder",
+      "backend_constraint": [
+        "gpu_artisan"
+      ],
+      "length": 15781789696,
+      "items": {
+        "model_type": "tf_lite_artisan_text_decoder",
+        "backend_constraint": "gpu_artisan",
+        "gpu_artisan_weights_version": "0.0"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_vision_encoder",
+      "backend_constraint": [
+        "gpu",
+        "cpu"
+      ],
+      "length": 592085488,
+      "items": {
+        "model_type": "tf_lite_vision_encoder",
+        "backend_constraint": "gpu,cpu",
+        "prefer_activation_type": "fp16"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_vision_adapter",
+      "backend_constraint": [
+        "cpu"
+      ],
+      "length": 12994520,
+      "items": {
+        "model_type": "tf_lite_vision_adapter",
+        "backend_constraint": "cpu"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_end_of_vision",
+      "length": 11892,
+      "items": {
+        "model_type": "tf_lite_end_of_vision"
+      }
+    }
+  ]
+}

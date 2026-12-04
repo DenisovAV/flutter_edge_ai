@@ -14,13 +14,29 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import '../runtime/gpu_artisan.dart';
 import 'litert_default_scope.dart';
 import 'litert_lm_runtime_check.dart';
 import 'macos_load_error.dart';
 import 'native_asset_dir.dart';
 import 'windows_std_handles.dart';
 
-/// Opens the LiteRT-LM shared library for the current platform.
+/// Which LiteRT-LM library an engine runs on. Native handles are addresses
+/// into one library's heap and types: every call on an engine, its
+/// conversations and sessions goes to the library that created it, so each
+/// spawned isolate that calls in is told which one to open.
+enum LiteRtLmLibrary {
+  /// This package's build of LiteRT-LM (libLiteRtLm).
+  own,
+
+  /// Google's prebuilt LiteRT-LM C API library, for GPU_ARTISAN bundles
+  /// (runtime/gpu_artisan.dart), bundled only by the `gpu_artisan` define.
+  gpuArtisan,
+}
+
+/// Opens the LiteRT-LM shared library for the current platform: this
+/// package's own build, or Google's for [LiteRtLmLibrary.gpuArtisan]
+/// ([openGpuArtisanLibrary]).
 ///
 /// Top-level so it can be called from a spawned isolate, which cannot capture
 /// `this` or any other non-const closure state.
@@ -36,7 +52,10 @@ import 'windows_std_handles.dart';
 /// (on macOS with a message that names the cause, [openMacOSLiteRtLm]), and
 /// [StateError] when the library under that name is another package's
 /// LiteRT-LM ([checkOwnLiteRtLmBuild]).
-DynamicLibrary openLiteRtLmLibrary() {
+DynamicLibrary openLiteRtLmLibrary([
+  LiteRtLmLibrary library = LiteRtLmLibrary.own,
+]) {
+  if (library == LiteRtLmLibrary.gpuArtisan) return openGpuArtisanLibrary();
   if (Platform.isIOS) {
     const path = '@executable_path/Frameworks/LiteRtLm.framework/LiteRtLm';
     return requireOwnLiteRtLmBuild(DynamicLibrary.open(path), path);
@@ -94,4 +113,58 @@ DynamicLibrary openLiteRtLmLibrary() {
   throw UnsupportedError(
     'LiteRT-LM is not available on ${Platform.operatingSystem}',
   );
+}
+
+/// Where Google's GPU_ARTISAN library is opened from on this platform: by its
+/// bare name in an app (Native Assets put it beside libLiteRtLm, or in a
+/// framework of its own on macOS), by its path among the code assets in a
+/// plain Dart program. Null where it is not bundled.
+String? gpuArtisanLibraryPath({String? assetDir}) {
+  if (!gpuArtisanAbis.contains('${Abi.current()}')) return null;
+  final file = codeAssetFileName(gpuArtisanLibName);
+  if (assetDir != null) return nativeAssetPath(assetDir, file);
+  if (Platform.isMacOS) {
+    return '$gpuArtisanLibName.framework/$gpuArtisanLibName';
+  }
+  return file;
+}
+
+/// Opens Google's prebuilt LiteRT-LM library, which runs GPU_ARTISAN bundles,
+/// and checks its C API version ([requireGpuArtisanBuild]).
+///
+/// Throws [UnsupportedError] on a target it is not bundled for (iOS among
+/// them), and [ArgumentError] naming the `gpu_artisan` define when it does not
+/// load: an app built without the define has none.
+///
+/// Called by the FFI client after its own libraries are open
+/// (`_openNativeLibraries`): on Windows the GPU's shader compiler and Dawn
+/// are then loaded already, and on Linux this package's RTLD_GLOBAL chain;
+/// Google's `.so` binds its own symbols first (DT_SYMBOLIC), and the two
+/// libraries ran side by side, in either order and concurrently, on macOS,
+/// Linux and Windows (2026-12-04).
+DynamicLibrary openGpuArtisanLibrary() {
+  final abi = '${Abi.current()}';
+  final assetDir = liteRtLmOutsideFlutter ? requireNativeAssetDir() : null;
+  final artisanPath = gpuArtisanLibraryPath(assetDir: assetDir);
+  if (artisanPath == null) {
+    throw UnsupportedError(gpuArtisanLibraryMissing(abi: abi));
+  }
+  final DynamicLibrary library;
+  try {
+    if (Platform.isWindows && assetDir != null) {
+      loadWindowsAssetWithItsDirectory(artisanPath);
+    }
+    library = Platform.isWindows
+        ? openBundledWindowsLibrary(artisanPath)
+        : DynamicLibrary.open(artisanPath);
+  } on ArgumentError catch (e) {
+    throw ArgumentError(
+      gpuArtisanLibraryMissing(
+        abi: abi,
+        path: artisanPath,
+        loaderError: '${e.message}',
+      ),
+    );
+  }
+  return requireGpuArtisanBuild(library, artisanPath);
 }

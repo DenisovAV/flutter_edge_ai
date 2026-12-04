@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 // The hook's helpers live in lib/src/hook/, not hook/src/: pub.dev accepts
 // only hook/build.dart under hook/ ("Hook files are experimental").
 import 'package:litertlm_dart/src/hook/download.dart';
+import 'package:litertlm_dart/src/hook/gpu_artisan_runtime.dart';
 import 'package:litertlm_dart/src/hook/legacy_user_defines.dart';
 import 'package:litertlm_dart/src/hook/macos_companions.dart';
 import 'package:litertlm_dart/src/hook/macos_stager_stub.dart';
@@ -13,6 +14,7 @@ import 'package:litertlm_dart/src/hook/mediatek_runtime.dart';
 import 'package:litertlm_dart/src/hook/qairt_linux.dart';
 import 'package:litertlm_dart/src/hook/qnn_runtime.dart';
 import 'package:litertlm_dart/src/hook/unsupported_target.dart';
+import 'package:litertlm_dart/src/runtime/gpu_artisan.dart';
 import 'package:litertlm_dart/src/runtime/native_release.dart';
 import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 import 'package:hooks/hooks.dart';
@@ -922,6 +924,21 @@ Future<void> _processBundle({
     }
   }
 
+  // Google's GPU_ARTISAN library, for an app that asked for it: bundled by
+  // the flag, never because a cache holds it.
+  if (readBoolUserDefine(
+    _defines[gpuArtisanUserDefine],
+    gpuArtisanUserDefine,
+    package: _defines.packageOf(gpuArtisanUserDefine),
+  )) {
+    await _registerGpuArtisan(
+      input: input,
+      output: output,
+      targetAbi: targetAbi,
+      stage: stage,
+    );
+  }
+
   output.dependencies.add(prebuiltDir);
   output.dependencies.addAll(consumed);
   // And the branch that did NOT win. The entries above describe the directory
@@ -974,6 +991,68 @@ void _registerBundledNpuStack({
       ),
     );
   }
+}
+
+// ============================================================================
+// Opt-in GPU_ARTISAN library (Google's prebuilt LiteRT-LM C API)
+// ============================================================================
+
+/// Registers Google's prebuilt LiteRT-LM library for [targetAbi], for an app
+/// that set `gpu_artisan`, from the release zip via the cache
+/// (gpu_artisan_runtime.dart). A target the zip has no library for is said,
+/// not failed: an app that also builds iOS keeps building there.
+Future<void> _registerGpuArtisan({
+  required BuildInput input,
+  required BuildOutputBuilder output,
+  required String targetAbi,
+  required Uri Function(Uri) stage,
+}) async {
+  final pin = gpuArtisanLibraries[targetAbi];
+  if (pin == null) {
+    stderr.writeln(
+      '[$_packageName] $gpuArtisanUserDefine: Google\'s GPU_ARTISAN library is '
+      'bundled on ${gpuArtisanAbis.join(', ')} only; nothing to bundle for '
+      '$targetAbi.',
+    );
+    return;
+  }
+  final dir = await _ensureGpuArtisanRuntime(input, output, targetAbi);
+  output.assets.code.add(
+    CodeAsset(
+      package: _packageName,
+      name: 'src/native/$gpuArtisanLibName',
+      linkMode: DynamicLoadingBundled(),
+      file: stage(dir.uri.resolve(pin.fileName)),
+    ),
+  );
+  stderr.writeln(
+    '[$_packageName] $gpuArtisanUserDefine: bundling Google\'s prebuilt '
+    'LiteRT-LM $gpuArtisanLiteRtLmVersion C API library for $targetAbi '
+    '(Apache-2.0; LICENSE and licenses/ in ${dir.path}).',
+  );
+}
+
+/// The cache entry holding [abi]'s library ([ensureGpuArtisanCache]), from
+/// the app's local zip ([gpuArtisanZipUserDefine]) when it names one.
+Future<Directory> _ensureGpuArtisanRuntime(
+  BuildInput input,
+  BuildOutputBuilder output,
+  String abi,
+) async {
+  final rawZip = _defines[gpuArtisanZipUserDefine];
+  if (rawZip != null && rawZip is! String) {
+    throw FormatException(
+      'hooks.user_defines.${_defines.packageOf(gpuArtisanZipUserDefine)}.$gpuArtisanZipUserDefine must be a path string',
+    );
+  }
+  final localZip = _defines.path(gpuArtisanZipUserDefine);
+  if (localZip != null) output.dependencies.add(localZip);
+  return ensureGpuArtisanCache(
+    abi: abi,
+    entryRoot: _npuCacheRoot(input, 'gpu_artisan', abi),
+    zipRoot: _npuCacheRoot(input, 'gpu_artisan', 'zip'),
+    localZip: localZip == null ? null : File.fromUri(localZip),
+  );
 }
 
 // ============================================================================

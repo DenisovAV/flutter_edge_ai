@@ -314,6 +314,9 @@ void _llmModel(
           ..writeln('  npuTarget: ${_npuTarget(npu)},')
           ..writeln('  requiredMaxTokens: $fixed,');
       }
+      if (!web && _isGpuArtisan(derived[file['sha256']])) {
+        out.writeln('  gpuArtisan: true,');
+      }
       _writeWithheld(out, v);
       out
         ..writeln(');')
@@ -539,6 +542,9 @@ List<String> _textBackends(
     return null;
   }
 
+  // A GPU_ARTISAN text decoder runs on the GPU only, through Google's
+  // prebuilt library (litertlm_dart runtime/gpu_artisan.dart).
+  if (section(_gpuArtisanSection) != null) return const ['gpu'];
   final text = section('tf_lite_prefill_decode');
   if (section('tf_lite_aux') != null || text?['npu_target'] != null) {
     return const ['npu'];
@@ -553,6 +559,15 @@ List<String> _textBackends(
       if (declared.contains(b)) b,
   ];
 }
+
+/// The text model section only LiteRT-LM's GPU artisan executor runs.
+const _gpuArtisanSection = 'tf_lite_artisan_text_decoder';
+
+/// Whether the file's text model is a [_gpuArtisanSection].
+bool _isGpuArtisan(Map<String, Object?>? facts) =>
+    (facts?['sections'] as List? ?? const []).any(
+      (s) => (s as Map<String, Object?>)['model_type'] == _gpuArtisanSection,
+    );
 
 const _stampVendor = {
   'qualcomm': 'Qualcomm',

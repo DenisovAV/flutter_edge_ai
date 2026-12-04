@@ -1,0 +1,36 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added on 2026-12-04 by hand from the Hugging Face API.
+id: gemma-4-26b-a4b-it
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: Gemma 4 26B A4B
+family: gemma4
+arch_class: moe
+license: apache-2.0
+license_url: https://www.apache.org/licenses/LICENSE-2.0
+model_type: gemma4
+capabilities:
+  image: true
+  audio: false
+  function_calls: true
+  thinking: true
+runtime:
+  # The bundle's LlmMetadata.max_num_tokens (derived/9a321665….json).
+  max_tokens: 8192
+  preferred_backend: gpu
+variants:
+# A GPU_ARTISAN build: its text model is a tf_lite_artisan_text_decoder,
+# which runs only through Google's prebuilt LiteRT-LM library, bundled by
+# `hooks: user_defines: litertlm_dart: gpu_artisan: true` on Android arm64,
+# Linux x64 and arm64, macOS arm64 and Windows x64 (not iOS). Run through
+# litertlm_dart on a Mac mini M5 Pro (Metal) on 2026-12-04: text, tool calls
+# (auto), a JSON response format and a stopped turn.
+- slug: gpu
+  file_type: litertlm
+  file:
+    repo: litert-community/gemma-4-26B-A4B-it-litert-lm
+    revision: 47cb26910fef6709504358c0f8129ccd1175a4d7
+    path: gemma-4-26B-A4B-it-gpu.litertlm
+    sha256: 9a321665dcac4ce322ffd974c2f0e2ddbc51c90a346fcae83c4d3470e698cd1d
+    size: 16391646836
+    install_filename: gemma-4-26B-A4B-it-gpu.litertlm

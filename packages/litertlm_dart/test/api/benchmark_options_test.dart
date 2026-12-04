@@ -93,6 +93,7 @@ class _Host extends EngineHost {
     required NpuDispatch? npuDispatch,
     required LiteRtLmLogLevel? nativeLogLevel,
     BenchmarkTokens? benchmarkTokens,
+    LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {}
 }
 

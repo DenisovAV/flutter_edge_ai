@@ -45,8 +45,9 @@ const _withheld = <String, Set<PreferredBackend>>{
     PreferredBackend.gpu,
     PreferredBackend.npu,
   },
-  // GPU-artisan builds: the loader reads them as gpu,cpu, and LiteRT-LM's
-  // open-source runtime has no engine for them.
+  // GPU_ARTISAN builds the registry withholds: the loader runs them on the
+  // GPU through Google's library (the gpu_artisan define), and neither has
+  // been run there.
   'gemma-4-e2b-it/gpu': {
     PreferredBackend.cpu,
     PreferredBackend.gpu,

@@ -49,6 +49,18 @@ const BOS_TOKEN = 2;
 const EOS_TOKEN = 1;
 const PAD_TOKEN = 0;
 
+/**
+ * The WebGPU compile. Precision is fp32, never the runtime's default:
+ * @litertjs/core 2.6.0 compiles in fp16 whenever the device has shader-f16,
+ * and in fp16 EmbeddingGemma 300M and Gecko 110M return all-NaN (Intel D3D12)
+ * or all-zero/NaN (Apple Metal) vectors with no error. fp32 gives 2.5.3's
+ * vectors on Metal, Intel Panther Lake and Lunar Lake and a Tesla T4
+ * (google-ai-edge/LiteRT#12554).
+ */
+function webGpuCompileOptions() {
+  return { accelerator: 'webgpu', gpuOptions: { precision: 'fp32' } };
+}
+
 // ============================================================================
 // Global State
 // ============================================================================
@@ -147,9 +159,7 @@ async function loadLiteRTModel(modelPath, wasmPath = '/node_modules/@litertjs/co
     try {
       console.log('[LiteRT] Attempting to compile model with WebGPU...');
       askedAccelerator = 'webgpu';
-      tfliteModel = await loadAndCompile(modelPath, {
-        accelerator: 'webgpu',
-      });
+      tfliteModel = await loadAndCompile(modelPath, webGpuCompileOptions());
       // Deliberately NOT "compiled with WebGPU successfully". LiteRT.js can
       // hand back a model it quietly recompiled for WASM: when a webgpu build
       // is not fully accelerated it either partially delegates to WASM (JSPI

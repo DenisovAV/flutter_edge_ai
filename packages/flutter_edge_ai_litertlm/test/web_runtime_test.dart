@@ -42,6 +42,31 @@ void main() {
     );
   });
 
+  // @litertjs/core 2.6.0 compiles WebGPU in fp16 when the device has
+  // shader-f16, and EmbeddingGemma 300M and Gecko then embed to all-NaN or
+  // all-zero vectors without an error (google-ai-edge/LiteRT#12554). The
+  // source asks for fp32 (tool/web_build, `npm test` holds the source); this
+  // holds the file that ships, so a bundle rebuilt from an older source or
+  // copied from an older release fails here, not in a user's browser.
+  test('the shipped bundle compiles WebGPU at fp32', () {
+    final bundle = File('web/litert_embeddings.js');
+    if (!bundle.existsSync()) {
+      markTestSkipped('no web/litert_embeddings.js — running outside the repo');
+      return;
+    }
+    final fp32WebGpu = RegExp(
+      r'''accelerator:\s*["']webgpu["'],\s*'''
+      r'''gpuOptions:\s*\{\s*precision:\s*["']fp32["']\s*\}''',
+    );
+    expect(
+      fp32WebGpu.allMatches(bundle.readAsStringSync()),
+      hasLength(1),
+      reason:
+          'web/litert_embeddings.js must compile WebGPU with '
+          "gpuOptions: {precision: 'fp32'}; rebuild it from tool/web_build.",
+    );
+  });
+
   test('the default points at the pinned release', () {
     expect(
       LiteRtWebRuntime.wasmPath,

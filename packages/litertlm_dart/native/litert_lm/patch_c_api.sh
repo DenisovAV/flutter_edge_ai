@@ -19,6 +19,8 @@
 # 31. FunctionGemma: tool-call arguments in the declared order under LLGuidance
 # 34. Android OpenCL: a work group that does not fit the compiled kernel fails
 #     at engine create, and the create is retried with a lower limit
+# 35. ML Drift: a serialized inference context is verified with a table limit
+#     scaled to its size, so large graphs restore from the program cache
 #
 # v0.20.0 migration: sections 15, 22, 24 and 27 are anchors only now (upstream
 # a48771d2, 9738e180, e0dcad4e and 3db1cfd0ab ship what they patched); section
@@ -1325,5 +1327,75 @@ if ! grep -q 'flutter_edge_ai_kernel_work_group_cap()' "$DIR/c/engine.cc"; then
   exit 1
 fi
 fi
+
+# ---------------------------------------------------------------------------
+# Section 35 (native-v0.20.0-b, every platform): ML Drift verifies a cached
+# inference context with flatbuffers' default Verifier options, which accept at
+# most 1,000,000 tables. A context of tens of thousands of GPU nodes holds more
+# (Qwen3.5 0.8B/2B, LiteRT-LM 0.19-era exports: 10 of 12 subgraphs, 82-142 MB
+# each for the 2B int8 file), so every restore fails with "Deserialization
+# failed: DATA_LOSS", the graph is compiled again at every engine creation and
+# SerializationProgramCache::Insert appends the new copy to the program-cache
+# file, which never reclaims the old one (measured on native-v0.20.0, macOS
+# Metal: 967 MB to 1.92 GB per creation; Adreno 616: 1.87 to 2.33 GB, 383 s
+# each). LiteRT-LM #4178 (open); ML Drift main fad4e43 (2026-12-03) unchanged.
+# patches/ml_drift_verifier_table_limit.patch (ml_drift archive) adds
+# ml_drift/common/flatbuffer_verifier.h, whose InferenceContextVerifierOptions
+# keeps the defaults but raises max_tables to max(1,000,000, size / 4) (each
+# table starts with a 4-byte vtable offset, so a buffer of N bytes holds at
+# most N / 4 tables, and verification stays linear in N), and uses it at the
+# five places that verify a serialized context: RestoreDeserialized for
+# OpenCL, OpenGL, Metal and WebGPU, and the OpenCL GetInOutRefs. Depth,
+# alignment and size checks are unchanged. Not the CL compiled-program cache
+# (program_cache.cc), which holds kernel binaries, not the graph.
+# Runs after section 34, which queues its own ML Drift patch on Android: ours
+# joins that list, or starts one.
+# ---------------------------------------------------------------------------
+VT_SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+python3 << 'PYEOF' || exit 1
+import os, re
+ws = os.environ['WORKSPACE_FILE']
+c = open(ws).read()
+def fail(msg):
+    raise SystemExit("  ERROR: section 35: " + msg)
+want = 'e9229fa80c4a99f1855721aec8282f7f4ce86fe4'
+m = re.search(r'^ML_DRIFT_COMMIT = "([0-9a-f]+)"', c, re.M)
+if not m:
+    fail("ML_DRIFT_COMMIT is not in WORKSPACE")
+if m.group(1) != want:
+    fail(f"ML_DRIFT_COMMIT is {m.group(1)}, the patch is written for {want}; "
+         "re-create patches/ml_drift_verifier_table_limit.patch against the new pin "
+         "(or drop the section if upstream verifies with a size-scaled table limit)")
+anchor = '    name = "ml_drift",\n'
+if c.count(anchor) != 1:
+    fail("the ml_drift http_archive is not in WORKSPACE")
+entry = '"//:flutter_gemma_ml_drift_verifier_table_limit.patch"'
+start = c.index(anchor)
+end = c.find('\n)', start)
+block = c[start:end]
+if entry in block:
+    print("  SKIP: section 35: ml_drift archive already queues its patch")
+else:
+    if entry in c:
+        fail(f"{entry} is in WORKSPACE outside the ml_drift archive")
+    pm = re.search(r'    patches = \[(.*?)\],\n', block, re.S)
+    if pm:
+        if 'patch_args = ["-p1"]' not in block:
+            fail("the ml_drift archive has patches without patch_args = [\"-p1\"]")
+        new_block = block[:pm.end(1)] + ', ' + entry + block[pm.end(1):]
+    else:
+        if 'patch_args' in block:
+            fail("the ml_drift archive has patch_args but no patches list")
+        new_block = block.replace(anchor, anchor + '    patches = [' + entry + '],\n'
+                                  '    patch_args = ["-p1"],\n', 1)
+    c = c[:start] + new_block + c[end:]
+    open(ws, 'w').write(c)
+    print("  OK: section 35: ml_drift archive applies patches/ml_drift_verifier_table_limit.patch")
+start = c.index(anchor)
+if entry not in c[start:c.find('\n)', start)]:
+    fail(f"the ml_drift archive does not list {entry}")
+PYEOF
+cp "$VT_SRC_DIR/patches/ml_drift_verifier_table_limit.patch" \
+  "$DIR/flutter_gemma_ml_drift_verifier_table_limit.patch"
 
 echo "Patch complete."

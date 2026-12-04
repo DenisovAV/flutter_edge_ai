@@ -473,19 +473,18 @@ rebuilds its session, while `fullHistory` keeps every message.
 `chat.contextWindow` (experimental) says what the model still holds: `start` is
 the first index of `history` it holds, `messages` is `history[start..]` and
 `forgotten` is what came before; `start` is `null` when the engine cannot say
-(llama and Chrome's Prompt API). To restore a window after the process died,
-save its `history` (with `MessageTranscriptCodec`) and `start`, open the chat
-again with the same `systemInstruction` and tools, and call
+(llama and the browser's Prompt API). To restore a window after the process
+died, save its `history` (with `MessageTranscriptCodec`) and `start`, open the
+chat again with the same `systemInstruction` and tools, and call
 `clearHistory(replayHistory: history.sublist(start ?? 0))`.
 Reading `chat.contextWindow` throws what the engine's hooks throw.
-`chat.contextWindowChanges` sends a snapshot each time `start` moves (a trim, a
-single-turn model's reset, `clearHistory`, or a value the engine reports),
-synchronously and before the call that caused it completes; `clearHistory` sends
-one only when `start` ends up elsewhere than it was before the call, once after
-a replay. It never throws: a failed read is printed and sends no event. A
-listener must not call back into the chat. `openChat(systemInstruction:)` stays
-outside the history and is never trimmed; `addQueryChunk`'s `prefix` flag no
-longer pins a message.
+`chat.contextWindowChanges` is an asynchronous broadcast stream with a snapshot
+after each trim that dropped messages, each single-turn model's reset and each
+completed `clearHistory` (also when `start` stays 0), its `kind` saying which;
+nothing is sent while `start` is unknown. What a trim dropped is the previous
+snapshot's `start` to this one's. `openChat(systemInstruction:)` stays outside
+the history and is never trimmed; `addQueryChunk`'s `prefix` flag no longer
+pins a message.
 
 ### Decide (experimental)
 

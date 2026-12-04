@@ -249,7 +249,7 @@ void main() {
     );
 
     test('openChat reports core\'s own context window start, except on the '
-        'web, where Chrome evicts by itself', () async {
+        'web, where the browser evicts by itself', () async {
       final model = await newModel();
       final chat = await model.openChat();
       await chat.addQuery(const Message(text: 'hi', isUser: true));

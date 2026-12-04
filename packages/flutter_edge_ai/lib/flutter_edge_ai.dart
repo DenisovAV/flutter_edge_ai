@@ -152,7 +152,6 @@ export 'src/utils/edge_ai_log.dart' show EdgeAiLogLevel;
 export 'src/chat.dart'
     show
         ChatContextWindow,
-        ChatContextWindowChange,
         ChatContextWindowChangeKind,
         InferenceChat,
         defaultMaxFunctionBufferLength;

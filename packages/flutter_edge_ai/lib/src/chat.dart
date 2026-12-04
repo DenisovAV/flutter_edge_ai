@@ -311,10 +311,10 @@ class InferenceChat {
   /// Experimental: may change in a minor release while the API settles.
   @experimental
   ChatContextWindow get contextWindow {
-    final history = fullHistory;
+    final read = _readWindow();
     return ChatContextWindow._(
-      history: history,
-      start: _readWindow().start,
+      history: List.unmodifiable(read.history),
+      start: read.start,
       tokens: currentTokens,
       maxTokens: maxTokens,
       change: null,
@@ -364,27 +364,35 @@ class InferenceChat {
   /// Whether the engine's hook warned about an out-of-range start.
   bool _badStartWarned = false;
 
+  /// Whether a failed token count was printed.
+  bool _tokenCountWarned = false;
+
   /// The first index of [history] the model holds, as the engine says (core's
-  /// own value by default; null when unknown), and core's own value. The
-  /// engine's transcript is asked for once. Throws what a hook throws.
-  ({int? start, int? coreStart}) _readWindow() {
+  /// own value by default; null when unknown), core's own value, and the
+  /// history it indexes (what [fullHistory] would copy, from the same read;
+  /// not a copy). The engine's transcript is asked for once. Throws what a
+  /// hook throws.
+  ({int? start, int? coreStart, List<Message> history}) _readWindow() {
     final current = _sessionIfAny;
     final transcript = current == null
         ? null
         : _hooks.history(_engine(current));
-    final historyLength = (transcript ?? _fullHistory).length;
+    final history = transcript ?? _fullHistory;
+    final historyLength = history.length;
     // Core's value: the messages it dropped from the front. A transcript the
     // engine keeps itself is not the list core drops from.
     final core = transcript != null
         ? null
         : _fullHistory.length - _modelHistory.length;
-    if (current == null) return (start: core, coreStart: core);
+    if (current == null) {
+      return (start: core, coreStart: core, history: history);
+    }
     final reported = _hooks.contextWindowStart(
       _engine(current),
       coreStart: core,
     );
     if (reported == null || (reported >= 0 && reported <= historyLength)) {
-      return (start: reported, coreStart: core);
+      return (start: reported, coreStart: core, history: history);
     }
     if (!_badStartWarned) {
       _badStartWarned = true;
@@ -396,15 +404,27 @@ class InferenceChat {
         'chat.',
       );
     }
-    return (start: null, coreStart: core);
+    return (start: null, coreStart: core, history: history);
   }
 
-  /// [currentTokens], or core's own count when the engine cannot be asked
-  /// (a session that is already closed).
+  /// [currentTokens], or core's own count when the engine cannot be asked:
+  /// a session that is already closed throws [StateError]; any other error
+  /// is printed, once per chat. Feeds the change events, which never break a
+  /// turn.
   int _tokensNow() {
     try {
       return currentTokens;
-    } catch (_) {
+    } on StateError {
+      return _currentTokens;
+    } catch (error) {
+      if (!_tokenCountWarned) {
+        _tokenCountWarned = true;
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai] WARNING: InferenceChat could not read the token '
+          'count ($error); its own estimate is used. Shown once per chat.',
+        );
+      }
       return _currentTokens;
     }
   }
@@ -434,17 +454,21 @@ class InferenceChat {
       final previous = _lastStart;
       _lastStart = start;
       if (start == previous || !_windowController.hasListener) return;
-      final history = fullHistory;
       final reported = start != read.coreStart;
       final effective = reported
           ? ChatContextWindowChangeKind.engineReported
           : (kind ?? ChatContextWindowChangeKind.engineReported);
-      // The range exists only when the start moved forward from a known one:
-      // a clear moves it back, an unknown one has no range.
-      final moved = previous != null && start != null && start > previous;
+      // The range exists only when the start moved forward from a known one
+      // within the same history: a clear starts a new history, whose indices
+      // are not the old one's, and an unknown start has no range.
+      final moved =
+          kind != ChatContextWindowChangeKind.cleared &&
+          previous != null &&
+          start != null &&
+          start > previous;
       _windowController.add(
         ChatContextWindow._(
-          history: history,
+          history: List.unmodifiable(read.history),
           start: start,
           tokens: _tokensNow(),
           maxTokens: maxTokens,
@@ -2159,6 +2183,15 @@ class InferenceChat {
   /// it when given. A replay that throws does not leave a partly staged
   /// conversation: the chat starts over on another new session, empty, and
   /// the error is rethrown.
+  ///
+  /// Sends one event to [contextWindowChanges] when the window start ends up
+  /// elsewhere than it was before the call: after the replay when there is
+  /// one (none for the replayed messages), and also when the new session or
+  /// the recovery fails, unless the engine cannot be read then. Its kind is
+  /// [ChatContextWindowChangeKind.cleared], or
+  /// [ChatContextWindowChangeKind.engineReported] when the engine reports a
+  /// start that is not core's. Its snapshot has no dropped range: the old
+  /// history's indices are not the new one's.
   Future<void> clearHistory({List<Message>? replayHistory}) async {
     _ensureWindowBaseline();
     final tokensBefore = _tokensNow();
@@ -2686,8 +2719,10 @@ final class ChatContextWindowChange {
 
   /// `history[droppedStart, droppedEnd)` left the window, as indices of the
   /// snapshot's [ChatContextWindow.history]. Null when no range of it did:
-  /// for [ChatContextWindowChangeKind.cleared] (the history itself was
-  /// replaced), and when the start was or became unknown or moved back.
+  /// after [InferenceChat.clearHistory] (the history itself was replaced),
+  /// whether the event says [ChatContextWindowChangeKind.cleared] or the
+  /// engine reported the new start, and when the start was or became unknown
+  /// or moved back.
   final int? droppedStart;
 
   /// See [droppedStart].

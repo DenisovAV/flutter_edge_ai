@@ -4,6 +4,7 @@
 // it is sent. One token per character, so every number below is a length.
 // Turns run streamed unless a test says otherwise.
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -1277,6 +1278,31 @@ void main() {
         expect(_watchOf(chat).events, isEmpty);
       });
 
+      test(
+        'a start the engine moves forward across a clear has no range',
+        () async {
+          final hooks = _MoveHooks();
+          final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+          await chat.addQuery(const Message(text: 'u', isUser: true));
+          final watch = _watchOf(chat);
+          expect(watch.events, isEmpty, reason: 'start 0 throughout');
+          hooks.reported = 2;
+          await chat.clearHistory(
+            replayHistory: const [
+              Message(text: 'm1', isUser: true),
+              Message(text: 'm2'),
+              Message(text: 'm3', isUser: true),
+            ],
+          );
+          final event = watch.events.single;
+          expect(event.start, 2);
+          expect(dropped(event), [
+            null,
+            null,
+          ], reason: 'indices of another history');
+        },
+      );
+
       test('a clear whose new session fails still says cleared', () async {
         final (chat, _) = await trimmable(260);
         await _reply(chat); // trims after the reply: start 1
@@ -1913,6 +1939,23 @@ void main() {
         expect(hooks.historyCalls, 1);
       });
 
+      test('an event and contextWindow read the transcript once: history and '
+          'start come from the same read', () async {
+        final hooks = _GrowingHooks();
+        final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+        final watch = _watchOf(chat);
+        var calls = hooks.historyCalls;
+        await chat.addQuery(const Message(text: 'u', isUser: true));
+        expect(hooks.historyCalls, calls + 1);
+        final event = watch.events.single;
+        expect(event.start, event.history.length - 1);
+
+        calls = hooks.historyCalls;
+        final window = chat.contextWindow;
+        expect(hooks.historyCalls, calls + 1);
+        expect(window.start, window.history.length - 1);
+      });
+
       test('a hook that throws does not break the turn; reading the window '
           'throws', () async {
         final lines = <String>[];
@@ -2064,7 +2107,12 @@ void main() {
           expect(watch.problems, isEmpty);
           final event = watch.events.single;
           expect(event.start, 2);
-          expect(dropped(event), [1, 2], reason: 'from what it was before');
+          // A clear starts a new history, whose indices are not the old one's.
+          expect(
+            dropped(event),
+            name == 'clearHistory' ? [null, null] : [1, 2],
+            reason: 'from what it was before',
+          );
         });
       }
     });
@@ -2130,6 +2178,45 @@ void main() {
           (c) => c.generateChatResponseAsync().drain<void>(),
         );
       });
+
+      for (final (name, error, printed) in [
+        (
+          'a closed session (StateError): core\'s count, quietly',
+          StateError('closed'),
+          false,
+        ),
+        (
+          'any other failure: core\'s count, printed',
+          UnsupportedError('x'),
+          true,
+        ),
+      ]) {
+        test('a count that fails: $name', () async {
+          final lines = <String>[];
+          await runZoned(
+            () async {
+              final hooks = _FailingCountHooks();
+              final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+              await chat.addQuery(const Message(text: 'u', isUser: true));
+              await _reply(chat);
+              hooks.error = error;
+              // Read only for the event's tokensBefore; the clear goes on.
+              await chat.clearHistory();
+              await chat.clearHistory();
+              expect(chat.fullHistory, isEmpty);
+              hooks.error = null;
+            },
+            zoneSpecification: ZoneSpecification(
+              print: (_, _, _, line) => lines.add(line),
+            ),
+          );
+          expect(
+            lines.where((l) => l.contains('could not read the token count')),
+            hasLength(printed ? 1 : 0),
+            reason: 'printed once per chat',
+          );
+        });
+      }
     });
 
     group('a closed chat reads nothing from the engine', () {
@@ -2200,21 +2287,25 @@ void main() {
     });
 
     test('nobody listening: no copy of the history per message', () async {
-      final chat = _CountingChat(
-        sessionCreator: () async => _Session('bb'),
-        maxTokens: 10,
-      );
-      await chat.initSession();
-      final before = chat.copies;
-      await chat.addQuery(const Message(text: 'aa', isUser: true));
-      await chat.generateChatResponse(); // 4 of 10
-      expect(chat.copies, before);
+      final transcript = _CopyCountingList();
+      final hooks = _MoveHooks(transcript: transcript);
+      final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+      await _watchOf(chat).cancel();
+      transcript.copies = 0;
+      for (final reported in [0, 1, 1]) {
+        hooks.reported = reported;
+        transcript.add(Message(text: 'm$reported', isUser: true));
+        await chat.addQuery(const Message(text: 'u', isUser: true));
+      }
+      expect(transcript.copies, 0, reason: 'a moved start, nobody listening');
       // With a listener and an event, the snapshot is the one copy.
       final seen = <ChatContextWindow>[];
-      chat.contextWindowChanges.listen(seen.add);
-      await chat.addQuery(Message(text: 'x' * 7, isUser: true)); // trims
+      final sub = chat.contextWindowChanges.listen(seen.add);
+      hooks.reported = 2;
+      await chat.addQuery(const Message(text: 'u', isUser: true));
       expect(seen, hasLength(1));
-      expect(chat.copies, before + 1);
+      expect(transcript.copies, 1);
+      await sub.cancel();
     });
 
     group('the stream', () {
@@ -2291,8 +2382,6 @@ final class _QueueHooks extends ChatTurnHooks {
       Future.value();
 }
 
-/// Hooks for a session that keeps the transcript itself; core still queues
-/// the messages.
 /// Counts how often core asks for the engine's transcript and its start.
 base class _CountingHooks extends ChatTurnHooks {
   var historyCalls = 0;
@@ -2314,6 +2403,8 @@ base class _CountingHooks extends ChatTurnHooks {
   }
 }
 
+/// Hooks for a session that keeps the transcript itself; core still queues
+/// the messages.
 final class _TranscriptHooks extends ChatTurnHooks {
   @override
   List<Message>? history(InferenceModelSession session) => const [];
@@ -2423,16 +2514,66 @@ final class _MoveHooks extends ChatTurnHooks {
   }
 }
 
-/// A chat that counts the copies of its history it makes.
-final class _CountingChat extends InferenceChat {
-  _CountingChat({required super.sessionCreator, required super.maxTokens})
-    : super(tokenBuffer: 0);
-
-  int copies = 0;
+/// Hooks whose engine keeps a transcript one message longer at every ask
+/// and reports the start as its last index, so a start and a history read
+/// apart from each other disagree.
+final class _GrowingHooks extends ChatTurnHooks {
+  var historyCalls = 0;
 
   @override
-  List<Message> get fullHistory {
+  List<Message>? history(InferenceModelSession session) {
+    historyCalls++;
+    return [
+      for (var i = 0; i < historyCalls; i++)
+        Message(text: 'm$i', isUser: i.isEven),
+    ];
+  }
+
+  @override
+  int? contextWindowStart(
+    InferenceModelSession session, {
+    required int? coreStart,
+  }) => historyCalls - 1;
+}
+
+/// A transcript that counts the times it is read whole (a copy); its length
+/// alone is not counted.
+final class _CopyCountingList extends ListBase<Message> {
+  final _messages = <Message>[];
+  var copies = 0;
+
+  @override
+  int get length => _messages.length;
+
+  @override
+  set length(int value) => _messages.length = value;
+
+  @override
+  Message operator [](int index) {
+    if (index == 0) copies++;
+    return _messages[index];
+  }
+
+  @override
+  void operator []=(int index, Message value) => _messages[index] = value;
+
+  @override
+  void add(Message element) => _messages.add(element);
+
+  @override
+  Iterator<Message> get iterator {
     copies++;
-    return super.fullHistory;
+    return _messages.iterator;
+  }
+}
+
+/// Hooks whose token count throws [error] while it is set.
+final class _FailingCountHooks extends ChatTurnHooks {
+  Object? error;
+
+  @override
+  int? tokenCount(InferenceModelSession session) {
+    if (error case final e?) throw e;
+    return null;
   }
 }

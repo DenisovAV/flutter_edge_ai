@@ -911,11 +911,13 @@ hooks:
       gpu_artisan: true        # Google's prebuilt LiteRT-LM, for GPU_ARTISAN bundles
 ```
 
-`gpu_artisan` bundles Google's prebuilt LiteRT-LM 0.20.1 C API library
-(`litert_lm_c_api-1.1.0.zip` from the LiteRT-LM release, sha256-pinned,
-Apache-2.0 with its third-party notices, which the hook keeps beside the
-cached library) on Android arm64, Linux x64 and arm64, macOS arm64 and
-Windows x64. A bundle whose text model is a `tf_lite_artisan_text_decoder`
+`gpu_artisan` bundles Google's prebuilt LiteRT-LM 0.20.1 library from the
+LiteRT-LM release, sha256-pinned, Apache-2.0 with its third-party notices,
+which the hook keeps beside the cached library: from
+`litert_lm_c_api-1.1.0.zip` on Android arm64, Linux x64 and arm64, macOS
+arm64 and Windows x64, and from `CLiteRTLM.xcframework.zip` on iOS (device
+and Apple-silicon simulator, relabelled to minos 13.0 as this package's other
+iOS libraries are; the Swift runtime it links is the system's). A bundle whose text model is a `tf_lite_artisan_text_decoder`
 (litert-community's `*-gpu.litertlm`, Gemma 4 26B A4B among them) runs only
 on LiteRT-LM's GPU artisan executor, which is not in LiteRT-LM's open source;
 such a bundle loads through that library, on `Backend.gpu()` only, and every
@@ -923,7 +925,8 @@ other bundle stays on this package's build. Without the define it is refused
 with the line to add. On it a tool choice other than auto is refused, a
 stopped turn is rebuilt from the history instead of rewound, and Gemma 4's
 float32 rule above 2,048 tokens is not applied. `gpu_artisan_zip: <path>`
-builds offline from a local copy of the zip.
+and `gpu_artisan_ios_zip: <path>` build offline from local copies of the
+zips.
 
 `macos_companions`, read up to litertlm_dart 0.19.1+4, is obsolete and
 ignored, with a warning. A define under the old key, which 0.19.x still read

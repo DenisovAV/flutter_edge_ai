@@ -22,9 +22,10 @@ variants:
 # A GPU_ARTISAN build: its text model is a tf_lite_artisan_text_decoder,
 # which runs only through Google's prebuilt LiteRT-LM library, bundled by
 # `hooks: user_defines: litertlm_dart: gpu_artisan: true` on Android arm64,
-# Linux x64 and arm64, macOS arm64 and Windows x64 (not iOS). Run through
-# litertlm_dart on a Mac mini M5 Pro (Metal) on 2026-12-04: text, tool calls
-# (auto), a JSON response format and a stopped turn.
+# iOS, Linux x64 and arm64, macOS arm64 and Windows x64. Not run on an
+# iPhone: the file is 16.4 GB, and an iPhone 17 Pro allows a process 6.6 GB.
+# Run through litertlm_dart on a Mac mini M5 Pro (Metal) on 2026-12-04: text,
+# tool calls (auto), a JSON response format and a stopped turn.
 - slug: gpu
   file_type: litertlm
   file:

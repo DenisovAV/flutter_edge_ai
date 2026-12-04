@@ -137,9 +137,10 @@ String? gpuArtisanLibraryPath({String? assetDir}) {
 /// Opens Google's prebuilt LiteRT-LM library, which runs GPU_ARTISAN bundles,
 /// and checks its C API version ([requireGpuArtisanBuild]).
 ///
-/// Throws [UnsupportedError] on a target it is not bundled for (iOS among
-/// them), and [ArgumentError] naming the `gpu_artisan` define when it does not
-/// load: an app built without the define has none.
+/// Throws [UnsupportedError] on a target it is not bundled for (Android
+/// x86_64 among them; iOS is bundled, device and simulator), and
+/// [ArgumentError] naming the `gpu_artisan` define when it does not load: an
+/// app built without the define has none.
 ///
 /// Called by the FFI client after its own libraries are open
 /// (`_openNativeLibraries`): on Windows the GPU's shader compiler and Dawn

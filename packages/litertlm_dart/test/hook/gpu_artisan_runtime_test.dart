@@ -8,9 +8,11 @@ import 'package:test/test.dart';
 
 import 'zip_fixture.dart';
 
-/// Google's zip, when this machine has it (LITERTLM_GPU_ARTISAN_ZIP): the
-/// cache is then written from the real bytes.
+/// Google's zips, when this machine has them (LITERTLM_GPU_ARTISAN_ZIP,
+/// LITERTLM_GPU_ARTISAN_IOS_ZIP): the cache is then written from the real
+/// bytes.
 final _realZip = Platform.environment['LITERTLM_GPU_ARTISAN_ZIP'];
+final _realIosZip = Platform.environment['LITERTLM_GPU_ARTISAN_IOS_ZIP'];
 
 void main() {
   late Directory tmp;
@@ -20,19 +22,25 @@ void main() {
   test(
     'one pinned library per bundled target, named as the loader opens it',
     () {
-      expect(gpuArtisanLibraries.keys.toSet(), gpuArtisanAbis.toSet());
+      expect(gpuArtisanLibraries.keys.toSet(), {
+        ...gpuArtisanAbis,
+        'ios_sim_arm64',
+      });
       for (final MapEntry(key: abi, value: pin)
           in gpuArtisanLibraries.entries) {
         expect(pin.sha256, matches(RegExp(r'^[0-9a-f]{64}$')), reason: abi);
         final os = abi.split('_').first;
         expect(pin.fileName, switch (os) {
           'windows' => '$gpuArtisanLibName.dll',
-          'macos' => 'lib$gpuArtisanLibName.dylib',
+          'macos' || 'ios' => 'lib$gpuArtisanLibName.dylib',
           _ => 'lib$gpuArtisanLibName.so',
         }, reason: abi);
-        expect(pin.entry, startsWith('lib/'), reason: abi);
+        expect(
+          pin.zip,
+          os == 'ios' ? gpuArtisanIosZip : gpuArtisanCApiZip,
+          reason: abi,
+        );
       }
-      expect(gpuArtisanAbis, isNot(contains('ios_arm64')));
       expect(
         gpuArtisanZipUrl.toString(),
         endsWith('/v0.20.1/$gpuArtisanZipName'),
@@ -52,7 +60,7 @@ void main() {
       ),
     );
     expect(
-      () => prepareGpuArtisanLibrary('ios_arm64', Uint8List(0)),
+      () => prepareGpuArtisanLibrary('ios_x64', Uint8List(0)),
       throwsArgumentError,
     );
   });
@@ -179,4 +187,47 @@ void main() {
     skip: _realZip == null ? 'set LITERTLM_GPU_ARTISAN_ZIP' : false,
     timeout: const Timeout(Duration(minutes: 3)),
   );
+
+  test(
+    'from the real iOS zip: each slice relabelled to minos 13.0, the '
+    'LICENSE and the notices beside it',
+    () async {
+      for (final abi in ['ios_arm64', 'ios_sim_arm64']) {
+        final entry = await ensureGpuArtisanCache(
+          abi: abi,
+          entryRoot: Directory('${tmp.path}/entries/$abi'),
+          zipRoot: Directory('${tmp.path}/zip'),
+          localZip: File(_realIosZip!),
+        );
+        final lib = File('${entry.path}/lib$gpuArtisanLibName.dylib');
+        expect(machOMinOs(lib.readAsBytesSync()), 13 << 16, reason: abi);
+        expect(File('${entry.path}/LICENSE').existsSync(), isTrue);
+        expect(File('${entry.path}/oss_licenses.zip').existsSync(), isTrue);
+      }
+    },
+    skip: _realIosZip == null ? 'set LITERTLM_GPU_ARTISAN_IOS_ZIP' : false,
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test('relabelMachOMinOs rewrites only the minos of LC_BUILD_VERSION', () {
+    // mach_header_64 + one LC_BUILD_VERSION (platform 2, minos 15.0).
+    final bytes = Uint8List(32 + 24);
+    ByteData.sublistView(bytes)
+      ..setUint32(0, 0xfeedfacf, Endian.little)
+      ..setUint32(16, 1, Endian.little)
+      ..setUint32(20, 24, Endian.little)
+      ..setUint32(32, 0x32, Endian.little)
+      ..setUint32(36, 24, Endian.little)
+      ..setUint32(40, 2, Endian.little)
+      ..setUint32(44, 15 << 16, Endian.little)
+      ..setUint32(48, 26 << 16, Endian.little);
+    final out = relabelMachOMinOs(bytes, 13 << 16);
+    expect(machOMinOs(out), 13 << 16);
+    expect(machOMinOs(bytes), 15 << 16, reason: 'the input is not changed');
+    final changed = [
+      for (var i = 0; i < out.length; i++)
+        if (out[i] != bytes[i]) i,
+    ];
+    expect(changed, [46]);
+  });
 }

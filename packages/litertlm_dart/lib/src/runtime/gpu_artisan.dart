@@ -27,6 +27,13 @@ const gpuArtisanUserDefine = 'gpu_artisan';
 /// pinned checksum is verified as for a download.
 const gpuArtisanZipUserDefine = 'gpu_artisan_zip';
 
+/// Optional path to a pre-downloaded [gpuArtisanIosZipName], for an iOS
+/// build offline; checked against its pinned checksum.
+const gpuArtisanIosZipUserDefine = 'gpu_artisan_ios_zip';
+
+/// The release asset holding the iOS library (device and simulator slices).
+const gpuArtisanIosZipName = 'CLiteRTLM.xcframework.zip';
+
 /// The LiteRT-LM release Google's library comes from.
 const gpuArtisanLiteRtLmVersion = '0.20.1';
 
@@ -44,11 +51,12 @@ const gpuArtisanLibName = 'LiteRtLmArtisan';
 /// runs.
 const gpuArtisanSectionType = 'tf_lite_artisan_text_decoder';
 
-/// The targets (`Abi.current()` spelling) whose library the zip carries and the hook
-/// bundles. iOS is not among them: Google ships it as a separate
-/// `CLiteRTLM.xcframework`, which this release does not bundle.
+/// The targets (`Abi.current()` spelling) the hook bundles Google's library
+/// for: the C API zip's, and iOS from [gpuArtisanIosZipName] (the device and
+/// the Apple-silicon simulator both report `ios_arm64`).
 const gpuArtisanAbis = [
   'android_arm64',
+  'ios_arm64',
   'linux_arm64',
   'linux_x64',
   'macos_arm64',

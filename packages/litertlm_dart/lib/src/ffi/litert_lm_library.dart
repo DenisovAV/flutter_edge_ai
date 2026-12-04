@@ -121,6 +121,11 @@ DynamicLibrary openLiteRtLmLibrary([
 /// plain Dart program. Null where it is not bundled.
 String? gpuArtisanLibraryPath({String? assetDir}) {
   if (!gpuArtisanAbis.contains('${Abi.current()}')) return null;
+  // Its own framework, by the full path iOS dyld 4 resolves, as LiteRtLm.
+  if (Platform.isIOS) {
+    return '@executable_path/Frameworks/$gpuArtisanLibName.framework/'
+        '$gpuArtisanLibName';
+  }
   final file = codeAssetFileName(gpuArtisanLibName);
   if (assetDir != null) return nativeAssetPath(assetDir, file);
   if (Platform.isMacOS) {

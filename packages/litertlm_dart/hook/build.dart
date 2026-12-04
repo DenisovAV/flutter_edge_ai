@@ -934,7 +934,8 @@ Future<void> _processBundle({
     await _registerGpuArtisan(
       input: input,
       output: output,
-      targetAbi: targetAbi,
+      // The simulator's slice is its own (ios_sim_arm64).
+      targetAbi: os == OS.iOS ? dirName : targetAbi,
       stage: stage,
     );
   }
@@ -1011,8 +1012,8 @@ Future<void> _registerGpuArtisan({
   if (pin == null) {
     stderr.writeln(
       '[$_packageName] $gpuArtisanUserDefine: Google\'s GPU_ARTISAN library is '
-      'bundled on ${gpuArtisanAbis.join(', ')} only; nothing to bundle for '
-      '$targetAbi.',
+      'bundled on ${gpuArtisanLibraries.keys.join(', ')} only; nothing to '
+      'bundle for $targetAbi.',
     );
     return;
   }
@@ -1033,19 +1034,23 @@ Future<void> _registerGpuArtisan({
 }
 
 /// The cache entry holding [abi]'s library ([ensureGpuArtisanCache]), from
-/// the app's local zip ([gpuArtisanZipUserDefine]) when it names one.
+/// the app's local zip ([gpuArtisanZipUserDefine], or
+/// [gpuArtisanIosZipUserDefine] for iOS) when it names one.
 Future<Directory> _ensureGpuArtisanRuntime(
   BuildInput input,
   BuildOutputBuilder output,
   String abi,
 ) async {
-  final rawZip = _defines[gpuArtisanZipUserDefine];
+  final define = gpuArtisanLibraries[abi]!.zip == gpuArtisanIosZip
+      ? gpuArtisanIosZipUserDefine
+      : gpuArtisanZipUserDefine;
+  final rawZip = _defines[define];
   if (rawZip != null && rawZip is! String) {
     throw FormatException(
-      'hooks.user_defines.${_defines.packageOf(gpuArtisanZipUserDefine)}.$gpuArtisanZipUserDefine must be a path string',
+      'hooks.user_defines.${_defines.packageOf(define)}.$define must be a path string',
     );
   }
-  final localZip = _defines.path(gpuArtisanZipUserDefine);
+  final localZip = _defines.path(define);
   if (localZip != null) output.dependencies.add(localZip);
   return ensureGpuArtisanCache(
     abi: abi,

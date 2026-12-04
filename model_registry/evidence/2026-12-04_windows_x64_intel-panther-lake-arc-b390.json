@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-04",
+  "host": "windows_x64",
+  "device": "Intel Panther Lake (Arc B390)",
+  "commit": "53d99e8b4ef43b3e59426ef4d7e7175bf21ed842",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.2",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "ff8da8c4c7757b4d0bbcd40206e6866bcd8fb6fb92dd4a44b0199ebea5b9b95e",
+  "log_sha256": "9d8a8a75dae2d15f721675eabf6457e788ce04c16c3591062f3e72660fcd7d8a",
+  "log_url": null,
+  "cells": {
+    "gemma-4-26b-a4b-it/gpu": {
+      "gpu": [
+        "text",
+        "tool call"
+      ]
+    },
+    "gemma-4-e2b-it/gpu": {
+      "gpu": [
+        "text",
+        "tool call"
+      ]
+    },
+    "gemma-4-e4b-it/gpu": {
+      "gpu": [
+        "text",
+        "tool call"
+      ]
+    }
+  }
+}

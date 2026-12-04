@@ -42,7 +42,7 @@ variants:
   # A GPU_ARTISAN build: its text model is a tf_lite_artisan_text_decoder,
   # which runs only through Google's prebuilt LiteRT-LM library, bundled by
   # `hooks: user_defines: litertlm_dart: gpu_artisan: true`. Text and tool
-  # calls ran on macOS Metal on 2026-12-04
+  # calls ran on macOS Metal and Windows Arc on 2026-12-04
   # (litertlm_gpu_artisan_test.dart). The file has no vision or audio
   # encoder.
   capabilities:

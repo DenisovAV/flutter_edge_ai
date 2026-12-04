@@ -4425,7 +4425,9 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-04_windows_x64_intel-panther-lake-arc-b390.json",
+        "note": "Intel Panther Lake (Arc B390), 2026-12-04, flutter_edge_ai_litertlm 1.22.2"
        },
        "cpu": {
         "status": "refused",
@@ -4591,7 +4593,9 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-04_windows_x64_intel-panther-lake-arc-b390.json",
+        "note": "Intel Panther Lake (Arc B390), 2026-12-04, flutter_edge_ai_litertlm 1.22.2"
        },
        "cpu": {
         "status": "refused",
@@ -4946,7 +4950,9 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-04_windows_x64_intel-panther-lake-arc-b390.json",
+        "note": "Intel Panther Lake (Arc B390), 2026-12-04, flutter_edge_ai_litertlm 1.22.2"
        },
        "cpu": {
         "status": "refused",

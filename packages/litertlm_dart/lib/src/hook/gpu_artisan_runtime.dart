@@ -31,6 +31,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:litertlm_dart/src/hook/download.dart';
+import 'package:litertlm_dart/src/hook/macho_weak_privatize.dart';
 import 'package:litertlm_dart/src/hook/qnn_runtime.dart';
 import 'package:litertlm_dart/src/runtime/gpu_artisan.dart';
 import 'package:litertlm_dart/src/runtime/macho.dart';
@@ -71,7 +72,9 @@ const gpuArtisanIosMinOs = 13 << 16;
 
 /// Bumped whenever what this file writes into the cache changes for the same
 /// zip, so an older cache is not reused.
-const gpuArtisanCacheFormat = 1;
+/// 2: the iOS slices are also edited to keep their weak definitions private
+/// ([privatizeWeakDefinitions]).
+const gpuArtisanCacheFormat = 2;
 
 /// One target's library: the zip it is in, its entry, its SHA256 after
 /// unzipping (before an iOS relabel), and the file name it is bundled under.
@@ -171,10 +174,35 @@ Uint8List prepareGpuArtisanLibrary(String abi, Uint8List bytes) {
     );
   }
   if (pin.zip == gpuArtisanIosZip) {
-    return relabelMachOMinOs(bytes, gpuArtisanIosMinOs);
+    // The minos relabel, then the weak definitions kept private: Google's
+    // iOS framework exports its own Abseil under Abseil's unversioned names,
+    // which dyld would otherwise coalesce with another Abseil in the app
+    // (macho_weak_privatize.dart). The result is pinned too.
+    final prepared = privatizeWeakDefinitions(
+      relabelMachOMinOs(bytes, gpuArtisanIosMinOs),
+    ).bytes;
+    final preparedSha = sha256.convert(prepared).toString();
+    final expected = gpuArtisanIosPreparedSha256[abi];
+    if (preparedSha != expected) {
+      throw FormatException(
+        '${pin.entry} prepared for $abi has sha256 $preparedSha, expected '
+        '$expected',
+      );
+    }
+    return prepared;
   }
   return bytes;
 }
+
+/// SHA256 of each iOS slice as the hook bundles it: [gpuArtisanIosMinOs]
+/// relabelled, then [privatizeWeakDefinitions]. The edit is deterministic;
+/// a different result means the editor changed, and is refused.
+const gpuArtisanIosPreparedSha256 = {
+  'ios_arm64':
+      'fae56e286f9c2993adbc35d680bdc3f3f7abb9b129b0b9fc214cc9ef68a243da',
+  'ios_sim_arm64':
+      'd8e1e34393cb50c06a99cb651895c459dae40278262d10f2a5fb3dd6ea19ccba',
+};
 
 /// A copy of the Mach-O [bytes] whose `LC_BUILD_VERSION` minos is [minOs]
 /// (what `vtool -set-build-version … -replace` does to that field). Its code

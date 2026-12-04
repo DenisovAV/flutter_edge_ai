@@ -24,6 +24,7 @@ import 'dart:io';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
+import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:litertlm_dart/litertlm_dart.dart' show readBundleInfo;
@@ -38,6 +39,23 @@ const _file = String.fromEnvironment(
   defaultValue: 'gemma-4-E2B-it-gpu.litertlm',
 );
 const _maxTokens = int.fromEnvironment('MAX_TOKENS', defaultValue: 4096);
+
+/// A MediaPipe `.task` model to run in the same process, before and after
+/// the GPU_ARTISAN model (empty: none): on iOS MediaPipe GenAI links its own
+/// Abseil, which Google's framework must not bind to.
+const _mediaPipeTask = String.fromEnvironment('MEDIAPIPE_TASK');
+
+Future<String> _mediaPipeReply(InferenceModel model) async {
+  final session = await model.openSession(topK: 1, maxOutputTokens: 16);
+  try {
+    await session.addQueryChunk(
+      const Message(text: 'Say hello in one word.', isUser: true),
+    );
+    return await session.getResponse();
+  } finally {
+    await session.close();
+  }
+}
 
 Future<String?> _stagedPath() async {
   if (_model.isNotEmpty) return _model;
@@ -76,8 +94,23 @@ void main() {
           backendFallback: false,
           nativeLogLevel: LiteRtLmLogLevel.warning,
         ),
+        if (_mediaPipeTask != '') MediaPipeEngine(),
       ],
     );
+    InferenceModel? mediaPipe;
+    if (_mediaPipeTask.isNotEmpty) {
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.task,
+      ).fromFile(_mediaPipeTask).install();
+      mediaPipe = await FlutterEdgeAi.getActiveModel(
+        maxTokens: 1024,
+        preferredBackend: PreferredBackend.cpu,
+      );
+      final reply = await _mediaPipeReply(mediaPipe);
+      print('[artisan] mediapipe before: ${reply.trim()}');
+      expect(reply.trim(), isNotEmpty);
+    }
     final path = await _stagedPath();
     expect(
       path != null && File(path).existsSync(),
@@ -177,8 +210,15 @@ void main() {
       }
       print('[artisan] required: $refusal');
       expect('$refusal', contains('GPU_ARTISAN'));
+
+      if (mediaPipe != null) {
+        final reply = await _mediaPipeReply(mediaPipe);
+        print('[artisan] mediapipe after: ${reply.trim()}');
+        expect(reply.trim(), isNotEmpty);
+      }
     } finally {
       await model.close();
+      await mediaPipe?.close();
     }
   }, timeout: const Timeout(Duration(minutes: 20)));
 }

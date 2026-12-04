@@ -3,6 +3,9 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:litertlm_dart/src/hook/gpu_artisan_runtime.dart';
+import 'package:litertlm_dart/src/hook/macho_weak_privatize.dart';
+import 'package:litertlm_dart/src/hook/qnn_runtime.dart'
+    show extractZipEntriesFromFile;
 import 'package:litertlm_dart/src/runtime/gpu_artisan.dart';
 import 'package:test/test.dart';
 
@@ -190,8 +193,9 @@ void main() {
   );
 
   test(
-    'from the real iOS zip: each slice relabelled to minos 13.0, the '
-    'LICENSE and the notices beside it',
+    'from the real iOS zip: each slice relabelled to minos 13.0 and its '
+    'weak definitions kept private, as pinned; the LICENSE and the notices '
+    'beside it',
     () async {
       for (final abi in ['ios_arm64', 'ios_sim_arm64']) {
         final entry = await ensureGpuArtisanCache(
@@ -201,7 +205,18 @@ void main() {
           localZip: File(_realIosZip!),
         );
         final lib = File('${entry.path}/lib$gpuArtisanLibName.dylib');
-        expect(machOMinOs(lib.readAsBytesSync()), 13 << 16, reason: abi);
+        final bytes = lib.readAsBytesSync();
+        expect(machOMinOs(bytes), 13 << 16, reason: abi);
+        expect(
+          sha256.convert(bytes).toString(),
+          gpuArtisanIosPreparedSha256[abi],
+          reason: abi,
+        );
+        // MH_WEAK_DEFINES cleared, MH_BINDS_TO_WEAK kept (libc++'s typeinfo
+        // and operator delete are still looked up weakly).
+        final flags = ByteData.sublistView(bytes).getUint32(24, Endian.little);
+        expect(flags & 0x8000, 0, reason: abi);
+        expect(flags & 0x10000, isNot(0), reason: abi);
         expect(File('${entry.path}/LICENSE').existsSync(), isTrue);
         expect(File('${entry.path}/oss_licenses.zip').existsSync(), isTrue);
       }
@@ -230,5 +245,54 @@ void main() {
         if (out[i] != bytes[i]) i,
     ];
     expect(changed, [46]);
+  });
+
+  group('privatizeWeakDefinitions', () {
+    test('the real slices: own weak uses bound to self, the rest left, '
+        'deterministic, and an edited slice refused', () {
+      final zip = File(_realIosZip!);
+      final entries = extractZipEntriesFromFile(zip, {
+        gpuArtisanLibraries['ios_arm64']!.entry,
+        gpuArtisanLibraries['ios_sim_arm64']!.entry,
+      });
+      final device = entries[gpuArtisanLibraries['ios_arm64']!.entry]!;
+      final sim = entries[gpuArtisanLibraries['ios_sim_arm64']!.entry]!;
+      // Chained fixups: 2155 of the 2175 weak lookups are the image's own.
+      final d = privatizeWeakDefinitions(device);
+      expect(
+        (d.importsBoundToSelf, d.weakLookupsLeft, d.weakBindEntriesDropped),
+        (2155, 20, 0),
+      );
+      // Opcode fixups: 2131 of the 2151 weak-bind names are its own.
+      final s = privatizeWeakDefinitions(sim);
+      expect(
+        (s.importsBoundToSelf, s.weakLookupsLeft, s.weakBindEntriesDropped),
+        (0, 20, 2131),
+      );
+      expect(
+        sha256.convert(privatizeWeakDefinitions(device).bytes),
+        sha256.convert(d.bytes),
+      );
+      // Only the ordinals of the rewritten imports and the header flag move.
+      var changed = 0;
+      for (var i = 0; i < device.length; i++) {
+        if (device[i] != d.bytes[i]) changed++;
+      }
+      expect(changed, 2156);
+      expect(
+        () => privatizeWeakDefinitions(d.bytes),
+        throwsA(isA<FormatException>()),
+        reason: 'an image without weak definitions is not this shape',
+      );
+    }, skip: _realIosZip == null ? 'set LITERTLM_GPU_ARTISAN_IOS_ZIP' : false);
+
+    test('a Mach-O with neither fixup format is refused', () {
+      final bytes = Uint8List(32);
+      ByteData.sublistView(bytes).setUint32(0, 0xfeedfacf, Endian.little);
+      expect(
+        () => privatizeWeakDefinitions(bytes),
+        throwsA(isA<FormatException>()),
+      );
+    });
   });
 }

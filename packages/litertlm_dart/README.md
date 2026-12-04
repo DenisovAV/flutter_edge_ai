@@ -917,7 +917,10 @@ which the hook keeps beside the cached library: from
 `litert_lm_c_api-1.1.0.zip` on Android arm64, Linux x64 and arm64, macOS
 arm64 and Windows x64, and from `CLiteRTLM.xcframework.zip` on iOS (device
 and Apple-silicon simulator, relabelled to minos 13.0 as this package's other
-iOS libraries are; the Swift runtime it links is the system's). A bundle whose text model is a `tf_lite_artisan_text_decoder`
+iOS libraries are; the Swift runtime it links is the system's, and the
+hook binds the framework's own weak definitions, its Abseil among them, to
+itself, so it loads beside another Abseil in the app such as MediaPipe
+GenAI's). A bundle whose text model is a `tf_lite_artisan_text_decoder`
 (litert-community's `*-gpu.litertlm`, Gemma 4 26B A4B among them) runs only
 on LiteRT-LM's GPU artisan executor, which is not in LiteRT-LM's open source;
 such a bundle loads through that library, on `Backend.gpu()` only, and every

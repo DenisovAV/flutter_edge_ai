@@ -409,6 +409,29 @@ for new in "$DIST_DIR"/litertlm-*.tar.gz; do
     fi
   done
 done
+# gpu_artisan on Windows: Google's litert-lm.dll runs on the DirectX shader
+# compiler this archive bundles, so it must be the copy Google ships beside
+# it in the LiteRT-LM 0.20.1 Windows wheel
+# (lib/src/runtime/gpu_artisan.dart gpuArtisanWindowsShaderCompiler; a test
+# holds the two lists equal). A DXC bump moves both, after a GPU_ARTISAN run.
+GPU_ARTISAN_DXC=(
+  "dxil.dll:058f2f52a680c38b223a5615b7df969def21f77e577562e5099d971dede992de"
+  "dxcompiler.dll:b86a738ece4c05dbe2d9bbb29668a2ccb28a0740773c9b027cdc61e8d07b4d75"
+)
+for new in "$DIST_DIR"/litertlm-windows_x86_64.tar.gz; do
+  [[ -e "$new" ]] || continue
+  for pin in "${GPU_ARTISAN_DXC[@]}"; do
+    name="${pin%%:*}"; want="${pin#*:}"
+    # The member as tar lists it (with or without a leading ./).
+    entry="$(tar -tzf "$new" | grep -E "^(\./)?${name//./\\.}\$" | head -1)"
+    [[ -n "$entry" ]] || continue  # its absence fails REQUIRED above
+    got="$(tar -xzOf "$new" "$entry" | shasum -a 256 | awk '{ print $1 }')"
+    if [[ "$got" != "$want" ]]; then
+      echo "  [FAIL] windows_x86_64 — $name is $got, not the copy gpu_artisan runs on ($want)"
+      content_fail=1
+    fi
+  done
+done
 # No macOS companion is left for a SwiftPM zip (native-v0.20.0): not the
 # Metal accelerator (decision D1), not the constraint provider (section 29).
 # Up to native-v0.19.1 the release carried both as xcframework zips beside a

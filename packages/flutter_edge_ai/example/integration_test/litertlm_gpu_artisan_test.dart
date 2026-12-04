@@ -20,6 +20,8 @@
 ///     --dart-define=ARTISAN_FILE=gemma-4-E4B-it-gpu.litertlm
 ///
 /// Everything that can fail is inside the test body (AGENTS.md Rule 6b).
+library;
+
 import 'dart:io';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -187,7 +189,12 @@ void main() {
           isUser: true,
         ),
       );
-      final response = await chat.generateChatResponse();
+      final ModelResponse response;
+      try {
+        response = await chat.generateChatResponse();
+      } finally {
+        await chat.close();
+      }
       print('[artisan] tools: $response');
       expect(response, isA<FunctionCallResponse>());
       final call = response as FunctionCallResponse;
@@ -202,8 +209,9 @@ void main() {
       // Google's library refuses every tool choice but auto: refused by
       // name before anything is sent.
       Object? refusal;
+      InferenceChat? required;
       try {
-        final required = await model.openChat(
+        required = await model.openChat(
           tools: const [_weather],
           supportsFunctionCalls: true,
           toolChoice: ToolChoice.required,
@@ -214,6 +222,8 @@ void main() {
         await required.generateChatResponse();
       } catch (e) {
         refusal = e;
+      } finally {
+        await required?.close();
       }
       print('[artisan] required: $refusal');
       expect('$refusal', contains('GPU_ARTISAN'));

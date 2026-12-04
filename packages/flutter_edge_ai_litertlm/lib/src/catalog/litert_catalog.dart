@@ -159,8 +159,9 @@ final class LiteRtLmVariant extends InferenceVariant {
   /// Google Tensor on Android arm64, Intel on Windows x64 (whether the app
   /// bundled the vendor's stack, which Qualcomm and Google Tensor make
   /// opt-in, is known only at load). A GPU_ARTISAN build runs on the GPU
-  /// where Google's library is bundled ([gpuArtisanAbis]: not iOS), once the
-  /// app sets the `gpu_artisan` define, which is known only at load too.
+  /// where Google's library is bundled ([gpuArtisanAbis]: Android arm64,
+  /// iOS arm64, Linux x64 and arm64, macOS arm64, Windows x64), once the app
+  /// sets the `gpu_artisan` define, which is known only at load too.
   /// A withheld backend is in none of these answers.
   @override
   Set<PreferredBackend> get backendsHere => _runsOn.difference(_withheld);

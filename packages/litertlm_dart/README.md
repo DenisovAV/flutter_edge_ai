@@ -931,6 +931,25 @@ float32 rule above 2,048 tokens is not applied. `gpu_artisan_zip: <path>`
 and `gpu_artisan_ios_zip: <path>` build offline from local copies of the
 zips.
 
+Google's library ships in the app: its licence and the third-party notices
+it carries are in this package's `NOTICES` under "LiteRtLmArtisan
+(gpu_artisan only)", which Flutter puts on every app's licence page. On iOS
+its floor is iOS 15 (it links Swift Concurrency strongly), the plugins' own
+floor. On Windows it is `LiteRtLmArtisan.dll` (Google names it
+`litert-lm.dll`) and uses the DirectX shader compiler this package's Windows
+archive bundles, Google's own copy. Measured on macOS (Metal), Windows (Arc
+B390, D3D12), the iOS simulator and an iPhone 17 Pro on iOS 26.5, beside
+MediaPipe GenAI. Not run: Android and Linux through this package, and iOS 27,
+where the framework takes another path (it weak-links Core AI).
+
+On macOS a host `flutter test` (unit and widget tests, no `-d`) of an app with
+the define fails at the native-assets build: Flutter rewrites each library's
+install name to its absolute path, and Google's library has 64 bytes free in
+its header ("install_name_tool: … larger updated load commands do not fit").
+`flutter run`, `flutter build macos`, `flutter test integration_test/… -d
+macos` and plain Dart programs are not affected; run host tests without the
+define.
+
 `macos_companions`, read up to litertlm_dart 0.19.1+4, is obsolete and
 ignored, with a warning. A define under the old key, which 0.19.x still read
 with a warning, now fails the build with the line to move: put it under

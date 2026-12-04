@@ -22,6 +22,23 @@ void main() {
   setUp(() => tmp = Directory.systemTemp.createTempSync('gpu_artisan_'));
   tearDown(() => tmp.deleteSync(recursive: true));
 
+  test('the release gate pins the DXC Google\'s Windows library runs on', () {
+    // verify_tarball_manifest.sh refuses a Windows archive whose dxil.dll or
+    // dxcompiler.dll is not Google's copy; its list is this constant's.
+    final script = File(
+      'native/litert_lm/verify_tarball_manifest.sh',
+    ).readAsStringSync();
+    final block = RegExp(
+      r'GPU_ARTISAN_DXC=\(\n(.*?)\n\)',
+      dotAll: true,
+    ).firstMatch(script)!.group(1)!;
+    final pins = {
+      for (final m in RegExp(r'"([^":]+):([0-9a-f]{64})"').allMatches(block))
+        m.group(1)!: m.group(2)!,
+    };
+    expect(pins, gpuArtisanWindowsShaderCompiler);
+  });
+
   test(
     'one pinned library per bundled target, named as the loader opens it',
     () {

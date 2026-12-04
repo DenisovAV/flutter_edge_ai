@@ -93,6 +93,20 @@ gpuArtisanPublishedLibraries = {
   ),
 };
 
+/// The DirectX shader compiler Google's Windows library needs beside it, as
+/// Google ships it in the LiteRT-LM 0.20.1 Windows wheel
+/// (`litert_lm_api-0.20.1-py3-none-win_amd64.whl`); the C API zip has none.
+/// A GPU_ARTISAN app on Windows gets the copies this package's Windows
+/// archive bundles, so `verify_tarball_manifest.sh` refuses an archive whose
+/// copies differ from these (held equal by a test). native-v0.19.1-c to
+/// native-v0.20.0-a carry exactly these bytes.
+const gpuArtisanWindowsShaderCompiler = {
+  'dxil.dll':
+      '058f2f52a680c38b223a5615b7df969def21f77e577562e5099d971dede992de',
+  'dxcompiler.dll':
+      'b86a738ece4c05dbe2d9bbb29668a2ccb28a0740773c9b027cdc61e8d07b4d75',
+};
+
 /// The code asset name (and file stem) Google's library is bundled under, on
 /// every platform: `libLiteRtLmArtisan.so`, `libLiteRtLmArtisan.dylib`,
 /// `LiteRtLmArtisan.dll`. Renamed from `liblitert-lm`/`litert-lm.dll` so that

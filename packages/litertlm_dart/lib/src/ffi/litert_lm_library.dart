@@ -171,7 +171,8 @@ String? gpuArtisanLibraryPath({String? assetDir}) {
 /// Google's `.so` binds its own symbols first (DT_SYMBOLIC). The two
 /// libraries ran side by side, in either order and concurrently, in C and
 /// Python harnesses on macOS, Linux (Tesla L4) and Windows (Arc B390), and
-/// through litertlm_dart on macOS and Windows (2026-12-04).
+/// through litertlm_dart on macOS and Windows (2026-12-04); through
+/// litertlm_dart on Linux, Android and iOS they have not run side by side.
 DynamicLibrary openGpuArtisanLibrary() {
   final abi = '${Abi.current()}';
   final assetDir = liteRtLmOutsideFlutter ? requireNativeAssetDir() : null;

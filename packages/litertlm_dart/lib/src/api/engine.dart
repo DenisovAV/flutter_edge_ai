@@ -589,19 +589,19 @@ final class Engine {
     // the engine's rule for a GPU load.
     var activation = config.activationDataType;
     GpuActivationReason? reason;
-    if (artisan) {
-      // Neither rule: the artisan executor honours float32, but at float32
-      // Gemma 4 26B copied the same digits as at its default (8/8 records at
-      // 3.9K tokens, 7/8 at 7.7K, macOS Metal, 2026-12-04), only slower. The
-      // caller's own type is still sent.
-    } else if (activation == null &&
+    // GPU_ARTISAN takes neither rule: the artisan executor honours float32,
+    // but at float32 Gemma 4 26B copied the same digits as at its default
+    // (8/8 records at 3.9K tokens, 7/8 at 7.7K, macOS Metal, 2026-12-04), only
+    // slower. The caller's own type is still sent.
+    if (!artisan &&
+        activation == null &&
         kind == BackendKind.gpu &&
         gpuActivation != null) {
       // The caller decided by its own rule (the Flutter adapter, by the model
       // type the app declared): the bundle's model type is not consulted.
       activation = gpuActivation.type;
       reason = gpuActivation.reason;
-    } else if (activation == null && kind == BackendKind.gpu) {
+    } else if (!artisan && activation == null && kind == BackendKind.gpu) {
       final family = await _readFamily(path);
       final declares = family == LlmModelFamily.functionGemma
           ? await _readActivationDeclaration(path)

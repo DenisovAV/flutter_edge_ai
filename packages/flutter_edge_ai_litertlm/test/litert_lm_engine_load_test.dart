@@ -452,9 +452,10 @@ void main() {
     // Its turn ends are guessed: no structured output, no option scoring.
     expect(model.structuredOutput.isSupported, isFalse);
     expect(model.structuredOutput.reason, contains('GPU_ARTISAN'));
-    // ignore: invalid_use_of_protected_member
     await expectLater(
+      // ignore: invalid_use_of_protected_member, experimental_member_use
       model.openOptionScorer(),
+      // ignore: experimental_member_use
       throwsA(isA<DeciderUnsupportedException>()),
     );
     await model.close();

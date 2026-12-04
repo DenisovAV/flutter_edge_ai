@@ -21,7 +21,9 @@ are shortened by one hyphen. That is the only change made to any text.
 """
 
 import hashlib
+import html
 import io
+import re
 import os
 import sys
 import urllib.request
@@ -69,6 +71,21 @@ QAIRT_LINUX_ZIP = (
     f"Qualcomm_AI_Runtime_Community/All/{QAIRT_LINUX_BUILD}/"
     f"v{QAIRT_LINUX_BUILD}.zip"
 )
+
+# Opt-in `gpu_artisan: true`: Google's prebuilt LiteRT-LM C API library and
+# iOS framework, the two zips the hook fetches (lib/src/hook/
+# gpu_artisan_runtime.dart gpuArtisanCApiZip / gpuArtisanIosZip). Set
+# GPU_ARTISAN_ZIP / GPU_ARTISAN_IOS_ZIP to local copies to skip the download;
+# a local copy must have the pinned sha256.
+GPU_ARTISAN_RELEASE = (
+    "https://github.com/google-ai-edge/LiteRT-LM/releases/download/v0.20.1/")
+GPU_ARTISAN_CAPI_ZIP = ("litert_lm_c_api-1.1.0.zip",
+    "0868ebc7862bd75dba0199458b03f6cf8daeffb64024ecaef29c763ab1a5157d")
+GPU_ARTISAN_IOS_ZIP = ("CLiteRTLM.xcframework.zip",
+    "f7f688d9e76d3648a947f1fa750b4435798fedb6aa15d02df617ead4ef5c9d28")
+GPU_ARTISAN_IOS_LICENSES = (
+    "CLiteRTLM.xcframework/ios-arm64/CLiteRTLM.framework/"
+    "third_party_licenses.bundle/oss_licenses.zip")
 
 SEPARATOR = "-" * 80
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -139,6 +156,53 @@ def _fetch(url):
     return data
 
 
+def _artisan_zip(zip_pin, env):
+    name, sha = zip_pin
+    local = os.environ.get(env)
+    if not local:
+        return zipfile.ZipFile(io.BufferedReader(
+            _HttpRange(GPU_ARTISAN_RELEASE + name), buffer_size=1 << 20))
+    data = open(local, "rb").read()
+    got = hashlib.sha256(data).hexdigest()
+    if got != sha:
+        raise SystemExit(f"{local}: sha256 {got}, the pin is {sha}")
+    return zipfile.ZipFile(io.BytesIO(data))
+
+
+def _html_licence(data):
+    """The text of one licences/*.html page: its <pre> blocks, unescaped."""
+    pres = re.findall(r"<pre>(.*?)</pre>", data.decode("utf-8"), re.S)
+    assert pres, "no <pre> in a licence page"
+    return "\n\n".join(html.unescape(p).strip("\n") for p in pres)
+
+
+def _gpu_artisan_licences():
+    """Google's LICENSE and its per-component licences, both zips merged.
+
+    The C API zip carries licenses/<component>.html, the iOS framework a
+    nested oss_licenses.zip of <component>.html pages; a component in both
+    must have the same text."""
+    capi = _artisan_zip(GPU_ARTISAN_CAPI_ZIP, "GPU_ARTISAN_ZIP")
+    ios = _artisan_zip(GPU_ARTISAN_IOS_ZIP, "GPU_ARTISAN_IOS_ZIP")
+    licence = capi.read("LICENSE")
+    ios_licence = ios.read(GPU_ARTISAN_IOS_LICENSES.replace(
+        "third_party_licenses.bundle/oss_licenses.zip", "LICENSE"))
+    assert licence == ios_licence, "the two zips' LICENSE files differ"
+    components = {}
+    for name in capi.namelist():
+        if name.startswith("licenses/") and name.endswith(".html"):
+            components[name[len("licenses/"):-5]] = _html_licence(capi.read(name))
+    nested = zipfile.ZipFile(io.BytesIO(ios.read(GPU_ARTISAN_IOS_LICENSES)))
+    for name in nested.namelist():
+        if not name.endswith(".html"):
+            continue
+        key = os.path.basename(name)[:-5]
+        text = _html_licence(nested.read(name))
+        assert components.setdefault(key, text) == text, key
+    print(f"  GPU_ARTISAN: {len(components)} component licences", file=sys.stderr)
+    return licence, components
+
+
 def _text(data):
     try:
         text = data.decode("utf-8")
@@ -183,6 +247,7 @@ def main():
     qairt_notice = f"qairt/{QAIRT_LINUX_BUILD}/QNN_NOTICE.txt"
     qairt = _zip_members(QAIRT_LINUX_ZIP, [qairt_notice])
     lic = OPENVINO_ROOT + "docs/licensing/"
+    artisan_licence, artisan_components = _gpu_artisan_licences()
 
     entries = [
         _entry(["litertlm_dart"], _text(own)),
@@ -256,6 +321,36 @@ def main():
               ]),
         ),
     ]
+
+    # GPU_ARTISAN: only the component texts the entries above do not already
+    # carry word for word (most are the same code as our own build), so an
+    # app without the define does not carry the rest twice.
+    def norm(t):
+        return re.sub(r"\s+", " ", t).strip()
+    present = norm("\n".join(entries))
+    added = sorted(
+        (k for k, v in artisan_components.items() if norm(_text(v.encode())) not in present),
+        key=str.lower)
+    artisan_parts = [
+        "Applies only to apps built with `gpu_artisan: true` in their "
+        "pubspec's hooks: user_defines. The build hook of such an app fetches "
+        "Google's prebuilt LiteRT-LM v0.20.1 library (litert_lm_c_api-1.1.0.zip "
+        "and, on iOS, CLiteRTLM.xcframework.zip from the LiteRT-LM v0.20.1 "
+        "GitHub release) and bundles it into the app as LiteRtLmArtisan. Its "
+        "licence and the notices Google ships for its "
+        f"{len(artisan_components)} third-party components are in those zips; "
+        f"{len(artisan_components) - len(added)} of the component texts are "
+        "already above word for word, the other "
+        f"{len(added)} follow the licence.",
+    ]
+    if norm(_text(artisan_licence)) in present:
+        artisan_parts.append(
+            "The library's own LICENSE is the LiteRT-LM licence above.")
+    else:
+        artisan_parts.append(_section("LICENSE", artisan_licence))
+    artisan_parts += [
+        _section(k, artisan_components[k].encode()) for k in added]
+    entries.append(_entry(["LiteRtLmArtisan (gpu_artisan only)"], *artisan_parts))
 
     joined = ("\n" + SEPARATOR + "\n").join(entries) + "\n"
     # The property the whole file exists for: splitting it the way

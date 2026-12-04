@@ -107,12 +107,24 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
   @override
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
+  /// When set, close() fails with it after closing.
+  Object? closeFails;
+
   @override
-  Future<void> close() async => closed = true;
+  Future<void> close() async {
+    // A real gap, as a native close has: a caller that does not await it
+    // sees the session still open.
+    await Future<void>.delayed(Duration.zero);
+    closed = true;
+    if (closeFails case final error?) throw error;
+  }
 }
 
 /// When set, the chats' sessionCreator throws it.
 Object? _createFails;
+
+/// How many sessions the chats asked for, failed ones included.
+int _createCalls = 0;
 
 /// When it returns true for a message, a session refuses to stage it.
 bool Function(Message message)? _addFails;
@@ -136,6 +148,7 @@ Future<(InferenceChat, List<_Session>)> _chat({
   late final _Watch watch;
   final chat = InferenceChat(
     sessionCreator: () async {
+      _createCalls++;
       if (_createFails case final error?) throw error;
       final s = _Session(reply, chunks: chunks, raw: raw)
         ..endsTurns = structured;
@@ -1197,16 +1210,21 @@ void main() {
         expect([for (final m in event.history) m.text], ['uu', 'v']);
       });
 
-      test('a clear whose new session fails sends none', () async {
+      test('a clear whose new session fails still sends cleared: the history '
+          'was reset', () async {
         final (chat, _) = await _chat(maxTokens: 1000);
         await chat.addQuery(const Message(text: 'hi', isUser: true));
         _createFails = StateError('no session');
         await expectLater(chat.clearHistory(), throwsStateError);
         await _settle();
-        expect(_watchOf(chat).events, isEmpty);
+        final event = _watchOf(chat).events.single;
+        expect(event.kind, ChatContextWindowChangeKind.cleared);
+        expect(event.history, isEmpty);
+        expect(chat.fullHistory, isEmpty);
+        _createFails = null;
       });
 
-      test('a replay that fails starts over and sends none', () async {
+      test('a replay that fails starts over and sends one cleared', () async {
         final (chat, _) = await _chat(maxTokens: 1000);
         await chat.addQuery(const Message(text: 'a', isUser: true));
         await _reply(chat);
@@ -1221,7 +1239,9 @@ void main() {
           throwsStateError,
         );
         await _settle();
-        expect(_watchOf(chat).events, isEmpty);
+        final event = _watchOf(chat).events.single;
+        expect(event.kind, ChatContextWindowChangeKind.cleared);
+        expect(event.history, isEmpty);
         expect(chat.contextWindow.start, 0);
         expect(chat.fullHistory, isEmpty);
       });
@@ -1451,6 +1471,47 @@ void main() {
         }
       });
 
+      group('a structured reply that fails its format while no session can '
+          'be created', () {
+        test('a failed trim stops there: no reset is tried', () async {
+          final (chat, _) = await _chat(
+            maxTokens: 10,
+            reply: 'bbbbbb',
+            structured: true,
+            modelType: ModelType.functionGemma,
+          );
+          await chat.addQuery(const Message(text: 'aaaa', isUser: true));
+          _createFails = StateError('no session');
+          final calls = _createCalls;
+          await expectLater(
+            _reply(chat),
+            throwsA(isA<NonConformingStructuredOutputException>()),
+          );
+          await _settle();
+          expect(_createCalls - calls, 1, reason: 'the trim\'s session only');
+          expect(_watchOf(chat).events, isEmpty);
+          _createFails = null;
+        });
+
+        test('a failed single-turn reset sends no event', () async {
+          final (chat, _) = await _chat(
+            maxTokens: 1000,
+            reply: 'bb',
+            structured: true,
+            modelType: ModelType.functionGemma,
+          );
+          await chat.addQuery(const Message(text: 'hi', isUser: true));
+          _createFails = StateError('no session');
+          await expectLater(
+            _reply(chat),
+            throwsA(isA<NonConformingStructuredOutputException>()),
+          );
+          await _settle();
+          expect(_watchOf(chat).events, isEmpty);
+          _createFails = null;
+        });
+      });
+
       for (final streamed in [true, false]) {
         test(
           'a failed single-turn reset (${streamed ? 'streamed' : 'blocking'})',
@@ -1532,24 +1593,29 @@ void main() {
       );
 
       test(
-        'a start outside the history is unknown, printed each time',
+        'a start outside the history is unknown, printed once per chat',
         () async {
           final lines = <String>[];
           await runZoned(
             () async {
-              final (chat, _) = await _chat(
-                maxTokens: 1000,
-                hooks: _ReportHooks((core) => 5),
-              );
-              await chat.addQuery(const Message(text: 'u', isUser: true));
-              expect(chat.contextWindow.start, isNull);
-              expect(chat.contextWindow.start, isNull);
+              for (var n = 0; n < 2; n++) {
+                final (chat, _) = await _chat(
+                  maxTokens: 1000,
+                  hooks: _ReportHooks((core) => 5),
+                );
+                await chat.addQuery(const Message(text: 'u', isUser: true));
+                expect(chat.contextWindow.start, isNull);
+                expect(chat.contextWindow.start, isNull);
+              }
             },
             zoneSpecification: ZoneSpecification(
               print: (_, _, _, line) => lines.add(line),
             ),
           );
-          expect(lines.where((l) => l.contains('start of 5')), hasLength(2));
+          final printed = lines.where((l) => l.contains('start of 5'));
+          expect(printed, hasLength(2), reason: 'once for each of two chats');
+          // A minified type name on the web says nothing.
+          expect(printed.first, isNot(contains('_Session')));
         },
       );
 
@@ -1579,9 +1645,14 @@ void main() {
             print: (_, _, _, line) => lines.add(line),
           ),
         );
+        final printed = lines.where(
+          (l) => l.contains('could not read the context'),
+        );
+        expect(printed, hasLength(1));
         expect(
-          lines.where((l) => l.contains('could not read the context')),
-          hasLength(1),
+          printed.single,
+          contains('chat_token_count_test.dart'),
+          reason: 'with the stack trace',
         );
       });
 
@@ -1663,6 +1734,16 @@ void main() {
         await chat.clearHistory();
         await _settle();
         expect(_watchOf(chat).events, isEmpty);
+      });
+
+      test('a session close that throws still closes the stream', () async {
+        final (chat, sessions) = await trimmable(260);
+        var done = false;
+        chat.contextWindowChanges.listen((_) {}, onDone: () => done = true);
+        sessions.single.closeFails = StateError('close failed');
+        await expectLater(chat.close(), throwsStateError);
+        await _settle();
+        expect(done, isTrue);
       });
 
       test('close() inside an await for over the stream returns', () async {

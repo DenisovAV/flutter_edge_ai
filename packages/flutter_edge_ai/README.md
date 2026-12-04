@@ -480,9 +480,12 @@ chat again with the same `systemInstruction` and tools, and call
 Reading `chat.contextWindow` throws what the engine's hooks throw.
 `chat.contextWindowChanges` is an asynchronous broadcast stream with a snapshot
 after each trim that dropped messages, each single-turn model's reset and each
-completed `clearHistory` (also when `start` stays 0), its `kind` saying which;
-nothing is sent while `start` is unknown. What a trim dropped is the previous
-snapshot's `start` to this one's. `openChat(systemInstruction:)` stays outside
+`clearHistory` (also when `start` stays 0, and also when it throws after
+resetting the history), its `kind` saying which; a rebuild that fails can move
+`contextWindow` without one. Nothing is sent while `start` is unknown, so on
+llama and the browser's Prompt API an app that saves from events also saves
+after its own `clearHistory`. What a trim dropped is the previous snapshot's
+`start` to this one's. `openChat(systemInstruction:)` stays outside
 the history and is never trimmed; `addQueryChunk`'s `prefix` flag no longer
 pins a message.
 

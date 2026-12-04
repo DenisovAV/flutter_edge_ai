@@ -304,22 +304,27 @@ class InferenceChat {
   ///
   /// Core's start, `fullHistory.length` minus what the model was given, goes
   /// through [ChatTurnHooks.contextWindowStart]; a value outside
-  /// `0..history.length` is read as unknown and printed. Throws what the
-  /// engine's hooks throw. [ChatContextWindow.kind] is null here.
+  /// `0..history.length` is read as unknown and printed once per chat.
+  /// Throws what the engine's hooks throw. [ChatContextWindow.kind] is null
+  /// here.
   ///
   /// Experimental: may change in a minor release while the API settles.
   @experimental
   ChatContextWindow get contextWindow => _windowSnapshot(null);
 
   /// A snapshot after each change core makes to the window: a trim that
-  /// dropped messages, a single-turn model's reset and a [clearHistory] that
-  /// completed (always, also when the start stays 0). Nothing else sends
-  /// one, and nothing is sent while the start is unknown: an engine whose
-  /// start moves by itself is read by [contextWindow] only, and for llama
-  /// and the browser's Prompt API the stream never fires.
+  /// dropped messages, a single-turn model's reset and a [clearHistory]
+  /// (always, also when the start stays 0, and also when it throws after
+  /// resetting the history). Nothing else sends one, and nothing is sent
+  /// while the start is unknown: an engine whose start moves by itself is
+  /// read by [contextWindow] only, and for llama and the browser's Prompt
+  /// API the stream never fires. An app that saves the window from these
+  /// events should, on those engines, also save after its own
+  /// [clearHistory].
   ///
   /// An asynchronous broadcast stream: the snapshot is taken when the change
-  /// is made and delivered later, so the chat may have moved on by then.
+  /// is made and delivered later, so the chat may have moved on by then. A
+  /// rebuild that fails can move [contextWindow] without an event.
   /// [close] closes it after the session; closing the model alone does not.
   ///
   /// Experimental: may change in a minor release while the API settles.
@@ -329,6 +334,8 @@ class InferenceChat {
 
   final StreamController<ChatContextWindow> _windowController =
       StreamController<ChatContextWindow>.broadcast();
+
+  bool _reportedWindowStart = false;
 
   ChatContextWindow _windowSnapshot(ChatContextWindowChangeKind? kind) {
     final current = _sessionIfAny;
@@ -345,12 +352,15 @@ class InferenceChat {
         ? core
         : _hooks.contextWindowStart(_engine(current), coreStart: core);
     if (start != null && (start < 0 || start > history.length)) {
-      // ignore: avoid_print
-      print(
-        '[flutter_edge_ai] WARNING: ${_engine(current!).runtimeType} '
-        'reported a context window start of $start for a history of '
-        '${history.length} messages; it is read as unknown.',
-      );
+      if (!_reportedWindowStart) {
+        _reportedWindowStart = true;
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai] WARNING: the engine reported a context window '
+          'start of $start for a history of ${history.length} messages; it '
+          'is read as unknown. Shown once per chat.',
+        );
+      }
       start = null;
     }
     return ChatContextWindow._(
@@ -368,11 +378,11 @@ class InferenceChat {
     try {
       final window = _windowSnapshot(kind);
       if (window.isKnown) _windowController.add(window);
-    } catch (error) {
+    } catch (error, stack) {
       // ignore: avoid_print
       print(
         '[flutter_edge_ai] WARNING: InferenceChat could not read the context '
-        'window ($error); no change event was sent.',
+        'window ($error); no change event was sent.\n$stack',
       );
     }
   }
@@ -1982,19 +1992,25 @@ class InferenceChat {
   /// conversation: the chat starts over on another new session, empty, and
   /// the error is rethrown.
   ///
-  /// Once it completes, sends a [ChatContextWindowChangeKind.cleared]
-  /// snapshot to [contextWindowChanges] (after the replay, when there is
-  /// one), also when the window still starts at 0. A clear that throws sends
-  /// none.
+  /// When it ends, sends a [ChatContextWindowChangeKind.cleared] snapshot
+  /// to [contextWindowChanges] (after the replay, when there is one), also
+  /// when the window still starts at 0, and also when it throws: the
+  /// history is reset before anything that can fail.
   Future<void> clearHistory({List<Message>? replayHistory}) async {
     _resetHistory();
+    try {
+      await _restart(replayHistory);
+    } finally {
+      _windowChanged(ChatContextWindowChangeKind.cleared);
+    }
+  }
+
+  /// [clearHistory] after the history was reset.
+  Future<void> _restart(List<Message>? replayHistory) async {
     await session.close();
     session = await sessionCreator!();
     _failedRebuild = null;
-    if (replayHistory == null) {
-      _windowChanged(ChatContextWindowChangeKind.cleared);
-      return;
-    }
+    if (replayHistory == null) return;
     try {
       for (final message in replayHistory) {
         await addQueryChunk(message);
@@ -2002,10 +2018,9 @@ class InferenceChat {
       await _hooks.replayFinished(_engine(session));
       // The replayed messages are history, not a turn being queued: a later
       // trim may drop them and a failed turn does not take them back.
+      // The replay stages every message as one turn, which no trim drops,
+      // so the clear's event is the only one.
       _stagedFrom = null;
-      // The replay stages every message as one turn, which no trim drops:
-      // this is the clear's only event.
-      _windowChanged(ChatContextWindowChangeKind.cleared);
     } catch (error, stack) {
       try {
         _resetHistory();
@@ -2383,7 +2398,8 @@ base class ChatTurnHooks {
   /// transcript ([history]), because core cannot map its drops onto that
   /// list. The default returns [coreStart]; an engine that evicts messages
   /// by itself, or cannot tell what it holds, overrides this. A value
-  /// outside `0..history.length` is read as unknown, and printed.
+  /// outside `0..history.length` is read as unknown, and printed once per
+  /// chat.
   ///
   /// Experimental: may change in a minor release while the API settles.
   @experimental

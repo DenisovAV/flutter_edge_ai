@@ -21,6 +21,7 @@
 #     at engine create, and the create is retried with a lower limit
 # 35. ML Drift: a serialized inference context is verified with a table limit
 #     scaled to its size, so large graphs restore from the program cache
+# 36. ML Drift: VulkanInfo's initializers build with MSVC (6f429d3 backport)
 #
 # v0.20.0 migration: sections 15, 22, 24 and 27 are anchors only now (upstream
 # a48771d2, 9738e180, e0dcad4e and 3db1cfd0ab ship what they patched); section
@@ -1441,5 +1442,46 @@ if entry not in c[start:c.find('\n)', start)]:
 PYEOF
 cp "$VT_SRC_DIR/patches/ml_drift_verifier_table_limit.patch" \
   "$DIR/flutter_gemma_ml_drift_verifier_table_limit.patch"
+
+# ---------------------------------------------------------------------------
+# Section 36 (native-v0.20.1, every platform): ML Drift 6f429d3's gpu_info.h
+# hunk. The v0.20.1 pin 1b18771f initializes VulkanInfo's uint32_t fields
+# with -1, which MSVC refuses (C2397, narrowing conversion): the Windows
+# build fails in ml_drift/webgpu (CI run 47276110586). v0.20.0's e9229fa8
+# contained 6f429d3. patches/ml_drift_msvc_vulkan_info.patch (ml_drift
+# archive) carries the hunk verbatim; the other platforms compile the same
+# change, which only spells the same value. Drop it once the ML Drift pin
+# contains 6f429d3.
+# ---------------------------------------------------------------------------
+python3 << 'PYEOF' || exit 1
+import os, re
+ws = os.environ['WORKSPACE_FILE']
+c = open(ws).read()
+def fail(msg):
+    raise SystemExit("  ERROR: section 36: " + msg)
+want = '1b18771f44c0be3d972847b31a80f6dc3d6964b5'
+m = re.search(r'^ML_DRIFT_COMMIT = "([0-9a-f]+)"', c, re.M)
+if not m:
+    fail("ML_DRIFT_COMMIT is not in WORKSPACE")
+if m.group(1) != want:
+    fail(f"ML_DRIFT_COMMIT is {m.group(1)}, the patch is written for {want}; "
+         "drop the section if the new pin contains 6f429d3")
+anchor = '    name = "ml_drift",\n'
+entry = '"//:flutter_gemma_ml_drift_msvc_vulkan_info.patch"'
+start = c.index(anchor)
+end = c.find('\n)', start)
+block = c[start:end]
+if entry in block:
+    print("  SKIP: section 36: ml_drift archive already queues its patch")
+else:
+    pm = re.search(r'    patches = \[(.*?)\],\n', block, re.S)
+    if not pm or 'patch_args = ["-p1"]' not in block:
+        fail("the ml_drift archive has no -p1 patches list (section 35 makes one)")
+    c = c[:start] + block[:pm.end(1)] + ', ' + entry + block[pm.end(1):] + c[end:]
+    open(ws, 'w').write(c)
+    print("  OK: section 36: ml_drift archive applies patches/ml_drift_msvc_vulkan_info.patch")
+PYEOF
+cp "$VT_SRC_DIR/patches/ml_drift_msvc_vulkan_info.patch" \
+  "$DIR/flutter_gemma_ml_drift_msvc_vulkan_info.patch"
 
 echo "Patch complete."

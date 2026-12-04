@@ -319,11 +319,7 @@ final class Engine {
     this._toolChoiceRefusal,
     this._sessionRefusal,
     this._speculates = false,
-    this._gpuArtisan = false,
   });
-
-  /// Whether the engine runs on Google's GPU_ARTISAN library.
-  final bool _gpuArtisan;
 
   /// Why a tool choice other than auto is refused on this engine's model
   /// ([liteRtLmToolChoiceRefusal]); null where its family applies one.
@@ -843,7 +839,6 @@ final class Engine {
           androidGpu: androidGpu,
         ),
         speculates: speculatesWith(speculative),
-        gpuArtisan: artisan,
       );
     } catch (_) {
       // The engine exists: it is deleted before the failure reaches the
@@ -1472,9 +1467,14 @@ Future<Conversation> createConversationWithDefault(
 /// The NPU vendor [engine] loaded on; null off the NPU.
 NpuStack? engineNpuVendor(Engine engine) => engine._npuVendor;
 
+/// Why [engine] refuses a tool choice other than auto; null where its model
+/// applies one.
+String? engineToolChoiceRefusal(Engine engine) => engine._toolChoiceRefusal;
+
 /// Whether [engine] runs on Google's GPU_ARTISAN library
 /// (runtime/gpu_artisan.dart).
-bool engineRunsGpuArtisan(Engine engine) => engine._gpuArtisan;
+bool engineRunsGpuArtisan(Engine engine) =>
+    engine._client.library == LiteRtLmLibrary.gpuArtisan;
 
 /// The sampler [engine]'s model file carries.
 BundleSampler engineBundleSampler(Engine engine) =>

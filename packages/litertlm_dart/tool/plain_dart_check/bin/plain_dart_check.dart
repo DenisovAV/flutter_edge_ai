@@ -41,7 +41,7 @@ Future<void> main() async {
     stderr.writeln('FAIL: ${plainDartAssetsMessage(lookup)}');
     exit(1);
   }
-  final liteRtLm = openLiteRtLmLibrary();
+  final liteRtLm = openLiteRtLmLibrary(LiteRtLmLibrary.own);
   stdout.writeln('opened ${nativeAssetPath(dir, liteRtLmAssetFile)}');
   LiteRtBindings.open();
   stdout.writeln('opened the LiteRT C API');

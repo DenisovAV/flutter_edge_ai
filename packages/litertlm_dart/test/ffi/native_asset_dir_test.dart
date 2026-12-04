@@ -274,7 +274,7 @@ void main() {
   // libraries load (no hooks define is needed on macOS from litertlm_dart
   // 0.20.0), and only the model is missing.
   test('openLiteRtLmLibrary opens the code asset', () {
-    expect(openLiteRtLmLibrary(), isA<DynamicLibrary>());
+    expect(openLiteRtLmLibrary(LiteRtLmLibrary.own), isA<DynamicLibrary>());
   }, skip: hostHasArchive ? false : 'no native archive for this host');
 
   test('a client loads the libraries, and only the model is missing', () async {

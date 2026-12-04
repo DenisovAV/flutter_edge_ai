@@ -478,6 +478,46 @@ void main() {
       );
     });
 
+    test('without a turn-end record (Google\'s GPU_ARTISAN library), '
+        'LiteRT-LM\'s full-window errors are a ContextFullException; any '
+        'other failure is not', () async {
+      for (final native in [
+        'Stream error: RESOURCE_EXHAUSTED: Max number of tokens reached, the '
+            'context window is full.',
+        'Stream error: INVALID_ARGUMENT: Input token ids are too long. '
+            'Exceeding the maximum number of tokens allowed: 1037 >= 1024',
+      ]) {
+        expect(
+          await errorOf((_, send) => send.failed(Exception(native))),
+          isA<ContextFullException>().having(
+            (e) => e.message,
+            'message',
+            contains(native),
+          ),
+          reason: native,
+        );
+      }
+      expect(
+        await errorOf(
+          (_, send) => send.failed(Exception('Stream error: INTERNAL: x')),
+        ),
+        isA<TurnFailedException>(),
+      );
+      // With a record, the record decides: this one says the turn failed.
+      expect(
+        await errorOf((handle, send) {
+          handle.turnEnd = NativeLastTurnEnd.failed;
+          send.failed(
+            Exception(
+              'Stream error: RESOURCE_EXHAUSTED: Max number of tokens '
+              'reached, the context window is full.',
+            ),
+          );
+        }),
+        isA<TurnFailedException>(),
+      );
+    });
+
     test('any other failure: TurnFailedException with its cause', () async {
       expect(
         await errorOf((_, send) => send.failed(const FormatException('x'))),

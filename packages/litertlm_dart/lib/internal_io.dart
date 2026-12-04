@@ -230,6 +230,7 @@ export 'src/api/engine.dart'
         engineBundleSampler,
         engineNpuVendor,
         engineRunsGpuArtisan,
+        engineToolChoiceRefusal,
         engineRenderUserMessage,
         readEngineBundle,
         debugEngineHost,

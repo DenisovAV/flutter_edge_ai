@@ -8,7 +8,7 @@ import 'package:litertlm_dart/internal_io.dart'
         createEngineWithBundle,
         engineNpuVendor,
         engineRunsGpuArtisan,
-        gpuArtisanToolChoiceRefusal,
+        engineToolChoiceRefusal,
         minCpuGpuContextTokens,
         npuBackendOn,
         LlmModelFamily,
@@ -315,14 +315,24 @@ class LiteRtLmEngine
       multimodalOrder: config.multimodalOrder,
       maxConcurrentSessions: config.maxConcurrentSessions,
       thinkingTokenBudget: thinkingTokenBudget,
-      structuredOutput: liteRtLmStructuredOutputSupport(
-        abi: host.abi,
-        backend: activeBackend,
-        npuVendor: engineNpuVendor(engine),
-        androidGpu: androidGpu,
-      ),
+      // On Google's GPU_ARTISAN library a turn's end is guessed (no turn-end
+      // record), and an engine whose ends are guessed advertises no
+      // structured output (liteRtLmPlaceholderCompletedEnd).
+      structuredOutput: engineRunsGpuArtisan(engine)
+          ? const StructuredOutputSupport.none(
+              'This model runs on LiteRT-LM\'s GPU_ARTISAN backend (Google\'s '
+              'prebuilt library), which does not report how a turn ended, so '
+              'a reply cut short cannot be told from a complete one; '
+              'structured output is refused.',
+            )
+          : liteRtLmStructuredOutputSupport(
+              abi: host.abi,
+              backend: activeBackend,
+              npuVendor: engineNpuVendor(engine),
+              androidGpu: androidGpu,
+            ),
       toolChoiceRefusal: engineRunsGpuArtisan(engine)
-          ? gpuArtisanToolChoiceRefusal
+          ? engineToolChoiceRefusal(engine)
           : liteRtLmToolChoiceRefusal(
               abi: host.abi,
               backend: activeBackend,

@@ -177,6 +177,8 @@ class _Host extends EngineHost implements LiteRtLmNpuHost {
   }) async {
     if (initializeError case final e?) throw e;
     libraries.add(library);
+    // What initialize() records once the library loads.
+    client.libraryForTest = library;
     nativeLevels.add(nativeLogLevel);
     mostAtOnce = max(mostAtOnce, ++creating);
     await Future<void>.delayed(const Duration(milliseconds: 10));

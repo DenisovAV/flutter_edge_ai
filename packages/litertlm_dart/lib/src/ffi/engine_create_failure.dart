@@ -2,8 +2,6 @@
 // client knows when the engine pointer comes back null: the backend it asked
 // for, LiteRT-LM's own last error and the activation type the attempt ran at.
 
-import 'dart:ffi' show Abi;
-
 import '../bundle/litertlm_bundle_activation.dart';
 import '../runtime/gpu_artisan.dart';
 
@@ -29,20 +27,18 @@ bool isGpuArtisanRefusal(String? nativeMessage) =>
 /// [nativeMessage] is LiteRT-LM's last error, null when it left none.
 /// [activationDataType] is the wire value the attempt sent (0 = float32), and
 /// [gpuActivationReason] why the engine chose it when the caller set none
-/// (null when the caller set it, or when the engine chose nothing). [abi] is
-/// `Abi.current()` unless a test gives another.
+/// (null when the caller set it, or when the engine chose nothing).
 String engineCreateFailureMessage({
   required String backend,
   required String modelPath,
   required String? nativeMessage,
   required int? activationDataType,
   required GpuActivationReason? gpuActivationReason,
-  String? abi,
 }) {
   if (isGpuArtisanRefusal(nativeMessage)) {
-    return '${gpuArtisanLibraryMissing(abi: abi ?? '${Abi.current()}')} '
-        '(LiteRT-LM: "no available engine for backend GPU_ARTISAN".) Model: '
-        '$modelPath';
+    // The load plan sends every bundle it reads as one to Google's library:
+    // this library only sees one whose header it could not read.
+    return gpuArtisanUnreadBundle(modelPath);
   }
   final because = nativeMessage == null ? '' : ': $nativeMessage';
   // Only the GPU executor reads the activation type, so only a float32 GPU

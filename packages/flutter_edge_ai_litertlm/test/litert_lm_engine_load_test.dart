@@ -143,6 +143,7 @@ class _FakeHost extends EngineHost implements LiteRtLmNpuHost {
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
     libraries.add(library);
+    client.libraryForTest = library;
     gpuActivationReasons.add(gpuActivationReason);
     nativeLogLevels.add(nativeLogLevel);
     activationDataTypes.add(activationDataType);
@@ -448,6 +449,14 @@ void main() {
     expect(host.gpuActivationReasons, [null]);
     expect(model.activeBackend, PreferredBackend.gpu);
     expect(model.toolChoiceRefusal, gpuArtisanToolChoiceRefusal);
+    // Its turn ends are guessed: no structured output, no option scoring.
+    expect(model.structuredOutput.isSupported, isFalse);
+    expect(model.structuredOutput.reason, contains('GPU_ARTISAN'));
+    // ignore: invalid_use_of_protected_member
+    await expectLater(
+      model.openOptionScorer(),
+      throwsA(isA<DeciderUnsupportedException>()),
+    );
     await model.close();
 
     for (final backend in [PreferredBackend.cpu, PreferredBackend.npu]) {

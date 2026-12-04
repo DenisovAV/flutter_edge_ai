@@ -16,7 +16,6 @@
 
 import 'dart:convert';
 import 'dart:ffi';
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -40,7 +39,7 @@ Future<String> renderUserMessageOffMainIsolate({
   required LiteRtLmLibrary library,
 }) {
   final isolateLogLevel = currentRuntimeLogLevel();
-  return Isolate.run(() {
+  return libraryCallOffMainIsolate(() {
     runtimeLogLevel = isolateLogLevel;
     final n = _Native(LiteRtLmBindings(openLiteRtLmLibrary(library)));
     n.b.litert_lm_clear_last_error();
@@ -119,7 +118,7 @@ Future<ScoringRun> scoreTargetsOffMainIsolate({
   required LiteRtLmLibrary library,
 }) {
   final isolateLogLevel = currentRuntimeLogLevel();
-  return Isolate.run(() {
+  return libraryCallOffMainIsolate(() {
     runtimeLogLevel = isolateLogLevel;
     final stop = Pointer<Int32>.fromAddress(stopFlagAddr);
     void stopIfAsked() {

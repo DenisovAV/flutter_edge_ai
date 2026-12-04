@@ -18,6 +18,7 @@ import '../runtime/conversation_handle.dart'
 import '../runtime/send_options.dart';
 import '../runtime/tool_choice_json.dart';
 import '../runtime/errors.dart';
+import '../runtime/gpu_artisan.dart' show isLiteRtLmContextFullMessage;
 import '../runtime/types.dart' show BenchmarkInfo;
 import 'config.dart';
 import 'message.dart';
@@ -754,8 +755,11 @@ final class Conversation {
     if (error is LiteRtLmTurnCancelledException) {
       return TurnFailedException('$error', cause: error);
     }
-    // Native's record of this send: a message that did not fit.
-    if (_handle.lastTurnEnd == NativeLastTurnEnd.contextFull) {
+    // Native's record of this send: a message that did not fit. A library
+    // without the record (Google's GPU_ARTISAN library) says so in its error.
+    final record = _handle.lastTurnEnd;
+    if (record == NativeLastTurnEnd.contextFull ||
+        (record == null && isLiteRtLmContextFullMessage('$error'))) {
       return ContextFullException('$error');
     }
     if (error is Error) return error;

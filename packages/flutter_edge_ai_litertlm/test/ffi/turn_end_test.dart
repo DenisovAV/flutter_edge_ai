@@ -189,6 +189,25 @@ void main() {
       await session.close();
     });
 
+    test('a turn LiteRT-LM failed for a full window fails its text with a '
+        'ContextLimitException and ends TurnEnd.contextLimit', () async {
+      for (final native in [
+        'Stream error: RESOURCE_EXHAUSTED: Max number of tokens reached, the '
+            'context window is full.',
+        'Stream error: INVALID_ARGUMENT: Input token ids are too long. '
+            'Exceeding the maximum number of tokens allowed: 1037 >= 1024',
+      ]) {
+        final handle = _Handle();
+        final turn = startEngineTurnForTest(_session(handle));
+        final text = turn.text.toList();
+        await handle.sent.future;
+        handle.send.failed(Exception(native));
+        await expectLater(text, throwsA(isA<ContextLimitException>()));
+        expect(handle.lastTurnEnd, isNull);
+        expect(await turn.end, TurnEnd.contextLimit, reason: native);
+      }
+    });
+
     test('a failed turn keeps its error on the text', () async {
       final handle = _Handle();
       final turn = startEngineTurnForTest(_session(handle));

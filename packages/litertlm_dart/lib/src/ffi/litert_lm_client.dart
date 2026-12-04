@@ -30,6 +30,7 @@ import '../runtime/build_mode.dart';
 import '../runtime/conversation_handle.dart';
 import '../runtime/errors.dart';
 import '../runtime/gemma4_chat_template.dart';
+import '../runtime/gpu_artisan.dart' show noteGpuArtisanLimitsOnce;
 import '../runtime/response_text.dart';
 import '../runtime/runtime_log.dart';
 import '../runtime/types.dart';
@@ -647,7 +648,7 @@ _createConversationOffMainIsolate({
   required LiteRtLmLibrary library,
 }) {
   final isolateLogLevel = currentRuntimeLogLevel();
-  return Isolate.run(() {
+  return libraryCallOffMainIsolate(() {
     runtimeLogLevel = isolateLogLevel;
     // Plain open (litert_lm_library.dart), safe only because this runs inside
     // `initialize()`, after `_ensureBindings()` opened the library with the
@@ -690,7 +691,7 @@ _rewindCancelledTurnOffMainIsolate({
   required LiteRtLmLibrary library,
 }) {
   final isolateLogLevel = currentRuntimeLogLevel();
-  return Isolate.run(() {
+  return libraryCallOffMainIsolate(() {
     runtimeLogLevel = isolateLogLevel;
     // Plain open, as above: only called on a client with a loaded engine.
     final b = LiteRtLmBindings(openLiteRtLmLibrary(library));
@@ -875,6 +876,14 @@ Future<({int code, String? message, int micros})> Function(
   ({int code, String? message, int micros}) Function() work,
 )
 sendOffMainIsolate = Isolate.run;
+
+/// Test seams: the spawned conversation create and send, which a routing
+/// test calls with a library to see the one each opens.
+@visibleForTesting
+const createConversationOffMainIsolateForTest =
+    _createConversationOffMainIsolate;
+@visibleForTesting
+const sendMessageStreamOffMainIsolateForTest = _sendMessageStreamOffMainIsolate;
 
 /// How a session clone reaches its spawned isolate:
 /// [sessionCloneOffMainIsolate], replaced by tests, which have no native
@@ -1206,7 +1215,7 @@ typedef EngineCreateResult = ({
 @visibleForTesting
 Future<EngineCreateResult> Function(EngineCreateRequest request)
 createEngineOffMainIsolate = (request) =>
-    Isolate.run(() => _createEngine(request));
+    libraryCallOffMainIsolate(() => _createEngine(request));
 
 /// Opens the library on the isolate this runs on, then makes the engine
 /// settings and the engine there ([createEngineWith]).
@@ -1601,10 +1610,14 @@ class LiteRtLmFfiClient {
   LiteRtLmBindings? _bindings;
 
   /// The LiteRT-LM library this client's engine runs on, set by [initialize]
-  /// before anything is loaded. Every spawned isolate that calls into the
+  /// once that library has loaded. Every spawned isolate that calls into the
   /// engine opens this one.
   LiteRtLmLibrary get library => _library;
   LiteRtLmLibrary _library = LiteRtLmLibrary.own;
+
+  /// Test seam: the library a client with [bindingsForTest] runs on.
+  @visibleForTesting
+  set libraryForTest(LiteRtLmLibrary library) => _library = library;
 
   /// The sampler the loaded `.litertlm` bundle ships, read once per engine.
   /// Empty when the bundle has none, when the read failed
@@ -2500,18 +2513,19 @@ class LiteRtLmFfiClient {
   ///
   /// Meant to run after [_warmNativeLibraries], which leaves only a reference
   /// count and symbol lookups to do here.
-  void _ensureBindings() {
+  void _ensureBindings(LiteRtLmLibrary library) {
     if (_bindings != null) return;
 
     final loadSw = Stopwatch()..start();
     runtimeLog(
       '[LiteRtLmFfi] Loading native libraries'
-      '${_library == LiteRtLmLibrary.gpuArtisan ? " (with Google's GPU_ARTISAN library)" : ''}...',
+      '${library == LiteRtLmLibrary.gpuArtisan ? " (with Google's GPU_ARTISAN library)" : ''}...',
     );
-    final (:lib, :proxyLib) = _openNativeLibraries(library: _library);
+    final (:lib, :proxyLib) = _openNativeLibraries(library: library);
 
     try {
       _bindings = LiteRtLmBindings(lib);
+      _library = library;
       _proxyLib = proxyLib;
       _resolveChunkAccessors(proxyLib, lib);
       _hasTurnRewind = lib.providesSymbol(
@@ -2520,6 +2534,12 @@ class LiteRtLmFfiClient {
       _hasTurnEndRecord = lib.providesSymbol(
         'litert_lm_conversation_get_last_turn_end',
       );
+      if (library == LiteRtLmLibrary.gpuArtisan) {
+        noteGpuArtisanLimitsOnce(
+          turnEndRecord: _hasTurnEndRecord,
+          rewind: _hasTurnRewind,
+        );
+      }
       _samplerFixedAtFirstGeneration = liteRtLmSamplerFixedAtFirstGeneration(
         readLiteRtLmCApiVersion(lib),
       );
@@ -2689,14 +2709,13 @@ class LiteRtLmFfiClient {
         'This client is bound to the ${_library.name} LiteRT-LM library',
       );
     }
-    _library = library;
     _thinkingTokenBudget = thinkingTokenBudget;
     final initSw = Stopwatch()..start();
     // The process's first load runs on a spawned isolate, so the open in
     // _ensureBindings finds the libraries already mapped.
     if (_bindings == null) await _warmNativeLibraries(library);
     final bindingsSw = Stopwatch()..start();
-    _ensureBindings();
+    _ensureBindings(library);
     _backend = backend;
     _activationDataType = activationDataType;
     _gpuActivationReason = gpuActivationReason;
@@ -4913,7 +4932,7 @@ class LiteRtLmFfiClient {
     Future<NativeTurnEnd> ended,
   ) {
     unawaited(
-      ended.then((_) {
+      ended.then((how) {
         final record = _lastTurnEnds[conv];
         _virtualTurnEnds[token] = record;
         // One native read for both snapshots; the test seam replaces both.
@@ -4927,9 +4946,14 @@ class LiteRtLmFfiClient {
         // resource other than the window): it is taken out of the session
         // (decision W), and the shared conversation, which still holds it or
         // fails every later send, is rebuilt from the session's history.
-        if (record != null &&
-            (record.end == NativeLastTurnEnd.contextFull ||
-                record.end == NativeLastTurnEnd.failed)) {
+        // A library without the record (Google's GPU_ARTISAN library) only
+        // says the turn failed: rebuilt the same way.
+        if ((record != null &&
+                (record.end == NativeLastTurnEnd.contextFull ||
+                    record.end == NativeLastTurnEnd.failed)) ||
+            (record == null &&
+                !_hasTurnEndRecord &&
+                how == NativeTurnEnd.failed)) {
           _virtualConvStopped = true;
         }
       }),

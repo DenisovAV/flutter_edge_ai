@@ -108,31 +108,87 @@ const gpuArtisanToolChoiceRefusal =
     '(FAILED_PRECONDITION, measured with LiteRT-LM 0.20.1). Send the message '
     'without a tool choice, or with ToolChoice.auto().';
 
+const _gpuArtisanHead =
+    'This model is a GPU_ARTISAN build (its text model is a '
+    '$gpuArtisanSectionType section): it runs only on LiteRT-LM\'s GPU '
+    'artisan executor, which is not in LiteRT-LM\'s open source and so not '
+    'in litertlm_dart\'s own library.';
+
 /// Why a GPU_ARTISAN bundle cannot load: Google's library is not bundled on
-/// [abi], or it did not load from [path] ([loaderError]: what the loader
-/// said), which in an app is what a build without [gpuArtisanUserDefine]
-/// gives.
+/// [abi], or it is not in the app at [path] ([loaderError]: what the loader
+/// said), which is what a build without [gpuArtisanUserDefine] gives. When
+/// the file is there ([present]) and still did not load, a library it needs
+/// did not: that is said first, not the define.
 String gpuArtisanLibraryMissing({
   required String abi,
   String? path,
   String? loaderError,
+  bool? present,
 }) {
-  const head =
-      'This model is a GPU_ARTISAN build (its text model is a '
-      '$gpuArtisanSectionType section): it runs only on LiteRT-LM\'s GPU '
-      'artisan executor, which is not in LiteRT-LM\'s open source and so not '
-      'in litertlm_dart\'s own library.';
   if (!gpuArtisanAbis.contains(abi)) {
-    return '$head Google\'s prebuilt LiteRT-LM library that runs it is '
-        'bundled on ${gpuArtisanAbis.join(', ')} only, and this is $abi.';
+    return '$_gpuArtisanHead Google\'s prebuilt LiteRT-LM library that runs it '
+        'is bundled on ${gpuArtisanAbis.join(', ')} only, and this is $abi.';
   }
-  final where = path == null
-      ? ''
-      : ' It could not be loaded from $path'
-            '${loaderError == null ? '' : ': $loaderError'}.';
-  return '$head It runs through Google\'s prebuilt LiteRT-LM '
+  final error = loaderError == null ? '' : ': $loaderError';
+  if (present == true) {
+    return 'Google\'s GPU_ARTISAN library is in the app at $path but did not '
+        'load$error. A library it needs did not load: the system GPU '
+        'libraries, and on Windows dxil.dll and dxcompiler.dll beside it '
+        '(litertlm_dart\'s Windows archive bundles them).';
+  }
+  final where = path == null ? '' : ' It is not at $path$error.';
+  return '$_gpuArtisanHead It runs through Google\'s prebuilt LiteRT-LM '
       '$gpuArtisanLiteRtLmVersion library, which an app bundles by setting '
       '`hooks: user_defines: litertlm_dart: $gpuArtisanUserDefine: true` in '
       'its pubspec.yaml (the workspace root pubspec for a workspace member) '
       'and building again.$where';
+}
+
+/// Why litertlm_dart's own library refused a file as a GPU_ARTISAN build:
+/// LiteRT-LM read it as one, but this package could not read its header
+/// (a container version it does not parse), so the load was not routed to
+/// Google's library, whatever [gpuArtisanUserDefine] says.
+String gpuArtisanUnreadBundle(String modelPath) =>
+    'LiteRT-LM reports $modelPath as a GPU_ARTISAN build ("no available '
+    'engine for backend GPU_ARTISAN"), but litertlm_dart could not read the '
+    'file\'s header, so it did not know to load it through Google\'s '
+    'GPU_ARTISAN library (`$gpuArtisanUserDefine: true`) and used its own, '
+    'which has no GPU_ARTISAN engine. A file whose container this release '
+    'reads is routed there: re-download it, or use a litertlm_dart release '
+    'that reads its container version.';
+
+/// Whether [message], a failed turn's error, is LiteRT-LM saying the context
+/// window is full: a decode that filled it (`RESOURCE_EXHAUSTED`) or an input
+/// that does not fit what is left (`INVALID_ARGUMENT`). Read only when the
+/// library keeps no turn-end record (Google's GPU_ARTISAN library), the
+/// texts measured with it on LiteRT-LM 0.20.1 (2026-12-04).
+bool isLiteRtLmContextFullMessage(String message) =>
+    message.contains(
+      'Max number of tokens reached, the context window is '
+      'full',
+    ) ||
+    message.contains(
+      'Input token ids are too long. Exceeding the maximum '
+      'number of tokens allowed',
+    );
+
+var _gpuArtisanLimitsNoted = false;
+
+/// Says once per isolate what an engine on Google's GPU_ARTISAN library
+/// cannot report, since it lacks this package's patched calls: printed, as
+/// release builds are where it matters.
+void noteGpuArtisanLimitsOnce({
+  required bool turnEndRecord,
+  required bool rewind,
+  void Function(String line) out = print,
+}) {
+  if (_gpuArtisanLimitsNoted || (turnEndRecord && rewind)) return;
+  _gpuArtisanLimitsNoted = true;
+  out(
+    '[litertlm_dart] Google\'s GPU_ARTISAN library keeps no turn-end record '
+    'and cannot rewind a turn: how a turn ended is guessed (a reply the '
+    'context window cut short reads as a natural end, and a full window is '
+    'reported when the next message is refused), and a stopped turn is '
+    'rebuilt from the history instead of rewound.',
+  );
 }

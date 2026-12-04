@@ -22,6 +22,7 @@ import 'package:litertlm_dart/internal_io.dart'
         engineRenderUserMessage,
         engineFiltersChannelContent,
         engineNoRewindReason,
+        engineRunsGpuArtisan,
         isReleaseBuild,
         messageRawJson,
         runtimeLog;
@@ -300,6 +301,16 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
   @override
   Future<OptionScorer> openOptionScorer() async {
     if (_isClosed) throw StateError('The model is closed.');
+    if (engineRunsGpuArtisan(engine)) {
+      // Its scoring was never measured, and the LiteRT-LM #3561 self-check
+      // that would catch a wrong one is skipped in release builds.
+      throw const DeciderUnsupportedException(
+        'Option scoring does not run on LiteRT-LM\'s GPU_ARTISAN backend '
+        '(Google\'s prebuilt library): its scores have not been checked '
+        'there. Load a bundle built for the CPU or GPU CompiledModel backends '
+        'to create a decider from it.',
+      );
+    }
     switch (activeBackend) {
       case PreferredBackend.cpu || PreferredBackend.gpu:
         return _LiteRtLmOptionScorer(this);
@@ -1041,32 +1052,40 @@ class FfiInferenceModelSession extends InferenceModelSession
   /// consumer that paused the stopped stream blocks nothing.
   ({Future<void> done, _TurnStop stop})? _lastTurn;
 
+  /// Whether the last turn failed because the context window was full.
+  var _lastTurnContextFull = false;
+
   /// One turn's reply, with core's errors.
-  Stream<lm.Message> _turn(
-    lm.Message message, {
-    lm.ToolChoice? toolChoice,
-  }) => conversation
-      .sendMessageStream(
-        message,
-        thinkingConfig: lm.ThinkingConfig(
-          enableThinking: enableThinking,
-          thinkingTokenBudget: thinkingTokenBudget,
-        ),
-        toolChoice: toolChoice,
-      )
-      .handleError((Object error, StackTrace stack) {
-        // A turn sent with a tool choice carries no response format (core
-        // refuses one with tools), so its refusal is the tool choice's,
-        // made before anything was sent: the session stays usable.
-        if (error is lm.ConstraintUnsupportedException && toolChoice == null) {
-          // Settle the failed turn before close changes reportedEngineTurn's
-          // end to `closed`. CreateConstraint has already pushed a ghost user
-          // message, so refuse another send immediately and delete the
-          // conversation on the next event-loop turn.
-          _closeAfterFormatRefusal();
-        }
-        Error.throwWithStackTrace(_coreTurnError(error), stack);
-      });
+  Stream<lm.Message> _turn(lm.Message message, {lm.ToolChoice? toolChoice}) =>
+      (() {
+            _lastTurnContextFull = false;
+            return conversation;
+          })()
+          .sendMessageStream(
+            message,
+            thinkingConfig: lm.ThinkingConfig(
+              enableThinking: enableThinking,
+              thinkingTokenBudget: thinkingTokenBudget,
+            ),
+            toolChoice: toolChoice,
+          )
+          .handleError((Object error, StackTrace stack) {
+            // The window was full: the turn's end, whether or not native kept a
+            // record of it (Google's GPU_ARTISAN library keeps none).
+            if (error is lm.ContextFullException) _lastTurnContextFull = true;
+            // A turn sent with a tool choice carries no response format (core
+            // refuses one with tools), so its refusal is the tool choice's,
+            // made before anything was sent: the session stays usable.
+            if (error is lm.ConstraintUnsupportedException &&
+                toolChoice == null) {
+              // Settle the failed turn before close changes reportedEngineTurn's
+              // end to `closed`. CreateConstraint has already pushed a ghost user
+              // message, so refuse another send immediately and delete the
+              // conversation on the next event-loop turn.
+              _closeAfterFormatRefusal();
+            }
+            Error.throwWithStackTrace(_coreTurnError(error), stack);
+          });
 
   @override
   Future<String> getResponse() async {
@@ -1311,10 +1330,12 @@ class FfiInferenceModelSession extends InferenceModelSession
       stopped: () => stop.asked,
       closed: () => _isClosed,
       isCloseError: (error) => error is LiteRtLmSessionClosedError,
-      completed: () => liteRtLmCompletedTurnEnd(
-        conversationHandle(conversation).lastTurnEnd,
-        maxOutputTokens,
-      ),
+      completed: () => _lastTurnContextFull
+          ? TurnEnd.contextLimit
+          : liteRtLmCompletedTurnEnd(
+              conversationHandle(conversation).lastTurnEnd,
+              maxOutputTokens,
+            ),
     );
   }
 

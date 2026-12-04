@@ -14,41 +14,24 @@ String _message({
   String? nativeMessage = 'INTERNAL: out of memory',
   int? activationDataType,
   GpuActivationReason? reason,
-  String abi = 'macos_arm64',
 }) => engineCreateFailureMessage(
   backend: backend,
   modelPath: '/m/model.litertlm',
   nativeMessage: nativeMessage,
   activationDataType: activationDataType,
   gpuActivationReason: reason,
-  abi: abi,
 );
 
 void main() {
   group('GPU-artisan build', () {
-    test('is named, with the gpu_artisan define as the way out', () {
+    test('is named as a file whose header this release could not read, not '
+        'as a missing define', () {
       final message = _message(nativeMessage: _artisanRefusal);
       expect(message, contains('GPU_ARTISAN build'));
-      expect(message, contains("not in LiteRT-LM's open source"));
-      expect(
-        message,
-        contains('hooks: user_defines: litertlm_dart: gpu_artisan: true'),
-      );
-      expect(message, contains('no available engine for backend GPU_ARTISAN'));
+      expect(message, contains('could not read the file\'s header'));
       expect(message, contains('/m/model.litertlm'));
-      expect(message, isNot(contains('generic file')));
+      expect(message, isNot(contains('building again')));
       expect(message, isNot(startsWith('Failed to create engine')));
-    });
-
-    test('names the targets it is bundled on, off them', () {
-      final message = _message(
-        nativeMessage: _artisanRefusal,
-        abi: 'android_x64',
-      );
-      expect(message, contains('GPU_ARTISAN build'));
-      expect(message, contains('this is android_x64'));
-      expect(message, contains('android_arm64'));
-      expect(message, isNot(contains('user_defines')));
     });
 
     test('gets no float32 hint, whatever ran at float32', () {

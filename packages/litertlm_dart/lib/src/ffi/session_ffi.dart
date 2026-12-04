@@ -7,7 +7,6 @@
 
 import 'dart:convert' show utf8;
 import 'dart:ffi';
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -306,7 +305,7 @@ Future<SessionCallResult> _run(
   SessionCallResult Function(LiteRtLmBindings b) body,
 ) {
   final level = currentRuntimeLogLevel();
-  return Isolate.run(() {
+  return libraryCallOffMainIsolate(() {
     runtimeLogLevel = level;
     // Plain open: only called on a client whose engine is loaded.
     final b = LiteRtLmBindings(openLiteRtLmLibrary(library));

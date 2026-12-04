@@ -4373,86 +4373,6 @@
    ]
   },
   {
-   "id": "gemma-4-26b-a4b-it",
-   "kind": "llm",
-   "package": "flutter_edge_ai_litertlm",
-   "display_name": "Gemma 4 26B A4B",
-   "family": "gemma4",
-   "arch_class": "moe",
-   "license": "apache-2.0",
-   "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
-   "variants": [
-    {
-     "id": "gemma-4-26b-a4b-it/gpu",
-     "slug": "gpu",
-     "file": {
-      "repo": "litert-community/gemma-4-26B-A4B-it-litert-lm",
-      "revision": "47cb26910fef6709504358c0f8129ccd1175a4d7",
-      "path": "gemma-4-26B-A4B-it-gpu.litertlm",
-      "sha256": "9a321665dcac4ce322ffd974c2f0e2ddbc51c90a346fcae83c4d3470e698cd1d",
-      "size": 16391646836,
-      "url": "https://huggingface.co/litert-community/gemma-4-26B-A4B-it-litert-lm/resolve/47cb26910fef6709504358c0f8129ccd1175a4d7/gemma-4-26B-A4B-it-gpu.litertlm"
-     },
-     "cells": {
-      "android_arm64": {
-       "gpu": {
-        "status": "untested"
-       },
-       "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
-       }
-      },
-      "ios_arm64": {
-       "gpu": {
-        "status": "untested"
-       },
-       "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
-       }
-      },
-      "macos_arm64": {
-       "gpu": {
-        "status": "untested"
-       },
-       "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
-       }
-      },
-      "windows_x64": {
-       "gpu": {
-        "status": "untested"
-       },
-       "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
-       }
-      },
-      "linux_x64": {
-       "gpu": {
-        "status": "untested"
-       },
-       "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
-       }
-      },
-      "linux_arm64": {
-       "gpu": {
-        "status": "untested"
-       },
-       "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
-       }
-      }
-     }
-    }
-   ]
-  },
-  {
    "id": "gemma-4-e2b-it",
    "kind": "llm",
    "package": "flutter_edge_ai_litertlm",
@@ -4560,56 +4480,74 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       },
       "ios_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       },
       "macos_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       },
       "windows_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       },
       "linux_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       },
       "linux_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       }
      }
@@ -4913,56 +4851,74 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       },
       "ios_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       },
       "macos_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       },
       "windows_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       },
       "linux_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       },
       "linux_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        },
        "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "withheld",
+        "note": "A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite, kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so flutter_edge_ai_litertlm refuses it (\"No available engine for backend GPU_ARTISAN\"). Use the generic variant.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212"
        }
       }
      }

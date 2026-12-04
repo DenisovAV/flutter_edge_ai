@@ -5,7 +5,8 @@
 # 2. setters for the four NPU executor flags (use_hw_masking_for_npu etc.)
 # 3. GPU smooth-UI knobs — gpu_context_low_priority + kernel_batch_size (#364)
 # 4. LiteRT patches: Apple registers only the statically linked GPU
-#    accelerator; two LiteRT backports after the v0.20.0 pin
+#    accelerator; upstream's own litert patch (-p1 copy) and two LiteRT
+#    backports after the pin
 # 16. litert_lm_conversation_rewind_cancelled_turn: a stopped turn is rewound
 #     instead of leaving the conversation poisoned
 # 17. SentencePiece loads a BPE vocabulary with a NUL-byte piece (#659); on
@@ -22,6 +23,14 @@
 # 35. ML Drift: a serialized inference context is verified with a table limit
 #     scaled to its size, so large graphs restore from the program cache
 # 36. ML Drift: VulkanInfo's initializers build with MSVC (6f429d3 backport)
+#
+# v0.20.1 migration: the LiteRT pin 28e1e805 (v2.4.1) contains three of the
+# 10b backports (aa9e40cd5, 435efa884, 4be73079f); section 16 follows the
+# conversation's enable_rewinding (off by default on CPU, GPU and NPU from
+# v0.20.1) with SaveContext / RestoreContext; sections 34 and 35 are re-made
+# against ML Drift 1b18771f (older than v0.20.0's e9229fa8), 34 with
+# e420a73d9's RMSNorm clamp and 36 with 6f429d3's MSVC fix; section 21's
+# XNNPACK patch against d89ef666.
 #
 # v0.20.0 migration: sections 15, 22, 24 and 27 are anchors only now (upstream
 # a48771d2, 9738e180, e0dcad4e and 3db1cfd0ab ship what they patched); section

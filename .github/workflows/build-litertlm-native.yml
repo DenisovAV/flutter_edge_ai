@@ -791,12 +791,18 @@ jobs:
           # Runfiles trees are excluded: they only mirror real outputs, and from
           # LiteRT-LM v0.17.0 the dispatch target carries one, which put two
           # mirrors of the same DLL beside the real one and tripped this check.
-          $dispatchAll = @(Get-ChildItem -Recurse -Filter 'LiteRtDispatch.dll' `
+          # From LiteRT 28e1e805 (LiteRT-LM v0.20.1) the target is an alias of
+          # LiteRtDispatch_IntelOpenvino, whose DLL carries that name. The bundle
+          # keeps shipping it as LiteRtDispatch.dll (intelNpuLibs, the hook and
+          # the EG2 pass name it so); LiteRT finds a dispatch by its
+          # LiteRtDispatch prefix, so either name loads.
+          $dispatchName = 'LiteRtDispatch_IntelOpenvino.dll'
+          $dispatchAll = @(Get-ChildItem -Recurse -Filter $dispatchName `
             -Path C:\LiteRT-LM\bazel-bin -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -notmatch '\.runfiles\\' })
-          if ($dispatchAll.Count -eq 0) { throw "LiteRtDispatch.dll not produced — NPU would ship broken" }
+          if ($dispatchAll.Count -eq 0) { throw "$dispatchName not produced — NPU would ship broken" }
           if ($dispatchAll.Count -ne 1) {
-            throw "expected exactly 1 LiteRtDispatch.dll, found $($dispatchAll.Count): $($dispatchAll.FullName -join ', ')"
+            throw "expected exactly 1 $dispatchName, found $($dispatchAll.Count): $($dispatchAll.FullName -join ', ')"
           }
           $dispatch = $dispatchAll[0]
           Copy-Item $dispatch.FullName "artifacts\LiteRtDispatch.dll"

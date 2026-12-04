@@ -45,19 +45,6 @@ const _withheld = <String, Set<PreferredBackend>>{
     PreferredBackend.gpu,
     PreferredBackend.npu,
   },
-  // GPU_ARTISAN builds the registry withholds: the loader runs them on the
-  // GPU through Google's library (the gpu_artisan define), and neither has
-  // been run there.
-  'gemma-4-e2b-it/gpu': {
-    PreferredBackend.cpu,
-    PreferredBackend.gpu,
-    PreferredBackend.npu,
-  },
-  'gemma-4-e4b-it/gpu': {
-    PreferredBackend.cpu,
-    PreferredBackend.gpu,
-    PreferredBackend.npu,
-  },
 };
 
 const _registry = '../../model_registry';

@@ -96,7 +96,7 @@ void main() {
       preferredBackend: PreferredBackend.gpu,
     );
     print(
-      '[artisan] $_file opened in ${sw.elapsedMilliseconds} ms on '
+      '[artisan] ${path.split(Platform.pathSeparator).last} opened in ${sw.elapsedMilliseconds} ms on '
       '${model.activeBackend?.name}',
     );
     try {

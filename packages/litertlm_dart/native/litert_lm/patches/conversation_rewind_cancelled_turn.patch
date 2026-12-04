@@ -162,10 +162,22 @@ index 1e1f23a..42c2f74 100644
      LiteRtLmConversation* conversation) {
    if (!IsValidConversation(conversation)) {
 diff --git a/c/conversation.h b/c/conversation.h
-index 66f1360..71ca8cf 100644
+index 66f1360..ee3d2e5 100644
 --- a/c/conversation.h
 +++ b/c/conversation.h
-@@ -674,6 +674,42 @@ LITERT_LM_C_API_EXPORT
+@@ -594,6 +594,11 @@ LiteRtLmStatusCode litert_lm_json_response_get_string(
+ //   stream from starting. Errors that occur after the stream has started are
+ //   reported through the callback.
+ //
++// flutter_edge_ai (section 16): the call waits for every task of the
++// conversation's session before it saves its turn-start checkpoint, so it
++// must not be made from this conversation's own stream callback: the wait
++// would last until Engine::kDefaultTimeout.
++//
+ // Added in version 0.1.0.
+ // Changed in version 1.0.0: returns LiteRtLmStatusCode and failures return a
+ // canonical LiteRtLmStatusCode instead of -1.
+@@ -674,6 +679,42 @@ LITERT_LM_C_API_EXPORT
  LiteRtLmStatusCode litert_lm_conversation_cancel_process(
      LiteRtLmConversation* conversation);
  

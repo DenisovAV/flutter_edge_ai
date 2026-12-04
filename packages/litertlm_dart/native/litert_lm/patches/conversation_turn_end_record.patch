@@ -210,10 +210,10 @@ index 42c2f74..3764c2f 100644
    return kLiteRtLmStatusOk;
  }
 diff --git a/c/conversation.h b/c/conversation.h
-index 71ca8cf..c6b3a83 100644
+index ee3d2e5..3530727 100644
 --- a/c/conversation.h
 +++ b/c/conversation.h
-@@ -682,14 +682,47 @@ typedef enum {
+@@ -687,14 +687,47 @@ typedef enum {
    kLiteRtLmTurnEndCancelled = 2,  // cancelled; the conversation is poisoned
    kLiteRtLmTurnEndFailed = 3,     // ended with an error
    kLiteRtLmTurnEndRunning = 4,    // had not ended when the wait timed out

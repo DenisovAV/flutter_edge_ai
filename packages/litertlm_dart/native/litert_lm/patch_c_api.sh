@@ -467,8 +467,11 @@ headers = 0
 for i in range(len(lines) - 2):
     if (lines[i].startswith('--- ') and lines[i + 1].startswith('+++ ')
             and lines[i + 2].startswith('@@')):
-        lines[i] = '--- a/' + lines[i][4:]
-        lines[i + 1] = '+++ b/' + lines[i + 1][4:]
+        # A created or deleted file keeps /dev/null on its missing side.
+        if lines[i][4:].split('\t')[0] != '/dev/null':
+            lines[i] = '--- a/' + lines[i][4:]
+        if lines[i + 1][4:].split('\t')[0] != '/dev/null':
+            lines[i + 1] = '+++ b/' + lines[i + 1][4:]
         headers += 1
 if headers == 0:
     raise SystemExit("  ERROR: section 10b: no file header in " + sys.argv[1])
@@ -1512,19 +1515,21 @@ cp "$VT_SRC_DIR/patches/ml_drift_msvc_vulkan_info.patch" \
 # ---------------------------------------------------------------------------
 # Section 37 (native-v0.20.1, every platform): LiteRT-LM v0.20.1 moved ML
 # Drift back from e9229fa8 (what v0.20.0 shipped) to LiteRT v2.4.1's 1b18771f,
-# about 105 commits. patches/ml_drift_backports_e9229fa8.patch carries the code
-# part of the ones that fix a path a bundle here runs (list and reasons in the
-# patch header): e420a73d9 + 0848ea1 work-group clamps (section 34 depends on
-# them), 1d6d62e2 GPU LoRA with quantized models (section 33), 21978fac and
+# 105 commits with merges. patches/ml_drift_backports_e9229fa8.patch carries
+# the code part of the ones that fix a path a bundle here runs: e420a73d9 +
+# 0848ea1 work-group clamps (section 34 depends on them), 21978fac and
 # 21ae5d8c fake-quant, 07ad04e9 and f611a2b6 Adreno 850, 3629be90 Qualcomm
-# WebGPU/Vulkan, 69e59264 storage-binding limit, 58234ec1 gpu_info_ on restore,
-# b1903793 Metal argument buffers (section 28), 7483ad8d WebGPU mutex,
-# 938b08dd WebGPU buffer limit error, 6ac8b3d0 BatchedMatMul, b7f76920
-# bilinear. Not carried: new kernels and their tuning (Mali wave matrix,
-# Intel wave matmul, Apple MPP, cooperative matrices), profiling and samples,
-# OpenGL (not shipped), clvk-only option gating (c53e436, clvk is not a
-# shipped driver), test-only changes, and Bazel/Copybara wiring (6f429d3's
-# BUILD part, c90f0ed, b112411). It is queued first in the ml_drift archive,
+# WebGPU/Vulkan, 69e59264 storage-binding limit, 58234ec1 gpu_info_ on
+# restore, b1903793 Metal argument buffers (section 28), 7483ad8d WebGPU
+# mutex, 938b08dd WebGPU buffer limit error, 6ac8b3d0 BatchedMatMul, b7f76920
+# bilinear, 6f78f04a PowerVR conv width, 49301160 Apple MPP shape guard (M5,
+# A19), f0863b8 Qualcomm OpenCL extensions (recordable-queue command buffers,
+# performance and priority hints, the PowerVR priority guard), and 1d6d62e2's
+# error message (the functional half of its LoRA fix is LiteRT a97cc0cca, in
+# the pin). The patch header names every other commit between the two refs
+# and why it is not carried (performance-only tuning, kernels not selected at
+# 1b18771f, profiling and samples, OpenGL, clvk, docs and tests, upstream
+# build wiring). It is queued first in the ml_drift archive,
 # so sections 34 to 36 apply on top of it. Drop it when the pin contains
 # e9229fa8.
 # ---------------------------------------------------------------------------

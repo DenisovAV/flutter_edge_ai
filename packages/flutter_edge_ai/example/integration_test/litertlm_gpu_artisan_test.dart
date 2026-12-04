@@ -45,6 +45,13 @@ const _maxTokens = int.fromEnvironment('MAX_TOKENS', defaultValue: 4096);
 /// Abseil, which Google's framework must not bind to.
 const _mediaPipeTask = String.fromEnvironment('MEDIAPIPE_TASK');
 
+/// [_mediaPipeTask] as a path: a bare file name is in the app's Documents
+/// directory on iOS (staged with `xcrun devicectl device copy to`).
+Future<String> _mediaPipeTaskPath() async =>
+    Platform.isIOS && !_mediaPipeTask.contains('/')
+    ? '${(await getApplicationDocumentsDirectory()).path}/$_mediaPipeTask'
+    : _mediaPipeTask;
+
 Future<String> _mediaPipeReply(InferenceModel model) async {
   final session = await model.openSession(topK: 1, maxOutputTokens: 16);
   try {
@@ -102,7 +109,7 @@ void main() {
       await FlutterEdgeAi.installModel(
         modelType: ModelType.general,
         fileType: ModelFileType.task,
-      ).fromFile(_mediaPipeTask).install();
+      ).fromFile(await _mediaPipeTaskPath()).install();
       mediaPipe = await FlutterEdgeAi.getActiveModel(
         maxTokens: 1024,
         preferredBackend: PreferredBackend.cpu,

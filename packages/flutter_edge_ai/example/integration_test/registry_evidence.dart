@@ -24,8 +24,6 @@ import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
-import 'package:litertlm_dart/internal.dart'
-    show gpuArtisanPublishedLibraries, gpuArtisanReleaseTag;
 
 /// The variant of [models] whose first file is pinned to [hex], compared
 /// without regard to case, or null.
@@ -60,17 +58,11 @@ String pinnedRepoUrl(ModelArtifact file) =>
 /// [companions], the paths of the other files the test loaded, hold the
 /// pinned bytes of every other file of it; otherwise FEA_EVIDENCE_SKIP names
 /// the file that is missing or not pinned.
-///
-/// [gpuArtisan]: the model ran through Google's prebuilt LiteRT-LM library
-/// (litertlm_dart's `gpu_artisan` define), which the line then names
-/// ([gpuArtisanLibraryOf]) beside the native archive `registry.dart
-/// evidence` reads from the hook.
 Future<void> recordEvidence({
   required String path,
   required PreferredBackend? backend,
   required String check,
   List<String> companions = const [],
-  bool gpuArtisan = false,
 }) async {
   final name = path.split(Platform.pathSeparator).last;
   void skip(String reason) => print(
@@ -97,33 +89,7 @@ Future<void> recordEvidence({
     skip(reason);
     return;
   }
-  _printEvidence(
-    variant,
-    backend: backend,
-    check: check,
-    gpuArtisan: gpuArtisan,
-  );
-}
-
-/// Google's GPU_ARTISAN library the hook bundles for [host] (`Abi.current()`
-/// spelling; [simulator] for the iOS simulator's own slice): its release tag,
-/// the release asset it comes from and its sha256 as published, which the
-/// hook verified before bundling it. On iOS the bundled bytes differ from
-/// those: the hook relabels the minos to 13.0 (`minos_relabelled`). Null
-/// for a host it is not bundled for.
-Map<String, Object>? gpuArtisanLibraryOf(
-  String host, {
-  bool simulator = false,
-}) {
-  final key = simulator && host == 'ios_arm64' ? 'ios_sim_arm64' : host;
-  final published = gpuArtisanPublishedLibraries[key];
-  if (published == null) return null;
-  return {
-    'release': gpuArtisanReleaseTag,
-    'asset': published.asset,
-    'sha256': published.sha256,
-    if (host.startsWith('ios_')) 'minos_relabelled': '13.0',
-  };
+  _printEvidence(variant, backend: backend, check: check);
 }
 
 /// Where core reads every file of [spec] (`FlutterEdgeAi.activeEmbedderSpec`,
@@ -275,7 +241,6 @@ void _printEvidence(
   CatalogVariant variant, {
   required PreferredBackend backend,
   required String check,
-  bool gpuArtisan = false,
 }) {
   if (!variant.backendsHere.contains(backend)) {
     // A withheld variant (backendsHere is empty), or a backend this host is
@@ -295,16 +260,6 @@ void _printEvidence(
     );
     return;
   }
-  final host = '${Abi.current()}';
-  final artisanLibrary = gpuArtisan
-      ? gpuArtisanLibraryOf(host, simulator: simulator)
-      : null;
-  if (gpuArtisan && artisanLibrary == null) {
-    print(
-      'FEA_EVIDENCE_SKIP ${jsonEncode({'variant': variant.id, 'check': check, 'reason': 'no GPU_ARTISAN library is bundled for $host'})}',
-    );
-    return;
-  }
   print(
     'FEA_EVIDENCE v2 ${jsonEncode({
       'variant': variant.id,
@@ -313,8 +268,6 @@ void _printEvidence(
       'check': check,
       // A simulator or emulator reports the device's host but is not one.
       if (simulator) 'simulator': true,
-      // The second binary the check ran on.
-      'gpu_artisan': ?artisanLibrary,
     })}',
   );
 }

@@ -86,8 +86,8 @@ void main() {
           'stage $_file (or pass --dart-define=ARTISAN_MODEL=<path>); '
           'looked at $path',
     );
-    // A GPU_ARTISAN bundle (its text model the artisan decoder) loads only
-    // through Google's library: the evidence names that library too.
+    // A GPU_ARTISAN bundle: its text model is the artisan decoder, which
+    // loads only through Google's library.
     final gpuArtisan =
         (await readBundleInfo(
           path!,
@@ -133,7 +133,6 @@ void main() {
         path: installed,
         backend: model.activeBackend,
         check: 'text',
-        gpuArtisan: gpuArtisan,
       );
 
       // A tool call, with the tool choice left to the model.
@@ -158,7 +157,6 @@ void main() {
         path: installed,
         backend: model.activeBackend,
         check: 'tool call',
-        gpuArtisan: gpuArtisan,
       );
 
       // Google's library refuses every tool choice but auto: refused by

@@ -40,15 +40,11 @@ const gpuArtisanLiteRtLmVersion = '0.20.1';
 /// The release asset holding the C API library of every platform.
 const gpuArtisanZipName = 'litert_lm_c_api-1.1.0.zip';
 
-/// The release Google's libraries come from, as tagged on GitHub.
-const gpuArtisanReleaseTag = 'v$gpuArtisanLiteRtLmVersion';
-
 /// Google's library of each target the hook bundles, as published: the
 /// release asset it is in and its SHA256 once unzipped (an iOS slice before
 /// the hook relabels its minos), read from the v0.20.1 assets on 2026-12-04.
 /// Keyed by the `Abi.current()` spelling, the iOS simulator as
-/// `ios_sim_arm64`. The hook verifies every library against it, and a run's
-/// evidence names the one it ran.
+/// `ios_sim_arm64`. The one place the hook verifies every library against.
 const Map<String, ({String asset, String sha256})>
 gpuArtisanPublishedLibraries = {
   'android_arm64': (

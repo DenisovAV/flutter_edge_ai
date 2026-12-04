@@ -370,7 +370,9 @@
       "android_arm64": [
         "gpu"
       ],
-      "ios_arm64": [],
+      "ios_arm64": [
+        "gpu"
+      ],
       "macos_arm64": [
         "gpu"
       ],

@@ -4405,8 +4405,7 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "status": "untested"
        },
        "cpu": {
         "status": "refused",

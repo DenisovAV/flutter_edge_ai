@@ -43,10 +43,10 @@ void main() {
     test('names the targets it is bundled on, off them', () {
       final message = _message(
         nativeMessage: _artisanRefusal,
-        abi: 'ios_arm64',
+        abi: 'android_x64',
       );
       expect(message, contains('GPU_ARTISAN build'));
-      expect(message, contains('this is ios_arm64'));
+      expect(message, contains('this is android_x64'));
       expect(message, contains('android_arm64'));
       expect(message, isNot(contains('user_defines')));
     });

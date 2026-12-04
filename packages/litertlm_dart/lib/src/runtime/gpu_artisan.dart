@@ -40,40 +40,56 @@ const gpuArtisanLiteRtLmVersion = '0.20.1';
 /// The release asset holding the C API library of every platform.
 const gpuArtisanZipName = 'litert_lm_c_api-1.1.0.zip';
 
-/// Google's library of each target the hook bundles, as published: the
-/// release asset it is in and its SHA256 once unzipped (an iOS slice before
-/// the hook relabels its minos), read from the v0.20.1 assets on 2026-12-04.
-/// Keyed by the `Abi.current()` spelling, the iOS simulator as
-/// `ios_sim_arm64`. The one place the hook verifies every library against.
-const Map<String, ({String asset, String sha256})>
+/// Google's library of each target the hook bundles: the release asset it is
+/// in, its SHA256 once unzipped as published ([sha256], read from the v0.20.1
+/// assets on 2026-12-04), and the SHA256 of the file the hook bundles
+/// ([bundledSha256]: the same, except an iOS slice, which the hook relabels
+/// to minos 13.0 and edits to keep its weak definitions private). Keyed by
+/// the `Abi.current()` spelling, the iOS simulator as `ios_sim_arm64`. The one
+/// place the hook verifies every library against.
+const Map<String, ({String asset, String sha256, String bundledSha256})>
 gpuArtisanPublishedLibraries = {
   'android_arm64': (
     asset: gpuArtisanZipName,
     sha256: '82d1dca88a2564247e9808b6e564223b2a2b2985482660ef1b036d62fb7e8b81',
+    bundledSha256:
+        '82d1dca88a2564247e9808b6e564223b2a2b2985482660ef1b036d62fb7e8b81',
   ),
   'ios_arm64': (
     asset: gpuArtisanIosZipName,
     sha256: '1cc41c1db0fce887f3d3b7efb4cd32bf8bbf773aa1c052e3ee7b98f9f3dcfa6c',
+    bundledSha256:
+        'fae56e286f9c2993adbc35d680bdc3f3f7abb9b129b0b9fc214cc9ef68a243da',
   ),
   'ios_sim_arm64': (
     asset: gpuArtisanIosZipName,
     sha256: '8bf2f839c929e7a68c51258c36b34f8f15e6fd3276ca67c1e9fe95b29e8bced4',
+    bundledSha256:
+        'd8e1e34393cb50c06a99cb651895c459dae40278262d10f2a5fb3dd6ea19ccba',
   ),
   'linux_arm64': (
     asset: gpuArtisanZipName,
     sha256: '57f2c9b38f081a033fc89c6f957c6f87bbc20d7939e39680667e295d6bb68b94',
+    bundledSha256:
+        '57f2c9b38f081a033fc89c6f957c6f87bbc20d7939e39680667e295d6bb68b94',
   ),
   'linux_x64': (
     asset: gpuArtisanZipName,
     sha256: '1eaa28dce3cb2c7df6d6c779382a7bd82c6ab7d10a7290b1ee674479bdc65268',
+    bundledSha256:
+        '1eaa28dce3cb2c7df6d6c779382a7bd82c6ab7d10a7290b1ee674479bdc65268',
   ),
   'macos_arm64': (
     asset: gpuArtisanZipName,
     sha256: '46607735b1f0f4955515cb2b73a2dec3e8476e7fa2d9418fa588292209d7ae81',
+    bundledSha256:
+        '46607735b1f0f4955515cb2b73a2dec3e8476e7fa2d9418fa588292209d7ae81',
   ),
   'windows_x64': (
     asset: gpuArtisanZipName,
     sha256: '1b4ae1fd12da5389e5781090d21e808764987f6ac773b6daf4d4997ba2efced1',
+    bundledSha256:
+        '1b4ae1fd12da5389e5781090d21e808764987f6ac773b6daf4d4997ba2efced1',
   ),
 };
 

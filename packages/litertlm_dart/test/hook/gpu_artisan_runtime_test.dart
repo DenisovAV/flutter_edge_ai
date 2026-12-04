@@ -31,7 +31,11 @@ void main() {
       });
       for (final MapEntry(key: abi, value: pin)
           in gpuArtisanLibraries.entries) {
-        expect(pin.sha256, matches(RegExp(r'^[0-9a-f]{64}$')), reason: abi);
+        expect(
+          gpuArtisanPublishedLibraries[abi]!.sha256,
+          matches(RegExp(r'^[0-9a-f]{64}$')),
+          reason: abi,
+        );
         final os = abi.split('_').first;
         expect(pin.fileName, switch (os) {
           'windows' => '$gpuArtisanLibName.dll',
@@ -46,7 +50,7 @@ void main() {
         expect(gpuArtisanPublishedLibraries[abi]!.asset, pin.zip.name);
       }
       expect(
-        gpuArtisanZipUrl.toString(),
+        gpuArtisanZipUrlOf(gpuArtisanCApiZip).toString(),
         endsWith('/v0.20.1/$gpuArtisanZipName'),
       );
     },
@@ -59,7 +63,9 @@ void main() {
         isA<FormatException>().having(
           (e) => e.message,
           'message',
-          contains('expected ${gpuArtisanLibraries['macos_arm64']!.sha256}'),
+          contains(
+            'expected ${gpuArtisanPublishedLibraries['macos_arm64']!.sha256}',
+          ),
         ),
       ),
     );
@@ -105,7 +111,7 @@ void main() {
         isA<StateError>().having(
           (e) => e.message,
           'message',
-          allOf(contains(zip.path), contains(gpuArtisanZipSha256)),
+          allOf(contains(zip.path), contains(gpuArtisanCApiZip.sha256)),
         ),
       ),
     );
@@ -138,7 +144,7 @@ void main() {
           allOf(
             contains('HTTP 404'),
             contains('litertlm_dart.$gpuArtisanZipUserDefine'),
-            contains(gpuArtisanZipUrl.toString()),
+            contains(gpuArtisanZipUrlOf(gpuArtisanCApiZip).toString()),
           ),
         ),
       ),
@@ -167,7 +173,10 @@ void main() {
         );
         final pin = gpuArtisanLibraries[abi]!;
         final lib = File('${entry.path}/${pin.fileName}');
-        expect(sha256.convert(lib.readAsBytesSync()).toString(), pin.sha256);
+        expect(
+          sha256.convert(lib.readAsBytesSync()).toString(),
+          gpuArtisanPublishedLibraries[abi]!.bundledSha256,
+        );
         expect(File('${entry.path}/LICENSE').existsSync(), isTrue);
         expect(
           File('${entry.path}/licenses/oss_licenses_index.txt').existsSync(),
@@ -209,7 +218,7 @@ void main() {
         expect(machOMinOs(bytes), 13 << 16, reason: abi);
         expect(
           sha256.convert(bytes).toString(),
-          gpuArtisanIosPreparedSha256[abi],
+          gpuArtisanPublishedLibraries[abi]!.bundledSha256,
           reason: abi,
         );
         // MH_WEAK_DEFINES cleared, MH_BINDS_TO_WEAK kept (libc++'s typeinfo
@@ -291,6 +300,107 @@ void main() {
       ByteData.sublistView(bytes).setUint32(0, 0xfeedfacf, Endian.little);
       expect(
         () => privatizeWeakDefinitions(bytes),
+        throwsA(isA<FormatException>()),
+      );
+    });
+  });
+
+  test('a kept zip that is not the pinned one is replaced, not used', () async {
+    final zipRoot = Directory('${tmp.path}/zip')..createSync();
+    final kept = File(
+      '${zipRoot.path}/${gpuArtisanCApiZip.sha256.substring(0, 16)}-'
+      '${gpuArtisanCApiZip.name}',
+    )..writeAsBytesSync([1, 2, 3]);
+    var downloads = 0;
+    await expectLater(
+      ensureGpuArtisanCache(
+        abi: 'linux_x64',
+        entryRoot: Directory('${tmp.path}/entries'),
+        zipRoot: zipRoot,
+        download: (url, dest, sha) async {
+          downloads++;
+          throw StateError('checksum mismatch for $url: expected $sha');
+        },
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('did not serve'),
+        ),
+      ),
+    );
+    expect(downloads, 1, reason: 'the damaged copy is fetched again');
+    expect(kept.existsSync(), isFalse);
+  });
+
+  test('a cache entry whose library is not the bytes this release bundles '
+      'is refused with the directory to delete', () async {
+    final entryRoot = Directory('${tmp.path}/entries')..createSync();
+    final entry = Directory(
+      '${entryRoot.path}/${gpuArtisanCacheEntryName('linux_x64')}',
+    )..createSync();
+    final name = gpuArtisanLibraries['linux_x64']!.fileName;
+    final bytes = [1, 2, 3];
+    File('${entry.path}/$name').writeAsBytesSync(bytes);
+    File('${entry.path}/.complete').writeAsStringSync(
+      '{"$name": {"size": 3, "sha256": "${sha256.convert(bytes)}"}}',
+    );
+    await expectLater(
+      ensureGpuArtisanCache(
+        abi: 'linux_x64',
+        entryRoot: entryRoot,
+        zipRoot: Directory('${tmp.path}/zip'),
+        download: (_, _, _) => fail('no download for a complete entry'),
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('Delete ${entry.path}'), contains('this release')),
+        ),
+      ),
+    );
+  });
+
+  group('the weak-bind stream rewrite', () {
+    List<int> sym(String n, int flags) => [0x40 | flags, ...n.codeUnits, 0];
+    // own (exported): dropped. a: addend 5, then the same name with flag 1
+    // at addend 0. b: relative to a's last address, addend left at 0.
+    final stream = Uint8List.fromList([
+      ...sym('own', 0), 0x51, 0x72, 0x10, 0x90, //
+      ...sym('a', 0), 0x51, 0x60, 0x05, 0x72, 0x20, 0x90, //
+      ...sym('a', 1), 0x60, 0x00, 0x80, 0x08, 0x90, //
+      ...sym('b', 0), 0x80, 0x08, 0x90, //
+      0x00, ...List.filled(8, 0),
+    ]);
+
+    test('keeps what dyld read for the names the image does not define: '
+        'addends, back to 0 included, and the flags of a repeated name', () {
+      final before = weakBindsForTest(
+        stream,
+        0,
+        stream.length,
+      ).where((b) => b.name != 'own').toList();
+      final copy = Uint8List.fromList(stream);
+      expect(rewriteWeakBindStreamForTest(copy, 0, copy.length, {'own'}), (
+        1,
+        2,
+      ));
+      expect(weakBindsForTest(copy, 0, copy.length), before);
+      expect(before.map((b) => (b.name, b.flags, b.addend)), [
+        ('a', 0, 5),
+        ('a', 1, 0),
+        ('b', 0, 0),
+      ]);
+    });
+
+    test('an entry that declares a strong definition is refused', () {
+      final strong = Uint8List.fromList([
+        ...sym('a', 8), 0x51, 0x72, 0x10, 0x90, 0x00, //
+      ]);
+      expect(
+        () => rewriteWeakBindStreamForTest(strong, 0, strong.length, {}),
         throwsA(isA<FormatException>()),
       );
     });

@@ -33,6 +33,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:litertlm_dart/src/runtime/macho.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
 
 const _mhWeakDefines = 0x8000;
 const _mhBindsToWeak = 0x10000;
@@ -57,6 +58,16 @@ WeakPrivatization privatizeWeakDefinitions(Uint8List input) {
   final out = Uint8List.fromList(input);
   final data = ByteData.sublistView(out);
   final commands = machOLoadCommands(out);
+  const mhDylib = 6;
+  if (data.getUint32(12, Endian.little) != mhDylib) {
+    throw const FormatException('not a dylib (MH_DYLIB)');
+  }
+  void inFile(int off, int size, String what) {
+    if (off < 0 || size < 0 || off + size > out.length) {
+      throw FormatException('$what runs past the end of the file');
+    }
+  }
+
   MachOLoadCommand? one(int cmd) {
     final found = [
       for (final c in commands)
@@ -89,16 +100,15 @@ WeakPrivatization privatizeWeakDefinitions(Uint8List input) {
           ),
           null => throw const FormatException('no export trie'),
         };
+  inFile(trie.off, trie.size, 'the export trie');
   final exported = machOExportedNames(out, trie.off, trie.size);
 
   var toSelf = 0, left = 0, dropped = 0;
   if (chained != null) {
-    (toSelf, left) = _rewriteChainedImports(
-      out,
-      data,
-      data.getUint32(chained.offset + 8, Endian.little),
-      exported,
-    );
+    final off = data.getUint32(chained.offset + 8, Endian.little);
+    final size = data.getUint32(chained.offset + 12, Endian.little);
+    inFile(off, size, 'the chained fixups');
+    (toSelf, left) = _rewriteChainedImports(out, data, off, size, exported);
   } else {
     final c = dyldInfo!.offset;
     for (final (off, size) in [
@@ -111,18 +121,17 @@ WeakPrivatization privatizeWeakDefinitions(Uint8List input) {
         data.getUint32(c + 36, Endian.little),
       ),
     ]) {
+      inFile(off, size, 'a bind stream');
       if (_bindsBy(out, off, size).any((b) => b.ordinal == _weakLookup)) {
         throw const FormatException(
           'a bind or lazy bind by weak lookup outside the weak-bind stream',
         );
       }
     }
-    (dropped, left) = _rewriteWeakBinds(
-      out,
-      data.getUint32(c + 24, Endian.little),
-      data.getUint32(c + 28, Endian.little),
-      exported,
-    );
+    final weakOff = data.getUint32(c + 24, Endian.little);
+    final weakSize = data.getUint32(c + 28, Endian.little);
+    inFile(weakOff, weakSize, 'the weak-bind stream');
+    (dropped, left) = _rewriteWeakBinds(out, weakOff, weakSize, exported);
   }
 
   var flags = data.getUint32(24, Endian.little);
@@ -151,6 +160,7 @@ Set<String> machOExportedNames(Uint8List bytes, int off, int size) {
     final (terminal, afterSize) = _uleb(bytes, p);
     if (terminal > 0) names.add(utf8.decode(prefix));
     p = afterSize + terminal;
+    if (p >= end) throw const FormatException('export trie node out of range');
     final children = bytes[p++];
     for (var i = 0; i < children; i++) {
       final nul = bytes.indexOf(0, p);
@@ -170,8 +180,10 @@ Set<String> machOExportedNames(Uint8List bytes, int off, int size) {
   Uint8List bytes,
   ByteData data,
   int header,
+  int size,
   Set<String> exported,
 ) {
+  if (size < 28) throw const FormatException('chained fixups header too short');
   final version = data.getUint32(header, Endian.little);
   final importsOffset = data.getUint32(header + 8, Endian.little);
   final symbolsOffset = data.getUint32(header + 12, Endian.little);
@@ -190,6 +202,9 @@ Set<String> machOExportedNames(Uint8List bytes, int off, int size) {
     _ => throw FormatException('chained imports format $format'),
   };
   final ordinalMask = (1 << ordinalBits) - 1;
+  if (importsOffset + count * stride > size || symbolsOffset > size) {
+    throw const FormatException('chained imports run past the fixups data');
+  }
   var toSelf = 0, left = 0;
   for (var i = 0; i < count; i++) {
     final at = header + importsOffset + i * stride;
@@ -201,8 +216,10 @@ Set<String> machOExportedNames(Uint8List bytes, int off, int size) {
     if (ordinal != _weakLookup) continue;
     final nameOffset = format == 3 ? value >> 32 : value >> 9;
     final start = header + symbolsOffset + nameOffset;
-    final nul = bytes.indexOf(0, start);
-    if (nul < 0) throw const FormatException('unterminated import name');
+    final nul = start < header + size ? bytes.indexOf(0, start) : -1;
+    if (nul < 0 || nul >= header + size) {
+      throw const FormatException('import name outside the fixups data');
+    }
     final name = utf8.decode(bytes.sublist(start, nul));
     if (!exported.contains(name)) {
       left++;
@@ -301,6 +318,30 @@ List<_Bind> _bindsBy(Uint8List b, int off, int size, {bool weak = false}) {
   return binds;
 }
 
+/// Test seam: [_rewriteWeakBinds] on a bare weak-bind stream.
+@visibleForTesting
+(int, int) rewriteWeakBindStreamForTest(
+  Uint8List b,
+  int off,
+  int size,
+  Set<String> exported,
+) => _rewriteWeakBinds(b, off, size, exported);
+
+/// Test seam: the binds of a weak-bind stream, as dyld reads them.
+@visibleForTesting
+List<({String name, int flags, int type, int addend, int segment, int offset})>
+weakBindsForTest(Uint8List b, int off, int size) => [
+  for (final x in _bindsBy(b, off, size, weak: true))
+    (
+      name: x.name,
+      flags: x.symbolFlags,
+      type: x.type,
+      addend: x.addend,
+      segment: x.segment,
+      offset: x.offset,
+    ),
+];
+
 (int, int) _rewriteWeakBinds(
   Uint8List b,
   int off,
@@ -308,6 +349,14 @@ List<_Bind> _bindsBy(Uint8List b, int off, int size, {bool weak = false}) {
   Set<String> exported,
 ) {
   final binds = _bindsBy(b, off, size, weak: true);
+  // An entry flagged as a strong definition overrides other images' weak
+  // ones; this edit has no rule for it, so it is refused rather than dropped.
+  const nonWeakDefinition = 0x8;
+  if (binds.any((bind) => bind.symbolFlags & nonWeakDefinition != 0)) {
+    throw const FormatException(
+      'a weak-bind entry declares a strong definition',
+    );
+  }
   final kept = [
     for (final bind in binds)
       if (!exported.contains(bind.name)) bind,
@@ -318,19 +367,25 @@ List<_Bind> _bindsBy(Uint8List b, int off, int size, {bool weak = false}) {
   };
   final encoded = BytesBuilder();
   String? lastName;
+  int? lastFlags;
+  // dyld keeps the addend across entries: it is written whenever it changes,
+  // back to 0 included.
+  var lastAddend = 0;
   for (final bind in kept) {
-    if (bind.name != lastName) {
+    if (bind.name != lastName || bind.symbolFlags != lastFlags) {
       encoded
         ..addByte(0x40 | bind.symbolFlags)
         ..add(utf8.encode(bind.name))
         ..addByte(0);
       lastName = bind.name;
+      lastFlags = bind.symbolFlags;
     }
     encoded.addByte(0x50 | bind.type);
-    if (bind.addend != 0) {
+    if (bind.addend != lastAddend) {
       encoded
         ..addByte(0x60)
         ..add(_slebBytes(bind.addend));
+      lastAddend = bind.addend;
     }
     encoded
       ..addByte(0x70 | bind.segment)

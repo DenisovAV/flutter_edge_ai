@@ -53,18 +53,11 @@ const GpuArtisanZip gpuArtisanIosZip = (
   sha256: 'f7f688d9e76d3648a947f1fa750b4435798fedb6aa15d02df617ead4ef5c9d28',
 );
 
-/// SHA256 of [gpuArtisanZipName].
-const gpuArtisanZipSha256 =
-    '0868ebc7862bd75dba0199458b03f6cf8daeffb64024ecaef29c763ab1a5157d';
-
 /// Where [zip] is published.
 Uri gpuArtisanZipUrlOf(GpuArtisanZip zip) => Uri.parse(
   'https://github.com/google-ai-edge/LiteRT-LM/releases/download/'
   'v$gpuArtisanLiteRtLmVersion/${zip.name}',
 );
-
-/// Where [gpuArtisanZipName] is published.
-final gpuArtisanZipUrl = gpuArtisanZipUrlOf(gpuArtisanCApiZip);
 
 /// The minos every iOS library this package bundles is labelled with
 /// (13.0, `LC_BUILD_VERSION`, encoded xxxx.yy.zz).
@@ -76,12 +69,11 @@ const gpuArtisanIosMinOs = 13 << 16;
 /// ([privatizeWeakDefinitions]).
 const gpuArtisanCacheFormat = 2;
 
-/// One target's library: the zip it is in, its entry, its SHA256 after
-/// unzipping (before an iOS relabel), and the file name it is bundled under.
+/// One target's library: the zip it is in, its entry there, and the file
+/// name it is bundled under. Its hashes are [gpuArtisanPublishedLibraries].
 typedef GpuArtisanLibrary = ({
   GpuArtisanZip zip,
   String entry,
-  String sha256,
   String fileName,
 });
 
@@ -92,47 +84,40 @@ const _iosSimFramework =
 /// The library of each target the hook bundles, keyed by the target's `Abi`
 /// spelling ([gpuArtisanAbis]); the iOS simulator is `ios_sim_arm64`, the
 /// hook's own name for it. The hashes are [gpuArtisanPublishedLibraries].
-final Map<String, GpuArtisanLibrary> gpuArtisanLibraries = {
+const Map<String, GpuArtisanLibrary> gpuArtisanLibraries = {
   'ios_arm64': (
     zip: gpuArtisanIosZip,
     entry: '$_iosFramework/CLiteRTLM',
-    sha256: gpuArtisanPublishedLibraries['ios_arm64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.dylib',
   ),
   'ios_sim_arm64': (
     zip: gpuArtisanIosZip,
     entry: '$_iosSimFramework/CLiteRTLM',
-    sha256: gpuArtisanPublishedLibraries['ios_sim_arm64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.dylib',
   ),
   'android_arm64': (
     zip: gpuArtisanCApiZip,
     entry: 'lib/android_arm64/liblitert-lm.so',
-    sha256: gpuArtisanPublishedLibraries['android_arm64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.so',
   ),
   'linux_arm64': (
     zip: gpuArtisanCApiZip,
     entry: 'lib/linux_arm64/liblitert-lm.so',
-    sha256: gpuArtisanPublishedLibraries['linux_arm64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.so',
   ),
   'linux_x64': (
     zip: gpuArtisanCApiZip,
     entry: 'lib/linux_x86_64/liblitert-lm.so',
-    sha256: gpuArtisanPublishedLibraries['linux_x64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.so',
   ),
   'macos_arm64': (
     zip: gpuArtisanCApiZip,
     entry: 'lib/macos_arm64/liblitert-lm.dylib',
-    sha256: gpuArtisanPublishedLibraries['macos_arm64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.dylib',
   ),
   'windows_x64': (
     zip: gpuArtisanCApiZip,
     entry: 'lib/windows_x86_64/bin/litert-lm.dll',
-    sha256: gpuArtisanPublishedLibraries['windows_x64']!.sha256,
     fileName: '$gpuArtisanLibName.dll',
   ),
 };
@@ -156,14 +141,15 @@ String gpuArtisanCacheEntryName(String abi) =>
 /// not.
 Uint8List prepareGpuArtisanLibrary(String abi, Uint8List bytes) {
   final pin = gpuArtisanLibraries[abi];
-  if (pin == null) {
+  final published = gpuArtisanPublishedLibraries[abi];
+  if (pin == null || published == null) {
     throw ArgumentError.value(abi, 'abi', 'has no GPU_ARTISAN library');
   }
   final actual = sha256.convert(bytes).toString();
-  if (actual != pin.sha256) {
+  if (actual != published.sha256) {
     throw FormatException(
       '${pin.entry} in ${pin.zip.name} has sha256 $actual, expected '
-      '${pin.sha256}',
+      '${published.sha256}',
     );
   }
   if (abi == 'android_arm64' &&
@@ -182,27 +168,17 @@ Uint8List prepareGpuArtisanLibrary(String abi, Uint8List bytes) {
       relabelMachOMinOs(bytes, gpuArtisanIosMinOs),
     ).bytes;
     final preparedSha = sha256.convert(prepared).toString();
-    final expected = gpuArtisanIosPreparedSha256[abi];
-    if (preparedSha != expected) {
+    // The edit is deterministic: another result means the editor changed.
+    if (preparedSha != published.bundledSha256) {
       throw FormatException(
         '${pin.entry} prepared for $abi has sha256 $preparedSha, expected '
-        '$expected',
+        '${published.bundledSha256}',
       );
     }
     return prepared;
   }
   return bytes;
 }
-
-/// SHA256 of each iOS slice as the hook bundles it: [gpuArtisanIosMinOs]
-/// relabelled, then [privatizeWeakDefinitions]. The edit is deterministic;
-/// a different result means the editor changed, and is refused.
-const gpuArtisanIosPreparedSha256 = {
-  'ios_arm64':
-      'fae56e286f9c2993adbc35d680bdc3f3f7abb9b129b0b9fc214cc9ef68a243da',
-  'ios_sim_arm64':
-      'd8e1e34393cb50c06a99cb651895c459dae40278262d10f2a5fb3dd6ea19ccba',
-};
 
 /// A copy of the Mach-O [bytes] whose `LC_BUILD_VERSION` minos is [minOs]
 /// (what `vtool -set-build-version … -replace` does to that field). Its code
@@ -229,7 +205,10 @@ Uint8List relabelMachOMinOs(Uint8List bytes, int minOs) {
 
 /// The `LC_BUILD_VERSION` minos of the Mach-O [bytes].
 int machOMinOs(Uint8List bytes) {
-  final c = machOLoadCommands(bytes).firstWhere((c) => c.cmd == 0x32);
+  final c = machOLoadCommands(bytes).firstWhere(
+    (c) => c.cmd == 0x32,
+    orElse: () => throw const FormatException('no LC_BUILD_VERSION'),
+  );
   return ByteData.sublistView(bytes).getUint32(c.offset + 12, Endian.little);
 }
 
@@ -298,7 +277,9 @@ Future<Directory> ensureGpuArtisanCache({
   final fileName = pin.fileName;
   final source = pin.zip;
   final url = gpuArtisanZipUrlOf(source);
-  if (isCompleteQnnCache(entry, fileNames: [fileName])) return entry;
+  if (isCompleteQnnCache(entry, fileNames: [fileName])) {
+    return _checkBundled(entry, abi);
+  }
 
   // The app's local copy is for the zip this target's library is in: the
   // C API zip ([gpuArtisanZipUserDefine]) or the iOS one
@@ -320,12 +301,20 @@ Future<Directory> ensureGpuArtisanCache({
         '${source.sha256}).',
       );
     }
-    return promoteGpuArtisanCache(entryRoot, localZip, abi);
+    return _checkBundled(promoteGpuArtisanCache(entryRoot, localZip, abi), abi);
   }
 
-  final kept = File('${zipRoot.path}/${source.name}');
-  if (kept.existsSync() && await isPinnedGpuArtisanZip(kept, source)) {
-    return promoteGpuArtisanCache(entryRoot, kept, abi);
+  // Keyed by the zip's own sha256: another release's zip of the same name
+  // is another file.
+  final kept = File(
+    '${zipRoot.path}/${source.sha256.substring(0, 16)}-${source.name}',
+  );
+  if (kept.existsSync()) {
+    if (await isPinnedGpuArtisanZip(kept, source)) {
+      return _checkBundled(promoteGpuArtisanCache(entryRoot, kept, abi), abi);
+    }
+    // A damaged copy of our own cache: fetched again below.
+    kept.deleteSync();
   }
   zipRoot.createSync(recursive: true);
   final temp = zipRoot.createTempSync(qnnDownloadTempPrefix);
@@ -334,11 +323,16 @@ Future<Directory> ensureGpuArtisanCache({
     try {
       await download(url, zip, source.sha256);
     } on Object catch (e) {
+      final mismatch = '$e'.contains('checksum mismatch');
       throw StateError(
-        '[litertlm_dart] $gpuArtisanUserDefine is set, but ${source.name} '
-        'could not be fetched: $e\nWithout network access, download $url '
-        'yourself and set hooks.user_defines.litertlm_dart.$define to its '
-        'path.',
+        mismatch
+            ? '[litertlm_dart] $gpuArtisanUserDefine: $url did not serve '
+                  'LiteRT-LM $gpuArtisanLiteRtLmVersion\'s ${source.name} '
+                  '(a mirror or proxy serving other bytes): $e'
+            : '[litertlm_dart] $gpuArtisanUserDefine is set, but '
+                  '${source.name} could not be fetched: $e\nWithout network '
+                  'access, download $url yourself and set '
+                  'hooks.user_defines.litertlm_dart.$define to its path.',
       );
     }
     // Kept for the next target's build; another build may have put the same
@@ -348,10 +342,28 @@ Future<Directory> ensureGpuArtisanCache({
     } on FileSystemException {
       if (!kept.existsSync()) rethrow;
     }
-    return promoteGpuArtisanCache(entryRoot, kept, abi);
+    return _checkBundled(promoteGpuArtisanCache(entryRoot, kept, abi), abi);
   } finally {
     if (temp.existsSync()) temp.deleteSync(recursive: true);
   }
+}
+
+/// [entry], once its library is the bytes the hook bundles for [abi]
+/// ([gpuArtisanPublishedLibraries]); a cache entry that holds others (written
+/// by another release of this file, or changed since) is refused with the
+/// directory to delete.
+Directory _checkBundled(Directory entry, String abi) {
+  final file = File('${entry.path}/${gpuArtisanLibraries[abi]!.fileName}');
+  final actual = sha256.convert(file.readAsBytesSync()).toString();
+  final expected = gpuArtisanPublishedLibraries[abi]!.bundledSha256;
+  if (actual != expected) {
+    throw StateError(
+      '[litertlm_dart] $gpuArtisanUserDefine: the cached ${file.path} has '
+      'sha256 $actual, not the $expected this release bundles. Delete '
+      '${entry.path} and build again.',
+    );
+  }
+  return entry;
 }
 
 /// The names of every entry in the zip [file], in central-directory order

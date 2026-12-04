@@ -88,49 +88,48 @@ const _iosSimFramework =
 
 /// The library of each target the hook bundles, keyed by the target's `Abi`
 /// spelling ([gpuArtisanAbis]); the iOS simulator is `ios_sim_arm64`, the
-/// hook's own name for it. The hashes were read from the unzipped v0.20.1
-/// zips on 2026-12-04.
-const Map<String, GpuArtisanLibrary> gpuArtisanLibraries = {
+/// hook's own name for it. The hashes are [gpuArtisanPublishedLibraries].
+final Map<String, GpuArtisanLibrary> gpuArtisanLibraries = {
   'ios_arm64': (
     zip: gpuArtisanIosZip,
     entry: '$_iosFramework/CLiteRTLM',
-    sha256: '1cc41c1db0fce887f3d3b7efb4cd32bf8bbf773aa1c052e3ee7b98f9f3dcfa6c',
+    sha256: gpuArtisanPublishedLibraries['ios_arm64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.dylib',
   ),
   'ios_sim_arm64': (
     zip: gpuArtisanIosZip,
     entry: '$_iosSimFramework/CLiteRTLM',
-    sha256: '8bf2f839c929e7a68c51258c36b34f8f15e6fd3276ca67c1e9fe95b29e8bced4',
+    sha256: gpuArtisanPublishedLibraries['ios_sim_arm64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.dylib',
   ),
   'android_arm64': (
     zip: gpuArtisanCApiZip,
     entry: 'lib/android_arm64/liblitert-lm.so',
-    sha256: '82d1dca88a2564247e9808b6e564223b2a2b2985482660ef1b036d62fb7e8b81',
+    sha256: gpuArtisanPublishedLibraries['android_arm64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.so',
   ),
   'linux_arm64': (
     zip: gpuArtisanCApiZip,
     entry: 'lib/linux_arm64/liblitert-lm.so',
-    sha256: '57f2c9b38f081a033fc89c6f957c6f87bbc20d7939e39680667e295d6bb68b94',
+    sha256: gpuArtisanPublishedLibraries['linux_arm64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.so',
   ),
   'linux_x64': (
     zip: gpuArtisanCApiZip,
     entry: 'lib/linux_x86_64/liblitert-lm.so',
-    sha256: '1eaa28dce3cb2c7df6d6c779382a7bd82c6ab7d10a7290b1ee674479bdc65268',
+    sha256: gpuArtisanPublishedLibraries['linux_x64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.so',
   ),
   'macos_arm64': (
     zip: gpuArtisanCApiZip,
     entry: 'lib/macos_arm64/liblitert-lm.dylib',
-    sha256: '46607735b1f0f4955515cb2b73a2dec3e8476e7fa2d9418fa588292209d7ae81',
+    sha256: gpuArtisanPublishedLibraries['macos_arm64']!.sha256,
     fileName: 'lib$gpuArtisanLibName.dylib',
   ),
   'windows_x64': (
     zip: gpuArtisanCApiZip,
     entry: 'lib/windows_x86_64/bin/litert-lm.dll',
-    sha256: '1b4ae1fd12da5389e5781090d21e808764987f6ac773b6daf4d4997ba2efced1',
+    sha256: gpuArtisanPublishedLibraries['windows_x64']!.sha256,
     fileName: '$gpuArtisanLibName.dll',
   ),
 };

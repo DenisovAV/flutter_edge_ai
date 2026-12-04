@@ -40,6 +40,7 @@ void main() {
           os == 'ios' ? gpuArtisanIosZip : gpuArtisanCApiZip,
           reason: abi,
         );
+        expect(gpuArtisanPublishedLibraries[abi]!.asset, pin.zip.name);
       }
       expect(
         gpuArtisanZipUrl.toString(),

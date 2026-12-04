@@ -4414,9 +4414,7 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-04_macos_arm64_mac-mini-m5-pro.json",
-        "note": "Mac mini M5 Pro, 2026-12-04, flutter_edge_ai_litertlm 1.22.2"
+        "status": "untested"
        },
        "cpu": {
         "status": "refused",
@@ -4425,9 +4423,7 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-04_windows_x64_intel-panther-lake-arc-b390.json",
-        "note": "Intel Panther Lake (Arc B390), 2026-12-04, flutter_edge_ai_litertlm 1.22.2"
+        "status": "untested"
        },
        "cpu": {
         "status": "refused",
@@ -4582,9 +4578,7 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-04_macos_arm64_mac-mini-m5-pro.json",
-        "note": "Mac mini M5 Pro, 2026-12-04, flutter_edge_ai_litertlm 1.22.2"
+        "status": "untested"
        },
        "cpu": {
         "status": "refused",
@@ -4593,9 +4587,7 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-04_windows_x64_intel-panther-lake-arc-b390.json",
-        "note": "Intel Panther Lake (Arc B390), 2026-12-04, flutter_edge_ai_litertlm 1.22.2"
+        "status": "untested"
        },
        "cpu": {
         "status": "refused",
@@ -4939,9 +4931,7 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-04_macos_arm64_mac-mini-m5-pro.json",
-        "note": "Mac mini M5 Pro, 2026-12-04, flutter_edge_ai_litertlm 1.22.2"
+        "status": "untested"
        },
        "cpu": {
         "status": "refused",
@@ -4950,9 +4940,7 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-04_windows_x64_intel-panther-lake-arc-b390.json",
-        "note": "Intel Panther Lake (Arc B390), 2026-12-04, flutter_edge_ai_litertlm 1.22.2"
+        "status": "untested"
        },
        "cpu": {
         "status": "refused",

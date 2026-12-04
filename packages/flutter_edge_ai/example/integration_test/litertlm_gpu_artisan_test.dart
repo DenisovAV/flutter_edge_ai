@@ -26,6 +26,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:litertlm_dart/litertlm_dart.dart' show readBundleInfo;
 import 'package:path_provider/path_provider.dart';
 
 import 'local_model_file_io.dart' show macosStagedFilePath;
@@ -85,10 +86,18 @@ void main() {
           'stage $_file (or pass --dart-define=ARTISAN_MODEL=<path>); '
           'looked at $path',
     );
+    // A GPU_ARTISAN bundle (its text model the artisan decoder) loads only
+    // through Google's library: the evidence names that library too.
+    final gpuArtisan =
+        (await readBundleInfo(
+          path!,
+        )).sectionOf('tf_lite_artisan_text_decoder') !=
+        null;
+    expect(gpuArtisan, isTrue, reason: '$path is not a GPU_ARTISAN bundle');
     final spec = (await FlutterEdgeAi.installModel(
       modelType: ModelType.gemma4,
       fileType: ModelFileType.litertlm,
-    ).fromFile(path!).install(activate: false)).spec;
+    ).fromFile(path).install(activate: false)).spec;
     final sw = Stopwatch()..start();
     final model = await FlutterEdgeAi.openModel(
       spec,
@@ -124,6 +133,7 @@ void main() {
         path: installed,
         backend: model.activeBackend,
         check: 'text',
+        gpuArtisan: gpuArtisan,
       );
 
       // A tool call, with the tool choice left to the model.
@@ -148,6 +158,7 @@ void main() {
         path: installed,
         backend: model.activeBackend,
         check: 'tool call',
+        gpuArtisan: gpuArtisan,
       );
 
       // Google's library refuses every tool choice but auto: refused by

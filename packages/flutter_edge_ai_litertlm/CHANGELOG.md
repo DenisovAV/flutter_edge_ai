@@ -1,5 +1,5 @@
 ## Unreleased
-- Web: LiteRT.js embeddings compile WebGPU at fp32; `@litertjs/core` 2.6.0's fp16 returned NaN vectors.
+- Web: LiteRT.js embeddings run WebGPU at fp32; fp16 returned NaN or zero vectors (re-copy `litert_embeddings.js`).
 
 ## 1.22.2
 - Gemma 4 above 2,048 tokens runs float32 on the Android GPU too; `float16` keeps half precision.

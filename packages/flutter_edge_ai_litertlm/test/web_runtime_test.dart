@@ -49,17 +49,28 @@ void main() {
   // holds the file that ships, so a bundle rebuilt from an older source or
   // copied from an older release fails here, not in a user's browser.
   test('the shipped bundle compiles WebGPU at fp32', () {
+    // The file ships in the package (it is not in .pubignore), so a missing
+    // one is a broken package, not a reason to skip.
     final bundle = File('web/litert_embeddings.js');
-    if (!bundle.existsSync()) {
-      markTestSkipped('no web/litert_embeddings.js — running outside the repo');
-      return;
-    }
+    expect(
+      bundle.existsSync(),
+      isTrue,
+      reason: 'web/litert_embeddings.js is missing; run from the package root',
+    );
+    final source = bundle.readAsStringSync();
+    // One WebGPU compile in the bundle, and it is the fp32 one: a second
+    // `accelerator: "webgpu"` would be a compile this check does not cover.
+    expect(
+      RegExp(r'''accelerator:\s*["']webgpu["']''').allMatches(source),
+      hasLength(1),
+      reason: 'web/litert_embeddings.js must have exactly one WebGPU compile.',
+    );
     final fp32WebGpu = RegExp(
       r'''accelerator:\s*["']webgpu["'],\s*'''
       r'''gpuOptions:\s*\{\s*precision:\s*["']fp32["']\s*\}''',
     );
     expect(
-      fp32WebGpu.allMatches(bundle.readAsStringSync()),
+      fp32WebGpu.allMatches(source),
       hasLength(1),
       reason:
           'web/litert_embeddings.js must compile WebGPU with '

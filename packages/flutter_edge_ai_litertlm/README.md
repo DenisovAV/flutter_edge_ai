@@ -996,6 +996,13 @@ came from `flutter_gemma_embeddings`, and the copies you have are built against 
 `web/wasm/`, either delete it and take the CDN default or rebuild it from the
 version in `LiteRtWebRuntime.pinnedVersion`.
 
+Upgrading past 1.22.2: re-copy `litert_embeddings.js` as well. From 1.20.0 to
+1.22.2 the bundle let `@litertjs/core` 2.6.0 run WebGPU at half precision, and
+EmbeddingGemma 300M and Gecko then returned NaN or zero vectors; an old copy
+still loads and keeps doing so. Rebuild any web index those embedders built on
+WebGPU with 1.20.0 to 1.22.2: `RagIndex` refused the NaN vectors, but zero
+vectors could be stored.
+
 > Loading `litert_embeddings.js` straight from a CDN with a
 > Subresource-Integrity hash — which an older README suggested — cannot work:
 > the module's three imports resolve against the CDN path, where they do not

@@ -16,12 +16,12 @@ cherry-picked in order (their test files left out), nothing else:
   58234ec1  gpu_info_ set in cl::InferenceContext::RestoreDeserialized
   b1903793  Metal argument buffers snapshotted at encode time (section 28
             keeps argument buffers on)
-  7483ad8d  WebGPU flush mutex as a function-local static
-  938b08dd  a clear error for a WebGPU buffer over the max buffer size
-  6ac8b3d0  BatchedMatMul batch broadcasting and weight allocation
-  b7f76920  bilinear weights in float before the fp16 conversion
-  6f78f04a  conv wave memory kernel width limited to 8 (PowerVR results)
-  49301160  SupportsConvAppleMPP checks the input shape (Apple M5 / A19)
+  7483ad8a  WebGPU flush mutex as a function-local static
+  938b08d8  a clear error for a WebGPU buffer over the max buffer size
+  6ac8b3d5  BatchedMatMul batch broadcasting and weight allocation
+  b7f76926  bilinear weights in float before the fp16 conversion
+  6f78f04b  conv wave memory kernel width limited to 8 (PowerVR results)
+  49301165  SupportsConvAppleMPP checks the input shape (Apple M5 / A19)
   f0863b8   Qualcomm OpenCL extension usage open-sourced: recordable-queue
             command buffers, performance and priority hints, and the
             PowerVR CL_QUEUE_PRIORITY guard (inference could hang on PowerVR)

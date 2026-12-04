@@ -24,7 +24,7 @@
 #     scaled to its size, so large graphs restore from the program cache
 # 36. ML Drift: VulkanInfo's initializers build with MSVC (6f429d3 backport)
 # 37. ML Drift: fixes between 1b18771f and e9229fa8 (v0.20.0's ML Drift)
-# 38. GPU program-cache key names the ML Drift build (every platform)
+# 38. GPU program and weight caches keyed by a computed build label (every platform)
 #
 # v0.20.1 migration: the LiteRT pin 28e1e805 (v2.4.1) contains three of the
 # 10b backports (aa9e40cd5, 435efa884, 4be73079f) and upstream's own litert
@@ -32,7 +32,8 @@
 # NPU, where Dart rebuilds) and always waits before its checkpoint; ML Drift
 # goes back to 1b18771f (LiteRT v2.4.1's) from v0.20.0's e9229fa8, so section
 # 37 carries the fixes in between, 36 6f429d3's MSVC fix, and 34/35 are
-# re-made on top; the program-cache key suffix becomes |wgcheck2; section 21's
+# re-made on top; section 38 keys the GPU caches by a computed build label
+# (Android's |wgcheck1 also became |wgcheck2 on the way); section 21's
 # XNNPACK patch is re-made against d89ef666.
 #
 # v0.20.0 migration: sections 15, 22, 24 and 27 are anchors only now (upstream
@@ -306,9 +307,14 @@ done
 # idiom (engine.cc:500-509).
 if ! grep -q "set_gpu_context_low_priority" "$DIR/c/engine.h"; then
   sed -i.bak '/Creates a LiteRT LM Engine from the given settings/i\
-// Lowers the GPU inference context priority (OpenCL kLow) so on-device GPU\
-// prefill/decode does not starve the host UI compositor (#364). GPU-only;\
-// a no-op on backends whose delegate ignores context priority.\
+// Sets the ML Drift GPU priority to low. Only OpenCL (Android) reads it: on a\
+// driver with cl_qcom_perf_hint / cl_qcom_priority_hint (Adreno) the context\
+// gets the low performance and low priority hints (a lower performance\
+// level requested from the driver); elsewhere with cl_khr_priority_hints the command\
+// queue gets CL_QUEUE_PRIORITY_LOW_KHR, except on PowerVR, where it could hang\
+// inference. It reorders submissions between contexts and does not preempt a\
+// running dispatch; Metal and WebGPU ignore it. The Dart client does not set\
+// it (more jank and a later first token on Adreno, #364).\
 LITERT_LM_C_API_EXPORT\
 LiteRtLmStatusCode litert_lm_engine_settings_set_gpu_context_low_priority(\
     LiteRtLmEngineSettings* settings, bool value);\
@@ -419,14 +425,18 @@ fi
 #   - patches/litert_adreno_flash_decode_keys.patch: LiteRT 95d3d567b
 #     (Gemma 4 float32 on Adreno 8xx). Not in the v0.20.1 pin 28e1e805, which
 #     forked from main before it.
-#   - patches/litert_program_cache_mldrift_key.patch (ours, section 38, every
-#     platform): the GPU program-cache key names the ML Drift that generated
-#     the kernels ("|mldrift=1b18771f+s37"), so an app upgraded from
-#     native-v0.20.0-a (ML Drift e9229fa8) recompiles instead of restoring
-#     another ML Drift's kernels. Bump the label whenever the ML Drift commit
-#     or our ML Drift patches (sections 34 to 37) change; verify_tarball_
-#     manifest.sh checks every archive carries it. Android's key also ends
-#     with section 34's |wgcheck2, which stays.
+#   - patches/litert_gpu_cache_build_label.patch (ours, section 38, every
+#     platform): the GPU program-cache key and the weight-cache identifier
+#     name the build (program_cache_label.py: the ML Drift, LiteRT and
+#     LiteRT-LM refs and a hash over the patches that change generated code
+#     or converted weights), so an app upgraded across any of them rebuilds
+#     its GPU caches once instead of restoring another build's kernels or
+#     weights. The label is computed here, written into the copied patch and
+#     beside the tree (flutter_gemma_gpu_cache_label.txt), and computed again
+#     by verify_tarball_manifest.sh, which requires it in every delegate
+#     binary; nobody edits it by hand. Section 34's Android |wgcheck2 stays
+#     for section 34's own rule: it changes only when that check's meaning
+#     does.
 #   - patches/litert_intel_webgpu_no_dp4a.patch: LiteRT aec6afeb85, which
 #     upstream reverted (9d3824510e, also in the pin): no int8 src-quantized
 #     (dp4a) FC/conv on an Intel GPU, whose outputs are corrupted on D3D12
@@ -448,13 +458,14 @@ LITERT_PATCHES=(
   litert_libLiteRt_static_crt
   litert_adreno_flash_decode_keys
   litert_intel_webgpu_no_dp4a
-  litert_program_cache_mldrift_key
+  litert_gpu_cache_build_label
 )
 # Section 34's LiteRT half (the OpenCL work-group limit in the ML Drift
 # delegate) rides on this list, so a tree patched once queues exactly it. Only
-# build_android.sh turns it on (LITERTLM_KERNEL_WG_PATCH=1): the delegate and
-# its program-cache key are shared by every platform, and an Apple, Linux or
-# Windows rebuild must stay what native-v0.20.0 shipped.
+# build_android.sh turns it on (LITERTLM_KERNEL_WG_PATCH=1): the work-group
+# check is OpenCL's, and the delegate it patches is shared by every platform,
+# so Apple, Linux and Windows builds leave it out (section 38's label differs
+# between the two kinds of build for the same reason).
 if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" = "1" ]; then
   LITERT_PATCHES+=(litert_kernel_work_group_cap)
 fi
@@ -543,6 +554,33 @@ for name in "${LITERT_PATCHES[@]}"; do
   [ "$name" = litert_upstream_p1 ] && continue
   cp "$(cd "$(dirname "$0")" && pwd)/patches/$name.patch" "$DIR/flutter_gemma_$name.patch"
 done
+# Section 38: the GPU cache label of this build, written into the queued patch.
+# program_cache_label.py names the build by its pins, which must be this
+# tree's, so the label verify_tarball_manifest.sh computes from the same file
+# is the one compiled in.
+LABEL_TOOL="$(cd "$(dirname "$0")" && pwd)/program_cache_label.py"
+read -r LABEL_MD LABEL_LITERT LABEL_LM <<< "$(python3 "$LABEL_TOOL" pins)"
+WS_MD="$(sed -n 's/^ML_DRIFT_COMMIT = "\([0-9a-f]*\)".*/\1/p' "$WORKSPACE_FILE")"
+WS_LITERT="$(sed -n 's/^LITERT_REF = "\([0-9a-f]*\)".*/\1/p' "$WORKSPACE_FILE")"
+TREE_LM="$(git -C "$DIR" rev-parse HEAD 2>/dev/null || true)"
+if [ "$LABEL_MD" != "$WS_MD" ] || [ "$LABEL_LITERT" != "$WS_LITERT" ] || [ "$LABEL_LM" != "$TREE_LM" ]; then
+  echo "  ERROR: section 38: program_cache_label.py pins ML Drift $LABEL_MD, LiteRT $LABEL_LITERT," >&2
+  echo "         LiteRT-LM $LABEL_LM; this tree has $WS_MD, $WS_LITERT, ${TREE_LM:-no git HEAD}" >&2
+  exit 1
+fi
+if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" = "1" ]; then LABEL_KIND=android; else LABEL_KIND=other; fi
+GPU_CACHE_LABEL="$(python3 "$LABEL_TOOL" "$LABEL_KIND")"
+python3 - "$DIR/flutter_gemma_litert_gpu_cache_build_label.patch" "$GPU_CACHE_LABEL" << 'PYEOF' || exit 1
+import sys
+path, label = sys.argv[1], sys.argv[2]
+text = open(path).read()
+placeholder = "@FLUTTER_EDGE_AI_GPU_CACHE_LABEL@"
+if text.count(placeholder) != 2:
+    raise SystemExit("  ERROR: section 38: expected the label placeholder twice in " + path)
+open(path, "w").write(text.replace(placeholder, label))
+PYEOF
+printf '%s\n' "$GPU_CACHE_LABEL" > "$DIR/flutter_gemma_gpu_cache_label.txt"
+echo "  OK: section 38: GPU cache label $GPU_CACHE_LABEL ($LABEL_KIND)"
 
 # ── 11. Qualcomm NPU options on Linux (HTP burst) ──
 #
@@ -1300,11 +1338,12 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # It does not rebuild in place: GraphToGpuModel cannot run twice on one graph
 # (a second run SIGSEGVed in it on the S25, 2026-11-21). The weight-conversion
 # contexts record the limit the same way. The program-cache key carries
-# "|wgcheck2" (native-v0.20.1; "|wgcheck1" in native-v0.20.0-a), so entries
-# written by an earlier build are not looked up at all: native-v0.20.0 had no
-# work-group check, native-v0.20.0-a's entries hold kernels generated by ML
-# Drift e9229fa8, not this build's 1b18771f plus section 37. ML Drift's
-# program-cache file is append-only: those entries stay
+# "|wgcheck2" ("|wgcheck1" in native-v0.20.0-a), so entries written without
+# this check (native-v0.20.0 and earlier) are not looked up at all. One rule
+# for this suffix: it changes only when the meaning of this section's check
+# changes. Which build generated an entry's kernels is section 38's computed
+# label, not this suffix. ML Drift's program-cache file is append-only: those
+# entries stay
 # in it, unread, and the first load after the upgrade adds a full set under
 # the new keys (measured: 15.2 to 30.3 MB on a Galaxy S25 Ultra, 27.8 to
 # 55.7 MB on a Pixel 8a); a later change of the suffix would add another, and
@@ -1530,17 +1569,17 @@ cp "$VT_SRC_DIR/patches/ml_drift_msvc_vulkan_info.patch" \
 # 0848ea1 work-group clamps (section 34 depends on them), 21978fac and
 # 21ae5d8c fake-quant, 07ad04e9 and f611a2b6 Adreno 850, 3629be90 Qualcomm
 # WebGPU/Vulkan, 69e59264 storage-binding limit, 58234ec1 gpu_info_ on
-# restore, b1903793 Metal argument buffers (section 28), 7483ad8d WebGPU
-# mutex, 938b08dd WebGPU buffer limit error, 6ac8b3d0 BatchedMatMul, b7f76920
-# bilinear, 6f78f04a PowerVR conv width, 49301160 Apple MPP shape guard (M5,
+# restore, b1903793 Metal argument buffers (section 28), 7483ad8a WebGPU
+# mutex, 938b08d8 WebGPU buffer limit error, 6ac8b3d5 BatchedMatMul, b7f76926
+# bilinear, 6f78f04b PowerVR conv width, 49301165 Apple MPP shape guard (M5,
 # A19), f0863b8 Qualcomm OpenCL extensions (recordable-queue command buffers,
 # performance and priority hints, the PowerVR priority guard), and 1d6d62e2's
 # error message (the functional half of its LoRA fix is LiteRT a97cc0cca, in
 # the pin). The patch header names every other commit between the two refs
 # and why it is not carried (performance-only tuning, kernels not selected at
 # 1b18771f, profiling and samples, OpenGL, clvk, docs and tests, upstream
-# build wiring). A change to this patch or to the ML Drift ref bumps section
-# 38's program-cache label. It is queued first in the ml_drift archive,
+# build wiring). This patch and the ML Drift ref are inputs of section 38's
+# computed GPU cache label. It is queued first in the ml_drift archive,
 # so sections 34 to 36 apply on top of it. Drop it when the pin contains
 # e9229fa8.
 # ---------------------------------------------------------------------------

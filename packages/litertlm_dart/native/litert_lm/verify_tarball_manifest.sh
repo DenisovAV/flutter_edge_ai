@@ -710,10 +710,11 @@ fi
 
 echo
 echo "==> Checking section 34 (OpenCL work groups) is in Android alone"
-# patch_c_api.sh section 34 is built into Android's libLiteRtLm (its delegate,
-# program-cache key suffix and create retry) and into nothing else: on another
-# platform the same delegate code would change the program-cache key of a
-# release meant to be unchanged. The markers are strings only that code holds.
+# patch_c_api.sh section 34 is built into Android's libLiteRtLm (its delegate
+# check, the |wgcheck2 program-cache suffix and the create retry) and into
+# nothing else: the check is OpenCL's, and on another platform the same
+# delegate code would only add a suffix nothing needs. The markers are strings
+# only that code holds.
 # Every file of a non-Android archive is read: there the delegate can live in
 # libLiteRt or an accelerator library, not in libLiteRtLm.
 wg_fail=0
@@ -766,39 +767,68 @@ if [[ $wg_fail -eq 1 ]]; then
 fi
 
 echo
-echo "==> Checking every archive keys its GPU program cache by its ML Drift (section 38)"
-# patches/litert_program_cache_mldrift_key.patch: an app upgraded across an ML
-# Drift change must not restore kernels another ML Drift generated. The marker
-# is the key suffix itself; a release that forgets to change it with the ML
-# Drift ref ships the same suffix, which this check cannot see (review it).
-mdk_fail=0
-for d in "$align_tmp"/litertlm-*; do
-  [[ -d "$d" ]] || continue
-  if ! python3 - "$d" "$(basename "$d")" <<'PYEOF_MDK'
+echo "==> Checking section 38 (the computed GPU cache label) in every delegate binary"
+# patches/litert_gpu_cache_build_label.patch keys the GPU program cache and the
+# weight cache by the build (program_cache_label.py: the pins and a hash over
+# the patches that change generated code). The label is computed here again
+# from the same file patch_c_api.sh wrote it from, so a stale label, a binary
+# from another build or a delegate binary without the patch fails. Every
+# binary that holds the ML Drift delegate must carry it twice (program cache,
+# weight cache): libLiteRtLm on Android, iOS and macOS, the WebGPU accelerator
+# on Linux and Windows (both of Windows' names).
+if ! python3 - "$(dirname "$0")" "$align_tmp" <<'PYEOF_LABEL'
+import glob
 import os
 import sys
-root, label = sys.argv[1], sys.argv[2]
-marker = b"|mldrift=1b18771f+s37"
-carriers = []
-for folder, _, files in os.walk(root):
-    for name in files:
-        path = os.path.join(folder, name)
-        if os.path.islink(path):
+sys.path.insert(0, sys.argv[1])
+from check_embedding_exports import find_main_library
+from program_cache_label import label
+checked = 0
+failed = False
+for root in sorted(glob.glob(os.path.join(sys.argv[2], "litertlm-*"))):
+    if not os.path.isdir(root):
+        continue
+    name = os.path.basename(root)
+    expected = label(name.startswith("litertlm-android_")).encode()
+    if name.startswith(("litertlm-android_", "litertlm-ios_", "litertlm-macos_")):
+        binaries = find_main_library(root)
+        if len(binaries) != 1:
+            print(f"  [FAIL] {name} — expected one libLiteRtLm, found {binaries}")
+            failed = True
             continue
-        if marker in open(path, "rb").read():
-            carriers.append(os.path.relpath(path, root))
-if not carriers:
-    print(f"  [FAIL] {label} — no file carries the program-cache key {marker.decode()}")
-    sys.exit(1)
-print(f"  [ok]   {label} — program-cache key {marker.decode()} in {', '.join(sorted(carriers))}")
-PYEOF_MDK
-  then
-    mdk_fail=1
-  fi
-done
-if [[ $mdk_fail -eq 1 ]]; then
+    elif name.startswith("litertlm-linux_"):
+        binaries = [os.path.join(root, "libLiteRtWebGpuAccelerator.so")]
+    elif name.startswith("litertlm-windows_"):
+        binaries = [os.path.join(root, "LiteRtWebGpuAccelerator.dll"),
+                    os.path.join(root, "libLiteRtWebGpuAccelerator.dll")]
+    else:
+        print(f"  [FAIL] {name} — no rule for which binary holds the delegate")
+        failed = True
+        continue
+    for path in binaries:
+        if not os.path.isfile(path):
+            print(f"  [FAIL] {name} — {os.path.basename(path)} is missing")
+            failed = True
+            continue
+        count = open(path, "rb").read().count(expected)
+        if count < 2:
+            print(f"  [FAIL] {name} — {os.path.basename(path)} carries the label "
+                  f"{expected.decode()} {count} time(s), expected 2 (program and weight cache)")
+            failed = True
+            continue
+    checked += 1
+    if not failed:
+        print(f"  [ok]   {name} — {expected.decode()} in "
+              f"{', '.join(os.path.basename(p) for p in binaries)}")
+if checked == 0:
+    print("  [FAIL] no archive was checked")
+    failed = True
+print(f"  {checked} archive(s) checked")
+sys.exit(1 if failed else 0)
+PYEOF_LABEL
+then
   echo
-  echo "❌ SECTION 38 CHECK FAILED — every archive must key its GPU program cache by its ML Drift."
+  echo "❌ SECTION 38 CHECK FAILED — every delegate binary must carry this build's GPU cache label."
   exit 1
 fi
 

@@ -30,9 +30,11 @@ import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 /// runtime. On v0.20.0 LiteRT `bf49eb62` pinned 2.51.1.261002, which Maven
 /// Central does not carry, and the dispatch was built against a local 2.52.0
 /// SDK (`LITERT_QAIRT_SDK`), the pair Google publishes in LiteRT v2.4.0. Run
-/// on the NPU on DDP phones, 2026-11-25: Gemma 4 E2B on a Galaxy S25 Ultra
-/// (SM8750) and EmbeddingGemma 2 on a Galaxy S24 (SM8650), S25 Ultra and S26+
-/// (SM8850), each with the same outputs as native-v0.19.1-c on QNN 2.50.0.
+/// on the NPU on DDP phones with native-v0.20.0's dispatch, 2026-11-25: Gemma 4
+/// E2B on a Galaxy S25 Ultra (SM8750) and EmbeddingGemma 2 on a Galaxy S24
+/// (SM8650), S25 Ultra and S26+ (SM8850), each with the same outputs as
+/// native-v0.19.1-c on QNN 2.50.0. native-v0.20.1's dispatch (built against
+/// LiteRT's own QAIRT 2.52.0.261104) is not run on a phone yet.
 const qnnRuntimeVersion = '2.52.0';
 
 /// SHA256 of `qnn-runtime-2.52.0.aar` as published on Maven Central (its SHA1

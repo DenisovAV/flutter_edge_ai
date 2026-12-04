@@ -725,7 +725,7 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from check_embedding_exports import find_main_library
 root, label = sys.argv[2], sys.argv[3]
-markers = (b"|wgcheck1", b"Creating the engine again")
+markers = (b"|wgcheck2", b"Creating the engine again")
 if label.startswith("litertlm-android_"):
     libraries = find_main_library(root)
     if len(libraries) != 1:

@@ -1,8 +1,8 @@
 diff --git a/ml_drift/cl/BUILD b/ml_drift/cl/BUILD
-index 735fef6..fd3281a 100644
+index 0b02b2f..393b111 100644
 --- a/ml_drift/cl/BUILD
 +++ b/ml_drift/cl/BUILD
-@@ -498,6 +498,7 @@ cc_library(
+@@ -499,6 +499,7 @@ cc_library(
          "@com_google_absl//absl/status",
          "@com_google_absl//absl/status:status_macros",
          "@com_google_absl//absl/status:statusor",
@@ -28,7 +28,7 @@ index cb6a4ff..e476ba2 100644
  
    uint64_t GetConstArgsSize() const { return operation_->const_args_size_; }
 diff --git a/ml_drift/cl/inference_context.cc b/ml_drift/cl/inference_context.cc
-index 2145ca6..a5be814 100644
+index bdf6d32..6a246dd 100644
 --- a/ml_drift/cl/inference_context.cc
 +++ b/ml_drift/cl/inference_context.cc
 @@ -31,6 +31,7 @@
@@ -99,7 +99,7 @@ index 2145ca6..a5be814 100644
  absl::Status InferenceContext::AddToCommandBuffer(cl_command_buffer_khr cb) {
    for (auto& node : nodes_) {
      ABSL_RETURN_IF_ERROR(node.cl_operation.AddToCommandBuffer(cb));
-@@ -343,6 +390,16 @@ absl::Status InferenceContext::RestoreDeserialized(
+@@ -344,6 +391,16 @@ absl::Status InferenceContext::RestoreDeserialized(
          *env->program_cache(), fingerprint, env->GetDevicePtr()->GetInfo(),
          wg_size, &env->context()));
    }
@@ -117,10 +117,10 @@ index 2145ca6..a5be814 100644
    ABSL_RETURN_IF_ERROR(UpdateParams());
    ABSL_RETURN_IF_ERROR(BuildExecutionPlan(
 diff --git a/ml_drift/cl/inference_context.h b/ml_drift/cl/inference_context.h
-index 9203ee8..c0e0c51 100644
+index 552867f..5e4e224 100644
 --- a/ml_drift/cl/inference_context.h
 +++ b/ml_drift/cl/inference_context.h
-@@ -167,6 +167,10 @@ class InferenceContext {
+@@ -168,6 +168,10 @@ class InferenceContext {
    absl::Status SetTensor(const ValueId& tensor_id, Tensor* tensor_ptr);
  
   private:
@@ -132,7 +132,7 @@ index 9203ee8..c0e0c51 100644
        const CLDevice& device, const ProgramCache& program_cache,
        flatbuffers::Offset<ml_drift::data::GpuModel> gpu_model_fb,
 diff --git a/ml_drift/common/gpu_info.h b/ml_drift/common/gpu_info.h
-index fb9bbe6..0046e8b 100644
+index f9c018e..a4582d0 100644
 --- a/ml_drift/common/gpu_info.h
 +++ b/ml_drift/common/gpu_info.h
 @@ -26,6 +26,14 @@
@@ -176,65 +176,3 @@ index d7ec307..1c037b9 100644
    int x_size = wg_total_size / y_size;
    if (dst_slices <= 64 && x_size >= 8) {
      if (is_quantized) {
-diff --git a/ml_drift/common/kernels/mean_stddev_normalization.cc b/ml_drift/common/kernels/mean_stddev_normalization.cc
-index a985f88..37b3053 100644
---- a/ml_drift/common/kernels/mean_stddev_normalization.cc
-+++ b/ml_drift/common/kernels/mean_stddev_normalization.cc
-@@ -179,8 +179,14 @@ int3 GetRecommendedWorkGroupSize(const GpuInfo& gpu_info, const BHWC& shape) {
-     if (!gpu_info.IsMali()) {
-       desired_work_group_size = gpu_info.GetMaxWorkGroupSizeForZ();
-     }
--    desired_work_group_size =
--        std::min(desired_work_group_size, gpu_info.GetMaxWorkGroupSizeForZ());
-+    if (gpu_info.GetMaxWorkGroupSizeForZ() > 0) {
-+      desired_work_group_size =
-+          std::min(desired_work_group_size, gpu_info.GetMaxWorkGroupSizeForZ());
-+    }
-+    if (gpu_info.GetMaxWorkGroupTotalSize() > 0) {
-+      desired_work_group_size = std::min(desired_work_group_size,
-+                                         gpu_info.GetMaxWorkGroupTotalSize());
-+    }
-     while (desired_work_group_size >= tensor_slices * 2 &&
-            desired_work_group_size > 1) {
-       desired_work_group_size /= 2;
-@@ -204,18 +210,37 @@ int3 GetRecommendedWorkGroupSize(const GpuInfo& gpu_info, const BHWC& shape) {
-       };
-       work_group_size.z = slices_to_group_size[tensor_slices];
-     }
--    desired_work_group_size =
--        std::min(desired_work_group_size, gpu_info.GetMaxWorkGroupTotalSize());
-+    if (gpu_info.GetMaxWorkGroupSizeForZ() > 0) {
-+      work_group_size.z =
-+          std::min(work_group_size.z, gpu_info.GetMaxWorkGroupSizeForZ());
-+    }
-+    if (gpu_info.GetMaxWorkGroupTotalSize() > 0) {
-+      desired_work_group_size = std::min(desired_work_group_size,
-+                                         gpu_info.GetMaxWorkGroupTotalSize());
-+    }
-     work_group_size.x =
--        desired_work_group_size / AlignByN(work_group_size.z, 4);
-+        std::max(1, desired_work_group_size / AlignByN(work_group_size.z, 4));
-     work_group_size.y = 1;
-     while (work_group_size.x >= (shape.b * shape.w) * 2) {
-       work_group_size.x /= 2;
-       work_group_size.y *= 2;
-     }
-+    if (gpu_info.GetMaxWorkGroupSizeForX() > 0) {
-+      while (work_group_size.x > gpu_info.GetMaxWorkGroupSizeForX() &&
-+             work_group_size.x > 1) {
-+        work_group_size.x /= 2;
-+        work_group_size.y *= 2;
-+      }
-+    }
-     while (work_group_size.y >= shape.h * 2) {
-       work_group_size.y /= 2;
-     }
-+    if (gpu_info.GetMaxWorkGroupSizeForY() > 0) {
-+      while (work_group_size.y > gpu_info.GetMaxWorkGroupSizeForY() &&
-+             work_group_size.y > 1) {
-+        work_group_size.y /= 2;
-+      }
-+    }
-   }
-   return work_group_size;
- }

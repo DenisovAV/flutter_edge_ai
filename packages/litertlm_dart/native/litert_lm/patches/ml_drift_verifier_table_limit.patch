@@ -1,8 +1,8 @@
 diff --git a/ml_drift/cl/BUILD b/ml_drift/cl/BUILD
-index 735fef6..45558c3 100644
+index 0b02b2f..983d1fd 100644
 --- a/ml_drift/cl/BUILD
 +++ b/ml_drift/cl/BUILD
-@@ -475,6 +475,7 @@ cc_library(
+@@ -476,6 +476,7 @@ cc_library(
          ":serialization_cc_fbs",
          ":tensor",
          "//ml_drift/common:data_type",
@@ -11,7 +11,7 @@ index 735fef6..45558c3 100644
          "//ml_drift/common:gpu_model",
          "//ml_drift/common:gpu_model_builder",
 diff --git a/ml_drift/cl/inference_context.cc b/ml_drift/cl/inference_context.cc
-index 2145ca6..06c275a 100644
+index bdf6d32..874f119 100644
 --- a/ml_drift/cl/inference_context.cc
 +++ b/ml_drift/cl/inference_context.cc
 @@ -52,6 +52,7 @@
@@ -22,10 +22,10 @@ index 2145ca6..06c275a 100644
  #include "ml_drift/common/gpu_info.h"
  #include "ml_drift/common/gpu_model.h"
  #include "ml_drift/common/gpu_model_builder.h"
-@@ -292,8 +293,9 @@ absl::Status InferenceContext::AddToCommandBuffer(cl_command_buffer_khr cb) {
- absl::Status InferenceContext::RestoreDeserialized(
+@@ -293,8 +294,9 @@ absl::Status InferenceContext::RestoreDeserialized(
      const absl::Span<const uint8_t> serialized_model, Environment* env,
      const CreateGpuModelInfo* create_info) {
+   gpu_info_ = env->device().GetInfo();
 -  flatbuffers::Verifier verifier(serialized_model.data(),
 -                                 serialized_model.size());
 +  flatbuffers::Verifier verifier(
@@ -34,7 +34,7 @@ index 2145ca6..06c275a 100644
    if (!data::VerifyInferenceContextBuffer(verifier)) {
      return absl::DataLossError("Deserialization failed.");
    }
-@@ -929,8 +931,9 @@ InferenceContext::Encode(
+@@ -930,8 +932,9 @@ InferenceContext::Encode(
  absl::Status GetInOutRefs(const absl::Span<const uint8_t> serialized_model,
                            std::vector<int64_t>* in_refs,
                            std::vector<int64_t>* out_refs) {
@@ -193,10 +193,10 @@ index 9596b9c..77be5f1 100644
      return absl::DataLossError("Deserialization failed.");
    }
 diff --git a/ml_drift/webgpu/BUILD b/ml_drift/webgpu/BUILD
-index 8214460..1e6c3c6 100644
+index f782092..4a44bf5 100644
 --- a/ml_drift/webgpu/BUILD
 +++ b/ml_drift/webgpu/BUILD
-@@ -285,6 +285,7 @@ cc_library(
+@@ -286,6 +286,7 @@ cc_library(
          ":webgpu_api_util",
          ":webgpu_headers",
          "//ml_drift/common:data_type",

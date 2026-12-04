@@ -257,10 +257,10 @@ index aeeab3c6d..27e6c6ba7 100644
    // Keeps entries built for one backend from being restored by another; the
    // program cache file itself is keyed only by the model token.
    absl::StrAppend(&options_fingerprint, backend_->GetBackendName());
-+  // flutter_edge_ai (native-v0.20.0-a): entries written by a build without
-+  // the work-group check (native-v0.20.0 and earlier) are not looked up at
-+  // all, so upgrading costs no refused restore per partition.
-+  absl::StrAppend(&options_fingerprint, "|wgcheck1");
++  // flutter_edge_ai (native-v0.20.1): entries written by another build (no
++  // work-group check up to native-v0.20.0, ML Drift e9229fa8's kernels in
++  // native-v0.20.0-a) are not looked up at all.
++  absl::StrAppend(&options_fingerprint, "|wgcheck2");
    return options_fingerprint;
  }
  

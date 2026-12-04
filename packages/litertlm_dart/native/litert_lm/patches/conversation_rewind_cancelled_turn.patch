@@ -238,7 +238,7 @@ index 497b81a..02f3714 100644
    // This field stores the result of the last call to
    // `litert_lm_conversation_render_message_to_string`. This ties the lifetime
 diff --git a/runtime/conversation/conversation.cc b/runtime/conversation/conversation.cc
-index b142a40..d33ca1a 100644
+index b142a40..ff9c107 100644
 --- a/runtime/conversation/conversation.cc
 +++ b/runtime/conversation/conversation.cc
 @@ -71,6 +71,9 @@ namespace litert::lm {
@@ -278,28 +278,18 @@ index b142a40..d33ca1a 100644
                open_channel_name, config_.return_error_on_max_tokens_reached(),
                config_.stream_tool_calls(),
                config_.stream_tool_calls_channel_name()));
-@@ -1002,6 +1016,33 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1002,6 +1016,23 @@ absl::Status Conversation::SendMessageAsync(
      return absl::OkStatus();
    }
  
 +  // flutter_edge_ai section 16: the step RewindCancelledTurn() returns to.
-+  // SaveCheckpoint reads the step on this thread, and since v0.20.0 the
-+  // previous turn's channel-content refill runs in the background after its
-+  // completion was reported, so wait for it first, as upstream does before its
-+  // own pre-prefill checkpoint above. Not fatal: a turn without the checkpoint
-+  // runs as before and cannot be rewound. Like upstream's channel-content
-+  // checkpoint, a conversation with rewinding disabled (the default from
-+  // v0.20.1 on CPU, GPU and NPU) saves a context instead: the step plus the
-+  // state a later step overwrites (sliding-window and recurrent state, the
-+  // NPU's ring buffer KV cache), which a step rewind alone cannot undo.
-+  absl::Status saved = config_.filter_channel_content_from_kv_cache()
-+                           ? session_->WaitUntilDone()
-+                           : absl::OkStatus();
-+  if (saved.ok()) {
-+    saved = config_.enable_rewinding()
-+                ? session_->SaveCheckpoint(kTurnStartCheckpoint)
-+                : session_->SaveContext(kTurnStartCheckpoint);
-+  }
++  // SaveCheckpoint reads the step on this thread, so wait for every task of
++  // the session first (since v0.20.0 the previous turn's channel-content refill
++  // runs in the background after its completion was reported), as upstream
++  // does before each synchronous save. Not fatal: a turn without the
++  // checkpoint runs as before and cannot be rewound.
++  absl::Status saved = session_->WaitUntilDone();
++  if (saved.ok()) saved = session_->SaveCheckpoint(kTurnStartCheckpoint);
 +  if (saved.ok()) {
 +    absl::MutexLock lock(history_mutex_);
 +    turn_checkpoint_saved_ = true;
@@ -312,7 +302,7 @@ index b142a40..d33ca1a 100644
    ABSL_ASSIGN_OR_RETURN(
        auto prefill_task_controller,
        session_->RunPrefillAsync(
-@@ -1098,6 +1139,106 @@ absl::Status Conversation::RunTextScoringAsync(
+@@ -1098,6 +1129,108 @@ absl::Status Conversation::RunTextScoringAsync(
    return absl::OkStatus();
  }
  
@@ -323,6 +313,10 @@ index b142a40..d33ca1a 100644
 +      (!stopped_exchange->is_array() || stopped_exchange->empty())) {
 +    return absl::InvalidArgumentError(
 +        "The stopped exchange must be a non-empty JSON array of messages.");
++  }
++  if (!config_.enable_rewinding()) {
++    return absl::UnimplementedError(
++        "Rewinding is disabled for this conversation.");
 +  }
 +  {
 +    absl::MutexLock lock(history_mutex_);
@@ -341,9 +335,7 @@ index b142a40..d33ca1a 100644
 +    last_turn_cancelled_ = false;
 +    turn_checkpoint_saved_ = false;
 +  }
-+  ABSL_RETURN_IF_ERROR(config_.enable_rewinding()
-+                           ? session_->RewindToCheckpoint(kTurnStartCheckpoint)
-+                           : session_->RestoreContext(kTurnStartCheckpoint));
++  ABSL_RETURN_IF_ERROR(session_->RewindToCheckpoint(kTurnStartCheckpoint));
 +
 +  std::vector<Message> old_messages;
 +  {
@@ -420,10 +412,10 @@ index b142a40..d33ca1a 100644
    // Do NOT wait for in-flight session tasks here. Clients call this from
    // inside `SendMessageAsync` callbacks (e.g. on the final message), which run
 diff --git a/runtime/conversation/conversation.h b/runtime/conversation/conversation.h
-index eff8c72..2b053fa 100644
+index eff8c72..aa3c48a 100644
 --- a/runtime/conversation/conversation.h
 +++ b/runtime/conversation/conversation.h
-@@ -691,6 +691,30 @@ class Conversation {
+@@ -691,6 +691,28 @@ class Conversation {
    // on the same Conversation will fail.
    void CancelProcess();
  
@@ -440,11 +432,9 @@ index eff8c72..2b053fa 100644
 +  // cancelled send has ended (CancelProcess, then WaitUntilDone): it reads
 +  // what that send's callbacks recorded.
 +  //
-+  // With rewinding disabled (enable_rewinding()), the turn's start was saved
-+  // as a context (SaveContext) and is restored with RestoreContext.
 +  // Returns an error, with nothing changed, when there is nothing to rewind to:
-+  // the last send was not cancelled, or it was cancelled before its own
-+  // prefill was scheduled. An error after the rewind
++  // rewinding is disabled, the last send was not cancelled, or it was
++  // cancelled before its own prefill was scheduled. An error after the rewind
 +  // has begun leaves the conversation unusable. Either way the C API's caller
 +  // deletes it.
 +  absl::Status RewindCancelledTurn(
@@ -454,7 +444,7 @@ index eff8c72..2b053fa 100644
    // Clones the conversation. The cloned conversation will be independent of the
    // original conversation, including the history, state, etc.
    //
-@@ -868,6 +892,22 @@ class Conversation {
+@@ -868,6 +890,22 @@ class Conversation {
        std::vector<std::unique_ptr<Engine::Session::TaskController>>>
        task_controllers_ ABSL_GUARDED_BY(task_controllers_mutex_);
  

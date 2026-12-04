@@ -1,0 +1,798 @@
+ML Drift fixes between the LiteRT-LM v0.20.1 pin 1b18771f and v0.20.0's
+e9229fa8, which v0.20.1 dropped by moving back to LiteRT v2.4.1's ML Drift.
+patch_c_api.sh section 37. The code parts of these commits, cherry-picked in
+order (their test files left out), nothing else:
+  e420a73d9 + 0848ea1  work groups clamped to the device limits (GetWorkGroup,
+                       GetWorkGroupConv, MeanStdDevNormalization), as e9229fa8
+                       has them after 0848ea1 withdrew the dispatch clamp
+  1d6d62e2  Gemma 4 GPU LoRA with quantized models (OpenCL tensor)
+  21978fac, 21ae5d8c   f16 fake-quant precision; zero-scale division
+  07ad04e9, f611a2b6   Adreno 850 registered; its OpenCL driver version parsed
+  3629be90  Qualcomm shader compiler crash on WebGPU/Vulkan avoided
+  69e59264  WebGPU/Metal init fails on weights over the storage binding limit
+  58234ec1  gpu_info_ set in cl::InferenceContext::RestoreDeserialized
+  b1903793  Metal argument buffers snapshotted at encode time (section 28
+            keeps argument buffers on)
+  7483ad8d  WebGPU flush mutex as a function-local static
+  938b08dd  a clear error for a WebGPU buffer over the max buffer size
+  6ac8b3d0  BatchedMatMul batch broadcasting and weight allocation
+  b7f76920  bilinear weights in float before the fp16 conversion
+Drop this when the ML Drift pin contains e9229fa8.
+
+diff --git a/ml_drift/cl/BUILD b/ml_drift/cl/BUILD
+index 735fef6..0b02b2f 100644
+--- a/ml_drift/cl/BUILD
++++ b/ml_drift/cl/BUILD
+@@ -282,6 +282,7 @@ cc_library(
+         "//ml_drift/common/task:compiler_options",
+         "//ml_drift/common/task:gpu_operation",
+         "//ml_drift/common/task:tuning_type",
++        "//ml_drift/common/task:work_group_picking",
+         "@com_google_absl//absl/status",
+         "@com_google_absl//absl/status:status_macros",
+         "@com_google_absl//absl/status:statusor",
+diff --git a/ml_drift/cl/cl_weights_manager.cc b/ml_drift/cl/cl_weights_manager.cc
+index b03fc3f..ff8364f 100644
+--- a/ml_drift/cl/cl_weights_manager.cc
++++ b/ml_drift/cl/cl_weights_manager.cc
+@@ -69,13 +69,14 @@ absl::StatusOr<
+ ClWeightsManager::GetBatchesForWeightsPreparation(
+     const Environment& env, const ScheduleStrategy schedule_strategy,
+     size_t total_shared_tensor_size) {
+-  std::vector<WeightsPrepOperationInfo> op_infos =
++  absl::StatusOr<std::vector<WeightsPrepOperationInfo>> op_infos =
+       ConvertWeightsPrepRequestsToOperations(
+           env.GetDevicePtr()->GetInfo(),
+           std::move(weights_conversion_requests_));
+   weights_conversion_requests_.clear();
++  ABSL_RETURN_IF_ERROR(op_infos.status());
+ 
+-  return BatchGpuOperations(std::move(op_infos), schedule_strategy,
++  return BatchGpuOperations(*std::move(op_infos), schedule_strategy,
+                             total_shared_tensor_size);
+ }
+ 
+diff --git a/ml_drift/cl/inference_context.cc b/ml_drift/cl/inference_context.cc
+index 2145ca6..bdf6d32 100644
+--- a/ml_drift/cl/inference_context.cc
++++ b/ml_drift/cl/inference_context.cc
+@@ -292,6 +292,7 @@ absl::Status InferenceContext::AddToCommandBuffer(cl_command_buffer_khr cb) {
+ absl::Status InferenceContext::RestoreDeserialized(
+     const absl::Span<const uint8_t> serialized_model, Environment* env,
+     const CreateGpuModelInfo* create_info) {
++  gpu_info_ = env->device().GetInfo();
+   flatbuffers::Verifier verifier(serialized_model.data(),
+                                  serialized_model.size());
+   if (!data::VerifyInferenceContextBuffer(verifier)) {
+@@ -331,7 +332,7 @@ absl::Status InferenceContext::RestoreDeserialized(
+   }
+   GetMutableNodes(create_info_copy.external_mutable_tensors);
+ 
+-  execution_hints_.Init(env->device().GetInfo());
++  execution_hints_.Init(gpu_info_);
+ 
+   for (int i = 0; i < nodes_.size(); ++i) {
+     uint64_t fingerprint = (*decoded_fb->fingerprints_per_node())[i];
+diff --git a/ml_drift/cl/inference_context.h b/ml_drift/cl/inference_context.h
+index 9203ee8..552867f 100644
+--- a/ml_drift/cl/inference_context.h
++++ b/ml_drift/cl/inference_context.h
+@@ -153,6 +153,7 @@ class InferenceContext {
+ 
+   const std::vector<ValueId>& GetInputIds() const { return input_ids_; }
+   const std::vector<ValueId>& GetOutputIds() const { return output_ids_; }
++  const GpuInfo& GetGpuInfo() const { return gpu_info_; }
+ 
+   // Enables optional nodes with the given tags that were defined via
+   // `GpuModelBuilder::BeginOptionalNodes`.
+diff --git a/ml_drift/cl/tensor.cc b/ml_drift/cl/tensor.cc
+index 32c73fe..96ad968 100644
+--- a/ml_drift/cl/tensor.cc
++++ b/ml_drift/cl/tensor.cc
+@@ -31,6 +31,7 @@
+ #include "ml_drift/cl/util.h"
+ #include "ml_drift/common/access_type.h"
+ #include "ml_drift/common/data_type.h"
++#include "ml_drift/common/shape.h"
+ #include "ml_drift/common/task/buffer_desc.h"
+ #include "ml_drift/common/task/gpu_object_desc.h"
+ #include "ml_drift/common/task/tensor_desc.h"
+@@ -395,8 +396,12 @@ absl::Status Tensor::GetGPUResources(const GPUObjectDescriptor* obj_ptr,
+     if (tensor_desc_.GetStorageType() != TensorStorageType::kBuffer &&
+         tensor_desc_.GetStorageType() != TensorStorageType::kImageBuffer) {
+       return absl::InvalidArgumentError(
+-          "Tensor can be used with BufferDescriptor only with "
+-          "TensorStorageType::BUFFER/TensorStorageType::IMAGE_BUFFER.");
++          absl::StrCat("Tensor can be used with BufferDescriptor only with "
++                       "TensorStorageType::kBuffer/kImageBuffer. "
++                       "tensor storage type: ",
++                       ToString(tensor_desc_.GetStorageType()),
++                       ", shape: ", ToString(tensor_desc_.GetBHWDCShape()),
++                       ", dtype: ", ToString(tensor_desc_.GetDataType())));
+     }
+     resources->buffers.push_back({"buffer", memory_});
+     return absl::OkStatus();
+diff --git a/ml_drift/cl/util.cc b/ml_drift/cl/util.cc
+index 53ea6b5..a8760b0 100644
+--- a/ml_drift/cl/util.cc
++++ b/ml_drift/cl/util.cc
+@@ -292,10 +292,14 @@ AdrenoInfo::OpenClCompilerVersion GetQualcommOpenClCompilerVersion(
+   result.minor = 0;
+   result.patch = 0;
+   // Searching this part: "Compiler E031.**.**.**" where * is digit
+-  const std::string start = "Compiler E031.";
++  std::string start = "Compiler E031.";
+   size_t position = cl_driver_version.find(start);
+   if (position == std::string::npos) {
+-    return result;
++    start = "Compiler E17.";  // Adreno 850 uses this format
++    position = cl_driver_version.find(start);
++    if (position == std::string::npos) {
++      return result;
++    }
+   }
+   const size_t main_part_length = 8;  // main part is **.**.**
+   if (position + start.length() + main_part_length >
+diff --git a/ml_drift/common/gpu_info.cc b/ml_drift/common/gpu_info.cc
+index c49f0e9..392e4ec 100644
+--- a/ml_drift/common/gpu_info.cc
++++ b/ml_drift/common/gpu_info.cc
+@@ -62,6 +62,9 @@ GpuVendor GetGpuVendor(const std::string& gpu_description) {
+ AdrenoInfo GetAdrenoInfo(const std::string& gpu_description) {
+   const std::map<std::string, AdrenoInfo> kMapping = {
+       // Adreno 8xx series
++      {"850", AdrenoInfo{/*adreno_gpu=*/AdrenoGpu::kAdreno850,
++                         /*generation=*/AdrenoInfo::Generation::kGen8,
++                         /*compute_units=*/12}},
+       {"840", AdrenoInfo{/*adreno_gpu=*/AdrenoGpu::kAdreno840,
+                          /*generation=*/AdrenoInfo::Generation::kGen8,
+                          /*compute_units=*/12}},
+diff --git a/ml_drift/common/gpu_info.h b/ml_drift/common/gpu_info.h
+index fb9bbe6..f9c018e 100644
+--- a/ml_drift/common/gpu_info.h
++++ b/ml_drift/common/gpu_info.h
+@@ -55,6 +55,7 @@ enum class GpuApi {
+ 
+ enum class AdrenoGpu {
+   // Adreno 8xx series
++  kAdreno850,
+   kAdreno840,
+   kAdreno831,
+   kAdreno830,
+diff --git a/ml_drift/common/gpu_model_builder.cc b/ml_drift/common/gpu_model_builder.cc
+index 6a308d8..aca4684 100644
+--- a/ml_drift/common/gpu_model_builder.cc
++++ b/ml_drift/common/gpu_model_builder.cc
+@@ -3352,6 +3352,7 @@ absl::StatusOr<GpuModelBuilder::TensorHandle> GpuModelBuilder::BatchedMatMul(
+           GetRecommendedMaxTotalSpatialSize(
+               gpu_info_, GetConvPrecision(left.tensor_desc.GetDataType())) &&
+       batched_mat_mul_attr.transpose_right &&
++      (right_shape.h == 1 || right_shape.h == dst_shape.h) &&
+       IsFullyConnectedWeightsAreSpatialTensorSupported(weights_shape_ohwi)) {
+     auto weights = AddTensor(w_shape, right.tensor_desc.GetDataType());
+ 
+@@ -3391,6 +3392,8 @@ absl::StatusOr<GpuModelBuilder::TensorHandle> GpuModelBuilder::BatchedMatMul(
+         OHWI(right_shape.w, right_shape.b, right_shape.h, right_shape.c);
+   }
+ 
++  const bool different_weights_for_height =
++      weights_shape.h != 1 || weights_shape.w != 1;
+   std::unique_ptr<GPUOperation> conv_op;
+   WeightsDescription conv_weights_desc;
+   {
+@@ -3412,11 +3415,17 @@ absl::StatusOr<GpuModelBuilder::TensorHandle> GpuModelBuilder::BatchedMatMul(
+         attr, /*bias_desc*/ nullptr, dst_shape, gpu_info_, op_def,
+         GetConvPrecision(left.tensor_desc.GetDataType()), hints_,
+         &conv_weights_desc, src_exp_td,
+-        /*different_weights_for_height=*/true, runtime_check);
++        different_weights_for_height, runtime_check);
+   }
+ 
++  OHWI layout_weights_shape = weights_shape;
++  if (different_weights_for_height) {
++    // Replicate the W weight matrices across H so the converted spatial extent
++    // (H * W) matches dst_shape.h when broadcasting (W < dst_shape.h).
++    layout_weights_shape.h = DivideRoundUp(dst_shape.h, weights_shape.w);
++  }
+   std::vector<TensorHandle> conv_weights = WeightsConversion(
+-      weights_handle, Layout::kHWIO, conv_weights_desc, weights_shape);
++      weights_handle, Layout::kHWIO, conv_weights_desc, layout_weights_shape);
+ 
+   gpu_model_.nodes.push_back({});
+   auto& conv_node = gpu_model_.nodes.back();
+@@ -4577,7 +4586,7 @@ bool WeightsManager::ShouldOffloadPreparationToGPU(
+   return num_elements >= threshold;
+ }
+ 
+-std::vector<WeightsManager::WeightsPrepOperationInfo>
++absl::StatusOr<std::vector<WeightsManager::WeightsPrepOperationInfo>>
+ WeightsManager::ConvertWeightsPrepRequestsToOperations(
+     const GpuInfo& gpu_info, std::vector<WeightsConversionRequest>&& requests) {
+   std::vector<WeightsManager::WeightsPrepOperationInfo> conversion_operations;
+@@ -4639,10 +4648,24 @@ WeightsManager::ConvertWeightsPrepRequestsToOperations(
+       };
+       conversion_operations.push_back(std::move(op_info));
+     } else {
+-      ABSL_LOG(FATAL) << absl::Substitute(
++      return absl::UnimplementedError(absl::Substitute(
+           "The requested weights type $0 is not implemented yet.",
+-          ToString(request.dst_weights_type));
+-      return {};
++          ToString(request.dst_weights_type)));
++    }
++  }
++
++  // Fail early: some backends (e.g. WebGPU) only report oversized bindings
++  // asynchronously.
++  for (const auto& op_info : conversion_operations) {
++    ABSL_RETURN_IF_ERROR(op_info.src_desc.CanCreateTensorWithShape(
++        gpu_info, op_info.src_desc.GetBHWDCShape()))
++        << "Weights tensor " << op_info.main_model_weight_id
++        << " can not be prepared on GPU.";
++    for (const auto& dst_desc : op_info.dst_descs) {
++      ABSL_RETURN_IF_ERROR(
++          dst_desc.CanCreateTensorWithShape(gpu_info, dst_desc.GetBHWDCShape()))
++          << "Weights tensor " << op_info.main_model_weight_id
++          << " can not be prepared on GPU.";
+     }
+   }
+   return conversion_operations;
+diff --git a/ml_drift/common/gpu_model_builder.h b/ml_drift/common/gpu_model_builder.h
+index 4d3414d..02edfb4 100644
+--- a/ml_drift/common/gpu_model_builder.h
++++ b/ml_drift/common/gpu_model_builder.h
+@@ -802,7 +802,9 @@ class WeightsManager {
+   std::vector<WeightsConversionRequest> weights_conversion_requests_;
+ 
+   // Convert the collected weights conversion requests to GPU operations.
+-  static std::vector<WeightsPrepOperationInfo>
++  // Returns an error if a source or destination tensor of a conversion exceeds
++  // the device limits, e.g. the max buffer size.
++  static absl::StatusOr<std::vector<WeightsPrepOperationInfo>>
+   ConvertWeightsPrepRequestsToOperations(
+       const GpuInfo& gpu_info,
+       std::vector<WeightsConversionRequest>&& requests);
+diff --git a/ml_drift/common/kernels/mean_stddev_normalization.cc b/ml_drift/common/kernels/mean_stddev_normalization.cc
+index a985f88..37b3053 100644
+--- a/ml_drift/common/kernels/mean_stddev_normalization.cc
++++ b/ml_drift/common/kernels/mean_stddev_normalization.cc
+@@ -179,8 +179,14 @@ int3 GetRecommendedWorkGroupSize(const GpuInfo& gpu_info, const BHWC& shape) {
+     if (!gpu_info.IsMali()) {
+       desired_work_group_size = gpu_info.GetMaxWorkGroupSizeForZ();
+     }
+-    desired_work_group_size =
+-        std::min(desired_work_group_size, gpu_info.GetMaxWorkGroupSizeForZ());
++    if (gpu_info.GetMaxWorkGroupSizeForZ() > 0) {
++      desired_work_group_size =
++          std::min(desired_work_group_size, gpu_info.GetMaxWorkGroupSizeForZ());
++    }
++    if (gpu_info.GetMaxWorkGroupTotalSize() > 0) {
++      desired_work_group_size = std::min(desired_work_group_size,
++                                         gpu_info.GetMaxWorkGroupTotalSize());
++    }
+     while (desired_work_group_size >= tensor_slices * 2 &&
+            desired_work_group_size > 1) {
+       desired_work_group_size /= 2;
+@@ -204,18 +210,37 @@ int3 GetRecommendedWorkGroupSize(const GpuInfo& gpu_info, const BHWC& shape) {
+       };
+       work_group_size.z = slices_to_group_size[tensor_slices];
+     }
+-    desired_work_group_size =
+-        std::min(desired_work_group_size, gpu_info.GetMaxWorkGroupTotalSize());
++    if (gpu_info.GetMaxWorkGroupSizeForZ() > 0) {
++      work_group_size.z =
++          std::min(work_group_size.z, gpu_info.GetMaxWorkGroupSizeForZ());
++    }
++    if (gpu_info.GetMaxWorkGroupTotalSize() > 0) {
++      desired_work_group_size = std::min(desired_work_group_size,
++                                         gpu_info.GetMaxWorkGroupTotalSize());
++    }
+     work_group_size.x =
+-        desired_work_group_size / AlignByN(work_group_size.z, 4);
++        std::max(1, desired_work_group_size / AlignByN(work_group_size.z, 4));
+     work_group_size.y = 1;
+     while (work_group_size.x >= (shape.b * shape.w) * 2) {
+       work_group_size.x /= 2;
+       work_group_size.y *= 2;
+     }
++    if (gpu_info.GetMaxWorkGroupSizeForX() > 0) {
++      while (work_group_size.x > gpu_info.GetMaxWorkGroupSizeForX() &&
++             work_group_size.x > 1) {
++        work_group_size.x /= 2;
++        work_group_size.y *= 2;
++      }
++    }
+     while (work_group_size.y >= shape.h * 2) {
+       work_group_size.y /= 2;
+     }
++    if (gpu_info.GetMaxWorkGroupSizeForY() > 0) {
++      while (work_group_size.y > gpu_info.GetMaxWorkGroupSizeForY() &&
++             work_group_size.y > 1) {
++        work_group_size.y /= 2;
++      }
++    }
+   }
+   return work_group_size;
+ }
+diff --git a/ml_drift/common/kernels/quantize_and_dequantize.cc b/ml_drift/common/kernels/quantize_and_dequantize.cc
+index 4fa1a5f..9d39469 100644
+--- a/ml_drift/common/kernels/quantize_and_dequantize.cc
++++ b/ml_drift/common/kernels/quantize_and_dequantize.cc
+@@ -14,6 +14,7 @@
+ 
+ #include "ml_drift/common/kernels/quantize_and_dequantize.h"
+ 
++#include <cmath>
+ #include <memory>
+ #include <string>
+ #include <utility>
+@@ -57,25 +58,57 @@ GPUOperation CreateQuantizeAndOrDequantize(
+   const std::string in_out_type = ToUclDataType(src_type, 4);
+   std::string op_code;
+   if (adjusted_attr.scale == 0.0f) {
+-    op_code = R"(
+-$0 clamped_value = min(ucl::Init<$0>(args.max), max(ucl::Init<$0>(args.min), in_value));
+-$0 quantized_value = round((clamped_value - ucl::Init<$0>(args.min)) / ucl::Init<$0>(args.scale));)";
++    // scale == 0 means min == max, so every input maps to code 0, which
++    // dequantizes to min. Emit those constants rather than dividing by scale,
++    // which would produce NaN.
++    if (is_quantize_only) {
++      op_code = R"(
++out_value = ucl::Init<$0>(0.0f);)";
++    } else {
++      op_code = R"(
++out_value = ucl::Init<$0>(args.min);)";
++    }
+   } else {
+-    op_desc.args.AddFloat("inverse_scale", 1.0f / adjusted_attr.scale,
++    // Quantize around the zero point zp = -min / scale rather than computing
++    // (x - min) / scale directly: the latter lands in [0, 2^bits - 1], where
++    // F16 can only resolve 0.125-0.25, so ~5% of codes would round differently
++    // than in F32. zp is split on the host into an integer part (added back
++    // exactly at the end) and a fractional part in [-0.5, 0.5], so the
++    // rounded value stays around [-2^(bits-1), 2^(bits-1)] with F16 spacing
++    // <= 0.0625. Rounding uses floor(t + 0.5) (round half up) because t can be
++    // negative, and round() would round negative ties away from zero, unlike
++    // the direct form whose argument is never negative.
++    const float inverse_scale = 1.0f / adjusted_attr.scale;
++    const float zero_point = -adjusted_attr.min * inverse_scale;
++    const float zero_point_int = std::round(zero_point);
++    const float zero_point_frac = zero_point - zero_point_int;
++    op_desc.args.AddFloat("inverse_scale", inverse_scale, src_type);
++    op_desc.args.AddFloat("zero_point_frac_plus_half", zero_point_frac + 0.5f,
+                           src_type);
++    op_desc.args.AddFloat(
++        "q_min",
++        std::floor(adjusted_attr.min * inverse_scale + zero_point_frac + 0.5f),
++        src_type);
++    op_desc.args.AddFloat(
++        "q_max",
++        std::floor(adjusted_attr.max * inverse_scale + zero_point_frac + 0.5f),
++        src_type);
+     op_code = R"(
+ $0 clamped_value = min(ucl::Init<$0>(args.max), max(ucl::Init<$0>(args.min), in_value));
+-$0 quantized_value = round((clamped_value - ucl::Init<$0>(args.min)) * ucl::Init<$0>(args.inverse_scale));)";
+-  }
+-
+-  op_code += "\n";
+-  if (is_quantize_only) {
+-    op_code += R"(
+-out_value = quantized_value;)";
+-  } else {
+-    op_code += R"(
+-$0 dequantized_value = quantized_value * ucl::Init<$0>(args.scale) + ucl::Init<$0>(args.min);
+-out_value = dequantized_value;)";
++$0 centered_q = floor(clamped_value * ucl::Init<$0>(args.inverse_scale) + ucl::Init<$0>(args.zero_point_frac_plus_half));
++centered_q = min(ucl::Init<$0>(args.q_max), max(ucl::Init<$0>(args.q_min), centered_q));)";
++    op_code += '\n';
++    if (is_quantize_only) {
++      op_desc.args.AddFloat("zero_point_int", zero_point_int, src_type);
++      op_code += R"(
++out_value = centered_q + ucl::Init<$0>(args.zero_point_int);)";
++    } else {
++      // (q - zp) * scale = (centered_q - zero_point_frac) * scale.
++      op_desc.args.AddFloat("dequant_offset",
++                            -zero_point_frac * adjusted_attr.scale, src_type);
++      op_code += R"(
++out_value = centered_q * ucl::Init<$0>(args.scale) + ucl::Init<$0>(args.dequant_offset);)";
++    }
+   }
+   op_desc.code = absl::Substitute(op_code, in_out_type);
+ 
+diff --git a/ml_drift/common/task/tensor_desc.cc b/ml_drift/common/task/tensor_desc.cc
+index ccce83b..8ae6c82 100644
+--- a/ml_drift/common/task/tensor_desc.cc
++++ b/ml_drift/common/task/tensor_desc.cc
+@@ -790,24 +790,23 @@ absl::Status TensorDescriptor::PerformReadBilinearSelector(
+       std::vector<std::string>(args.begin() + 1, args.end());
+   std::string c;
+   c += "  {\n";
+-  c += "  SType f_x_TMP = ucl::Convert<SType>(floor(" + coord_args[0] + "));\n";
+-  c += "  SType x_scale_TMP = ucl::Convert<SType>(" + coord_args[0] +
+-       ") - f_x_TMP;\n";
++  c += "  float f_x_TMP = floor(" + coord_args[0] + ");\n";
++  c += "  SType x_scale_TMP = ucl::Convert<SType>((" + coord_args[0] +
++       ") - f_x_TMP);\n";
+   c += "  int i_x_TMP = ucl::Convert<int>(f_x_TMP);\n";
+   c += "  int start_x_TMP = max(i_x_TMP, 0);\n";
+   c += "  int end_x_TMP = min(i_x_TMP + 1, width - 1);\n";
+-  c += "  SType f_y_TMP = ucl::Convert<SType>(floor(" + coord_args[1] + "));\n";
+-  c += "  SType y_scale_TMP = ucl::Convert<SType>(" + coord_args[1] +
+-       ") - f_y_TMP;\n";
++  c += "  float f_y_TMP = floor(" + coord_args[1] + ");\n";
++  c += "  SType y_scale_TMP = ucl::Convert<SType>((" + coord_args[1] +
++       ") - f_y_TMP);\n";
+   c += "  int i_y_TMP = ucl::Convert<int>(f_y_TMP);\n";
+   c += "  int start_y_TMP = max(i_y_TMP, 0);\n";
+   c += "  int end_y_TMP = min(i_y_TMP + 1, height - 1);\n";
+   if (HasAxis(Axis::kDepth)) {
+     // 3d bilinear read, x, y, z
+-    c += "  SType f_z_TMP = ucl::Convert<SType>(floor(" + coord_args[2] +
+-         "));\n";
+-    c += "  SType z_scale_TMP = ucl::Convert<SType>(" + coord_args[2] +
+-         ") - f_z_TMP;\n";
++    c += "  float f_z_TMP = floor(" + coord_args[2] + ");\n";
++    c += "  SType z_scale_TMP = ucl::Convert<SType>((" + coord_args[2] +
++         ") - f_z_TMP);\n";
+     c += "  int i_z_TMP = ucl::Convert<int>(f_z_TMP);\n";
+     c += "  int start_z_TMP = max(i_z_TMP, 0);\n";
+     c += "  int end_z_TMP = min(i_z_TMP + 1, depth - 1);\n";
+diff --git a/ml_drift/common/task/work_group_picking.cc b/ml_drift/common/task/work_group_picking.cc
+index 9753655..d9d20cb 100644
+--- a/ml_drift/common/task/work_group_picking.cc
++++ b/ml_drift/common/task/work_group_picking.cc
+@@ -361,30 +361,56 @@ int3 GetSimpleWorkGroupXYisMultipleK(int k, const int3& grid) {
+ 
+ int3 GetWorkGroup(const int3& grid, const GpuInfo& gpu_info,
+                   int max_total_size) {
++  if (gpu_info.GetMaxWorkGroupTotalSize() > 0) {
++    max_total_size =
++        std::min(max_total_size, gpu_info.GetMaxWorkGroupTotalSize());
++  }
+   int wg_z = GetBiggestDividerWithPriority(grid.z, 8);
+-  int wg_xy_size = max_total_size / wg_z;
++  if (gpu_info.GetMaxWorkGroupSizeForZ() > 0) {
++    wg_z = std::min(wg_z, gpu_info.GetMaxWorkGroupSizeForZ());
++  }
++  int wg_xy_size = std::max(1, max_total_size / wg_z);
+   int wg_x = std::min(DivideRoundUp(grid.x, 2), wg_xy_size);
+   if (grid.x == 1) {
+     wg_x = 1;
+   }
+-  wg_x = std::min(wg_x, gpu_info.GetMaxWorkGroupSizeForX());
+-  int wg_y = std::min(wg_xy_size / wg_x, grid.y);
+-  wg_y = std::min(wg_y, gpu_info.GetMaxWorkGroupSizeForY());
++  if (gpu_info.GetMaxWorkGroupSizeForX() > 0) {
++    wg_x = std::min(wg_x, gpu_info.GetMaxWorkGroupSizeForX());
++  }
++  int wg_y = std::min(std::max(1, wg_xy_size / wg_x), grid.y);
++  if (gpu_info.GetMaxWorkGroupSizeForY() > 0) {
++    wg_y = std::min(wg_y, gpu_info.GetMaxWorkGroupSizeForY());
++  }
+   if (wg_x * wg_y < max_total_size) {
+-    wg_z = max_total_size / (wg_x * wg_y);
++    wg_z = std::min(grid.z, max_total_size / (wg_x * wg_y));
++  }
++  if (gpu_info.GetMaxWorkGroupSizeForZ() > 0) {
++    wg_z = std::min(wg_z, gpu_info.GetMaxWorkGroupSizeForZ());
+   }
+-  wg_z = std::min(wg_z, gpu_info.GetMaxWorkGroupSizeForZ());
+   return int3(wg_x, wg_y, wg_z);
+ }
+ 
+-int3 GetWorkGroupConv(const int3& grid, int max_size, int max_z_size) {
++int3 GetWorkGroupConv(const int3& grid, const GpuInfo& gpu_info, int max_size,
++                      int max_z_size) {
++  if (gpu_info.GetMaxWorkGroupTotalSize() > 0) {
++    max_size = std::min(max_size, gpu_info.GetMaxWorkGroupTotalSize());
++  }
+   int wg_z = GetBiggestDivider(grid.z, max_z_size);
+-  int wg_xy_size = std::min(256, max_size) / wg_z;
++  if (gpu_info.GetMaxWorkGroupSizeForZ() > 0) {
++    wg_z = std::min(wg_z, gpu_info.GetMaxWorkGroupSizeForZ());
++  }
++  int wg_xy_size = std::max(1, std::min(256, max_size) / wg_z);
+   int wg_x = std::min(grid.x, wg_xy_size);
+-  int wg_y = std::min(wg_xy_size / wg_x, grid.y);
++  if (gpu_info.GetMaxWorkGroupSizeForX() > 0) {
++    wg_x = std::min(wg_x, gpu_info.GetMaxWorkGroupSizeForX());
++  }
++  int wg_y = std::min(std::max(1, wg_xy_size / wg_x), grid.y);
+   if (wg_y == grid.y && grid.y % 2 == 0) {
+     wg_y = grid.y / 2;
+   }
++  if (gpu_info.GetMaxWorkGroupSizeForY() > 0) {
++    wg_y = std::min(wg_y, gpu_info.GetMaxWorkGroupSizeForY());
++  }
+   return int3(wg_x, wg_y, wg_z);
+ }
+ 
+@@ -431,7 +457,8 @@ std::vector<int3> GetWorkGroupsXMultipleOf(int multiplier,
+   auto remove_too_big_sizes = [](std::vector<int>& possible_sizes, int max_size,
+                                  int grid_size) {
+     for (int i = 1; i < possible_sizes.size(); ++i) {
+-      if (possible_sizes[i] > max_size || possible_sizes[i] >= grid_size * 2) {
++      if ((max_size > 0 && possible_sizes[i] > max_size) ||
++          possible_sizes[i] >= grid_size * 2) {
+         possible_sizes.erase(possible_sizes.begin() + i, possible_sizes.end());
+         break;
+       }
+@@ -496,8 +523,8 @@ std::vector<int3> GetPossibleWorkGroupsConv(TuningType tuning_type,
+         max_z_size = gpu_info.adreno_info.IsAdreno3xx() ? 16 : 64;
+       }
+       max_z_size = std::min(max_z_size, gpu_info.GetMaxWorkGroupSizeForZ());
+-      return {
+-          GetWorkGroupConv(grid, kernel_info.max_work_group_size, max_z_size)};
++      return {GetWorkGroupConv(grid, gpu_info, kernel_info.max_work_group_size,
++                               max_z_size)};
+     }
+     case TuningType::kExhaustive:
+       return GetWorkGroupsAlignedToGrid(gpu_info, kernel_info, grid);
+diff --git a/ml_drift/metal/compute_task.mm b/ml_drift/metal/compute_task.mm
+index 38f3574..885b065 100644
+--- a/ml_drift/metal/compute_task.mm
++++ b/ml_drift/metal/compute_task.mm
+@@ -34,6 +34,9 @@
+ namespace ml_drift {
+ namespace metal {
+ namespace {
++// Maximum length of data that can be passed with setBytes:length:atIndex:.
++constexpr NSUInteger kMaxSetBytesLength = 4096;
++
+ bool IsWordSymbol(char symbol) {
+   return absl::ascii_isalnum(symbol) || symbol == '_';
+ }
+@@ -242,7 +245,16 @@ int ReplaceAllWords(const std::string& old_word, const std::string& new_word,
+   [encoder setComputePipelineState:program_];
+   if (use_arguments_buffer_) {
+     metal_args_.AddResourcesToEncoder(encoder);
+-    [encoder setBuffer:arg_buffer_ offset:0 atIndex:0];
++    // arg_buffer_ is rewritten by the CPU whenever a tensor is rebound (see
++    // UpdateArgumentBuffer()). Copy it into the command buffer so that this
++    // dispatch keeps the bindings it was encoded with, even if the tensors are
++    // rebound for the next run before this command buffer is executed.
++    const NSUInteger arg_length = arguments_encoder_.encodedLength;
++    if (arg_length <= kMaxSetBytesLength) {
++      [encoder setBytes:[arg_buffer_ contents] length:arg_length atIndex:0];
++    } else {
++      [encoder setBuffer:arg_buffer_ offset:0 atIndex:0];
++    }
+   } else {
+     metal_args_.Encode(encoder, 0);
+   }
+diff --git a/ml_drift/metal/metal_weights_manager.mm b/ml_drift/metal/metal_weights_manager.mm
+index 6a2363f..f6b66ce 100644
+--- a/ml_drift/metal/metal_weights_manager.mm
++++ b/ml_drift/metal/metal_weights_manager.mm
+@@ -109,13 +109,15 @@
+                                                      const ScheduleStrategy schedule_strategy,
+                                                      size_t total_shared_tensor_size) {
+   // Convert weights conversion requests to GPU operations.
+-  std::vector<WeightsPrepOperationInfo> op_infos = ConvertWeightsPrepRequestsToOperations(
+-      env.GetInfo(), std::move(weights_conversion_requests_));
++  absl::StatusOr<std::vector<WeightsPrepOperationInfo>> op_infos =
++      ConvertWeightsPrepRequestsToOperations(env.GetInfo(),
++                                             std::move(weights_conversion_requests_));
+   weights_conversion_requests_.clear();
++  ABSL_RETURN_IF_ERROR(op_infos.status());
+ 
+   // Schedule GPU operations to batches.
+   std::vector<std::vector<WeightsPrepOperationInfo>> batches =
+-      BatchGpuOperations(std::move(op_infos), schedule_strategy, total_shared_tensor_size);
++      BatchGpuOperations(*std::move(op_infos), schedule_strategy, total_shared_tensor_size);
+   return batches;
+ }
+ 
+diff --git a/ml_drift/webgpu/BUILD b/ml_drift/webgpu/BUILD
+index 8214460..f782092 100644
+--- a/ml_drift/webgpu/BUILD
++++ b/ml_drift/webgpu/BUILD
+@@ -98,6 +98,7 @@ cc_library(
+         "@com_google_absl//absl/status",
+         "@com_google_absl//absl/status:status_macros",
+         "@com_google_absl//absl/status:statusor",
++        "@com_google_absl//absl/strings",
+         "@com_google_absl//absl/time",
+     ],
+ )
+@@ -366,6 +367,7 @@ cc_library(
+         ":environment",
+         ":spatial_tensor",
+         ":webgpu_headers",
++        "//ml_drift/common:gpu_info",
+         "//ml_drift/common:gpu_model",
+         "//ml_drift/common:memory_management",
+         "//ml_drift/common:model",
+@@ -379,6 +381,7 @@ cc_library(
+         "@com_google_absl//absl/status",
+         "@com_google_absl//absl/status:status_macros",
+         "@com_google_absl//absl/status:statusor",
++        "@com_google_absl//absl/strings",
+     ],
+ )
+ 
+diff --git a/ml_drift/webgpu/environment.cc b/ml_drift/webgpu/environment.cc
+index 80e9599..09e765f 100644
+--- a/ml_drift/webgpu/environment.cc
++++ b/ml_drift/webgpu/environment.cc
+@@ -390,15 +390,33 @@ absl::Status Environment::Initialize(const InitParams& params) {
+   // Buffer uploads may happen on other threads, so enable synchronization.
+   features.push_back(wgpu::FeatureName::ImplicitDeviceSynchronization);
+ 
++  wgpu::AdapterInfo info;
++  adapter.GetInfo(&info);
++  const auto gpu_description = absl::StrCat(
++      std::string_view(info.vendor), " ", std::string_view(info.device), " ",
++      std::string_view(info.architecture));
++  SetPlatformDescription(gpu_description);
++  GetGpuInfoFromDeviceDescription(gpu_description, GpuApi::kWebGpu, &gpu_info_);
++
+   std::vector<const char*> enabled_toggles;
+   enabled_toggles.push_back("disable_robustness");
+   enabled_toggles.push_back("fxc_optimizations");
+   enabled_toggles.push_back("d3d_disable_ieee_strictness");
+   enabled_toggles.push_back("disable_polyfills_on_integer_div_and_mod");
+   enabled_toggles.push_back("dump_shaders_on_failure");
++
++  std::vector<const char*> disabled_toggles;
++  if (info.backendType == wgpu::BackendType::Vulkan && gpu_info_.IsAdreno()) {
++    // TODO: Remove once the Adreno shader compiler no longer
++    // crashes on SPIR-V reconvergence modes.
++    disabled_toggles.push_back("use_spirv_reconvergence_mode");
++  }
++
+   wgpu::DawnTogglesDescriptor toggles_desc;
+   toggles_desc.enabledToggles = enabled_toggles.data();
+   toggles_desc.enabledToggleCount = enabled_toggles.size();
++  toggles_desc.disabledToggles = disabled_toggles.data();
++  toggles_desc.disabledToggleCount = disabled_toggles.size();
+ 
+   wgpu::DawnCacheDeviceDescriptor cache_desc;
+   if (params.cache_descriptor) {
+@@ -443,13 +461,6 @@ absl::Status Environment::Initialize(const InitParams& params) {
+ 
+   queue_ = device_.GetQueue();
+ 
+-  wgpu::AdapterInfo info;
+-  adapter.GetInfo(&info);
+-  const auto gpu_description = absl::StrCat(
+-      std::string_view(info.vendor), " ", std::string_view(info.device), " ",
+-      std::string_view(info.architecture));
+-  SetPlatformDescription(gpu_description);
+-  GetGpuInfoFromDeviceDescription(gpu_description, GpuApi::kWebGpu, &gpu_info_);
+   gpu_info_.webgpu_info.supports_subgroups =
+       device_.HasFeature(wgpu::FeatureName::Subgroups);
+   gpu_info_.webgpu_info.supports_fp16 =
+diff --git a/ml_drift/webgpu/instance.cc b/ml_drift/webgpu/instance.cc
+index 1d0ca43..8e95022 100644
+--- a/ml_drift/webgpu/instance.cc
++++ b/ml_drift/webgpu/instance.cc
+@@ -53,9 +53,13 @@ struct FlushRegistryEntry {
+   int ref_count = 0;
+ };
+ 
+-absl::Mutex g_flush_mutex(absl::kConstInit);
+-absl::flat_hash_map<WGPUDevice, FlushRegistryEntry>& GetFlushMap() // NOLINT
+-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(g_flush_mutex) {
++absl::Mutex& GetFlushMutex() {
++  static auto* mutex = new absl::Mutex(absl::kConstInit);
++  return *mutex;
++}
++
++absl::flat_hash_map<WGPUDevice, FlushRegistryEntry>& GetFlushMap()  // NOLINT
++    ABSL_EXCLUSIVE_LOCKS_REQUIRED(GetFlushMutex()) {
+   static auto* map = new absl::flat_hash_map<WGPUDevice, FlushRegistryEntry>();
+   return *map;
+ }
+@@ -149,7 +153,7 @@ void Instance::ProcessEvents() { Get().ProcessEvents(); }
+ void Instance::SetFlushCallback(WGPUDevice device,
+                                 const WebGpuFlushCallback* callback) {
+   if (callback && callback->callback) {
+-    absl::MutexLock lock(g_flush_mutex);
++    absl::MutexLock lock(GetFlushMutex());
+     auto& entry = GetFlushMap()[device];
+     entry.cb = *callback;
+     entry.ref_count++;
+@@ -157,7 +161,7 @@ void Instance::SetFlushCallback(WGPUDevice device,
+ }
+ 
+ void Instance::ReleaseFlushCallback(WGPUDevice device) {
+-  absl::MutexLock lock(g_flush_mutex);
++  absl::MutexLock lock(GetFlushMutex());
+   auto& map = GetFlushMap();
+   auto it = map.find(device);
+   if (it != map.end() && --it->second.ref_count <= 0) {
+@@ -168,7 +172,7 @@ void Instance::ReleaseFlushCallback(WGPUDevice device) {
+ void Instance::MaybeRunFlushCallback(WGPUDevice device) {
+   Instance::WebGpuFlushCallback cb{nullptr, nullptr};
+   {
+-    absl::MutexLock lock(g_flush_mutex);
++    absl::MutexLock lock(GetFlushMutex());
+     const auto& map = GetFlushMap();
+     auto it = map.find(device);
+     if (it != map.end()) {
+diff --git a/ml_drift/webgpu/memory_manager.cc b/ml_drift/webgpu/memory_manager.cc
+index b737aff..7033485 100644
+--- a/ml_drift/webgpu/memory_manager.cc
++++ b/ml_drift/webgpu/memory_manager.cc
+@@ -28,6 +28,8 @@
+ #include "absl/status/status.h"
+ #include "absl/status/status_macros.h"
+ #include "absl/status/statusor.h"
++#include "absl/strings/str_cat.h"
++#include "ml_drift/common/gpu_info.h"
+ #include "ml_drift/common/gpu_model.h"
+ #include "ml_drift/common/memory_management.h"
+ #include "ml_drift/common/memory_management/types.h"
+@@ -283,10 +285,19 @@ absl::Status MemoryManager::AllocateMemoryForBuffers(
+     const std::map<ValueId, int2>& buffer_usages) {
+   std::map<ValueId, int> value_id_to_shared_buffer_tensors;
+ 
++  // Each tensor is bound as a single storage buffer binding, so it must fit
++  // within both maxBufferSize and maxStorageBufferBindingSize.
++  const uint64_t max_buffer_size = environment.GetInfo().GetMaxBufferSize();
+   std::vector<TensorUsageRecord<size_t>> usage_records;
+   for (auto& usage : buffer_usages) {
+     const auto& td = GetTensorDescriptor(Key(next_model_id_, usage.first));
+     size_t buffer_size = td.GetMemorySizeInBytes();
++    if (max_buffer_size > 0 && buffer_size > max_buffer_size) {
++      return absl::ResourceExhaustedError(absl::StrCat(
++          "Intermediate tensor ", usage.first, " requires ", buffer_size,
++          " bytes, which exceeds the device's max buffer size of ",
++          max_buffer_size, " bytes."));
++    }
+     value_id_to_shared_buffer_tensors[usage.first] = usage_records.size();
+     usage_records.push_back({buffer_size, static_cast<TaskId>(usage.second.x),
+                              static_cast<TaskId>(usage.second.y)});
+diff --git a/ml_drift/webgpu/webgpu_weights_manager.cc b/ml_drift/webgpu/webgpu_weights_manager.cc
+index 3fd15d5..567be3c 100644
+--- a/ml_drift/webgpu/webgpu_weights_manager.cc
++++ b/ml_drift/webgpu/webgpu_weights_manager.cc
+@@ -26,6 +26,7 @@
+ #include "absl/status/status.h"
+ #include "absl/status/status_macros.h"
+ #include "absl/status/statusor.h"
++#include "absl/strings/str_cat.h"
+ #include "absl/time/time.h"
+ #include "ml_drift/common/gpu_info.h"
+ #include "ml_drift/common/gpu_model_builder.h"
+@@ -80,12 +81,13 @@ absl::StatusOr<
+ WebGpuWeightsManager::GetBatchesForWeightsPreparation(
+     const Environment& env, const ScheduleStrategy schedule_strategy,
+     size_t total_shared_tensor_size) {
+-  std::vector<WeightsManager::WeightsPrepOperationInfo> op_infos =
+-      ConvertWeightsPrepRequestsToOperations(
++  absl::StatusOr<std::vector<WeightsManager::WeightsPrepOperationInfo>>
++      op_infos = ConvertWeightsPrepRequestsToOperations(
+           env.GetInfo(), std::move(weights_conversion_requests_));
+   weights_conversion_requests_.clear();
++  ABSL_RETURN_IF_ERROR(op_infos.status());
+ 
+-  return BatchGpuOperations(std::move(op_infos), schedule_strategy,
++  return BatchGpuOperations(*std::move(op_infos), schedule_strategy,
+                             total_shared_tensor_size);
+ }
+ 
+@@ -96,6 +98,8 @@ WebGpuWeightsManager::PrepareWeightsInBatch(
+   absl::flat_hash_map<ValueId, std::unique_ptr<GpuSpatialTensor>>
+       main_model_id_to_tensor;
+   const size_t num_ops = op_infos.size();
++  // Dawn reports validation errors only via the uncaptured error callback.
++  const int unhandled_errors_before = env.GetDeviceUnhandledErrorsTotalCount();
+   // Allocate memory for inputs & Outputs.
+   std::vector<std::unique_ptr<SpatialTensor>> src_tensors;
+   src_tensors.reserve(num_ops);
+@@ -125,6 +129,13 @@ WebGpuWeightsManager::PrepareWeightsInBatch(
+                                            std::move(gpu_operations), env));
+   ABSL_RETURN_IF_ERROR(
+       WaitUntilCompleted(env.queue(), env.device(), absl::Seconds(10)));
++  if (const int new_errors =
++          env.GetDeviceUnhandledErrorsTotalCount() - unhandled_errors_before;
++      new_errors > 0) {
++    return absl::InternalError(absl::StrCat(
++        "WebGPU weights preparation failed with ", new_errors,
++        " device error(s); see the logged WebGPU errors for details."));
++  }
+ 
+   return main_model_id_to_tensor;
+ }

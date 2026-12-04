@@ -23,14 +23,16 @@
 # 35. ML Drift: a serialized inference context is verified with a table limit
 #     scaled to its size, so large graphs restore from the program cache
 # 36. ML Drift: VulkanInfo's initializers build with MSVC (6f429d3 backport)
+# 37. ML Drift: fixes between 1b18771f and e9229fa8 (v0.20.0's ML Drift)
 #
 # v0.20.1 migration: the LiteRT pin 28e1e805 (v2.4.1) contains three of the
-# 10b backports (aa9e40cd5, 435efa884, 4be73079f); section 16 follows the
-# conversation's enable_rewinding (off by default on CPU, GPU and NPU from
-# v0.20.1) with SaveContext / RestoreContext; sections 34 and 35 are re-made
-# against ML Drift 1b18771f (older than v0.20.0's e9229fa8), 34 with
-# e420a73d9's RMSNorm clamp and 36 with 6f429d3's MSVC fix; section 21's
-# XNNPACK patch against d89ef666.
+# 10b backports (aa9e40cd5, 435efa884, 4be73079f) and upstream's own litert
+# patch joins the list; section 16 is rebased (rewinding stays off only on the
+# NPU, where Dart rebuilds) and always waits before its checkpoint; ML Drift
+# goes back to 1b18771f (LiteRT v2.4.1's) from v0.20.0's e9229fa8, so section
+# 37 carries the fixes in between, 36 6f429d3's MSVC fix, and 34/35 are
+# re-made on top; the program-cache key suffix becomes |wgcheck2; section 21's
+# XNNPACK patch is re-made against d89ef666.
 #
 # v0.20.0 migration: sections 15, 22, 24 and 27 are anchors only now (upstream
 # a48771d2, 9738e180, e0dcad4e and 3db1cfd0ab ship what they patched); section
@@ -427,7 +429,8 @@ fi
 # carried on v0.20.0.
 # Upstream LiteRT-LM v0.20.1 patches the litert archive itself
 # (third_party/litert/litert.patch: the WGSL reserved word `active` in
-# fused_sdpa_cache_update_kernel.cc), with Bazel's default -p0. One archive
+# fused_sdpa_cache_update_kernel.cc renamed, and a duplicated out_past
+# TensorHandle block there deleted), with Bazel's default -p0. One archive
 # has one patch_args, so its patch joins our -p1 list as
 # flutter_gemma_litert_upstream_p1.patch, the same diff with a/ and b/ added,
 # applied first, as upstream applies it.
@@ -455,8 +458,22 @@ if [ -f "$UPSTREAM_LITERT_PATCH" ]; then
     echo "  ERROR: section 10b: $UPSTREAM_LITERT_PATCH is no longer a -p0 diff; re-check how it joins our -p1 list" >&2
     exit 1
   fi
-  sed -e 's|^--- \([^/]\)|--- a/\1|' -e 's|^+++ \([^/]\)|+++ b/\1|' \
-    "$UPSTREAM_LITERT_PATCH" > "$DIR/flutter_gemma_litert_upstream_p1.patch"
+  # Only file headers: a "--- x" line followed by "+++ x" and a hunk header
+  # (a removed line that starts with "-- " is left alone).
+  python3 - "$UPSTREAM_LITERT_PATCH" "$DIR/flutter_gemma_litert_upstream_p1.patch" << 'PYEOF' || exit 1
+import sys
+lines = open(sys.argv[1]).read().split('\n')
+headers = 0
+for i in range(len(lines) - 2):
+    if (lines[i].startswith('--- ') and lines[i + 1].startswith('+++ ')
+            and lines[i + 2].startswith('@@')):
+        lines[i] = '--- a/' + lines[i][4:]
+        lines[i + 1] = '+++ b/' + lines[i + 1][4:]
+        headers += 1
+if headers == 0:
+    raise SystemExit("  ERROR: section 10b: no file header in " + sys.argv[1])
+open(sys.argv[2], 'w').write('\n'.join(lines))
+PYEOF
   LITERT_PATCHES=(litert_upstream_p1 "${LITERT_PATCHES[@]}")
 fi
 export LITERT_PATCH_LABELS="$(printf '//:flutter_gemma_%s.patch ' "${LITERT_PATCHES[@]}")"
@@ -613,20 +630,16 @@ echo "  OK: section 15: Windows loads AOT sections buffer-backed (upstream a4877
 #   checkpoint and prefill the stopped exchange without decoding; anything
 #   else: the caller deletes the conversation. Deciding before the wait read a
 #   cancel that had not landed yet as "not cancelled" (#682 review).
-# From v0.20.1 a conversation's rewinding (enable_rewinding()) defaults to off
-# on CPU, GPU and NPU (upstream ShouldEnableRewindingByDefault, 5b3d384a2b):
-# upstream then checkpoints with SaveContext / RestoreContext, which keep the
-# state a later step overwrites (sliding-window and recurrent state, the NPU's
-# ring buffer KV cache) as well as the step. The patch follows the same
-# setting: SaveCheckpoint / RewindToCheckpoint with rewinding on,
-# SaveContext / RestoreContext with it off. Up to v0.20.0 rewinding was on
-# everywhere and the patch refused a conversation without it; on v0.20.1 that
-# refusal would have made every stopped turn a text rebuild.
-# Up to v0.20.0 the NPU executor rolled back one token at most, so the Dart
-# client never calls this on the NPU and rebuilds instead; v0.20.1's NPU
-# executor rolls back any number of tokens and restores its ring buffer from a
-# saved context, which is not measured on a device yet, so the Dart side is
-# unchanged.
+# The checkpoint is saved after every task of the session has ended
+# (WaitUntilDone), as upstream does before each synchronous save.
+# The NPU executor rolled back one token at most up to v0.20.0, so the rewind
+# failed there; the Dart client does not call it on the NPU and rebuilds
+# instead. From v0.20.1 upstream turns a conversation's rewinding off on the
+# NPU (ShouldEnableRewindingByDefault returns backend != NPU; the C API also
+# turns it off for GPU_ARTISAN's autosized ring buffers) and checkpoints there
+# with SaveContext / RestoreContext. This patch still refuses a conversation
+# with rewinding off (Unimplemented, nothing changed), so the NPU keeps
+# rebuilding; CPU and GPU keep rewinding as in v0.20.0.
 #
 # A real diff, applied like section 11, plus anchors on what it relies on: a
 # moved upstream line fails the build here, not a user's next turn.
@@ -654,10 +667,9 @@ grep -qF 'absl::Status RewindCancelledTurn(' \
   rewind_fail "Conversation::RewindCancelledTurn is not in the tree after applying"
 # The rewind un-poisons the session only because the checkpoint carries the
 # task dependencies back; without that every later task still ends cancelled.
-# RewindToCheckpoint and RestoreContext (the context path, v0.20.1) both.
-[ "$(grep -cF 'last_task_ids_ = it->second.last_task_ids;' \
-  "$DIR/runtime/core/session_advanced.cc")" -ge 2 ] ||
-  rewind_fail "SessionAdvanced::RewindToCheckpoint or RestoreContext no longer restores last_task_ids_"
+grep -qF 'last_task_ids_ = it->second.last_task_ids;' \
+  "$DIR/runtime/core/session_advanced.cc" ||
+  rewind_fail "SessionAdvanced::RewindToCheckpoint no longer restores last_task_ids_"
 # The wait must not open before the callbacks have run: Conversation's
 # WaitUntilDone is the session's, which waits for its active-task list to
 # empty and, since v0.20.0 (4b63acd7), for its callbacks still queued
@@ -1193,11 +1205,11 @@ else
 fi
 
 # ── 33. Text LoRA sessions (upstream 4d4fd6e5 + backport of LiteRT-LM PR #2508) ──
-# The public source (v0.20.0 and main) refuses every text LoRA: ResourceManager
+# The public source (v0.20.0, v0.20.1 and main) refuses every text LoRA: ResourceManager
 # returns "Lora is not supported." where its audio branch loads the adapter,
 # and the LLM executor cannot load or bind one. Google's binaries can; upstream
 # 4d4fd6e5 says the block that binds an active adapter is stripped from OSS
-# builds. Part 1 is 4d4fd6e5 itself (main, after the v0.20.0 fork): zero LoRA
+# builds. Part 1 is 4d4fd6e5 itself (main; v0.20.0 and v0.20.1 fork before it): zero LoRA
 # buffers and a populated lora_param_tensor when no adapter is active (GPU
 # output corruption on OpenCL and Metal otherwise). Part 2,
 # patches/text_lora_sessions.patch, is LiteRT-LM PR #2508 (open upstream)
@@ -1252,16 +1264,17 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # the device limit, but not its dispatch clamp (reverted in 0848ea1), and
 # nothing compares a work group with CL_KERNEL_WORK_GROUP_SIZE;
 # google-ai-edge/ml-drift#30 (ours) is open. The v0.20.1 pin 1b18771f (LiteRT
-# v2.4.1) predates e420a73d9: its RMSNorm reduction branch clamps only by the
-# Z limit, which the lowered total never reaches (the Adreno 610 failure), so
-# our patch carries e420a73d9's mean_stddev_normalization.cc hunk verbatim.
+# v2.4.1) predates e420a73d9: its RMSNorm reduction branch and GetWorkGroup /
+# GetWorkGroupConv clamp only by the per-axis limits, which the lowered total
+# never reaches (the Adreno 610 failure). Section 37 carries e420a73d9 (as
+# e9229fa8 has it after 0848ea1); this section's ML Drift patch applies on top.
 # Up to native-v0.19.1-d this was section 28.
 # patches/ml_drift_kernel_work_group_limit.patch (ml_drift archive): the
 # OpenCL InferenceContext checks every kernel after tuning and after a restore
 # from the program cache, and fails with the smallest limit as a status
 # payload (key in ml_drift/common/gpu_info.h); FullyConnected keeps its work
-# group within the device limit; MeanStdDevNormalization (RMSNorm) clamps to
-# it (e420a73d9, see above).
+# group within the device limit (RMSNorm and the generic work-group pickers
+# clamp to it through section 37's e420a73d9).
 # patches/litert_kernel_work_group_cap.patch (litert archive, queued by
 # section 10b): the delegate lowers a process-wide work-group limit
 # (std::atomic, a power of two, never below 64) and returns the error; every
@@ -1274,8 +1287,11 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # It does not rebuild in place: GraphToGpuModel cannot run twice on one graph
 # (a second run SIGSEGVed in it on the S25, 2026-11-21). The weight-conversion
 # contexts record the limit the same way. The program-cache key carries
-# "|wgcheck1", so entries written by native-v0.20.0 and earlier are not looked
-# up at all. ML Drift's program-cache file is append-only: those entries stay
+# "|wgcheck2" (native-v0.20.1; "|wgcheck1" in native-v0.20.0-a), so entries
+# written by an earlier build are not looked up at all: native-v0.20.0 had no
+# work-group check, native-v0.20.0-a's entries hold kernels generated by ML
+# Drift e9229fa8, not this build's 1b18771f plus section 37. ML Drift's
+# program-cache file is append-only: those entries stay
 # in it, unread, and the first load after the upgrade adds a full set under
 # the new keys (measured: 15.2 to 30.3 MB on a Galaxy S25 Ultra, 27.8 to
 # 55.7 MB on a Pixel 8a); a later change of the suffix would add another, and
@@ -1492,5 +1508,52 @@ else:
 PYEOF
 cp "$VT_SRC_DIR/patches/ml_drift_msvc_vulkan_info.patch" \
   "$DIR/flutter_gemma_ml_drift_msvc_vulkan_info.patch"
+
+# ---------------------------------------------------------------------------
+# Section 37 (native-v0.20.1, every platform): LiteRT-LM v0.20.1 moved ML
+# Drift back from e9229fa8 (what v0.20.0 shipped) to LiteRT v2.4.1's 1b18771f,
+# about 105 commits. patches/ml_drift_backports_e9229fa8.patch carries the code
+# part of the ones that fix a path a bundle here runs (list and reasons in the
+# patch header): e420a73d9 + 0848ea1 work-group clamps (section 34 depends on
+# them), 1d6d62e2 GPU LoRA with quantized models (section 33), 21978fac and
+# 21ae5d8c fake-quant, 07ad04e9 and f611a2b6 Adreno 850, 3629be90 Qualcomm
+# WebGPU/Vulkan, 69e59264 storage-binding limit, 58234ec1 gpu_info_ on restore,
+# b1903793 Metal argument buffers (section 28), 7483ad8d WebGPU mutex,
+# 938b08dd WebGPU buffer limit error, 6ac8b3d0 BatchedMatMul, b7f76920
+# bilinear. Not carried: new kernels and their tuning (Mali wave matrix,
+# Intel wave matmul, Apple MPP, cooperative matrices), profiling and samples,
+# OpenGL (not shipped), clvk-only option gating (c53e436, clvk is not a
+# shipped driver), test-only changes, and Bazel/Copybara wiring (6f429d3's
+# BUILD part, c90f0ed, b112411). It is queued first in the ml_drift archive,
+# so sections 34 to 36 apply on top of it. Drop it when the pin contains
+# e9229fa8.
+# ---------------------------------------------------------------------------
+python3 << 'PYEOF' || exit 1
+import os, re
+ws = os.environ['WORKSPACE_FILE']
+c = open(ws).read()
+def fail(msg):
+    raise SystemExit("  ERROR: section 37: " + msg)
+want = '1b18771f44c0be3d972847b31a80f6dc3d6964b5'
+m = re.search(r'^ML_DRIFT_COMMIT = "([0-9a-f]+)"', c, re.M)
+if not m or m.group(1) != want:
+    fail(f"ML_DRIFT_COMMIT is {m.group(1) if m else 'missing'}, the patch is written for {want}")
+anchor = '    name = "ml_drift",\n'
+entry = '"//:flutter_gemma_ml_drift_backports_e9229fa8.patch"'
+start = c.index(anchor)
+end = c.find('\n)', start)
+block = c[start:end]
+if entry in block:
+    print("  SKIP: section 37: ml_drift archive already queues its patch")
+else:
+    pm = re.search(r'    patches = \[', block)
+    if not pm or 'patch_args = ["-p1"]' not in block:
+        fail("the ml_drift archive has no -p1 patches list (section 35 makes one)")
+    c = c[:start] + block[:pm.end()] + entry + ', ' + block[pm.end():] + c[end:]
+    open(ws, 'w').write(c)
+    print("  OK: section 37: ml_drift archive applies patches/ml_drift_backports_e9229fa8.patch first")
+PYEOF
+cp "$VT_SRC_DIR/patches/ml_drift_backports_e9229fa8.patch" \
+  "$DIR/flutter_gemma_ml_drift_backports_e9229fa8.patch"
 
 echo "Patch complete."

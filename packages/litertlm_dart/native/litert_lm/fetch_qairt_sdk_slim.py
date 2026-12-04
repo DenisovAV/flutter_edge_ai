@@ -17,7 +17,7 @@ that LITERT_QAIRT_SDK can point at:
 Usage: fetch_qairt_sdk_slim.py <out-dir> [--host aarch64-oe-linux-gcc11.2]
 
 The URL, build and archive size are LiteRT's pin at 28e1e805 (the LiteRT-LM
-v0.20.0 pin, third_party/qairt/workspace.bzl) and the hook's
+v0.20.1 pin, third_party/qairt/workspace.bzl) and the hook's
 (lib/src/hook/qairt_linux.dart, qairtBuild). Android uses its own release
 (qnnRuntimeVersion), so this BUILD may differ from it.
 A different total size in a range answer means a different file, and stops.

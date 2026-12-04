@@ -5,12 +5,11 @@ MSVC needs (C2397, narrowing conversion, an error with /std:c++17 brace
 init). The LiteRT-LM v0.20.1 pin 1b18771f predates it; v0.20.0's e9229fa8
 carried it. patch_c_api.sh section 36. Drop it once the ML Drift pin
 contains 6f429d3.
-
 diff --git a/ml_drift/common/gpu_info.h b/ml_drift/common/gpu_info.h
-index 8795774..6b8c957 100644
+index f9c018e..bf188e6 100644
 --- a/ml_drift/common/gpu_info.h
 +++ b/ml_drift/common/gpu_info.h
-@@ -654,10 +654,10 @@ struct OpenGlInfo {
+@@ -655,10 +655,10 @@ struct OpenGlInfo {
  
  struct VulkanInfo {
    std::string vendor_name;

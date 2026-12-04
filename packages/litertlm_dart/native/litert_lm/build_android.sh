@@ -180,7 +180,7 @@ echo "  GPU accelerator: OpenCL only"
 # Section 34 compiled in: the program-cache key suffix and the create retry.
 # The positive test on the file itself (no pipe: SIGPIPE under pipefail): a
 # missing or unreadable file fails it too.
-for marker in '|wgcheck1' 'Creating the engine again'; do
+for marker in '|wgcheck2' 'Creating the engine again'; do
   if ! LC_ALL=C grep -q -a -F "$marker" "$PREBUILT_DIR/libLiteRtLm.so"; then
     echo "ERROR: libLiteRtLm.so lacks '$marker': patch_c_api.sh section 34 did not compile in" >&2
     exit 1

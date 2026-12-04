@@ -33,13 +33,13 @@ LITERTLM_REF = "12e5b6543934ee7a8707dbf8b8093dd232ce52d9"  # v0.20.1
 # THIRD_PARTY_NOTICE.txt is Google's own list for the code the runtime links.
 LITERTLM_AAR = (
     "https://dl.google.com/android/maven2/com/google/ai/edge/litertlm/"
-    "litertlm-android/0.20.0/litertlm-android-0.20.0.aar"
+    "litertlm-android/0.20.1/litertlm-android-0.20.1.aar"
 )
 # Linux and Windows bundles: Dawn. libwebgpu_dawn.so / webgpu_dawn.dll are
 # Google's prebuilt from LiteRT-LM's prebuilt/ at LITERTLM_REF; our WebGPU
 # accelerator is compiled against Dawn's headers at the release LiteRT's
 # third_party/dawn/workspace.bzl pins (LiteRT 28e1e805, the LITERT_REF of
-# LITERTLM_REF's WORKSPACE). Google's 0.20.0 AAR no longer lists Dawn (Android
+# LITERTLM_REF's WORKSPACE). Google's 0.20.1 AAR does not list Dawn (Android
 # ships none), so its licence is read from Dawn itself.
 DAWN_TAG = "v20260720.160313"
 # Windows bundle: DXC runtime (build-litertlm-native*.yml $dxcVer).
@@ -192,15 +192,15 @@ def main():
             "The native LiteRT-LM runtime this package bundles statically "
             "links third-party code. The notices below are the ones Google "
             "publishes for the same release (THIRD_PARTY_NOTICE.txt in "
-            "com.google.ai.edge.litertlm:litertlm-android:0.20.0, built from "
-            "LiteRT-LM v0.20.0). They may name components that a given "
+            "com.google.ai.edge.litertlm:litertlm-android:0.20.1, built from "
+            "LiteRT-LM v0.20.1). They may name components that a given "
             "platform's build does not contain.",
             _text(google["THIRD_PARTY_NOTICE.txt"]),
         ),
         _entry(
             ["Dawn"],
             "libwebgpu_dawn.so in the Linux bundles and webgpu_dawn.dll in the "
-            "Windows bundle are Google's prebuilt Dawn from LiteRT-LM v0.20.0, "
+            "Windows bundle are Google's prebuilt Dawn from LiteRT-LM v0.20.1, "
             "unmodified, and the WebGPU accelerator in those bundles is "
             f"compiled against Dawn's headers at {DAWN_TAG}. Dawn's licence "
             "at that release follows.",

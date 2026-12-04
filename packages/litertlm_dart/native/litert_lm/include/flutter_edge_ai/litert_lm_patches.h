@@ -1,7 +1,8 @@
 // Declarations patch_c_api.sh adds to LiteRT-LM's C API: sections 4b and 4c
 // (engine settings) in `c/engine.h`, sections 16 and 23 (the stopped-turn
 // rewind and the turn-end record) in `c/conversation.h`. Copied from the
-// patched tree at LiteRT-LM 95df4c2a (v0.20.0); section 14's two response
+// patched tree at LiteRT-LM 12e5b654 (v0.20.1; the same as at 95df4c2a,
+// v0.20.0); section 14's two response
 // getters stay in `c/embedding_engine.h`, as before. The bindings are
 // generated from upstream's headers plus this one, so `include/c/` stays
 // upstream's own and a pin bump that makes one of these upstream's shows.

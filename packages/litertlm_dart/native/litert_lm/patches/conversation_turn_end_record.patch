@@ -281,7 +281,7 @@ index 02f3714..8ec98ab 100644
    // This field stores the result of the last call to
    // `litert_lm_conversation_render_message_to_string`. This ties the lifetime
 diff --git a/runtime/conversation/conversation.cc b/runtime/conversation/conversation.cc
-index d33ca1a..97b36ed 100644
+index ff9c107..2509841 100644
 --- a/runtime/conversation/conversation.cc
 +++ b/runtime/conversation/conversation.cc
 @@ -106,8 +106,10 @@ absl::Status ContextWindowFullError(
@@ -317,7 +317,7 @@ index d33ca1a..97b36ed 100644
            (*callback)(responses);
          },
          decode_config);
-@@ -1059,6 +1066,14 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1049,6 +1056,14 @@ absl::Status Conversation::SendMessageAsync(
                // The input was not prefilled, so it is not part of the
                // conversation.
                remove_turn_from_history();
@@ -332,7 +332,7 @@ index d33ca1a..97b36ed 100644
                (*callback)(ContextWindowFullError(responses));
              } else if (!status.ok()) {
                // Scenario 1: Prefill failed with an unexpected error.
-@@ -1092,7 +1107,8 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1082,7 +1097,8 @@ absl::Status Conversation::SendMessageAsync(
  
                // Run decode.
                auto decode_task_controller = session_->RunDecodeAsync(
@@ -342,7 +342,7 @@ index d33ca1a..97b36ed 100644
                      (*callback)(responses);
                    },
                    decode_config);
-@@ -1116,6 +1132,30 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1106,6 +1122,30 @@ absl::Status Conversation::SendMessageAsync(
    return absl::OkStatus();
  };
  
@@ -373,7 +373,7 @@ index d33ca1a..97b36ed 100644
  absl::StatusOr<Responses> Conversation::RunTextScoring(
      const std::vector<absl::string_view>& target_text,
      OptionalArgs optional_args) {
-@@ -1149,7 +1189,9 @@ absl::Status Conversation::RewindCancelledTurn(
+@@ -1143,7 +1183,9 @@ absl::Status Conversation::RewindCancelledTurn(
    }
    {
      absl::MutexLock lock(history_mutex_);
@@ -384,16 +384,16 @@ index d33ca1a..97b36ed 100644
        return absl::FailedPreconditionError("The last turn was not cancelled.");
      }
      if (!turn_checkpoint_saved_) {
-@@ -1162,6 +1204,7 @@ absl::Status Conversation::RewindCancelledTurn(
+@@ -1156,6 +1198,7 @@ absl::Status Conversation::RewindCancelledTurn(
      }
      // One rewind per cancelled turn.
      last_turn_cancelled_ = false;
 +    last_turn_context_full_ = false;
      turn_checkpoint_saved_ = false;
    }
-   ABSL_RETURN_IF_ERROR(config_.enable_rewinding()
+   ABSL_RETURN_IF_ERROR(session_->RewindToCheckpoint(kTurnStartCheckpoint));
 diff --git a/runtime/conversation/conversation.h b/runtime/conversation/conversation.h
-index 2b053fa..4970856 100644
+index aa3c48a..572f06f 100644
 --- a/runtime/conversation/conversation.h
 +++ b/runtime/conversation/conversation.h
 @@ -50,6 +50,19 @@
@@ -416,7 +416,7 @@ index 2b053fa..4970856 100644
  // Configuration for the Conversation instance. This class is used to initialize
  // the Conversation instance.
  //
-@@ -715,6 +728,18 @@ class Conversation {
+@@ -713,6 +726,18 @@ class Conversation {
        const std::optional<Message>& stopped_exchange,
        const OptionalArgs& optional_args = OptionalArgs());
  
@@ -435,7 +435,7 @@ index 2b053fa..4970856 100644
    // Clones the conversation. The cloned conversation will be independent of the
    // original conversation, including the history, state, etc.
    //
-@@ -907,6 +932,16 @@ class Conversation {
+@@ -905,6 +930,16 @@ class Conversation {
    // Set by the last send's cancel callback, which has removed its messages
    // from the history.
    bool last_turn_cancelled_ ABSL_GUARDED_BY(history_mutex_) = false;

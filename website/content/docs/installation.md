@@ -211,8 +211,10 @@ default since Flutter 3.44 (opt-in before that), and an SPM-only app has no `Pod
 Flutter 3.47+ creates (and migrates) apps at iOS 15.0; on 3.44.x the template is 13.0 — set **iOS
 Deployment Target** on the Runner target in Xcode, or the build fails with `requires
 minimum platform version 15.0 … but this target supports 13.0`. Neither iOS nor
-macOS needs a Podfile step with Swift Package Manager on; macOS with it off
-does — see [Desktop → macOS](/docs/desktop#macos).
+macOS needs a Podfile step, with Swift Package Manager on or off; a macOS
+Podfile that still carries the old `[flutter_gemma] Setup LiteRT-LM macOS`
+block keeps building and the block can be removed — see
+[Desktop → macOS](/docs/desktop#macos).
 `flutter_edge_ai_mediapipe` ships no `Package.swift`, so an app using it also gets a
 `Podfile`; set the platform there as well:
 
@@ -269,11 +271,13 @@ use_frameworks! :linkage => :static
 
 <Info>
 
-No host-side `Podfile` `post_install` is required on iOS — flutter_edge_ai patches
-the upstream LiteRT-LM `dlopen` path to use
-`@executable_path/Frameworks/<X>.framework/<X>` so dyld resolves Metal
-accelerators directly through the Native-Assets-bundled framework. This also
-keeps `Runner.app/Frameworks/` App-Store-clean (fixes ITMS-90432).
+No host-side `Podfile` `post_install` is required on iOS. Since
+`native-v0.20.0` the Metal accelerator is linked into `libLiteRtLm`, and the
+iOS archive ships only `libLiteRtLm` and `libStreamProxy`, as frameworks
+bundled by Native Assets; no accelerator is opened by name. With
+`gpu_artisan: true`, Google's library is bundled as one more framework,
+`LiteRtLmArtisan`, opened by its full `@executable_path/Frameworks/…` path.
+`Runner.app/Frameworks/` holds no dylib symlinks (ITMS-90432).
 
 </Info>
 

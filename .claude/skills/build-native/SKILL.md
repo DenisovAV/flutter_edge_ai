@@ -660,11 +660,12 @@ Stage the four models first (`functiongemma-270M-it`, `mobile_actions_q8_ekv1024
 EmbeddingGemma 1 staged on every host: `embeddinggemma-300M_seq256_mixed-precision.tflite`
 (179,131,736 bytes, sha256 `37115ef7…`) and `sentencepiece.model` (4,683,319
 bytes, `d6daa52d…`) from `litert-community/embeddinggemma-300m` at
-`29888fce`, gated on Hugging Face. Where: macOS `~/models`; Linux `~/models`;
+`29888fce`, gated on Hugging Face. Where: macOS `~/models` (sandboxed builds:
+the container's Documents); Linux `~/models`;
 Windows `%USERPROFILE%\models`; Android `/data/local/tmp/flutter_gemma_test/`
 (adb push, never a download on a shared phone); iOS the app's Documents
-(`xcrun devicectl device copy to --domain-type appDataContainer
---domain-identifier <bundle id> --destination Documents/<file>`, after the app is
+(`xcrun devicectl device copy to --device <udid> --domain-type appDataContainer
+--domain-identifier <bundle id> --source <file> --destination Documents/<file>`, after the app is
 installed). Its last fallback is `assets/test/`, which does not carry it on
 purpose: do not add the model to git or to the app. Without them the group's `setUpAll`
 fails with "Unable to load asset".

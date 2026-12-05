@@ -781,7 +781,7 @@ final class AnySyncAccount {
   /// call it where the location is in sync. Deleting objects is the only
   /// way the space gives disk back. No store of the location may be open in
   /// this process ([StateError] otherwise); a store open on another device
-  /// drops the rows, refuses removes until it is reopened, and its next open
+  /// drops the rows, refuses writes until it is reopened, and its next open
   /// publishes the location again.
   ///
   /// Idempotent: a call after a partial one finishes it. The result says

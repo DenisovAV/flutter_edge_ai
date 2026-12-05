@@ -267,7 +267,7 @@ class FlutterEdgeAi {
     // A dispose() still waiting for a lifecycle step resets the registry
     // when it ends: initialize after it, not into the registry it removes.
     // From inside that step the wait would be for itself.
-    if (_disposing != null && FifoLifecycleLane.inStep) {
+    if (_disposing != null && LifecycleLane.inStep) {
       throw StateError(
         'FlutterEdgeAi.initialize was called from inside a model install, '
         'activation or uninstall while FlutterEdgeAi.dispose waits for it; '
@@ -1446,8 +1446,10 @@ class FlutterEdgeAi {
   /// check counts as above: another role's model reading the file refuses
   /// the uninstall, the inference model reading it has its identity
   /// cleared. One that would complete while the file is being deleted waits
-  /// for the uninstall to end, then fails with a [StateError] saying to
-  /// install that model again when one of its files has no record any more.
+  /// for the uninstall to end, then fails with a [StateError] when one of its
+  /// files has no install record any more. An install of the same file from
+  /// another source that writes it while the uninstall deletes it is not
+  /// ordered with it: its record can be left without the file.
   ///
   /// The model [getActiveModel] built from the file is closed first, with its
   /// sessions and chats: a generation running on it stops early, with or
@@ -2210,10 +2212,13 @@ class FlutterEdgeAi {
   /// instance and persistent model repository, not the DI singleton.
   ///
   /// An install, activation or uninstall step that is running ends before
-  /// the services are reset; one that had not started fails with a
-  /// [StateError]. Called from inside such a step, it throws a [StateError].
+  /// the services are reset, however long it takes; one that had not started
+  /// fails with a [StateError]. Called from inside such a step, it throws a
+  /// [StateError]. A third-party `ModelFileManager.deleteModel` that hangs
+  /// inside the deleting step of [uninstallEmbedder], [uninstallStt] or
+  /// [uninstallTts] makes this wait for it.
   static Future<void> dispose() async {
-    if (FifoLifecycleLane.inStep) {
+    if (LifecycleLane.inStep) {
       throw StateError(
         'FlutterEdgeAi.dispose was called from inside a model install, '
         'activation or uninstall, which it would wait for; call it after '

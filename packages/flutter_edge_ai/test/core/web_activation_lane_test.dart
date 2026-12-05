@@ -42,7 +42,7 @@ void main() {
         isA<StateError>().having(
           (e) => e.message,
           'message',
-          contains('install it again'),
+          contains('has no install record (an uninstall that ran meanwhile'),
         ),
       ),
     );

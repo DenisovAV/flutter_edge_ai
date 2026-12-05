@@ -17,7 +17,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('steps run one at a time, in the order they were called', () async {
-    final lane = FifoLifecycleLane();
+    final lane = LifecycleLane();
     final log = <String>[];
     final first = Completer<void>();
 
@@ -41,7 +41,7 @@ void main() {
   });
 
   test('a failed step fails its caller and the next step still runs', () async {
-    final lane = FifoLifecycleLane();
+    final lane = LifecycleLane();
     final failed = lane.run<void>(() async => throw StateError('step'));
     final next = lane.run(() async => 'next');
 
@@ -50,7 +50,7 @@ void main() {
   });
 
   test('a step that throws synchronously does not stop the lane', () async {
-    final lane = FifoLifecycleLane();
+    final lane = LifecycleLane();
     final failed = lane.run<void>(() => throw ArgumentError('sync'));
     await expectLater(failed, throwsArgumentError);
     expect(await lane.run(() async => 'after'), 'after');
@@ -58,8 +58,8 @@ void main() {
 
   test('a call from inside a step fails at once instead of waiting for '
       'that step', () async {
-    final lane = FifoLifecycleLane();
-    final other = FifoLifecycleLane();
+    final lane = LifecycleLane();
+    final other = LifecycleLane();
     Object? inner;
     Object? innerOther;
     await lane.run(() async {
@@ -79,7 +79,7 @@ void main() {
 
   test('retire lets the running step end and refuses the steps that have '
       'not started', () async {
-    final lane = FifoLifecycleLane();
+    final lane = LifecycleLane();
     final gate = Completer<void>();
     final started = Completer<void>();
     final running = lane.run(() async {
@@ -106,7 +106,7 @@ void main() {
 
   test('a callback a step left behind is not taken for a call from inside '
       'it once the step has ended', () async {
-    final lane = FifoLifecycleLane();
+    final lane = LifecycleLane();
     final later = Completer<int>();
     await lane.run(() async {
       // Inherits the step's zone, and runs after the step has ended.
@@ -120,7 +120,7 @@ void main() {
   });
 
   test('idle completes once the running step has ended', () async {
-    final lane = FifoLifecycleLane();
+    final lane = LifecycleLane();
     final gate = Completer<void>();
     var ended = false;
     unawaited(

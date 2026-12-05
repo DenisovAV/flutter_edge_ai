@@ -143,7 +143,7 @@ void main() {
       // The uninstall won: the activation is refused, and says to install
       // again.
       expect(activationError, isA<StateError>());
-      expect('$activationError', contains('install'));
+      expect('$activationError', contains('a.tflite has no install record'));
       expect(active?.files.first.filename, 'b.tflite');
     }
   });

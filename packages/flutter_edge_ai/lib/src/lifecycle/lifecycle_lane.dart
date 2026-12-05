@@ -1,32 +1,21 @@
 import 'dart:async';
 
-/// Runs the steps that change what is installed or active one at a time.
+/// Runs the steps that change what is installed or active one at a time:
+/// the lane of one `ServiceRegistry`, a FIFO in this isolate.
 ///
 /// An activation and the deleting step of an uninstall are lane steps, so an
 /// activation never completes between an uninstall's last check and its last
 /// write (B125). A step never waits on a model's close: an uninstall closes
 /// first, outside the lane, and takes the lane only for its checks and
 /// writes (lock order: the cache's gate, then the lane).
-abstract interface class LifecycleLane {
-  /// Runs [step] once every step queued before it has ended, and completes
-  /// with what [step] completes with.
-  ///
-  /// Called from inside a step it fails at once with a [StateError]: the
-  /// call would wait for the step it runs in.
-  Future<T> run<T>(Future<T> Function() step);
-}
-
-/// The lane of one `ServiceRegistry`: a FIFO in this isolate.
 ///
-/// The interface keeps [retire] from the lane's users: only the registry
-/// that owns the lane retires it.
-///
-/// `ServiceRegistry.reset()` and `FlutterEdgeAi.dispose()` retire it: the
-/// step running then ends as it would, and every step that has not started
-/// fails with a [StateError]. `dispose()` waits for that running step
-/// ([idle]) before it resets the registry, so the step keeps its registry
-/// and no step of the old lane runs beside the next registry's.
-final class FifoLifecycleLane implements LifecycleLane {
+/// Only the registry that owns the lane retires it: `ServiceRegistry.reset()`
+/// and `FlutterEdgeAi.dispose()`. The step running then ends as it would,
+/// and every step that has not started fails with a [StateError].
+/// `dispose()` waits for that running step ([idle]) before it resets the
+/// registry, so the step keeps its registry and no step of the old lane runs
+/// beside the next registry's.
+final class LifecycleLane {
   /// Zone key of a running step: its value is the step's `ended` completer,
   /// so a callback the step left behind (a timer, a listener) is not taken
   /// for a call from inside it once the step has ended.
@@ -49,7 +38,11 @@ final class FifoLifecycleLane implements LifecycleLane {
   /// this call have ended.
   Future<void> get idle => _tail;
 
-  @override
+  /// Runs [step] once every step queued before it has ended, and completes
+  /// with what [step] completes with.
+  ///
+  /// Called from inside a step it fails at once with a [StateError]: the
+  /// call would wait for the step it runs in.
   Future<T> run<T>(Future<T> Function() step) {
     if (inStep) {
       return Future<T>.error(

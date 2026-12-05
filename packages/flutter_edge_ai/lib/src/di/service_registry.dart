@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -450,11 +452,11 @@ class ServiceRegistry {
   /// Resets the singleton (primarily for testing)
   static void reset() {
     download_hub.clearDownloadUpdatesStream();
-    _instance?._lifecycleLane.retire();
+    unawaited(retireLifecycleLane());
     _instance = null;
   }
 
-  final _lifecycleLane = FifoLifecycleLane();
+  final _lifecycleLane = LifecycleLane();
 
   /// The lane every install activation and uninstall step of this registry
   /// runs in; retired by [reset].

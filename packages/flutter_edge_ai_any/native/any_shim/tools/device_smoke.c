@@ -135,7 +135,7 @@ int main(int argc, char **argv) {
   char space_id[256];
   if (sscanf(sp, "{\"id\":\"%255[^\"]\"}", space_id) != 1) { printf("FAIL space json %s\n", sp); return 1; }
   CHECK(p_any_shim_rag_bundles(acc, space_id, 1, &bundles, &err), "rag bundles");
-  /* ABI 3: {"document":{"installed":true,"winner":{"rootId":…},…},
+  /* ABI 4: {"document":{"installed":true,"winner":{"rootId":…},…},
    *         "location":{"installed":true,"winner":{"rootId":…},…}} */
   char doc_type[256], loc_type[256];
   const char *d = strstr(bundles, "\"document\":{\"installed\":true,\"winner\":{\"rootId\":\"");
@@ -151,7 +151,7 @@ int main(int argc, char **argv) {
   if (!strstr(got, "\"doc\":\"methane lakes\"")) { printf("FAIL read %s\n", got); return 1; }
   printf("object %s\n", obj_id);
 
-  /* ABI 3: a location manifest is a created object found by its loc,
+  /* ABI 4: a location manifest is a created object found by its loc,
    * a merge with nothing to fold writes nothing, and a manifest deletes. */
   char *man = NULL, *found = NULL, *merged = NULL;
   snprintf(opts, sizeof opts, "{\"create\":{\"type\":\"%s\"}}", loc_type);

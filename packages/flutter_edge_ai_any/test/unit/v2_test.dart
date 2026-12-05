@@ -120,8 +120,7 @@ void main() {
       );
     });
 
-    test('a fork merged once is not merged again by every pull until '
-        'something under the loser changes', () async {
+    test('a merged fork is resolved: later pulls run no merge', () async {
       final (a, loc, s) = await one();
       final i = await openVectors(a, loc);
       await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
@@ -129,20 +128,38 @@ void main() {
       craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
       final sdk = w.runtimeOf('a').sdkImpl;
       await a.pull(loc);
-      // The mark is the state a pass started from: one settling pass.
-      await a.pull(loc);
-      final work = sdk.mergeWork;
-      for (var k = 0; k < 3; k++) {
-        await a.pull(loc);
-      }
-      expect(sdk.mergeWork, work, reason: 'no new work: no merge pass');
-      craftDoc(s, indexName: 'n', key: 'z', rev: 6, type: 'docloser');
-      await a.pull(loc);
-      expect(sdk.mergeWork, work + 1);
+      expect(s.resolvedRoots, contains('docloser'));
       expect(
         s.objects.values.where((o) => !o.deleted && o.typeId == 'docloser'),
         isEmpty,
       );
+      final work = sdk.mergeWork;
+      for (var k = 0; k < 3; k++) {
+        await a.pull(loc);
+      }
+      expect(sdk.mergeWork, work, reason: 'no loser left: no merge pass');
+    });
+
+    test('a loser holding a document that has not arrived stays until it '
+        'moves', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      s.claimLoser(doc: 'docloser');
+      s.objects['half'] = FakeObject('half', 'docloser')
+        ..leaves['vecs'] = {'p': FakeVal(<String, Object?>{})};
+      s.change('half');
+      await a.pull(loc);
+      expect(s.resolvedRoots, isNot(contains('docloser')));
+      expect((await a.locationStatus(loc)).pendingMoves, 1);
+      s.objects['half']!.scalars['doc'] = FakeVal(
+        '{"fmt":1,"loc":"n","key":"h","rev":7,"mod":"text","content":"H",'
+        '"meta":null}',
+      );
+      s.change('half');
+      await a.pull(loc);
+      expect(s.resolvedRoots, contains('docloser'));
+      expect((await a.locationStatus(loc)).pendingMoves, 0);
     });
 
     test('a merge runs in bounded calls until it is done', () async {
@@ -187,8 +204,8 @@ void main() {
       // Each duplicate once: the second call resumed after the first.
       expect(sdk.copyAttempts - attempts, 51);
       expect((await a.locationStatus(loc)).lastFollowerError, isNull);
-      // Copied: after one settling pass, pulls are "unchanged".
-      await a.pull(loc);
+      // Folded and deleted: the next pull runs no merge.
+      expect(manifestsOf(s, 'n'), hasLength(1));
       final work = sdk.mergeWork;
       await a.pull(loc);
       expect(sdk.mergeWork, work);
@@ -415,8 +432,8 @@ void main() {
       s.claimLoser(doc: 'docloser');
       craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
       await a.pull(loc);
-      // The loser root stays claimed (never resolved).
-      expect(s.docClaims.keys, contains('docloser'));
+      // Emptied, the loser is resolved.
+      expect(s.resolvedRoots, contains('docloser'));
       expect(
         (await a.missingVectors(loc)).items.map((m) => m.key),
         contains('y'),

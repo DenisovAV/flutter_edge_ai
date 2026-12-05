@@ -27,8 +27,8 @@ import (
 // and the SDK reserves it for content whose fork cannot be merged
 // (any-sync-sdk space/bundles.go, EnsureBundleRequest.DerivedRoot). Two
 // devices that install while apart fork into two roots; the registry
-// picks the winner and rag_merge copies the loser's objects into it. The
-// loser root is kept (never ResolveLoser: see ragMerge).
+// picks the winner, rag_merge copies the loser's objects into it and then
+// resolves the emptied loser (ResolveLoser, see ragMerge).
 //
 // The declarations are frozen from the first publish on: a change needs
 // a new bundle id. TestRagBundleDeclarationsFrozen pins every field.

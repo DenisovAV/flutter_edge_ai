@@ -33,7 +33,7 @@ const _assetName = 'src/ffi/any_shim_bindings.dart';
 /// `any_shim_version()`. A rebuild of an already published version takes a
 /// letter suffix (`0.1.0-a`), as the `native-v*` tags do; different bytes
 /// under a published tag are never uploaded.
-const _bundleVersion = '0.3.0';
+const _bundleVersion = '0.4.0';
 
 const _releaseTag = 'native-any-v$_bundleVersion';
 const _markerFileName = '.flutter_edge_ai_any_shim_version';

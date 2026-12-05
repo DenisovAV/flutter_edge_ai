@@ -18,8 +18,8 @@ func readHeader(t *testing.T) string {
 }
 
 func TestAbiVersionMatchesHeader(t *testing.T) {
-	if abiVersion != 3 {
-		t.Fatalf("abiVersion %d: this test file is written for ABI 3", abiVersion)
+	if abiVersion != 4 {
+		t.Fatalf("abiVersion %d: this test file is written for ABI 4", abiVersion)
 	}
 	m := regexp.MustCompile(`#define ANY_SHIM_ABI_VERSION (\d+)`).FindStringSubmatch(readHeader(t))
 	if m == nil {

@@ -100,15 +100,16 @@ void main() {
     expect(d, h);
   });
 
-  test('a library of ABI 2 (flutter_edge_ai_any 0.1) is refused', () {
+  test('a library of ABI 2 (0.1) or ABI 3 (native-any-v0.3.0) is refused', () {
     expect(
       () => AnyShim.verifyAbi(2),
       throwsA(
         isA<AnyShimAbiException>()
             .having((e) => e.found, 'found', 2)
-            .having((e) => e.expected, 'expected', 3),
+            .having((e) => e.expected, 'expected', 4),
       ),
     );
-    AnyShim.verifyAbi(3);
+    expect(() => AnyShim.verifyAbi(3), throwsA(isA<AnyShimAbiException>()));
+    AnyShim.verifyAbi(4);
   });
 }

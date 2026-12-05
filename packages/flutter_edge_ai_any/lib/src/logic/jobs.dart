@@ -138,14 +138,9 @@ SdkJob<Map<String, Object?>> ragManifestsJob(
 SdkJob<Map<String, Object?>> ragMergeJob(
   String spaceId, {
   int maxMoves = 50,
-  String? mark,
   String? after,
 }) =>
-    (s) => s.ragMerge(spaceId, {
-      'maxMoves': maxMoves,
-      'mark': ?mark,
-      'after': ?after,
-    });
+    (s) => s.ragMerge(spaceId, {'maxMoves': maxMoves, 'after': ?after});
 
 SdkJob<ManifestRead> readManifestJob(String spaceId, String manifestId) =>
     (s) => r.readManifest(s, spaceId, manifestId);

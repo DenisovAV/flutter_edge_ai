@@ -213,10 +213,12 @@ final class FakeSpace {
 
   /// Bundle installs this device knows, root -> install order (the
   /// network's counter): the earliest is the winner, the rest losers, as
-  /// the SDK's registry picks one winner for every device. A root is
-  /// never resolved (rag_merge never calls ResolveLoser).
+  /// the SDK's registry picks one winner for every device. Roots are
+  /// add-only; a resolved loser (rag_merge's ResolveLoser) is in
+  /// [resolvedRoots] and no longer a loser.
   final locClaims = <String, int>{};
   final docClaims = <String, int>{};
+  final resolvedRoots = <String>{};
 
   bool get definitions => docClaims.isNotEmpty;
 
@@ -298,6 +300,7 @@ final class FakeSpace {
   void mergeFrom(FakeSpace other) {
     other.locClaims.forEach((k, v) => locClaims.putIfAbsent(k, () => v));
     other.docClaims.forEach((k, v) => docClaims.putIfAbsent(k, () => v));
+    resolvedRoots.addAll(other.resolvedRoots);
     for (final o in other.objects.values) {
       final mine = objects[o.id];
       var changed = false;
@@ -730,7 +733,11 @@ final class FakeSdk implements AnySdk {
       Map<String, bool> x,
       bool tombs,
     ) {
-      final losers = [...claims.keys.where((r) => r != winner)]..sort();
+      final losers = [
+        ...claims.keys.where(
+          (r) => r != winner && !s.resolvedRoots.contains(r),
+        ),
+      ]..sort();
       return {
         'installed': true,
         'winner': ids(winner, x, tombs),
@@ -814,44 +821,6 @@ final class FakeSdk implements AnySdk {
     };
   }
 
-  /// What rag_merge reads, as the shim's mark: the winners, every
-  /// loser-typed document, every non-canonical manifest and its
-  /// tombstones.
-  String _mergeMark(FakeSpace s) {
-    if (!s.definitions) return 'none';
-    final b = StringBuffer('${s.locWinner}|${s.docWinner}|');
-    final objs = s.objects.values.toList()
-      ..sort((a, b) => a.id.compareTo(b.id));
-    for (final o in objs) {
-      if (o.deleted) continue;
-      if (_isDoc(s, o.typeId) && o.typeId != s.docWinner) {
-        b.write(
-          'd${o.id}${jsonEncode(o.scalars.map((k, v) => MapEntry(k, v.value)))}|',
-        );
-      }
-    }
-    final names = {
-      for (final m in _manifestsOf(s, null)) m.scalars['loc']!.value as String,
-    };
-    for (final name in names.toList()..sort()) {
-      final ms = _manifestsOf(s, name);
-      for (final (i, m) in ms.indexed) {
-        if (i == 0 && m.typeId == s.locWinner) {
-          b.write('c${m.id}|');
-          continue;
-        }
-        final recs = s.records[(m.id, '${m.typeId}_tombstones')] ?? {};
-        b.write(
-          'm${m.id}${jsonEncode(m.leaves.map((k, v) => MapEntry(k, v.map((l, x) => MapEntry(l, x.value)))))}'
-          '${jsonEncode([
-            for (final r in recs.values) [r.id, r.key?.value, r.revs.toList()],
-          ])}|',
-        );
-      }
-    }
-    return b.toString();
-  }
-
   /// Set: an install meets the SDK's index gate deadline (NOT_FOUND).
   bool ensureIndexNotSynced = false;
 
@@ -885,7 +854,9 @@ final class FakeSdk implements AnySdk {
     final d = _d;
     final s = d.space(spaceId);
     final maxMoves = (request['maxMoves'] as int?) ?? 50;
-    final mark = request['mark'] as String?;
+    if (request.containsKey('mark')) {
+      throw _err('any_shim_rag_merge', AnyShimStatus.invalidArgument, 'mark');
+    }
     final after = request['after'] as String?;
     // The cursor is a JSON array compared as a tuple, as the shim's.
     final cur = after == null
@@ -901,19 +872,6 @@ final class FakeSdk implements AnySdk {
     }
 
     String? next;
-    final startMark = _mergeMark(s);
-    if (mark != null && mark == startMark) {
-      return {
-        'manifestsCopied': 0,
-        'manifestCreated': false,
-        'documentsMoved': 0,
-        'pending': 0,
-        'errors': [],
-        'more': false,
-        'unchanged': true,
-        'mark': mark,
-      };
-    }
     mergeWork++;
     var copied = 0, moved = 0, pending = 0, moves = 0;
     var created = false, more = false;
@@ -925,9 +883,8 @@ final class FakeSdk implements AnySdk {
         'documentsMoved': 0,
         'pending': 0,
         'errors': [],
+        'losersResolved': 0,
         'more': true,
-        'unchanged': false,
-        'mark': '',
         'next': 'stuck',
       };
     }
@@ -938,9 +895,8 @@ final class FakeSdk implements AnySdk {
         'documentsMoved': 0,
         'pending': 0,
         'errors': [],
+        'losersResolved': 0,
         'more': false,
-        'unchanged': false,
-        'mark': '',
       };
     }
     if (failMerge != null) {
@@ -952,9 +908,8 @@ final class FakeSdk implements AnySdk {
         'errors': [
           {'code': failMergeCode, 'loc': ?failMergeLoc, 'message': failMerge},
         ],
+        'losersResolved': 0,
         'more': false,
-        'unchanged': false,
-        'mark': '',
       };
     }
     if (s.definitions) {
@@ -1034,11 +989,16 @@ final class FakeSdk implements AnySdk {
               changed = true;
             }
           }
-          if (changed) {
-            s.change(canon.id);
-            moves++; // only writes count against maxMoves
+          if (changed) s.change(canon.id);
+          if (failed) {
+            if (changed) moves++; // only writes count against maxMoves
+            continue;
           }
-          if (!failed) copied++;
+          // Folded: the source goes.
+          m.deleted = true;
+          s.change(m.id, deleted: true);
+          moves++;
+          copied++;
         }
       }
       final docs =
@@ -1087,17 +1047,31 @@ final class FakeSdk implements AnySdk {
         moves++;
       }
     }
+    var resolved = 0;
+    if (!more && s.definitions) {
+      // The end of a pass: a loser with nothing left under it is resolved.
+      for (final (claims, winner) in [
+        (s.locClaims, s.locWinner),
+        (s.docClaims, s.docWinner),
+      ]) {
+        for (final r in claims.keys.toList()..sort()) {
+          if (r == winner || s.resolvedRoots.contains(r)) continue;
+          if (s.objects.values.any((o) => !o.deleted && o.typeId == r)) {
+            continue;
+          }
+          s.resolvedRoots.add(r);
+          resolved++;
+        }
+      }
+    }
     return {
       'manifestsCopied': copied,
       'manifestCreated': created,
       'documentsMoved': moved,
       'pending': pending,
       'errors': errors,
+      'losersResolved': resolved,
       'more': more,
-      'unchanged': false,
-      'mark': more || errors.isNotEmpty || pending > 0 || after != null
-          ? ''
-          : startMark,
       'next': ?(more ? next : null),
     };
   }

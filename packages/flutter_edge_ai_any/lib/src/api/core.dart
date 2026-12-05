@@ -619,20 +619,18 @@ final class _LocationCore {
   }
 
   /// Runs rag_merge to the end in bounded calls (each at most
-  /// [_mergeMoves] moves), passing the mark of the last finished merge,
-  /// kept in the local index's state, so a space with nothing new is not
-  /// merged again (loser roots stay for good, so a fork asks for a merge on
-  /// every pull).
+  /// [_mergeMoves] moves). The pass folds the space's forks and duplicate
+  /// manifests and resolves the emptied losers, so a space with nothing
+  /// left to fold asks for no merge (see [_needsMerge]).
   Future<({List<_MergeError> errors, int pending})> _merge() async {
     final errors = <_MergeError>[];
     var pending = 0;
-    String? mark = await _idx(getStateJob(handle, _mergeMarkKey));
     String? after;
     while (true) {
       final r = await _sdk(
-        ragMergeJob(spaceId, maxMoves: _mergeMoves, mark: mark, after: after),
+        ragMergeJob(spaceId, maxMoves: _mergeMoves, after: after),
       );
-      if (r['unchanged'] != true) mergeCalls++;
+      mergeCalls++;
       errors.addAll([
         for (final e in r['errors'] as List? ?? const [])
           (
@@ -642,9 +640,8 @@ final class _LocationCore {
           ),
       ]);
       // Each call reports the waiting documents of its own page: the pass's
-      // count is their sum.
+      // count is their sum, shown once the pass ends.
       pending += (r['pending'] as int?) ?? 0;
-      pendingMoves = pending;
       if (r['more'] == true) {
         final progress =
             ((r['manifestsCopied'] as int?) ?? 0) +
@@ -658,21 +655,13 @@ final class _LocationCore {
             loc: null,
             message: 'the merge asked for another call without progress',
           ));
+          pendingMoves = pending;
           return (errors: errors, pending: pending);
         }
-        mark = null;
         after = next;
         continue;
       }
-      final next = r['mark'] as String?;
-      // A pass with errors in any of its calls certifies nothing.
-      await _idx(
-        setStatesJob(handle, {
-          _mergeMarkKey: (errors.isNotEmpty || next == null || next.isEmpty)
-              ? null
-              : next,
-        }),
-      );
+      pendingMoves = pending;
       return (errors: errors, pending: pending);
     }
   }
@@ -695,10 +684,9 @@ final class _LocationCore {
   /// Loser documents the last merge could not move yet (locationStatus).
   int pendingMoves = 0;
 
-  static const _mergeMarkKey = 'mergeMark';
   static const _mergeMoves = 50;
 
-  /// rag_merge calls that did work (not "unchanged"), for tests.
+  /// rag_merge calls, for tests.
   int mergeCalls = 0;
 
   static bool _sameRoots(LocConfig a, LocConfig b) =>

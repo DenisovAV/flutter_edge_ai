@@ -488,8 +488,10 @@ final class AnySyncLocationStatus {
   final String? eventsDownError;
 
   /// Documents of a losing install the last merge here could not move yet
-  /// (their data, or the body of the winner's copy, has not arrived). While
-  /// any is pending every pull runs a whole merge pass.
+  /// (their data, or the body of the winner's copy, has not arrived), and
+  /// emptied losing installs whose tree has not arrived to be resolved.
+  /// While any is pending the losing install stays and every pull runs a
+  /// merge pass.
   final int pendingMoves;
 
   /// The follower's last background failure, until a pull succeeds.

@@ -152,7 +152,8 @@ void main() {
     final space = await account.createSpace('device-test');
     final loc = AnySyncLocation(spaceId: space.id, indexName: 'notes');
     var index = await openIndex(account, loc);
-    addTearDown(index.dispose);
+    // Disposes whichever index the test holds last (dispose is idempotent).
+    addTearDown(() => index.dispose());
 
     await index.add(
       id: 'rocket',
@@ -260,12 +261,16 @@ void main() {
     expect(deletion.failed, 0, reason: '$deletion');
     expect(deletion.firstFailure, isNull);
     expect(deletion.notHere, 0, reason: '$deletion');
-    expect(deletion.deleted, greaterThanOrEqualTo(3), reason: '$deletion');
+    // The three documents left and the manifest.
+    expect(deletion.deleted, 4, reason: '$deletion');
 
     // Opening the location again starts empty (and publishes a new
     // manifest).
     index = await openIndex(account, loc);
     expect((await index.stats()).documentCount, 0);
+    status = await account.locationStatus(loc);
+    expect(status.documents, 0);
+    expect(status.manifest, isNotNull, reason: 'the open published it again');
     expect(
       await index.search(
         query: EmbeddingInput.text('ocean'),

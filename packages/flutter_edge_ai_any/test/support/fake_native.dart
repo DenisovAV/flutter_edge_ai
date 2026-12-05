@@ -1270,7 +1270,11 @@ final class FakeSdk implements AnySdk {
     }
     o.deleted = true;
     s.change(objectId, deleted: true);
+    onDeleted?.call(s, o);
   }
+
+  /// Called after each object_delete deleted an object; tests insert there.
+  void Function(FakeSpace s, FakeObject deleted)? onDeleted;
 
   /// Every object_delete fails (internal), for tests.
   bool failDeletes = false;

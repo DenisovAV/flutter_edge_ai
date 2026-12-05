@@ -8,10 +8,8 @@ import 'package:flutter_edge_ai/src/services/model_repository.dart';
 Future<void> recordFilesOf(ModelSpec spec) async {
   final repository = ServiceRegistry.instance.modelRepository;
   for (final file in spec.files) {
-    if (await repository.isInstalled(file.filename) ||
-        await repository.isUnknownRecord(file.filename)) {
-      continue;
-    }
+    if (await repository.isInstalled(file.filename)) continue;
+    if (await repository.isUnknownRecord(file.filename)) continue;
     await repository.saveModel(
       ModelInfo(
         id: file.filename,

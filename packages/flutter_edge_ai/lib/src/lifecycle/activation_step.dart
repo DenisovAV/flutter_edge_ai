@@ -21,8 +21,13 @@ Future<void> runActivationStep(
 }) => lane.run(() async {
   if (!readsNoFile(spec)) {
     for (final file in spec.files) {
-      if (!await repository.isInstalled(file.filename) &&
-          !await repository.isUnknownRecord(file.filename)) {
+      // Awaited one by one: dart2wasm in Flutter 3.47.1 (the llama
+      // connector's CI SDK) took `!await a && !await b` for true with both
+      // true.
+      final installed = await repository.isInstalled(file.filename);
+      if (installed) continue;
+      final foreign = await repository.isUnknownRecord(file.filename);
+      if (!foreign) {
         throw StateError(
           '${file.filename} has no install record, so ${spec.name} was not '
           'made active. An uninstall that ran while it was being installed '

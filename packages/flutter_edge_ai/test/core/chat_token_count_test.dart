@@ -3,9 +3,13 @@
 // a message is dropped, and a message that would reach the limit trims before
 // it is sent. One token per character, so every number below is a length.
 // Turns run streamed unless a test says otherwise.
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai/src/structured/structured_session.dart'
+    show StructuredSession;
 import 'package:flutter_test/flutter_test.dart';
 
 final _image = Uint8List.fromList([1, 2, 3]);
@@ -38,12 +42,22 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
   int sizeCalls = 0;
   bool closed = false;
 
+  /// Whether each turn says how it ended, as a structured one needs.
+  bool endsTurns = false;
+
+  /// Called with each message the session is given, after it is staged.
+  void Function(Message message)? onQuery;
+
+  /// Called when a turn starts.
+  void Function()? onTurn;
+
   void _checkOpen() {
     if (closed) throw StateError('session closed');
   }
 
   @override
   EngineTurn startTurn() {
+    onTurn?.call();
     final failure = failWith;
     failWith = null;
     final late = failAfterChunks;
@@ -61,7 +75,7 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
       text: failure == null
           ? Stream.fromIterable(chunks ?? [reply])
           : Stream<String>.error(failure),
-      end: null,
+      end: endsTurns ? Future.value(TurnEnd.endOfSequence) : null,
     );
   }
 
@@ -82,7 +96,9 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
   @override
   Future<void> addQueryChunk(Message message) async {
     _checkOpen();
+    if (_addFails?.call(message) ?? false) throw StateError('add failed');
     staged.add(message);
+    onQuery?.call(message);
   }
 
   @override
@@ -91,12 +107,27 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
   @override
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
+  /// When set, close() fails with it after closing.
+  Object? closeFails;
+
   @override
-  Future<void> close() async => closed = true;
+  Future<void> close() async {
+    // A real gap, as a native close has: a caller that does not await it
+    // sees the session still open.
+    await Future<void>.delayed(Duration.zero);
+    closed = true;
+    if (closeFails case final error?) throw error;
+  }
 }
 
 /// When set, the chats' sessionCreator throws it.
 Object? _createFails;
+
+/// How many sessions the chats asked for, failed ones included.
+int _createCalls = 0;
+
+/// When it returns true for a message, a session refuses to stage it.
+bool Function(Message message)? _addFails;
 
 /// A chat over [_Session]s that all answer [reply]; [sessions] lists them in
 /// the order the chat opened them.
@@ -109,15 +140,28 @@ Future<(InferenceChat, List<_Session>)> _chat({
   List<Tool> tools = const [],
   ModelType modelType = ModelType.gemmaIt,
   ModelFileType fileType = ModelFileType.task,
+  bool structured = false,
 }) async {
   _createFails = null;
+  _addFails = null;
   final sessions = <_Session>[];
+  late final _Watch watch;
   final chat = InferenceChat(
     sessionCreator: () async {
+      _createCalls++;
       if (_createFails case final error?) throw error;
-      final s = _Session(reply, chunks: chunks, raw: raw);
+      final s = _Session(reply, chunks: chunks, raw: raw)
+        ..endsTurns = structured;
+      s.onQuery = (_) => watch.log.add('session.add');
       sessions.add(s);
-      return s;
+      // Core's structured session over the engine's, as openChat builds it.
+      return structured
+          ? StructuredSession(
+              s,
+              ResponseFormat.jsonObject() as JsonSchemaResponseFormat,
+              engine: _Session,
+            )
+          : s;
     },
     maxTokens: maxTokens,
     tokenBuffer: 0,
@@ -128,9 +172,77 @@ Future<(InferenceChat, List<_Session>)> _chat({
     modelType: modelType,
     fileType: fileType,
   );
+  watch = _Watch(chat);
+  _watches[chat] = watch;
+  // Every snapshot of every test holds the window's invariant: the events as
+  // they were delivered, and the chat's own at the end.
+  addTearDown(() async {
+    await _settle();
+    watch.check(chat.contextWindow, 'the last snapshot');
+    expect(watch.problems, isEmpty);
+    await watch.cancel();
+  });
   await chat.initSession();
   return (chat, sessions);
 }
+
+/// What a chat's [InferenceChat.contextWindowChanges] delivered, and the
+/// order of what happened around it.
+final class _Watch {
+  _Watch(InferenceChat chat) {
+    _sub = chat.contextWindowChanges.listen((window) {
+      events.add(window);
+      check(window, 'event ${events.length}');
+      if (window.kind == null) problems.add('an event without a kind');
+      if (!window.isKnown) problems.add('an event with an unknown start');
+    });
+  }
+
+  late final StreamSubscription<ChatContextWindow> _sub;
+  final events = <ChatContextWindow>[];
+
+  /// `session.add` for each message a session was given.
+  final log = <String>[];
+  final problems = <String>[];
+
+  Future<void> cancel() => _sub.cancel();
+
+  /// The invariant of every snapshot: a known start is one contiguous
+  /// suffix of the history.
+  void check(ChatContextWindow w, String where) {
+    final start = w.start;
+    if (w.isKnown != (start != null)) problems.add('$where: isKnown');
+    if (start == null) {
+      if (w.messages != null || w.forgotten != null) {
+        problems.add('$where: an unknown start has messages');
+      }
+      return;
+    }
+    if (start < 0 || start > w.history.length) {
+      problems.add('$where: start $start of ${w.history.length}');
+      return;
+    }
+    if (!_same(w.forgotten!, w.history.sublist(0, start))) {
+      problems.add('$where: forgotten is not history[0, start)');
+    }
+    if (!_same(w.messages!, w.history.sublist(start))) {
+      problems.add('$where: messages is not history[start..]');
+    }
+  }
+
+  static bool _same(List<Message> a, List<Message> b) =>
+      a.length == b.length &&
+      [
+        for (var i = 0; i < a.length; i++) identical(a[i], b[i]),
+      ].every((x) => x);
+}
+
+/// Lets [InferenceChat.contextWindowChanges], which delivers asynchronously,
+/// deliver what it has.
+Future<void> _settle() => Future<void>.delayed(Duration.zero);
+
+final _watches = Expando<_Watch>();
+_Watch _watchOf(InferenceChat chat) => _watches[chat]!;
 
 /// One streamed turn, the path that counts the reply; its text.
 Future<String> _reply(InferenceChat chat) async => [
@@ -872,6 +984,808 @@ void main() {
     await chat.addQuery(const Message(text: 'y', isUser: true));
     expect(chat.currentTokens, 1);
   });
+
+  // The context window (#821, PR 2): which of fullHistory the model holds,
+  // and the events that say it moved. Every test of this file also checks
+  // the invariant on every snapshot (see _chat's tear-down).
+  group('the context window', () {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+
+    /// 'a' with an image (258) and the reply 'bb' hold 260 of [maxTokens].
+    Future<(InferenceChat, List<_Session>)> trimmable(
+      int maxTokens, {
+      bool structured = false,
+    }) async {
+      final (chat, sessions) = await _chat(
+        maxTokens: maxTokens,
+        reply: structured ? '{}' : 'bb',
+        structured: structured,
+      );
+      await chat.addQuery(Message(text: 'a', imageBytes: _image, isUser: true));
+      return (chat, sessions);
+    }
+
+    /// The one event [chat] has sent, once delivered.
+    Future<ChatContextWindow> single(InferenceChat chat) async {
+      await _settle();
+      return _watchOf(chat).events.single;
+    }
+
+    group('a trim sends one event', () {
+      test('before a turn: taken when the trim is made', () async {
+        final (chat, sessions) = await trimmable(300);
+        await _reply(chat);
+        await _settle();
+        expect(_watchOf(chat).events, isEmpty, reason: 'nothing moved yet');
+        expect(chat.contextWindow.start, 0);
+
+        final long = 'c' * 40;
+        await chat.addQueryChunk(Message(text: long, isUser: true));
+        final event = await single(chat);
+        expect(event.kind, ChatContextWindowChangeKind.trimmed);
+        expect(event.start, 1);
+        expect([for (final m in event.forgotten!) m.text], ['a']);
+        // Taken right after the rebuild, before the message was queued.
+        expect([for (final m in event.messages!) m.text], ['bb']);
+        expect(_texts(sessions.last), ['bb', long]);
+
+        final now = chat.contextWindow;
+        expect(now.start, 1);
+        expect([for (final m in now.messages!) m.text], ['bb', long]);
+        expect(now.kind, isNull, reason: 'a read, not a change');
+      });
+
+      for (final (name, structured) in [
+        ('streamed', false),
+        ('structured', true),
+      ]) {
+        test('after a $name reply', () async {
+          final (chat, sessions) = await trimmable(260, structured: structured);
+          await _reply(chat);
+          expect(sessions, hasLength(2));
+          final event = await single(chat);
+          expect(event.kind, ChatContextWindowChangeKind.trimmed);
+          expect(event.start, 1);
+          expect(event.history, hasLength(2));
+        });
+      }
+
+      test('after a {"message": ...} reply, the tools prompt kept', () async {
+        final p = InferenceChat(
+          sessionCreator: null,
+          maxTokens: 1,
+          supportsFunctionCalls: true,
+          tools: [tool],
+        ).createToolsPrompt().length;
+        // The tools prompt (p), 'a' + image (258) and 'hi' (2).
+        final (chat, sessions) = await _chat(
+          maxTokens: p + 260,
+          reply: '{"message": "hi"}',
+          tools: [tool],
+        );
+        await chat.addQuery(
+          Message(text: 'a', imageBytes: _image, isUser: true),
+        );
+        await _reply(chat);
+        expect(chat.fullHistory.last.text, 'hi');
+        expect(_texts(sessions.last), [chat.createToolsPrompt(), 'hi']);
+        final event = await single(chat);
+        expect(event.start, 1);
+        expect(event.kind, ChatContextWindowChangeKind.trimmed);
+      });
+
+      test('a trim put off by a message queued inside a stream: at the next '
+          'turn', () async {
+        const call = '{"name": "get_time", "parameters": {}}';
+        final response = Message.toolResponse(
+          toolName: 'get_time',
+          response: const {'time': '12:00'},
+        );
+        Future<(InferenceChat, List<_Session>)> build(int maxTokens) async {
+          final (chat, sessions) = await _chat(
+            maxTokens: maxTokens,
+            reply: call,
+            tools: [tool],
+          );
+          await chat.clearHistory(
+            replayHistory: const [
+              Message(text: 'an old question', isUser: true),
+              Message(text: 'an old answer'),
+            ],
+          );
+          await chat.addQuery(const Message(text: 'time?', isUser: true));
+          return (chat, sessions);
+        }
+
+        final (dry, _) = await build(100000);
+        await dry.generateChatResponse();
+        final (chat, sessions) = await build(dry.currentTokens + 1);
+        final watch = _watchOf(chat);
+        await for (final r in chat.generateChatResponseAsync()) {
+          if (r is FunctionCallResponse) await chat.addQueryChunk(response);
+        }
+        await _settle();
+        expect(watch.events.map((e) => e.kind), [
+          ChatContextWindowChangeKind.cleared,
+        ], reason: 'the trim waits for the stream');
+
+        await chat.generateChatResponseAsync().first;
+        await _settle();
+        expect(watch.events, hasLength(2));
+        final event = watch.events.last;
+        expect(event.kind, ChatContextWindowChangeKind.trimmed);
+        expect(event.start, 2, reason: 'the old exchange left');
+        expect(sessions.length, greaterThan(2));
+      });
+
+      test('indices, not texts: a history of equal messages', () async {
+        final (chat, _) = await _chat(maxTokens: 20);
+        final q = 'q' * 4;
+        final watch = _watchOf(chat);
+        for (var i = 0; i < 3; i++) {
+          await chat.addQuery(Message(text: q, isUser: true));
+          await chat.generateChatResponse();
+        }
+        await _settle();
+        expect(watch.events, isEmpty);
+        // 22 reaches the limit: the first question goes.
+        await chat.addQuery(Message(text: q, isUser: true));
+        final first = await single(chat);
+        expect(first.start, 1);
+        expect(first.forgotten, hasLength(1));
+
+        // Twice the same texts: the next trim drops by position again; what
+        // it dropped is the earlier start to this one.
+        await chat.generateChatResponse();
+        await chat.addQuery(Message(text: q, isUser: true));
+        await _settle();
+        expect(watch.events, hasLength(2));
+        final second = watch.events.last;
+        expect(second.start, greaterThan(first.start!));
+        expect(
+          second.history.sublist(first.start!, second.start),
+          hasLength(second.start! - first.start!),
+        );
+      });
+    });
+
+    group('a single-turn model\'s reset sends one event', () {
+      for (final streamed in [true, false]) {
+        test(streamed ? 'streamed' : 'blocking', () async {
+          final (chat, sessions) = await _chat(
+            maxTokens: 1000,
+            modelType: ModelType.functionGemma,
+          );
+          await chat.addQuery(const Message(text: 'hi', isUser: true));
+          if (streamed) {
+            await _reply(chat);
+          } else {
+            await chat.generateChatResponse();
+          }
+          expect(sessions, hasLength(2));
+          final event = await single(chat);
+          expect(event.kind, ChatContextWindowChangeKind.singleTurnReset);
+          expect(event.start, 2, reason: 'history.length');
+          expect(event.messages, isEmpty);
+
+          // The next turn starts at the end of the old history.
+          await chat.addQuery(const Message(text: 'again', isUser: true));
+          final now = chat.contextWindow;
+          expect(now.start, 2);
+          expect([for (final m in now.messages!) m.text], ['again']);
+          await _settle();
+          expect(_watchOf(chat).events, hasLength(1), reason: 'no change');
+        });
+      }
+    });
+
+    group('clearHistory', () {
+      test('sends cleared, also when the window already starts at 0', () async {
+        final (chat, _) = await _chat(maxTokens: 1000);
+        await chat.addQuery(const Message(text: 'hi', isUser: true));
+        await chat.clearHistory();
+        final event = await single(chat);
+        expect(event.kind, ChatContextWindowChangeKind.cleared);
+        expect(event.start, 0);
+        expect(event.history, isEmpty);
+      });
+
+      test('a replay sends one cleared, after the messages are in', () async {
+        final (chat, _) = await trimmable(260);
+        await _reply(chat); // trims after the reply
+        await chat.clearHistory(
+          replayHistory: const [
+            Message(text: 'uu', isUser: true),
+            Message(text: 'v'),
+          ],
+        );
+        await _settle();
+        final watch = _watchOf(chat);
+        expect(watch.events.map((e) => e.kind), [
+          ChatContextWindowChangeKind.trimmed,
+          ChatContextWindowChangeKind.cleared,
+        ]);
+        final event = watch.events.last;
+        expect(event.start, 0);
+        expect([for (final m in event.history) m.text], ['uu', 'v']);
+      });
+
+      test('a clear whose new session fails still sends cleared: the history '
+          'was reset', () async {
+        final (chat, _) = await _chat(maxTokens: 1000);
+        await chat.addQuery(const Message(text: 'hi', isUser: true));
+        _createFails = StateError('no session');
+        await expectLater(chat.clearHistory(), throwsStateError);
+        await _settle();
+        final event = _watchOf(chat).events.single;
+        expect(event.kind, ChatContextWindowChangeKind.cleared);
+        expect(event.history, isEmpty);
+        expect(chat.fullHistory, isEmpty);
+        _createFails = null;
+      });
+
+      test('a replay that fails starts over and sends one cleared', () async {
+        final (chat, _) = await _chat(maxTokens: 1000);
+        await chat.addQuery(const Message(text: 'a', isUser: true));
+        await _reply(chat);
+        _addFails = (m) => m.text == 'boom';
+        await expectLater(
+          chat.clearHistory(
+            replayHistory: const [
+              Message(text: 'a', isUser: true),
+              Message(text: 'boom', isUser: true),
+            ],
+          ),
+          throwsStateError,
+        );
+        await _settle();
+        final event = _watchOf(chat).events.single;
+        expect(event.kind, ChatContextWindowChangeKind.cleared);
+        expect(event.history, isEmpty);
+        expect(chat.contextWindow.start, 0);
+        expect(chat.fullHistory, isEmpty);
+      });
+    });
+
+    test('neither /no_think nor the tools prompt is in messages; the tools '
+        'prompt is in the session, outside the history, survives a trim and '
+        'is counted', () async {
+      final probe = InferenceChat(
+        sessionCreator: null,
+        maxTokens: 1,
+        supportsFunctionCalls: true,
+        tools: [tool],
+        modelType: ModelType.qwen3,
+      );
+      final prompt = probe.createToolsPrompt();
+      final p = prompt.length;
+      final (chat, sessions) = await _chat(
+        maxTokens: p + 40,
+        tools: [tool],
+        modelType: ModelType.qwen3,
+      );
+      await chat.addQuery(Message(text: 'a' * 4, isUser: true));
+      expect(_texts(sessions.single), [prompt, '${'a' * 4} /no_think']);
+      expect(chat.currentTokens, p + 4 + ' /no_think'.length);
+      expect(
+        [for (final m in chat.fullHistory) m.text],
+        ['a' * 4],
+        reason: 'the tools prompt is not history',
+      );
+      expect([for (final m in chat.contextWindow.messages!) m.text], ['a' * 4]);
+
+      // Fill the window until the oldest goes.
+      await _reply(chat);
+      await chat.addQuery(Message(text: 'c' * 4, isUser: true));
+      await _reply(chat);
+      await chat.addQuery(Message(text: 'd' * 4, isUser: true));
+      final event = await single(chat);
+      expect(event.start, greaterThan(0));
+      expect(event.history.map((m) => m.text), isNot(contains(prompt)));
+      for (final m in [...event.messages!, ...event.forgotten!]) {
+        expect(m.text, isNot(contains('/no_think')));
+        expect(m.text, isNot(prompt));
+      }
+      // The tools prompt leads the new session; then the messages in
+      // history order, as the model received them.
+      final held = _texts(sessions.last);
+      expect(held.first, prompt);
+      expect(held.skip(1).map((t) => t.replaceAll(' /no_think', '')).toList(), [
+        for (final m in chat.contextWindow.messages!) m.text,
+      ]);
+      expect(
+        chat.currentTokens,
+        _held(sessions.last),
+        reason: 'the prompt is counted after a rebuild too',
+      );
+    });
+
+    group('prefix: true is an ordinary message', () {
+      // ignore_for_file: deprecated_member_use_from_same_package
+      test(
+        'kept at its position, counted, trimmed away and not replayed',
+        () async {
+          final (chat, sessions) = await _chat(maxTokens: 300);
+          // [pinned, image message]: the flag changes nothing about either.
+          await chat.addQueryChunk(
+            const Message(text: 'pinned', isUser: true),
+            false,
+            true,
+          );
+          await chat.addQueryChunk(
+            Message(text: 'a', imageBytes: _image, isUser: true),
+          );
+          expect([for (final m in chat.fullHistory) m.text], ['pinned', 'a']);
+          expect(chat.currentTokens, 6 + 258);
+          await _reply(chat);
+          // 'pinned' (6), 'a' (258), 'bb' (2); 40 more reach 300: the oldest go.
+          final long = 'c' * 40;
+          await chat.addQuery(Message(text: long, isUser: true));
+          final event = await single(chat);
+          expect(event.start, 2, reason: 'pinned and a left, in order');
+          expect([for (final m in event.forgotten!) m.text], ['pinned', 'a']);
+          expect(_texts(sessions.last), ['bb', long]);
+          expect(_texts(sessions.last), isNot(contains('pinned')));
+        },
+      );
+
+      test('replayed in order: not moved to the front', () async {
+        final (chat, sessions) = await _chat(maxTokens: 300);
+        await chat.addQuery(
+          Message(text: 'a', imageBytes: _image, isUser: true),
+        );
+        await _reply(chat);
+        await chat.addQueryChunk(
+          const Message(text: 'pinned', isUser: true),
+          false,
+          true,
+        );
+        // 'a' (258), 'bb', 'pinned' (6) and 40: only 'a' goes.
+        final long = 'c' * 40;
+        await chat.addQuery(Message(text: long, isUser: true));
+        expect(_texts(sessions.last), ['bb', 'pinned', long]);
+        expect(chat.contextWindow.start, 1);
+        expect(
+          [for (final m in chat.contextWindow.messages!) m.text],
+          ['bb', 'pinned', long],
+        );
+      });
+
+      test('a failed turn that staged one takes it back whole', () async {
+        final (chat, sessions) = await _chat(maxTokens: 300);
+        await chat.addQuery(
+          Message(text: 'a', imageBytes: _image, isUser: true),
+        );
+        await _reply(chat); // 260
+        final before = [...chat.fullHistory];
+        await chat.addQueryChunk(
+          const Message(text: 'pinned', isUser: true),
+          false,
+          true,
+        );
+        sessions.last.failWith = StateError('engine failed');
+        await expectLater(_reply(chat), throwsStateError);
+        expect(chat.fullHistory, before);
+        expect(chat.currentTokens, 260);
+        // Nothing of it is left to replay: the next trim rebuilds without it.
+        final long = 'c' * 40;
+        await chat.addQuery(Message(text: long, isUser: true));
+        expect(_texts(sessions.last), ['bb', long]);
+      });
+
+      test('a saved history replays it as an ordinary message', () async {
+        final (chat, sessions) = await _chat(maxTokens: 1000);
+        await chat.addQueryChunk(
+          const Message(text: 'pinned', isUser: true),
+          false,
+          true,
+        );
+        await _reply(chat);
+        final saved = [...chat.fullHistory];
+        await chat.clearHistory(replayHistory: saved);
+        expect(_texts(sessions.last), ['pinned', 'bb']);
+        expect(chat.fullHistory, saved);
+      });
+    });
+
+    test('messages round-trip through the codec and clearHistory', () async {
+      Future<(InferenceChat, List<_Session>)> build() =>
+          _chat(maxTokens: 300, modelType: ModelType.qwen3);
+      final (chat, sessions) = await build();
+      await chat.addQuery(Message(text: 'a', imageBytes: _image, isUser: true));
+      await _reply(chat);
+      await chat.addQuery(Message(text: 'c' * 40, isUser: true));
+      await _reply(chat);
+      final window = chat.contextWindow;
+      expect(window.start, 1);
+
+      const codec = MessageTranscriptCodec();
+      final json = jsonDecode(jsonEncode(await codec.encode(window.history)));
+      final saved = await codec.decode(json);
+      // After a restart: a new chat, the saved history from the saved start.
+      final (restored, restoredSessions) = await build();
+      await restored.clearHistory(replayHistory: saved.sublist(window.start!));
+
+      expect(
+        [for (final m in restored.fullHistory) m.text],
+        [for (final m in window.messages!) m.text],
+      );
+      expect(
+        _texts(restoredSessions.last),
+        [..._texts(sessions.last), 'bb'],
+        reason:
+            'the same window (the last reply came from the session), '
+            'one /no_think each',
+      );
+      expect(restored.contextWindow.start, 0);
+    });
+
+    group('no event without a trim that dropped messages', () {
+      test('a rebuild that dropped nothing', () async {
+        // The engine's count is over the limit, core's is not: the session
+        // is rebuilt after every reply, from the same history.
+        final (chat, sessions) = await _chat(
+          maxTokens: 100,
+          hooks: _CountHooks(1000),
+        );
+        await chat.addQuery(const Message(text: 'hi', isUser: true));
+        await _reply(chat);
+        expect(sessions, hasLength(2), reason: 'rebuilt');
+        expect(_texts(sessions.last), ['hi', 'bb']);
+        await _settle();
+        expect(_watchOf(chat).events, isEmpty);
+        expect(chat.contextWindow.start, 0);
+      });
+
+      test('a message that cannot fit and the refusal of it', () async {
+        final (chat, sessions) = await _chat(maxTokens: 30);
+        await chat.addQuery(Message(text: 'a' * 10, isUser: true));
+        await _reply(chat);
+        await chat.addQuery(Message(text: 'x' * 40, isUser: true));
+        sessions.single.failWith = const ContextLimitException('too long');
+        await expectLater(_reply(chat), throwsA(isA<ContextLimitException>()));
+        await _settle();
+        expect(_watchOf(chat).events, isEmpty);
+        expect(chat.contextWindow.start, 0);
+      });
+
+      test('a failed rebuild, before a turn and after a reply', () async {
+        for (final afterReply in [false, true]) {
+          final (chat, _) = await _chat(maxTokens: 10);
+          await chat.addQuery(const Message(text: 'aa', isUser: true));
+          await _reply(chat); // 4 of 10
+          if (afterReply) {
+            await chat.addQuery(const Message(text: 'cccc', isUser: true));
+          }
+          _createFails = StateError('no session');
+          await expectLater(
+            afterReply
+                ? _reply(chat) // 10: rebuilds
+                : chat.addQuery(Message(text: 'x' * 7, isUser: true)),
+            throwsStateError,
+          );
+          await _settle();
+          expect(_watchOf(chat).events, isEmpty, reason: 'after: $afterReply');
+          expect(chat.contextWindow.start, greaterThan(0), reason: 'dropped');
+          _createFails = null;
+        }
+      });
+
+      group('a structured reply that fails its format while no session can '
+          'be created', () {
+        test('a failed trim stops there: no reset is tried', () async {
+          final (chat, _) = await _chat(
+            maxTokens: 10,
+            reply: 'bbbbbb',
+            structured: true,
+            modelType: ModelType.functionGemma,
+          );
+          await chat.addQuery(const Message(text: 'aaaa', isUser: true));
+          _createFails = StateError('no session');
+          final calls = _createCalls;
+          await expectLater(
+            _reply(chat),
+            throwsA(isA<NonConformingStructuredOutputException>()),
+          );
+          await _settle();
+          expect(_createCalls - calls, 1, reason: 'the trim\'s session only');
+          expect(_watchOf(chat).events, isEmpty);
+          _createFails = null;
+        });
+
+        test('a failed single-turn reset sends no event', () async {
+          final (chat, _) = await _chat(
+            maxTokens: 1000,
+            reply: 'bb',
+            structured: true,
+            modelType: ModelType.functionGemma,
+          );
+          await chat.addQuery(const Message(text: 'hi', isUser: true));
+          _createFails = StateError('no session');
+          await expectLater(
+            _reply(chat),
+            throwsA(isA<NonConformingStructuredOutputException>()),
+          );
+          await _settle();
+          expect(_watchOf(chat).events, isEmpty);
+          _createFails = null;
+        });
+      });
+
+      for (final streamed in [true, false]) {
+        test(
+          'a failed single-turn reset (${streamed ? 'streamed' : 'blocking'})',
+          () async {
+            final (chat, _) = await _chat(
+              maxTokens: 1000,
+              modelType: ModelType.functionGemma,
+            );
+            await chat.addQuery(const Message(text: 'hi', isUser: true));
+            _createFails = StateError('no session');
+            await expectLater(
+              streamed
+                  ? chat.generateChatResponseAsync().drain<void>()
+                  : chat.generateChatResponse(),
+              throwsStateError,
+            );
+            await _settle();
+            expect(_watchOf(chat).events, isEmpty);
+            expect(chat.contextWindow.start, 2);
+            _createFails = null;
+          },
+        );
+      }
+    });
+
+    group('an engine\'s own value', () {
+      test('goes through the hook: read by contextWindow, never an event '
+          'by itself', () async {
+        int? evicted;
+        final hooks = _ReportHooks((core) => evicted ?? core);
+        final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+        await chat.addQuery(const Message(text: 'u1', isUser: true));
+        await _reply(chat);
+        expect(chat.contextWindow.start, 0);
+        expect(hooks.coreStarts.last, 0);
+        evicted = 1;
+        await chat.addQuery(const Message(text: 'u2', isUser: true));
+        await _reply(chat);
+        expect(chat.contextWindow.start, 1);
+        await _settle();
+        expect(_watchOf(chat).events, isEmpty);
+      });
+
+      test('core\'s value is null when the engine keeps the transcript; an '
+          'unknown start sends no event, a clear included', () async {
+        final owned = [
+          const Message(text: 'm1', isUser: true),
+          const Message(text: 'm2'),
+          const Message(text: 'm3', isUser: true),
+        ];
+        final hooks = _ReportHooks((core) => core, transcript: owned);
+        final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+        await chat.addQuery(const Message(text: 'u', isUser: true));
+        await _reply(chat);
+        expect(chat.contextWindow.start, isNull);
+        expect(chat.contextWindow.history, owned, reason: 'the transcript');
+        expect(hooks.coreStarts, everyElement(isNull));
+        await chat.clearHistory();
+        await _settle();
+        expect(_watchOf(chat).events, isEmpty);
+      });
+
+      test(
+        'an engine that keeps the transcript may report its own start',
+        () async {
+          final owned = [
+            const Message(text: 'm1', isUser: true),
+            const Message(text: 'm2'),
+            const Message(text: 'm3', isUser: true),
+          ];
+          final hooks = _ReportHooks((core) => 2, transcript: owned);
+          final (chat, _) = await _chat(maxTokens: 1000, hooks: hooks);
+          expect(chat.contextWindow.start, 2);
+          expect(
+            [for (final m in chat.contextWindow.messages!) m.text],
+            ['m3'],
+          );
+        },
+      );
+
+      test(
+        'a start outside the history is unknown, printed once per chat',
+        () async {
+          final lines = <String>[];
+          await runZoned(
+            () async {
+              for (var n = 0; n < 2; n++) {
+                final (chat, _) = await _chat(
+                  maxTokens: 1000,
+                  hooks: _ReportHooks((core) => 5),
+                );
+                await chat.addQuery(const Message(text: 'u', isUser: true));
+                expect(chat.contextWindow.start, isNull);
+                expect(chat.contextWindow.start, isNull);
+              }
+            },
+            zoneSpecification: ZoneSpecification(
+              print: (_, _, _, line) => lines.add(line),
+            ),
+          );
+          final printed = lines.where((l) => l.contains('start of 5'));
+          expect(printed, hasLength(2), reason: 'once for each of two chats');
+          // A minified type name on the web says nothing.
+          expect(printed.first, isNot(contains('_Session')));
+        },
+      );
+
+      test('a hook that throws: reading throws; a change goes on and is '
+          'printed', () async {
+        final lines = <String>[];
+        await runZoned(
+          () async {
+            var fail = false;
+            final (chat, _) = await _chat(
+              maxTokens: 1000,
+              hooks: _ReportHooks((core) {
+                if (fail) throw StateError('hook failed');
+                return core;
+              }),
+            );
+            fail = true;
+            expect(() => chat.contextWindow, throwsStateError);
+            await chat.clearHistory();
+            await chat.addQuery(const Message(text: 'u', isUser: true));
+            expect(chat.fullHistory, hasLength(1));
+            await _settle();
+            expect(_watchOf(chat).events, isEmpty);
+            fail = false;
+          },
+          zoneSpecification: ZoneSpecification(
+            print: (_, _, _, line) => lines.add(line),
+          ),
+        );
+        final printed = lines.where(
+          (l) => l.contains('could not read the context'),
+        );
+        expect(printed, hasLength(1));
+        expect(
+          printed.single,
+          contains('chat_token_count_test.dart'),
+          reason: 'with the stack trace',
+        );
+      });
+
+      test('the default hook returns core\'s value', () async {
+        final (_, sessions) = await _chat(maxTokens: 1000);
+        expect(
+          ChatTurnHooks().contextWindowStart(sessions.single, coreStart: 3),
+          3,
+        );
+        expect(
+          ChatTurnHooks().contextWindowStart(sessions.single, coreStart: null),
+          isNull,
+        );
+      });
+    });
+
+    group('the stream', () {
+      test('is broadcast and asynchronous: every listener gets every event, '
+          'never inside the call that sent it', () async {
+        final (chat, _) = await _chat(maxTokens: 1000);
+        expect(chat.contextWindowChanges.isBroadcast, isTrue);
+        final first = <ChatContextWindow>[];
+        final second = <ChatContextWindow>[];
+        final stacks = <String>[];
+        chat.contextWindowChanges.listen((w) {
+          first.add(w);
+          stacks.add(StackTrace.current.toString());
+        });
+        chat.contextWindowChanges.listen(second.add);
+        await chat.clearHistory();
+        await _settle();
+        expect(first, hasLength(1));
+        expect(second.single, same(first.single));
+        expect(stacks.single, isNot(contains('_windowChanged')));
+      });
+
+      test('nobody listening: no snapshot is built', () async {
+        final hooks = _ReportHooks((core) => core);
+        final chat = InferenceChat(
+          sessionCreator: () async => _Session('bb'),
+          maxTokens: 1000,
+          tokenBuffer: 0,
+          turnHooks: hooks,
+        );
+        await chat.initSession();
+        await chat.clearHistory();
+        expect(hooks.coreStarts, isEmpty);
+        chat.contextWindowChanges.listen((_) {});
+        await chat.clearHistory();
+        expect(hooks.coreStarts, hasLength(1));
+      });
+
+      test('a listener that throws goes to its zone, not the chat', () async {
+        final uncaught = <Object>[];
+        final (chat, sessions) = await trimmable(260);
+        await runZonedGuarded(() async {
+          chat.contextWindowChanges.listen((_) => throw StateError('mine'));
+          await _reply(chat);
+          await _settle();
+        }, (error, _) => uncaught.add(error));
+        expect(sessions, hasLength(2), reason: 'the rebuild finished');
+        expect(uncaught.single, isA<StateError>());
+        await chat.addQuery(const Message(text: 'next', isUser: true));
+        expect(_texts(sessions.last), ['bb', 'next']);
+      });
+
+      test('close() closes the session, then the stream; later changes '
+          'send nothing', () async {
+        final (chat, sessions) = await trimmable(260);
+        bool? sessionClosedAtDone;
+        chat.contextWindowChanges.listen(
+          (_) {},
+          onDone: () => sessionClosedAtDone = sessions.single.closed,
+        );
+        await chat.close();
+        await _settle();
+        expect(sessionClosedAtDone, isTrue);
+        // The chat may still be used to start over; it only has no events.
+        await chat.clearHistory();
+        await _settle();
+        expect(_watchOf(chat).events, isEmpty);
+      });
+
+      test('a session close that throws still closes the stream', () async {
+        final (chat, sessions) = await trimmable(260);
+        var done = false;
+        chat.contextWindowChanges.listen((_) {}, onDone: () => done = true);
+        sessions.single.closeFails = StateError('close failed');
+        await expectLater(chat.close(), throwsStateError);
+        await _settle();
+        expect(done, isTrue);
+      });
+
+      test('close() inside an await for over the stream returns', () async {
+        final (chat, _) = await _chat(maxTokens: 1000);
+        final closed = () async {
+          await for (final _ in chat.contextWindowChanges) {
+            await chat.close();
+          }
+        }();
+        await chat.clearHistory();
+        await closed.timeout(const Duration(seconds: 5));
+      });
+
+      test('a replay over the limit sends one cleared and no trim', () async {
+        final (chat, _) = await _chat(maxTokens: 10);
+        await chat.clearHistory(
+          replayHistory: const [
+            Message(text: 'aaaa', isUser: true),
+            Message(text: 'bbbb'),
+            Message(text: 'cccc', isUser: true),
+          ],
+        );
+        await _settle();
+        expect(_watchOf(chat).events.map((e) => e.kind), [
+          ChatContextWindowChangeKind.cleared,
+        ]);
+        expect(chat.contextWindow.start, 0);
+      });
+
+      test('snapshots cannot be changed by a listener', () async {
+        final (chat, _) = await trimmable(260);
+        await _reply(chat);
+        final event = await single(chat);
+        expect(
+          () => event.history.add(const Message(text: 'x')),
+          throwsUnsupportedError,
+        );
+        expect(() => event.messages!.clear(), throwsUnsupportedError);
+        expect(() => event.forgotten!.clear(), throwsUnsupportedError);
+      });
+    });
+  });
 }
 
 /// Hooks that queue a message the engine's way, as llama's do.
@@ -886,4 +1800,39 @@ final class _QueueHooks extends ChatTurnHooks {
 final class _TranscriptHooks extends ChatTurnHooks {
   @override
   List<Message>? history(InferenceModelSession session) => const [];
+}
+
+/// Hooks that report the window's start, as an engine that evicts by itself
+/// would; [coreStarts] is what core said each time.
+base class _ReportHooks extends ChatTurnHooks {
+  _ReportHooks(this.report, {this.transcript});
+
+  final int? Function(int? coreStart) report;
+
+  /// The transcript the engine keeps itself, when it does.
+  final List<Message>? transcript;
+
+  final coreStarts = <int?>[];
+
+  @override
+  List<Message>? history(InferenceModelSession session) => transcript;
+
+  @override
+  int? contextWindowStart(
+    InferenceModelSession session, {
+    required int? coreStart,
+  }) {
+    coreStarts.add(coreStart);
+    return report(coreStart);
+  }
+}
+
+/// Hooks whose session counts [tokens] whatever the chat holds.
+final class _CountHooks extends ChatTurnHooks {
+  _CountHooks(this.tokens);
+
+  final int tokens;
+
+  @override
+  int? tokenCount(InferenceModelSession session) => tokens;
 }

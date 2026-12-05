@@ -468,6 +468,27 @@ bytes such as SHA-256 (not `bytes.hashCode`, which hashes the object), or the
 path plus an id new for each save. Decoding is strict: another format version,
 a missing or an extra key is a `FormatException`.
 
+A long chat is trimmed: core drops the oldest messages the model holds and
+rebuilds its session, while `fullHistory` keeps every message.
+`chat.contextWindow` (experimental) says what the model still holds: `start` is
+the first index of `history` it holds, `messages` is `history[start..]` and
+`forgotten` is what came before; `start` is `null` when the engine cannot say
+(llama and the browser's Prompt API). To restore a window after the process
+died, save its `history` (with `MessageTranscriptCodec`) and `start`, open the
+chat again with the same `systemInstruction` and tools, and call
+`clearHistory(replayHistory: history.sublist(start ?? 0))`.
+Reading `chat.contextWindow` throws what the engine's hooks throw.
+`chat.contextWindowChanges` is an asynchronous broadcast stream with a snapshot
+after each trim that dropped messages, each single-turn model's reset and each
+`clearHistory` (also when `start` stays 0, and also when it throws after
+resetting the history), its `kind` saying which; a rebuild that fails can move
+`contextWindow` without one. Nothing is sent while `start` is unknown, so on
+llama and the browser's Prompt API an app that saves from events also saves
+after its own `clearHistory`. What a trim dropped is the previous snapshot's
+`start` to this one's. `openChat(systemInstruction:)` stays outside
+the history and is never trimmed; `addQueryChunk`'s `prefix` flag no longer
+pins a message.
+
 ### Decide (experimental)
 
 Pick one of N options — an intent, an action, a screen, a tool — for an input,

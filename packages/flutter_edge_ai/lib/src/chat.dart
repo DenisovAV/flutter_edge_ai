@@ -17,6 +17,7 @@ import 'package:flutter_edge_ai/src/interface.dart';
 import 'package:flutter_edge_ai/src/structured/response_format.dart';
 import 'package:flutter_edge_ai/src/structured/structured_output.dart';
 import 'package:flutter_edge_ai/src/structured/structured_session.dart';
+import 'package:meta/meta.dart' show experimental;
 import 'package:mutex/mutex.dart';
 
 import 'model.dart';
@@ -207,8 +208,9 @@ class InferenceChat {
   /// The messages as the caller gave them ([fullHistory]).
   final List<Message> _fullHistory = [];
 
-  /// Prefix messages (tools prompt + context message) for replay across
-  /// sessions, as the model received them.
+  /// The tools prompt core generated, as the model received it, replayed
+  /// first into every rebuilt session. It is outside [_fullHistory] and
+  /// [_modelHistory], so a trim never drops it.
   final List<Message> _prefixes = [];
 
   /// The messages the session is rebuilt from, as the model received them
@@ -294,6 +296,97 @@ class InferenceChat {
         _currentTokens;
   }
 
+  /// Which of [fullHistory] the model still holds, read now:
+  /// [ChatContextWindow.start] is the first index it holds, and the messages
+  /// before it were dropped by a trim or a single-turn model's reset. It is
+  /// null when the engine cannot say (llama keeps its own transcript; the
+  /// browser's Prompt API (Chrome, Edge) evicts by itself).
+  ///
+  /// Core's start, `fullHistory.length` minus what the model was given, goes
+  /// through [ChatTurnHooks.contextWindowStart]; a value outside
+  /// `0..history.length` is read as unknown and printed once per chat.
+  /// Throws what the engine's hooks throw. [ChatContextWindow.kind] is null
+  /// here.
+  ///
+  /// Experimental: may change in a minor release while the API settles.
+  @experimental
+  ChatContextWindow get contextWindow => _windowSnapshot(null);
+
+  /// A snapshot after each change core makes to the window: a trim that
+  /// dropped messages, a single-turn model's reset and a [clearHistory]
+  /// (always, also when the start stays 0, and also when it throws after
+  /// resetting the history). Nothing else sends one, and nothing is sent
+  /// while the start is unknown: an engine whose start moves by itself is
+  /// read by [contextWindow] only, and for llama and the browser's Prompt
+  /// API the stream never fires. An app that saves the window from these
+  /// events should, on those engines, also save after its own
+  /// [clearHistory].
+  ///
+  /// An asynchronous broadcast stream: the snapshot is taken when the change
+  /// is made and delivered later, so the chat may have moved on by then. A
+  /// rebuild that fails can move [contextWindow] without an event.
+  /// [close] closes it after the session; closing the model alone does not.
+  ///
+  /// Experimental: may change in a minor release while the API settles.
+  @experimental
+  Stream<ChatContextWindow> get contextWindowChanges =>
+      _windowController.stream;
+
+  final StreamController<ChatContextWindow> _windowController =
+      StreamController<ChatContextWindow>.broadcast();
+
+  bool _reportedWindowStart = false;
+
+  ChatContextWindow _windowSnapshot(ChatContextWindowChangeKind? kind) {
+    final current = _sessionIfAny;
+    final transcript = current == null
+        ? null
+        : _hooks.history(_engine(current));
+    final history = transcript ?? _fullHistory;
+    // Core's value: the messages it dropped from the front. A transcript the
+    // engine keeps itself is not the list core drops from.
+    final core = transcript != null
+        ? null
+        : _fullHistory.length - _modelHistory.length;
+    var start = current == null
+        ? core
+        : _hooks.contextWindowStart(_engine(current), coreStart: core);
+    if (start != null && (start < 0 || start > history.length)) {
+      if (!_reportedWindowStart) {
+        _reportedWindowStart = true;
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai] WARNING: the engine reported a context window '
+          'start of $start for a history of ${history.length} messages; it '
+          'is read as unknown. Shown once per chat.',
+        );
+      }
+      start = null;
+    }
+    return ChatContextWindow._(
+      history: List.unmodifiable(history),
+      start: start,
+      kind: kind,
+    );
+  }
+
+  /// Adds a snapshot of [kind] to [contextWindowChanges] when anyone
+  /// listens and its start is known. A hook that throws is printed: the
+  /// change itself succeeded.
+  void _windowChanged(ChatContextWindowChangeKind kind) {
+    if (_windowController.isClosed || !_windowController.hasListener) return;
+    try {
+      final window = _windowSnapshot(kind);
+      if (window.isKnown) _windowController.add(window);
+    } catch (error, stack) {
+      // ignore: avoid_print
+      print(
+        '[flutter_edge_ai] WARNING: InferenceChat could not read the context '
+        'window ($error); no change event was sent.\n$stack',
+      );
+    }
+  }
+
   Future<void> initSession() async {
     session = await sessionCreator!();
   }
@@ -333,9 +426,16 @@ class InferenceChat {
     await addQueryChunk(message);
   }
 
+  /// Queues [message] for the next turn.
+  ///
+  /// [prefix] no longer does anything: a message queued with it is an
+  /// ordinary one, kept at its position, counted, trimmed and replayed in
+  /// order. Context that must outlive a trim goes in `openChat`'s
+  /// `systemInstruction`.
   Future<void> addQueryChunk(
     Message message, [
     bool noTool = false,
+    @Deprecated('No longer pins a message; use openChat(systemInstruction:)')
     bool prefix = false,
   ]) async {
     _throwIfRebuildFailed();
@@ -443,12 +543,7 @@ class InferenceChat {
     // The app's history keeps the caller's message; the replay lists keep
     // what the model received, so a rebuilt session gets the same input.
     _fullHistory.add(message);
-    // If this is a prefix message, add to _prefixes
-    if (prefix) {
-      _prefixes.add(messageToSend);
-    } else {
-      _modelHistory.add(messageToSend);
-    }
+    _modelHistory.add(messageToSend);
 
     _currentTokens += size;
   }
@@ -785,6 +880,7 @@ class InferenceChat {
       // Recreate session to clear native state
       await session.close();
       session = await sessionCreator!();
+      _windowChanged(ChatContextWindowChangeKind.singleTurnReset);
       edgeAiLog('InferenceChat: Model history cleared and session recreated');
     }
 
@@ -1464,7 +1560,13 @@ class InferenceChat {
     if (!emittedFunctionCall && used >= (maxTokens - tokenBuffer)) {
       edgeAiLog('InferenceChat: Token limit reached, recreating session...');
       // A recorded failure fails every later call: no second session.
-      if (!await rebuild(_recreateSessionWithReducedChunks)) return;
+      var dropped = 0;
+      if (!await rebuild(
+        () async => dropped = await _recreateSessionWithReducedChunks(),
+      )) {
+        return;
+      }
+      if (dropped > 0) _windowChanged(ChatContextWindowChangeKind.trimmed);
       edgeAiLog('InferenceChat: Session recreated successfully');
     }
 
@@ -1480,10 +1582,11 @@ class InferenceChat {
       _toolsInstructionSent = false;
 
       // Recreate session to clear native state
-      await rebuild(() async {
+      final reset = await rebuild(() async {
         await session.close();
         session = await sessionCreator!();
       });
+      if (reset) _windowChanged(ChatContextWindowChangeKind.singleTurnReset);
       edgeAiLog('InferenceChat: Model history cleared and session recreated');
     } else if (_isSingleTurnModel && emittedFunctionCall) {
       edgeAiLog(
@@ -1845,12 +1948,14 @@ class InferenceChat {
       _failedRebuild = (error: error, stack: stack);
       rethrow;
     }
+    _windowChanged(ChatContextWindowChangeKind.trimmed);
   }
 
   /// Rebuilds the session after a reply took the count to
   /// `maxTokens - tokenBuffer`, from the history left after dropping its
-  /// oldest exchanges until the count is below it.
-  Future<void> _recreateSessionWithReducedChunks() async {
+  /// oldest exchanges until the count is below it. Returns how many messages
+  /// core dropped (0 for a session that keeps the transcript itself).
+  Future<int> _recreateSessionWithReducedChunks() async {
     // A session that keeps the transcript itself is rebuilt from it: the
     // engine owns what fits its context.
     final engineHistory = _hooks.history(_engine(session));
@@ -1863,12 +1968,13 @@ class InferenceChat {
             session.addQueryChunk(message));
       }
       await _hooks.replayFinished(_engine(session));
-      return;
+      return 0;
     }
 
     final plan = (await _planDrop(incoming: 0, keep: _keepFrom(null)))!;
     _drop(plan.count, plan.tokens);
     await _replayIntoNewSession();
+    return plan.count;
   }
 
   void _resetHistory() {
@@ -1885,8 +1991,22 @@ class InferenceChat {
   /// it when given. A replay that throws does not leave a partly staged
   /// conversation: the chat starts over on another new session, empty, and
   /// the error is rethrown.
+  ///
+  /// When it ends, sends a [ChatContextWindowChangeKind.cleared] snapshot
+  /// to [contextWindowChanges] (after the replay, when there is one), also
+  /// when the window still starts at 0, and also when it throws: the
+  /// history is reset before anything that can fail.
   Future<void> clearHistory({List<Message>? replayHistory}) async {
     _resetHistory();
+    try {
+      await _restart(replayHistory);
+    } finally {
+      _windowChanged(ChatContextWindowChangeKind.cleared);
+    }
+  }
+
+  /// [clearHistory] after the history was reset.
+  Future<void> _restart(List<Message>? replayHistory) async {
     await session.close();
     session = await sessionCreator!();
     _failedRebuild = null;
@@ -1898,6 +2018,8 @@ class InferenceChat {
       await _hooks.replayFinished(_engine(session));
       // The replayed messages are history, not a turn being queued: a later
       // trim may drop them and a failed turn does not take them back.
+      // The replay stages every message as one turn, which no trim drops,
+      // so the clear's event is the only one.
       _stagedFrom = null;
     } catch (error, stack) {
       try {
@@ -1929,7 +2051,16 @@ class InferenceChat {
     return session.stopGeneration();
   }
 
-  Future<void> close() => session.close();
+  /// Closes the session, then [contextWindowChanges]. It does not wait for
+  /// the stream's listeners: one paused in an `await for` body that calls
+  /// this gets its done event once it resumes.
+  Future<void> close() async {
+    try {
+      await session.close();
+    } finally {
+      unawaited(_windowController.close());
+    }
+  }
 
   /// Creates tools prompt based on model type and tool choice.
   /// Made package-private for testing.
@@ -2254,9 +2385,28 @@ base class ChatTurnHooks {
   /// Tokens in use, when the session counts them; null = the chat's count.
   int? tokenCount(InferenceModelSession session) => null;
 
-  /// Queue [message] the engine's way; null = core's (tool prompt, prefix).
+  /// Queue [message] the engine's way; null = core's (tool prompt).
   Future<void>? addQueryChunk(InferenceModelSession session, Message message) =>
       null;
+
+  /// The first index of the chat's history that [session]'s model still
+  /// holds, or null when the engine cannot say. Core asks when
+  /// [InferenceChat.contextWindow] is read and when it sends a change.
+  ///
+  /// [coreStart] is core's own value: the messages it has dropped from the
+  /// front of the history. It is null when the engine keeps its own
+  /// transcript ([history]), because core cannot map its drops onto that
+  /// list. The default returns [coreStart]; an engine that evicts messages
+  /// by itself, or cannot tell what it holds, overrides this. A value
+  /// outside `0..history.length` is read as unknown, and printed once per
+  /// chat.
+  ///
+  /// Experimental: may change in a minor release while the API settles.
+  @experimental
+  int? contextWindowStart(
+    InferenceModelSession session, {
+    required int? coreStart,
+  }) => coreStart;
 
   /// After `clearHistory(replayHistory:)` replayed every message, and after
   /// a rebuild replayed [history].
@@ -2268,6 +2418,86 @@ base class ChatTurnHooks {
     InferenceModelSession session,
     Object error,
   ) async {}
+}
+
+/// Which of an [InferenceChat]'s [fullHistory] its model still holds, at one
+/// moment: see [InferenceChat.contextWindow].
+///
+/// The model holds one contiguous suffix of [history]: everything from
+/// [start] on. Whenever [start] is not null, `forgotten == history.sublist(0,
+/// start)` and `messages == history.sublist(start)`; the session holds core's
+/// generated tools prompt, if the chat has one, and then [messages]. To
+/// restore a window after the process died, save [history] (for instance with
+/// `MessageTranscriptCodec`) and [start]; after a restart open the chat with
+/// the same `systemInstruction` and tools, and call
+/// `clearHistory(replayHistory: history.sublist(start ?? 0))`.
+///
+/// What a change dropped is the difference between two snapshots: the
+/// earlier one's [start] to this one's, in the same history (not across a
+/// [ChatContextWindowChangeKind.cleared]). With an engine that reports its
+/// own start, that difference includes what the engine evicted.
+///
+/// Messages are in the form the app gave them: neither Qwen3's ` /no_think`
+/// nor the tools prompt is in them.
+///
+/// Experimental: may change in a minor release while the API settles.
+@experimental
+final class ChatContextWindow {
+  ChatContextWindow._({
+    required this.history,
+    required this.start,
+    required this.kind,
+  });
+
+  /// [InferenceChat.fullHistory] at this snapshot, which is unmodifiable.
+  final List<Message> history;
+
+  /// The first index of [history] the model holds, or null when the engine
+  /// cannot say (an engine that keeps its own transcript, or evicts by
+  /// itself without telling).
+  final int? start;
+
+  /// Whether [start] is known.
+  bool get isKnown => start != null;
+
+  /// `history[start..]`: what to replay to restore the window; null when
+  /// [start] is unknown.
+  late final List<Message>? messages = start == null
+      ? null
+      : List.unmodifiable(history.sublist(start!));
+
+  /// `history[0, start)`: what the model no longer holds; null when [start]
+  /// is unknown.
+  late final List<Message>? forgotten = start == null
+      ? null
+      : List.unmodifiable(history.sublist(0, start!));
+
+  /// What core change produced this snapshot; set on those
+  /// [InferenceChat.contextWindowChanges] delivers, null on
+  /// [InferenceChat.contextWindow].
+  final ChatContextWindowChangeKind? kind;
+}
+
+/// Which core change sent a [ChatContextWindow] to
+/// [InferenceChat.contextWindowChanges]. The stream follows these three
+/// changes only, and only while the start is known: for llama and the
+/// browser's Prompt API it never fires.
+///
+/// Experimental: may change in a minor release while the API settles. Switch
+/// over it with a default: a later release may add a kind.
+@experimental
+enum ChatContextWindowChangeKind {
+  /// Core dropped the oldest messages and rebuilt the session, before a turn
+  /// or after a reply.
+  trimmed,
+
+  /// A single-turn model (FunctionGemma) started its next turn on a fresh
+  /// session: nothing of the history is held.
+  singleTurnReset,
+
+  /// `clearHistory` started the chat over: the window starts at 0 of a new
+  /// history.
+  cleared,
 }
 
 /// [InferenceChat.session] read before the chat has one.

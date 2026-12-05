@@ -10,6 +10,8 @@ CancelToken class
 CanceledError class final
 CatalogModel class abstract base
 CatalogVariant class sealed
+ChatContextWindow class final experimental
+ChatContextWindowChangeKind enum experimental
 ContextLimitException class final
 CorruptionAction enum
 CorruptionDetectionResult class

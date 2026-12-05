@@ -1,3 +1,6 @@
+## Unreleased
+- On the web, a chat's context window start is unknown (#821); needs core 2.9.0.
+
 ## 0.4.3
 - `BuiltInAiHuggingFaceResolver` declares the `inference` role.
 

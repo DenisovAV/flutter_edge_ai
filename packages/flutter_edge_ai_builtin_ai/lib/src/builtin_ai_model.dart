@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter_edge_ai/engine.dart'
     show
         ChatRequest,
+        ChatTurnHooks,
         CloseNotifier,
         InferenceChat,
         InferenceModel,
@@ -421,6 +422,10 @@ class BuiltInAiModel extends InferenceModel with CloseNotifier {
   }
 
   @override
+  ChatTurnHooks createChatTurnHooks(ResolvedChatRequest request) =>
+      BuiltInAiChatTurnHooks();
+
+  @override
   Future<InferenceChat> createChat({
     double? temperature,
     int? randomSeed,
@@ -468,6 +473,7 @@ class BuiltInAiModel extends InferenceModel with CloseNotifier {
       fileType: fileType,
       toolChoice: toolChoice,
       systemInstruction: systemInstruction ?? this.systemInstruction,
+      turnHooks: BuiltInAiChatTurnHooks(),
     );
     await chat!.initSession();
     return chat!;
@@ -516,4 +522,27 @@ class BuiltInAiModel extends InferenceModel with CloseNotifier {
       fireCloseListeners();
     }
   }
+}
+
+/// The chat hooks of a built-in AI model: core's own, except that on the web
+/// the window start is unknown. The browser's Prompt API (Chrome, Edge)
+/// evicts a full session's oldest user and assistant pairs by itself and
+/// fires `contextoverflow`, which `flutter_local_ai` does not forward, so
+/// core cannot tell what the model still holds. Elsewhere core's own value
+/// is right: Apple Foundation Models and ML Kit report an overflow as an
+/// error and never evict, and Windows (Phi Silica) keeps core's value too.
+/// After a refused turn the platform may still hold that prompt, which core
+/// has taken back.
+final class BuiltInAiChatTurnHooks extends ChatTurnHooks {
+  /// [web] defaults to the platform this runs on; a test sets it.
+  BuiltInAiChatTurnHooks({this.web = kIsWeb});
+
+  /// Whether this chat runs on the browser's Prompt API.
+  final bool web;
+
+  @override
+  int? contextWindowStart(
+    InferenceModelSession session, {
+    required int? coreStart,
+  }) => web ? null : coreStart;
 }

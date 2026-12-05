@@ -5,7 +5,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../hook/build.dart' show archiveDigestFileName, cacheMatchesPin;
+import '../hook/build.dart'
+    show archiveDigestFileName, cacheMatchesPin, placeExtraction;
 
 void main() {
   late Directory dir;
@@ -34,5 +35,49 @@ void main() {
   test('no pin for the target: never served from the cache', () {
     File('${dir.path}/$archiveDigestFileName').writeAsStringSync(pin);
     expect(cacheMatchesPin(dir, null), isFalse);
+  });
+
+  group('placeExtraction', () {
+    late Directory root;
+    late Directory tmp;
+    late Directory target;
+    bool hasLib(Directory d) =>
+        File('${d.path}/libany_shim.dylib').existsSync();
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('any_hook_place');
+      tmp = Directory('${root.path}/.tmp')..createSync();
+      File('${tmp.path}/libany_shim.dylib').writeAsStringSync('new');
+      File('${tmp.path}/$archiveDigestFileName').writeAsStringSync(pin);
+      target = Directory('${root.path}/macos_arm64');
+    });
+    tearDown(() => root.deleteSync(recursive: true));
+
+    test('an empty target gets the extraction', () {
+      placeExtraction(tmp, target, pin, hasLib);
+      expect(
+        File('${target.path}/libany_shim.dylib').readAsStringSync(),
+        'new',
+      );
+    });
+
+    test('a target another run filled from the pinned archive is kept', () {
+      target.createSync();
+      final theirs = File('${target.path}/libany_shim.dylib')
+        ..writeAsStringSync('theirs');
+      File('${target.path}/$archiveDigestFileName').writeAsStringSync(pin);
+      placeExtraction(tmp, target, pin, hasLib);
+      expect(theirs.readAsStringSync(), 'theirs');
+    });
+
+    test('a stale target is replaced', () {
+      target.createSync();
+      File('${target.path}/libany_shim.dylib').writeAsStringSync('old');
+      File('${target.path}/$archiveDigestFileName').writeAsStringSync('bbbb');
+      placeExtraction(tmp, target, pin, hasLib);
+      expect(
+        File('${target.path}/libany_shim.dylib').readAsStringSync(),
+        'new',
+      );
+    });
   });
 }

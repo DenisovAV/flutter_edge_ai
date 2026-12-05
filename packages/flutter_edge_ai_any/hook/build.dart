@@ -234,6 +234,35 @@ bool cacheMatchesPin(Directory dir, String? expectedSha) {
   return f.existsSync() && f.readAsStringSync().trim() == expectedSha;
 }
 
+/// Moves a verified extraction [tmpDir] into [targetDir]. A target another
+/// hook run already filled from the pinned archive is kept as it is: that
+/// run may have returned it, and deleting it would pull the file from under
+/// its build.
+void placeExtraction(
+  Directory tmpDir,
+  Directory targetDir,
+  String expectedSha,
+  bool Function(Directory) hasLib,
+) {
+  bool verified() =>
+      hasLib(targetDir) && cacheMatchesPin(targetDir, expectedSha);
+  if (verified()) return;
+  if (targetDir.existsSync()) {
+    try {
+      targetDir.deleteSync(recursive: true);
+    } on PathNotFoundException {
+      // Another hook run replaced it first.
+    }
+  }
+  try {
+    tmpDir.renameSync(targetDir.path);
+  } on FileSystemException {
+    // Another run put its (identical, checksum-verified) extraction in
+    // place between the delete and the rename: use that one.
+    if (!verified()) rethrow;
+  }
+}
+
 // ============================================================================
 // Download + verify + extract
 // ============================================================================
@@ -259,7 +288,9 @@ Future<Directory?> _downloadAndExtract(String dirName, OS os) async {
 
   final cacheRoot = _cacheRoot();
   final targetDir = Directory('${cacheRoot.path}/$dirName');
-  final archiveFile = File('${cacheRoot.path}/$archiveName');
+  // Per process: two builds (two worktrees, two apps) that download one
+  // target at once must not write into one file.
+  final archiveFile = File('${cacheRoot.path}/.$archiveName.$pid');
 
   try {
     if (!cacheRoot.existsSync()) cacheRoot.createSync(recursive: true);
@@ -338,23 +369,12 @@ Future<Directory?> _downloadAndExtract(String dirName, OS os) async {
       File(
         '${tmpDir.path}${Platform.pathSeparator}$archiveDigestFileName',
       ).writeAsStringSync(actualChecksum);
-      if (targetDir.existsSync()) {
-        try {
-          targetDir.deleteSync(recursive: true);
-        } on PathNotFoundException {
-          // Another hook run replaced it first.
-        }
-      }
-      try {
-        tmpDir.renameSync(targetDir.path);
-      } on FileSystemException {
-        // Another run put its (identical, checksum-verified) extraction in
-        // place between the delete and the rename: use that one.
-        if (!_hasLib(targetDir, os) ||
-            !cacheMatchesPin(targetDir, expectedChecksum)) {
-          rethrow;
-        }
-      }
+      placeExtraction(
+        tmpDir,
+        targetDir,
+        expectedChecksum,
+        (d) => _hasLib(d, os),
+      );
     } finally {
       if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
     }

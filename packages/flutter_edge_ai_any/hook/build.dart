@@ -33,7 +33,7 @@ const _assetName = 'src/ffi/any_shim_bindings.dart';
 /// `any_shim_version()`. A rebuild of an already published version takes a
 /// letter suffix (`0.1.0-a`), as the `native-v*` tags do; different bytes
 /// under a published tag are never uploaded.
-const _bundleVersion = '0.2.0';
+const _bundleVersion = '0.8.3';
 
 const _releaseTag = 'native-any-v$_bundleVersion';
 const _markerFileName = '.flutter_edge_ai_any_shim_version';
@@ -45,19 +45,19 @@ const _releaseBase =
 /// a missing or mismatching archive then fails the build.
 const Map<String, String> _checksums = {
   'any-shim-android_arm64.tar.gz':
-      '85f14efc7ba6e04d07d35fde9e50d73b77a6ef11a0dab68f50829738e051cb20',
+      'cde531cd0c5164027d9e87a3e5c390ae6c0ecc619a8fd09485369acdf13d28e2',
   'any-shim-ios_arm64.tar.gz':
-      'b46cf3df72feea63f6e467161868105078892060c4621e39519bcbd392f5d8c5',
+      '47364d540a88e3ec4b457aaf4c120c5658083bd01aac5b150a709b0d5a01f383',
   'any-shim-ios_sim_arm64.tar.gz':
-      'a80f2368349046b3647593d1988f5bbff92ce2e9605693bb3ca4d6e26e33bd24',
+      '334a99e81c0937910d083a682df8a2314de7ebd02b860ba454b099c180cac30c',
   'any-shim-linux_arm64.tar.gz':
-      'bdd4292695c15b99b0cf3ccb3e42115b1e311f55191037585899c2c6065a120f',
+      '66556bf777ccdd52b70439ea49e81575a8445561ebb49a025a8954b8909e6ad6',
   'any-shim-linux_x86_64.tar.gz':
-      '58f76797b87dd1bbb1e77677cc1a19f1be12c09f1d0553832faadaadf3b794f1',
+      '9c6017a9a671b162169d5369dc29866314eecbb85a8ff7357e0ae29c7f0a2aaf',
   'any-shim-macos_arm64.tar.gz':
-      '60b7893d3f083c4e79de6ff2c4fb0c56d7559147932517721f9ef0411769a257',
+      '03611f15384e33cb32339762e0817db8b949864742989c7a4d3f7a325b584741',
   'any-shim-windows_x86_64.tar.gz':
-      'ccdd3a523fcc5053b983a3aea7fe15422b45fe51c7aec02ec08c247e26ca9f85',
+      '0e013b46ba53cb4c190a4d2d2e34d5b90392692b2d3cb8c5a20e94e3d327c095',
 };
 
 String _archiveName(String dirName) => 'any-shim-$dirName.tar.gz';
@@ -200,9 +200,67 @@ Directory? _resolveLibDir(String dirName, Uri packageRoot, OS os) {
   }
 
   final cacheDir = Directory('${_cacheRoot().path}/$dirName');
-  if (_hasLib(cacheDir, os)) return cacheDir;
+  if (_hasLib(cacheDir, os)) {
+    if (cacheMatchesPin(cacheDir, _checksums[_archiveName(dirName)])) {
+      return cacheDir;
+    }
+    // Extracted from another archive than the one pinned now: a rebuild
+    // under the same version (the version marker alone cannot tell), or a
+    // hook that did not record digests yet. Fetched again; not deleted here:
+    // two hook runs (one per target) may both find it stale, and the
+    // download's temp-and-rename replaces it without either deleting what
+    // the other just returned.
+    stderr.writeln(
+      'flutter_edge_ai_any: cached libany_shim for $dirName is not from the '
+      'pinned archive; downloading it again',
+    );
+  }
 
   return null;
+}
+
+/// The file in a cached target directory that names the sha256 of the
+/// archive it was extracted from.
+const archiveDigestFileName = '.archive_sha256';
+
+/// Whether [dir] was extracted from the archive whose sha256 is
+/// [expectedSha]: the version marker covers the whole cache, this covers
+/// the bytes, so a rebuild published under the same version is not served
+/// from an older extraction. No pin, no digest file or another digest:
+/// false.
+bool cacheMatchesPin(Directory dir, String? expectedSha) {
+  if (expectedSha == null) return false;
+  final f = File('${dir.path}${Platform.pathSeparator}$archiveDigestFileName');
+  return f.existsSync() && f.readAsStringSync().trim() == expectedSha;
+}
+
+/// Moves a verified extraction [tmpDir] into [targetDir]. A target another
+/// hook run already filled from the pinned archive is kept as it is: that
+/// run may have returned it, and deleting it would pull the file from under
+/// its build.
+void placeExtraction(
+  Directory tmpDir,
+  Directory targetDir,
+  String expectedSha,
+  bool Function(Directory) hasLib,
+) {
+  bool verified() =>
+      hasLib(targetDir) && cacheMatchesPin(targetDir, expectedSha);
+  if (verified()) return;
+  if (targetDir.existsSync()) {
+    try {
+      targetDir.deleteSync(recursive: true);
+    } on PathNotFoundException {
+      // Another hook run replaced it first.
+    }
+  }
+  try {
+    tmpDir.renameSync(targetDir.path);
+  } on FileSystemException {
+    // Another run put its (identical, checksum-verified) extraction in
+    // place between the delete and the rename: use that one.
+    if (!verified()) rethrow;
+  }
 }
 
 // ============================================================================
@@ -230,10 +288,22 @@ Future<Directory?> _downloadAndExtract(String dirName, OS os) async {
 
   final cacheRoot = _cacheRoot();
   final targetDir = Directory('${cacheRoot.path}/$dirName');
-  final archiveFile = File('${cacheRoot.path}/$archiveName');
+  // Per process: two builds (two worktrees, two apps) that download one
+  // target at once must not write into one file.
+  final archiveFile = File('${cacheRoot.path}/.$archiveName.$pid');
 
+  if (!cacheRoot.existsSync()) cacheRoot.createSync(recursive: true);
+  // One download per target at a time across processes (two worktrees,
+  // two apps): the second waits, then finds the first one's extraction.
+  final lock = File(
+    '${cacheRoot.path}/.$dirName.lock',
+  ).openSync(mode: FileMode.append);
   try {
-    if (!cacheRoot.existsSync()) cacheRoot.createSync(recursive: true);
+    lock.lockSync(FileLock.blockingExclusive);
+    if (_hasLib(targetDir, os) &&
+        cacheMatchesPin(targetDir, expectedChecksum)) {
+      return targetDir;
+    }
 
     final url = '$_releaseBase/$archiveName';
     stderr.writeln(
@@ -306,8 +376,15 @@ Future<Directory?> _downloadAndExtract(String dirName, OS os) async {
           'is not the one this hook expects.',
         );
       }
-      if (targetDir.existsSync()) targetDir.deleteSync(recursive: true);
-      tmpDir.renameSync(targetDir.path);
+      File(
+        '${tmpDir.path}${Platform.pathSeparator}$archiveDigestFileName',
+      ).writeAsStringSync(actualChecksum);
+      placeExtraction(
+        tmpDir,
+        targetDir,
+        expectedChecksum,
+        (d) => _hasLib(d, os),
+      );
     } finally {
       if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
     }
@@ -325,6 +402,10 @@ Future<Directory?> _downloadAndExtract(String dirName, OS os) async {
     throw StateError(
       'flutter_edge_ai_any: could not prepare libany_shim for $dirName: $e',
     );
+  } finally {
+    // A failed download leaves no archive behind (each run names its own).
+    if (archiveFile.existsSync()) archiveFile.deleteSync();
+    lock.closeSync(); // releases the lock
   }
 }
 

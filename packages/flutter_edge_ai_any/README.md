@@ -8,8 +8,8 @@ and each device keeps its own local vector + BM25 index of them. Search never
 touches the network.
 
 Every public type is `@experimental`. Native platforms only (Android arm64,
-iOS arm64 device and Apple-silicon simulator, macOS arm64, Linux x64 and
-arm64, Windows x64); on the web `AnyVectorStoreProvider.canHandle` is false
+iOS arm64 device and Apple-silicon simulator, macOS arm64 13.0+, Linux x64
+and arm64, Windows x64); on the web `AnyVectorStoreProvider.canHandle` is false
 and `AnySyncAccount.open` throws `UnsupportedError`.
 
 ## Install
@@ -17,7 +17,7 @@ and `AnySyncAccount.open` throws `UnsupportedError`.
 ```yaml
 dependencies:
   flutter_edge_ai_rag: ^1.3.0
-  flutter_edge_ai_any: ^0.1.0
+  flutter_edge_ai_any: ^0.2.0
 ```
 
 There is no default network yet: see [Network](#network) before you plan on
@@ -50,6 +50,32 @@ final index = await rag.open(
 Another device of the same account finds the space with
 `account.spaces(sync: true)` and opens the same location.
 
+`account.deleteLocation(location)` deletes a location's documents, then its
+manifest and this device's index files, and returns an
+`AnySyncLocationDeletion`. It first syncs with the peers it can reach, and
+deletes only the documents this device has, so call it on a device where
+the location is in sync: `reachedPeer` says whether it had converged with a
+peer first. `complete` is false when something was not deleted, and
+what stays depends on where: a document that failed (`failed`,
+`firstFailure`) or had not arrived (`notHere`, which also counts a
+document of the space whose data has not arrived, whatever its location,
+since its location cannot be told yet) keeps the manifests and the local
+files; a manifest that failed or was not here (`notHere` counts
+manifests too) may leave some manifests gone, and the local files stay;
+local files that could not be deleted (counted in `failed`) come after the
+manifests are gone. A later call finishes each case. It
+throws only when the call itself fails (a closed or suspended account, a
+read-only member). Objects a 0.1 location of the same name wrote stay.
+Close its stores in this process first. A store still
+open on another device drops the rows, refuses writes until it is
+reopened, and its next open publishes the location again.
+
+**Upgrading from 0.1.** 0.2 opens a 0.1 data directory, but after that 0.1
+cannot open it again (the SDK's database moves to a newer format; 0.1 then
+reports it as corrupt). Locations written by 0.1 are refused with an
+`AnySyncException` naming 0.1, and are not migrated: use a new location
+(another index name or space) and add the documents again.
+
 ## What to know
 
 - **Writes are last-writer-wins by a hybrid clock.** A remove or clear hides
@@ -62,11 +88,6 @@ Another device of the same account finds the space with
   at every start is free. It also does not undo a remove or clear this device
   has not received yet: to bring a removed document back, receive the remove
   first, or change the content.
-- **Every saved version costs about 32 KB** of the SDK's database on every
-  device that was online while it lived, and deleting it gives nothing back
-  there (later joiners fetch none of it). Add when the content has settled.
-  Superseded versions are deleted once a peer has the new one;
-  `account.compact(location)` deletes what is left.
 - **The first open of a location** publishes its manifest (modality, filter
   fields, profiles) only after a round with a peer found none, or, on the
   device that created the space while it has never synced with a peer.
@@ -74,8 +95,9 @@ Another device of the same account finds the space with
   (retryable). Several devices may bind several profiles; the same profile id
   with another dimension, another modality, or a filter field with another
   type is an `AnySyncConflictException`: use a different location. A member
-  without write permission opens read-only when nothing needs publishing, and
-  every write fails with `AnySyncReadOnlyException`.
+  without write permission (in a space shared with another account, which
+  needs a network) opens read-only when nothing needs publishing, and every
+  write fails with `AnySyncReadOnlyException`.
 - **A new local index file takes writes after its first full pull**
   (`AnySyncNotReadyException(firstPullPending)` until then); opening a
   location does that pull, offline too.
@@ -93,12 +115,20 @@ Another device of the same account finds the space with
 - **Hybrid search** has no snapshot between its two legs: a document arriving
   from a peer in between can be in one leg only. Its topK is at most 2,500
   (each leg asks for 4 × topK; exact search takes at most 10,000).
+- **Backups.** Keep the data and index directories out of OS backups
+  (on Android `dataExtractionRules` / `fullBackupContent`): restored on
+  another device they come without the device key and the local key,
+  which stay on the old one, and the SDK's database can exceed Android's
+  25 MB cloud backup limit.
 - **Encryption.** `localEncryptionKey` encrypts the local index files. The
   SDK's own database (`sdk.db`) keeps document text in plaintext; space
   contents are end-to-end encrypted on the wire and on peers.
-- **The editor body** each document gets (so the `any` app can show it) is
-  display only: the index never reads it, and edits made there change only
-  the display.
+- **The editor body** (`AnySyncAccount.open(writeDisplayBody: true)`, off
+  by default) writes each document's text as a body the `any` app can show.
+  It is display only: the index never reads it, and edits made there change
+  only the display. Its format is `any`'s editor module, which changes
+  without notice: a newer `any` may not show it, or may refuse it. Leave it
+  off unless you need `any` to show your documents.
 - **Mobile lifecycle.** `package:flutter_edge_ai_any/lifecycle.dart` has
   `AnySyncLifecycle`, which suspends the account when the app goes to the
   background (iOS at once, Android after 5 s) and resumes it after. On iOS,
@@ -136,8 +166,30 @@ Another device of the same account finds the space with
   background in bounded steps; `locationStatus().orphanGenerations` and
   `lastGcError` say how that goes.
 - **Tombstones are never deleted.** Each remove of a key adds one rev to its
-  record (`$addToSet`); bundle v1 cannot compact them, so a key removed very
-  often grows its record by a number each time.
+  record (`$addToSet`); the bundle cannot compact them, so a key removed
+  very often grows its record by a number each time.
+
+## Disk
+
+Measured with any-sync-sdk 0.8.3 on macOS arm64 (2026-12-02) and an
+Android arm64 emulator (2026-12-05, the same numbers), sizes of the data
+directory after the account closed; the program is
+`native/any_shim/measure_test.go` (`go test -tags experiment`):
+
+- **Every saved version is an object.** A document with 320 bytes of text
+  and one 384-dimension vector costs about 20 KB (29 KB on 0.1's SDK); an
+  update writes a new object, so it costs the same again, on every device
+  that was online while that version lived. Add when the content has
+  settled. Superseded versions are deleted once a peer has the new one;
+  `account.compact(location)` deletes what is left.
+- **Deleting objects does not shrink the directory, but later writes reuse
+  the space.** Deleting 10,000 objects left the writer's directory the same
+  size, also after a reopen; 10,000 new objects then grew it by about 42 MB,
+  against 156 MB in a store that had deleted nothing. After 1,000 small
+  documents were written and deleted, a device that joined held 2.3 MB
+  against the writer's 4.1 MB.
+- `account.deleteLocation(location)` deletes a location's objects.
+  Tombstone records are never deleted.
 
 ## Network
 
@@ -145,39 +197,88 @@ An account needs a nodeconf; there is no default network. The shim refuses
 the production any-sync network (the one Anytype and `any` use) until its
 terms for third-party apps are known, and never enables global p2p (relays).
 What works today is LAN p2p between devices of one account (mDNS + QUIC),
-with a nodeconf whose nodes are unreachable, as the tests do. The first open
-of a space on a second device can wait ~60 s for the SDK's periodic
-re-handshake.
+with a nodeconf whose nodes are unreachable, as the tests do: two accounts
+in one process on macOS (local runs) and Linux x64 (CI, where it must
+find the peer).
+Between two phones it has not been run. What an app needs for it:
+
+- **Android:** the `INTERNET` permission in the main manifest (Flutter's
+  template has it only in debug and profile). Discovery lists network
+  interfaces from Go, which Android 11+ may refuse an app, and many Wi-Fi
+  drivers drop multicast without a `WifiManager.MulticastLock`
+  (`CHANGE_WIFI_MULTICAST_STATE`), which this package does not take: LAN
+  sync between Android phones is unverified.
+- **iOS:** mDNS runs on plain sockets, so iOS 14+ needs Apple's multicast
+  entitlement (`com.apple.developer.networking.multicast`, granted on
+  request), `NSLocalNetworkUsageDescription` and `NSBonjourServices` with
+  `_any._tcp`. Unverified between two iPhones.
+- **macOS:** in the app sandbox, `com.apple.security.network.client` and
+  `com.apple.security.network.server` (the listener) in the Release
+  entitlements too; the library needs macOS 13.0.
+
+Without them an account opens and searches, and nothing syncs. Sharing a
+space with another account (invites, members) needs a reachable network:
+without one only this account's devices sync. any-sync's one-to-one spaces
+need no network node, but this package neither offers nor has tested them.
+The first open of a space on a second device can wait ~60 s for the SDK's
+periodic re-handshake.
 
 ## Native library
 
 `native/any_shim/` is **libany_shim**, a Go library that runs
-[any-sync-sdk](https://github.com/anyproto/any-sync-sdk) v0.7.4 and an
-[any-store](https://github.com/anyproto/any-store) v2 local index in process.
-Its C API is `include/any_shim.h` (ABI 2); see
+[any-sync-sdk](https://github.com/anyproto/any-sync-sdk) v0.8.3 and an
+[any-store](https://github.com/anyproto/any-store) v2.6.1 local index in
+process. Its C API is `include/any_shim.h` (ABI 4); see
 [native/any_shim/README.md](native/any_shim/README.md). `hook/build.dart`
 registers a local build (`native/any_shim/prebuilt/<target>/`) or downloads
-the pinned release, `native-any-v0.2.0` (ABI 2), checking each archive's
-SHA256. ABI 2 and the `/v1` bundles are frozen at that tag: spaces written by
-dev builds before it (including LAN test spaces) must be discarded, not
-migrated.
+the pinned release, `native-any-v0.8.3` (ABI 4), checking each archive's
+SHA256. The `/v2` bundles install on created roots, so every manifest and
+document this package writes can be deleted. Two devices that install them
+while apart fork: the next open or pull merges the losing install's
+documents and manifests into the winner, in bounded steps. Once the space
+has converged with a peer (the same check a first open makes), the folded
+manifests are deleted and the emptied losing install is resolved
+(`ResolveLoser` behind the consumer's own gate, as the SDK's bundles doc
+prescribes); a failure there is reported in `lastFollowerError`, never a
+reason to refuse an open. A merge that fails, for errors about that
+location, refuses its first open (later opens and pulls go on, following
+the winner) and is reported in `locationStatus().lastFollowerError` until
+it succeeds; a conflict in its manifests is not retryable and names
+`deleteLocation`.
 
 ## Testing
 
 ```bash
-native/any_shim/build.sh macos_arm64          # the ABI-2 library for this Mac
+native/any_shim/build.sh macos_arm64          # the ABI-4 library for this Mac
 cd native/any_shim && go test ./... && cd -   # Go
 flutter test                                  # unit suites on an in-memory fake + native suites
-flutter test -t lan --run-skipped test/lan    # two accounts over LAN (needs multicast)
+flutter test -t lan --run-skipped test/lan    # two devices of one account over LAN (needs multicast)
 ```
 
-The native suites skip, with the reason, when no ABI-2 library is loadable.
+The native suites skip, with the reason, when no ABI-4 library is loadable.
 
 ## Known limits
 
 - `RagIndex.removeWhere` is not implemented: on this store it throws
   `UnsupportedError`; remove documents by id.
-- Objects written with a seed (the location manifests) can never be deleted.
+- No default network, and the production any-sync network is refused (see
+  [Network](#network)): sync works between one account's devices on a LAN.
+- The first open of a space on a second device can wait ~60 s.
+- The SDK's database (`sdk.db`) is not encrypted on the device.
+- Locations written by 0.1 are refused, not migrated, and are seen only once
+  their data has synced to the device.
+- When two devices that were apart both install the bundles, the losing
+  install is resolved once nothing of it is left on the device that
+  merges and that device has converged with a peer. A device that did not
+  take part (offline then) and writes under the losing install after that
+  loses those writes; so does one that writes to a folded manifest after
+  it was deleted.
+- A document of a losing install that cannot move yet (its data, or the
+  body of the winner's copy, has not arrived) keeps the losing install and
+  every pull running a merge pass until it does;
+  `locationStatus().pendingMoves` counts them. One that never arrives keeps
+  it so.
+- `deleteLocation` deletes only the documents the device it runs on has.
 - ~33-37 MB per ABI (12-13 MB compressed).
 - The body format is `any`'s editor module, copied from `any` v0.4.1
   (`native/any_shim/third_party/any_editor`, MIT).

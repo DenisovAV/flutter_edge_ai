@@ -57,7 +57,7 @@ extern "C" {
 /* Bumped on any incompatible change to this header. The Dart side refuses
  * a library whose any_shim_abi_version() differs from the value it was
  * written against. */
-#define ANY_SHIM_ABI_VERSION 2
+#define ANY_SHIM_ABI_VERSION 4
 
 typedef int32_t any_shim_status;
 
@@ -110,7 +110,7 @@ uint32_t any_shim_abi_version(void);
 /* Frees a string this library returned. NULL is a no-op. */
 void any_shim_free(void *ptr);
 
-/* {"abi":2,"shim":"…","go":"go1.x","modules":{"github.com/…":"v…"}} */
+/* {"abi":4,"shim":"…","go":"go1.x","modules":{"github.com/…":"v…"}} */
 any_shim_status any_shim_version(char **out_json, char **out_error);
 
 /* A new 12-word BIP-39 mnemonic. Persisting it is the caller's job. */
@@ -257,21 +257,71 @@ any_shim_status any_shim_space_sync_heads_start(uint64_t account,
 
 /* --------------------------------------------------------- rag bundles */
 
-/* The two RAG bundles (flutter_edge_ai.rag.location/v1 and
- * flutter_edge_ai.rag.document/v1), declared here and nowhere else.
- * ensure != 0 installs them (Bundles().Ensure, DerivedRoot); a winner that
- * is not the derived root is ANY_SHIM_ERR_REFUSED; a member without write
- * permission is ANY_SHIM_ERR_REFUSED with "read-only". ensure == 0 only
- * reads (ANY_SHIM_ERR_NOT_FOUND while the definitions have not synced).
- * {"location":{"rootId","properties":{xkey:id},"tombstones":collection},
- *  "document":{"rootId","properties":{xkey:id}}} */
+/* The two RAG bundles (flutter_edge_ai.rag.location/v2 and
+ * flutter_edge_ai.rag.document/v2), declared here and nowhere else, on
+ * CREATED roots (never derived). Per bundle:
+ * {"installed":false,"losers":[],"roots":[]} when the registry has no
+ * install, else {"installed":true,
+ *   "winner":{"rootId","properties":{xkey:id},"tombstones"?},
+ *   "losers":[{"rootId","properties","tombstones"?}],
+ *   "roots":[every root ever claimed]}.
+ * ensure != 0 installs a missing bundle after a short convergence wait
+ * (Bundles().Ensure); the caller runs its own gate first. A member
+ * without write permission is ANY_SHIM_ERR_REFUSED with "read-only"; an
+ * install on a derived root is ANY_SHIM_ERR_REFUSED; the winner's
+ * definitions not synced yet is ANY_SHIM_ERR_NOT_FOUND. Property ids are
+ * the SDK's derived ones, so a loser's are known without reading it.
+ * {"location":{…},"document":{…}} */
 any_shim_status any_shim_rag_bundles(uint64_t account, char *space_id,
                                      int32_t ensure, char **out_json,
                                      char **out_error);
 
+/* The manifests of one location (objects of a location type whose loc
+ * property is index_name), under every claimed root:
+ * {"canonical":null|id (the smallest winner-typed id),
+ *  "manifests":[{"id","root"}] (winner-typed first, by id),
+ *  "v1Present":bool (a 0.1 location: the v1 bundle is installed and its
+ *  derived manifest for index_name is here)}. Writes nothing. */
+any_shim_status any_shim_rag_manifests(uint64_t account, char *space_id,
+                                       char *index_name, char **out_json,
+                                       char **out_error);
+
+/* Folds forks and duplicates, for the whole space: every manifest of an
+ * index name into its canonical one (created under the winner when only
+ * loser-typed ones exist; leaves the canonical lacks are set, a leaf it
+ * has in a lower fmt replaced, tombstone revs added), every loser-typed
+ * document re-created under the winner
+ * type and the old object deleted. With "resolve" (only behind the
+ * caller's convergence gate: the SDK's bundles doc runs ResolveLoser
+ * behind the consumer's own gate) the folded manifests are deleted and,
+ * at the end of a pass, every loser root with nothing left under it on
+ * this device is resolved (Bundles().ResolveLoser). Idempotent. Failures
+ * of single objects are listed, not fatal.
+ * request_json (NULL or "" = {}): {"maxMoves": writes (documents moved,
+ * manifests created or folded) before the call stops (default 50, at most
+ * 1000), "after": the next the last call returned with more (the pass
+ * resumes there), "resolve": bool}.
+ * {"manifestsCopied","manifestCreated","documentsMoved","pending" (loser
+ *  documents whose doc has not arrived: a later pass moves them),
+ *  "errors":[{"code" (an ANY_SHIM_ERR_*; CONFLICT: two values of one
+ *   manifest leaf, CORRUPT: a manifest property that is not an object,
+ *   neither goes away by retrying), "loc" (the index name, when known),
+ *   "message"}],
+ *  "losersResolved" (loser roots resolved at the end of this pass),
+ *  "awaitingResolve" (without resolve: folded manifests and emptied
+ *   losers a resolve pass would delete; with it: losers whose tree has
+ *   not arrived),
+ *  "resolveErrors" (deletes of a resolve pass that failed, about no
+ *   location: [{"code","message"}]),
+ *  "more" (maxMoves reached: call again with after = next),
+ *  "next" (with more: where the pass stopped)} */
+any_shim_status any_shim_rag_merge(uint64_t account, char *space_id,
+                                   char *request_json, char **out_json,
+                                   char **out_error);
+
 /* ------------------------------------------------------------- objects */
 
-/* target_json: {"id"} | {"create":{"type"}} | {"derive":{"seed","type"}}
+/* target_json: {"id"} | {"create":{"type"}}
  * ops_json: [{"xkey","value"} | {"xkey","leaf","value"}]: $set of a
  * declared property, or of one leaf of an object-kind property (leaf:
  * [0-9a-z-]+). An xkey the type does not declare: ANY_SHIM_ERR_NOT_FOUND
@@ -280,8 +330,7 @@ any_shim_status any_shim_rag_bundles(uint64_t account, char *space_id,
  * a deleted object or record is ANY_SHIM_ERR_DELETED, anything else
  * ANY_SHIM_ERR_REFUSED with the reasons; a create whose own ops failed
  * deletes the object again first. A create is one change.
- * out_json: {"id","created"}; for derive, created = the object carried no
- * value of its type before this call. */
+ * out_json: {"id","created"}. */
 any_shim_status any_shim_object_patch(uint64_t account, char *space_id,
                                       char *target_json, char *ops_json,
                                       char **out_json, char **out_error);
@@ -306,15 +355,8 @@ any_shim_status any_shim_object_read(uint64_t account, char *space_id,
                                      char *request_json, char **out_json,
                                      char **out_error);
 
-/* The id object_patch {"derive":{"seed","type"}} would produce, computed
- * without a write (a reader may call it; the space need not be loaded).
- * The type does not enter the id. {"id"} */
-any_shim_status any_shim_object_derive_id(uint64_t account, char *space_id,
-                                          char *seed, char **out_json,
-                                          char **out_error);
-
-/* Deletes an object for every device. A derived object is
- * ANY_SHIM_ERR_REFUSED; an already deleted one is OK. */
+/* Deletes an object for every device. A derived object (a 0.1
+ * manifest) is ANY_SHIM_ERR_REFUSED; an already deleted one is OK. */
 any_shim_status any_shim_object_delete(uint64_t account, char *space_id,
                                        char *object_id,
                                        char **out_error);

@@ -116,10 +116,14 @@ func TestIndexGcStepMeasured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("gc on 1000 rows (400 words, dim 768, text search): gc(0) %v for %d rows in %d step; gc(250ms) %v for %d rows in %d steps",
-		min0, st.rows, st.steps, took, st250.rows, st250.steps)
-	if took > maxWait+250*time.Millisecond {
-		t.Fatalf("gc(250 ms) took %v", took)
+	t.Logf("gc on 1000 rows (400 words, dim 768, text search): gc(0) %v for %d rows in %d step; gc(250ms) %v for %d rows in %d steps (open+scan %v, deletes %v, commits %v)",
+		min0, st.rows, st.steps, took, st250.rows, st250.steps, st250.find, st250.del, st250.commit)
+	t.Logf("longest commit %v", st250.maxCommit)
+	// The promise: about the budget plus one commit. A commit cannot be cut,
+	// and on the Windows CI runner one may take 300-600 ms whatever the rows
+	// (3 ms for one row, then 330 ms for twenty).
+	if took > maxWait+st250.maxCommit+100*time.Millisecond {
+		t.Fatalf("gc(250 ms) took %v, its longest commit %v", took, st250.maxCommit)
 	}
 	calls := 2
 	for {
@@ -276,5 +280,61 @@ func TestStateUpdatesConcurrently(t *testing.T) {
 	}
 	if len(re.doc.Spaces) != 200 {
 		t.Fatalf("%d spaces on disk, want 200", len(re.doc.Spaces))
+	}
+}
+
+// A commit that costs per deleted row (any-store 2.6.1 on the Windows CI
+// runner: 496 ms of commits in one gc(250 ms) call) is counted in the
+// step: once a step has measured it, gc(250 ms) stays near its budget.
+func TestIndexGcCountsTheCommit(t *testing.T) {
+	x := newIndex(t)
+	mustBind(t, x, `{"dim":4,"metric":"cosine","fields":[],"textSearch":false}`)
+	var rows []upsert
+	for i := 0; i < 3000; i++ {
+		rows = append(rows, upsert{id: fmt.Sprintf("r%05d", i), text: "t", vec: []float32{1, 0, 0, 0}})
+	}
+	ops, buf := upserts(rows...)
+	mustApply(t, x, ops, buf)
+	mustApply(t, x, map[string]any{"ops": []any{map[string]any{"op": "shadowBegin"}, map[string]any{"op": "shadowSwap"}}}, nil)
+	gcCommitDelayPerRow = 2 * time.Millisecond
+	t.Cleanup(func() { gcCommitDelayPerRow = 0 })
+	if _, _, err := x.gcWithStats(0); err != nil { // measures the commit
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		start := time.Now()
+		_, st, err := x.gcWithStats(maxWait)
+		took := time.Since(start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("gc(250 ms) with 2 ms of commit per row: %v for %d rows in %d steps (deletes %v, commits %v)", took, st.rows, st.steps, st.del, st.commit)
+		if took > maxWait+50*time.Millisecond {
+			t.Fatalf("gc(250 ms) took %v", took)
+		}
+		if st.rows == 0 {
+			t.Fatalf("gc(250 ms) deleted nothing: %+v", st)
+		}
+	}
+	// And it gets there: the generation is gone in a bounded number of
+	// calls, each deleting rows.
+	gcCommitDelayPerRow = 0
+	for calls := 0; ; calls++ {
+		done, st, err := x.gcWithStats(maxWait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done {
+			break
+		}
+		if st.rows == 0 && st.steps > 0 {
+			t.Fatalf("a gc call made steps without progress: %+v", st)
+		}
+		if calls > 50 {
+			t.Fatal("gc never finished")
+		}
+	}
+	if n := x.orphanCount(); n != 0 {
+		t.Fatalf("%d orphan generations left", n)
 	}
 }

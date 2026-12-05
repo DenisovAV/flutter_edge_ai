@@ -7,10 +7,10 @@ number of local indexes.
 
 | file | what |
 |---|---|
-| `include/any_shim.h` | the C ABI (version 2): the contract, documented per function |
+| `include/any_shim.h` | the C ABI (version 3): the contract, documented per function |
 | `shim.go`, `errors.go`, `registry.go`, `ops.go` | exports, status codes, the handle registry, started ops |
 | `account.go`, `state.go`, `lock_unix.go`, `lock_windows.go`, `bgtask_ios.go` | account open/close, directory claims and locks, the account state file, the iOS background task |
-| `spaces.go`, `bundles.go`, `objects.go`, `files.go`, `events.go` | SDK side: spaces and their loads, the RAG bundles, objects and records, files, the change feed |
+| `spaces.go`, `bundles.go`, `manifests.go`, `objects.go`, `files.go`, `events.go` | SDK side: spaces and their loads, the RAG bundles, location manifests and the fork merge, objects and records, files, the change feed |
 | `index.go`, `keycheck.go`, `values.go` | the any-store local index and its keycheck sidecar |
 | `third_party/any_editor/` | `any`'s editor module, copied verbatim (MIT) |
 | `build.sh` | one target per call; see its header |
@@ -21,7 +21,7 @@ number of local indexes.
 | `testdata/nodeconf-dead.yml` | the SDK's local test network with every node on a closed port |
 
 Pinned: Go 1.27.3 (`toolchain` in `go.mod`; `build.sh` refuses another),
-any-sync-sdk v0.7.4, any-sync v0.13.8, any-store v2.4.3 (`go.sum`).
+any-sync-sdk v0.8.3, any-sync v0.13.8, any-store v2.6.1 (`go.sum`).
 
 ## ABI rules
 
@@ -42,7 +42,7 @@ any-sync-sdk v0.7.4, any-sync v0.13.8, any-store v2.4.3 (`go.sum`).
   `check_exports.py`, and the Dart package's
   `test/bindings_match_header_test.dart` compares it with the bindings.
 
-## Native API (ABI 2)
+## Native API (ABI 4)
 
 `include/any_shim.h` is the reference; this is the shape of it.
 
@@ -109,33 +109,57 @@ a failed load frees the slot; an unknown id fails at once as
 150 ms, then answers `ERR_PENDING`; `space_resolve_start` is the wait.
 
 **RAG bundles.** `rag_bundles(ensure)` declares
-`flutter_edge_ai.rag.location/v1` (object-kind properties `core` (a leaf
-per modality), `fields`, `profiles`, `textSearch` (leaf `on`); part
-`tomb` with the records dataset `tombstones`: user ids
-`[0-9a-f]{64}|[a-z][a-z0-9_]{0,31}`, no deletes, `key` (string) and `revs`
-(array of numbers) mutable by anyone) and `flutter_edge_ai.rag.document/v1` (properties
-`doc`, `vecs`; part `body` with the editor dataset). Both on their derived
-roots, hidden. The declarations are frozen (`TestRagBundleDeclarationsFrozen`
-pins them): a change needs a new bundle id. Property ids are read from the
-space, never computed.
+`flutter_edge_ai.rag.location/v2` (object-kind properties `core` (a leaf
+per modality), `fields`, `profiles`, `textSearch` (leaf `on`), string `loc`
+(the index name); part `tomb` with the records dataset `tombstones`: user
+ids `[0-9a-f]{64}|[a-z][a-z0-9_]{0,31}`, no deletes, `key` (string) and
+`revs` (array of numbers) mutable by anyone) and
+`flutter_edge_ai.rag.document/v2` (properties `doc`, `vecs`; part `body`
+with the editor dataset). Both hidden, both on CREATED roots: a derived root
+can never be deleted, and the SDK keeps it for content whose fork cannot be
+merged. A bundle found on a derived root is `ERR_REFUSED`. The declarations
+are frozen (`TestRagBundleDeclarationsFrozen` pins them): a change needs a
+new bundle id. The answer lists, per bundle, the registry's winner, its
+losers and every root ever claimed; property ids are the SDK's derived ones
+(`bundlePropId`, held to the SDK by a test), so a loser's are known after
+its root is gone. `ensure` installs only a missing bundle; the caller runs
+its convergence gate first.
+
+**Manifests and forks.** A location's manifest is a created object of the
+location type whose `loc` is the index name. `rag_manifests` lists them
+under every claimed root; the canonical one is the smallest winner-typed id.
+`rag_merge` folds what concurrent installs and publishes split, for the
+whole space: every other manifest of an index name into the canonical one
+(leaves it lacks, tombstone revs added; created under the winner when only
+loser-typed ones exist), every loser-typed document re-created under the
+winner type (same `doc`, same vector leaves, one change) and the old
+object deleted. With `resolve` the folded manifests are deleted and, at
+the end of a pass, a loser root with nothing left under it on this device
+is resolved (`Bundles().ResolveLoser`), as the SDK's `docs/bundles.md`
+prescribes: merge through the winner's declaration, then resolve behind
+the consumer's own gate. The Dart side runs a pass on open and on every
+pull while the registry shows a loser or a location has more than one
+manifest, and a resolve pass only after its convergence gate (the bind's)
+passed; their deletes' failures come back in `resolveErrors`, about no
+location. `rag_manifests` also reports `v1Present`: the 0.1
+bundle is installed and the manifest 0.1 derived for the index name is here.
 
 **Objects and records.** `object_patch` sets declared properties, or
-leaves (`[0-9a-z-]+`) of object-kind ones, on an object by id, a new one
-(one change) or a derived one. Any SDK error and any op rejection is
-non-OK (`ERR_DELETED` for a deleted object or record, else
-`ERR_REFUSED`); a create whose values did not all land is deleted again.
-`object_read` reads by ids or a type page (by object id) with an anchor
-`{generation, maxApplySeq}` read before the page. `object_derive_id`
-computes a derived object's id without a write (pinned to
-`Objects().Derive` by a test). `records_modify` /
-`records_read` work on a records dataset (the tombstones). Tombstone
-records are never deleted (`DeleteBy: none`) and `revs` grows by one
-entry per remove of the same key: bundle v1 cannot compact them.
+leaves (`[0-9a-z-]+`) of object-kind ones, on an object by id or on a new
+one (one change). Any SDK error and any op rejection is non-OK
+(`ERR_DELETED` for a deleted object or record, else `ERR_REFUSED`); a create
+whose values did not all land is deleted again. `object_read` reads by ids
+or a type page (by object id) with an anchor `{generation, maxApplySeq}`
+read before the page. `records_modify` / `records_read` work on a records
+dataset (the tombstones). Tombstone records are never deleted
+(`DeleteBy: none`) and `revs` grows by one entry per remove of the same
+key: bundle v2 cannot compact them either.
 
-**Before the `native-any-v0.2.0` tag** the ABI and the `/v1` bundles are
-not frozen and changed between development builds: spaces created with a
-development build (dev and LAN test spaces) must be discarded, not
-carried over.
+**Frozen at `native-any-v0.2.0`:** ABI 2 and the `/v1` bundles. ABI 3
+(`native-any-v0.3.0`, a merge that kept loser roots and a merge mark) was
+never used by a published package; ABI 4 (`native-any-v0.8.3`) resolves
+losers. Both read the `/v2` bundles and refuse `/v1` locations: 0.1
+locations are refused, not migrated.
 
 **Local index.** One any-store file per location: `meta` (format,
 fileId, active generation, bind config), `docs_<n>` (rows: `id`, `text`,
@@ -219,18 +243,29 @@ link it).
 
 A release is the tag `native-any-v<version>` with seven archives,
 `checksums_any_shim.txt` and `manifest.json`. `<version>` is `shimVersion`
-in `shim.go` and `_bundleVersion` in `../../hook/build.dart`. A tag, once
-published, never changes: different bytes go out under a new version with a
-letter suffix (`0.1.0-a`).
+in `shim.go` and `_bundleVersion` in `../../hook/build.dart`.
+
+**Versions follow the any-sync-sdk the library is built on**, as
+`litertlm_dart`'s native builds follow LiteRT-LM: the first build on an SDK
+version carries it bare (`native-any-v0.8.3` on any-sync-sdk v0.8.3), and
+every later build on the same SDK adds a letter (`0.8.3-a`, `0.8.3-b`), also
+for an ABI change. A tag, once published, never changes: different bytes
+go out under the next letter. `native-any-v0.2.0` (ABI 2, flutter_edge_ai_any
+0.1.0) and `native-any-v0.3.0` (ABI 3, never used by a published package)
+predate the scheme and stay as uploaded.
 
 1. Run `any-native.yml` on the commit; download the `any-shim-release-layout`
-   artifact (all archives, checksums and manifest, already verified).
+   artifact (all archives, checksums and manifest, already verified). The
+   hook's `_checksums` are pinned from that same run, and `release-layout`
+   checks them: the Apple and Windows bytes depend on the runner image
+   (Xcode SDK, MinGW), so upload that run's artifact, not a later rebuild.
 2. Regenerate `THIRD_PARTY_NOTICES.md` when `go.sum` changed (the
    modules `go list -deps -tags nographviz` reports for the seven targets,
    with their license texts).
-3. Create the tag and upload the artifact's files.
+3. `gh release view native-any-v<version>` must fail (the tag must not
+   exist), then create the tag and upload the artifact's files with
+   `gh release create`; never `--clobber`.
 4. Download the assets back, `release.py verify <dir> <version>` (it also checks that `shim.go`
    says `shimVersion = <version>`, so a `-dev` build is never released,
-   and that `abiVersion` equals the header's).
-5. Put the checksums into `_checksums` in `hook/build.dart` and run
+   and that `abiVersion` equals the header's), then
    `release.py verify <dir> <version> --hook ../../hook/build.dart`.

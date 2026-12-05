@@ -126,10 +126,26 @@ SdkJob<Map<String, Object?>> syncHeadsJob(String spaceId, int timeoutMs) =>
 SdkJob<Map<String, Object?>> ragBundlesJob(String spaceId, bool ensure) =>
     (s) => s.ragBundles(spaceId, ensure: ensure);
 
-/// The location's manifest object id, computed without a write (a reader
-/// may call it).
-SdkJob<String> manifestIdJob(String spaceId, String indexName) =>
-    (s) => s.objectDeriveId(spaceId, manifestSeed(indexName))['id']! as String;
+/// The location's manifests: `{canonical, manifests, v1Present}`. Writes
+/// nothing (a reader may call it).
+SdkJob<Map<String, Object?>> ragManifestsJob(
+  String spaceId,
+  String indexName,
+) =>
+    (s) => s.ragManifests(spaceId, indexName);
+
+/// Folds forks and duplicate manifests of the space (design 0.2 §merge).
+SdkJob<Map<String, Object?>> ragMergeJob(
+  String spaceId, {
+  int maxMoves = 50,
+  String? after,
+  bool resolve = false,
+}) =>
+    (s) => s.ragMerge(spaceId, {
+      'maxMoves': maxMoves,
+      'after': ?after,
+      if (resolve) 'resolve': true,
+    });
 
 SdkJob<ManifestRead> readManifestJob(String spaceId, String manifestId) =>
     (s) => r.readManifest(s, spaceId, manifestId);
@@ -143,6 +159,20 @@ SdkJob<Map<String, Object?>> patchJob(
 
 SdkJob<void> setBodyJob(String spaceId, String id, String text) =>
     (s) => s.objectSetBody(spaceId, id, text);
+
+/// One page of the objects of type [type] after [after], with their `doc`.
+SdkJob<Map<String, Object?>> typePageJob(
+  String spaceId,
+  String type, {
+  String? after,
+  int limit = 200,
+}) =>
+    (s) => s.objectRead(spaceId, {
+      'type': type,
+      'after': ?after,
+      'limit': limit,
+      'xkeys': const ['doc'],
+    });
 
 SdkJob<void> deleteObjectJob(String spaceId, String id) =>
     (s) => s.objectDelete(spaceId, id);

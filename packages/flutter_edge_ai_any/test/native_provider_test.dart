@@ -1,6 +1,6 @@
-// The provider over the real libany_shim (ABI 2) and its isolates: one
+// The provider over the real libany_shim (ABI 4) and its isolates: one
 // device, p2p off, the dead nodeconf. Skipped, with the reason, without an
-// ABI-2 library (support/native_library.dart).
+// ABI-4 library (support/native_library.dart).
 import 'dart:io';
 
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';

@@ -72,9 +72,21 @@ jobs:
           test -f "$ANDROID_SDK_ROOT/ndk/29.0.14206865/source.properties"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/29.0.14206865" >> "$GITHUB_ENV"
 
+      # Formatting is checked once, on the Linux x86_64 job: gofmt output
+      # does not depend on the host.
+      - name: gofmt
+        if: matrix.target == 'linux_x86_64'
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::not gofmt-formatted: $unformatted"
+            gofmt -d .
+            exit 1
+          fi
+
       - name: Go tests
         if: matrix.test
-        run: go test -count=1 -skip '^TestTwoDevicesOverLAN$' ./...
+        run: go test -count=1 -skip '^(TestTwoDevicesOverLAN|TestForkOverLAN)$' ./...
 
       # The two-device sync test on its own, verbose, so the log says whether
       # it ran or was skipped (and why). Linux x86_64 must run it for real.
@@ -85,9 +97,23 @@ jobs:
           ANY_REQUIRE_LAN: ${{ matrix.target == 'linux_x86_64' && '1' || '' }}
         run: |
           set +o pipefail
-          go test -count=1 -v -run '^TestTwoDevicesOverLAN$' . > "$RUNNER_TEMP/lan_test.log" 2>&1
-          status=$?
+          status=0
+          go test -count=1 -v -run '^TestTwoDevicesOverLAN$' . > "$RUNNER_TEMP/lan_test.log" 2>&1 || status=$?
           grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|net_test\.go:' "$RUNNER_TEMP/lan_test.log"
+          exit $status
+
+      # The fork of two devices that installed the bundles apart, and its
+      # merge, over LAN: on its own and verbose like the sync test, and a
+      # failure (not a skip) on Linux x86_64.
+      - name: Two-device LAN fork merge test
+        if: matrix.test
+        env:
+          ANY_REQUIRE_LAN: ${{ matrix.target == 'linux_x86_64' && '1' || '' }}
+        run: |
+          set +o pipefail
+          status=0
+          go test -count=1 -v -run '^TestForkOverLAN$' . > "$RUNNER_TEMP/lan_fork_test.log" 2>&1 || status=$?
+          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(v2|net)_test\.go:' "$RUNNER_TEMP/lan_fork_test.log"
           exit $status
 
       - name: Build ${{ matrix.target }}

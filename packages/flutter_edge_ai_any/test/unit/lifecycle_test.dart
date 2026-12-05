@@ -226,9 +226,37 @@ void main() {
     },
   );
 
+  test('a reader whose location was deleted gets read-only errors, not '
+      '"reopen"', () async {
+    final p = await pair(w);
+    await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+    await p.sync();
+    final c = await w.open('c');
+    w.net.link(w.device('a'), w.device('c'));
+    await c.spaces(sync: true);
+    w.device('c').readOnly = true;
+    // Bound once while the manifest was there.
+    await (await openVectors(c, p.loc)).dispose();
+    await p.ia.dispose();
+    await p.ib.dispose();
+    await p.a.deleteLocation(p.loc);
+    w.net.sync(w.device('a'), w.device('c'));
+    // The reopen finds no manifest and cannot publish one.
+    final ic = await openVectors(c, p.loc);
+    await expectLater(
+      ic.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y'),
+      throwsA(isA<AnySyncReadOnlyException>()),
+    );
+    await expectLater(
+      ic.remove(id: 'x'),
+      throwsA(isA<AnySyncReadOnlyException>()),
+    );
+    await ic.dispose();
+  });
+
   test('compact deletes dominated objects, keeps a superseded one whose '
       'successor has not synced (D10), repairs blank bodies', () async {
-    final a = await w.open('a');
+    final a = await w.open('a', writeDisplayBody: true);
     final s = await a.createSpace('s');
     final loc = AnySyncLocation(spaceId: s.id, indexName: 'n');
     final i = await openVectors(a, loc);

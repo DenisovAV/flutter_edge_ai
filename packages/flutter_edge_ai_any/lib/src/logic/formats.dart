@@ -19,12 +19,8 @@ const int maxRev = 9007199254740990;
 const int aheadThresholdMs = 5 * 60 * 1000;
 
 /// The two bundles (any_shim.h, rag_bundles).
-const locationBundleId = 'flutter_edge_ai.rag.location/v1';
-const documentBundleId = 'flutter_edge_ai.rag.document/v1';
-
-/// The manifest object's seed (design §2.1).
-String manifestSeed(String indexName) =>
-    'flutter_edge_ai.rag/manifest/$indexName';
+const locationBundleId = 'flutter_edge_ai.rag.location/v2';
+const documentBundleId = 'flutter_edge_ai.rag.document/v2';
 
 /// The reserved tombstone record id of clear revs (design §2.3): not 64
 /// hex, so it never collides with `sha256(key)`.

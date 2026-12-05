@@ -292,8 +292,18 @@ Future<Directory?> _downloadAndExtract(String dirName, OS os) async {
   // target at once must not write into one file.
   final archiveFile = File('${cacheRoot.path}/.$archiveName.$pid');
 
+  if (!cacheRoot.existsSync()) cacheRoot.createSync(recursive: true);
+  // One download per target at a time across processes (two worktrees,
+  // two apps): the second waits, then finds the first one's extraction.
+  final lock = File(
+    '${cacheRoot.path}/.$dirName.lock',
+  ).openSync(mode: FileMode.append);
   try {
-    if (!cacheRoot.existsSync()) cacheRoot.createSync(recursive: true);
+    lock.lockSync(FileLock.blockingExclusive);
+    if (_hasLib(targetDir, os) &&
+        cacheMatchesPin(targetDir, expectedChecksum)) {
+      return targetDir;
+    }
 
     final url = '$_releaseBase/$archiveName';
     stderr.writeln(
@@ -392,6 +402,10 @@ Future<Directory?> _downloadAndExtract(String dirName, OS os) async {
     throw StateError(
       'flutter_edge_ai_any: could not prepare libany_shim for $dirName: $e',
     );
+  } finally {
+    // A failed download leaves no archive behind (each run names its own).
+    if (archiveFile.existsSync()) archiveFile.deleteSync();
+    lock.closeSync(); // releases the lock
   }
 }
 

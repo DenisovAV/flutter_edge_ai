@@ -436,7 +436,7 @@ Prefill gets slower (about 3× on an iPhone 11, under 1.5× on an Apple M3 Max);
 
 ### GPU_ARTISAN bundles (`*-gpu.litertlm`, opt-in)
 
-litert-community's native `*-gpu.litertlm` builds (Gemma 4 E2B, E4B and 26B A4B: `LiteRtLmModels.gemma4E2bIt.gpu`, `gemma4E4bIt.gpu`, `gemma4_26bA4bIt.gpu`) carry a `tf_lite_artisan_text_decoder`, which only LiteRT-LM's GPU artisan executor runs. That executor is not in LiteRT-LM's open source; Google ships it in its prebuilt LiteRT-LM 0.20.1 library. From `flutter_edge_ai_litertlm` 1.23.0 an app opts in to bundling that library in its own `pubspec.yaml` (the workspace root's if the app is a workspace member):
+litert-community's native `*-gpu.litertlm` builds (Gemma 4 E2B, E4B and 26B A4B: `LiteRtLmModels.gemma4E2bIt.gpu`, `gemma4E4bIt.gpu`, `gemma4_26bA4bIt.gpu`) carry a `tf_lite_artisan_text_decoder`, which only LiteRT-LM's GPU artisan executor runs. That executor is not in LiteRT-LM's open source; it ships in Google's prebuilt LiteRT-LM 0.20.1 library. From `flutter_edge_ai_litertlm` 1.23.0 an app opts in to bundling that library in its own `pubspec.yaml` (the workspace root's if the app is a workspace member):
 
 ```yaml
 hooks:

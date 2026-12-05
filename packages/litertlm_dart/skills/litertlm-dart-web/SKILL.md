@@ -46,12 +46,13 @@ print(reply.text);
 - **A message that does not fit** fails with `ContextFullException` and is left out; the next, shorter one is answered. When the history alone fills the window, every later turn fails the same way: start a new conversation. A reply that fills the window ends normally, so the turn after it is the one refused.
 - **A stuck stop.** A stopped generation that does not end within 30 s makes the page unusable for LiteRT-LM: that turn, `close()` and every later call fail and say so. Reload the page.
 - **Tool results go as user text**: `Tool <name> returned: <JSON>`, one per line, in one user message. `Tool.execute` and the manual loop work as natively; `ToolChoice` other than `ToolChoice.auto` is refused.
-- **Per conversation only:** thinking and `extraContext`.
+- **Per conversation only:** thinking and `extraContext`. A per-message `maxOutputTokens` is refused; use `ConversationConfig.maxOutputTokens`.
 - **The sampler** of the model file cannot be read: without a `samplerConfig` a conversation samples with 0.8 / 40 / 0.95 / seed 1. The runtime fixes the sampler at the engine's first generation; a later conversation that asks for another is told so once.
 - **Images and audio** need a `visionBackend` and an `audioBackend`. `maxNumImages` counts the images of the whole conversation (unset: 1 with a vision encoder); an image past it is refused before it is sent. `EngineConfig.visualTokenBudget` is not checked against the bundle (unset: 280); `ConversationConfig.visualTokenBudget` is refused.
 - **The context window** (`maxNumTokens`) is passed as given (unset: the bundle's, 8192 for the GPU export). No 1024 floor, no float32 rule.
 - **Sessions** (`Engine.createSession`) take text only, decode whole replies and do not stream.
-- **Refused:** the NPU, `cacheDir`, `activationDataType`, speculative decoding, response formats, repetition penalties, no-repeat n-grams, suppressed tokens, a thinking token budget, LoRA, `selectedSignatures`, `tokenize`/`detokenize`, `scoreTargets`, `benchmark()`, `Conversation.getBenchmarkInfo()`, `readBundleInfo`, `readBundleGenericData`.
+- **Response formats** are a `ConstraintUnsupportedException` at `createConversation`.
+- **Refused** (`UnsupportedError` or `ArgumentError`): the NPU, `cacheDir`, `activationDataType`, speculative decoding, `chatTemplate`, `enableToolCallStreaming`, `renderMessageIntoString`, `renderPrefaceIntoString`, `loraRank`, `audioLoraRank`, repetition penalties, no-repeat n-grams, suppressed tokens, a thinking token budget, LoRA, `selectedSignatures`, `tokenize`/`detokenize`, `scoreTargets`, `benchmark()`, `Conversation.getBenchmarkInfo()`, `readBundleInfo`, `readBundleGenericData`.
 
 ## Embeddings on the web
 

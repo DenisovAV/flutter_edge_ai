@@ -49,7 +49,7 @@ print(reply.text);
 - A call to a name no tool declares gets `Error: Tool not found: <name>` and the loop goes on. Errors and non-JSON results are also printed as warnings.
 - After 25 rounds of calls in one message the send fails with `TurnFailedException`.
 - A stop (`cancel()` or a cancelled subscription) also stops the loop. A stop while the tools run ends the reply with their calls: they have run, only their results were not sent — do not run them again blindly. A close while the tools run ends the reply with `ConversationClosedException`, and the calls after the one running are not run.
-- With a `responseFormat`, a message goes without it while a tool has `execute`, so the model can call it; the replies to tool results keep it.
+- Natively, with a `responseFormat`, a message goes without it while a tool has `execute`, so the model can call it; the replies to tool results keep it.
 
 ## Manual: you run the calls
 
@@ -121,6 +121,7 @@ Future<Message> askWeather(Conversation conversation) =>
 
 - It applies to the message's first round only; the rounds answering tool results go with no choice, so `required` cannot loop.
 - A choice other than `auto` needs a conversation with tools, a send without the response format, and tool names the conversation has; otherwise `ArgumentError`. On a model family other than Gemma 3, 3n, 4 and FunctionGemma, or a bundle whose family cannot be read, it is an `UnsupportedError`.
+- Any explicit choice, `ToolChoice.auto` included, builds a constraint: where constrained decoding is not qualified (every NPU, Linux arm64; see litertlm-dart-inference) the send fails with `ConstraintUnsupportedException`. Leave `toolChoice` null there.
 - On a GPU_ARTISAN bundle (`*-gpu.litertlm`) and on the web, only `auto` is accepted.
 
 ## Streaming tool calls

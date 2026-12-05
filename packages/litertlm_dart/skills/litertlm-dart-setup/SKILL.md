@@ -8,7 +8,7 @@ description: Use when adding litertlm_dart to a Flutter app or a plain Dart prog
 ## Rules
 
 1. Pin the upstream patch: `litertlm_dart: '>=0.20.1 <0.20.2'`. `dart pub add` writes `^0.20.1`, which for a 0.x version also takes later 0.20.x releases; those follow newer LiteRT-LM releases and may change the Dart API.
-2. The build hook downloads and bundles the native libraries for the target: nothing to install by hand on any platform, no define needed for CPU and GPU.
+2. The build hook downloads and bundles the native libraries for the target: nothing to install by hand on any platform, and no define for the CPU and the GPU except GPU_ARTISAN bundles (`*-gpu.litertlm`, `gpu_artisan: true`).
 3. Build options go under `hooks: user_defines: litertlm_dart:` in the pubspec of the app or program you build — the workspace root's if it is a workspace member.
 4. One `libLiteRtLm` per app: another package that bundles its own through a build hook leaves which build runs undefined.
 5. Plain Dart programs ship with `dart build cli`, never `dart compile exe` (it runs no build hooks, so it cannot bundle LiteRT-LM).
@@ -32,7 +32,7 @@ The hook fetches the build for Android arm64, iOS, macOS arm64, Linux x64/arm64 
 ## Platforms
 
 - **Android:** the GPU and the NPU load vendor libraries Android hands out only when the app's manifest declares them, each as `<uses-native-library android:name="..." android:required="false"/>`: `libOpenCL.so`, `libOpenCL-car.so`, `libOpenCL-pixel.so` and `libvndksupport.so` for the GPU, `libcdsprpc.so` for the Qualcomm NPU, `libedgetpu_litert.so` and `libedgetpu_util.so` for Google Tensor, and MediaTek's NeuroPilot libraries for MediaTek. For `Backend.npu`, pass a `dispatchDir` holding one vendor's dispatch libraries, copied out of the APK by the app.
-- **iOS and macOS:** nothing. The hook bundles the LiteRtLm and StreamProxy libraries (plus LiteRtLmArtisan with `gpu_artisan: true`); the tool-call constraints and the Metal accelerator are inside `libLiteRtLm`.
+- **iOS and macOS:** nothing. The iOS Simulator runs the CPU only: its Metal caps one allocation at 256 MB, below LLM weights. The hook bundles the LiteRtLm and StreamProxy libraries (plus LiteRtLmArtisan with `gpu_artisan: true`); the tool-call constraints and the Metal accelerator are inside `libLiteRtLm`.
 - **Linux and Windows:** nothing. `Backend.npu()` without a `dispatchDir` loads the dispatch from where the build puts it (beside an app's executable, or among a plain Dart program's code assets): Intel's on Windows x64, Qualcomm's on Linux arm64 with `qualcomm_npu: true`.
 
 An NPU load either runs on the NPU or fails by name; it never moves to the CPU. The bundle must be the one compiled for that NPU:
@@ -72,7 +72,7 @@ hooks:
 `dart run`, `dart test` and `dart build cli` bundle the native libraries through the build hook, as a Flutter build does, on macOS, Linux (x64 and arm64) and Windows, with every backend an app has. A backend that cannot run is refused by name, never moved to the CPU.
 
 ```sh
-dart run bin/chat.dart model.litertlm
+dart run bin/litertlm_chat.dart gemma-4-E2B-it.litertlm   # the package's example/cli
 dart build cli    # build/cli/<os>_<arch>/bundle/: bin/ + lib/, movable
 ```
 

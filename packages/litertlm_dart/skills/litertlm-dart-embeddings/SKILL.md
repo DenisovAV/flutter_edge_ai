@@ -11,7 +11,7 @@ description: Use when computing embeddings with litertlm_dart — EmbeddingEngin
 2. Write the task prefix into the text yourself, as the model card gives it (`task: search result | query: ...`). Nothing adds one.
 3. `EmbeddingEngine` runs on the isolate that creates it: the load and every `computeEmbedding` block that isolate. In an app with a UI, create and use it on a worker isolate.
 4. An input over `info.maxInputTokens` is an `EmbedderInputTooLongException`. It is never truncated: split the text yourself.
-5. Compare vectors from one bundle on one backend kind only: an NPU bundle's vectors and the generic bundle's are in different spaces.
+5. Keep one index per bundle: an NPU bundle's vectors and the generic bundle's are in different spaces.
 6. Close the engine with `close()`.
 
 ## Embed
@@ -43,7 +43,7 @@ await embedder.close();
 
 - Text: every EmbeddingGemma 2 bundle. Images: the bundles with a vision encoder (440m, 740m). Audio: the bundle with an audio encoder (740m). Declaring a tower the bundle does not have is refused at load.
 - Image formats JPEG, PNG, GIF, BMP; audio WAV, MP3, FLAC.
-- The text tower runs on the CPU, on the NPU for a per-SoC bundle (and only there), and on the GPU on Linux x64, Windows x64 and macOS arm64 for the bundles measured there; elsewhere the GPU is refused. Nothing moves to another backend on its own.
+- The text tower runs on the CPU, on the NPU for a per-SoC bundle (and only there), and on the GPU (`EmbeddingEngineConfig(backend: Backend.gpu(), ...)`) on Linux x64, Windows x64 and macOS arm64 for the bundles measured there; elsewhere the GPU is refused. Nothing moves to another backend on its own.
 - The vision tower runs on the CPU, or on the NPU beside an NPU text tower; the audio tower on the CPU only.
 - `embedder.info.modalities` (`EmbedderModality`) is what the loaded engine takes; `embedder.info.activeBackend` where the text tower runs.
 

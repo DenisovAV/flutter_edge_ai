@@ -54,7 +54,7 @@ await engine.close();
 `Engine.create` loads the model on an isolate of its own.
 
 - `maxNumTokens` below 1024 is raised to 1024 on the CPU and the GPU (the cache length those bundles bake). Unset, LiteRT-LM chooses: the bundle's `max_num_tokens`, else 4096 (at most 4096 on a GPU other than Apple's).
-- `Backend.cpu(threadCount:)` takes a thread count. `Backend.npu()` reads the NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel) from the bundle, which must be compiled for that NPU; `Backend.npu(dispatchDir:)` names a directory holding that vendor's dispatch libraries. Platform rules are in litertlm-dart-setup.
+- `Backend.cpu(threadCount:)` takes a thread count. `Backend.npu()` reads the NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel) from the bundle, which must be compiled for that NPU; `Backend.npu(dispatchDir:)` names a directory holding that vendor's dispatch libraries, and only that vendor's (LiteRT loads the first dispatch it finds there; on Android copy one vendor's libraries out of the APK into a directory of their own, never pass `nativeLibraryDir`). Platform rules are in litertlm-dart-setup.
 - `initialMessages` on `ConversationConfig` seeds a history: `Message.user(...)`, `Message.model(...)`.
 - `extraContext` on `ConversationConfig`, and per message on `sendMessage`/`sendMessageStream`, feeds the model's prompt template; per-message keys win.
 
@@ -106,7 +106,7 @@ final quick = await thinker.sendMessage(
 ## Sampling and constrained decoding
 
 - `SamplerConfig(topK:, topP:, temperature:, seed:)` — `topK`, `topP` and `temperature` are required, `seed` defaults to 0. With no `SamplerConfig`, a conversation uses the sampler the model file carries, field by field, then 0.8 / 40 / 0.95 / seed 1. Natively each conversation on the CPU and the GPU has its own sampler. On the NPU the executor decodes greedily whatever is sent, and an explicit sampler prints a warning.
-- `ResponseFormat.json(schema)` and `ResponseFormat.regex(pattern)` constrain every reply of the conversation while it is decoded. Where constrained decoding was not qualified, `createConversation` throws `ConstraintUnsupportedException`; a send ends with the same exception for a schema LLGuidance cannot compile, or for a response format combined with a thinking budget.
+- `ResponseFormat.json(schema)` and `ResponseFormat.regex(pattern)` constrain every reply of the conversation while it is decoded. Constrained decoding is qualified on the CPU and GPU of macOS arm64, iOS, Linux x64 and Windows x64, the Android CPU and the Adreno, Mali and PowerVR GPUs; elsewhere (every NPU, Linux arm64) `createConversation` throws `ConstraintUnsupportedException`; a send ends with the same exception for a schema LLGuidance cannot compile, or for a response format combined with a thinking budget.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
@@ -158,11 +158,11 @@ final reply = await chat.sendMessage(
 
 - `Content.imageBytes` and `Content.imageFile` take encoded images (JPEG, PNG, …); `Content.audioBytes` and `Content.audioFile` take encoded audio (WAV, MP3, FLAC, …).
 - `EngineConfig.maxNumImages` is how many images one message may carry (1 when unset).
-- `EngineConfig.visualTokenBudget` is the most tokens per image the engine prepares (unset: the bundle's largest); `ConversationConfig.visualTokenBudget` is what each image of that conversation takes. Each must be one of the bundle's vision budgets (Gemma 4 E2B: 70, 140, 280), and a conversation's may not exceed the engine's.
+- `EngineConfig.visualTokenBudget` is the most tokens per image the engine prepares (unset: the bundle's largest); `ConversationConfig.visualTokenBudget` is what each image of that conversation takes. Each needs a `visionBackend` and must be one of the bundle's vision budgets (Gemma 4 E2B: 70, 140, 280); a conversation's may not exceed the engine's, and LiteRT-LM applies it to Gemma 4 only.
 
 ## Several conversations, state, sessions
 
-An engine holds several conversations at once. Where several native conversations were measured to work, each has its own; elsewhere (iOS, Android CPU and PowerVR, Linux and Windows GPUs) they share one and replay their messages when they take it over.
+An engine holds several conversations at once. Where several native conversations were measured to work, each has its own; elsewhere (iOS, the Android CPU and PowerVR GPU, Linux and Windows GPUs, the Linux arm64 Qualcomm NPU, the MediaTek NPU, GPU_ARTISAN engines) they share one and replay their messages when they take it over.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
@@ -178,7 +178,7 @@ print(await branch.renderMessageIntoString(Message.user('Who am I?')));
 
 - `getTokenCount()`, `renderMessageIntoString` and `renderPrefaceIntoString` are an `UnsupportedError` where conversations share one native conversation; there a clone replays the history when it first sends.
 - `ConversationConfig.chatTemplate` replaces the model's Jinja template for one conversation.
-- `Engine.createSession(SessionConfig)` is Kotlin's `Session`: `runPrefill`, `runDecode`, `generateContent`, `generateContentStream`, `cancelProcess`, `clone`. Text only, no chat template applied (write the model's turn markers yourself). `cancelProcess` ends the session: every later call but `close()` is a `StateError`. Refused on the PowerVR GPU and the MediaTek NPU.
+- `Engine.createSession(SessionConfig)` is Kotlin's `Session`: `runPrefill`, `runDecode`, `generateContent`, `generateContentStream`, `cancelProcess`, `clone`. Text only, prefilled as it is: no chat template is applied, so the input must carry the model's own turn markers (the snippet below shows the calls, not a prompt). `cancelProcess` ends the session: every later call but `close()` is a `StateError`. Refused on the PowerVR GPU and the MediaTek NPU.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
@@ -200,7 +200,9 @@ final fast = await Engine.create(
     backend: const Backend.gpu(),
     speculativeDecoding: SpeculativeDecodingConfig(
       mode: SpeculativeDecodingMode.on, // or .adaptive, .off
-      lenience: 0.1, // optional, in [0, 1]; null is LiteRT-LM's (exact)
+      // lenience: in [0, 1]; null is LiteRT-LM's (exact). Above 0 a drafted
+      // token that differs from the model's own sample may still be accepted,
+      // so the reply can differ from what the model would write.
     ),
   ),
 );
@@ -224,7 +226,7 @@ final base = await tunable.createConversation();
 
 - `readBundleInfo(path)` reads what a `.litertlm` says about itself (sections, NPU stamp, completeness) without loading it; `engine.bundleInfo` is the same for a loaded engine. `readBundleGenericData` reads a generic data section.
 - `engine.tokenize(text)` and `engine.detokenize(ids)` use the model's tokenizer.
-- `engine.scoreTargets(prompt, targets)` returns the exact log-probability of each target as a continuation (`ScoringRun.tokenScores`). Not on the NPU. Check once per model that a fixed pair scores differently and repeats are bit-identical before trusting the scores.
+- `engine.scoreTargets(prompt, targets)` scores each target as a continuation of the prompt: `ScoringRun.tokenScores` holds, for each target, the natural-log probability of each of its tokens; sum a target's list for its log-probability. Not on the NPU. Before trusting the scores, check once per model that two different targets score differently and that a repeated run is bit-identical.
 - `benchmark()` (experimental, Kotlin's) loads the model in LiteRT-LM's benchmark mode — exactly `prefillTokens` and `decodeTokens` (defaults 256 and 256) — sends one message and closes the engine.
 
 ```dart
@@ -254,7 +256,7 @@ Every exception below extends `LiteRtLmException`. Programming errors stay `Argu
 | `LiteRtLmLibraryException` | libLiteRtLm did not load, or is not a build this release drives |
 | `ContextFullException` | a message did not fit what the context window had left |
 | `ConversationClosedException` | the conversation or its engine closed while a reply streamed |
-| `TurnFailedException` | native failed the turn |
+| `TurnFailedException` | native failed the turn; or a reply chunk could not be read, and the stream goes on (an `await for` stops at it: use `listen(onError:)` to keep the rest) |
 | `ConstraintUnsupportedException` | a response format is not supported here, does not compile, or is combined with a thinking budget |
 
 A failed turn ends its stream with the exception; the next message recovers the conversation first (a turn that produced nothing, failed or did not fit is taken back).

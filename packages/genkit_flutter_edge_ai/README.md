@@ -182,10 +182,12 @@ fraction for an integer, a `maxTokens`, `maxOutputTokens`, `topK` or
 backend not listed above is an `INVALID_ARGUMENT`.
 
 "Model's own" is the sampler a native `.litertlm` file ships, else the defaults
-its family publishes (`SamplingParams.forModelType` in `flutter_edge_ai`). On
-`.litertlm` the first request after a model loads fixes the sampler for that
-loaded model (LiteRT-LM#2080): a later request with different values needs the
-model reloaded.
+its family publishes (`SamplingParams.forModelType` in `flutter_edge_ai`).
+Native `.litertlm` takes each request's own values on the CPU and the GPU
+(`flutter_edge_ai_litertlm` 1.22.0, LiteRT-LM 0.20) and decodes greedily on the
+NPU; on web `.litertlm` the first request after a model loads fixes the sampler
+for that loaded model (LiteRT-LM#2080): a later request with different values
+needs the model reloaded.
 
 ## Streaming
 

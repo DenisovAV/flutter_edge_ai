@@ -3,9 +3,10 @@
 
 The dispatch compiles against QAIRT's headers only (@qairt//:qnn_lib_headers in
 LiteRT's dispatch BUILD), but LiteRT's repository rule downloads the whole SDK
-zip — 2.6 GB, ~6 GB unpacked, more than a hosted arm64 runner can spare beside
-a Bazel build of LiteRT. This reads the zip's central directory and the wanted
-entries with HTTP range requests (~5 MB) and writes them out as an SDK root
+zip — 3.0 GB, ~7.7 GB unpacked (2.52.0.261104), more than a hosted arm64
+runner can spare beside a Bazel build of LiteRT. This reads the zip's central
+directory and the wanted entries with HTTP range requests (~5 MB) and writes
+them out as an SDK root
 that LITERT_QAIRT_SDK can point at:
 
   include/QNN/**                 what the dispatch compiles against

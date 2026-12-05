@@ -21,6 +21,7 @@ import 'check.dart';
 import 'dart_names.dart';
 import 'evidence.dart';
 import 'pub_dev.dart';
+import 'target.dart';
 
 const backends = ['gpu', 'cpu', 'npu'];
 
@@ -682,7 +683,8 @@ String modelsJson(SiteInputs inputs, List<Entry> entries) {
     if (a['gated'] != null) 'gated': a['gated'],
   };
   final json = {
-    'schema_version': 1,
+    // 2: `target` and `user_define` replaced `npu`.
+    'schema_version': 2,
     'packages': {
       for (final MapEntry(:key, :value) in inputs.shipped.entries) key: value,
     },
@@ -717,7 +719,8 @@ String modelsJson(SiteInputs inputs, List<Entry> entries) {
                     for (final f in files.cast<Map<String, Object?>>())
                       artifact(f),
                   ],
-                if (v['npu'] != null) 'npu': v['npu'],
+                'target': targetOf(v),
+                if (userDefineOf(v) case final define?) 'user_define': define,
                 if (v['web_bundle'] == true) 'web_bundle': true,
                 if (v['fixed_max_tokens'] != null)
                   'fixed_max_tokens': v['fixed_max_tokens'],
@@ -830,8 +833,34 @@ List<String> _capabilitiesOf(Entry e, Map<String, Object?> v) {
 }
 
 /// The line that installs variant [slug] of [e] from its package's catalog.
-String installSnippet(Entry e, String slug) {
+///
+/// [userDefine], the build's [offeredUserDefine], goes in a trailing comment,
+/// so the copied line carries it.
+String installSnippet(Entry e, String slug, {String? userDefine}) {
   final ref = '${dartMemberName(e.id)}.${dartMemberName(slug)}';
+  final needs = switch (userDefine) {
+    final define? => ' // ${needsUserDefine(define, code: false)}',
+    null => '',
+  };
+  return '${_installCall(e, ref)}$needs';
+}
+
+/// The `litertlm_dart` user_define the site tells an app to set for [v]:
+/// its [userDefineOf], for a build that is offered (not withheld) and runs
+/// somewhere ([byHost], its cells, has one that is not refused). A build
+/// refused everywhere needs nothing.
+String? offeredUserDefine(
+  Map<String, Object?> v,
+  Map<String, Map<String, Cell>> byHost,
+) {
+  if (v['withhold'] != null) return null;
+  final runs = byHost.values.any(
+    (byBackend) => byBackend.values.any((c) => c.status != 'refused'),
+  );
+  return runs ? userDefineOf(v) : null;
+}
+
+String _installCall(Entry e, String ref) {
   return switch (e.data['kind']) {
     'llm' =>
       'await FlutterEdgeAi.installModelFromCatalog(LiteRtLmModels.$ref).install();',
@@ -843,6 +872,11 @@ String installSnippet(Entry e, String slug) {
       'await FlutterEdgeAi.installTts().fromCatalog(LiteRtSpeechModels.$ref).install();',
   };
 }
+
+/// [needsUserDefine] as HTML: the define in `<code>`.
+String _needsHtml(String define) => _h(
+  needsUserDefine(define),
+).replaceFirstMapped(RegExp('`([^`]*)`'), (m) => '<code>${m[1]}</code>');
 
 /// [text] escaped for HTML text and double-quoted attribute values.
 String _h(Object? text) => '$text'
@@ -1111,6 +1145,7 @@ void _buildRow(
     if (v['npu'] case final Map npu)
       '<span class="rg-tag">NPU · ${_h(_vendorNames[npu['vendor']] ?? npu['vendor'])} '
           '${_h('${npu['soc']}'.replaceFirst('Tensor_', '').replaceAll('_', ' '))}</span>',
+    if (v['gpu_artisan'] == true) '<span class="rg-tag">GPU_ARTISAN</span>',
     if (v['web_bundle'] == true) '<span class="rg-tag">Web export</span>',
     if (v['fixed_max_tokens'] != null)
       '<span class="rg-tag">context ${v['fixed_max_tokens']}</span>',
@@ -1152,7 +1187,9 @@ void _buildRow(
   );
   w('<div class="rg-vb">');
   if (!withheld) {
-    final snippet = _h(installSnippet(e, slug));
+    final snippet = _h(
+      installSnippet(e, slug, userDefine: offeredUserDefine(v, byHost)),
+    );
     w(
       '<div class="rg-snip"><code>$snippet</code>'
       '<button type="button" class="rg-copy" data-copy="$snippet" hidden>Copy</button></div>',
@@ -1183,6 +1220,15 @@ void _buildRow(
       '<div><dt>NPU</dt><dd>${_h(_vendorNames[npu['vendor']] ?? npu['vendor'])}, '
       '<code>${_h(npu['soc'])}</code></dd></div>',
     );
+  }
+  if (v['gpu_artisan'] == true) {
+    w(
+      '<div><dt>GPU</dt><dd>GPU_ARTISAN: Google\'s prebuilt LiteRT-LM '
+      'library, the GPU only</dd></div>',
+    );
+  }
+  if (offeredUserDefine(v, byHost) case final define?) {
+    w('<div><dt>setup</dt><dd>${_needsHtml(define)}</dd></div>');
   }
   if (v['fixed_max_tokens'] != null) {
     w(
@@ -1374,6 +1420,25 @@ String llmPlatformsBlock(SiteInputs inputs, List<Entry> entries) {
     }
     row.write(' ${gated ? 'yes' : 'no'} |');
     out.writeln(row);
+  }
+  // The builds an app must opt into in its pubspec.
+  final needs = [
+    for (final e in entries)
+      if (e.data['kind'] == 'llm')
+        for (final v
+            in (e.data['variants']! as List).cast<Map<String, Object?>>())
+          if (offeredUserDefine(v, all['${e.id}/${v['slug']}']!)
+              case final define?)
+            '- [${e.data['display_name']}](/docs/registry#${e.id}) '
+                '`${v['slug']}`: ${needsUserDefine(define)}',
+  ];
+  if (needs.isNotEmpty) {
+    out
+      ..writeln()
+      ..writeln('Builds that need a `litertlm_dart` user_define:')
+      ..writeln()
+      ..writeAll(needs, '\n')
+      ..writeln();
   }
   return out.toString().trimRight();
 }

@@ -18,7 +18,7 @@ dependencies:
   flutter_edge_ai: ^2.8.0                      # Core — always required (no engine on its own)
 
   # Inference engines — add at least one:
-  flutter_edge_ai_litertlm: ^1.22.2            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
+  flutter_edge_ai_litertlm: ^1.23.0            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
   flutter_edge_ai_mediapipe: ^1.3.1            # .task / .bin models (MediaPipe; mobile + web)
   flutter_edge_ai_builtin_ai: ^0.4.3           # OS system models — Gemini Nano (Android) / Apple FM (iOS 26+/macOS 26+) / Windows AI Foundry / Chrome Prompt API (Web)
   flutter_edge_ai_onnx: ^0.10.1                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
@@ -34,7 +34,7 @@ dependencies:
   # flutter_edge_ai_any: ^0.1.0             # experimental: any-sync store synced between a user's devices; native only, LAN for now
 
   # Optional — on-device speech (STT + TTS):
-  flutter_edge_ai_speech: ^0.7.0               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop
+  flutter_edge_ai_speech: ^0.7.1               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop
 
   # Optional — on-device agent skills:
   flutter_edge_ai_agent: ^0.4.4                # agent skills the model runs itself (text / JS / native-intent / MCP)
@@ -211,8 +211,10 @@ default since Flutter 3.44 (opt-in before that), and an SPM-only app has no `Pod
 Flutter 3.47+ creates (and migrates) apps at iOS 15.0; on 3.44.x the template is 13.0 — set **iOS
 Deployment Target** on the Runner target in Xcode, or the build fails with `requires
 minimum platform version 15.0 … but this target supports 13.0`. Neither iOS nor
-macOS needs a Podfile step with Swift Package Manager on; macOS with it off
-does — see [Desktop → macOS](/docs/desktop#macos).
+macOS needs a Podfile step, with Swift Package Manager on or off; a macOS
+Podfile that still carries the old `[flutter_gemma] Setup LiteRT-LM macOS`
+block keeps building and the block can be removed (an older inline variant
+fails; see [Desktop → macOS](/docs/desktop#macos)).
 `flutter_edge_ai_mediapipe` ships no `Package.swift`, so an app using it also gets a
 `Podfile`; set the platform there as well:
 
@@ -269,11 +271,13 @@ use_frameworks! :linkage => :static
 
 <Info>
 
-No host-side `Podfile` `post_install` is required on iOS — flutter_edge_ai patches
-the upstream LiteRT-LM `dlopen` path to use
-`@executable_path/Frameworks/<X>.framework/<X>` so dyld resolves Metal
-accelerators directly through the Native-Assets-bundled framework. This also
-keeps `Runner.app/Frameworks/` App-Store-clean (fixes ITMS-90432).
+No host-side `Podfile` `post_install` is required on iOS. Since
+`native-v0.20.0` the Metal accelerator is linked into `libLiteRtLm`, and the
+iOS archive ships only `libLiteRtLm` and `libStreamProxy`, as frameworks
+bundled by Native Assets; no accelerator is opened by name. With
+`gpu_artisan: true`, Google's library is bundled as one more framework,
+`LiteRtLmArtisan`, opened by its full `@executable_path/Frameworks/…` path.
+`Runner.app/Frameworks/` holds no dylib symlinks (ITMS-90432).
 
 </Info>
 
@@ -538,7 +542,9 @@ module is loaded locally:
 Copy the four files again after every `flutter_edge_ai_litertlm` upgrade: 1.13.0
 changed the bundle's API, and a copy from an earlier version fails
 `getActiveEmbedder()` with an `EmbeddingLoadException` that names
-`litert_embeddings.js`. These four files serve `.tflite` embedding models;
+`litert_embeddings.js`. 1.23.0 changed it again (WebGPU at fp32): a copy from
+1.20.0 to 1.22.2 loads without an error and returns NaN or zero vectors on
+WebGPU. These four files serve `.tflite` embedding models;
 EmbeddingGemma 2 `.litertlm` embedders (flutter_edge_ai_litertlm 1.13.1+) need
 none of them, only the `@litert-lm/core` module script above
 (`window.litertLm = m;`).

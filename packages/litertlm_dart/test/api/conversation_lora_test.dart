@@ -137,6 +137,43 @@ void main() {
     await lora.close();
   });
 
+  test('a LoRA adapter on GPU_ARTISAN is refused by name before any native '
+      'call, also on a model with LoRA inputs', () async {
+    final client = _LoraClient()..libraryForTest = LiteRtLmLibrary.gpuArtisan;
+    final engine = engineForTest(
+      client,
+      backing: OpenSessionBacking.virtual,
+      modelPath: loraModel,
+    );
+    await expectLater(
+      engine.createConversation(
+        ConversationConfig(loraConfig: LoraConfig(loraPath: adapter)),
+      ),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          gpuArtisanLoraRefusal,
+        ),
+      ),
+    );
+    await expectLater(
+      engine.createSession(
+        SessionConfig(loraConfig: LoraConfig(loraPath: adapter)),
+      ),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          gpuArtisanLoraRefusal,
+        ),
+      ),
+    );
+    expect(client.extras, isEmpty);
+    final plain = await engine.createConversation();
+    await plain.close();
+  });
+
   test('a file that is not there is refused before any native call', () async {
     final client = _LoraClient();
     final engine = engineForTest(

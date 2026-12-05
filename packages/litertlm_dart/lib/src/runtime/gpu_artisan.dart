@@ -138,6 +138,13 @@ const gpuArtisanToolChoiceRefusal =
     '(FAILED_PRECONDITION, measured with LiteRT-LM 0.20.1). Send the message '
     'without a tool choice, or with ToolChoice.auto().';
 
+/// Why a LoRA adapter is refused on a GPU_ARTISAN engine.
+const gpuArtisanLoraRefusal =
+    'LoRA is not supported on GPU_ARTISAN: Google\'s prebuilt library does '
+    'not carry this package\'s text LoRA support (patch_c_api.sh section 33). '
+    'Load a bundle built for the CPU or GPU CompiledModel backends to use a '
+    'LoRA adapter.';
+
 const _gpuArtisanHead =
     'This model is a GPU_ARTISAN build (its text model is a '
     '$gpuArtisanSectionType section): it runs only on LiteRT-LM\'s GPU '

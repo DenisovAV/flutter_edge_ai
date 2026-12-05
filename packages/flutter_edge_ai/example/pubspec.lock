@@ -308,7 +308,7 @@ packages:
       path: "../../flutter_edge_ai_litertlm"
       relative: true
     source: path
-    version: "1.22.2"
+    version: "1.23.0"
   flutter_edge_ai_mediapipe:
     dependency: "direct main"
     description:
@@ -343,7 +343,7 @@ packages:
       path: "../../flutter_edge_ai_speech"
       relative: true
     source: path
-    version: "0.7.0"
+    version: "0.7.1"
   flutter_edge_ai_sqlite:
     dependency: "direct main"
     description:
@@ -763,7 +763,7 @@ packages:
       path: "../../litertlm_dart"
       relative: true
     source: path
-    version: "0.20.0+4"
+    version: "0.20.1"
   logging:
     dependency: transitive
     description:

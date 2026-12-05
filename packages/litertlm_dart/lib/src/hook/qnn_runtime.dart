@@ -34,7 +34,8 @@ import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 /// E2B on a Galaxy S25 Ultra (SM8750) and EmbeddingGemma 2 on a Galaxy S24
 /// (SM8650), S25 Ultra and S26+ (SM8850), each with the same outputs as
 /// native-v0.19.1-c on QNN 2.50.0. native-v0.20.1's dispatch (built against
-/// LiteRT's own QAIRT 2.52.0.261104) is not run on a phone yet.
+/// LiteRT's own QAIRT 2.52.0.261104) ran Gemma 4 E2B `_qualcomm_sm8750` on
+/// the NPU of a DDP Galaxy S25 Ultra, 2026-12-04 and 2026-12-05 (UTC).
 const qnnRuntimeVersion = '2.52.0';
 
 /// SHA256 of `qnn-runtime-2.52.0.aar` as published on Maven Central (its SHA1

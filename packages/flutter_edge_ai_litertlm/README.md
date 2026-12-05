@@ -46,7 +46,7 @@ other engines (e.g. `MediaPipeEngine` from `flutter_edge_ai_mediapipe`) if your 
 uses both formats.
 
 Depend on both packages (`flutter_edge_ai: ^2.8.0`,
-`flutter_edge_ai_litertlm: ^1.22.2`) and install `.litertlm` files with
+`flutter_edge_ai_litertlm: ^1.23.0`) and install `.litertlm` files with
 `fileType: ModelFileType.litertlm`: `installModel` defaults to
 `ModelFileType.task`, which routes the file to MediaPipe.
 
@@ -214,9 +214,10 @@ per-message choice, so `required` does not reach Gemma 4 there.
 Natively, a session's `loraPath` (`openSession`, `openChat`) is a `.tflite`
 LoRA adapter for a `.litertlm` exported with LoRA input signatures
 (LiteRT-LM's LoRA Colab, step 3); sessions without it on the same model run
-the base weights. A file that is not there, a model without LoRA inputs and
-the NPU are refused by name before the session opens; the web takes no
-adapter (`UnsupportedError`). An adapter installed with `withLora…` is not
+the base weights. A file that is not there, a model without LoRA inputs, the
+NPU and GPU_ARTISAN bundles (litert-community's native `*-gpu.litertlm`) are
+refused by name before the session opens; the web takes no adapter
+(`UnsupportedError`). An adapter installed with `withLora…` is not
 applied by itself. Measured on macOS, CPU and
 Metal, with the FunctionGemma 270M LoRA of LiteRT-LM's Colab: the adapter
 turns "Turn on the living room lights" into the fine-tuned
@@ -1139,7 +1140,7 @@ Native platforms need no web setup.
 | Windows  | ✅ FFI on x64 (CPU + GPU via DirectX 12 + Intel NPU); ARM64 has no native archive, see [Troubleshooting](#windows-arm64-litert-lm-inference-is-not-available) |
 | Web      | ⚠️ early preview via `@litert-lm/core` 0.20.0 (CDN; LLM text, images and audio with Gemma 4 E2B's GPU export; EmbeddingGemma 2 text, images and audio on WebGPU) |
 
-The native library (`native-v0.20.0-a`, LiteRT-LM v0.20.0) is fetched at build
+The native library (`native-v0.20.1`, LiteRT-LM v0.20.1) is fetched at build
 time by `hook/build.dart` from a SHA256-verified GitHub release. The app still
 needs its platform setup: Android `minSdk 30`, iOS 15.0 and the memory
 entitlements, and macOS 14.0. Since 1.22.0 macOS needs no companion
@@ -1163,7 +1164,8 @@ on a PC without one, and what LiteRT does then is not measured.
 
 Intel's Gemma 4 12B for Panther Lake needs 1.17.0: its NPU blobs carry metadata
 2.7, which the OpenVINO 2026.3 of earlier releases refuses; 1.17.0 ships
-OpenVINO 2026.4.1. A bundle whose NPU blobs carry no weights makes the dispatch
+OpenVINO 2026.4.1, and from 1.23.0 (`native-v0.20.1`) the stack is OpenVINO
+2026.5.0 rc1. A bundle whose NPU blobs carry no weights makes the dispatch
 copy them to `%TEMP%\litert_ov_bank_<hex>.bin` at every load (5.55 GB for the
 12B); from 1.17.0 the next Intel NPU load deletes the banks an exited 1.17.0
 app left behind, and banks no app claimed (an older release, the LiteRT-LM CLI)
@@ -1369,6 +1371,47 @@ It reads the header and a few hundred bytes per compiled section, never the
 weights. A file that is not a `.litertlm` container, of another container
 version, or with an unreadable header throws `LiteRtLmBundleException`.
 
+### GPU_ARTISAN bundles (`*-gpu.litertlm`, opt-in)
+
+litert-community's `*-gpu.litertlm` builds (Gemma 4 E2B, E4B and 26B A4B:
+`LiteRtLmModels.gemma4E2bIt.gpu`, `gemma4E4bIt.gpu`, `gemma4_26bA4bIt.gpu`)
+carry a `tf_lite_artisan_text_decoder`, which only LiteRT-LM's GPU artisan
+executor runs. That executor is not in LiteRT-LM's open source; Google ships it
+in the prebuilt LiteRT-LM library of each release. An app opts in to bundling
+that library in its own `pubspec.yaml` (the workspace root's if the app is a
+workspace member):
+
+```
+hooks:
+  user_defines:
+    litertlm_dart:
+      gpu_artisan: true
+```
+
+Such a bundle then loads through Google's library, on `PreferredBackend.gpu`
+only (CPU and NPU are refused by name), on Android arm64, iOS, macOS arm64,
+Linux x64/arm64 (not run on Linux yet) and Windows x64; every other bundle
+stays on this package's build, and both can be open in one process. Without the
+define the load is refused with the line to add. On it:
+
+- a tool choice other than `auto` is refused;
+- response formats (structured output) are refused: Google's library reports
+  no turn end, so a reply cut short cannot be told from a complete one;
+- `createDecider` is refused (its option scoring is not checked there);
+- a LoRA adapter is refused;
+- a stopped turn is rebuilt from the history instead of rewound, and Gemma 4's
+  float32 rule above 2,048 tokens is not applied.
+
+The native E2B and E4B `.gpu` files have no vision or audio encoder; the 26B is
+16.4 GB, a desktop model in practice. On the web none of this applies:
+`@litert-lm/core` runs Gemma 4's GPU exports itself, with no define, and the
+web E2B export (`gemma4E2bIt.webGpu`, 2.34 GB) has images and audio. On macOS a
+host `flutter test` (no `-d`) of an app with the define fails at the
+native-assets build (`install_name_tool`); run host tests without it. Google's
+licence and notices ship in `litertlm_dart`'s `NOTICES`. Details:
+[`litertlm_dart`'s README](https://pub.dev/packages/litertlm_dart#build-options),
+"Build options".
+
 ### Google Tensor NPU on Android (opt-in)
 
 A bundle compiled for a Tensor NPU (`…_Google_Tensor_G5.litertlm`,
@@ -1470,13 +1513,13 @@ Put it in the pubspec of the app you build. If that app is a member of a pub
 workspace, put it in the workspace root's pubspec instead; pub ignores
 `user_defines` anywhere else.
 
-With the flag set, the build hook downloads `com.qualcomm.qti:qnn-runtime:2.50.0`
+With the flag set, the build hook downloads `com.qualcomm.qti:qnn-runtime:2.52.0`
 from Maven Central once, checks its SHA-256, raises the Hexagon libraries'
 page alignment to the 16 KB Google Play requires, and bundles the ten QNN
-libraries into the Android app: about 22 MB more to download and 83 MB more
+libraries into the Android app: about 23 MB more to download and 90 MB more
 installed (one blob per Hexagon generation, V73 to V81). The first NPU run
 copies them out of the APK once more, because the DSP loads them from files,
-so a phone that uses the NPU holds about 166 MB of them. Setting the
+so a phone that uses the NPU holds about 180 MB of them. Setting the
 flag means accepting Qualcomm's AI Stack License, the `LICENSE.pdf` the hook
 prints the path of. Its notices are in `litertlm_dart`'s `NOTICES` (the package
 whose hook bundles them), so they reach your app's licence page.
@@ -1490,7 +1533,7 @@ hooks:
     litertlm_dart:
       qualcomm_npu: true
       qualcomm_npu_maven_url: https://maven.example.com/maven2
-      # or: qualcomm_npu_aar: third_party/qnn-runtime-2.50.0.aar
+      # or: qualcomm_npu_aar: third_party/qnn-runtime-2.52.0.aar
 ```
 
 `qualcomm_npu_aar` is resolved against the pubspec that declares it and must be
@@ -1510,17 +1553,17 @@ the registry lists such bundles for the QCS8275 only
 (https://flutteredge.ai/docs/registry). Qualcomm publishes no Maven artifact
 for Linux, so the hook reads
 the fourteen libraries it needs (libQnnHtp, libQnnSystem and a Stub/Skel pair
-per Hexagon version) out of Qualcomm's public QAIRT 2.50 SDK zip with HTTP range
-requests — about 32 MB of a 2.6 GB archive — checks each against a pinned
-SHA-256, and caches them; about 90 MB more installed. Offline, download
-`v2.50.0.260828.zip` yourself and point the hook at it:
+per Hexagon version) out of Qualcomm's public QAIRT 2.52 SDK zip with HTTP range
+requests — about 35 MB of a 3.0 GB archive — checks each against a pinned
+SHA-256, and caches them; about 92 MB more installed. Offline, download
+`v2.52.0.261104.zip` yourself and point the hook at it:
 
 ```yaml
 hooks:
   user_defines:
     litertlm_dart:
       qualcomm_npu: true
-      qualcomm_npu_qairt_zip: third_party/v2.50.0.260828.zip
+      qualcomm_npu_qairt_zip: third_party/v2.52.0.261104.zip
 ```
 
 On the board, Qualcomm's FastRPC library must be installed (`qcom-fastrpc1` on
@@ -1817,7 +1860,7 @@ package's `LiteRtEmbeddingBackend` and `flutter_edge_ai_speech` both use it
 through `litertlm_dart`. A stale Native-Assets cache after a
 native version bump can leave the library unbundled, surfacing as an opaque
 `dlopen` "no such file" on the first inference. The hook caches each release
-under its own tag (`<cache>/litertlm_dart/native/native-v0.20.0-a/<platform>`).
+under its own tag (`<cache>/litertlm_dart/native/native-v0.20.1/<platform>`).
 Fix with a clean rebuild:
 
 ```bash

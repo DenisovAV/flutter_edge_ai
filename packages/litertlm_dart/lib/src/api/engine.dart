@@ -34,7 +34,8 @@ import '../runtime/constrained_decoding_hosts.dart';
 import '../ffi/send_options.dart';
 import '../ffi/session_ffi.dart' show NativeSessionHandle;
 import '../runtime/errors.dart';
-import '../runtime/gpu_artisan.dart' show gpuArtisanToolChoiceRefusal;
+import '../runtime/gpu_artisan.dart'
+    show gpuArtisanLoraRefusal, gpuArtisanToolChoiceRefusal;
 import '../runtime/litert_lm_log_level.dart';
 import '../runtime/load_errors.dart'
     show LibraryLoadFailure, LiteRtLmLibraryException;
@@ -1183,8 +1184,10 @@ final class Engine {
   }
 
   /// Refuses [lora] before any native call: on an NPU (LiteRT-LM's NPU
-  /// executor takes no adapter), an audio adapter on an engine that loaded
-  /// no audio encoder, for a file that is not there, and on a model whose
+  /// executor takes no adapter), on GPU_ARTISAN (Google's library does not
+  /// carry this package's text LoRA support), an audio adapter on an engine
+  /// that loaded no audio encoder, for a file that is not there, and on a
+  /// model whose
   /// `decode` signature has no LoRA inputs (LiteRT-LM would take the adapter
   /// and leave it without effect).
   Future<void> _checkLora(LoraConfig lora) async {
@@ -1193,6 +1196,9 @@ final class Engine {
         'LoRA adapters are not supported on the NPU: LiteRT-LM\'s NPU '
         'executor refuses them. Load the model on the CPU or the GPU.',
       );
+    }
+    if (_client.library == LiteRtLmLibrary.gpuArtisan) {
+      throw UnsupportedError(gpuArtisanLoraRefusal);
     }
     if (lora.audioLoraPath != null) {
       final info = bundleInfo;

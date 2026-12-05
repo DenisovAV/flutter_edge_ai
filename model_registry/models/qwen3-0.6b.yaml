@@ -70,9 +70,10 @@ variants:
     sha256: cc87c8a3df6eb680266a385c22fc3e867824495ff676583716ebe77e6ddd6c97
     size: 1202913280
     install_filename: Qwen3-0.6B.mediatek.mt6993.litertlm
-  npu:
-    vendor: mediatek
-    soc: mt6993
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6993
   fixed_max_tokens: 4096
   runtime:
     preferred_backend: npu

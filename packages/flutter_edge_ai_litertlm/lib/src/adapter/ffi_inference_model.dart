@@ -23,6 +23,7 @@ import 'package:litertlm_dart/internal_io.dart'
         engineFiltersChannelContent,
         engineNoRewindReason,
         engineRunsGpuArtisan,
+        gpuArtisanLoraRefusal,
         isReleaseBuild,
         messageRawJson,
         runtimeLog;
@@ -790,14 +791,17 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
   }
 
   /// The checks of a session's [loraPath] that need no engine call, as
-  /// litertlm_dart makes them: no adapter on the NPU, and a file that is
-  /// there.
+  /// litertlm_dart makes them: no adapter on the NPU or GPU_ARTISAN, and a
+  /// file that is there.
   void _checkLoraPath(String loraPath) {
     if (activeBackend == PreferredBackend.npu) {
       throw UnsupportedError(
         'LoRA adapters are not supported on the NPU: LiteRT-LM\'s NPU '
         'executor refuses them. Load the model on the CPU or the GPU.',
       );
+    }
+    if (engineRunsGpuArtisan(engine)) {
+      throw UnsupportedError(gpuArtisanLoraRefusal);
     }
     if (loraPath.isEmpty || !File(loraPath).existsSync()) {
       throw ArgumentError.value(loraPath, 'loraPath', 'is not a file');

@@ -38,9 +38,10 @@ variants:
     sha256: 99e6a35b824b4f7ad4f7c7f20c59ba380aa90e0b4442aadfee3674230c6c7cca
     size: 895008768
     install_filename: embeddinggemma-2-740m_MediaTek_MT6991__rev-24d962e906c7.litertlm
-  npu:
-    vendor: mediatek
-    soc: mt6991
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6991
   rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-mt6991
   image_rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-mt6991-vis140
   dimension: 768
@@ -55,9 +56,10 @@ variants:
     sha256: ed2a2554bfb6d7abcafd0e9e36ee2f8d7de82888e7ed0fc52dd144e65b171742
     size: 864681984
     install_filename: embeddinggemma-2-740m_MediaTek_MT6993__rev-24d962e906c7.litertlm
-  npu:
-    vendor: mediatek
-    soc: mt6993
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6993
   rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-mt6993
   image_rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-mt6993-vis140
   dimension: 768
@@ -72,9 +74,10 @@ variants:
     sha256: 7cdcd24f08947aa9ad46d6e4d43caa4ee8b146d3c37d7c51248302b56902ae51
     size: 856410804
     install_filename: embeddinggemma-2-740m_Intel_PTL__rev-24d962e906c7.litertlm
-  npu:
-    vendor: intel
-    soc: PTL
+  target:
+    npu:
+      vendor: intel
+      soc: PTL
   rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-ptl
   image_rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-ptl-vis140
   dimension: 768
@@ -89,9 +92,10 @@ variants:
     sha256: 4d99a14e63e01cd2947961a1b4939395ad50d3a101a411e05f8397f4a80dbd80
     size: 562888704
     install_filename: embeddinggemma-2-740m_Qualcomm_QCS8275__rev-24d962e906c7.litertlm
-  npu:
-    vendor: qualcomm
-    soc: QCS8275
+  target:
+    npu:
+      vendor: qualcomm
+      soc: QCS8275
   rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-qcs8275
   image_rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-qcs8275-vis140
   dimension: 768
@@ -106,9 +110,10 @@ variants:
     sha256: 802686a865fd7350f2ce4b6fa17ce02a411f56b5b508ec2bd8cb7310b2db82e6
     size: 562905088
     install_filename: embeddinggemma-2-740m_Qualcomm_SM8550__rev-24d962e906c7.litertlm
-  npu:
-    vendor: qualcomm
-    soc: SM8550
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8550
   rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-sm8550
   image_rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-sm8550-vis140
   dimension: 768
@@ -123,9 +128,10 @@ variants:
     sha256: 3b8a18c6d043b8132c4eda45611296e1ae455ada82cda8b591ec0ca141e041c5
     size: 562659328
     install_filename: embeddinggemma-2-740m_Qualcomm_SM8650__rev-24d962e906c7.litertlm
-  npu:
-    vendor: qualcomm
-    soc: SM8650
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8650
   rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-sm8650
   image_rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-sm8650-vis140
   dimension: 768
@@ -140,9 +146,10 @@ variants:
     sha256: ac1973c0195dc6e28a621651f2f5e04d35fdc7a7b11cdbbe94f29f5dccb57996
     size: 543522816
     install_filename: embeddinggemma-2-740m_Qualcomm_SM8750__rev-24d962e906c7.litertlm
-  npu:
-    vendor: qualcomm
-    soc: SM8750
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8750
   rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-sm8750
   image_rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-sm8750-vis140
   dimension: 768
@@ -157,9 +164,10 @@ variants:
     sha256: 19f6e8db6aa74b116d1c558c862ee131f60ce093576d3c8dd1898f656ca8080b
     size: 559448064
     install_filename: embeddinggemma-2-740m_Qualcomm_SM8850__rev-24d962e906c7.litertlm
-  npu:
-    vendor: qualcomm
-    soc: SM8850
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8850
   rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-sm8850
   image_rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-sm8850-vis140
   dimension: 768
@@ -176,9 +184,10 @@ variants:
     sha256: 5b53d76c2c7c66d2dc6230ff158ea0033ac5939ac7cfcf827c3a22cdfc742a5e
     size: 657656500
     install_filename: embeddinggemma-2-740m_Google_Tensor_G5__rev-24d962e906c7.litertlm
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G5
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G5
   rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-tensor_g5
   image_rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-tensor_g5-vis140
   dimension: 768
@@ -193,9 +202,10 @@ variants:
     sha256: ed0e4f413e705946eda544078d8bf5acf10fe5aee2946451c81919a1f59665e7
     size: 615713460
     install_filename: embeddinggemma-2-740m_Google_Tensor_G6__rev-24d962e906c7.litertlm
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G6
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G6
   rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-tensor_g6
   image_rag_profile_id: embeddinggemma2-litertlm-text-4410a540ce75-prefix-v1-npu-tensor_g6-vis140
   dimension: 768

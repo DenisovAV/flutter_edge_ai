@@ -1,6 +1,6 @@
 name: flutter_edge_ai_litertlm
 description: "LiteRT-LM (.litertlm) engine for flutter_edge_ai: dart:ffi on 5 native platforms plus web, CPU/GPU/NPU, and the LiteRT embedding backend."
-version: 1.22.2
+version: 1.23.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_litertlm
 topics: [gemma, llm, litert, on-device, ffi]
@@ -52,7 +52,7 @@ dependencies:
   # The LiteRT-LM runtime and its build hook (libLiteRtLm and the NPU
   # stacks). Pinned exactly: this adapter reads litertlm_dart's internal
   # libraries, which carry no compatibility promise between releases.
-  litertlm_dart: 0.20.0+4
+  litertlm_dart: 0.20.1
   ffi: ^2.1.0
   mutex: ^3.1.0
   crypto: ^3.0.6

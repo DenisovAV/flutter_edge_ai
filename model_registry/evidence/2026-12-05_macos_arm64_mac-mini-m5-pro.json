@@ -1,0 +1,61 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-05",
+  "host": "macos_arm64",
+  "device": "Mac mini M5 Pro",
+  "commit": "c52db9387478b33cf14f13b3bed2b46446bfe0ad",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.0",
+    "flutter_edge_ai_speech": "0.7.1",
+    "litertlm_dart": "0.20.1"
+  },
+  "native": "ef016f63cdfb921edfa4f050d60a677fcfd1a48780620e579750778733a3d46c",
+  "log_sha256": "d0a9a25c6fcf485ff64d0a813a6159b271e87c5b999883d510a424900effe4e8",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "functiongemma-270m-it/generic": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "tool call",
+        "tool call across sessions",
+        "vision"
+      ],
+      "gpu": [
+        "text",
+        "tool call",
+        "tool call across sessions"
+      ]
+    },
+    "matcha-tts/bundle": {
+      "cpu": [
+        "synthesizes within the golden tolerance"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

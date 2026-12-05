@@ -4,10 +4,11 @@
 // inside an application), so the same rule: this package never ships the QNN
 // runtime; an app that sets `qualcomm_npu: true` gets it at build time. Linux
 // has no Maven artifact, so the source is Qualcomm's public QAIRT SDK zip —
-// 2.6 GB, of which the fourteen libraries a Linux app needs are ~30 MB
-// compressed. The zip is read with HTTP range requests (its central directory,
-// then those entries), never downloaded whole, and every library is checked
-// against a SHA-256 pinned here.
+// 3.0 GB (2.52.0.261104). The zip is read with HTTP range requests (its
+// central directory, then the entries of the fourteen libraries a Linux app
+// needs and two notices: 35.1 MB in 34 requests, measured 2026-12-05), never
+// downloaded whole, and every library is checked against a SHA-256 pinned
+// here.
 //
 // Everything here works on bytes, files and an injected reader, with no hook
 // types, so it can be unit-tested without running a build.
@@ -161,7 +162,7 @@ fetchQairtFiles(ReadAtAsync readAt) async => qairtFilesFrom(
 ///
 /// Every answer must be `206` with a `Content-Range` naming exactly the
 /// requested bytes of a file of [expectedLength] — a server that ignores the
-/// range would otherwise start sending 2.6 GB, and one serving a different
+/// range would otherwise start sending 3.0 GB, and one serving a different
 /// file must not get as far as a checksum. Redirects are followed here rather
 /// than by [HttpClient], once, so every later range goes straight to where the
 /// file is. Transient failures (network, 429, 5xx) are retried with backoff.

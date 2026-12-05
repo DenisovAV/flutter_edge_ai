@@ -1,0 +1,66 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-05",
+  "host": "windows_x64",
+  "device": "Lunar Lake Core Ultra 7 258V",
+  "commit": "c52db9387478b33cf14f13b3bed2b46446bfe0ad",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.0",
+    "flutter_edge_ai_speech": "0.7.1",
+    "litertlm_dart": "0.20.1"
+  },
+  "native": "4667ca8f09903bb9f85ff53590176ada78f9956a88d666adae181b9963c2cc2d",
+  "log_sha256": "46f0e3823a7372c7be984fb878fa9922915469f5254a4513786f2e1e17a87cc3",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "functiongemma-270m-it/generic": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "tool call",
+        "tool call across sessions",
+        "vision"
+      ],
+      "gpu": [
+        "text",
+        "tool call",
+        "tool call across sessions"
+      ]
+    },
+    "gemma-4-e2b-it/npu-lnl": {
+      "npu": [
+        "deterministic text"
+      ]
+    },
+    "matcha-tts/bundle": {
+      "cpu": [
+        "synthesizes within the golden tolerance"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

@@ -28,8 +28,8 @@ Map<String, Object?> _file(String path) => {
 };
 
 /// One LLM: a generic build, a web export, a Qualcomm build, a MediaTek
-/// build, a build withheld from the release, a withheld web export, and a build
-/// whose GPU is withheld.
+/// build, a build withheld from the release, a withheld web export, a build
+/// whose GPU is withheld, and a GPU_ARTISAN build.
 Entry _llm() => Entry('models/tiny.yaml', {
   'id': 'tiny',
   'kind': 'llm',
@@ -77,6 +77,7 @@ Entry _llm() => Entry('models/tiny.yaml', {
       },
       'file': _file('tiny-cpu.litertlm'),
     },
+    {'slug': 'gpu', 'gpu_artisan': true, 'file': _file('tiny-gpu.litertlm')},
   ],
 });
 
@@ -120,6 +121,12 @@ const _snapshot = {
       'android_arm64': ['cpu'],
       'macos_arm64': ['cpu'],
       'linux_arm64': ['cpu'],
+      'web': <String>[],
+    },
+    'tiny/gpu': {
+      'android_arm64': <String>[],
+      'macos_arm64': ['gpu'],
+      'linux_arm64': <String>[],
       'web': <String>[],
     },
   },
@@ -661,6 +668,117 @@ void main() {
         ]),
       );
       expect(cells['Android'], 'GPU&nbsp;⚪ CPU&nbsp;⚪');
+    });
+  });
+
+  group('target', () {
+    const needs = 'Needs `hooks: user_defines: litertlm_dart:';
+
+    test('models.json carries each build\'s target and user_define', () {
+      final problems = <Problem>[];
+      final json =
+          jsonDecode(modelsJson(_inputs('[]', problems), [_llm()]))
+              as Map<String, Object?>;
+      // 2: `target` and `user_define` replaced `npu`.
+      expect(json['schema_version'], 2);
+      final variants = {
+        for (final v
+            in ((json['models']! as List).single as Map)['variants'] as List)
+          (v as Map)['slug']: v,
+      };
+      Object? field(String slug, String key) => variants[slug]![key];
+      expect(field('generic', 'target'), 'generic');
+      expect(variants['generic']!.containsKey('user_define'), isFalse);
+      expect(field('gpu', 'target'), {
+        'gpu': {'runtime': 'artisan'},
+      });
+      expect(field('gpu', 'user_define'), 'gpu_artisan');
+      expect(field('npu-sm8750', 'target'), {
+        'npu': {'vendor': 'qualcomm', 'soc': 'SM8750'},
+      });
+      expect(field('npu-sm8750', 'user_define'), 'qualcomm_npu');
+      expect(field('npu-mt6993', 'user_define'), 'mediatek_npu');
+      // `target` replaces the old `npu` field.
+      expect(variants.values.where((v) => v.containsKey('npu')), isEmpty);
+    });
+
+    test('a build that needs a user_define says so in its snippet, '
+        'without backticks', () {
+      final e = _llm();
+      expect(
+        installSnippet(e, 'gpu', userDefine: 'gpu_artisan'),
+        endsWith(
+          ' // Needs hooks: user_defines: litertlm_dart: gpu_artisan: true',
+        ),
+      );
+      expect(installSnippet(e, 'generic'), isNot(contains('//')));
+    });
+
+    test('only a build that is offered and runs somewhere needs a define', () {
+      final problems = <Problem>[];
+      final all = cells(_inputs('[]', problems), [_llm()]);
+      String? define(String slug) => offeredUserDefine(
+        (_llm().data['variants']! as List)
+            .cast<Map<String, Object?>>()
+            .firstWhere((v) => v['slug'] == slug),
+        all['tiny/$slug']!,
+      );
+      expect(define('gpu'), 'gpu_artisan');
+      expect(define('npu-sm8750'), 'qualcomm_npu');
+      // Refused on every host: the package runs it nowhere.
+      expect(define('npu-mt6993'), isNull);
+      expect(define('generic'), isNull);
+      // Withheld: offered nowhere, though its cells would run.
+      expect(
+        offeredUserDefine({
+          'gpu_artisan': true,
+          'withhold': {'reason': 'x', 'issue': 'https://x/9'},
+        }, all['tiny/gpu']!),
+        isNull,
+      );
+    });
+
+    test('the card names the user_define and the GPU runtime', () {
+      final problems = <Problem>[];
+      final page = registryPage(_inputs('[]', problems), [_llm()]);
+      expect(
+        page,
+        contains(
+          '<div><dt>setup</dt><dd>Needs <code>hooks: user_defines: '
+          'litertlm_dart: gpu_artisan: true</code></dd></div>',
+        ),
+      );
+      expect(page, contains('<span class="rg-tag">GPU_ARTISAN</span>'));
+      expect(
+        '<dt>setup</dt>'.allMatches(page),
+        hasLength(3),
+        reason:
+            'gpu, npu-sm8750 and npu-sm8650; npu-mt6993 is refused '
+            'everywhere',
+      );
+      expect(
+        page,
+        contains(
+          'install();'
+          ' // Needs hooks: user_defines: litertlm_dart: gpu_artisan: true'
+          '</code>',
+        ),
+      );
+      expect(page, isNot(contains('mediatek_npu')));
+    });
+
+    test('the models page lists the builds that need a user_define', () {
+      final problems = <Problem>[];
+      final block = llmPlatformsBlock(_inputs('[]', problems), [_llm()]);
+      final listed = block
+          .split('\n')
+          .where((l) => l.startsWith('- ['))
+          .toList();
+      expect(listed, [
+        '- [Tiny](/docs/registry#tiny) `npu-sm8750`: $needs qualcomm_npu: true`',
+        '- [Tiny](/docs/registry#tiny) `npu-sm8650`: $needs qualcomm_npu: true`',
+        '- [Tiny](/docs/registry#tiny) `gpu`: $needs gpu_artisan: true`',
+      ]);
     });
   });
 

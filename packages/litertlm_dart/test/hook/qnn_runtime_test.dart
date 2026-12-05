@@ -320,6 +320,10 @@ void main() {
         // The Android archive changes in libLiteRtLm.so alone; its Qualcomm
         // dispatch is 0.20.0's file, carried over unchanged (QAIRT 2.52.0).
         '0.20.0-a': '2.52.0',
+        // LiteRT-LM v0.20.1 (LiteRT 28e1e805): the Qualcomm dispatch is built
+        // against QAIRT 2.52.0.261104, the release of the Maven 2.52.0 runtime
+        // the hook fetches.
+        '0.20.1': '2.52.0',
       };
       const bundle = liteRtLmNativeVersion;
       expect(

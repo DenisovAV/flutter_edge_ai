@@ -1,0 +1,54 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-05",
+  "host": "android_arm64",
+  "device": "Galaxy S25 Ultra (pa3q-35, Adreno 830)",
+  "commit": "aa17ecc3bfe6fd88921643314daca1b8ece0d6ba",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.0",
+    "flutter_edge_ai_speech": "0.7.1",
+    "litertlm_dart": "0.20.1"
+  },
+  "native": "f8d74db846faddaf9a08327e946427f0a9d983d857de99a10e71691aad6f216c",
+  "log_sha256": "c4fccec39c49e26b027398ba8e79d3f4bb0f8e4ecc536f38862e5961a5715578",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "vision"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "gemma-4-e2b-it/npu-sm8750": {
+      "npu": [
+        "deterministic text"
+      ]
+    },
+    "matcha-tts/bundle": {
+      "cpu": [
+        "synthesizes within the golden tolerance"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

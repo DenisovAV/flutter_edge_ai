@@ -34,7 +34,7 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: '>=0.20.0 <0.20.1'
+  litertlm_dart: '>=0.20.1 <0.20.2'
 ```
 
 The version is the upstream LiteRT-LM version this package is built from:
@@ -47,10 +47,10 @@ This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.0, our build `native-v0.20.0-a` |
+| Native | LiteRT-LM 0.20.1, our build `native-v0.20.1` |
 | Web | `@litert-lm/core` 0.20.0 |
 
-`dart pub add litertlm_dart` writes `^0.20.0`, which for a 0.x
+`dart pub add litertlm_dart` writes `^0.20.1`, which for a 0.x
 version also takes later 0.20.x releases; those follow newer LiteRT-LM
 releases and may change the Dart API, so bound it at the next upstream patch,
 as above, to stay on one.
@@ -233,9 +233,9 @@ print(await branch.renderMessageIntoString(Message.user('Who am I?')));
 **A low-level session.** `Engine.createSession(SessionConfig)` is Kotlin's
 `Session`: `runPrefill` and `runDecode`, `generateContent` and
 `generateContentStream`, `cancelProcess` and `clone`, with no conversation's
-history or tool calls. It takes text only: LiteRT-LM 0.20.0 refuses raw media
-in a session ("Image must be preprocessed before being used in
-SessionAdvanced", measured on macOS), so an image or audio input is refused
+history or tool calls. It takes text only: LiteRT-LM refuses raw media in a
+session ("Image must be preprocessed before being used in
+SessionAdvanced", measured on macOS on LiteRT-LM 0.20.0), so an image or audio input is refused
 before native; send media through a conversation. `cancelProcess` ends the
 call in flight normally (a decode returns the text it had; the stream ends
 with what came) and ends the session: LiteRT-LM does not support reusing a
@@ -323,7 +323,9 @@ final base = await engine.createConversation(); // the same engine, no adapter
 
 Before the conversation is created, a file that is not there, a model whose
 `decode` signature has no LoRA inputs (LiteRT-LM would take the adapter and
-leave it without effect) and an NPU engine are refused; the web takes no
+leave it without effect), an NPU engine and a GPU_ARTISAN engine (Google's
+library does not carry this package's text LoRA support, section 33) are
+refused; the web takes no
 adapter. A conversation with an adapter always has its own native
 conversation. `EngineConfig.loraRank` / `audioLoraRank` are Swift's: LoRA on
 the CPU and the GPU needs no rank, and a rank above 0 is passed with
@@ -507,7 +509,8 @@ send goes without it, as in Kotlin and Swift, and the choice applies there),
 and must name tools the conversation has; otherwise it is an `ArgumentError`.
 With `ToolChoice.none` the model cannot call a tool, but may still write what
 a call would look like as text. Only Gemma 3, Gemma 3n, Gemma 4 and
-FunctionGemma bundles apply a choice other than `auto` in LiteRT-LM 0.20.0;
+FunctionGemma bundles apply a choice other than `auto` (measured on LiteRT-LM
+0.20.0);
 every other model family drops it, so there it is refused with an
 `UnsupportedError`, as is a bundle whose family cannot be read (measured: Qwen3
 0.6B refused, Gemma 4 E2B calls the tool under `required`). A tool response
@@ -803,7 +806,7 @@ API's numbers, as Swift's `BenchmarkInfo`.
 | Tool call streaming | `ConversationConfig.enableToolCallStreaming` (Swift) | the same, into `channels['tool_call']` |
 | Tool call ids | `ToolCall.id`, `Content.toolResponse(name:response:id:)` (Swift) | the same, `ToolCall.id`, `Content.toolResponse(name, response, id: ...)` |
 | Conversation state | `getTokenCount()`, `renderMessageIntoString`, `renderPrefaceIntoString` | the same names; where conversations share one native conversation by replay, an `UnsupportedError` |
-| Low-level session | `Engine.createSession(SessionConfig)`, `Session` (Kotlin) | the same, text only (LiteRT-LM 0.20.0 refuses raw media in a session); a cancelled session refuses later calls; refused on the PowerVR GPU and the MediaTek NPU; on the web no streaming |
+| Low-level session | `Engine.createSession(SessionConfig)`, `Session` (Kotlin) | the same, text only (raw media in a session refused, measured on LiteRT-LM 0.20.0); a cancelled session refuses later calls; refused on the PowerVR GPU and the MediaTek NPU; on the web no streaming |
 | Activation types | `FLOAT32`, `FLOAT16`, `INT16`, `INT8` | the same four; int16/int8 refused on the GPU for Gemma 4 and FunctionGemma (measured nonsense on Metal) and for EmbeddingGemma 2 (ran as float16) |
 | `Backend.GOOGLE_TENSOR` (Kotlin) | the `GOOGLE_TENSOR_ARTISAN` executor | refused: the open-source LiteRT-LM registers none; the Tensor NPU is `Backend.npu()` |
 | Custom `channels`, `prefillPrefaceOnInit` (Kotlin) | through Kotlin's JNI | not offered: LiteRT-LM's C API has no setter for either |
@@ -834,9 +837,17 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   built afterwards in the process, speech included, is built with it. Only
   the native log says so, one WARNING per retry
   (`Creating the engine again … OpenCL work groups are now limited to N work
-  items`); no API reports it.
+  items`); no API reports it. A GPU model loaded through the LiteRT C API
+  (speech, a `.tflite` embedder) gets no such retry yet: on an Adreno 610
+  (Galaxy A05s) it is refused at load. Use the CPU there; the retry comes
+  with `native-v0.20.1-a`.
+- **GPU caches after an upgrade:** the GPU program and weight caches are
+  keyed by a label of the native build, so the first GPU load of a model
+  after an upgrade to a build with other pins or GPU code (such as 0.20.0 →
+  0.20.1) rebuilds them once; later loads restore them.
 - **macOS and iOS:** nothing. The hook bundles `LiteRtLm` and
-  `StreamProxy`, and that is all there is: the tool-call constraints are
+  `StreamProxy` (plus `LiteRtLmArtisan` with `gpu_artisan: true`), and that
+  is all there is: the tool-call constraints are
   built into `libLiteRtLm` (LLGuidance) and so is the Metal accelerator. A
   macOS Podfile whose `[flutter_gemma] Setup LiteRT-LM macOS` block runs the
   stager (`~/Library/Caches/flutter_gemma/native/macos_arm64/stage_macos_companions.sh`)
@@ -925,22 +936,27 @@ GenAI's). A bundle whose text model is a `tf_lite_artisan_text_decoder`
 on LiteRT-LM's GPU artisan executor, which is not in LiteRT-LM's open source;
 such a bundle loads through that library, on `Backend.gpu()` only, and every
 other bundle stays on this package's build. Without the define it is refused
-with the line to add. On it a tool choice other than auto is refused, a
-stopped turn is rebuilt from the history instead of rewound, and Gemma 4's
-float32 rule above 2,048 tokens is not applied. `gpu_artisan_zip: <path>`
+with the line to add. On it a tool choice other than auto and a LoRA adapter
+are refused, a stopped turn is rebuilt from the history instead of rewound,
+and Gemma 4's float32 rule above 2,048 tokens is not applied. It keeps no
+turn-end record (a reply cut short by the context window cannot be told from a
+complete one), and its conversations share one native conversation by replay. `gpu_artisan_zip: <path>`
 and `gpu_artisan_ios_zip: <path>` build offline from local copies of the
 zips.
 
 Google's library ships in the app: its licence and the third-party notices
 it carries are in this package's `NOTICES` under "LiteRtLmArtisan
 (gpu_artisan only)", which Flutter puts on every app's licence page. On iOS
-its floor is iOS 15 (it links Swift Concurrency strongly), the plugins' own
-floor. On Windows it is `LiteRtLmArtisan.dll` (Google names it
+its floor is iOS 15 (its device slice links Swift Concurrency strongly), the
+plugins' own floor. On Android `libLiteRtLmArtisan.so` adds 17.6 MB
+(uncompressed) to each arm64 APK. On Windows it is `LiteRtLmArtisan.dll` (Google names it
 `litert-lm.dll`) and uses the DirectX shader compiler this package's Windows
 archive bundles, Google's own copy. Measured on macOS (Metal), Windows (Arc
-B390, D3D12), the iOS simulator and an iPhone 17 Pro on iOS 26.5, beside
-MediaPipe GenAI. Not run: Android and Linux through this package, and iOS 27,
-where the framework takes another path (it weak-links Core AI).
+B390, D3D12), the iOS simulator, an iPhone 17 Pro on iOS 26.5 beside
+MediaPipe GenAI, and Android (Galaxy S25 Ultra, Adreno 830, beside this
+package's own Gemma 4 E2B on the GPU in one process). Not run: Linux through
+this package, and iOS 27,
+where the framework takes another path (its device slice weak-links Core AI).
 
 On macOS a host `flutter test` (unit and widget tests, no `-d`) of an app with
 the define fails at the native-assets build: Flutter rewrites each library's
@@ -968,7 +984,8 @@ fix (`native/litert_lm/patch_c_api.sh`).
 ## On the web
 
 The same `Engine`, `Conversation` and `EmbeddingEngine` run in a browser over
-`@litert-lm/core` 0.20.0, which the page loads itself. Add to
+`@litert-lm/core` 0.20.0, which the page loads itself (the web stays on 0.20.0;
+the newer `@litert-lm/core` patch release is not measured). Add to
 `web/index.html`:
 
 ```html

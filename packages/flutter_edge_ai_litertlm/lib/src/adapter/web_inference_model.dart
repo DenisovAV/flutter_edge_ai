@@ -57,7 +57,10 @@ abstract interface class WebLlmEngine {
 ///   `enable_thinking` (litertlm_dart's `thinkingContext`), the key the chat
 ///   templates read — measured on Gemma 4 E2B in Chrome
 ///   (`web_thinking_test.dart`).
-/// - LoRA throws [UnsupportedError] (parity with FFI path).
+/// - LoRA throws [UnsupportedError]: the web runtime takes no adapter file
+///   (native `.litertlm` takes `loraPath` on the CPU and the GPU, on a model
+///   exported with LoRA inputs; not on the NPU or a GPU_ARTISAN bundle,
+///   litert-community's native `*-gpu.litertlm`).
 /// - `stopGeneration()` closes the local stream and stops the runtime's
 ///   generation (`conversation.cancel()`).
 /// - For models over 2 GiB use `WebStorageMode.streaming`: a `cacheApi`
@@ -280,8 +283,11 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     if (loraPath != null) {
       throw UnsupportedError(
         'LoRA weights are not supported on the .litertlm web path '
-        '(loraPath=$loraPath). Track upstream @litert-lm/core; remove '
-        'loraPath or use a MediaPipe .task web model.',
+        '(loraPath=$loraPath): $liteRtLmWebRuntime takes no adapter file. '
+        '.litertlm LoRA runs natively on the CPU and the GPU on a model '
+        'exported with LoRA inputs (not on the NPU or GPU_ARTISAN bundles, '
+        "litert-community's native *-gpu.litertlm); on the web, remove "
+        'loraPath or use a MediaPipe .task model.',
       );
     }
     final sessionTools = _toolChoiceTools(toolChoice, tools);
@@ -390,8 +396,12 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     }
     if (loraPath != null) {
       throw UnsupportedError(
-        'LoRA weights are not supported on the .litertlm web path. '
-        'Remove loraPath or use a MediaPipe .task web model.',
+        'LoRA weights are not supported on the .litertlm web path: '
+        '$liteRtLmWebRuntime takes no adapter file. .litertlm LoRA runs '
+        'natively on the CPU and the GPU on a model exported with LoRA '
+        'inputs (not on the NPU or GPU_ARTISAN bundles, litert-community\'s '
+        'native *-gpu.litertlm); on the web, remove loraPath or use a '
+        'MediaPipe .task model.',
       );
     }
     final cap = maxConcurrentSessions;

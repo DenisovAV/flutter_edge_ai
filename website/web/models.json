@@ -1,11 +1,11 @@
 {
- "schema_version": 1,
+ "schema_version": 2,
  "packages": {
   "flutter_edge_ai": "2.8.0",
-  "flutter_edge_ai_litertlm": "1.22.2",
-  "flutter_edge_ai_speech": "0.7.0"
+  "flutter_edge_ai_litertlm": "1.23.0",
+  "flutter_edge_ai_speech": "0.7.1"
  },
- "native_release": "native-v0.20.0-a",
+ "native_release": "native-v0.20.1",
  "hosts": [
   {
    "id": "android_arm64",
@@ -67,6 +67,7 @@
       "size": 1833451520,
       "url": "https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B/resolve/9fd875541bb0f277e4b3cefe7d9622c4c1de2fb5/DeepSeek-R1-Distill-Qwen-1.5B_multi-prefill-seq_q8_ekv4096.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -141,11 +142,12 @@
       "size": 484622336,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -155,10 +157,10 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -168,7 +170,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -176,7 +178,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -185,7 +187,7 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
@@ -197,7 +199,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -223,10 +225,13 @@
       "size": 895008768,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_MediaTek_MT6991.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -246,10 +251,13 @@
       "size": 864681984,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_MediaTek_MT6993.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -269,9 +277,11 @@
       "size": 856410804,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Intel_PTL.litertlm"
      },
-     "npu": {
-      "vendor": "intel",
-      "soc": "PTL"
+     "target": {
+      "npu": {
+       "vendor": "intel",
+       "soc": "PTL"
+      }
      },
      "cells": {
       "windows_x64": {
@@ -292,10 +302,13 @@
       "size": 562888704,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Qualcomm_QCS8275.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "QCS8275"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "QCS8275"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -320,10 +333,13 @@
       "size": 562905088,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Qualcomm_SM8550.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -348,10 +364,13 @@
       "size": 562659328,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Qualcomm_SM8650.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -376,10 +395,13 @@
       "size": 543522816,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Qualcomm_SM8750.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -404,10 +426,13 @@
       "size": 559448064,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Qualcomm_SM8850.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -433,10 +458,13 @@
       "size": 657656500,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Google_Tensor_G5.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -456,10 +484,13 @@
       "size": 615713460,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Google_Tensor_G6.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -491,27 +522,28 @@
       "size": 164626432,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_litertlm 1.22.2"
+        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
+        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
-        "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
+        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "macos_arm64": {
@@ -520,38 +552,38 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_macos_arm64_mac-mini-m5-pro-mac17-16-3.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "windows_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu-2.json",
         "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu-3.json",
-        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
+        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
-        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -578,10 +610,13 @@
       "size": 416350208,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_MediaTek_MT6991.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -601,10 +636,13 @@
       "size": 385925120,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_MediaTek_MT6993.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -624,9 +662,11 @@
       "size": 316715544,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Intel_PTL.litertlm"
      },
-     "npu": {
-      "vendor": "intel",
-      "soc": "PTL"
+     "target": {
+      "npu": {
+       "vendor": "intel",
+       "soc": "PTL"
+      }
      },
      "cells": {
       "windows_x64": {
@@ -648,10 +688,13 @@
       "size": 208011264,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_QCS8275.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "QCS8275"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "QCS8275"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -677,10 +720,13 @@
       "size": 207896576,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8550.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -705,10 +751,13 @@
       "size": 207798272,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8650.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -735,10 +784,13 @@
       "size": 187596800,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8750.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -765,10 +817,13 @@
       "size": 202293248,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8850.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -795,10 +850,13 @@
       "size": 166007264,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Google_Tensor_G5.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -818,10 +876,13 @@
       "size": 199532256,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Google_Tensor_G6.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -854,67 +915,68 @@
       "size": 387710976,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_litertlm 1.22.2"
+        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
+        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
-        "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
+        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_macos_arm64_mac-mini-m5-pro-mac17-16-3.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu-3.json",
-        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
+        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
-        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -941,10 +1003,13 @@
       "size": 798097408,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_MediaTek_MT6991.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -964,10 +1029,13 @@
       "size": 767770624,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_MediaTek_MT6993.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -987,9 +1055,11 @@
       "size": 752061108,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Intel_PTL.litertlm"
      },
-     "npu": {
-      "vendor": "intel",
-      "soc": "PTL"
+     "target": {
+      "npu": {
+       "vendor": "intel",
+       "soc": "PTL"
+      }
      },
      "cells": {
       "windows_x64": {
@@ -1010,10 +1080,13 @@
       "size": 465977344,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_QCS8275.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "QCS8275"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "QCS8275"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1039,10 +1112,13 @@
       "size": 465993728,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8550.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1067,10 +1143,13 @@
       "size": 465747968,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8650.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1097,10 +1176,13 @@
       "size": 446611456,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8750.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1127,10 +1209,13 @@
       "size": 462536704,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8850.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1157,10 +1242,13 @@
       "size": 559418036,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Google_Tensor_G5.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1180,10 +1268,13 @@
       "size": 513166004,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Google_Tensor_G6.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1226,11 +1317,12 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/29888fcee3216acadc7e844906e5fe0d79a61875/sentencepiece.model",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -1240,10 +1332,10 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -1251,7 +1343,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -1261,7 +1353,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -1271,7 +1363,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -1281,7 +1373,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -1318,15 +1410,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1352,15 +1447,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1386,21 +1484,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1426,21 +1527,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1466,21 +1570,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1506,21 +1613,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1546,15 +1656,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1580,15 +1693,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1614,11 +1730,12 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/29888fcee3216acadc7e844906e5fe0d79a61875/sentencepiece.model",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -1628,7 +1745,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -1638,7 +1755,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -1648,7 +1765,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -1658,7 +1775,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -1668,7 +1785,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -1705,15 +1822,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1739,15 +1859,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1773,21 +1896,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1813,21 +1939,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1853,21 +1982,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1893,21 +2025,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1933,15 +2068,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -1967,15 +2105,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2001,11 +2142,12 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/29888fcee3216acadc7e844906e5fe0d79a61875/sentencepiece.model",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -2015,7 +2157,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -2025,7 +2167,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -2035,7 +2177,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -2045,7 +2187,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -2055,7 +2197,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -2092,15 +2234,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2126,15 +2271,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2160,21 +2308,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2200,21 +2351,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2240,21 +2394,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2280,21 +2437,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2320,15 +2480,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2354,15 +2517,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2388,11 +2554,12 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/29888fcee3216acadc7e844906e5fe0d79a61875/sentencepiece.model",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -2402,7 +2569,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -2412,7 +2579,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -2422,7 +2589,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -2432,7 +2599,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -2442,7 +2609,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -2479,15 +2646,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2513,15 +2683,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2547,21 +2720,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2587,21 +2763,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2627,21 +2806,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2667,21 +2849,24 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2707,15 +2892,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2741,15 +2929,18 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -2777,6 +2968,7 @@
       "size": 1156342768,
       "url": "https://huggingface.co/litert-community/FastVLM-0.5B/resolve/460013246392191f8532e45e518576bb6513eace/FastVLM-0.5B.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -2790,12 +2982,12 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -2815,7 +3007,7 @@
         "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:254"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu-3.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -2850,10 +3042,13 @@
       "size": 943226880,
       "url": "https://huggingface.co/litert-community/FastVLM-0.5B/resolve/460013246392191f8532e45e518576bb6513eace/FastVLM-0.5B.qualcomm.sm8750.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -2879,10 +3074,13 @@
       "size": 942374912,
       "url": "https://huggingface.co/litert-community/FastVLM-0.5B/resolve/460013246392191f8532e45e518576bb6513eace/FastVLM-0.5B.qualcomm.sm8850.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -2920,6 +3118,7 @@
       "size": 284426240,
       "url": "https://huggingface.co/sasha-denisov/functiongemma-flutter-gemma-demo/resolve/8ec9e7e36db12e8ca040b4b28263fdb793943996/functiongemma-flutter_q8_ekv1024.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -2994,15 +3193,16 @@
       "size": 284426240,
       "url": "https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/5576af584d75618cdf0cd07b5e79c6fd9ac0ace5/functiongemma-270M-it.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-02_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
         "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-02, flutter_edge_ai_litertlm 1.22.2"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-02_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
         "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-02, flutter_edge_ai_litertlm 1.22.2"
        }
@@ -3010,43 +3210,49 @@
       "ios_arm64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
-        "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
+        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
-        "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
+        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "macos_arm64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "windows_x64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
-        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
+        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
+        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_x64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
-        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_arm64": {
@@ -3090,11 +3296,12 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3104,10 +3311,10 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -3115,7 +3322,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3125,7 +3332,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3135,7 +3342,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3145,7 +3352,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3180,11 +3387,12 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3194,7 +3402,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3204,7 +3412,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3214,7 +3422,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3224,7 +3432,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3234,7 +3442,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3269,11 +3477,12 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3283,7 +3492,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3293,7 +3502,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3303,7 +3512,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3313,7 +3522,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "documented",
@@ -3323,7 +3532,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3358,11 +3567,12 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3371,7 +3581,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3380,7 +3590,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3389,7 +3599,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3398,7 +3608,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3407,7 +3617,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3442,11 +3652,12 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3455,7 +3666,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3464,7 +3675,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3473,7 +3684,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3482,7 +3693,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3491,7 +3702,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3526,11 +3737,12 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3539,7 +3751,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3548,7 +3760,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3557,7 +3769,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3566,7 +3778,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3575,7 +3787,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3610,11 +3822,12 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3623,7 +3836,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3632,7 +3845,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3641,7 +3854,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3650,7 +3863,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3659,7 +3872,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3694,11 +3907,12 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3707,7 +3921,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3716,7 +3930,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3725,7 +3939,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3734,7 +3948,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3743,7 +3957,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        },
        "cpu": {
         "status": "untested"
@@ -3783,6 +3997,7 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -3798,24 +4013,24 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "macos_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -3835,7 +4050,7 @@
         "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:259-260"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -3862,10 +4077,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6989"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6989"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -3888,10 +4106,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q4_ekv1280_mt6991.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -3913,10 +4134,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q4_ekv1280_mt6993.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -3938,10 +4162,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -3969,10 +4196,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q8_ekv1280_Google_Tensor_G5.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -3994,10 +4224,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q8_ekv1280_Google_Tensor_G6.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -4031,6 +4264,7 @@
       "url": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.litertlm",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4097,10 +4331,13 @@
       "url": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.mediatek.mt6991.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -4122,10 +4359,13 @@
       "url": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.mediatek.mt6993.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -4159,6 +4399,7 @@
       "url": "https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/resolve/c03b6f60b8da6c5400b6838a2cf26420f80c0a01/gemma-3n-E2B-it-int4.litertlm",
       "gated": "manual"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4183,12 +4424,12 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -4233,6 +4474,7 @@
       "url": "https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/resolve/c03b6f60b8da6c5400b6838a2cf26420f80c0a01/gemma-3n-E2B-it-int4-Web.litertlm",
       "gated": "manual"
      },
+     "target": "generic",
      "web_bundle": true,
      "cells": {
       "web": {
@@ -4255,10 +4497,13 @@
       "url": "https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/resolve/c03b6f60b8da6c5400b6838a2cf26420f80c0a01/gemma-3n-E2B-it-int4.mediatek.mt6993.litertlm",
       "gated": "manual"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 2048,
      "cells": {
       "android_arm64": {
@@ -4292,6 +4537,7 @@
       "url": "https://huggingface.co/google/gemma-3n-E4B-it-litert-lm/resolve/297ed75955702dec3503e00c2c2ecbbf475300bc/gemma-3n-E4B-it-int4.litertlm",
       "gated": "manual"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4360,6 +4606,7 @@
       "url": "https://huggingface.co/google/gemma-3n-E4B-it-litert-lm/resolve/297ed75955702dec3503e00c2c2ecbbf475300bc/gemma-3n-E4B-it-int4-Web.litertlm",
       "gated": "manual"
      },
+     "target": "generic",
      "web_bundle": true,
      "cells": {
       "web": {
@@ -4393,6 +4640,12 @@
       "size": 16391646836,
       "url": "https://huggingface.co/litert-community/gemma-4-26B-A4B-it-litert-lm/resolve/47cb26910fef6709504358c0f8129ccd1175a4d7/gemma-4-26B-A4B-it-gpu.litertlm"
      },
+     "target": {
+      "gpu": {
+       "runtime": "artisan"
+      }
+     },
+     "user_define": "gpu_artisan",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4400,7 +4653,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "ios_arm64": {
@@ -4409,7 +4662,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "macos_arm64": {
@@ -4418,7 +4671,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "windows_x64": {
@@ -4427,7 +4680,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_x64": {
@@ -4436,7 +4689,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
@@ -4445,7 +4698,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -4473,65 +4726,66 @@
       "size": 2588147712,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-02_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-02, flutter_edge_ai_litertlm 1.22.2"
+        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
+        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-02_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-02, flutter_edge_ai_litertlm 1.22.2"
+        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
+        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "ios_arm64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
-        "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
+        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
-        "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
+        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "macos_arm64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "windows_x64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu-3.json",
-        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
+        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu-3.json",
-        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
+        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_x64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
-        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
-        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_arm64": {
@@ -4557,14 +4811,21 @@
       "size": 2008432640,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it-gpu.litertlm"
      },
+     "target": {
+      "gpu": {
+       "runtime": "artisan"
+      }
+     },
+     "user_define": "gpu_artisan",
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "documented",
+        "source": "PR #929's GPU_ARTISAN suite and coexistence test on a DDP Galaxy S25 Ultra: on PR #930's native-v0.20.1 build 2026-12-04 14:35-14:40 UTC, on PR #929's final head 2026-12-05 07:58-08:02 UTC (the phone's clock is US Pacific)"
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "ios_arm64": {
@@ -4573,7 +4834,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "macos_arm64": {
@@ -4582,7 +4843,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "windows_x64": {
@@ -4591,7 +4852,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_x64": {
@@ -4600,7 +4861,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
@@ -4609,7 +4870,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -4625,6 +4886,7 @@
       "size": 2008432640,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it-web.litertlm"
      },
+     "target": "generic",
      "web_bundle": true,
      "cells": {
       "web": {
@@ -4647,6 +4909,7 @@
       "size": 2340870772,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/cccc664ea93091c52eeb7867ad4e5466357e14f3/gemma-4-E2B-it-gpu.litertlm"
      },
+     "target": "generic",
      "web_bundle": true,
      "cells": {
       "web": {
@@ -4668,10 +4931,13 @@
       "size": 3113545589,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_Google_Tensor_G5.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -4692,17 +4958,20 @@
       "size": 3313938293,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_Google_Tensor_G6.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_android_arm64_pixel-11-ddp-cubs-37-tensor-g6-powervr-android-17.json",
-        "note": "Pixel 11 (DDP cubs-37, Tensor G6, PowerVR), Android 17, 2026-12-01, flutter_edge_ai_litertlm 1.22.2"
+        "source": "evidence/2026-12-05_android_arm64_pixel-11-pro-grizzly-37-tensor-g6.json",
+        "note": "Pixel 11 Pro (grizzly-37, Tensor G6), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       }
      }
@@ -4718,17 +4987,19 @@
       "size": 2960506880,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_intel_LNL.litertlm"
      },
-     "npu": {
-      "vendor": "intel",
-      "soc": "LNL"
+     "target": {
+      "npu": {
+       "vendor": "intel",
+       "soc": "LNL"
+      }
      },
      "fixed_max_tokens": 4096,
      "cells": {
       "windows_x64": {
        "npu": {
         "status": "verified",
-        "source": "evidence/2026-11-26_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
-        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-26, flutter_edge_ai_litertlm 1.22.0"
+        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
+        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       }
      }
@@ -4744,15 +5015,17 @@
       "size": 2948333568,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_intel_PTL.litertlm"
      },
-     "npu": {
-      "vendor": "intel",
-      "soc": "PTL"
+     "target": {
+      "npu": {
+       "vendor": "intel",
+       "soc": "PTL"
+      }
      },
      "fixed_max_tokens": 4096,
      "cells": {
       "windows_x64": {
        "npu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu-2.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -4770,10 +5043,13 @@
       "size": 3294593024,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_qualcomm_qcs8275.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "QCS8275"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "QCS8275"
+      }
      },
+     "user_define": "qualcomm_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -4800,17 +5076,20 @@
       "size": 3016294400,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_qualcomm_sm8750.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_litertlm 1.22.2"
+        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
+        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_arm64": {
@@ -4843,6 +5122,7 @@
       "size": 3659530240,
       "url": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/2eee7ac325f20eb8c9ac1d0e972f7c84663062da/gemma-4-E4B-it.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4910,6 +5190,12 @@
       "size": 2969059328,
       "url": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/2eee7ac325f20eb8c9ac1d0e972f7c84663062da/gemma-4-E4B-it-gpu.litertlm"
      },
+     "target": {
+      "gpu": {
+       "runtime": "artisan"
+      }
+     },
+     "user_define": "gpu_artisan",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4917,7 +5203,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "ios_arm64": {
@@ -4926,7 +5212,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "macos_arm64": {
@@ -4935,7 +5221,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "windows_x64": {
@@ -4944,7 +5230,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_x64": {
@@ -4953,7 +5239,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       },
       "linux_arm64": {
@@ -4962,7 +5248,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.22.2"
+        "refused_by": "flutter_edge_ai_litertlm 1.23.0"
        }
       }
      }
@@ -4978,6 +5264,7 @@
       "size": 2969059328,
       "url": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/2eee7ac325f20eb8c9ac1d0e972f7c84663062da/gemma-4-E4B-it-web.litertlm"
      },
+     "target": "generic",
      "web_bundle": true,
      "cells": {
       "web": {
@@ -5054,6 +5341,7 @@
        "url": "https://huggingface.co/litert-community/Matcha-TTS/resolve/ee32148115e2dd25913f70b1d71b587c73e0866e/g2p_meta.json"
       }
      ],
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5070,7 +5358,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
        }
@@ -5080,7 +5368,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -5090,7 +5378,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
         "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -5100,7 +5388,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -5138,6 +5426,7 @@
       "size": 176756720,
       "url": "https://huggingface.co/litert-community/LFM2.5-230M/resolve/58f0603b4576964013c87bbd75124a358d48cd44/LFM2.5-230M_int4.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5205,6 +5494,7 @@
       "size": 266053344,
       "url": "https://huggingface.co/litert-community/LFM2.5-230M/resolve/58f0603b4576964013c87bbd75124a358d48cd44/LFM2.5-230M_int8.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5279,6 +5569,7 @@
       "size": 828590400,
       "url": "https://huggingface.co/litert-community/LLaVA-OneVision-0.5B/resolve/f7e470a3f4c9de3b980fbd845358eaa958c70c67/LLaVA-OneVision-0.5B.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5416,6 +5707,7 @@
        "url": "https://huggingface.co/litert-community/Matcha-TTS/resolve/6dd0418da3204f5704d7afb66722d795e84fcbe5/g2p_meta.json"
       }
      ],
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5423,8 +5715,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
+        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "ios_arm64": {
@@ -5433,8 +5725,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
-        "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
+        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "macos_arm64": {
@@ -5443,8 +5735,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-27_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-27, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "windows_x64": {
@@ -5453,8 +5745,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-27_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
-        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-27, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
+        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_x64": {
@@ -5463,8 +5755,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-27_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
-        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-27, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_arm64": {
@@ -5509,6 +5801,7 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5518,56 +5811,56 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-01, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
+        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "ios_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
-        "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
+        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "macos_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "windows_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
         "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
-        "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
+        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
-        "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1, native-v0.20.1"
        }
       },
       "linux_arm64": {
@@ -5600,6 +5893,7 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5616,7 +5910,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
        }
@@ -5626,7 +5920,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -5636,7 +5930,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
         "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -5646,7 +5940,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -5680,15 +5974,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6877"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6877"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -5712,15 +6009,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6878"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6878"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -5744,15 +6044,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6879"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6879"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -5776,15 +6079,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6897"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6897"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -5808,15 +6114,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6983"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6983"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -5840,15 +6149,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6985"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6985"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -5872,15 +6184,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6989"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6989"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -5904,15 +6219,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -5936,15 +6254,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -5968,15 +6289,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8171"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8171"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6000,15 +6324,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8188"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8188"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6032,15 +6359,18 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8189"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8189"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6064,21 +6394,24 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8255"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8255"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6102,21 +6435,24 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8295"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8295"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6140,21 +6476,24 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8450"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8450"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6178,21 +6517,24 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6216,21 +6558,24 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6254,21 +6599,24 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6292,21 +6640,24 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6342,6 +6693,7 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -6354,12 +6706,12 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
        }
@@ -6375,24 +6727,24 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -6426,6 +6778,7 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -6497,15 +6850,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6877"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6877"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6529,15 +6885,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6878"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6878"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6561,15 +6920,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6879"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6879"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6593,15 +6955,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6897"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6897"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6625,15 +6990,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6983"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6983"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6657,15 +7025,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6985"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6985"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6689,15 +7060,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6989"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6989"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6721,15 +7095,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6753,15 +7130,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6785,15 +7165,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8171"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8171"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6817,15 +7200,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8188"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8188"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6849,15 +7235,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8189"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8189"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6881,21 +7270,24 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8255"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8255"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6919,21 +7311,24 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8295"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8295"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6957,21 +7352,24 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8450"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8450"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -6995,21 +7393,24 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -7033,21 +7434,24 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -7071,21 +7475,24 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -7109,21 +7516,24 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -7147,15 +7557,18 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G3"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G3"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -7183,6 +7596,7 @@
       "size": 3910090752,
       "url": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/edafb1440931b748aeb7d0ae767109903d3d6d8d/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7260,6 +7674,7 @@
       "size": 2784187376,
       "url": "https://huggingface.co/litert-community/Phi-4-mini-reasoning/resolve/62a183af7b3d3d46f8df17dde9bf8381988bbf68/model.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7272,48 +7687,48 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "macos_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "windows_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -7351,6 +7766,7 @@
       "size": 1783424544,
       "url": "https://huggingface.co/litert-community/Qwen2-VL-2B/resolve/98723e7d59acce5f56befd5c25164510e1fe790a/Qwen2-VL-2B.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7430,6 +7846,7 @@
       "size": 1597922856,
       "url": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7445,48 +7862,48 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "macos_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "windows_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -7512,6 +7929,7 @@
       "size": 6182436864,
       "url": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_f32_ekv4096.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7586,6 +8004,7 @@
       "size": 344671744,
       "url": "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7653,6 +8072,7 @@
       "size": 613722264,
       "url": "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/Qwen3-0.6B.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7739,6 +8159,7 @@
       "size": 497516544,
       "url": "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/qwen3_0_6b_mixed_int4.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7825,10 +8246,13 @@
       "size": 1202913280,
       "url": "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/Qwen3-0.6B.mediatek.mt6993.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -7927,6 +8351,7 @@
        "url": "https://huggingface.co/litert-community/Qwen3-TTS-12Hz-0.6B-Base/resolve/5ad41057956abe19b6a3b78e677a0356ea606663/voices/demo_speaker.npy"
       }
      ],
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7941,7 +8366,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
        }
@@ -7960,7 +8385,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -7970,7 +8395,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -8008,6 +8433,7 @@
       "size": 2004633520,
       "url": "https://huggingface.co/litert-community/SmolLM3-3B/resolve/7621a4f099a00b0518e0a6e7c5628af08ab4184e/SmolLM3-3B_q4_block32_ekv4096.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8020,48 +8446,48 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "macos_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "windows_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -8087,6 +8513,7 @@
       "size": 3125204208,
       "url": "https://huggingface.co/litert-community/SmolLM3-3B/resolve/7621a4f099a00b0518e0a6e7c5628af08ab4184e/SmolLM3-3B.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8161,6 +8588,7 @@
       "size": 360822960,
       "url": "https://huggingface.co/litert-community/SmolVLM2-500M/resolve/78a25681a0811230bfa3079504a717e9a4a139d1/SmolVLM2-500M.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8240,6 +8668,7 @@
       "size": 2011201536,
       "url": "https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized/resolve/a45b06a66177e5cbc6d95babe2f89c1df75c0219/artifacts/int4-generic/translategemma-4b-it-int4-generic.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8270,7 +8699,7 @@
         "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/1748"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16-2.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        }
@@ -8320,6 +8749,7 @@
       "size": 3920576512,
       "url": "https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized/resolve/a45b06a66177e5cbc6d95babe2f89c1df75c0219/artifacts/dynamic_int8-generic/translategemma-4b-it-dynamic_int8-generic.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8399,6 +8829,7 @@
       "size": 2757894128,
       "url": "https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized/resolve/a45b06a66177e5cbc6d95babe2f89c1df75c0219/artifacts/int4-multimodal/translategemma-4b-it-int4-multimodal.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8493,6 +8924,7 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8563,6 +8995,7 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8579,7 +9012,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
        }
@@ -8589,7 +9022,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -8599,7 +9032,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
         "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -8609,7 +9042,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -8655,6 +9088,7 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8670,48 +9104,48 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
        }
       },
       "macos_arm64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "windows_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
         "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
         "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -8745,6 +9179,7 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8761,7 +9196,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-12-01_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2-23f84-usb.json",
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
        }
@@ -8771,7 +9206,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -8781,7 +9216,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
         "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -8791,7 +9226,7 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "verified",
+        "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        }
@@ -8825,15 +9260,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6877"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6877"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -8857,15 +9295,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6878"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6878"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -8889,15 +9330,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6879"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6879"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -8921,15 +9365,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6897"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6897"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -8953,15 +9400,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6983"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6983"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -8985,15 +9435,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6985"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6985"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9017,15 +9470,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6989"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6989"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9049,15 +9505,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9081,15 +9540,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9113,15 +9575,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8171"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8171"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9145,15 +9610,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8188"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8188"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9177,15 +9645,18 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8189"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8189"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9209,21 +9680,24 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8255"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8255"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9247,21 +9721,24 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8295"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8295"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9285,21 +9762,24 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8450"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8450"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9323,21 +9803,24 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9361,21 +9844,24 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9399,21 +9885,24 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }
@@ -9437,21 +9926,24 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.0"
+        "refused_by": "flutter_edge_ai_speech 0.7.1"
        }
       }
      }

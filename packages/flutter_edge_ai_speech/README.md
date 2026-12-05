@@ -12,7 +12,7 @@ loop.
 
 This package depends on `litertlm_dart`, which owns the shared `libLiteRtLm`
 native bundle and exposes the LiteRT C API bindings (`LiteRtBindings`) used here,
-and on `flutter_edge_ai_litertlm` (1.22.0 or later) for the catalog's NPU targets.
+and on `flutter_edge_ai_litertlm` (1.23.0 or later) for the catalog's NPU targets.
 
 ## Status
 
@@ -124,6 +124,11 @@ window, steady state over repeated transcriptions
   (LiteRT status 504), as it did before #747, so the load fails whatever the
   text. Run Matcha on the CPU: 6.9–8.0 s for a sentence of 3.4 s over three
   runs.
+- On an Adreno 610 (Galaxy A05s) a GPU speech model, like any model loaded
+  through the LiteRT C API (`.tflite` embedders), is refused at load with a
+  `StateError` (`LiteRtCreateCompiledModel … failed on the gpu`): its OpenCL
+  work-group check has no retry there yet. Use the CPU; the retry comes with
+  `native-v0.20.1-a`.
 
 ### Streaming speech-to-text (Parakeet)
 

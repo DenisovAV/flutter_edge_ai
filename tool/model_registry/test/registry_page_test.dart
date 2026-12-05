@@ -106,7 +106,14 @@ void main() {
           // A withheld build offers no snippet: it runs nowhere.
           continue;
         }
-        final snippet = installSnippet(e, v['slug'] as String);
+        final snippet = installSnippet(
+          e,
+          v['slug'] as String,
+          userDefine: offeredUserDefine(
+            v.cast<String, Object?>(),
+            all['${e.id}/${v['slug']}']!,
+          ),
+        );
         expect(body, contains(snippet.replaceAll('"', '&quot;')));
         snippets++;
         final ref = RegExp(r'\((\w+)\.(\w+)\.(\w+)\)').firstMatch(snippet)!;

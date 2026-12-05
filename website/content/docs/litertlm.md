@@ -12,8 +12,8 @@ no engine by default — you opt in by registering `LiteRtLmEngine()`.) It runs
 JVM, no gRPC — and it is the **primary desktop engine** (macOS, Windows, Linux);
 [ONNX Runtime](/docs/onnx) also runs on desktop, and macOS and Windows can additionally
 use [Built-in AI](/docs/builtin-ai). The native library is fetched at build time via
-**Native Assets** (SHA256-verified, from the `native-v0.20.0` GitHub release,
-containing LiteRT-LM 0.20.0), so there is no manual native setup.
+**Native Assets** (SHA256-verified, from the `native-v0.20.1` GitHub release,
+containing LiteRT-LM 0.20.1), so there is no manual native setup.
 
 From 1.21.0 the runtime and the native build live in
 [litertlm_dart](https://pub.dev/packages/litertlm_dart), which this package
@@ -48,9 +48,10 @@ EmbeddingGemma 1 / Gecko
 > `.litertlm` installs on web and then fails at the first generation. Natively
 > a session's `loraPath` applies a `.tflite` LoRA adapter to a `.litertlm`
 > exported with LoRA input signatures (LiteRT-LM's LoRA Colab, step 3); a
-> model without them is refused, and so are the NPU and the web, where
-> `loraPath` throws `UnsupportedError`. An adapter installed with `withLora…`
-> is not applied by itself. On web you
+> model without them is refused, and so are the NPU, GPU_ARTISAN bundles
+> (litert-community's native `*-gpu.litertlm`) and the web, where `loraPath`
+> throws `UnsupportedError`. An adapter installed with `withLora…` is not
+> applied by itself. On web you
 > also need the JS handshake in `web/index.html` (see [Web setup](#web-setup)).
 
 ## Setup
@@ -61,7 +62,7 @@ engines your app uses:
 ```
 dependencies:
   flutter_edge_ai: ^2.8.0
-  flutter_edge_ai_litertlm: ^1.22.2   # .litertlm inference engine
+  flutter_edge_ai_litertlm: ^1.23.0   # .litertlm inference engine
 ```
 
 ```dart
@@ -113,7 +114,7 @@ Pick the accelerator with `preferredBackend:` on `getActiveModel`:
 | Backend | Where |
 |---------|-------|
 | `cpu` | All native platforms |
-| `gpu` | OpenCL (Android), Metal (Apple), DirectX 12 / WebGPU (Windows), Vulkan / WebGPU (Linux); on web the runtime picks WebGPU or WASM itself and `preferredBackend` is not applied |
+| `gpu` | OpenCL (Android), Metal (Apple), DirectX 12 / WebGPU (Windows), Vulkan / WebGPU (Linux); on web the engine always asks `@litert-lm/core` for WebGPU (images on WebGPU, audio encoder on the CPU) and `preferredBackend` is not applied |
 | `npu` | Qualcomm on Android and on Linux arm64, Google Tensor G5/G6 and MediaTek on Android (each opt-in, `.litertlm`), and Windows (Intel LunarLake / PantherLake) |
 
 GPU is the right default, but it is not uniformly faster: on Android the win is
@@ -157,7 +158,8 @@ Windows NPU ships the Intel dispatch stack — `LiteRtDispatch.dll` + the OpenVi
 runtime + TBB — inside the Windows native archive. LLMs load on it from
 `flutter_edge_ai_litertlm` 1.15.0; 1.7.0 through 1.14.0 failed the load or ended
 the process (`0xC0000409`, LiteRT-LM#4023). Intel's Gemma 4 12B for Panther Lake
-needs 1.17.0 (OpenVINO 2026.4.1); see [Desktop → Windows NPU](/docs/desktop).
+needs 1.17.0 (OpenVINO 2026.4.1); from 1.23.0 (`native-v0.20.1`) the stack is
+OpenVINO 2026.5.0 rc1. See [Desktop → Windows NPU](/docs/desktop).
 
 **Android NPU is opt-in.** Qualcomm licenses its QNN runtime for redistribution
 inside an application only, so the package carries just LiteRT's dispatch
@@ -173,10 +175,10 @@ hooks:
 
 The `litertlm_dart:` key is read from `flutter_edge_ai_litertlm` 1.21.0;
 earlier versions read the same flags under `flutter_edge_ai_litertlm:`.
-The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.50.0` from Maven
+The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.52.0` from Maven
 Central once, verifies its SHA-256, raises the Hexagon libraries to the 16 KB
-page alignment Google Play requires, and bundles them: about 22 MB more to
-download and 83 MB more installed, plus a copy of the same size made on the
+page alignment Google Play requires, and bundles them: about 23 MB more to
+download and 90 MB more installed, plus a copy of the same size made on the
 first NPU run, because the DSP loads them from files. Setting the flag accepts Qualcomm's AI
 Stack License; the hook prints where its `LICENSE.pdf` is. Offline or behind a
 mirror, add `qualcomm_npu_maven_url: <maven base URL>` or
@@ -230,9 +232,9 @@ history: each turn pays the history's prefill again.
 Hexagon V68–V81 compute DSP (Dragonwing QCS6490, QCS8275 — the Arduino
 VENTUNO Q — QCS9075, …), `qualcomm_npu: true` bundles the stack into the
 Linux arm64 build. Qualcomm publishes no Maven artifact for Linux, so the hook
-reads the 14 libraries it needs out of Qualcomm's public QAIRT 2.50 SDK zip with
-HTTP range requests — about 32 MB of the 2.6 GB archive — checks each one
-against a pinned SHA-256, and caches them; about 90 MB more installed. Offline,
+reads the 14 libraries it needs out of Qualcomm's public QAIRT 2.52 SDK zip with
+HTTP range requests — about 35 MB of the 3.0 GB archive — checks each one
+against a pinned SHA-256, and caches them; about 92 MB more installed. Offline,
 download the zip yourself and add `qualcomm_npu_qairt_zip: <path>`. On the
 board, Qualcomm's FastRPC library has to be present (`qcom-fastrpc1` on Ubuntu;
 Qualcomm's images ship it) and the user has to be in group `fastrpc`
@@ -307,6 +309,47 @@ report an NPU that does not exist on the machine). On Windows the check is per
 OS, so a PC without an Intel NPU still attempts it.
 
 </Warning>
+
+### GPU_ARTISAN bundles (`*-gpu.litertlm`, opt-in)
+
+litert-community's `*-gpu.litertlm` builds (Gemma 4 E2B, E4B and 26B A4B:
+`LiteRtLmModels.gemma4E2bIt.gpu`, `gemma4E4bIt.gpu`, `gemma4_26bA4bIt.gpu`)
+carry a `tf_lite_artisan_text_decoder`, which only LiteRT-LM's GPU artisan
+executor runs. That executor is not in LiteRT-LM's open source; Google ships it
+in the prebuilt LiteRT-LM library of each release. An app opts in to bundling
+that library in its own `pubspec.yaml` (the workspace root's if the app is a
+workspace member):
+
+```
+hooks:
+  user_defines:
+    litertlm_dart:
+      gpu_artisan: true
+```
+
+Such a bundle then loads through Google's library, on `PreferredBackend.gpu`
+only (CPU and NPU are refused by name), on Android arm64, iOS, macOS arm64,
+Linux x64/arm64 (not run on Linux yet) and Windows x64; every other bundle
+stays on this package's build, and both can be open in one process. Without the
+define the load is refused with the line to add. On it:
+
+- a tool choice other than `auto` is refused;
+- response formats (structured output) are refused: Google's library reports
+  no turn end, so a reply cut short cannot be told from a complete one;
+- `createDecider` is refused (its option scoring is not checked there);
+- a LoRA adapter is refused;
+- a stopped turn is rebuilt from the history instead of rewound, and Gemma 4's
+  float32 rule above 2,048 tokens is not applied.
+
+The native E2B and E4B `.gpu` files have no vision or audio encoder; the 26B is
+16.4 GB, a desktop model in practice. On the web none of this applies:
+`@litert-lm/core` runs Gemma 4's GPU exports itself, with no define, and the
+web E2B export (`gemma4E2bIt.webGpu`, 2.34 GB) has images and audio. On macOS a
+host `flutter test` (no `-d`) of an app with the define fails at the
+native-assets build (`install_name_tool`); run host tests without it. Google's
+licence and notices ship in `litertlm_dart`'s `NOTICES`. Details:
+[`litertlm_dart`'s README](https://pub.dev/packages/litertlm_dart#build-options),
+"Build options".
 
 ### Where a model runs
 

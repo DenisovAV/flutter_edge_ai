@@ -35,6 +35,7 @@ export 'src/runtime/gpu_artisan.dart'
         gpuArtisanAbis,
         gpuArtisanLibName,
         gpuArtisanLibraryMissing,
+        gpuArtisanLoraRefusal,
         gpuArtisanSectionType,
         gpuArtisanToolChoiceRefusal,
         gpuArtisanUserDefine;

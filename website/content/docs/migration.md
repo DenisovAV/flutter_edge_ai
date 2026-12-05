@@ -661,7 +661,7 @@ sample with (a negative temperature,
 `topK` below 1, `topP` outside (0, 1]) throws an `ArgumentError`. `.litertlm`
 kept the sampler of an engine's first generation for every later conversation
 (google-ai-edge/LiteRT-LM#2080) up to `flutter_edge_ai_litertlm` 1.21.x, and
-still does on web; on those, close and reload the model to change it.
+still does on web; in both cases close and reload the model to change it.
 `genkit_flutter_edge_ai` 0.8.1 and `flutter_edge_ai_agent` 0.2.8 pass unset
 values through the same way. What each engine reads, and what it ignores, is
 under [Sampling](/docs/getting-started#sampling).

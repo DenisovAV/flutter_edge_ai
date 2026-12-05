@@ -182,10 +182,12 @@ directory after the account closed; the program is
   that was online while that version lived. Add when the content has
   settled. Superseded versions are deleted once a peer has the new one;
   `account.compact(location)` deletes what is left.
-- **Only deleting objects gives space back, and only to devices that join
-  later.** Deleting 10,000 objects left the writer's directory the same
-  size, also after a reopen. After 1,000 small documents were written and
-  deleted, a device that joined held 2.3 MB against the writer's 4.1 MB.
+- **Deleting objects does not shrink the directory, but later writes reuse
+  the space.** Deleting 10,000 objects left the writer's directory the same
+  size, also after a reopen; 10,000 new objects then grew it by about 42 MB,
+  against 156 MB in a store that had deleted nothing. After 1,000 small
+  documents were written and deleted, a device that joined held 2.3 MB
+  against the writer's 4.1 MB.
 - `account.deleteLocation(location)` deletes a location's objects.
   Tombstone records are never deleted.
 

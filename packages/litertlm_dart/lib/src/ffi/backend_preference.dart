@@ -208,7 +208,7 @@ String? get _linuxQualcommNpuError => (_linuxNpuProbe ??= (
 /// So one `dlopen` answers whether there is a Hexagon DSP at all, before
 /// anything reaches the channel that does the extracting. Necessary, not
 /// sufficient: a Snapdragon whose Hexagon version has no Skel in the bundle
-/// (only V73/V75/V79/V81 ship) passes this probe too.
+/// (only V73/V75/V79/V81/V85 ship) passes this probe too.
 String? get _androidFastRpcError => (_fastRpcProbe ??= (
   () {
     try {

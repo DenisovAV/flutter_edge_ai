@@ -996,6 +996,30 @@ void main() {
       expect(await idsOf(again, [0, 1, 0, 0]), isEmpty);
     });
 
+    test('a manifest a merge creates during the document pass is deleted '
+        'too', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      // Another location's follower merges the space between the delete's
+      // calls and writes a manifest of this location.
+      var added = false;
+      s.onTypePage = (_) {
+        if (added) return;
+        added = true;
+        final late = FakeObject('zzzz-late', locRoot)
+          ..scalars['loc'] = FakeVal('n');
+        s.objects[late.id] = late;
+        s.change(late.id);
+      };
+      final r = await a.deleteLocation(loc);
+      s.onTypePage = null;
+      expect(added, isTrue);
+      expect(r.complete, isTrue, reason: '$r');
+      expect(manifestsOf(s, 'n'), isEmpty);
+    });
+
     test('an object already deleted elsewhere counts as deleted', () async {
       final (a, loc, s) = await one();
       final i = await openVectors(a, loc);

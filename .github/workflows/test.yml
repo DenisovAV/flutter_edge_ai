@@ -122,12 +122,15 @@ jobs:
           fail_ci_if_error: false
         continue-on-error: true
 
-  # The skills shipped inside flutter_edge_ai are read by other people's coding
-  # agents, so a wrong name there becomes confident, broken code in someone
-  # else's app. Two gates, both fail-closed, and neither ran in CI before:
+  # The skills shipped inside flutter_edge_ai and litertlm_dart
+  # (packages/flutter_edge_ai/skills, packages/litertlm_dart/skills) are read
+  # by other people's coding agents, so a wrong name there becomes confident,
+  # broken code in someone else's app. Two gates, both fail-closed:
   #   check_skills.dart compiles every ```dart fence and every inline type in
   #   the prose against the real packages using the core example and workspace
-  #   contexts, including opt-in engines absent from the core example app;
+  #   contexts, including opt-in engines absent from the core example app, and
+  #   litertlm_dart's skills (with their references) inside litertlm_dart,
+  #   public library only, no flutter_edge_ai package named;
   #   skills_lint checks the files themselves (frontmatter, name, description
   #   budget, relative links), with the rules set in skills_lint.yaml.
   skills:

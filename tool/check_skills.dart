@@ -32,6 +32,13 @@
 // have. An API name is never a placeholder; adding one to silence an error is
 // exactly the false green this script exists to prevent.
 //
+// Where a set names its package (litertlm_dart's), each skill's
+// references/*.md are checked as its SKILL.md is, a table column headed with
+// another language's API excepted, and the set's allowed imports and forbidden
+// names are enforced too. Core's references are not covered: their prose
+// names native frameworks and files (`FlutterMacOS`, `Package.swift`), which
+// no Dart library defines.
+//
 // What it cannot check: a symbol that still exists but changed meaning, and
 // bare lower-case names mentioned only in prose. For those, read the skill —
 // tool/skills_review.sh says which ones a release put in doubt.
@@ -46,10 +53,30 @@ import 'dart:io';
 /// One set of shipped skills: where they are, the package `dart analyze` runs
 /// in, and the placeholder inputs their snippets may use.
 class _SkillSet {
-  const _SkillSet(this.dir, this.host, this.placeholders);
+  _SkillSet(
+    this.dir,
+    this.host,
+    this.placeholders, {
+    this.package,
+    this.allowedImports,
+    this.forbidden,
+  });
   final String dir;
   final String host;
   final String placeholders;
+
+  /// The package the skills teach. When set, each skill's `references/*.md`
+  /// are checked as its SKILL.md is, and in a Markdown table whose header
+  /// has a column named [package] only that column is read for inline
+  /// references: the other columns name another language's API (the Kotlin
+  /// and Swift comparison).
+  final String? package;
+
+  /// When set, every import in a code block must match one of these.
+  final List<RegExp>? allowedImports;
+
+  /// When set, no line of a skill file (SKILL.md or a reference) may match.
+  final RegExp? forbidden;
 }
 
 /// Most core skills also use app dependencies such as record from this
@@ -102,18 +129,34 @@ late Conversation conversation;
 
 /// litertlm_dart's skills compile in litertlm_dart itself: a workspace
 /// member the root `pub get` resolves, and the only package they may import.
-const _skillSets = [
+final _skillSets = [
   _SkillSet('packages/flutter_edge_ai/skills', _coreHost, _corePlaceholders),
   _SkillSet(
     'packages/litertlm_dart/skills',
     'packages/litertlm_dart',
     _litertlmPlaceholders,
+    package: 'litertlm_dart',
+    // The public library only: internal*.dart has no compatibility promise,
+    // and the raw bindings are outside the one these skills teach.
+    allowedImports: [
+      RegExp(r"^import 'dart:\w+';$"),
+      RegExp(
+        r"^import 'package:litertlm_dart/litertlm_dart\.dart'(?: as \w+)?;$",
+      ),
+    ],
+    // litertlm_dart names no package built on it, in its skills either.
+    forbidden: RegExp(
+      'flutter_edge_ai|flutter-edge-ai|flutter_gemma',
+      caseSensitive: false,
+    ),
   ),
 ];
 
 class _Origin {
-  _Origin(this.skill, this.line, this.what);
-  final String skill;
+  _Origin(this.file, this.line, this.what);
+
+  /// The skill file, relative to its skill set's directory.
+  final String file;
   final int line;
   final String what;
 }
@@ -156,48 +199,95 @@ Future<void> main() async {
   final origins = <String, Map<int, _Origin>>{};
   var blocks = 0;
   var inlineRefs = 0;
+  // Imports outside a set's allowed list and names a set forbids.
+  final forbidden = <String>[];
 
   try {
     for (final (dir, set) in skills) {
       final skill = dir.uri.pathSegments.where((s) => s.isNotEmpty).last;
-      final src = File('${dir.path}/SKILL.md').readAsLinesSync();
+      final files = [
+        File('${dir.path}/SKILL.md'),
+        if (set.package != null &&
+            Directory('${dir.path}/references').existsSync())
+          ...(Directory('${dir.path}/references')
+              .listSync()
+              .whereType<File>()
+              .where((f) => f.path.endsWith('.md'))
+              .toList()
+            ..sort((a, b) => a.path.compareTo(b.path))),
+      ];
 
       final imports = <String>{};
-      final fences = <List<(int, String)>>[];
-      final inline = <(int, String)>{};
+      final fences = <List<(_Origin, String)>>[];
+      final inline = <(_Origin, String)>{};
 
-      var inFence = false;
-      var lang = '';
-      List<(int, String)>? current;
-      for (var i = 0; i < src.length; i++) {
-        final line = src[i];
-        final fence = RegExp(r'^```(\w*)\s*$').firstMatch(line);
-        if (fence != null) {
-          if (!inFence) {
-            inFence = true;
-            lang = fence.group(1)!;
-            current = lang == 'dart' ? <(int, String)>[] : null;
-          } else {
-            inFence = false;
-            if (current != null) fences.add(current);
-            current = null;
+      for (final source in files) {
+        final name = source.path.substring(dir.path.length + 1);
+        final label = '$skill/$name';
+        final src = source.readAsLinesSync();
+        var inFence = false;
+        var lang = '';
+        List<(_Origin, String)>? current;
+        // The column of a table to read, when its header names the package.
+        int? column;
+        for (var i = 0; i < src.length; i++) {
+          final line = src[i];
+          if (set.forbidden?.hasMatch(line) ?? false) {
+            forbidden.add(
+              '  $label:${i + 1}\n      names '
+              '"${set.forbidden!.firstMatch(line)!.group(0)}"',
+            );
           }
-          continue;
-        }
-        if (inFence) {
-          if (current == null) continue;
-          if (RegExp(r"^\s*import\s+'").hasMatch(line)) {
-            imports.add(line.trim());
-          } else {
-            current.add((i + 1, line));
+          final fence = RegExp(r'^```(\w*)\s*$').firstMatch(line);
+          if (fence != null) {
+            if (!inFence) {
+              inFence = true;
+              lang = fence.group(1)!;
+              current = lang == 'dart' ? <(_Origin, String)>[] : null;
+            } else {
+              inFence = false;
+              if (current != null) fences.add(current);
+              current = null;
+            }
+            continue;
           }
-          continue;
-        }
-        // Prose: inline `Type` and `Type.member` references.
-        for (final m in RegExp(
-          r'`([A-Z][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)`',
-        ).allMatches(line)) {
-          inline.add((i + 1, m.group(1)!));
+          if (inFence) {
+            if (current == null) continue;
+            if (RegExp(r"^\s*import\s+'").hasMatch(line)) {
+              final import = line.trim();
+              final allowed = set.allowedImports;
+              if (allowed != null && !allowed.any((r) => r.hasMatch(import))) {
+                forbidden.add(
+                  '  $label:${i + 1}\n      imports outside the public '
+                  'library: $import',
+                );
+              }
+              imports.add(import);
+            } else {
+              current.add((_Origin(label, i + 1, 'code block'), line));
+            }
+            continue;
+          }
+          // Prose: inline `Type` and `Type.member` references.
+          var text = line;
+          if (!line.trimLeft().startsWith('|')) {
+            column = null;
+          } else if (set.package case final package?) {
+            final cells = _cells(line);
+            final header = cells.indexWhere((c) => c.trim() == package);
+            if (header >= 0) {
+              column = header;
+              continue;
+            }
+            if (column != null) {
+              text = column < cells.length ? cells[column] : '';
+            }
+          }
+          for (final m in RegExp(
+            r'`([A-Z][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)`',
+          ).allMatches(text)) {
+            inline.add((_Origin(label, i + 1, '`${m.group(1)}`'), m.group(1)!));
+          }
         }
       }
 
@@ -221,17 +311,16 @@ Future<void> main() async {
       for (var b = 0; b < fences.length; b++) {
         blocks++;
         emit('Future<void> _block$b() async {');
-        for (final (n, code) in fences[b]) {
-          emit(code, _Origin(skill, n, 'code block'));
+        for (final (origin, code) in fences[b]) {
+          emit(code, origin);
         }
         emit('}');
       }
 
       emit('void _inline() {');
       var r = 0;
-      for (final (n, ref) in inline) {
+      for (final (origin, ref) in inline) {
         inlineRefs++;
-        final origin = _Origin(skill, n, '`$ref`');
         if (ref.contains('.')) {
           emit('  $ref;', origin);
         } else {
@@ -259,7 +348,7 @@ Future<void> main() async {
       exit(2);
     }
 
-    final problems = <String>[];
+    final problems = <String>[...forbidden];
     for (final host in hosts.entries) {
       if (host.value.listSync().isEmpty) continue;
       final result = await Process.run('dart', [
@@ -277,7 +366,7 @@ Future<void> main() async {
         final origin = origins[cols[3]]?[int.parse(cols[4])];
         final where = origin == null
             ? '${cols[3]}:${cols[4]}'
-            : '${origin.skill}/SKILL.md:${origin.line}  (${origin.what})';
+            : '${origin.file}:${origin.line}  (${origin.what})';
         problems.add('  $where\n      ${cols.sublist(7).join('|')}');
       }
     }
@@ -295,4 +384,10 @@ Future<void> main() async {
       work.deleteSync(recursive: true);
     }
   }
+}
+
+/// The cells of a Markdown table row, without the outer pipes.
+List<String> _cells(String row) {
+  final parts = row.trim().split('|');
+  return parts.sublist(1, parts.length - (row.trim().endsWith('|') ? 1 : 0));
 }

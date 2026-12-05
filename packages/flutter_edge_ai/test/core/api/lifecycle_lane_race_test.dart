@@ -248,7 +248,7 @@ void main() {
 
     expect(error, isA<StateError>());
     expect('$error', contains('a was made active while b was closing'));
-    expect('$error', contains('b.tflite'));
+    expect('$error', contains('b.tflite'), reason: 'only b reads it now');
     expect(
       FlutterEdgeAi.activeEmbedderSpec?.files.first.filename,
       'a.tflite',
@@ -286,7 +286,13 @@ void main() {
 
     expect(error, isA<StateError>());
     expect('$error', contains('b_tok.json'));
+    expect(
+      '$error',
+      isNot(contains('b.tflite')),
+      reason: 'the active model reads it: not advised for removal',
+    );
     expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isTrue);
+    expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isTrue);
     expect(await FlutterEdgeAi.isModelInstalled('b_other_tok.json'), isTrue);
     expect(FlutterEdgeAi.activeEmbedderSpec?.files.map((f) => f.filename), [
       'b.tflite',
@@ -308,6 +314,41 @@ void main() {
     expect(await second, isNull);
     expect(FlutterEdgeAi.activeEmbedderSpec, isNull);
     expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isFalse);
+  });
+
+  test('uninstallEmbedder removes the model when the same files were made '
+      'active again while it was closing', () async {
+    await install('b');
+    await FlutterEdgeAi.getActiveEmbedder();
+
+    closeGate.block('close');
+    final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
+    await closeGate.entered;
+    await install('b'); // The same files: the install only activates it.
+
+    closeGate.open();
+    expect(await uninstall, isNull);
+    expect(FlutterEdgeAi.activeEmbedderSpec, isNull);
+    expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isFalse);
+  });
+
+  test('uninstallEmbedder does nothing when no embedder is active any more '
+      'once the old one has closed', () async {
+    await install('b');
+    await FlutterEdgeAi.getActiveEmbedder();
+
+    closeGate.block('close');
+    final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
+    await closeGate.entered;
+    await FlutterEdgeAi.clearActiveEmbeddingIdentity();
+
+    closeGate.open();
+    expect(await uninstall, isNull);
+    expect(
+      await FlutterEdgeAi.isModelInstalled('b.tflite'),
+      isTrue,
+      reason: 'as when none was active at the call: nothing to uninstall',
+    );
   });
 }
 

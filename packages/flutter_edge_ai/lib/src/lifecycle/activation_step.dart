@@ -9,9 +9,10 @@ import 'package:flutter_edge_ai/src/services/model_repository.dart';
 /// Every file of [spec] must have its install record: an uninstall that
 /// ended while [spec] was being installed may have removed one (B125). Then
 /// nothing is activated and a [StateError] says to install it again. The
-/// record is checked, not the bytes. A file a newer version of the app recorded counts as
-/// present (no uninstall removes it; loading the model says whose it is). A
-/// model that reads no installed file (a built-in OS model) is not checked.
+/// record is checked, not the bytes. A file a newer version of the app
+/// recorded counts as present (no uninstall removes it; loading the model
+/// says whose it is). A model that reads no installed file (a built-in OS
+/// model) is not checked.
 Future<void> runActivationStep(
   ModelSpec spec, {
   required LifecycleLane lane,

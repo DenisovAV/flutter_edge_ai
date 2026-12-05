@@ -2079,15 +2079,17 @@ class FlutterEdgeAi {
   }
 
   /// Runs [remove], the deleting step of `uninstallEmbedder`, `uninstallStt`
-  /// or `uninstallTts` for [spec], as one step of [lane], once [spec] is
-  /// checked to be still the active model of its role ([active]): the same
-  /// name and the same files.
+  /// or `uninstallTts` for [spec], as one step of [lane], when its role's
+  /// active model ([active]) still reads exactly [spec]'s files. The name is
+  /// not compared: a restored spec and the builder's spec of one model can
+  /// differ in it.
   ///
-  /// With no model active any more (an uninstall that ran meanwhile, or a
-  /// cleared identity) [spec]'s files are still removed; deleting a file
-  /// already gone does nothing. Another model made active while [spec]'s
-  /// model was closing is not touched: nothing is deleted and a [StateError]
-  /// names [spec]'s files, which [uninstallModel] removes.
+  /// With no model active any more (another uninstall ran meanwhile, or the
+  /// identity was cleared) nothing is done, as when none was active at the
+  /// call. A model with other files made active while [spec]'s model was
+  /// closing is not touched: nothing is deleted and a [StateError] names the
+  /// files of [spec] the active model does not read, which [uninstallModel]
+  /// removes.
   static Future<void> _removeIfStillActive(
     ModelSpec spec, {
     required LifecycleLane lane,
@@ -2095,15 +2097,20 @@ class FlutterEdgeAi {
     required Future<void> Function() remove,
   }) => lane.run(() async {
     final now = active();
+    if (now == null) return;
     final files = {for (final f in spec.files) f.filename};
-    if (now != null &&
-        (now.name != spec.name ||
-            !setEquals({for (final f in now.files) f.filename}, files))) {
+    final nowFiles = {for (final f in now.files) f.filename};
+    if (!setEquals(files, nowFiles)) {
+      final left = files.difference(nowFiles);
+      final kept = left.isEmpty
+          ? ''
+          : ' Files of ${spec.name} it does not read stay installed: '
+                '${left.join(', ')}; FlutterEdgeAi.uninstallModel removes '
+                'each of them.';
       throw StateError(
         '${now.name} was made active while ${spec.name} was closing for the '
-        'uninstall, so nothing was uninstalled. ${spec.name}\'s files stay '
-        'installed: ${files.join(', ')}; FlutterEdgeAi.uninstallModel removes '
-        'each of them.',
+        'uninstall, so nothing was uninstalled.$kept Call the uninstall '
+        'again to remove the model that is active now.',
       );
     }
     await remove();
@@ -2192,13 +2199,21 @@ class FlutterEdgeAi {
   /// instance and persistent model repository, not the DI singleton.
   ///
   /// An install, activation or uninstall step that is running ends before
-  /// this returns; one that had not started fails with a [StateError].
+  /// the services are reset; one that had not started fails with a
+  /// [StateError]. Called from inside such a step, it throws a [StateError].
   static Future<void> dispose() async {
+    if (FifoLifecycleLane.inStep) {
+      throw StateError(
+        'FlutterEdgeAi.dispose was called from inside a model install, '
+        'activation or uninstall, which it would wait for; call it after '
+        'that one ends.',
+      );
+    }
     // An install's activation or an uninstall's delete that is running ends
-    // first: none of it then runs beside the next initialize's.
-    final idle = ServiceRegistry.lifecycleIdle;
+    // first, with the registry it began with: none of it then runs beside
+    // the next initialize's.
+    await ServiceRegistry.retireLifecycleLane();
     _resetCoreState();
-    await idle;
   }
 
   static void _resetCoreState() {

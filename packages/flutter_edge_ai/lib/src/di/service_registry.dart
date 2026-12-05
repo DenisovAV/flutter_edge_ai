@@ -460,11 +460,16 @@ class ServiceRegistry {
   /// runs in; retired by [reset].
   LifecycleLane get lifecycleLane => _lifecycleLane;
 
-  /// Completes once the current registry's lane has ended the step it runs
-  /// and those queued before this call; at once with no registry. Taken
-  /// before [reset] by `FlutterEdgeAi.dispose()`, which awaits it after.
-  static Future<void> get lifecycleIdle =>
-      _instance?._lifecycleLane.idle ?? Future<void>.value();
+  /// Retires the current registry's lane, as [reset] does, and completes
+  /// once the step it was running has ended; at once with no registry.
+  /// `FlutterEdgeAi.dispose()` awaits it before it resets, so that step
+  /// still finds this registry.
+  static Future<void> retireLifecycleLane() {
+    final lane = _instance?._lifecycleLane;
+    if (lane == null) return Future<void>.value();
+    lane.retire();
+    return lane.idle;
+  }
 
   // Public getters for services
 

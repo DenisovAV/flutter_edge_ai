@@ -1,5 +1,6 @@
 // The lifecycle lane: one step at a time, in call order; a call from inside
-// a step and a call after ServiceRegistry.reset() fail at once.
+// a step fails at once, and after a retire every step that has not started
+// fails.
 //
 // Run: flutter test test/core/lifecycle/lifecycle_lane_test.dart
 
@@ -157,15 +158,20 @@ void main() {
     ServiceRegistry.reset();
   });
 
-  test('FlutterEdgeAi.dispose waits for the running step', () async {
+  test('FlutterEdgeAi.dispose lets the running step end with its registry, '
+      'then resets', () async {
     SharedPreferences.setMockInitialValues({});
     ServiceRegistry.reset();
     await ServiceRegistry.initialize();
+    final registry = ServiceRegistry.instance;
     final gate = Completer<void>();
-    var ended = false;
-    final step = ServiceRegistry.instance.lifecycleLane.run(() async {
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    final step = registry.lifecycleLane.run(() async {
       await gate.future;
-      ended = true;
+      // A step reads the registry it began with until it ends.
+      return identical(ServiceRegistry.instance, registry);
     });
     await pumpEventQueue();
 
@@ -173,10 +179,30 @@ void main() {
     final dispose = FlutterEdgeAi.dispose().then((_) => disposed = true);
     await pumpEventQueue();
     expect(disposed, isFalse, reason: 'the step is still running');
+    await expectLater(
+      registry.lifecycleLane.run(() async => 'late'),
+      throwsA(isA<StateError>()),
+      reason: 'refused at once, not queued behind the running step',
+    );
 
     gate.complete();
+    expect(await step, isTrue);
     await dispose;
-    expect(ended, isTrue);
-    await step;
+    expect(() => ServiceRegistry.instance, throwsStateError);
+  });
+
+  test('FlutterEdgeAi.dispose from inside a step fails at once', () async {
+    SharedPreferences.setMockInitialValues({});
+    ServiceRegistry.reset();
+    await ServiceRegistry.initialize();
+    addTearDown(ServiceRegistry.reset);
+    final error = await ServiceRegistry.instance.lifecycleLane.run(
+      () => FlutterEdgeAi.dispose().then<Object?>(
+        (_) => null,
+        onError: (Object e) => e,
+      ),
+    );
+    expect(error, isA<StateError>());
+    expect('$error', contains('from inside'));
   });
 }

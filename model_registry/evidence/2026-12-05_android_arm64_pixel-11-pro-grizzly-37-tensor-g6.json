@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-05",
+  "host": "android_arm64",
+  "device": "Pixel 11 Pro (grizzly-37, Tensor G6)",
+  "commit": "aa17ecc3bfe6fd88921643314daca1b8ece0d6ba",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.0",
+    "flutter_edge_ai_speech": "0.7.1"
+  },
+  "native": "f8d74db846faddaf9a08327e946427f0a9d983d857de99a10e71691aad6f216c",
+  "log_sha256": "ebe9c8b3d26074dcb3080cb143ace30cf954a7196482430f3fe5c50f9782f37b",
+  "log_url": null,
+  "cells": {
+    "gemma-4-e2b-it/npu-tensor-g6": {
+      "npu": [
+        "deterministic text"
+      ]
+    }
+  }
+}

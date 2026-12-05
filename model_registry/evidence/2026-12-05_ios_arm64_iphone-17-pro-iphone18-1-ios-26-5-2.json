@@ -1,0 +1,60 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-05",
+  "host": "ios_arm64",
+  "device": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2)",
+  "commit": "c52db9387478b33cf14f13b3bed2b46446bfe0ad",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.0",
+    "flutter_edge_ai_speech": "0.7.1"
+  },
+  "native": "dbdd89307c9b75133ccc07599a586be06247a36ee53d518d55d8b57f1db6415a",
+  "log_sha256": "69a443f65300653b2a7161f5a5315b5fff7cab493779dd5e05c2fa130721e0ab",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "functiongemma-270m-it/generic": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "tool call",
+        "tool call across sessions",
+        "vision"
+      ],
+      "gpu": [
+        "text",
+        "tool call",
+        "tool call across sessions"
+      ]
+    },
+    "matcha-tts/bundle": {
+      "cpu": [
+        "synthesizes within the golden tolerance"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

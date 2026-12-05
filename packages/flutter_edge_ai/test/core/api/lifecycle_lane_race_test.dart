@@ -247,7 +247,8 @@ void main() {
     final error = await uninstall;
 
     expect(error, isA<StateError>());
-    expect('$error', contains('active'));
+    expect('$error', contains('a was made active while b was closing'));
+    expect('$error', contains('b.tflite'));
     expect(
       FlutterEdgeAi.activeEmbedderSpec?.files.first.filename,
       'a.tflite',
@@ -260,6 +261,53 @@ void main() {
       reason: 'nothing is deleted when the uninstall is refused',
     );
     expect(() => embedder.dimension, returnsNormally);
+  });
+
+  test('uninstallEmbedder deletes nothing when the same model was installed '
+      'again with other files while it was closing', () async {
+    await install('b'); // Active: b.tflite + b_tok.json.
+    await FlutterEdgeAi.getActiveEmbedder();
+
+    closeGate.block('close');
+    final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
+    await closeGate.entered;
+
+    // The same name, another tokenizer file.
+    await FlutterEdgeAi.installEmbedder()
+        .modelFromNetwork('https://example.com/b125/b.tflite')
+        .tokenizerFromNetwork(
+          'https://example.com/b125/other_tok.json',
+          filename: 'b_other_tok.json',
+        )
+        .install();
+
+    closeGate.open();
+    final error = await uninstall;
+
+    expect(error, isA<StateError>());
+    expect('$error', contains('b_tok.json'));
+    expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isTrue);
+    expect(await FlutterEdgeAi.isModelInstalled('b_other_tok.json'), isTrue);
+    expect(FlutterEdgeAi.activeEmbedderSpec?.files.map((f) => f.filename), [
+      'b.tflite',
+      'b_other_tok.json',
+    ]);
+  });
+
+  test('two uninstallEmbedder calls at once both end without an '
+      'error', () async {
+    await install('b');
+
+    deleteRecordGate.block('b.tflite');
+    final first = outcome(FlutterEdgeAi.uninstallEmbedder());
+    await deleteRecordGate.entered;
+    final second = outcome(FlutterEdgeAi.uninstallEmbedder());
+    deleteRecordGate.open();
+
+    expect(await first, isNull);
+    expect(await second, isNull);
+    expect(FlutterEdgeAi.activeEmbedderSpec, isNull);
+    expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isFalse);
   });
 }
 

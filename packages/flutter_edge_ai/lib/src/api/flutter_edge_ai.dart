@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
         kIsWeb,
         defaultTargetPlatform,
         listEquals,
+        setEquals,
         TargetPlatform,
         visibleForTesting;
 import 'package:path/path.dart' as path;
@@ -1429,10 +1430,13 @@ class FlutterEdgeAi {
   /// under another installed record stays open.
   ///
   /// An install that activates a model while the uninstall runs is ordered
-  /// with it: an activation done before the uninstall's last check is
-  /// refused as above, and one that would complete while the file is being
-  /// deleted waits for the uninstall to end, then fails with a [StateError]
-  /// saying to install that model again when one of its files is gone.
+  /// with it (core's model managers; a third-party `ModelFileManager`
+  /// activates as before). An activation done before the uninstall's last
+  /// check counts as above: another role's model reading the file refuses
+  /// the uninstall, the inference model reading it has its identity
+  /// cleared. One that would complete while the file is being deleted waits
+  /// for the uninstall to end, then fails with a [StateError] saying to
+  /// install that model again when one of its files has no record any more.
   ///
   /// The model [getActiveModel] built from the file is closed first, with its
   /// sessions and chats: a generation running on it stops early, with or
@@ -1971,11 +1975,11 @@ class FlutterEdgeAi {
     final spec = manager.activeEmbeddingModel;
     if (spec == null) return;
     final lane = ServiceRegistry.instance.lifecycleLane;
-    Future<void> remove() => _removeWhileActive(
-      lane,
+    Future<void> remove() => _removeIfStillActive(
       spec,
-      () => manager.activeEmbeddingModel,
-      () async {
+      lane: lane,
+      active: () => manager.activeEmbeddingModel,
+      remove: () async {
         // The manager deletes every artifact in the spec. Clear only after
         // the whole delete succeeds, so a partial storage failure leaves the
         // identity available for a retry. The facade is the sole owner of
@@ -2022,11 +2026,15 @@ class FlutterEdgeAi {
     final spec = manager.activeSttModel;
     if (spec == null) return;
     final lane = ServiceRegistry.instance.lifecycleLane;
-    Future<void> remove() =>
-        _removeWhileActive(lane, spec, () => manager.activeSttModel, () async {
-          await manager.deleteModel(spec);
-          await manager.clearActiveSttIdentity();
-        });
+    Future<void> remove() => _removeIfStillActive(
+      spec,
+      lane: lane,
+      active: () => manager.activeSttModel,
+      remove: () async {
+        await manager.deleteModel(spec);
+        await manager.clearActiveSttIdentity();
+      },
+    );
 
     final removal = sttRemovalOf(plugin);
     if (removal == null) return remove();
@@ -2055,11 +2063,15 @@ class FlutterEdgeAi {
     final spec = manager.activeTtsModel;
     if (spec == null) return;
     final lane = ServiceRegistry.instance.lifecycleLane;
-    Future<void> remove() =>
-        _removeWhileActive(lane, spec, () => manager.activeTtsModel, () async {
-          await manager.deleteModel(spec);
-          await manager.clearActiveTtsIdentity();
-        });
+    Future<void> remove() => _removeIfStillActive(
+      spec,
+      lane: lane,
+      active: () => manager.activeTtsModel,
+      remove: () async {
+        await manager.deleteModel(spec);
+        await manager.clearActiveTtsIdentity();
+      },
+    );
 
     final removal = ttsRemovalOf(plugin);
     if (removal == null) return remove();
@@ -2068,23 +2080,30 @@ class FlutterEdgeAi {
 
   /// Runs [remove], the deleting step of `uninstallEmbedder`, `uninstallStt`
   /// or `uninstallTts` for [spec], as one step of [lane], once [spec] is
-  /// checked to be still the active model of its role ([active]).
+  /// checked to be still the active model of its role ([active]): the same
+  /// name and the same files.
   ///
-  /// Another model may have been made active while [spec]'s model was
-  /// closing: then nothing is deleted and a [StateError] says so, rather
-  /// than removing a model that is no longer the active one and clearing the
-  /// identity of the one that is.
-  static Future<void> _removeWhileActive(
-    LifecycleLane lane,
-    ModelSpec spec,
-    ModelSpec? Function() active,
-    Future<void> Function() remove,
-  ) => lane.run(() async {
-    if (active()?.name != spec.name) {
+  /// With no model active any more (an uninstall that ran meanwhile, or a
+  /// cleared identity) [spec]'s files are still removed; deleting a file
+  /// already gone does nothing. Another model made active while [spec]'s
+  /// model was closing is not touched: nothing is deleted and a [StateError]
+  /// names [spec]'s files, which [uninstallModel] removes.
+  static Future<void> _removeIfStillActive(
+    ModelSpec spec, {
+    required LifecycleLane lane,
+    required ModelSpec? Function() active,
+    required Future<void> Function() remove,
+  }) => lane.run(() async {
+    final now = active();
+    final files = {for (final f in spec.files) f.filename};
+    if (now != null &&
+        (now.name != spec.name ||
+            !setEquals({for (final f in now.files) f.filename}, files))) {
       throw StateError(
-        '${spec.name} stopped being the active model while it was closing '
-        'for the uninstall, so nothing was uninstalled; call the uninstall '
-        'again to remove the model that is active now.',
+        '${now.name} was made active while ${spec.name} was closing for the '
+        'uninstall, so nothing was uninstalled. ${spec.name}\'s files stay '
+        'installed: ${files.join(', ')}; FlutterEdgeAi.uninstallModel removes '
+        'each of them.',
       );
     }
     await remove();
@@ -2171,8 +2190,15 @@ class FlutterEdgeAi {
   /// must be disposed by their owner. This method never closes them. Installed
   /// models and loaded runtimes also survive: they live in the platform plugin
   /// instance and persistent model repository, not the DI singleton.
+  ///
+  /// An install, activation or uninstall step that is running ends before
+  /// this returns; one that had not started fails with a [StateError].
   static Future<void> dispose() async {
+    // An install's activation or an uninstall's delete that is running ends
+    // first: none of it then runs beside the next initialize's.
+    final idle = ServiceRegistry.lifecycleIdle;
     _resetCoreState();
+    await idle;
   }
 
   static void _resetCoreState() {

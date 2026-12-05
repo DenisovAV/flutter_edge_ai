@@ -21,6 +21,8 @@ import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/installed_records.dart';
+
 InferenceModelSpec _spec(String name) => InferenceModelSpec(
   name: name,
   modelSource: ModelSource.network('https://x/$name.litertlm'),
@@ -47,6 +49,9 @@ void main() {
     //
     // Asserted on prefs rather than on `activeInferenceModel`, which also needs
     // the model FILE present; the four identity keys are what the writes own.
+    // Activation runs in the registry's lane and needs the files' records.
+    await ServiceRegistry.initialize();
+    await recordFilesOf(_spec('gemma'));
     await WebModelManager().activateInstalledModel(_spec('gemma'));
 
     await WebModelManager().ensureInitialized();
@@ -68,6 +73,9 @@ void main() {
     // A reader catching the write half-done sees the NEW filename against the
     // OLD source -- a complete, well-formed identity that passes isInstalled,
     // so the engine loads the wrong weights with nothing thrown.
+    await ServiceRegistry.initialize();
+    await recordFilesOf(_spec('first'));
+    await recordFilesOf(_spec('second'));
     await WebModelManager().activateInstalledModel(_spec('first'));
     await WebModelManager().ensureInitialized();
 
@@ -104,10 +112,9 @@ void main() {
       fileType: ModelFileType.task,
     );
 
-    Future<void> recordInstalled(InferenceModelSpec spec, {int? only}) async {
+    Future<void> recordInstalled(InferenceModelSpec spec) async {
       final repository = ServiceRegistry.instance.modelRepository;
-      final files = only == null ? spec.files : [spec.files[only]];
-      for (final file in files) {
+      for (final file in spec.files) {
         await repository.saveModel(
           repo.ModelInfo(
             id: file.filename,
@@ -142,8 +149,13 @@ void main() {
     test('whose LoRA is no longer installed restores nothing', () async {
       await ServiceRegistry.initialize();
       final spec = withLora();
-      await recordInstalled(spec, only: 0);
+      await recordInstalled(spec);
       await WebModelManager().activateInstalledModel(spec);
+      // The LoRA uninstalled after the activation: activation itself refuses
+      // a file with no record.
+      await ServiceRegistry.instance.modelRepository.deleteModel(
+        spec.files[1].filename,
+      );
 
       final reloaded = WebModelManager();
       await reloaded.ensureInitialized();

@@ -6,9 +6,10 @@ import 'package:flutter_edge_ai/src/services/model_repository.dart';
 /// Runs [activate], which makes [spec] the active model of its role, as one
 /// step of [lane].
 ///
-/// An uninstall that ended while [spec] was being installed may have removed
-/// one of its files: then nothing is activated and a [StateError] says to
-/// install it again. A file a newer version of the app recorded counts as
+/// Every file of [spec] must have its install record: an uninstall that
+/// ended while [spec] was being installed may have removed one (B125). Then
+/// nothing is activated and a [StateError] says to install it again. The
+/// record is checked, not the bytes. A file a newer version of the app recorded counts as
 /// present (no uninstall removes it; loading the model says whose it is). A
 /// model that reads no installed file (a built-in OS model) is not checked.
 Future<void> runActivationStep(
@@ -22,9 +23,9 @@ Future<void> runActivationStep(
       if (!await repository.isInstalled(file.filename) &&
           !await repository.isUnknownRecord(file.filename)) {
         throw StateError(
-          '${file.filename} is not installed: an uninstall removed it while '
-          '${spec.name} was being installed, so ${spec.name} was not made '
-          'active; install it again.',
+          '${file.filename} has no install record, so ${spec.name} was not '
+          'made active. An uninstall that ran while it was being installed '
+          'removes it; install it again.',
         );
       }
     }

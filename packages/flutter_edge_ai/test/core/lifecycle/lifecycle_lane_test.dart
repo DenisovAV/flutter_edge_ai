@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -75,13 +76,21 @@ void main() {
     expect(await lane.run(() async => 'after'), 'after');
   });
 
-  test('retire refuses later steps and lets the queued one run', () async {
+  test('retire lets the running step end and refuses the steps that have '
+      'not started', () async {
     final lane = FifoLifecycleLane();
     final gate = Completer<void>();
-    final queued = lane.run(() async {
+    final started = Completer<void>();
+    final running = lane.run(() async {
+      started.complete();
       await gate.future;
-      return 'queued';
+      return 'running';
     });
+    final queued = expectLater(
+      lane.run(() async => 'queued'),
+      throwsA(isA<StateError>()),
+    );
+    await started.future;
     lane.retire();
     final late = expectLater(
       lane.run(() async => 'late'),
@@ -89,8 +98,40 @@ void main() {
     );
 
     gate.complete();
-    expect(await queued, 'queued');
+    expect(await running, 'running');
+    await queued;
     await late;
+  });
+
+  test('a callback a step left behind is not taken for a call from inside '
+      'it once the step has ended', () async {
+    final lane = FifoLifecycleLane();
+    final later = Completer<int>();
+    await lane.run(() async {
+      // Inherits the step's zone, and runs after the step has ended.
+      Timer(Duration.zero, () {
+        lane
+            .run(() async => 1)
+            .then(later.complete, onError: later.completeError);
+      });
+    });
+    expect(await later.future, 1);
+  });
+
+  test('idle completes once the running step has ended', () async {
+    final lane = FifoLifecycleLane();
+    final gate = Completer<void>();
+    var ended = false;
+    unawaited(
+      lane.run(() async {
+        await gate.future;
+        ended = true;
+      }),
+    );
+    final idle = lane.idle.then((_) => ended);
+    await pumpEventQueue();
+    gate.complete();
+    expect(await idle, isTrue);
   });
 
   test('ServiceRegistry.reset retires its lane and the next registry has a '
@@ -114,5 +155,28 @@ void main() {
     expect(identical(fresh, old), isFalse);
     expect(await fresh.run(() async => 3), 3);
     ServiceRegistry.reset();
+  });
+
+  test('FlutterEdgeAi.dispose waits for the running step', () async {
+    SharedPreferences.setMockInitialValues({});
+    ServiceRegistry.reset();
+    await ServiceRegistry.initialize();
+    final gate = Completer<void>();
+    var ended = false;
+    final step = ServiceRegistry.instance.lifecycleLane.run(() async {
+      await gate.future;
+      ended = true;
+    });
+    await pumpEventQueue();
+
+    var disposed = false;
+    final dispose = FlutterEdgeAi.dispose().then((_) => disposed = true);
+    await pumpEventQueue();
+    expect(disposed, isFalse, reason: 'the step is still running');
+
+    gate.complete();
+    await dispose;
+    expect(ended, isTrue);
+    await step;
   });
 }

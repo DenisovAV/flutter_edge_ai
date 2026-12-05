@@ -1452,14 +1452,15 @@ class FlutterEdgeAi {
   /// under another installed record stays open.
   ///
   /// An install that activates a model while the uninstall runs is ordered
-  /// with it, within this app process (another running instance of the app
-  /// is not ordered with it; core's model managers; a third-party
-  /// `ModelFileManager` activates as before). An activation done before the uninstall's last
-  /// check counts as above: another role's model reading the file refuses
-  /// the uninstall, the inference model reading it has its identity
-  /// cleared. One that would complete while the file is being deleted waits
-  /// for the uninstall to end, then fails with a [StateError] when one of its
-  /// files has no install record any more. An install of the same file from
+  /// with it within this app process (core's model managers; a third-party
+  /// `ModelFileManager` activates as before); another running instance of
+  /// the app is not ordered with it. An activation done before the
+  /// uninstall's last check counts as above: another role's model reading
+  /// the file refuses the uninstall, the inference model reading it has its
+  /// identity cleared. One that would complete while the file is being
+  /// deleted waits for the uninstall to end, then fails with a [StateError]
+  /// when one of its files has no install record any more, or is not where
+  /// that record says. An install of the same file from
   /// another source that writes it while the uninstall deletes it is not
   /// ordered with it: its record can be left without the file.
   ///

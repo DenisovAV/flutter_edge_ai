@@ -24,7 +24,8 @@ Future<void> runActivationStep(
   return registry.lifecycleLane.run(() async {
     if (!readsNoFile(spec)) {
       for (final file in spec.files) {
-        // Dart 3.13.1 dart2wasm misreads `!await a && ...`: test/web/dart2wasm_await_test.dart.
+        // Awaited into locals, not `!await a && ...`, which dart2wasm of
+        // Dart 3.13.1 misreads (test/web/dart2wasm_await_test.dart).
         final installed = await repository.isInstalled(file.filename);
         final record = installed
             ? await repository.loadModel(file.filename)

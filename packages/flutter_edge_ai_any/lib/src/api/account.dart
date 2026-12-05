@@ -938,6 +938,10 @@ final class AnySyncAccount {
 
   final _deleting = <String>{};
 
+  /// When a location last ran the merge's resolve gate in a space: once per
+  /// space per minute (see _LocationCore._merge).
+  final _resolveTriedAt = <String, DateTime>{};
+
   /// Closes the SDK (stores keep searching their local index) and completes
   /// after it closed, returning the state then. A first space load in
   /// flight gets up to 25 s to finish first (the iOS background budget,

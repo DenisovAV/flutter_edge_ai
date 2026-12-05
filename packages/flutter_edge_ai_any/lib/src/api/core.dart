@@ -607,6 +607,7 @@ final class _LocationCore {
       _mergeFailed = false;
       // Nothing to fold (a peer may have resolved what waited here).
       pendingMoves = 0;
+      _resolveFailed = false;
     }
     final loc = ((bundles['location']! as Map)['winner']! as Map);
     final doc = ((bundles['document']! as Map)['winner']! as Map);
@@ -631,16 +632,30 @@ final class _LocationCore {
   /// emptied losers and nothing failed, the convergence gate (as a bind's)
   /// and a resolve pass that deletes them (ResolveLoser behind the
   /// consumer's own gate, as the SDK's bundles doc prescribes). A gate that
-  /// did not pass is tried again at most every [_resolveRetry].
+  /// did not pass or left work is tried again at most once a minute per
+  /// space.
   Future<({List<_MergeError> errors, int pending})> _merge() async {
     var pass = await _mergePass(resolve: false);
+    final last = account._resolveTriedAt[spaceId];
     if (pass.errors.isEmpty &&
         pass.awaiting > 0 &&
-        (_resolveGateFailedAt == null ||
-            DateTime.now().difference(_resolveGateFailedAt!) >=
-                _resolveRetry)) {
-      if (await account._converge(spaceId) == null) {
-        _resolveGateFailedAt = null;
+        (last == null ||
+            DateTime.now().difference(last) >= debugAnyResolveRetry)) {
+      // Once per space per minute (debugAnyResolveRetry), whichever location
+      // runs it: the
+      // gate is a sync round and runs while this core holds its lock.
+      account._resolveTriedAt[spaceId] = DateTime.now();
+      String? why;
+      try {
+        why = await account._converge(spaceId);
+      } on AnySyncSuspendedException {
+        rethrow;
+      } on AnySyncClosedException {
+        rethrow;
+      } on AnySyncException catch (e) {
+        why = '$e';
+      }
+      if (why == null) {
         pass = await _mergePass(resolve: true);
         _resolveFailed = pass.resolveErrors.isNotEmpty;
         if (pass.resolveErrors.isNotEmpty) {
@@ -650,18 +665,15 @@ final class _LocationCore {
             '${pass.resolveErrors.length} error(s), first: '
             '${pass.resolveErrors.first}',
           );
+        } else if (pass.awaiting == 0) {
+          // Done: a fork that comes later is resolved without waiting.
+          account._resolveTriedAt.remove(spaceId);
         }
-      } else {
-        _resolveGateFailedAt = DateTime.now();
       }
     }
     pendingMoves = pass.pending;
     return (errors: pass.errors, pending: pass.pending);
   }
-
-  /// When the last resolve gate did not pass (null: it did, or never ran).
-  DateTime? _resolveGateFailedAt;
-  static const _resolveRetry = Duration(seconds: 60);
 
   /// One pass of rag_merge to its end, in bounded calls (each at most
   /// [_mergeMoves] moves).
@@ -1124,7 +1136,7 @@ final class _LocationCore {
     if (o.rejected.isEmpty) return;
     _rejectedInLastPull = true;
     // A merge error stays the one reported until a merge succeeds.
-    if (_mergeFailed) return;
+    if (_mergeFailed || _resolveFailed) return;
     _recordError(
       'the index refused vectors of ${o.rejected.length} object(s): '
       '${o.rejected.values.first}',

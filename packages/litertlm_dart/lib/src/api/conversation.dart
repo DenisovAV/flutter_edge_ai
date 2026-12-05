@@ -97,8 +97,8 @@ final class Conversation {
     required this._engineCloseListeners,
     this._constraintRefusal,
     this._toolChoiceRefusal,
-    this._visionLoaded = true,
-    this._audioLoaded = true,
+    required this._visionLoaded,
+    required this._audioLoaded,
   }) : _budgetCapsNothing = thinkingTokenBudgetCapsNothing,
        _automaticTools =
            _config.automaticToolCalling &&
@@ -896,8 +896,8 @@ Conversation newConversation(
   required Set<void Function()> engineCloseListeners,
   String? constraintRefusal,
   String? toolChoiceRefusal,
-  bool visionLoaded = true,
-  bool audioLoaded = true,
+  required bool visionLoaded,
+  required bool audioLoaded,
 }) => Conversation._(
   handle,
   config: config,

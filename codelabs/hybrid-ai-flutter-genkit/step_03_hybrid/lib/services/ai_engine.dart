@@ -19,6 +19,11 @@ const _hfRepo = kIsWeb
 const _hfModelFile = kIsWeb
     ? 'gemma-4-E2B-it-gpu.litertlm'
     : 'Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm';
+// The web file is pinned to a commit: the same file name in this repository
+// has also held a 2.01 GB native GPU build that the browser cannot run.
+const _hfRevision = kIsWeb
+    ? 'cccc664ea93091c52eeb7867ad4e5466357e14f3'
+    : 'main';
 const _modelType = kIsWeb ? ModelType.gemma4 : ModelType.gemmaIt;
 const _embeddingModelUrl =
     'https://huggingface.co/litert-community/embeddinggemma-300m/resolve/main/embeddinggemma-300M_seq1024_mixed-precision.tflite';
@@ -210,6 +215,7 @@ class AiEngine {
             .fromHuggingFace(
               _hfRepo,
               file: _hfModelFile,
+              revision: _hfRevision,
               token: _hfToken.isEmpty ? null : _hfToken,
             )
             .withProgress((p) => onProgress?.call(p)) // p is int 0..100

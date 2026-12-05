@@ -300,7 +300,9 @@ Take them from the version your app resolves: `flutter_edge_ai_litertlm`
 `getActiveEmbedder()` with an `EmbeddingLoadException` that names the file.
 A copy from 1.20.0 to 1.22.2 fails silently instead: it loads, and on WebGPU
 returns NaN or all-zero vectors for EmbeddingGemma 300M, because LiteRT.js
-2.6.0 compiles it at fp16 by default. 1.23.0's copy asks for fp32.
+2.6.0 compiles it at fp16 by default. 1.23.0's copy asks for fp32. Rebuild
+any index such a copy embedded on WebGPU: `RagIndex` refused the NaN vectors,
+but zero vectors could be stored.
 
 Then load the entry point from `web/index.html`:
 

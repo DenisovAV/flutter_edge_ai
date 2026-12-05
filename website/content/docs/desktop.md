@@ -39,9 +39,10 @@ statement: **there is no MediaPipe engine on desktop.** See
 │   │  ───────────────────────────────────           │ │
 │   │  libLiteRtLm.{dylib,dll,so}                    │ │
 │   │  + libLiteRt.{dll,so} (Linux/Windows)          │ │
-│   │  + LiteRtLmMetalAccelerator.framework (macOS)  │ │
 │   │  + libLiteRtWebGpuAccelerator.{dll,so}         │ │
-│   │  + libwebgpu_dawn.{dll,so} (Linux/Windows GPU) │ │
+│   │    (Linux/Windows; macOS: Metal is built in)   │ │
+│   │  + webgpu_dawn.dll / libwebgpu_dawn.so         │ │
+│   │    (Windows / Linux GPU)                       │ │
 │   │  + dxil.dll + dxcompiler.dll (Windows GPU)     │ │
 │   └──────────────────────────────────────────────┘ │
 └──────────────────────────────────────────────────────┘
@@ -331,15 +332,17 @@ drops them. A `.litertlm` model loads on macOS without them.
 `flutter_edge_ai_litertlm` bundles every required DLL — no manual setup. The bundle
 includes:
 
-- `LiteRtLm.dll`, `LiteRt.dll`, `libGemmaModelConstraintProvider.dll`, `StreamProxy.dll`
+- `LiteRtLm.dll`, `LiteRt.dll`, `StreamProxy.dll`
 - `libLiteRtWebGpuAccelerator.dll`
 - `webgpu_dawn.dll` (Dawn WebGPU backend — split into a shared lib in LiteRT-LM v0.14.0; the accelerator DLL imports it, so GPU fails without it)
 - `dxil.dll` + `dxcompiler.dll` (DirectX Shader Compiler runtime — required for WebGPU/DX12 shader compilation; from [microsoft/DirectXShaderCompiler v1.9.2602](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.9.2602))
 - `LiteRtDispatch.dll`, the OpenVINO runtime (`openvino*.dll`) and TBB (`tbb*.dll`) — the Intel NPU dispatch behind `PreferredBackend.npu` on Lunar Lake / Panther Lake
 
-Most companion DLLs ship under two names (`LiteRt.dll` and `libLiteRt.dll`, and
-so on): Native Assets drops the `lib` prefix on Windows, while `LiteRtLm.dll`
-imports them with it.
+`LiteRt.dll` and `LiteRtWebGpuAccelerator.dll` also ship as `libLiteRt.dll` and
+`libLiteRtWebGpuAccelerator.dll`: Native Assets drops the `lib` prefix on
+Windows, while `LiteRtLm.dll` imports them with it. Dawn ships once, as
+`webgpu_dawn.dll`. With `gpu_artisan: true` the bundle also carries
+`LiteRtLmArtisan.dll`.
 
 `StreamProxy.dll` exposes a `LoadLibraryExA(LOAD_WITH_ALTERED_SEARCH_PATH)` helper
 that `litertlm_dart` uses to pre-load `LiteRt.dll` and
@@ -367,8 +370,9 @@ them at all.
 
 The bundle includes:
 
-- `libLiteRtLm.so`, `libLiteRt.so`, `libGemmaModelConstraintProvider.so`
+- `libLiteRtLm.so`, `libLiteRt.so`
 - `libLiteRtWebGpuAccelerator.so`, `libStreamProxy.so`
+- `libLiteRtLmArtisan.so`, only with `gpu_artisan: true`
 - `libwebgpu_dawn.so` (Dawn WebGPU backend — split into a shared lib in LiteRT-LM v0.14.0; the accelerator loads it via `$ORIGIN` rpath, so GPU fails without it)
 
 `libStreamProxy.so` exposes `stream_proxy_load_global` (an `RTLD_GLOBAL`

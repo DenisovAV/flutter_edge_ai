@@ -837,8 +837,8 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   built afterwards in the process, speech included, is built with it. Only
   the native log says so, one WARNING per retry
   (`Creating the engine again … OpenCL work groups are now limited to N work
-  items`); no API reports it. A GPU model loaded through the LiteRT C API
-  (speech, a `.tflite` embedder) gets no such retry yet: on an Adreno 610
+  items`); no API reports it. A GPU speech model, loaded through the LiteRT
+  C API, gets no such retry yet: on an Adreno 610
   (Galaxy A05s) it is refused at load. Use the CPU there; the retry comes
   with `native-v0.20.1-a`.
 - **GPU caches after an upgrade:** the GPU program and weight caches are

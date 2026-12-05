@@ -37,7 +37,7 @@ dependencies:
   cupertino_icons: ^1.0.8
 
   # The engine-agnostic core: registry, install/runtime API, chat.
-  flutter_edge_ai: ^2.7.0
+  flutter_edge_ai: ^2.8.0
   # The .litertlm inference engine. Engines are opt-in — core
   # registers none, so this package must be added explicitly.
   flutter_edge_ai_litertlm: ^1.23.0
@@ -60,8 +60,9 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
-  # Swift Package Manager off: on macOS the LiteRT-LM companion libraries are
-  # staged by the Podfile post_install block, and an SPM-only app has no Podfile.
+  # Swift Package Manager off: up to flutter_edge_ai_litertlm 1.21.3 a macOS
+  # Podfile post_install block staged LiteRT-LM's companion libraries. From
+  # litertlm_dart 0.20.0 there are none, and that block runs a no-op stub.
   config:
     enable-swift-package-manager: false
 

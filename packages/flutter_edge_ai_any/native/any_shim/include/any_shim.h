@@ -110,7 +110,7 @@ uint32_t any_shim_abi_version(void);
 /* Frees a string this library returned. NULL is a no-op. */
 void any_shim_free(void *ptr);
 
-/* {"abi":2,"shim":"…","go":"go1.x","modules":{"github.com/…":"v…"}} */
+/* {"abi":3,"shim":"…","go":"go1.x","modules":{"github.com/…":"v…"}} */
 any_shim_status any_shim_version(char **out_json, char **out_error);
 
 /* A new 12-word BIP-39 mnemonic. Persisting it is the caller's job. */

@@ -225,7 +225,8 @@ abstract final class AnyShim {
   static void opCancel(int op) =>
       _check('any_shim_op_cancel', (_, err) => b.any_shim_op_cancel(op, err));
 
-  /// Finalizer-shaped release; never throws, never blocks.
+  /// Finalizer-shaped release: never blocks, and throws only when the
+  /// library is not ABI 3 ([AnyShimAbiException], before any call).
   static void accountRelease(int handle) {
     ensureAbi();
     b.any_shim_account_release(handle);

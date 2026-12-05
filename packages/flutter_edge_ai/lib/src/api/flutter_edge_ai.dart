@@ -266,6 +266,14 @@ class FlutterEdgeAi {
   }) async {
     // A dispose() still waiting for a lifecycle step resets the registry
     // when it ends: initialize after it, not into the registry it removes.
+    // From inside that step the wait would be for itself.
+    if (_disposing != null && FifoLifecycleLane.inStep) {
+      throw StateError(
+        'FlutterEdgeAi.initialize was called from inside a model install, '
+        'activation or uninstall while FlutterEdgeAi.dispose waits for it; '
+        'call it after that one ends.',
+      );
+    }
     await _disposing;
     // Read (and checked) before anything registers: a provider whose resolver
     // serves another role refuses the whole initialize, not half of it.

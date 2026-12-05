@@ -234,4 +234,29 @@ void main() {
     );
     expect(await ServiceRegistry.instance.lifecycleLane.run(() async => 1), 1);
   });
+
+  test('FlutterEdgeAi.initialize from inside the step a dispose waits for '
+      'fails at once', () async {
+    SharedPreferences.setMockInitialValues({});
+    ServiceRegistry.reset();
+    await ServiceRegistry.initialize();
+    addTearDown(ServiceRegistry.reset);
+    final gate = Completer<void>();
+    final step = ServiceRegistry.instance.lifecycleLane.run(() async {
+      await gate.future;
+      return FlutterEdgeAi.initialize().then<Object?>(
+        (_) => null,
+        onError: (Object e) => e,
+      );
+    });
+    await pumpEventQueue();
+    final dispose = FlutterEdgeAi.dispose();
+    await pumpEventQueue();
+    gate.complete();
+
+    final error = await step.timeout(const Duration(seconds: 5));
+    expect(error, isA<StateError>());
+    expect('$error', contains('while FlutterEdgeAi.dispose waits'));
+    await dispose;
+  });
 }

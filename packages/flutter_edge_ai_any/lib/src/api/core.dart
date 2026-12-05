@@ -1111,6 +1111,9 @@ final class _LocationCore {
     required Float32List vector,
     required String? meta,
   }) => _write((c) async {
+    // A document added with no manifest would bring a deleted location's
+    // documents back with nothing to describe them.
+    _requireManifest(c);
     final ch = sha256Hex(content);
     final mh = metaHash(meta);
     final plan = await _idx(planAddJob(handle, key, ch, mh));
@@ -1210,14 +1213,15 @@ final class _LocationCore {
     }
   });
 
-  /// Tombstones live on the manifest: with none (the location was deleted
-  /// on another device while this store was open) a remove or clear has
-  /// nowhere to go until the location is opened again, which publishes it.
+  /// With no manifest (the location was deleted on another device while
+  /// this store was open) a write has nowhere to go: tombstones live on the
+  /// manifest, and a new document would bring the deleted location back
+  /// undescribed. Opening the location again publishes it.
   void _requireManifest(LocConfig c) {
     if (c.manifestId.isEmpty) {
       throw AnySyncException(
         '${location.value} was deleted on another device: close and reopen '
-        'it to publish it again before removing from it.',
+        'it to publish it again before writing to it.',
         retryable: true,
       );
     }

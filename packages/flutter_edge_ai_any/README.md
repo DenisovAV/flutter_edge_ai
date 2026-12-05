@@ -65,7 +65,7 @@ manifests are gone. A later call finishes each case. It
 throws only when the call itself fails (a closed or suspended account, a
 read-only member). Objects a 0.1 location of the same name wrote stay.
 Close its stores in this process first. A store still
-open on another device drops the rows, refuses removes until it is
+open on another device drops the rows, refuses writes until it is
 reopened, and its next open publishes the location again.
 
 **Upgrading from 0.1.** 0.2 opens a 0.1 data directory, but after that 0.1

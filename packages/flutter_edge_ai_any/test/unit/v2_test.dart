@@ -971,7 +971,7 @@ void main() {
       expect(await idsOf(ia, [0, 0, 1, 0]), ['z']);
     });
 
-    test('a store open through the delete refuses a remove clearly until '
+    test('a store open through the delete refuses writes clearly until '
         'it is reopened', () async {
       final p = await pair(w);
       await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
@@ -980,14 +980,20 @@ void main() {
       await p.a.deleteLocation(p.loc);
       w.net.sync(p.da, p.db);
       await p.b.pull(p.loc);
-      await expectLater(
-        p.ib.remove(id: 'x'),
-        throwsA(
-          isA<AnySyncException>()
-              .having((e) => e.retryable, 'retryable', isTrue)
-              .having((e) => e.message, 'message', contains('reopen')),
-        ),
+      final refused = throwsA(
+        isA<AnySyncException>()
+            .having((e) => e.retryable, 'retryable', isTrue)
+            .having((e) => e.message, 'message', contains('reopen')),
       );
+      await expectLater(p.ib.remove(id: 'x'), refused);
+      // An add would bring the deleted location back undescribed.
+      await expectLater(
+        p.ib.addVector(id: 'y', embedding: [0, 1, 0, 0], content: 'Y'),
+        refused,
+      );
+      w.net.sync(p.db, p.da);
+      final again = await openVectors(p.a, p.loc);
+      expect(await idsOf(again, [0, 1, 0, 0]), isEmpty);
     });
 
     test('an object already deleted elsewhere counts as deleted', () async {

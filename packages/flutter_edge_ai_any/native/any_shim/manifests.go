@@ -153,8 +153,14 @@ type mergeResult struct {
 	// merge moves them.
 	Pending int          `json:"pending"`
 	Errors  []mergeError `json:"errors"`
-	// Loser roots resolved (deleted) after everything under them moved.
-	LosersResolved int `json:"losersResolved"`
+	// With resolve: loser roots resolved (deleted) after everything under
+	// them moved. Without: AwaitingResolve counts the folded manifests and
+	// emptied losers a resolve pass would delete.
+	LosersResolved  int `json:"losersResolved"`
+	AwaitingResolve int `json:"awaitingResolve"`
+	// Failures of a resolve pass's deletes (manifests, loser roots): about
+	// no location, so a caller records them without refusing anything.
+	ResolveErrors []mergeError `json:"resolveErrors"`
 	// More: maxMoves was reached; call again.
 	More bool `json:"more"`
 	// Next: with more, where the next call resumes (its after).
@@ -176,6 +182,11 @@ type mergeRequest struct {
 	// Documents moved plus manifests copied before the call stops with
 	// more: true. Default 50, at most 1000.
 	MaxMoves int `json:"maxMoves"`
+	// Resolve: also delete the folded manifests and resolve the emptied
+	// losers. Only behind the caller's convergence gate: a device that has
+	// not seen the merge may still write to them (the SDK's bundles doc:
+	// ResolveLoser runs behind the consumer's own gate).
+	Resolve bool `json:"resolve"`
 	// The next the last call returned with more: the pass resumes after it
 	// instead of starting again from the first index name.
 	After string `json:"after"`
@@ -547,15 +558,16 @@ func allManifests(ctx context.Context, sp space.Space, loc installedBundle) (map
 
 // ragMerge folds what concurrent installs and publishes split, for the
 // whole space, as the SDK's bundles doc prescribes: merge a loser's
-// records through the winner's declaration, then ResolveLoser. Every
-// manifest of an index name is copied into that name's canonical one
-// (created under the winner when only loser-typed ones exist) and then
-// deleted; every loser-typed document is re-created under the winner type
-// and the old one deleted. A loser root with nothing left under it on this
-// device is resolved (deleted) at the end of a pass. Idempotent; bounded
-// by maxMoves, resumed with after.
+// records through the winner's declaration, then ResolveLoser behind the
+// consumer's own gate. Every manifest of an index name is copied into that
+// name's canonical one (created under the winner when only loser-typed
+// ones exist); every loser-typed document is re-created under the winner
+// type and the old one deleted. With resolve (the caller's convergence
+// gate passed), the folded manifests are deleted and every loser root with
+// nothing left under it on this device is resolved at the end of a pass.
+// Idempotent; bounded by maxMoves, resumed with after.
 func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
-	res := mergeResult{Errors: []mergeError{}}
+	res := mergeResult{Errors: []mergeError{}, ResolveErrors: []mergeError{}}
 	var req mergeRequest
 	if reqJSON != "" {
 		if err := decodeStrict(reqJSON, &req); err != nil {
@@ -588,8 +600,9 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 		}
 		res.Errors = append(res.Errors, mergeError{Code: c, Loc: loc, Message: fmt.Sprintf(format, args...) + ": " + err.Error()})
 	}
-	// Only writes count against maxMoves: copies that find nothing new
-	// cost reads, not moves, so a call always gets past them (counting
+	// Only writes (a created manifest, a copy that wrote, a moved document,
+	// a resolve pass's delete) count against maxMoves: copies that find
+	// nothing new cost reads, not moves, so a call always gets past them (counting
 	// them made a pass with more than maxMoves duplicates start over at
 	// the first name forever).
 	moves := 0
@@ -665,16 +678,20 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 					note(name, err, "manifest %s", m.Id)
 					continue
 				}
-				// Folded into the canonical one: it goes.
-				if err := sp.Objects().Delete(ctx, m.Id); err != nil && !errors.Is(err, space.ErrObjectDeleted) {
+				res.ManifestsCopied++
+				if !req.Resolve {
 					if wrote {
 						moves++
 					}
-					note(name, writeErr(err), "manifest %s", m.Id)
+					res.AwaitingResolve++
 					continue
 				}
+				// Folded into the canonical one, behind the caller's gate: it
+				// goes.
+				if err := sp.Objects().Delete(ctx, m.Id); err != nil && !errors.Is(err, space.ErrObjectDeleted) {
+					res.ResolveErrors = append(res.ResolveErrors, mergeError{Code: codeOf(writeErr(err)), Message: fmt.Sprintf("deleting the folded manifest %s: %v", m.Id, writeErr(err))})
+				}
 				moves++
-				res.ManifestsCopied++
 			}
 		}
 	}
@@ -727,8 +744,9 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 	}
 	res.Next = ""
 	// The end of a pass: a loser root with nothing of ours left under it on
-	// this device is resolved. One still holding objects (a move that
-	// failed or waits for its data) stays for a later pass.
+	// this device is resolved when the caller asked (resolve, behind its
+	// gate). One still holding objects (a move that failed or waits for its
+	// data) stays for a later pass.
 	for _, b := range []struct {
 		id  string
 		ins installedBundle
@@ -744,14 +762,19 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 			if len(left) > 0 {
 				continue
 			}
+			if !req.Resolve {
+				res.AwaitingResolve++
+				continue
+			}
 			err = resolveLoserHook(ctx, sp, b.id, l.RootId)
 			switch {
-			case err == nil:
-				res.LosersResolved++
+			case err == nil, errors.Is(err, space.ErrBundleNotLoser):
+				res.LosersResolved++ // ErrBundleNotLoser: resolved elsewhere meanwhile
 			case errors.Is(err, space.ErrLoserNotSynced):
-				res.Pending++ // its tree is not here yet: a later pass
+				res.AwaitingResolve++ // its tree is not here yet: a later pass
 			default:
-				note("", err, "resolving the loser %s of %s", l.RootId, b.id)
+				err = writeErr(err)
+				res.ResolveErrors = append(res.ResolveErrors, mergeError{Code: codeOf(err), Message: fmt.Sprintf("resolving the loser %s of %s: %v", l.RootId, b.id, err)})
 			}
 		}
 	}

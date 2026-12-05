@@ -291,22 +291,28 @@ any_shim_status any_shim_rag_manifests(uint64_t account, char *space_id,
  * loser-typed ones exist; leaves the canonical lacks are set, a leaf it
  * has in a lower fmt replaced, tombstone revs added), every loser-typed
  * document re-created under the winner
- * type and the old object deleted; a folded manifest is deleted too. At
- * the end of a pass every loser root with nothing left under it on this
- * device is resolved (Bundles().ResolveLoser), as the SDK's bundles doc
- * prescribes. Idempotent. Failures of single objects are listed, not fatal.
+ * type and the old object deleted. With "resolve" (only behind the
+ * caller's convergence gate: the SDK's bundles doc runs ResolveLoser
+ * behind the consumer's own gate) the folded manifests are deleted and,
+ * at the end of a pass, every loser root with nothing left under it on
+ * this device is resolved (Bundles().ResolveLoser). Idempotent. Failures
+ * of single objects are listed, not fatal.
  * request_json (NULL or "" = {}): {"maxMoves": writes (documents moved,
  * manifests created or folded) before the call stops (default 50, at most
  * 1000), "after": the next the last call returned with more (the pass
- * resumes there)}.
+ * resumes there), "resolve": bool}.
  * {"manifestsCopied","manifestCreated","documentsMoved","pending" (loser
- *  documents whose doc has not arrived, and losers whose tree has not:
- *  a later pass moves or resolves them),
+ *  documents whose doc has not arrived: a later pass moves them),
  *  "errors":[{"code" (an ANY_SHIM_ERR_*; CONFLICT: two values of one
  *   manifest leaf, CORRUPT: a manifest property that is not an object,
  *   neither goes away by retrying), "loc" (the index name, when known),
  *   "message"}],
  *  "losersResolved" (loser roots resolved at the end of this pass),
+ *  "awaitingResolve" (without resolve: folded manifests and emptied
+ *   losers a resolve pass would delete; with it: losers whose tree has
+ *   not arrived),
+ *  "resolveErrors" (deletes of a resolve pass that failed, about no
+ *   location: [{"code","message"}]),
  *  "more" (maxMoves reached: call again with after = next),
  *  "next" (with more: where the pass stopped)} */
 any_shim_status any_shim_rag_merge(uint64_t account, char *space_id,

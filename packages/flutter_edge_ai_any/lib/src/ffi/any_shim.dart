@@ -361,8 +361,9 @@ final class AnyShimAccount {
         ),
       );
 
-  /// [request] `{maxMoves?, after?}`; `{manifestsCopied, manifestCreated,
-  /// documentsMoved, pending, errors, losersResolved, more, next?}`.
+  /// [request] `{maxMoves?, after?, resolve?}`; `{manifestsCopied,
+  /// manifestCreated, documentsMoved, pending, errors, losersResolved,
+  /// awaitingResolve, resolveErrors, more, next?}`.
   Map<String, Object?> ragMerge(String spaceId, Map<String, Object?> request) =>
       _jsonMap(
         'any_shim_rag_merge',

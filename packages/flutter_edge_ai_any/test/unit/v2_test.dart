@@ -162,6 +162,87 @@ void main() {
       expect((await a.locationStatus(loc)).pendingMoves, 0);
     });
 
+    test('a device whose space has not converged moves documents but '
+        'resolves nothing', () async {
+      final p = await pair(w);
+      await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await p.sync();
+      p.sb.claimLoser(doc: 'docloser');
+      craftDoc(p.sb, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
+      final sdk = w.runtimeOf('b').sdkImpl;
+      p.db.neverConverges = true;
+      await p.b.pull(p.loc);
+      expect(
+        p.sb.objects.values.where((o) => !o.deleted && o.typeId == 'docloser'),
+        isEmpty,
+        reason: 'the move does not wait for the gate',
+      );
+      expect(sdk.resolveCalls, 0);
+      expect(p.sb.resolvedRoots, isNot(contains('docloser')));
+      // Converged: the next open's merge resolves it.
+      p.db.neverConverges = false;
+      await p.ib.dispose();
+      await openVectors(p.b, p.loc);
+      expect(sdk.resolveCalls, greaterThan(0));
+      expect(p.sb.resolvedRoots, contains('docloser'));
+    });
+
+    test('a refused ResolveLoser is recorded and refuses no open', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      s.claimLoser(doc: 'docloser');
+      craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
+      w.runtimeOf('a').sdkImpl.failResolve = true;
+      await a.pull(loc);
+      expect(
+        (await a.locationStatus(loc)).lastFollowerError,
+        contains('resolving'),
+      );
+      await openVectors(
+        a,
+        AnySyncLocation(spaceId: loc.spaceId, indexName: 'other'),
+      );
+    });
+
+    test(
+      'a loser whose tree has not arrived waits, without an error',
+      () async {
+        final (a, loc, s) = await one();
+        final i = await openVectors(a, loc);
+        await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+        s.claimLoser(doc: 'docloser');
+        final sdk = w.runtimeOf('a').sdkImpl..loserNotSynced.add('docloser');
+        await a.pull(loc);
+        expect(s.resolvedRoots, isNot(contains('docloser')));
+        expect((await a.locationStatus(loc)).lastFollowerError, isNull);
+        sdk.loserNotSynced.clear();
+        await a.pull(loc);
+        expect(s.resolvedRoots, contains('docloser'));
+      },
+    );
+
+    test(
+      'pendingMoves goes back to 0 when a peer resolved the loser',
+      () async {
+        final (a, loc, s) = await one();
+        final i = await openVectors(a, loc);
+        await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+        s.claimLoser(doc: 'docloser');
+        s.objects['half'] = FakeObject('half', 'docloser')
+          ..leaves['vecs'] = {'p': FakeVal(<String, Object?>{})};
+        s.change('half');
+        await a.pull(loc);
+        expect((await a.locationStatus(loc)).pendingMoves, 1);
+        // A peer moved it and resolved the loser; both changes arrive here.
+        s.objects['half']!.deleted = true;
+        s.change('half', deleted: true);
+        s.resolvedRoots.add('docloser');
+        await a.pull(loc);
+        expect((await a.locationStatus(loc)).pendingMoves, 0);
+      },
+    );
+
     test('a merge runs in bounded calls until it is done', () async {
       final (a, loc, s) = await one();
       final i = await openVectors(a, loc);
@@ -201,8 +282,9 @@ void main() {
       final attempts = sdk.copyAttempts;
       await a.pull(loc);
       expect(canonical.leaves['fields']!.keys, containsAll(['f0', 'f50']));
-      // Each duplicate once: the second call resumed after the first.
-      expect(sdk.copyAttempts - attempts, 51);
+      // Each duplicate once per pass (the copy pass, then the resolve pass
+      // after the gate): a resumed call went on after the first.
+      expect(sdk.copyAttempts - attempts, 102);
       expect((await a.locationStatus(loc)).lastFollowerError, isNull);
       // Folded and deleted: the next pull runs no merge.
       expect(manifestsOf(s, 'n'), hasLength(1));

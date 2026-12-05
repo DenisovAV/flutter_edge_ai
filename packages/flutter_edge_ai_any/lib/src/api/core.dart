@@ -80,6 +80,9 @@ final class _LocationCore {
   /// error stays until a merge succeeds.
   bool _mergeFailed = false;
 
+  /// The last resolve pass listed errors: kept until one succeeds.
+  bool _resolveFailed = false;
+
   /// The bind found no manifest and this account could not publish one (a
   /// read-only member): writes are read-only errors, not "reopen".
   bool _cannotPublish = false;
@@ -105,7 +108,10 @@ final class _LocationCore {
                 'again' : ''}';
 
   void _clearError() {
-    if (lastFollowerError == null || _rejectedInLastPull || _mergeFailed) {
+    if (lastFollowerError == null ||
+        _rejectedInLastPull ||
+        _mergeFailed ||
+        _resolveFailed) {
       return;
     }
     lastFollowerError = null;
@@ -599,6 +605,8 @@ final class _LocationCore {
       mans = await _manifests();
     } else {
       _mergeFailed = false;
+      // Nothing to fold (a peer may have resolved what waited here).
+      pendingMoves = 0;
     }
     final loc = ((bundles['location']! as Map)['winner']! as Map);
     final doc = ((bundles['document']! as Map)['winner']! as Map);
@@ -618,17 +626,66 @@ final class _LocationCore {
     return _sameRoots(next, c) ? c : next;
   }
 
-  /// Runs rag_merge to the end in bounded calls (each at most
-  /// [_mergeMoves] moves). The pass folds the space's forks and duplicate
-  /// manifests and resolves the emptied losers, so a space with nothing
-  /// left to fold asks for no merge (see [_needsMerge]).
+  /// Folds the space's forks and duplicate manifests: a pass of rag_merge
+  /// (copies and moves only), then, when that left folded manifests or
+  /// emptied losers and nothing failed, the convergence gate (as a bind's)
+  /// and a resolve pass that deletes them (ResolveLoser behind the
+  /// consumer's own gate, as the SDK's bundles doc prescribes). A gate that
+  /// did not pass is tried again at most every [_resolveRetry].
   Future<({List<_MergeError> errors, int pending})> _merge() async {
+    var pass = await _mergePass(resolve: false);
+    if (pass.errors.isEmpty &&
+        pass.awaiting > 0 &&
+        (_resolveGateFailedAt == null ||
+            DateTime.now().difference(_resolveGateFailedAt!) >=
+                _resolveRetry)) {
+      if (await account._converge(spaceId) == null) {
+        _resolveGateFailedAt = null;
+        pass = await _mergePass(resolve: true);
+        _resolveFailed = pass.resolveErrors.isNotEmpty;
+        if (pass.resolveErrors.isNotEmpty) {
+          // About no location: recorded, never a reason to refuse an open.
+          _recordError(
+            'resolving the space\'s merged forks: '
+            '${pass.resolveErrors.length} error(s), first: '
+            '${pass.resolveErrors.first}',
+          );
+        }
+      } else {
+        _resolveGateFailedAt = DateTime.now();
+      }
+    }
+    pendingMoves = pass.pending;
+    return (errors: pass.errors, pending: pass.pending);
+  }
+
+  /// When the last resolve gate did not pass (null: it did, or never ran).
+  DateTime? _resolveGateFailedAt;
+  static const _resolveRetry = Duration(seconds: 60);
+
+  /// One pass of rag_merge to its end, in bounded calls (each at most
+  /// [_mergeMoves] moves).
+  Future<
+    ({
+      List<_MergeError> errors,
+      int pending,
+      int awaiting,
+      List<String> resolveErrors,
+    })
+  >
+  _mergePass({required bool resolve}) async {
     final errors = <_MergeError>[];
-    var pending = 0;
+    final resolveErrors = <String>[];
+    var pending = 0, awaiting = 0;
     String? after;
     while (true) {
       final r = await _sdk(
-        ragMergeJob(spaceId, maxMoves: _mergeMoves, after: after),
+        ragMergeJob(
+          spaceId,
+          maxMoves: _mergeMoves,
+          after: after,
+          resolve: resolve,
+        ),
       );
       mergeCalls++;
       errors.addAll([
@@ -639,31 +696,36 @@ final class _LocationCore {
             message: '${e['message']}',
           ),
       ]);
-      // Each call reports the waiting documents of its own page: the pass's
-      // count is their sum, shown once the pass ends.
+      resolveErrors.addAll([
+        for (final e in r['resolveErrors'] as List? ?? const [])
+          '${(e as Map)['message']}',
+      ]);
+      // Each call reports its own page: the pass's counts are the sums.
       pending += (r['pending'] as int?) ?? 0;
+      awaiting += (r['awaitingResolve'] as int?) ?? 0;
       if (r['more'] == true) {
-        final progress =
-            ((r['manifestsCopied'] as int?) ?? 0) +
-            ((r['documentsMoved'] as int?) ?? 0) +
-            (r['manifestCreated'] == true ? 1 : 0);
         final next = r['next'] as String?;
-        if (progress == 0 || next == null || next == after) {
-          // A call that asks for more but did nothing would loop forever.
+        if (next == null || next == after) {
+          // A call that asks for more without moving its cursor would loop
+          // forever.
           errors.add((
             code: AnyShimStatus.internal.code,
             loc: null,
             message: 'the merge asked for another call without progress',
           ));
-          pendingMoves = pending;
-          return (errors: errors, pending: pending);
+          break;
         }
         after = next;
         continue;
       }
-      pendingMoves = pending;
-      return (errors: errors, pending: pending);
+      break;
     }
+    return (
+      errors: errors,
+      pending: pending,
+      awaiting: awaiting,
+      resolveErrors: resolveErrors,
+    );
   }
 
   /// A bind merges first and refuses when the merge failed: it would pick

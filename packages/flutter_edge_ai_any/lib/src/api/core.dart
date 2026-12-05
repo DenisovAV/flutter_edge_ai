@@ -1487,7 +1487,6 @@ AnySyncException _v1RefusalOf(AnySyncLocation location, String what) =>
       '(flutter_edge_ai.rag.location/v1), detected by $what; 0.2 cannot open '
       'it and does not migrate it. Use a new location (another index name or '
       'space).',
-      retryable: false,
     );
 
 /// NOT_FOUND that means "not yet": definitions not synced here, or a
@@ -1526,5 +1525,9 @@ typedef _MergeError = ({int code, String? loc, String message});
 /// The 0.1 refusal, told apart from other non-retryable errors: only it
 /// stops the follower.
 final class _V1Refusal extends AnySyncException {
-  const _V1Refusal(super.message, {required super.retryable});
+  const _V1Refusal(super.message) : super(retryable: false);
+
+  /// An app sees the public type, not this private marker.
+  @override
+  String toString() => 'AnySyncException: $message';
 }

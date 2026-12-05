@@ -324,7 +324,8 @@ final base = await engine.createConversation(); // the same engine, no adapter
 Before the conversation is created, a file that is not there, a model whose
 `decode` signature has no LoRA inputs (LiteRT-LM would take the adapter and
 leave it without effect), an NPU engine and a GPU_ARTISAN engine (Google's
-library is loaded without an adapter path) are refused; the web takes no
+library does not carry this package's text LoRA support, section 33) are
+refused; the web takes no
 adapter. A conversation with an adapter always has its own native
 conversation. `EngineConfig.loraRank` / `audioLoraRank` are Swift's: LoRA on
 the CPU and the GPU needs no rank, and a rank above 0 is passed with

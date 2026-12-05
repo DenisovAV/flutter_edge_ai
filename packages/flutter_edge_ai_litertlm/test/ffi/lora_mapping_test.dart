@@ -121,6 +121,36 @@ void main() {
     expect(client.extras, hasLength(1));
   });
 
+  test('a legacy createSession with loraPath on GPU_ARTISAN is refused by '
+      'name before the live session is closed', () async {
+    final client = _Client()..libraryForTest = LiteRtLmLibrary.gpuArtisan;
+    final m = ffiModelForClient(
+      ffiClient: client,
+      maxTokens: 1024,
+      modelType: ModelType.gemma4,
+      activeBackend: PreferredBackend.gpu,
+      openSessionBacking: OpenSessionBacking.virtual,
+      onClose: () {},
+    );
+    addTearDown(m.close);
+    // ignore: deprecated_member_use
+    final live = await m.createSession();
+    await expectLater(
+      // ignore: deprecated_member_use
+      m.createSession(loraPath: adapter),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          gpuArtisanLoraRefusal,
+        ),
+      ),
+    );
+    // ignore: deprecated_member_use
+    expect(m.session, same(live));
+    expect(client.extras, hasLength(1));
+  });
+
   test('a legacy createSession with loraPath on the NPU is refused before '
       'the live session is closed', () async {
     final client = _Client();

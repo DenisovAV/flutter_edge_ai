@@ -485,8 +485,8 @@ void checkVisualTokenBudget(int? budget) {
 /// refused, because LiteRT-LM would take the adapter and leave it without
 /// effect. A conversation without a [LoraConfig] on such a model runs the base
 /// weights (its LoRA inputs bound to zeros). Native only: refused on the web,
-/// on an NPU and on a GPU_ARTISAN bundle (Google's library is loaded without
-/// an adapter path).
+/// on an NPU and on a GPU_ARTISAN bundle (Google's library does not carry this
+/// package's text LoRA support).
 @immutable
 final class LoraConfig {
   /// At least one of the two paths; an empty path is refused.

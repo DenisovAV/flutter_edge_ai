@@ -1184,8 +1184,8 @@ final class Engine {
   }
 
   /// Refuses [lora] before any native call: on an NPU (LiteRT-LM's NPU
-  /// executor takes no adapter), on GPU_ARTISAN (Google's library is loaded
-  /// without an adapter path), an audio adapter on an engine that loaded
+  /// executor takes no adapter), on GPU_ARTISAN (Google's library does not
+  /// carry this package's text LoRA support), an audio adapter on an engine that loaded
   /// no audio encoder, for a file that is not there, and on a model whose
   /// `decode` signature has no LoRA inputs (LiteRT-LM would take the adapter
   /// and leave it without effect).

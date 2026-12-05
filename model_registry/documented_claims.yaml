@@ -287,3 +287,19 @@
   source: "PR #701, Gemma 3 NPU prefill chunks (LiteRT-LM#3508)"
 
 # --- Known broken ---------------------------------------------------------------
+- what: The int8 speech-to-text builds on the iPhone GPU (LiteRtCreateCompiledModel
+    status 3); the f32 builds load there
+  variants: [moonshine-tiny/i8, whisper-tiny/i8, whisper-base/i8]
+  hosts: [ios_arm64]
+  backends: [gpu]
+  status: broken
+  source: "PR #921, stt_int8_test with SPEECH_BACKEND=gpu on an iPhone 17 Pro, iOS 26.5.2"
+  issue: https://github.com/DenisovAV/flutter_edge_ai/issues/922
+- what: Inflect Nano v2 on the iPhone GPU (its text encoder, LiteRtCreateCompiledModel
+    status 504)
+  variants: [inflect-nano-v2/bundle]
+  hosts: [ios_arm64]
+  backends: [gpu]
+  status: broken
+  source: "PR #921, voice_loop_test with SPEECH_BACKEND=gpu on an iPhone 17 Pro, iOS 26.5.2"
+  issue: https://github.com/DenisovAV/flutter_edge_ai/issues/923

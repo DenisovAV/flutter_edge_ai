@@ -5009,7 +5009,10 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "source": "PR #921, voice_loop_test with SPEECH_BACKEND=gpu on an iPhone 17 Pro, iOS 26.5.2",
+        "note": "Inflect Nano v2 on the iPhone GPU (its text encoder, LiteRtCreateCompiledModel status 504)",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/923"
        },
        "cpu": {
         "status": "documented",
@@ -5552,7 +5555,10 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "source": "PR #921, stt_int8_test with SPEECH_BACKEND=gpu on an iPhone 17 Pro, iOS 26.5.2",
+        "note": "The int8 speech-to-text builds on the iPhone GPU (LiteRtCreateCompiledModel status 3); the f32 builds load there",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/922"
        },
        "cpu": {
         "status": "documented",
@@ -8498,7 +8504,10 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "source": "PR #921, stt_int8_test with SPEECH_BACKEND=gpu on an iPhone 17 Pro, iOS 26.5.2",
+        "note": "The int8 speech-to-text builds on the iPhone GPU (LiteRtCreateCompiledModel status 3); the f32 builds load there",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/922"
        },
        "cpu": {
         "status": "documented",
@@ -8676,7 +8685,10 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "source": "PR #921, stt_int8_test with SPEECH_BACKEND=gpu on an iPhone 17 Pro, iOS 26.5.2",
+        "note": "The int8 speech-to-text builds on the iPhone GPU (LiteRtCreateCompiledModel status 3); the f32 builds load there",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/922"
        },
        "cpu": {
         "status": "documented",

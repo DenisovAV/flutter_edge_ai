@@ -12,8 +12,8 @@ no engine by default — you opt in by registering `LiteRtLmEngine()`.) It runs
 JVM, no gRPC — and it is the **primary desktop engine** (macOS, Windows, Linux);
 [ONNX Runtime](/docs/onnx) also runs on desktop, and macOS and Windows can additionally
 use [Built-in AI](/docs/builtin-ai). The native library is fetched at build time via
-**Native Assets** (SHA256-verified, from the `native-v0.20.0` GitHub release,
-containing LiteRT-LM 0.20.0), so there is no manual native setup.
+**Native Assets** (SHA256-verified, from the `native-v0.20.1` GitHub release,
+containing LiteRT-LM 0.20.1), so there is no manual native setup.
 
 From 1.21.0 the runtime and the native build live in
 [litertlm_dart](https://pub.dev/packages/litertlm_dart), which this package
@@ -157,7 +157,8 @@ Windows NPU ships the Intel dispatch stack — `LiteRtDispatch.dll` + the OpenVi
 runtime + TBB — inside the Windows native archive. LLMs load on it from
 `flutter_edge_ai_litertlm` 1.15.0; 1.7.0 through 1.14.0 failed the load or ended
 the process (`0xC0000409`, LiteRT-LM#4023). Intel's Gemma 4 12B for Panther Lake
-needs 1.17.0 (OpenVINO 2026.4.1); see [Desktop → Windows NPU](/docs/desktop).
+needs 1.17.0 (OpenVINO 2026.4.1); from 1.23.0 (`native-v0.20.1`) the stack is
+OpenVINO 2026.5.0 rc1. See [Desktop → Windows NPU](/docs/desktop).
 
 **Android NPU is opt-in.** Qualcomm licenses its QNN runtime for redistribution
 inside an application only, so the package carries just LiteRT's dispatch
@@ -173,10 +174,10 @@ hooks:
 
 The `litertlm_dart:` key is read from `flutter_edge_ai_litertlm` 1.21.0;
 earlier versions read the same flags under `flutter_edge_ai_litertlm:`.
-The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.50.0` from Maven
+The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.52.0` from Maven
 Central once, verifies its SHA-256, raises the Hexagon libraries to the 16 KB
-page alignment Google Play requires, and bundles them: about 22 MB more to
-download and 83 MB more installed, plus a copy of the same size made on the
+page alignment Google Play requires, and bundles them: about 23 MB more to
+download and 90 MB more installed, plus a copy of the same size made on the
 first NPU run, because the DSP loads them from files. Setting the flag accepts Qualcomm's AI
 Stack License; the hook prints where its `LICENSE.pdf` is. Offline or behind a
 mirror, add `qualcomm_npu_maven_url: <maven base URL>` or
@@ -230,9 +231,9 @@ history: each turn pays the history's prefill again.
 Hexagon V68–V81 compute DSP (Dragonwing QCS6490, QCS8275 — the Arduino
 VENTUNO Q — QCS9075, …), `qualcomm_npu: true` bundles the stack into the
 Linux arm64 build. Qualcomm publishes no Maven artifact for Linux, so the hook
-reads the 14 libraries it needs out of Qualcomm's public QAIRT 2.50 SDK zip with
-HTTP range requests — about 32 MB of the 2.6 GB archive — checks each one
-against a pinned SHA-256, and caches them; about 90 MB more installed. Offline,
+reads the 14 libraries it needs out of Qualcomm's public QAIRT 2.52 SDK zip with
+HTTP range requests — about 31 MB of the 3.0 GB archive — checks each one
+against a pinned SHA-256, and caches them; about 92 MB more installed. Offline,
 download the zip yourself and add `qualcomm_npu_qairt_zip: <path>`. On the
 board, Qualcomm's FastRPC library has to be present (`qcom-fastrpc1` on Ubuntu;
 Qualcomm's images ship it) and the user has to be in group `fastrpc`

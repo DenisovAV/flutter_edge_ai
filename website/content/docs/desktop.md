@@ -93,7 +93,8 @@ or ended the process with `0xC0000409`
 
 Intel's Gemma 4 12B for Panther Lake needs `flutter_edge_ai_litertlm` 1.17.0:
 its NPU blobs carry metadata 2.7, which the OpenVINO 2026.3 of earlier releases
-refuses. 1.17.0 ships OpenVINO 2026.4.1. Measured with Intel NPU driver
+refuses. 1.17.0 ships OpenVINO 2026.4.1, and from 1.23.0 (`native-v0.20.1`)
+the stack is OpenVINO 2026.5.0 rc1. Measured with Intel NPU driver
 32.0.100.4778 on both PCs.
 
 A bundle whose NPU blobs carry no weights makes the dispatch copy them to

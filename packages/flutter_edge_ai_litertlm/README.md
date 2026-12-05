@@ -1163,7 +1163,8 @@ on a PC without one, and what LiteRT does then is not measured.
 
 Intel's Gemma 4 12B for Panther Lake needs 1.17.0: its NPU blobs carry metadata
 2.7, which the OpenVINO 2026.3 of earlier releases refuses; 1.17.0 ships
-OpenVINO 2026.4.1. A bundle whose NPU blobs carry no weights makes the dispatch
+OpenVINO 2026.4.1, and from 1.23.0 (`native-v0.20.1`) the stack is OpenVINO
+2026.5.0 rc1. A bundle whose NPU blobs carry no weights makes the dispatch
 copy them to `%TEMP%\litert_ov_bank_<hex>.bin` at every load (5.55 GB for the
 12B); from 1.17.0 the next Intel NPU load deletes the banks an exited 1.17.0
 app left behind, and banks no app claimed (an older release, the LiteRT-LM CLI)
@@ -1498,13 +1499,13 @@ Put it in the pubspec of the app you build. If that app is a member of a pub
 workspace, put it in the workspace root's pubspec instead; pub ignores
 `user_defines` anywhere else.
 
-With the flag set, the build hook downloads `com.qualcomm.qti:qnn-runtime:2.50.0`
+With the flag set, the build hook downloads `com.qualcomm.qti:qnn-runtime:2.52.0`
 from Maven Central once, checks its SHA-256, raises the Hexagon libraries'
 page alignment to the 16 KB Google Play requires, and bundles the ten QNN
-libraries into the Android app: about 22 MB more to download and 83 MB more
+libraries into the Android app: about 23 MB more to download and 90 MB more
 installed (one blob per Hexagon generation, V73 to V81). The first NPU run
 copies them out of the APK once more, because the DSP loads them from files,
-so a phone that uses the NPU holds about 166 MB of them. Setting the
+so a phone that uses the NPU holds about 180 MB of them. Setting the
 flag means accepting Qualcomm's AI Stack License, the `LICENSE.pdf` the hook
 prints the path of. Its notices are in `litertlm_dart`'s `NOTICES` (the package
 whose hook bundles them), so they reach your app's licence page.
@@ -1518,7 +1519,7 @@ hooks:
     litertlm_dart:
       qualcomm_npu: true
       qualcomm_npu_maven_url: https://maven.example.com/maven2
-      # or: qualcomm_npu_aar: third_party/qnn-runtime-2.50.0.aar
+      # or: qualcomm_npu_aar: third_party/qnn-runtime-2.52.0.aar
 ```
 
 `qualcomm_npu_aar` is resolved against the pubspec that declares it and must be
@@ -1538,17 +1539,17 @@ the registry lists such bundles for the QCS8275 only
 (https://flutteredge.ai/docs/registry). Qualcomm publishes no Maven artifact
 for Linux, so the hook reads
 the fourteen libraries it needs (libQnnHtp, libQnnSystem and a Stub/Skel pair
-per Hexagon version) out of Qualcomm's public QAIRT 2.50 SDK zip with HTTP range
-requests — about 32 MB of a 2.6 GB archive — checks each against a pinned
-SHA-256, and caches them; about 90 MB more installed. Offline, download
-`v2.50.0.260828.zip` yourself and point the hook at it:
+per Hexagon version) out of Qualcomm's public QAIRT 2.52 SDK zip with HTTP range
+requests — about 31 MB of a 3.0 GB archive — checks each against a pinned
+SHA-256, and caches them; about 92 MB more installed. Offline, download
+`v2.52.0.261104.zip` yourself and point the hook at it:
 
 ```yaml
 hooks:
   user_defines:
     litertlm_dart:
       qualcomm_npu: true
-      qualcomm_npu_qairt_zip: third_party/v2.50.0.260828.zip
+      qualcomm_npu_qairt_zip: third_party/v2.52.0.261104.zip
 ```
 
 On the board, Qualcomm's FastRPC library must be installed (`qcom-fastrpc1` on

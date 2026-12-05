@@ -233,9 +233,9 @@ print(await branch.renderMessageIntoString(Message.user('Who am I?')));
 **A low-level session.** `Engine.createSession(SessionConfig)` is Kotlin's
 `Session`: `runPrefill` and `runDecode`, `generateContent` and
 `generateContentStream`, `cancelProcess` and `clone`, with no conversation's
-history or tool calls. It takes text only: LiteRT-LM 0.20.0 refuses raw media
-in a session ("Image must be preprocessed before being used in
-SessionAdvanced", measured on macOS), so an image or audio input is refused
+history or tool calls. It takes text only: LiteRT-LM refuses raw media in a
+session ("Image must be preprocessed before being used in
+SessionAdvanced", measured on macOS on LiteRT-LM 0.20.0), so an image or audio input is refused
 before native; send media through a conversation. `cancelProcess` ends the
 call in flight normally (a decode returns the text it had; the stream ends
 with what came) and ends the session: LiteRT-LM does not support reusing a
@@ -507,7 +507,8 @@ send goes without it, as in Kotlin and Swift, and the choice applies there),
 and must name tools the conversation has; otherwise it is an `ArgumentError`.
 With `ToolChoice.none` the model cannot call a tool, but may still write what
 a call would look like as text. Only Gemma 3, Gemma 3n, Gemma 4 and
-FunctionGemma bundles apply a choice other than `auto` in LiteRT-LM 0.20.0;
+FunctionGemma bundles apply a choice other than `auto` (measured on LiteRT-LM
+0.20.0);
 every other model family drops it, so there it is refused with an
 `UnsupportedError`, as is a bundle whose family cannot be read (measured: Qwen3
 0.6B refused, Gemma 4 E2B calls the tool under `required`). A tool response
@@ -803,7 +804,7 @@ API's numbers, as Swift's `BenchmarkInfo`.
 | Tool call streaming | `ConversationConfig.enableToolCallStreaming` (Swift) | the same, into `channels['tool_call']` |
 | Tool call ids | `ToolCall.id`, `Content.toolResponse(name:response:id:)` (Swift) | the same, `ToolCall.id`, `Content.toolResponse(name, response, id: ...)` |
 | Conversation state | `getTokenCount()`, `renderMessageIntoString`, `renderPrefaceIntoString` | the same names; where conversations share one native conversation by replay, an `UnsupportedError` |
-| Low-level session | `Engine.createSession(SessionConfig)`, `Session` (Kotlin) | the same, text only (LiteRT-LM 0.20.0 refuses raw media in a session); a cancelled session refuses later calls; refused on the PowerVR GPU and the MediaTek NPU; on the web no streaming |
+| Low-level session | `Engine.createSession(SessionConfig)`, `Session` (Kotlin) | the same, text only (raw media in a session refused, measured on LiteRT-LM 0.20.0); a cancelled session refuses later calls; refused on the PowerVR GPU and the MediaTek NPU; on the web no streaming |
 | Activation types | `FLOAT32`, `FLOAT16`, `INT16`, `INT8` | the same four; int16/int8 refused on the GPU for Gemma 4 and FunctionGemma (measured nonsense on Metal) and for EmbeddingGemma 2 (ran as float16) |
 | `Backend.GOOGLE_TENSOR` (Kotlin) | the `GOOGLE_TENSOR_ARTISAN` executor | refused: the open-source LiteRT-LM registers none; the Tensor NPU is `Backend.npu()` |
 | Custom `channels`, `prefillPrefaceOnInit` (Kotlin) | through Kotlin's JNI | not offered: LiteRT-LM's C API has no setter for either |
@@ -834,9 +835,17 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   built afterwards in the process, speech included, is built with it. Only
   the native log says so, one WARNING per retry
   (`Creating the engine again … OpenCL work groups are now limited to N work
-  items`); no API reports it.
+  items`); no API reports it. A GPU model loaded through the LiteRT C API
+  (speech, a `.tflite` embedder) gets no such retry yet: on an Adreno 610
+  (Galaxy A05s) it is refused at load. Use the CPU there; the retry comes
+  with `native-v0.20.1-a`.
+- **GPU caches after an upgrade:** the GPU program and weight caches are
+  keyed by a label of the native build, so the first GPU load of a model
+  after an upgrade to a new build rebuilds them once; later loads restore
+  them.
 - **macOS and iOS:** nothing. The hook bundles `LiteRtLm` and
-  `StreamProxy`, and that is all there is: the tool-call constraints are
+  `StreamProxy` (plus `LiteRtLmArtisan` with `gpu_artisan: true`), and that
+  is all there is: the tool-call constraints are
   built into `libLiteRtLm` (LLGuidance) and so is the Metal accelerator. A
   macOS Podfile whose `[flutter_gemma] Setup LiteRT-LM macOS` block runs the
   stager (`~/Library/Caches/flutter_gemma/native/macos_arm64/stage_macos_companions.sh`)
@@ -970,7 +979,8 @@ fix (`native/litert_lm/patch_c_api.sh`).
 ## On the web
 
 The same `Engine`, `Conversation` and `EmbeddingEngine` run in a browser over
-`@litert-lm/core` 0.20.0, which the page loads itself. Add to
+`@litert-lm/core` 0.20.0, which the page loads itself (the web stays on 0.20.0;
+`@litert-lm/core` 0.20.1 is not measured). Add to
 `web/index.html`:
 
 ```html

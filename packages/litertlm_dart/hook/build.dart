@@ -183,8 +183,9 @@ final _litertlmBundle = _NativeBundle(
   // restore on large models (#906); section 38 puts a label computed from
   // the build's pins and code-generating patches into the GPU program-cache
   // key and the weight-cache identifier, so caches written by another build
-  // are rebuilt once instead of being misread. Intel NPU on OpenVINO 2026.5.0;
-  // the Qualcomm dispatch on QAIRT 2.52.0.261104.
+  // are rebuilt once instead of being misread. Intel NPU on OpenVINO
+  // 2026.5.0 rc1; the Qualcomm dispatch, Android and Linux arm64, on QAIRT
+  // 2.52.0.261104.
   //
   // 0.20.0-a changes the Android archive and nothing else: patch_c_api.sh
   // section 34. An OpenCL kernel whose work group exceeds what the driver

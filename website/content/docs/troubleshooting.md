@@ -336,7 +336,7 @@ which of these is missing:
   (`qcom-fastrpc1` on Ubuntu).
 
 If the build fails reading the QAIRT SDK, the machine cannot reach
-`softwarecenter.qualcomm.com`; download `v2.50.0.260828.zip` elsewhere and set
+`softwarecenter.qualcomm.com`; download `v2.52.0.261104.zip` elsewhere and set
 `qualcomm_npu_qairt_zip` to its path. Do not set `DSP_LIBRARY_PATH`: FastRPC
 prefers it over `ADSP_LIBRARY_PATH`, which is where the bundled Skels are
 announced.

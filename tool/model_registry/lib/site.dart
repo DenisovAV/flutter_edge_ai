@@ -683,7 +683,8 @@ String modelsJson(SiteInputs inputs, List<Entry> entries) {
     if (a['gated'] != null) 'gated': a['gated'],
   };
   final json = {
-    'schema_version': 1,
+    // 2: `target` and `user_define` replaced `npu`.
+    'schema_version': 2,
     'packages': {
       for (final MapEntry(:key, :value) in inputs.shipped.entries) key: value,
     },
@@ -833,18 +834,30 @@ List<String> _capabilitiesOf(Entry e, Map<String, Object?> v) {
 
 /// The line that installs variant [slug] of [e] from its package's catalog.
 ///
-/// A build that needs a `litertlm_dart` user_define says so in a trailing
-/// comment, so the copied line carries it.
-String installSnippet(Entry e, String slug) {
+/// [userDefine], the build's [offeredUserDefine], goes in a trailing comment,
+/// so the copied line carries it.
+String installSnippet(Entry e, String slug, {String? userDefine}) {
   final ref = '${dartMemberName(e.id)}.${dartMemberName(slug)}';
-  final variant = (e.data['variants']! as List)
-      .cast<Map<String, Object?>>()
-      .firstWhere((v) => v['slug'] == slug);
-  final needs = switch (userDefineOf(variant)) {
-    final define? => ' // ${needsUserDefine(define)}',
+  final needs = switch (userDefine) {
+    final define? => ' // ${needsUserDefine(define, code: false)}',
     null => '',
   };
   return '${_installCall(e, ref)}$needs';
+}
+
+/// The `litertlm_dart` user_define the site tells an app to set for [v]:
+/// its [userDefineOf], for a build that is offered (not withheld) and runs
+/// somewhere ([byHost], its cells, has one that is not refused). A build
+/// refused everywhere needs nothing.
+String? offeredUserDefine(
+  Map<String, Object?> v,
+  Map<String, Map<String, Cell>> byHost,
+) {
+  if (v['withhold'] != null) return null;
+  final runs = byHost.values.any(
+    (byBackend) => byBackend.values.any((c) => c.status != 'refused'),
+  );
+  return runs ? userDefineOf(v) : null;
 }
 
 String _installCall(Entry e, String ref) {
@@ -1174,7 +1187,9 @@ void _buildRow(
   );
   w('<div class="rg-vb">');
   if (!withheld) {
-    final snippet = _h(installSnippet(e, slug));
+    final snippet = _h(
+      installSnippet(e, slug, userDefine: offeredUserDefine(v, byHost)),
+    );
     w(
       '<div class="rg-snip"><code>$snippet</code>'
       '<button type="button" class="rg-copy" data-copy="$snippet" hidden>Copy</button></div>',
@@ -1212,7 +1227,7 @@ void _buildRow(
       'library, the GPU only</dd></div>',
     );
   }
-  if (userDefineOf(v) case final define?) {
+  if (offeredUserDefine(v, byHost) case final define?) {
     w('<div><dt>setup</dt><dd>${_needsHtml(define)}</dd></div>');
   }
   if (v['fixed_max_tokens'] != null) {
@@ -1412,10 +1427,10 @@ String llmPlatformsBlock(SiteInputs inputs, List<Entry> entries) {
       if (e.data['kind'] == 'llm')
         for (final v
             in (e.data['variants']! as List).cast<Map<String, Object?>>())
-          if (v['withhold'] == null)
-            if (userDefineOf(v) case final define?)
-              '- [${e.data['display_name']}](/docs/registry#${e.id}) '
-                  '`${v['slug']}`: ${needsUserDefine(define)}',
+          if (offeredUserDefine(v, all['${e.id}/${v['slug']}']!)
+              case final define?)
+            '- [${e.data['display_name']}](/docs/registry#${e.id}) '
+                '`${v['slug']}`: ${needsUserDefine(define)}',
   ];
   if (needs.isNotEmpty) {
     out

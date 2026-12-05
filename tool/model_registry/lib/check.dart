@@ -91,10 +91,6 @@ const _modelTypes = {
   'phi',
 };
 const _backends = {'cpu', 'gpu', 'npu'};
-
-/// The text model section only GPU_ARTISAN runs (generate.dart reads the
-/// same name).
-const _gpuArtisanSection = 'tf_lite_artisan_text_decoder';
 const _npuVendors = {'qualcomm', 'intel', 'google-tensor', 'mediatek'};
 const _sttTypes = {'moonshine', 'whisper', 'parakeet'};
 const _ttsTypes = {'matcha', 'qwen3', 'inflect'};
@@ -376,7 +372,7 @@ void _checkDerived(
         );
       }
       final artisanBytes = (read['sections'] as List? ?? const []).any(
-        (s) => s is Map && s['model_type'] == _gpuArtisanSection,
+        (s) => s is Map && s['model_type'] == gpuArtisanSection,
       );
       if (v['web_bundle'] != true &&
           artisanBytes != (v['gpu_artisan'] == true)) {
@@ -385,10 +381,10 @@ void _checkDerived(
             e.file,
             '$where.target',
             artisanBytes
-                ? 'the text model is a $_gpuArtisanSection; declare '
+                ? 'the text model is a $gpuArtisanSection; declare '
                       '`target: {gpu: {runtime: artisan}}`'
                 : 'declared GPU_ARTISAN, but the file has no '
-                      '$_gpuArtisanSection',
+                      '$gpuArtisanSection',
           ),
         );
       }

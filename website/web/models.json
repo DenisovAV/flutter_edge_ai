@@ -1,5 +1,5 @@
 {
- "schema_version": 1,
+ "schema_version": 2,
  "packages": {
   "flutter_edge_ai": "2.8.0",
   "flutter_edge_ai_litertlm": "1.23.0",
@@ -4821,7 +4821,7 @@
       "android_arm64": {
        "gpu": {
         "status": "documented",
-        "source": "PR #930, #929's GPU_ARTISAN suite and the coexistence test on a DDP Galaxy S25 Ultra"
+        "source": "PR #929's GPU_ARTISAN suite and coexistence test on a DDP Galaxy S25 Ultra: on PR #930's native-v0.20.1 build 2026-12-04 14:35-14:40 UTC, on PR #929's final head 2026-12-05 07:58-08:02 UTC (the phone's clock is US Pacific)"
        },
        "cpu": {
         "status": "refused",

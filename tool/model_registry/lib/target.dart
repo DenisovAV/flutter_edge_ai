@@ -88,6 +88,12 @@ String? userDefineOf(Map<String, Object?> variant) {
   };
 }
 
-/// The line the site prints for a variant that needs [define].
-String needsUserDefine(String define) =>
-    'Needs `hooks: user_defines: litertlm_dart: $define: true`';
+/// The line the site prints for a variant that needs [define]; with [code]
+/// the define is in backticks (markdown), without it plain (a Dart comment).
+String needsUserDefine(String define, {bool code = true}) {
+  final tick = code ? '`' : '';
+  return 'Needs ${tick}hooks: user_defines: litertlm_dart: $define: true$tick';
+}
+
+/// The text model section only GPU_ARTISAN runs.
+const gpuArtisanSection = 'tf_lite_artisan_text_decoder';

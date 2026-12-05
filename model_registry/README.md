@@ -92,9 +92,11 @@ variants:
 A GPU target is for a native `.litertlm` LLM that prefers `gpu`; an NPU
 target needs `preferred_backend: npu`, and only an NPU target may prefer it.
 The site prints the user_define on the variant's card, after its install
-snippet and on the models page; `models.json` carries `target` and
-`user_define`. The generated Dart catalog keeps `npuTarget` and
-`gpuArtisan`, both as before.
+snippet and on the models page, for a build that is not withheld and runs
+on some host; `models.json` (schema 2, which replaced `npu` with `target`
+and `user_define`) carries `target` for every build and `user_define` for
+each one that needs it. The generated Dart catalog carries them as
+`npuTarget` and `gpuArtisan`.
 
 Per kind:
 

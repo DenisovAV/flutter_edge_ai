@@ -1,0 +1,59 @@
+group 'dev.flutterberlin.flutter_executortorch'
+version '0.1.0'
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: 'com.android.library'
+
+android {
+    if (project.android.hasProperty("namespace")) {
+        namespace 'dev.flutterberlin.flutter_executortorch'
+    }
+
+    compileSdk 36
+
+    defaultConfig {
+        minSdkVersion 26
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    sourceSets {
+        main.java.srcDirs += 'src/main/kotlin'
+    }
+}
+
+// Kotlin compiles through the KGP Flutter applies to every AGP subproject
+// (same shape as flutter_edge_ai's plugin): without this the Kotlin task
+// defaults to the JDK's target (17) against Java's 11 and the build fails
+// the JVM-target consistency check.
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
+    }
+}
+
+// The ExecuTorch Android runtime (Meta's publication on Maven Central).
+// Version 1.2.0 is the latest published at the time of writing (2026-04);
+// an app can override with a strict dependency of its own. The LLM
+// extension (org.pytorch.executorch.extension.llm.*) is NOT here — it is a
+// separate artifact the app opts into, and this plugin loads it
+// reflectively when present.
+dependencies {
+    implementation 'org.pytorch:executorch-android:1.2.0'
+}

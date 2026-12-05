@@ -99,6 +99,13 @@ _ChatFormatMode _chatFormatModeFor(
     return _ChatFormatMode.raw;
   }
 
+  // .pte files — the flutter_edge_ai_executortorch engine owns formatting:
+  // it renders the model family's template itself before each turn, so the
+  // message arrives raw here.
+  if (fileType == ModelFileType.pte) {
+    return _ChatFormatMode.raw;
+  }
+
   // .bin/.tflite files - always manual formatting based on model type.
   return _ChatFormatMode.manual;
 }

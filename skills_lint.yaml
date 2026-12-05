@@ -1,4 +1,5 @@
-# Static checks for the agent skills shipped inside packages/flutter_edge_ai.
+# Static checks for the agent skills shipped inside packages/flutter_edge_ai
+# and packages/litertlm_dart.
 #
 # Division of labour: tool/check_skills.dart proves the CODE in the skills
 # compiles against the real packages; this proves the FILES are well formed —
@@ -19,10 +20,19 @@
 #                             every file it links to; a .pubignore entry
 #                             can drop them silently.
 #   published-skill-name      skill names must start with the package name
-#                             (flutter-edge-ai), as package:skills expects.
+#                             (flutter-edge-ai, litertlm-dart), as
+#                             package:skills expects.
 skills_lint:
   directories:
     - path: "packages/flutter_edge_ai/skills"
+      rules:
+        check-relative-paths: error
+        check-absolute-paths: error
+        disallowed-field: error
+        check-trailing-whitespace: error
+        pub-archive-includes-skill: error
+        published-skill-name: error
+    - path: "packages/litertlm_dart/skills"
       rules:
         check-relative-paths: error
         check-absolute-paths: error

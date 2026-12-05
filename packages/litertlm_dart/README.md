@@ -1131,6 +1131,16 @@ Chrome 157 before it (2026-11-23):
 
 Run the browser suites with `dart test -p chrome` (and `-c dart2wasm`).
 
+## Teach your AI assistant this package
+
+`litertlm_dart` ships agent skills that teach Claude Code, Codex, Cursor and
+other coding assistants this API: inference, function calling, embeddings,
+setup and the web. From your app's or program's root:
+
+```bash
+dart run skills@ get --all
+```
+
 ## Libraries
 
 - `package:litertlm_dart/litertlm_dart.dart`: the API above, native and web.

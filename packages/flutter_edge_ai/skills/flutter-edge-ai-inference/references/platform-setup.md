@@ -52,10 +52,17 @@ builds, so without this line the release build cannot download:
 Only `arm64-v8a` is shipped for `.litertlm`. The OpenCL manifest entries the GPU
 backend needs are merged in by the plugin; nothing to add.
 
+On an Adreno 610 (Galaxy A05s) a GPU speech model, loaded through the LiteRT
+C API, is refused at load with a `StateError`: the `.litertlm` engine
+creates itself again with a lower OpenCL work-group limit, these loads do not
+yet. Use the CPU
+there; the fix is planned for `native-v0.20.1-a`.
+
 `PreferredBackend.npu` on Snapdragon is opt-in (`flutter_edge_ai_litertlm`
 1.10.0+; the `user_defines` key below is `litertlm_dart:` from 1.21.0, and
-earlier releases read `flutter_edge_ai_litertlm:`, which 1.21.0 still accepts
-with a warning): Qualcomm licenses its QNN runtime for redistribution inside an app
+earlier releases read `flutter_edge_ai_litertlm:`, which 1.21.x still accepts
+with a warning and which fails the build from 1.22.0 (`litertlm_dart` 0.20.0),
+naming the new key): Qualcomm licenses its QNN runtime for redistribution inside an app
 only, so the app's own `pubspec.yaml` asks for it — the workspace root's, if
 the app is a pub workspace member:
 
@@ -66,8 +73,10 @@ hooks:
       qualcomm_npu: true
 ```
 
-The build hook then fetches `com.qualcomm.qti:qnn-runtime` from Maven Central
-and bundles it (about 83 MB installed). Without the flag, a bundle compiled for
+The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.52.0` from Maven
+Central and bundles it (about 90 MB installed; the first NPU run copies the
+libraries out of the APK once more, so a phone that uses the NPU holds about
+180 MB of them). Without the flag, a bundle compiled for
 an NPU (`…_qualcomm_sm8750.litertlm`) runs on the NPU only and is refused with
 the reason: a `BackendInitException` whose one attempt is an
 `NpuDispatchUnavailableException` naming the flag. A generic bundle never runs
@@ -179,18 +188,12 @@ they got there depended on Swift Package Manager:
   embeds and signs them with the app's identity. This holds when the app also
   has a `macos/Podfile` for another plugin.
 - **Off** (`flutter: config: enable-swift-package-manager: false` in
-  `pubspec.yaml`): paste the block below into `macos/Podfile`, replacing any
-  existing `post_install` block; the next build runs `pod install` itself. Also
-  add `com.apple.security.cs.disable-library-validation` to both entitlements
-  files: the build phase signs the libraries ad hoc, and under Hardened Runtime
-  (which notarization requires) library validation refuses them without it.
-  The `flutter_gemma` phase, cache and stamp names in this snippet are
-  intentional compatibility identifiers used by the current package; do not
-  rename them.
-
-Up to 1.21.3 a green build proved nothing: without the libraries the first
-model load failed with an error that contains
-`litertlm_dart: LiteRT-LM did not load on macOS` and names the fix.
+  `pubspec.yaml`): the block below in `macos/Podfile` staged them, and both
+  entitlements files needed `com.apple.security.cs.disable-library-validation`,
+  because the build phase signed the libraries ad hoc and under Hardened
+  Runtime (which notarization requires) library validation refused them. From
+  1.22.0 neither is needed. Without the libraries the first model load failed
+  with an error that contains `litertlm_dart: LiteRT-LM did not load on macOS`.
 
 ```ruby
 post_install do |installer|
@@ -257,7 +260,9 @@ post_install do |installer|
 end
 ```
 
-Without it the build succeeds and the model fails to load at runtime.
+Up to 1.21.3, without it the build succeeded and the model failed to load at
+runtime. From 1.22.0 the stager it runs is a no-op stub that prints that the
+block can be removed.
 
 **Flutter 3.44 with Xcode 27.** With Swift Package Manager off, the first
 build stops with `The macOS deployment target 'MACOSX_DEPLOYMENT_TARGET' is set
@@ -265,8 +270,8 @@ to 10.15, but the range of supported deployment target versions is 12.0 to
 27.0.x` on the Pods targets, `FlutterMacOS` among them. This is Flutter 3.44.0
 on Xcode 27, not this package: an app with only `shared_preferences` and Swift
 Package Manager off fails the same way. Add one line inside the
-`installer.pods_project.targets.each` loop of the block above, after
-`flutter_additional_macos_build_settings(target)`:
+`installer.pods_project.targets.each` loop of your `macos/Podfile`'s
+`post_install` block, after `flutter_additional_macos_build_settings(target)`:
 
 ```ruby
 target.build_configurations.each { |c| c.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '14.0' }
@@ -281,7 +286,9 @@ Nothing to add to the project. The native libraries — including the Windows GP
 shader compiler and NPU runtime — are bundled at build time.
 
 - Windows: `x64` only — no Windows on Arm build. End users need no VC++
-  redistributable installed. (In the legacy `flutter_gemma_litertlm` package
+  redistributable installed for the package's own libraries (Google's
+  `LiteRtLmArtisan.dll`, bundled with `gpu_artisan: true`, is not part of the
+  measurement below). (In the legacy `flutter_gemma_litertlm` package
   this arrived in 1.7.1.) Measured on `native-v0.20.0`:
   12 of the bundle's 20 DLLs import no C++ runtime; the other eight, the Intel
   NPU stack, import only `msvcp140`, `vcruntime140` and `vcruntime140_1`,
@@ -299,7 +306,10 @@ shader compiler and NPU runtime — are bundled at build time.
   driver; Mesa's `llvmpipe` software fallback cannot run Gemma 4.
 - Linux arm64 NPU (Qualcomm boards with a Hexagon V68–V81 DSP; bundles are published for the QCS8275 only) uses the same
   `qualcomm_npu: true` as Android; the build hook reads the QNN runtime out of
-  Qualcomm's QAIRT SDK zip (about 32 MB by range request). On the board the
+  Qualcomm's public QAIRT 2.52 SDK zip (`v2.52.0.261104.zip`) by range
+  request, about 35 MB of the 3.0 GB archive; offline, download it and set
+  `qualcomm_npu_qairt_zip: <path>`. QAIRT 2.52 (`flutter_edge_ai_litertlm`
+  1.23.0) is not run on a board yet. On the board the
   user must be in group `fastrpc` and `qcom-fastrpc1` must be installed, or
   the bundle compiled for the SoC (`LiteRtLmModels.gemma4E2bIt.npuQcs8275`,
   installed from the catalog: the file left the repository's `main`), the one
@@ -350,7 +360,8 @@ Storage mode, set in `FlutterEdgeAi.initialize(webStorageMode: ...)`:
 
 The `.litertlm` web engine loads a web build of a model: for Gemma 4 E2B its
 GPU export, `LiteRtLmModels.gemma4E2bIt.webGpu`
-(`gemma-4-E2B-it-gpu.litertlm`, 2.34 GB, so install it with
+(`gemma-4-E2B-it-gpu.litertlm`, 2.34 GB, not the native GPU_ARTISAN file of
+the same name, `.gpu`, so install it with
 `WebStorageMode.streaming`), not `gemma-4-E2B-it.litertlm`. The older
 `gemma-4-E2B-it-web.litertlm` and the E4B web build are withheld: on
 the 0.19.0 runtime the E2B one answers a tool result with an empty
@@ -358,8 +369,9 @@ reply. With `supportImage`/`supportAudio` it takes images and audio as
 natively; without them an image or audio message throws `UnsupportedError`.
 On the web a `.litertlm` session's `loraPath` throws `UnsupportedError`.
 Natively (`flutter_edge_ai_litertlm` 1.22.0+) it applies a `.tflite` LoRA
-adapter to a `.litertlm` exported with LoRA input signatures; a model without
-them and the NPU are refused. An adapter installed with `withLora…` is
+adapter to a `.litertlm` exported with LoRA input signatures (measured on
+macOS CPU and Metal); a missing file, a model without them, the NPU and
+GPU_ARTISAN bundles (the catalog's native `.gpu` variants) are refused. An adapter installed with `withLora…` is
 downloaded but not applied by itself. LoRA also runs on a MediaPipe `.task`
 model (flutter-edge-ai-mediapipe) and, natively, on a `.gguf` model through
 `flutter_edge_ai_llama`. Gemma 4 thinking works.

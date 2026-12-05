@@ -560,7 +560,7 @@ Future<Directory?> _downloadAndExtract(
 
     final url = '${bundle.releaseBase}/$archiveName';
     stderr.writeln(
-      'flutter_edge_ai: Downloading ${bundle.namespace} native libs from $url ...',
+      'litertlm_dart: Downloading ${bundle.namespace} native libs from $url ...',
     );
 
     final client = HttpClient();
@@ -569,7 +569,7 @@ Future<Directory?> _downloadAndExtract(
       final response = await request.close();
       if (response.statusCode != 200) {
         throw StateError(
-          'flutter_edge_ai: could not download ${bundle.namespace} native libs '
+          'litertlm_dart: could not download ${bundle.namespace} native libs '
           'for $dirName — HTTP ${response.statusCode} from $url.\n'
           'This platform HAS a registered checksum, so the archive is expected '
           'to exist. Check network access to github.com, or that release tag '
@@ -593,7 +593,7 @@ Future<Directory?> _downloadAndExtract(
       // an app without the library, or with the wrong one, are both worse than
       // failing here.
       throw StateError(
-        'flutter_edge_ai: CHECKSUM MISMATCH for $archiveName.\n'
+        'litertlm_dart: CHECKSUM MISMATCH for $archiveName.\n'
         '  expected $expectedChecksum\n'
         '  actual   $actualChecksum\n'
         'The archive served by ${bundle.releaseBase} does not match what '
@@ -603,7 +603,7 @@ Future<Directory?> _downloadAndExtract(
         'do NOT work around it by clearing the checksum.',
       );
     }
-    stderr.writeln('flutter_edge_ai: Checksum verified ($archiveName)');
+    stderr.writeln('litertlm_dart: Checksum verified ($archiveName)');
 
     // Extract into a sibling temp dir on the SAME filesystem (under cacheRoot),
     // then atomically rename into place. A torn/interrupted extract leaves only
@@ -620,7 +620,7 @@ Future<Directory?> _downloadAndExtract(
       ]);
       if (result.exitCode != 0) {
         throw StateError(
-          'flutter_edge_ai: could not extract $archiveName for '
+          'litertlm_dart: could not extract $archiveName for '
           '${bundle.namespace} — tar exited ${result.exitCode}.\n'
           '${result.stderr}\n'
           'The download and its checksum both passed, so this is local: '
@@ -636,7 +636,7 @@ Future<Directory?> _downloadAndExtract(
     }
     archiveFile.deleteSync();
     stderr.writeln(
-      'flutter_edge_ai: ${bundle.namespace} libs cached to ${targetDir.path}',
+      'litertlm_dart: ${bundle.namespace} libs cached to ${targetDir.path}',
     );
     return targetDir;
   } on StateError {
@@ -651,7 +651,7 @@ Future<Directory?> _downloadAndExtract(
     // all cover rarer cases than this one.
     if (archiveFile.existsSync()) archiveFile.deleteSync();
     throw StateError(
-      'flutter_edge_ai: could not fetch ${bundle.namespace} native libs for '
+      'litertlm_dart: could not fetch ${bundle.namespace} native libs for '
       '$dirName.\n'
       '  $e\n'
       'This platform is supported, so the build cannot continue without them.\n'
@@ -709,7 +709,7 @@ Future<void> _processBundle({
     // it. Returning here registered no CodeAsset and reported success, so a
     // half-populated cache shipped as a working build.
     throw StateError(
-      'flutter_edge_ai: ${bundle.namespace} $dirName resolved to '
+      'litertlm_dart: ${bundle.namespace} $dirName resolved to '
       '${prebuiltDir.toFilePath()} but $mainFileName is missing from it.\n'
       'The directory is present but incomplete — most often a cache left over '
       'from an interrupted extract. Delete it, then `flutter clean` and build '

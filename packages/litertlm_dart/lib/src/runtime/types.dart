@@ -205,8 +205,8 @@ final class ScoringRun {
   final Duration scoreTime;
 }
 
-/// A cancel the runtime can check and wait for. The adapter passes core's
-/// `CancelToken` through it.
+/// A cancel the runtime can check and wait for: pass one to
+/// `Engine.scoreTargets` to stop a scoring run.
 abstract interface class CancelSignal {
   bool get isCancelled;
 

@@ -40,6 +40,8 @@ const publishedTrees = {
   // and web/opfs_helper.js into their own web/, and `.pubignore` re-includes
   // them one by one after excluding `web/*.js` — the #578 shape.
   'packages/flutter_edge_ai': ['skills', 'web'],
+  // `dart run skills@ get` installs litertlm_dart's skills/ the same way.
+  'packages/litertlm_dart': ['skills'],
   // Apps copy the four LiteRT.js files; the build hook runs the staging
   // script from the package root and skips staging without it. tool/web_build
   // is the recipe that rebuilds web/ — lockfile and tests included — and an

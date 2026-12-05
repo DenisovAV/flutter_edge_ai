@@ -996,7 +996,7 @@ pipeline. Current measurements show qdrant-edge roughly 5–11× faster at
 
 ### Synced store: any-sync (experimental)
 
-`flutter_edge_ai_any` 0.1.0 is a third provider, `AnyVectorStoreProvider`
+`flutter_edge_ai_any` 0.2.0 is a third provider, `AnyVectorStoreProvider`
 (provider ID `any`), over [any-sync](https://github.com/anyproto/any-sync): a
 location's documents live in an end-to-end encrypted space that syncs between
 one user's devices, and each device keeps its own vector + BM25 index of them,
@@ -1013,7 +1013,12 @@ so search never touches the network. Every public type is experimental.
   with another embedding profile is found by text search until a vector is
   written for it.
 - **No `removeWhere`:** it throws `UnsupportedError` on this store; remove
-  documents by id.
+  documents by id, or delete a whole location on every device with
+  `account.deleteLocation(location)`, whose result says what it deleted and
+  whether it had synced with a peer first.
+- **Upgrading from 0.1:** 0.2 opens a 0.1 data directory, after which 0.1
+  cannot open it again. Locations 0.1 wrote are refused, not migrated: use a
+  new location and add the documents again.
 
 ```dart
 final account = await AnySyncAccount.open(

@@ -233,9 +233,12 @@ the pinned release, `native-any-v0.4.0` (ABI 4), checking each archive's
 SHA256. The `/v2` bundles install on created roots, so every manifest and
 document this package writes can be deleted. Two devices that install them
 while apart fork: the next open or pull merges the losing install's
-documents and manifests into the winner, in bounded steps, and then
-resolves the losing install (`ResolveLoser`, as the SDK's bundles doc
-prescribes). A merge that fails, for errors about that
+documents and manifests into the winner, in bounded steps. Once the space
+has converged with a peer (the same check a first open makes), the folded
+manifests are deleted and the emptied losing install is resolved
+(`ResolveLoser` behind the consumer's own gate, as the SDK's bundles doc
+prescribes); a failure there is reported in `lastFollowerError`, never a
+reason to refuse an open. A merge that fails, for errors about that
 location, refuses its first open (later opens and pulls go on, following
 the winner) and is reported in `locationStatus().lastFollowerError` until
 it succeeds; a conflict in its manifests is not retryable and names
@@ -264,8 +267,10 @@ The native suites skip, with the reason, when no ABI-4 library is loadable.
   their data has synced to the device.
 - When two devices that were apart both install the bundles, the losing
   install is resolved once nothing of it is left on the device that
-  merges. A write another device makes under the losing install after
-  that is not merged.
+  merges and that device has converged with a peer. A device that did not
+  take part (offline then) and writes under the losing install after that
+  loses those writes; so does one that writes to a folded manifest after
+  it was deleted.
 - A document of a losing install that cannot move yet (its data, or the
   body of the winner's copy, has not arrived) keeps the losing install and
   every pull running a merge pass until it does;

@@ -198,7 +198,7 @@ void main() {
       );
       expect(a.objectSyncState(space, id)['state'], isNot('synced'));
 
-      // ABI 3: no derive; a manifest is a created object found by loc.
+      // Since ABI 3: no derive; a manifest is a created object found by loc.
       expect(
         () => a.objectPatch(space, {
           'derive': {'seed': 's', 'type': loc['rootId']},

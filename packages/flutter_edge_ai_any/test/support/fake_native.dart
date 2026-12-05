@@ -845,8 +845,17 @@ final class FakeSdk implements AnySdk {
   /// Set: every rag_merge that has work lists this error and does nothing.
   String? failMerge;
 
-  /// Calls of ragMerge that were not "unchanged", for tests.
+  /// Calls of ragMerge that got past the knobs, for tests.
   int mergeWork = 0;
+
+  /// rag_merge calls with resolve (the caller's gate passed).
+  int resolveCalls = 0;
+
+  /// Losers whose tree "has not arrived": a resolve leaves them waiting.
+  final loserNotSynced = <String>{};
+
+  /// Every ResolveLoser is refused (a read-only member).
+  bool failResolve = false;
 
   @override
   Map<String, Object?> ragMerge(String spaceId, Map<String, Object?> request) {
@@ -857,6 +866,10 @@ final class FakeSdk implements AnySdk {
     if (request.containsKey('mark')) {
       throw _err('any_shim_rag_merge', AnyShimStatus.invalidArgument, 'mark');
     }
+    final resolve = request['resolve'] == true;
+    if (resolve) resolveCalls++;
+    var awaiting = 0;
+    final resolveErrors = <Map<String, Object?>>[];
     final after = request['after'] as String?;
     // The cursor is a JSON array compared as a tuple, as the shim's.
     final cur = after == null
@@ -885,7 +898,8 @@ final class FakeSdk implements AnySdk {
         'errors': [],
         'losersResolved': 0,
         'more': true,
-        'next': 'stuck',
+        // Always the same cursor: a call that never moves on.
+        'next': jsonEncode(['n', 'stuck', 'stuck']),
       };
     }
     if (mergeNoop) {
@@ -994,11 +1008,16 @@ final class FakeSdk implements AnySdk {
             if (changed) moves++; // only writes count against maxMoves
             continue;
           }
-          // Folded: the source goes.
+          copied++;
+          if (!resolve) {
+            if (changed) moves++;
+            awaiting++;
+            continue;
+          }
+          // Folded, behind the caller's gate: the source goes.
           m.deleted = true;
           s.change(m.id, deleted: true);
           moves++;
-          copied++;
         }
       }
       final docs =
@@ -1059,6 +1078,17 @@ final class FakeSdk implements AnySdk {
           if (s.objects.values.any((o) => !o.deleted && o.typeId == r)) {
             continue;
           }
+          if (!resolve || loserNotSynced.contains(r)) {
+            awaiting++;
+            continue;
+          }
+          if (failResolve) {
+            resolveErrors.add({
+              'code': AnyShimStatus.refused.code,
+              'message': 'resolving the loser $r: refused',
+            });
+            continue;
+          }
           s.resolvedRoots.add(r);
           resolved++;
         }
@@ -1071,6 +1101,8 @@ final class FakeSdk implements AnySdk {
       'pending': pending,
       'errors': errors,
       'losersResolved': resolved,
+      'awaitingResolve': awaiting,
+      'resolveErrors': resolveErrors,
       'more': more,
       'next': ?(more ? next : null),
     };

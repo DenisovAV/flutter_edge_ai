@@ -131,14 +131,17 @@ under every claimed root; the canonical one is the smallest winner-typed id.
 `rag_merge` folds what concurrent installs and publishes split, for the
 whole space: every other manifest of an index name into the canonical one
 (leaves it lacks, tombstone revs added; created under the winner when only
-loser-typed ones exist) and the folded one deleted, every loser-typed
-document re-created under the winner type (same `doc`, same vector leaves,
-one change) and the old object deleted. At the end of a pass a loser root
-with nothing left under it on this device is resolved
-(`Bundles().ResolveLoser`), as the SDK's `docs/bundles.md` prescribes:
-merge through the winner's declaration, then resolve. Idempotent; the Dart
-side runs it on open and on every pull while the registry shows a loser or
-a location has more than one manifest. `rag_manifests` also reports `v1Present`: the 0.1
+loser-typed ones exist), every loser-typed document re-created under the
+winner type (same `doc`, same vector leaves, one change) and the old
+object deleted. With `resolve` the folded manifests are deleted and, at
+the end of a pass, a loser root with nothing left under it on this device
+is resolved (`Bundles().ResolveLoser`), as the SDK's `docs/bundles.md`
+prescribes: merge through the winner's declaration, then resolve behind
+the consumer's own gate. The Dart side runs a pass on open and on every
+pull while the registry shows a loser or a location has more than one
+manifest, and a resolve pass only after its convergence gate (the bind's)
+passed; their deletes' failures come back in `resolveErrors`, about no
+location. `rag_manifests` also reports `v1Present`: the 0.1
 bundle is installed and the manifest 0.1 derived for the index name is here.
 
 **Objects and records.** `object_patch` sets declared properties, or

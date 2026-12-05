@@ -209,9 +209,17 @@ func TestRagMergeDuplicateFoldedAndDeleted(t *testing.T) {
 	m1 := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
 	m2 := mkManifest(t, a, sid, ids.loc, "main", leaf("fields", "a-string", map[string]any{"fmt": 1}))
 	canon, other := min(m1, m2), max(m1, m2)
+	// Without resolve (the caller's gate not passed): copied, kept.
 	r, err := a.ragMerge(sid, "")
-	if err != nil || r.ManifestsCopied != 1 || len(r.Errors) != 0 {
+	if err != nil || r.ManifestsCopied != 1 || r.AwaitingResolve != 1 || len(r.Errors) != 0 {
 		t.Fatalf("merge: %+v %v", r, err)
+	}
+	if st, _, _ := objectState(a.ctx, mustSpace(t, a, sid), other); st != "ok" {
+		t.Fatalf("a folded manifest was deleted without resolve: %s", st)
+	}
+	r, err = a.ragMerge(sid, `{"resolve":true}`)
+	if err != nil || len(r.Errors) != 0 || len(r.ResolveErrors) != 0 {
+		t.Fatalf("resolve merge: %+v %v", r, err)
 	}
 	if st, _, _ := objectState(a.ctx, mustSpace(t, a, sid), other); st != "deleted" {
 		t.Fatalf("the folded manifest is %s", st)
@@ -223,7 +231,7 @@ func TestRagMergeDuplicateFoldedAndDeleted(t *testing.T) {
 	if c, refs, _ := manifests(t, a, sid, "main"); c != canon || len(refs) != 1 {
 		t.Fatalf("manifests after merge: %v %v", c, refs)
 	}
-	if r, err := a.ragMerge(sid, ""); err != nil || r.ManifestsCopied != 0 || len(r.Errors) != 0 {
+	if r, err := a.ragMerge(sid, ""); err != nil || r.ManifestsCopied != 0 || r.AwaitingResolve != 0 || len(r.Errors) != 0 {
 		t.Fatalf("second merge: %+v %v", r, err)
 	}
 }
@@ -285,12 +293,26 @@ func TestRagMergeLoserRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Without resolve: copied and moved, nothing deleted or resolved.
 	r, err := a.ragMerge(sid, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.ManifestCreated || r.ManifestsCopied != 1 || r.DocumentsMoved != 1 || len(r.Errors) != 0 || r.LosersResolved != 1 {
+	if !r.ManifestCreated || r.ManifestsCopied != 1 || r.DocumentsMoved != 1 || len(r.Errors) != 0 || r.LosersResolved != 0 || r.AwaitingResolve != 1 {
 		t.Fatalf("merge: %+v", r)
+	}
+	if len(*resolved) != 0 {
+		t.Fatalf("resolved %v without resolve", *resolved)
+	}
+	if st, _, _ := objectState(a.ctx, sp, lm); st != "ok" {
+		t.Fatalf("the loser manifest is %s before a resolve pass", st)
+	}
+	r, err = a.ragMerge(sid, `{"resolve":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.ManifestCreated || r.LosersResolved != 1 || len(r.Errors) != 0 || len(r.ResolveErrors) != 0 {
+		t.Fatalf("resolve merge: %+v", r)
 	}
 	// The location loser is empty and resolved; the document loser holds
 	// the half object and stays.
@@ -333,18 +355,26 @@ func TestRagMergeLoserRoots(t *testing.T) {
 	if _, err := patch(a, sid, map[string]any{"id": half["id"].(string)}, []any{map[string]any{"xkey": "doc", "value": `{"fmt":1,"key":"k2","rev":6}`}}); err != nil {
 		t.Fatal(err)
 	}
+	// Without resolve the emptied document loser waits for the gate.
 	r, err = a.ragMerge(sid, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.ManifestCreated || r.DocumentsMoved != 1 || r.Pending != 0 || len(r.Errors) != 0 || r.LosersResolved != 1 {
-		t.Fatalf("second merge: %+v", r)
+	if r.DocumentsMoved != 1 || r.Pending != 0 || r.LosersResolved != 0 || r.AwaitingResolve != 1 || len(*resolved) != 1 {
+		t.Fatalf("second merge: %+v, resolved %v", r, *resolved)
+	}
+	r, err = a.ragMerge(sid, `{"resolve":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.ManifestCreated || r.DocumentsMoved != 0 || r.Pending != 0 || len(r.Errors) != 0 || r.LosersResolved != 1 {
+		t.Fatalf("resolve after the move: %+v", r)
 	}
 	if !reflect.DeepEqual(*resolved, []string{L, D}) {
 		t.Fatalf("resolved %v, want both losers", *resolved)
 	}
 	// Nothing left: the next merge does nothing.
-	if r, err = a.ragMerge(sid, ""); err != nil || r.DocumentsMoved != 0 || r.ManifestsCopied != 0 || r.LosersResolved != 0 || len(r.Errors) != 0 {
+	if r, err = a.ragMerge(sid, `{"resolve":true}`); err != nil || r.DocumentsMoved != 0 || r.ManifestsCopied != 0 || r.LosersResolved != 0 || len(r.Errors) != 0 {
 		t.Fatalf("third merge: %+v %v", r, err)
 	}
 }
@@ -472,7 +502,8 @@ func TestForkOverLAN(t *testing.T) {
 	deadline = time.Now().Add(3 * time.Minute)
 	for {
 		syncBoth(t, A, B, sid)
-		r, err := A.ragMerge(sid, "")
+		// Both devices synced just before: the gate a caller runs.
+		r, err := A.ragMerge(sid, `{"resolve":true}`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -644,7 +675,7 @@ func TestRagMergeBounded(t *testing.T) {
 	moved, calls := 0, 0
 	var next string
 	for {
-		r, err := a.ragMerge(sid, mergeReq(t, map[string]any{"maxMoves": 2, "after": next}))
+		r, err := a.ragMerge(sid, mergeReq(t, map[string]any{"maxMoves": 2, "after": next, "resolve": true}))
 		if err != nil || len(r.Errors) != 0 {
 			t.Fatalf("merge: %+v %v", r, err)
 		}
@@ -941,7 +972,7 @@ func TestRagMergeResumes(t *testing.T) {
 	}
 	next, calls, copied := "", 0, 0
 	for {
-		r, err := a.ragMerge(sid, mergeReq(t, map[string]any{"maxMoves": 2, "after": next}))
+		r, err := a.ragMerge(sid, mergeReq(t, map[string]any{"maxMoves": 2, "after": next, "resolve": true}))
 		if err != nil || len(r.Errors) != 0 {
 			t.Fatalf("merge: %+v %v", r, err)
 		}

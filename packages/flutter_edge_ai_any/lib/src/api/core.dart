@@ -80,6 +80,10 @@ final class _LocationCore {
   /// error stays until a merge succeeds.
   bool _mergeFailed = false;
 
+  /// The bind found no manifest and this account could not publish one (a
+  /// read-only member): writes are read-only errors, not "reopen".
+  bool _cannotPublish = false;
+
   /// The errors of a merge that concern this location: the ones about its
   /// index name, and the ones about no name in particular.
   List<_MergeError> _mine(List<_MergeError> errors) => [
@@ -759,8 +763,12 @@ final class _LocationCore {
         ),
       );
       id = r['id']! as String;
+      _cannotPublish = false;
     } on AnySyncReadOnlyException catch (e) {
-      if (readOnlyOk) return (m, c.manifestId);
+      if (readOnlyOk) {
+        _cannotPublish = c.manifestId.isEmpty;
+        return (m, c.manifestId);
+      }
       throw AnySyncReadOnlyException._(
         '${location.value} needs manifest entries this account cannot write'
         ' (${e.message})',
@@ -810,6 +818,7 @@ final class _LocationCore {
   /// and retried with backoff (1 s doubling to 60 s), never thrown (D2).
   Future<void> _background() async {
     if (_closed || !_following) return;
+    final epoch = account._epoch;
     try {
       await pull();
       _failures = 0;
@@ -817,9 +826,13 @@ final class _LocationCore {
       _retry = null;
       _clearError();
     } catch (e) {
-      if (account._state != AnySyncAccountState.open) {
-        // The account went to the background or closed under this pull:
-        // not a failure, and no backoff, so resume's wake pulls at once.
+      if (account._state != AnySyncAccountState.open ||
+          account._epoch != epoch ||
+          e is AnySyncSuspendedException ||
+          e is AnySyncClosedException) {
+        // The account went to the background or closed under this pull
+        // (also when it was resumed before the error got here): not a
+        // failure, and no backoff, so resume's wake pulls at once.
         return;
       }
       if (e is _V1Refusal) {
@@ -1223,6 +1236,12 @@ final class _LocationCore {
   /// manifest, and a new document would bring the deleted location back
   /// undescribed. Opening the location again publishes it.
   void _requireManifest(LocConfig c) {
+    if (c.manifestId.isEmpty && _cannotPublish) {
+      // Reopening cannot publish it either: this member cannot write.
+      throw AnySyncReadOnlyException._(
+        '${location.value} has no manifest and this account cannot publish one',
+      );
+    }
     if (c.manifestId.isEmpty) {
       throw AnySyncException(
         '${location.value} was deleted on another device: close and reopen '

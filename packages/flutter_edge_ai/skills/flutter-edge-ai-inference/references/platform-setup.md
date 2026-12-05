@@ -52,16 +52,17 @@ builds, so without this line the release build cannot download:
 Only `arm64-v8a` is shipped for `.litertlm`. The OpenCL manifest entries the GPU
 backend needs are merged in by the plugin; nothing to add.
 
-On an Adreno 610 (Galaxy A05s), with `flutter_edge_ai_litertlm` 1.22.2 and
-1.23.0, a GPU model loaded through the LiteRT C API (speech, a `.tflite`
-embedder) is refused at load: the `.litertlm` engine creates itself again
-with a lower OpenCL work-group limit, these loads do not yet. Use the CPU
+On an Adreno 610 (Galaxy A05s) a GPU model loaded through the LiteRT C API
+(speech, a `.tflite` embedder) is refused at load: the `.litertlm` engine
+creates itself again with a lower OpenCL work-group limit, these loads do not
+yet. Use the CPU
 there; the fix is planned for `native-v0.20.1-a`.
 
 `PreferredBackend.npu` on Snapdragon is opt-in (`flutter_edge_ai_litertlm`
 1.10.0+; the `user_defines` key below is `litertlm_dart:` from 1.21.0, and
-earlier releases read `flutter_edge_ai_litertlm:`, which 1.21.0 still accepts
-with a warning): Qualcomm licenses its QNN runtime for redistribution inside an app
+earlier releases read `flutter_edge_ai_litertlm:`, which 1.21.x still accepts
+with a warning and which fails the build from 1.22.0 (`litertlm_dart` 0.20.0),
+naming the new key): Qualcomm licenses its QNN runtime for redistribution inside an app
 only, so the app's own `pubspec.yaml` asks for it — the workspace root's, if
 the app is a pub workspace member:
 

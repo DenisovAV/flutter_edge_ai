@@ -319,8 +319,8 @@ final eg2Index = await rag.open(
   (XNNPack); no flag catches that. Web keeps no weight cache and ignores the
   flag, and so does a `.tflite` embedder (EmbeddingGemma 1, Gecko); each says
   so once, in a debug-build log line.
-- On an Adreno 610 (Galaxy A05s), with `flutter_edge_ai_litertlm` 1.22.2 and
-  1.23.0, a `.tflite` embedder on the GPU is refused at load (the LiteRT C API
+- On an Adreno 610 (Galaxy A05s) a `.tflite` embedder on the GPU is refused
+  at load (the LiteRT C API
   path lacks the `.litertlm` engine's OpenCL work-group retry). Use the CPU
   there; the fix is planned for `native-v0.20.1-a`.
 - EmbeddingGemma 1, 2 and Gecko all produce 768-d vectors but are different

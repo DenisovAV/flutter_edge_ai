@@ -27,7 +27,8 @@ variants:
 # Android phone has the memory; it is offered there only because the schema
 # has no size reason to withhold it by. Run through litertlm_dart on a Mac
 # mini M5 Pro (Metal) on 2026-12-04: text, tool calls (auto), a JSON response
-# format and a stopped turn; one image with the vision encoder on the GPU and
+# format (through litertlm_dart; flutter_edge_ai_litertlm refuses response
+# formats on GPU_ARTISAN, which reports no turn end) and a stopped turn; one image with the vision encoder on the GPU and
 # on the CPU, also in a Flutter app beside flutter_litert's GPU accelerator
 # (Google's library registers its own, statically linked).
 - slug: gpu

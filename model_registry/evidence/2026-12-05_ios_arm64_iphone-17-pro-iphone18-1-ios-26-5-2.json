@@ -7,7 +7,8 @@
   "packages": {
     "flutter_edge_ai": "2.8.0",
     "flutter_edge_ai_litertlm": "1.23.0",
-    "flutter_edge_ai_speech": "0.7.1"
+    "flutter_edge_ai_speech": "0.7.1",
+    "litertlm_dart": "0.20.1"
   },
   "native": "dbdd89307c9b75133ccc07599a586be06247a36ee53d518d55d8b57f1db6415a",
   "log_sha256": "69a443f65300653b2a7161f5a5315b5fff7cab493779dd5e05c2fa130721e0ab",

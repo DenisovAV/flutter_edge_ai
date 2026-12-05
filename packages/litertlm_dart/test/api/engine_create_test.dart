@@ -141,6 +141,9 @@ class _Host extends EngineHost implements LiteRtLmNpuHost {
   /// The Android GPU family the host reports.
   AndroidGpuFamily? gpuFamily;
 
+  /// The library each create went to.
+  final libraries = <LiteRtLmLibrary>[];
+
   @override
   AndroidGpuFamily? androidGpuFamily() => gpuFamily;
 
@@ -170,8 +173,12 @@ class _Host extends EngineHost implements LiteRtLmNpuHost {
     required LiteRtLmLogLevel? nativeLogLevel,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
+    LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
     if (initializeError case final e?) throw e;
+    libraries.add(library);
+    // What initialize() records once the library loads.
+    client.libraryForTest = library;
     nativeLevels.add(nativeLogLevel);
     mostAtOnce = max(mostAtOnce, ++creating);
     await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -1059,6 +1066,150 @@ void main() {
       );
       await engine.close();
     }
+  });
+
+  group('a GPU_ARTISAN bundle', () {
+    /// Gemma 4 26B A4B's `-gpu` shape: an artisan text decoder, a vision
+    /// encoder and an LlmMetadata naming Gemma 4 with an 8K context.
+    Uint8List artisanBundle() => litertlmContainer([
+      (
+        type: sectionTfliteModel,
+        modelType: 'tf_lite_artisan_text_decoder',
+        bytes: tfliteModel({}),
+      ),
+      (
+        type: sectionTfliteModel,
+        modelType: 'tf_lite_vision_encoder',
+        bytes: tfliteModel({}),
+      ),
+      (
+        type: 5,
+        modelType: null,
+        bytes: [0x28, ..._varint(8192), 0x32, 2, (8 << 3) | 2, 0],
+      ),
+    ]);
+
+    test('goes to Google\'s library on the GPU; another bundle '
+        'stays on this package\'s', () async {
+      final path = write('a-gpu.litertlm', artisanBundle());
+      final engines = [
+        await create(path, backend: const Backend.gpu()),
+        await create(path, backend: const Backend.gpu(), maxNumTokens: 8192),
+        await create(
+          write('g4.litertlm', _bundle(family: 8)),
+          backend: const Backend.gpu(),
+        ),
+      ];
+      expect(host.libraries, [
+        LiteRtLmLibrary.gpuArtisan,
+        LiteRtLmLibrary.gpuArtisan,
+        LiteRtLmLibrary.own,
+      ]);
+      expect(host.creates.map((c) => c.backend), ['gpu', 'gpu', 'gpu']);
+      expect(engines.map(engineRunsGpuArtisan), [true, true, false]);
+      expect(
+        engineConversationBacking(engines.first),
+        OpenSessionBacking.virtual,
+        reason: 'several native conversations on it have not been run',
+      );
+      for (final e in engines) {
+        await e.close();
+      }
+    });
+
+    test('the CPU and the NPU are refused by name before any engine', () async {
+      final path = write('a-gpu.litertlm', artisanBundle());
+      // An unset backend is the CPU here.
+      for (final backend in [null, const Backend.cpu(), Backend.npu()]) {
+        await expectLater(
+          create(path, backend: backend),
+          throwsA(
+            isA<LiteRtLmBundleException>()
+                .having(
+                  (e) => e.problem,
+                  'problem',
+                  LiteRtLmBundleProblem.wrongBackend,
+                )
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('GPU_ARTISAN build'),
+                ),
+          ),
+        );
+      }
+      expect(host.creates, isEmpty);
+    });
+
+    test('Gemma 4\'s float32 rule is not applied above 2,048 tokens; a type '
+        'the caller sets is sent', () async {
+      final path = write('a-gpu.litertlm', artisanBundle());
+      final engines = [
+        await create(path, backend: const Backend.gpu(), maxNumTokens: 4096),
+        await create(path, backend: const Backend.gpu()),
+        await create(
+          path,
+          backend: const Backend.gpu(),
+          maxNumTokens: 4096,
+          activation: ActivationDataType.float32,
+        ),
+      ];
+      expect(host.creates.map((c) => c.activationDataType), [null, null, 0]);
+      expect(host.creates.map((c) => c.gpuActivationReason), [
+        null,
+        null,
+        null,
+      ]);
+      expect(engines.first.activationDataType, isNull);
+      for (final e in engines) {
+        await e.close();
+      }
+    });
+
+    test('a tool choice other than auto is refused by name before the send; '
+        'auto goes on to it', () async {
+      host = _Host(client: _BenchClient());
+      debugEngineHost = host;
+      final engine = await create(
+        write('a-gpu.litertlm', artisanBundle()),
+        backend: const Backend.gpu(),
+      );
+      final conversation = await engine.createConversation(
+        ConversationConfig(
+          tools: [Tool(name: 'f', description: 'f')],
+        ),
+      );
+      Future<Object?> sendError(ToolChoice choice) async {
+        try {
+          await conversation
+              .sendMessageStream(Message.user('hi'), toolChoice: choice)
+              .drain<void>();
+          return null;
+        } catch (e) {
+          return e;
+        }
+      }
+
+      for (final choice in [
+        ToolChoice.none,
+        ToolChoice.required,
+        const ToolChoice.forcedFunction('f'),
+        const ToolChoice.allowedTools(['f']),
+      ]) {
+        expect(
+          await sendError(choice),
+          isA<UnsupportedError>().having(
+            (e) => '${e.message}',
+            'message',
+            gpuArtisanToolChoiceRefusal,
+          ),
+          reason: '$choice',
+        );
+      }
+      expect(await sendError(ToolChoice.auto), isNot(isA<UnsupportedError>()));
+      await conversation.close();
+      await engine.close();
+    });
   });
 
   test(

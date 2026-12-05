@@ -366,6 +366,27 @@
         "gpu"
       ]
     },
+    "gemma-4-26b-a4b-it/gpu": {
+      "android_arm64": [
+        "gpu"
+      ],
+      "ios_arm64": [
+        "gpu"
+      ],
+      "macos_arm64": [
+        "gpu"
+      ],
+      "linux_x64": [
+        "gpu"
+      ],
+      "linux_arm64": [
+        "gpu"
+      ],
+      "windows_x64": [
+        "gpu"
+      ],
+      "web": []
+    },
     "gemma-4-e2b-it/generic": {
       "android_arm64": [
         "cpu",
@@ -394,12 +415,24 @@
       "web": []
     },
     "gemma-4-e2b-it/gpu": {
-      "android_arm64": [],
-      "ios_arm64": [],
-      "macos_arm64": [],
-      "linux_x64": [],
-      "linux_arm64": [],
-      "windows_x64": [],
+      "android_arm64": [
+        "gpu"
+      ],
+      "ios_arm64": [
+        "gpu"
+      ],
+      "macos_arm64": [
+        "gpu"
+      ],
+      "linux_x64": [
+        "gpu"
+      ],
+      "linux_arm64": [
+        "gpu"
+      ],
+      "windows_x64": [
+        "gpu"
+      ],
       "web": []
     },
     "gemma-4-e2b-it/web": {
@@ -520,12 +553,24 @@
       "web": []
     },
     "gemma-4-e4b-it/gpu": {
-      "android_arm64": [],
-      "ios_arm64": [],
-      "macos_arm64": [],
-      "linux_x64": [],
-      "linux_arm64": [],
-      "windows_x64": [],
+      "android_arm64": [
+        "gpu"
+      ],
+      "ios_arm64": [
+        "gpu"
+      ],
+      "macos_arm64": [
+        "gpu"
+      ],
+      "linux_x64": [
+        "gpu"
+      ],
+      "linux_arm64": [
+        "gpu"
+      ],
+      "windows_x64": [
+        "gpu"
+      ],
       "web": []
     },
     "gemma-4-e4b-it/web": {

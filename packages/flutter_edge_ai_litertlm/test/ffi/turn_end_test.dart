@@ -150,6 +150,75 @@ void main() {
     await expectLater(text, throwsA(isA<LiteRtLmSessionClosedError>()));
   });
 
+  group('on a library without the turn-end record (Google\'s GPU_ARTISAN '
+      'library: no litert_lm_conversation_get_last_turn_end, so the handle '
+      'reports none)', () {
+    for (final (cap, expected) in [
+      (null, TurnEnd.endOfSequence),
+      (64, TurnEnd.outputLimit),
+    ]) {
+      test('a completed turn is $expected with maxOutputTokens $cap, read '
+          'from the cap alone', () async {
+        final handle = _Handle();
+        final turn = startEngineTurnForTest(
+          _session(handle, maxOutputTokens: cap),
+        );
+        final text = turn.text.toList();
+        await handle.sent.future;
+        handle.send
+          ..chunk('Paris')
+          ..finished();
+        expect(await text, ['Paris']);
+        expect(handle.lastTurnEnd, isNull);
+        expect(await turn.end, expected);
+      });
+    }
+
+    test('a stopped turn is TurnEnd.stopped, its partial reply kept', () async {
+      final handle = _Handle();
+      final session = _session(handle);
+      final turn = startEngineTurnForTest(session);
+      final text = turn.text.toList();
+      await handle.sent.future;
+      handle.send.chunk('1, 2,');
+      await session.stopGeneration();
+      handle.send.cancelled();
+      expect(await text, ['1, 2,']);
+      expect(handle.lastTurnEnd, isNull);
+      expect(await turn.end, TurnEnd.stopped);
+      await session.close();
+    });
+
+    test('a turn LiteRT-LM failed for a full window fails its text with a '
+        'ContextLimitException and ends TurnEnd.contextLimit', () async {
+      for (final native in [
+        'Stream error: RESOURCE_EXHAUSTED: Max number of tokens reached, the '
+            'context window is full.',
+        'Stream error: INVALID_ARGUMENT: Input token ids are too long. '
+            'Exceeding the maximum number of tokens allowed: 1037 >= 1024',
+      ]) {
+        final handle = _Handle();
+        final turn = startEngineTurnForTest(_session(handle));
+        final text = turn.text.toList();
+        await handle.sent.future;
+        handle.send.failed(Exception(native));
+        await expectLater(text, throwsA(isA<ContextLimitException>()));
+        expect(handle.lastTurnEnd, isNull);
+        expect(await turn.end, TurnEnd.contextLimit, reason: native);
+      }
+    });
+
+    test('a failed turn keeps its error on the text', () async {
+      final handle = _Handle();
+      final turn = startEngineTurnForTest(_session(handle));
+      final text = turn.text.toList();
+      await handle.sent.future;
+      handle.send.failed(Exception('Stream error: INTERNAL'));
+      await expectLater(text, throwsException);
+      expect(handle.lastTurnEnd, isNull);
+    });
+  });
+
   for (final (cap, expected) in [
     (null, TurnEnd.endOfSequence),
     (64, TurnEnd.outputLimit),

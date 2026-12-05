@@ -119,6 +119,36 @@ void main() {
       expect(client.virtualConversationNeedsRebuildForTest, isTrue);
     });
 
+    test('on a library without the turn-end record (Google\'s GPU_ARTISAN '
+        'library) a failed turn marks the shared conversation for a '
+        'rebuild; with the record and none written, it does not', () async {
+      for (final hasRecord in [false, true]) {
+        final client = LiteRtLmFfiClient()
+          ..registerLiveForTest(conv)
+          ..hasTurnEndRecordForTest = hasRecord;
+        final turns = NativeTurns<Pointer<LiteRtLmConversation>>(
+          cancelNative: (_) {},
+          deleteNative: (_) {},
+        );
+        final send = NativeTurnStream(turns, conv);
+        client.watchVirtualTurnEnd(Object(), conv, send.turn.ended);
+        final text = send.stream.toList();
+        send.failed(
+          Exception(
+            'Stream error: RESOURCE_EXHAUSTED: Max number of tokens reached, '
+            'the context window is full.',
+          ),
+        );
+        await expectLater(text, throwsException);
+        await pumpEventQueue();
+        expect(
+          client.virtualConversationNeedsRebuildForTest,
+          !hasRecord,
+          reason: 'record: $hasRecord',
+        );
+      }
+    });
+
     test('through startVirtualTurn: a context_full turn keeps its end for its '
         'session although the next session, queued on the lock, deletes the '
         'shared conversation as soon as the lock goes', () async {

@@ -427,6 +427,27 @@ void main() {
       });
     }
 
+    test('Google\'s GPU_ARTISAN library is opened in one place, and that '
+        'open goes through its own check (C API version)', () {
+      final source = code(
+        '../litertlm_dart/lib/src/ffi/litert_lm_library.dart',
+      );
+      final artisanOpens = RegExp(
+        r'(?:DynamicLibrary\.open|openBundledWindowsLibrary)\(artisanPath\)',
+      );
+      expect(artisanOpens.allMatches(source), hasLength(2));
+      expect(
+        'requireGpuArtisanBuild(library, artisanPath)'.allMatches(source),
+        hasLength(1),
+      );
+      for (final file in [
+        '../litertlm_dart/lib/src/ffi/litert_lm_client.dart',
+        '../litertlm_dart/lib/src/ffi/litert_bindings.dart',
+      ]) {
+        expect(code(file), isNot(contains('artisanPath')), reason: file);
+      }
+    });
+
     test('a macOS dev copy that is not ours, or not on C API 1.x, is '
         'skipped, not returned', () {
       expect(

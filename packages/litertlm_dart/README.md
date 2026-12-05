@@ -908,7 +908,47 @@ hooks:
       qualcomm_npu: true       # bundle Qualcomm's QNN runtime (Android, Linux arm64)
       google_tensor_npu: true  # Google Tensor G5/G6
       mediatek_npu: true       # MediaTek Dimensity
+      gpu_artisan: true        # Google's prebuilt LiteRT-LM, for GPU_ARTISAN bundles
 ```
+
+`gpu_artisan` bundles Google's prebuilt LiteRT-LM 0.20.1 library from the
+LiteRT-LM release, sha256-pinned, Apache-2.0 with its third-party notices,
+which the hook keeps beside the cached library: from
+`litert_lm_c_api-1.1.0.zip` on Android arm64, Linux x64 and arm64, macOS
+arm64 and Windows x64, and from `CLiteRTLM.xcframework.zip` on iOS (device
+and Apple-silicon simulator, relabelled to minos 13.0 as this package's other
+iOS libraries are; the Swift runtime it links is the system's, and the
+hook binds the framework's own weak definitions, its Abseil among them, to
+itself, so it loads beside another Abseil in the app such as MediaPipe
+GenAI's). A bundle whose text model is a `tf_lite_artisan_text_decoder`
+(litert-community's `*-gpu.litertlm`, Gemma 4 26B A4B among them) runs only
+on LiteRT-LM's GPU artisan executor, which is not in LiteRT-LM's open source;
+such a bundle loads through that library, on `Backend.gpu()` only, and every
+other bundle stays on this package's build. Without the define it is refused
+with the line to add. On it a tool choice other than auto is refused, a
+stopped turn is rebuilt from the history instead of rewound, and Gemma 4's
+float32 rule above 2,048 tokens is not applied. `gpu_artisan_zip: <path>`
+and `gpu_artisan_ios_zip: <path>` build offline from local copies of the
+zips.
+
+Google's library ships in the app: its licence and the third-party notices
+it carries are in this package's `NOTICES` under "LiteRtLmArtisan
+(gpu_artisan only)", which Flutter puts on every app's licence page. On iOS
+its floor is iOS 15 (it links Swift Concurrency strongly), the plugins' own
+floor. On Windows it is `LiteRtLmArtisan.dll` (Google names it
+`litert-lm.dll`) and uses the DirectX shader compiler this package's Windows
+archive bundles, Google's own copy. Measured on macOS (Metal), Windows (Arc
+B390, D3D12), the iOS simulator and an iPhone 17 Pro on iOS 26.5, beside
+MediaPipe GenAI. Not run: Android and Linux through this package, and iOS 27,
+where the framework takes another path (it weak-links Core AI).
+
+On macOS a host `flutter test` (unit and widget tests, no `-d`) of an app with
+the define fails at the native-assets build: Flutter rewrites each library's
+install name to its absolute path, and Google's library has 64 bytes free in
+its header ("install_name_tool: … larger updated load commands do not fit").
+`flutter run`, `flutter build macos`, `flutter test integration_test/… -d
+macos` and plain Dart programs are not affected; run host tests without the
+define.
 
 `macos_companions`, read up to litertlm_dart 0.19.1+4, is obsolete and
 ignored, with a warning. A define under the old key, which 0.19.x still read

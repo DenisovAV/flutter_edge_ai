@@ -24,14 +24,13 @@ String _message({
 
 void main() {
   group('GPU-artisan build', () {
-    test('is named, with a CompiledModel build as the way out', () {
+    test('is named as a file whose header this release could not read, not '
+        'as a missing define', () {
       final message = _message(nativeMessage: _artisanRefusal);
-      expect(message, contains('GPU-artisan build'));
-      expect(message, contains('open-source LiteRT-LM runtime'));
-      expect(message, contains('any native platform'));
-      expect(message, contains('CPU/GPU CompiledModel backends'));
-      expect(message, contains('the generic file beside them'));
+      expect(message, contains('GPU_ARTISAN build'));
+      expect(message, contains('could not read the file\'s header'));
       expect(message, contains('/m/model.litertlm'));
+      expect(message, isNot(contains('building again')));
       expect(message, isNot(startsWith('Failed to create engine')));
     });
 
@@ -42,7 +41,7 @@ void main() {
           activationDataType: 0,
           reason: reason,
         );
-        expect(message, contains('GPU-artisan build'));
+        expect(message, contains('GPU_ARTISAN build'));
         expect(message, isNot(contains('float32')));
         expect(message, isNot(contains('ActivationDataType')));
       }
@@ -59,7 +58,7 @@ void main() {
         for (final backend in ['gpu', 'cpu', 'npu']) {
           expect(
             _message(backend: backend, nativeMessage: native),
-            contains('GPU-artisan build'),
+            contains('GPU_ARTISAN build'),
           );
         }
       }

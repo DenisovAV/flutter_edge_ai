@@ -4,8 +4,11 @@ import 'package:flutter_edge_ai/engine.dart';
 import 'package:litertlm_dart/internal_io.dart'
     show
         backendKindOf,
+        bundleIsGpuArtisan,
         createEngineWithBundle,
         engineNpuVendor,
+        engineRunsGpuArtisan,
+        engineToolChoiceRefusal,
         minCpuGpuContextTokens,
         npuBackendOn,
         LlmModelFamily,
@@ -215,7 +218,10 @@ class LiteRtLmEngine
     // The GPU activation rule is decided here, by the model type the app
     // declared, as flutter_edge_ai_litertlm always has: the runtime's own
     // rule (by the bundle's model type) is for plain-Dart Engine.create.
-    final gpuActivation = config.activationDataType == null
+    // Not for a GPU_ARTISAN bundle, whose engine applies neither rule
+    // (litertlm_dart's Engine.create says why).
+    final gpuActivation =
+        config.activationDataType == null && !bundleIsGpuArtisan(bundle)
         ? await _declaredTypeActivation(spec, config)
         : null;
 
@@ -309,18 +315,30 @@ class LiteRtLmEngine
       multimodalOrder: config.multimodalOrder,
       maxConcurrentSessions: config.maxConcurrentSessions,
       thinkingTokenBudget: thinkingTokenBudget,
-      structuredOutput: liteRtLmStructuredOutputSupport(
-        abi: host.abi,
-        backend: activeBackend,
-        npuVendor: engineNpuVendor(engine),
-        androidGpu: androidGpu,
-      ),
-      toolChoiceRefusal: liteRtLmToolChoiceRefusal(
-        abi: host.abi,
-        backend: activeBackend,
-        npuVendor: engineNpuVendor(engine),
-        androidGpu: androidGpu,
-      ),
+      // On Google's GPU_ARTISAN library a turn's end is guessed (no turn-end
+      // record), and an engine whose ends are guessed advertises no
+      // structured output (liteRtLmPlaceholderCompletedEnd).
+      structuredOutput: engineRunsGpuArtisan(engine)
+          ? const StructuredOutputSupport.none(
+              'This model runs on LiteRT-LM\'s GPU_ARTISAN backend (Google\'s '
+              'prebuilt library), which does not report how a turn ended, so '
+              'a reply cut short cannot be told from a complete one; '
+              'structured output is refused.',
+            )
+          : liteRtLmStructuredOutputSupport(
+              abi: host.abi,
+              backend: activeBackend,
+              npuVendor: engineNpuVendor(engine),
+              androidGpu: androidGpu,
+            ),
+      toolChoiceRefusal: engineRunsGpuArtisan(engine)
+          ? engineToolChoiceRefusal(engine)
+          : liteRtLmToolChoiceRefusal(
+              abi: host.abi,
+              backend: activeBackend,
+              npuVendor: engineNpuVendor(engine),
+              androidGpu: androidGpu,
+            ),
       onClose: () {}, // no-op: core resets its own state via addCloseListener
     );
   }

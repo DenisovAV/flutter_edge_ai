@@ -56,7 +56,7 @@ void main() {
     final cloneEnds = Completer<SessionCallResult>();
     final cloneStarted = Completer<void>();
     final previous = sessionCloneOff;
-    sessionCloneOff = ({required int sessionAddr}) {
+    sessionCloneOff = ({required int sessionAddr, required library}) {
       cloneStarted.complete();
       return cloneEnds.future;
     };
@@ -108,6 +108,7 @@ void main() {
           required List<SessionInput> inputs,
           required int callbackAddr,
           required int callbackDataAddr,
+          required library,
         }) async {
           // Native prefills, then its decode sends the error chunk; the call
           // returns a moment later.

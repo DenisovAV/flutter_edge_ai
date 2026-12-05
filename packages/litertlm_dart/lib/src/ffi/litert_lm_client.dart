@@ -30,6 +30,7 @@ import '../runtime/build_mode.dart';
 import '../runtime/conversation_handle.dart';
 import '../runtime/errors.dart';
 import '../runtime/gemma4_chat_template.dart';
+import '../runtime/gpu_artisan.dart' show noteGpuArtisanLimitsOnce;
 import '../runtime/response_text.dart';
 import '../runtime/runtime_log.dart';
 import '../runtime/types.dart';
@@ -644,15 +645,16 @@ Future<({int address, int code, String? message})>
 _createConversationOffMainIsolate({
   required int engineAddr,
   required int configAddr,
+  required LiteRtLmLibrary library,
 }) {
   final isolateLogLevel = currentRuntimeLogLevel();
-  return Isolate.run(() {
+  return libraryCallOffMainIsolate(() {
     runtimeLogLevel = isolateLogLevel;
     // Plain open (litert_lm_library.dart), safe only because this runs inside
     // `initialize()`, after `_ensureBindings()` opened the library with the
     // preloads the LLM path needs and, on Android, the strict default scope
     // (#447). A caller that can come first must not rely on it.
-    final b = LiteRtLmBindings(openLiteRtLmLibrary());
+    final b = LiteRtLmBindings(openLiteRtLmLibrary(library));
     final out = calloc<Pointer<LiteRtLmConversation>>();
     try {
       // Success never resets the thread-local last error: clear it, so a
@@ -686,12 +688,13 @@ _rewindCancelledTurnOffMainIsolate({
   required int conversationAddr,
   required String? exchangeJson,
   String? extraContext,
+  required LiteRtLmLibrary library,
 }) {
   final isolateLogLevel = currentRuntimeLogLevel();
-  return Isolate.run(() {
+  return libraryCallOffMainIsolate(() {
     runtimeLogLevel = isolateLogLevel;
     // Plain open, as above: only called on a client with a loaded engine.
-    final b = LiteRtLmBindings(openLiteRtLmLibrary());
+    final b = LiteRtLmBindings(openLiteRtLmLibrary(library));
     // NULL: the stopped send is taken out, nothing is put back.
     final exchange = exchangeJson?.toNativeUtf8() ?? nullptr;
     final extra = extraContext?.toNativeUtf8() ?? nullptr;
@@ -832,6 +835,7 @@ _sendMessageStreamOffMainIsolate({
   required int callbackAddr,
   required int proxyDataAddr,
   required SendPort nativeEntryPort,
+  required LiteRtLmLibrary library,
   int testBeforeEntryMicros = 0,
   int testPrefillMicros = 0,
 }) {
@@ -848,7 +852,7 @@ _sendMessageStreamOffMainIsolate({
     }
     // Plain open, as for the create: only called on a client whose engine is
     // loaded, so the library and its preloads are already in the process.
-    final b = LiteRtLmBindings(openLiteRtLmLibrary());
+    final b = LiteRtLmBindings(openLiteRtLmLibrary(library));
     final sw = Stopwatch()..start();
     b.litert_lm_clear_last_error();
     nativeEntryPort.send(null);
@@ -873,12 +877,23 @@ Future<({int code, String? message, int micros})> Function(
 )
 sendOffMainIsolate = Isolate.run;
 
+/// Test seams: the spawned conversation create and send, which a routing
+/// test calls with a library to see the one each opens.
+@visibleForTesting
+const createConversationOffMainIsolateForTest =
+    _createConversationOffMainIsolate;
+@visibleForTesting
+const sendMessageStreamOffMainIsolateForTest = _sendMessageStreamOffMainIsolate;
+
 /// How a session clone reaches its spawned isolate:
 /// [sessionCloneOffMainIsolate], replaced by tests, which have no native
 /// library behind the call.
 @visibleForTesting
-Future<SessionCallResult> Function({required int sessionAddr}) sessionCloneOff =
-    sessionCloneOffMainIsolate;
+Future<SessionCallResult> Function({
+  required int sessionAddr,
+  required LiteRtLmLibrary library,
+})
+sessionCloneOff = sessionCloneOffMainIsolate;
 
 /// How a session's streamed generation reaches its spawned isolate:
 /// [sessionGenerateStreamOffMainIsolate], replaced by tests.
@@ -888,6 +903,7 @@ Future<SessionCallResult> Function({
   required List<SessionInput> inputs,
   required int callbackAddr,
   required int callbackDataAddr,
+  required LiteRtLmLibrary library,
 })
 sessionStreamOff = sessionGenerateStreamOffMainIsolate;
 
@@ -898,6 +914,7 @@ Future<({int code, int lastTurnEnd, String? message})> Function({
   required int conversationAddr,
   required String? exchangeJson,
   String? extraContext,
+  required LiteRtLmLibrary library,
 })
 rewindOffMainIsolate = _rewindCancelledTurnOffMainIsolate;
 
@@ -1078,9 +1095,14 @@ class EngineCreateRequest {
     this.benchmarkPrefillTokens,
     this.benchmarkDecodeTokens,
     this.maxVisionTokensPerImage,
+    this.library = LiteRtLmLibrary.own,
   });
 
   final String modelPath;
+
+  /// The library the engine is created in; every later call on the engine
+  /// goes to it.
+  final LiteRtLmLibrary library;
 
   /// Text backend wire name: 'cpu', 'gpu' or 'npu'.
   final String backend;
@@ -1193,7 +1215,7 @@ typedef EngineCreateResult = ({
 @visibleForTesting
 Future<EngineCreateResult> Function(EngineCreateRequest request)
 createEngineOffMainIsolate = (request) =>
-    Isolate.run(() => _createEngine(request));
+    libraryCallOffMainIsolate(() => _createEngine(request));
 
 /// Opens the library on the isolate this runs on, then makes the engine
 /// settings and the engine there ([createEngineWith]).
@@ -1203,7 +1225,7 @@ EngineCreateResult _createEngine(EngineCreateRequest r) {
   // Plain open (litert_lm_library.dart): `initialize` already loaded it with
   // the preloads and, on Android, the strict default scope this path needs
   // (#447).
-  final lib = openLiteRtLmLibrary();
+  final lib = openLiteRtLmLibrary(r.library);
   runtimeLog(
     '[LiteRtLmFfi/perf]   isolate: DynamicLibrary.open: ${openSw.elapsedMilliseconds}ms',
     verbose: true,
@@ -1586,6 +1608,16 @@ bool get capturesNativeStderr =>
 /// [_legacyHandle] for backward compatibility.
 class LiteRtLmFfiClient {
   LiteRtLmBindings? _bindings;
+
+  /// The LiteRT-LM library this client's engine runs on, set by [initialize]
+  /// once that library has loaded. Every spawned isolate that calls into the
+  /// engine opens this one.
+  LiteRtLmLibrary get library => _library;
+  LiteRtLmLibrary _library = LiteRtLmLibrary.own;
+
+  /// Test seam: the library a client with [bindingsForTest] runs on.
+  @visibleForTesting
+  set libraryForTest(LiteRtLmLibrary library) => _library = library;
 
   /// The sampler the loaded `.litertlm` bundle ships, read once per engine.
   /// Empty when the bundle has none, when the read failed
@@ -2185,11 +2217,24 @@ class LiteRtLmFfiClient {
   /// right before `DynamicLibrary.open` does, except on Android. On macOS the
   /// handle it returns must be the one the open returns
   /// ([requireSameLoadedLibrary]).
+  ///
+  /// For [LiteRtLmLibrary.gpuArtisan] it opens this package's libraries as
+  /// for any load (StreamProxy, and on Windows and Linux the GPU libraries
+  /// Google's library finds already loaded: the shader compiler and Dawn),
+  /// then returns Google's library as `lib` ([openGpuArtisanLibrary]).
   static ({DynamicLibrary lib, DynamicLibrary proxyLib}) _openNativeLibraries({
     Pointer<Void>? Function(String path) preload = _preloadNothing,
+    LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) {
     try {
-      return _openNativeLibrariesUnmarked(preload: preload);
+      final opened = _openNativeLibrariesUnmarked(preload: preload);
+      return switch (library) {
+        LiteRtLmLibrary.own => opened,
+        LiteRtLmLibrary.gpuArtisan => (
+          lib: openGpuArtisanLibrary(),
+          proxyLib: opened.proxyLib,
+        ),
+      };
     } catch (error, stack) {
       // What a failed load throws, marked so Engine.create reports it as a
       // LiteRtLmLibraryException; its type is unchanged for the adapter.
@@ -2426,8 +2471,8 @@ class LiteRtLmFfiClient {
 
   static Pointer<Void>? _preloadNothing(String path) => null;
 
-  /// Whether a spawned isolate has loaded the libraries for this one.
-  static bool _librariesWarm = false;
+  /// The libraries a spawned isolate has loaded for this one.
+  static final Set<LiteRtLmLibrary> _librariesWarm = {};
 
   /// Pays the process's first load of the native libraries on a spawned
   /// isolate. Libraries are loaded per process, not per isolate, so the open
@@ -2446,8 +2491,8 @@ class LiteRtLmFfiClient {
   /// StreamProxy there; the gain is on iOS and macOS. A
   /// load that throws leaves the flag unset, so the next initialize tries
   /// again.
-  static Future<void> _warmNativeLibraries() async {
-    if (_librariesWarm) return;
+  static Future<void> _warmNativeLibraries(LiteRtLmLibrary library) async {
+    if (_librariesWarm.contains(library)) return;
     final isolateLogLevel = currentRuntimeLogLevel();
     // Top-level variables are per isolate: the warm-up isolate would see the
     // default loader, not one a test set here.
@@ -2455,9 +2500,9 @@ class LiteRtLmFfiClient {
     final sw = Stopwatch()..start();
     await offMainIsolate(() {
       runtimeLogLevel = isolateLogLevel;
-      _openNativeLibraries(preload: preload);
+      _openNativeLibraries(preload: preload, library: library);
     });
-    _librariesWarm = true;
+    _librariesWarm.add(library);
     runtimeLog(
       '[LiteRtLmFfi/perf] libraries loaded on a spawned isolate: '
       '${sw.elapsedMilliseconds}ms',
@@ -2468,15 +2513,19 @@ class LiteRtLmFfiClient {
   ///
   /// Meant to run after [_warmNativeLibraries], which leaves only a reference
   /// count and symbol lookups to do here.
-  void _ensureBindings() {
+  void _ensureBindings(LiteRtLmLibrary library) {
     if (_bindings != null) return;
 
     final loadSw = Stopwatch()..start();
-    runtimeLog('[LiteRtLmFfi] Loading native libraries...');
-    final (:lib, :proxyLib) = _openNativeLibraries();
+    runtimeLog(
+      '[LiteRtLmFfi] Loading native libraries'
+      '${library == LiteRtLmLibrary.gpuArtisan ? " (with Google's GPU_ARTISAN library)" : ''}...',
+    );
+    final (:lib, :proxyLib) = _openNativeLibraries(library: library);
 
     try {
       _bindings = LiteRtLmBindings(lib);
+      _library = library;
       _proxyLib = proxyLib;
       _resolveChunkAccessors(proxyLib, lib);
       _hasTurnRewind = lib.providesSymbol(
@@ -2485,6 +2534,12 @@ class LiteRtLmFfiClient {
       _hasTurnEndRecord = lib.providesSymbol(
         'litert_lm_conversation_get_last_turn_end',
       );
+      if (library == LiteRtLmLibrary.gpuArtisan) {
+        noteGpuArtisanLimitsOnce(
+          turnEndRecord: _hasTurnEndRecord,
+          rewind: _hasTurnRewind,
+        );
+      }
       _samplerFixedAtFirstGeneration = liteRtLmSamplerFixedAtFirstGeneration(
         readLiteRtLmCApiVersion(lib),
       );
@@ -2635,17 +2690,32 @@ class LiteRtLmFfiClient {
     int? thinkingTokenBudget,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
+    LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
+    if (library == LiteRtLmLibrary.gpuArtisan && backend != 'gpu') {
+      throw ArgumentError.value(
+        backend,
+        'backend',
+        'GPU_ARTISAN runs on the GPU only',
+      );
+    }
     if (backend == 'npu' && npuDispatch == null) {
       throw ArgumentError.notNull('npuDispatch');
+    }
+    // A client binds one library for its life: its engine's handles belong
+    // to it.
+    if (_bindings != null && library != _library) {
+      throw StateError(
+        'This client is bound to the ${_library.name} LiteRT-LM library',
+      );
     }
     _thinkingTokenBudget = thinkingTokenBudget;
     final initSw = Stopwatch()..start();
     // The process's first load runs on a spawned isolate, so the open in
     // _ensureBindings finds the libraries already mapped.
-    if (_bindings == null) await _warmNativeLibraries();
+    if (_bindings == null) await _warmNativeLibraries(library);
     final bindingsSw = Stopwatch()..start();
-    _ensureBindings();
+    _ensureBindings(library);
     _backend = backend;
     _activationDataType = activationDataType;
     _gpuActivationReason = gpuActivationReason;
@@ -2732,10 +2802,11 @@ class LiteRtLmFfiClient {
     // running dispatch) and measured strictly worse (jank + TTFT both up).
     // Gated to Android: Metal (iOS/macOS) doesn't starve the compositor, and
     // the setter symbol only ships in the Android native rebuild.
-    final kernelBatchSize = kernelBatchSizeFor(
-      backend,
-      isAndroid: Platform.isAndroid,
-    );
+    // Google's GPU_ARTISAN library has no such setter (it is this package's
+    // patch), and its executor is not the OpenCL one the hint is for.
+    final kernelBatchSize = library == LiteRtLmLibrary.gpuArtisan
+        ? null
+        : kernelBatchSizeFor(backend, isAndroid: Platform.isAndroid);
 
     // The engine settings and the engine are both made on a spawned isolate:
     // a frame started 98 ms late around the settings create on the calling
@@ -2790,6 +2861,7 @@ class LiteRtLmFfiClient {
         listWeightBanks: backend == 'npu' && npuDispatch!.stagesWeightBanks,
         benchmarkPrefillTokens: benchmarkTokens?.prefill,
         benchmarkDecodeTokens: benchmarkTokens?.decode,
+        library: library,
       ),
     );
     _engine = Pointer<LiteRtLmEngine>.fromAddress(engineAddr.address);
@@ -3295,6 +3367,7 @@ class LiteRtLmFfiClient {
         created = await _createConversationOffMainIsolate(
           engineAddr: _engine!.address,
           configAddr: convConfig.address,
+          library: _library,
         );
         conv = Pointer<LiteRtLmConversation>.fromAddress(created.address);
 
@@ -4405,6 +4478,7 @@ class LiteRtLmFfiClient {
       callbackAddr: proxyFn.address,
       proxyDataAddr: proxyData.address,
       nativeEntryPort: nativeEntry.sendPort,
+      library: _library,
       testBeforeEntryMicros: spawnedSendBeforeEntryDelayForTest.inMicroseconds,
       testPrefillMicros: spawnedSendPrefillDelayForTest.inMicroseconds,
     );
@@ -4628,6 +4702,7 @@ class LiteRtLmFfiClient {
           conversationAddr: conv.address,
           exchangeJson: exchangeJson,
           extraContext: extraContext,
+          library: _library,
         );
       } on Exception catch (e, st) {
         Error.throwWithStackTrace(
@@ -4857,7 +4932,7 @@ class LiteRtLmFfiClient {
     Future<NativeTurnEnd> ended,
   ) {
     unawaited(
-      ended.then((_) {
+      ended.then((how) {
         final record = _lastTurnEnds[conv];
         _virtualTurnEnds[token] = record;
         // One native read for both snapshots; the test seam replaces both.
@@ -4871,9 +4946,14 @@ class LiteRtLmFfiClient {
         // resource other than the window): it is taken out of the session
         // (decision W), and the shared conversation, which still holds it or
         // fails every later send, is rebuilt from the session's history.
-        if (record != null &&
-            (record.end == NativeLastTurnEnd.contextFull ||
-                record.end == NativeLastTurnEnd.failed)) {
+        // A library without the record (Google's GPU_ARTISAN library) only
+        // says the turn failed: rebuilt the same way.
+        if ((record != null &&
+                (record.end == NativeLastTurnEnd.contextFull ||
+                    record.end == NativeLastTurnEnd.failed)) ||
+            (record == null &&
+                !_hasTurnEndRecord &&
+                how == NativeTurnEnd.failed)) {
           _virtualConvStopped = true;
         }
       }),
@@ -5348,8 +5428,11 @@ class LiteRtLmFfiClient {
   Future<int> createSession(SessionSettings settings) async {
     final r = await _sessionCall(
       'litert_lm_engine_create_session',
-      (engine) =>
-          createSessionOffMainIsolate(engineAddr: engine, settings: settings),
+      (engine) => createSessionOffMainIsolate(
+        engineAddr: engine,
+        settings: settings,
+        library: _library,
+      ),
       publish: (r) => _liveSessions.add(r.address),
     );
     return r.address;
@@ -5359,8 +5442,11 @@ class LiteRtLmFfiClient {
   Future<void> sessionPrefill(int session, List<SessionInput> inputs) =>
       _sessionCall(
         'litert_lm_session_run_prefill',
-        (_) =>
-            sessionPrefillOffMainIsolate(sessionAddr: session, inputs: inputs),
+        (_) => sessionPrefillOffMainIsolate(
+          sessionAddr: session,
+          inputs: inputs,
+          library: _library,
+        ),
         session: session,
         stoppable: true,
       );
@@ -5374,7 +5460,11 @@ class LiteRtLmFfiClient {
     inputs == null
         ? 'litert_lm_session_run_decode'
         : 'litert_lm_session_generate_content',
-    (_) => sessionDecodeOffMainIsolate(sessionAddr: session, inputs: inputs),
+    (_) => sessionDecodeOffMainIsolate(
+      sessionAddr: session,
+      inputs: inputs,
+      library: _library,
+    ),
     session: session,
     stoppable: true,
   )).text!;
@@ -5383,7 +5473,7 @@ class LiteRtLmFfiClient {
   Future<int> sessionClone(int session) async {
     final r = await _sessionCall(
       'litert_lm_session_clone',
-      (_) => sessionCloneOff(sessionAddr: session),
+      (_) => sessionCloneOff(sessionAddr: session, library: _library),
       session: session,
       publish: (r) => _liveSessions.add(r.address),
     );
@@ -5574,6 +5664,7 @@ class LiteRtLmFfiClient {
         inputs: inputs,
         callbackAddr: proxyFn.address,
         callbackDataAddr: proxyData.address,
+        library: _library,
       );
     } catch (_) {
       releaseRefusedStreamProxy(-1, proxyData, _proxyDestroy!);
@@ -5764,6 +5855,7 @@ class LiteRtLmFfiClient {
       return renderUserMessageOffMainIsolate(
         engineAddr: engine.address,
         content: content,
+        library: _library,
       );
     }),
   );
@@ -5819,6 +5911,7 @@ class LiteRtLmFfiClient {
             prompt: prompt,
             targets: targets,
             stopFlagAddr: stop.address,
+            library: _library,
           );
         } on ScoringCancelledException {
           if (cancelSignal?.isCancelled ?? false) rethrow;

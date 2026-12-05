@@ -626,7 +626,10 @@ Directory writeQnnCacheEntry(
         };
       }
       for (final e in notices().entries) {
-        File('${tmp.path}/${e.key}').writeAsBytesSync(e.value, flush: true);
+        // A notice may sit in a directory of the archive (`licenses/…`).
+        File('${tmp.path}/${e.key}')
+          ..parent.createSync(recursive: true)
+          ..writeAsBytesSync(e.value, flush: true);
       }
       File(
         '${tmp.path}/$qnnCacheMarker',

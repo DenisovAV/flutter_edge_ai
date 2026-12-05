@@ -24,6 +24,7 @@ export 'src/bundle/litertlm_flatbuffer.dart'
 export 'src/bundle/litertlm_load_plan.dart'
     show
         LiteRtLmLoadPlan,
+        bundleIsGpuArtisan,
         liteRtLmEncoderOnNpu,
         liteRtLmLoadNpuTarget,
         liteRtLmTextCandidates,
@@ -107,6 +108,8 @@ export 'src/ffi/litert_lm_client.dart'
         streamStartFailureTurnEnd,
         thinkingBudgetChannelWarning;
 
+export 'src/ffi/litert_lm_library.dart'
+    show LiteRtLmLibrary, gpuArtisanLibraryPath, openGpuArtisanLibrary;
 export 'src/ffi/litert_lm_runtime_check.dart'
     show
         checkLiteRtLmCApiVersion,
@@ -115,6 +118,7 @@ export 'src/ffi/litert_lm_runtime_check.dart'
         isUsableLiteRtLmBuild,
         liteRtLmCApiMajor,
         liteRtLmOwnBuildSymbol,
+        requireGpuArtisanBuild,
         requireOwnLiteRtLmBuild;
 export 'src/ffi/litert_lm_status.dart'
     show LiteRtLmCallException, LiteRtLmLastError;
@@ -225,6 +229,8 @@ export 'src/api/engine.dart'
         createOwnConversation,
         engineBundleSampler,
         engineNpuVendor,
+        engineRunsGpuArtisan,
+        engineToolChoiceRefusal,
         engineRenderUserMessage,
         readEngineBundle,
         debugEngineHost,

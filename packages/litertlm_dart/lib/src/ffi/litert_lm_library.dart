@@ -11,16 +11,55 @@
 // directory has no undefined LiteRt* symbols (NEEDED: libc, libm, libdl,
 // liblog on Android; the C/C++ runtime on Linux), so it needs no global scope.
 
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 
+import 'package:meta/meta.dart' show visibleForTesting;
+
+import '../runtime/gpu_artisan.dart';
 import 'litert_default_scope.dart';
 import 'litert_lm_runtime_check.dart';
 import 'macos_load_error.dart';
 import 'native_asset_dir.dart';
 import 'windows_std_handles.dart';
 
-/// Opens the LiteRT-LM shared library for the current platform.
+/// Which LiteRT-LM library an engine runs on. Native handles are addresses
+/// into one library's heap and types: every call on an engine, its
+/// conversations and sessions goes to the library that created it, so each
+/// spawned isolate that calls in is told which one to open.
+enum LiteRtLmLibrary {
+  /// This package's build of LiteRT-LM (libLiteRtLm).
+  own,
+
+  /// Google's prebuilt LiteRT-LM C API library, for GPU_ARTISAN bundles
+  /// (runtime/gpu_artisan.dart), bundled only by the `gpu_artisan` define.
+  gpuArtisan,
+}
+
+/// Test seam: replaces [openLiteRtLmLibrary] on the isolate that sets it, so
+/// a test that runs the spawned calls inline ([libraryCallOffMainIsolate])
+/// sees which library each one opens.
+@visibleForTesting
+DynamicLibrary Function(LiteRtLmLibrary library)? debugLiteRtLmLibraryOpener;
+
+/// How a call into LiteRT-LM reaches its spawned isolate (engine create,
+/// conversation create, rewind, session calls, rendering, scoring): always
+/// `Isolate.run` in production; replaced by tests that run them inline.
+Future<R> Function<R>(FutureOr<R> Function() work)
+get libraryCallOffMainIsolate => _libraryCall;
+Future<R> Function<R>(FutureOr<R> Function() work) _libraryCall = Isolate.run;
+
+/// Test seam: [libraryCallOffMainIsolate]; null restores `Isolate.run`.
+@visibleForTesting
+set debugLibraryCallOffMainIsolate(
+  Future<R> Function<R>(FutureOr<R> Function() work)? run,
+) => _libraryCall = run ?? Isolate.run;
+
+/// Opens the LiteRT-LM shared library for the current platform: this
+/// package's own build, or Google's for [LiteRtLmLibrary.gpuArtisan]
+/// ([openGpuArtisanLibrary]).
 ///
 /// Top-level so it can be called from a spawned isolate, which cannot capture
 /// `this` or any other non-const closure state.
@@ -36,7 +75,9 @@ import 'windows_std_handles.dart';
 /// (on macOS with a message that names the cause, [openMacOSLiteRtLm]), and
 /// [StateError] when the library under that name is another package's
 /// LiteRT-LM ([checkOwnLiteRtLmBuild]).
-DynamicLibrary openLiteRtLmLibrary() {
+DynamicLibrary openLiteRtLmLibrary(LiteRtLmLibrary library) {
+  if (debugLiteRtLmLibraryOpener case final opener?) return opener(library);
+  if (library == LiteRtLmLibrary.gpuArtisan) return openGpuArtisanLibrary();
   if (Platform.isIOS) {
     const path = '@executable_path/Frameworks/LiteRtLm.framework/LiteRtLm';
     return requireOwnLiteRtLmBuild(DynamicLibrary.open(path), path);
@@ -94,4 +135,88 @@ DynamicLibrary openLiteRtLmLibrary() {
   throw UnsupportedError(
     'LiteRT-LM is not available on ${Platform.operatingSystem}',
   );
+}
+
+/// Where Google's GPU_ARTISAN library is opened from on this platform: by its
+/// bare name in an app (Native Assets put it beside libLiteRtLm, or in a
+/// framework of its own on macOS), by its path among the code assets in a
+/// plain Dart program. Null where it is not bundled.
+String? gpuArtisanLibraryPath({String? assetDir}) {
+  if (!gpuArtisanAbis.contains('${Abi.current()}')) return null;
+  // Its own framework, by the full path iOS dyld 4 resolves, as LiteRtLm.
+  if (Platform.isIOS) {
+    return '@executable_path/Frameworks/$gpuArtisanLibName.framework/'
+        '$gpuArtisanLibName';
+  }
+  final file = codeAssetFileName(gpuArtisanLibName);
+  if (assetDir != null) return nativeAssetPath(assetDir, file);
+  if (Platform.isMacOS) {
+    return '$gpuArtisanLibName.framework/$gpuArtisanLibName';
+  }
+  return file;
+}
+
+/// Opens Google's prebuilt LiteRT-LM library, which runs GPU_ARTISAN bundles,
+/// and checks its C API version ([requireGpuArtisanBuild]).
+///
+/// Throws [UnsupportedError] on a target it is not bundled for (Android
+/// x86_64 among them; iOS is bundled, device and simulator), and
+/// [ArgumentError] when it does not load: naming the `gpu_artisan` define
+/// when the file is not in the app (a build without the define), and the
+/// libraries it needs when it is ([gpuArtisanLibraryFileOnDisk]).
+///
+/// Called by the FFI client after its own libraries are open
+/// (`_openNativeLibraries`): on Windows the GPU's shader compiler and Dawn
+/// are then loaded already, and on Linux this package's RTLD_GLOBAL chain;
+/// Google's `.so` binds its own symbols first (DT_SYMBOLIC). The two
+/// libraries ran side by side, in either order and concurrently, in C and
+/// Python harnesses on macOS, Linux (Tesla L4) and Windows (Arc B390), and
+/// through litertlm_dart on macOS and Windows (2026-12-04); through
+/// litertlm_dart on Linux, Android and iOS they have not run side by side.
+DynamicLibrary openGpuArtisanLibrary() {
+  final abi = '${Abi.current()}';
+  final assetDir = liteRtLmOutsideFlutter ? requireNativeAssetDir() : null;
+  final artisanPath = gpuArtisanLibraryPath(assetDir: assetDir);
+  if (artisanPath == null) {
+    throw UnsupportedError(gpuArtisanLibraryMissing(abi: abi));
+  }
+  final DynamicLibrary library;
+  try {
+    if (Platform.isWindows && assetDir != null) {
+      loadWindowsAssetWithItsDirectory(artisanPath);
+    }
+    library = Platform.isWindows
+        ? openBundledWindowsLibrary(artisanPath)
+        : DynamicLibrary.open(artisanPath);
+  } on ArgumentError catch (e, stack) {
+    final onDisk = gpuArtisanLibraryFileOnDisk(assetDir: assetDir);
+    Error.throwWithStackTrace(
+      ArgumentError(
+        gpuArtisanLibraryMissing(
+          abi: abi,
+          path: onDisk ?? artisanPath,
+          loaderError: '${e.message}',
+          present: onDisk == null ? null : File(onDisk).existsSync(),
+        ),
+      ),
+      stack,
+    );
+  }
+  return requireGpuArtisanBuild(library, artisanPath);
+}
+
+/// Where Google's GPU_ARTISAN library is on disk when the app bundled it:
+/// among a plain Dart program's code assets, else where Native Assets put it
+/// beside the executable. Null on Android, whose libraries are in the APK.
+String? gpuArtisanLibraryFileOnDisk({String? assetDir}) {
+  if (assetDir != null) {
+    return nativeAssetPath(assetDir, codeAssetFileName(gpuArtisanLibName));
+  }
+  final exeDir = File(Platform.resolvedExecutable).parent.path;
+  const framework = '$gpuArtisanLibName.framework/$gpuArtisanLibName';
+  if (Platform.isIOS) return '$exeDir/Frameworks/$framework';
+  if (Platform.isMacOS) return '$exeDir/../Frameworks/$framework';
+  if (Platform.isLinux) return '$exeDir/lib/lib$gpuArtisanLibName.so';
+  if (Platform.isWindows) return '$exeDir\\$gpuArtisanLibName.dll';
+  return null;
 }

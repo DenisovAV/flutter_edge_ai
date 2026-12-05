@@ -3,13 +3,15 @@
 // for, LiteRT-LM's own last error and the activation type the attempt ran at.
 
 import '../bundle/litertlm_bundle_activation.dart';
+import '../runtime/gpu_artisan.dart';
 
-/// LiteRT-LM's refusal of a `*-gpu.litertlm` build: litert-community
-/// publishes these for its GPU "artisan" backend (`Backend::GPU_ARTISAN`,
-/// engine types `kAdvancedLegacyTfLite`/`kLegacyTfLite`), which the
-/// open-source runtime registers on no native platform. On Windows it reads
-/// `NOT_FOUND: No available engine for backend: GPU_ARTISAN. Preferred engine
-/// types: [...]`.
+/// LiteRT-LM's refusal of a GPU_ARTISAN build (litert-community's
+/// `*-gpu.litertlm` files, `Backend::GPU_ARTISAN`): this package's own
+/// library, built from LiteRT-LM's open source, registers no engine for it on
+/// any native platform. On Windows it reads `NOT_FOUND: No available engine
+/// for backend: GPU_ARTISAN. Preferred engine types: [...]`. The load plan
+/// sends a bundle it recognises as one to Google's prebuilt library
+/// (runtime/gpu_artisan.dart); this names one it did not.
 final _gpuArtisanRefusal = RegExp(
   r'no\s+available\s+engine\s+for\s+backend\W*gpu_artisan\b',
   caseSensitive: false,
@@ -34,13 +36,9 @@ String engineCreateFailureMessage({
   required GpuActivationReason? gpuActivationReason,
 }) {
   if (isGpuArtisanRefusal(nativeMessage)) {
-    return 'This .litertlm file is a GPU-artisan build (LiteRT-LM: "no '
-        'available engine for backend GPU_ARTISAN"). It needs LiteRT-LM\'s GPU '
-        'artisan engine, which the open-source LiteRT-LM runtime, and so this '
-        'plugin, cannot load on any native platform. Use a .litertlm built '
-        'for the CPU/GPU CompiledModel backends instead: for the '
-        'litert-community "-gpu" files, that is the generic file beside them. '
-        'Model: $modelPath';
+    // The load plan sends every bundle it reads as one to Google's library:
+    // this library only sees one whose header it could not read.
+    return gpuArtisanUnreadBundle(modelPath);
   }
   final because = nativeMessage == null ? '' : ': $nativeMessage';
   // Only the GPU executor reads the activation type, so only a float32 GPU

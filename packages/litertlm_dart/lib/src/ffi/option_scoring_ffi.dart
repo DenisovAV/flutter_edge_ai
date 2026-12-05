@@ -16,7 +16,6 @@
 
 import 'dart:convert';
 import 'dart:ffi';
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -37,11 +36,12 @@ const _checkpoint = 'flutter_edge_ai_decision_prompt';
 Future<String> renderUserMessageOffMainIsolate({
   required int engineAddr,
   required String content,
+  required LiteRtLmLibrary library,
 }) {
   final isolateLogLevel = currentRuntimeLogLevel();
-  return Isolate.run(() {
+  return libraryCallOffMainIsolate(() {
     runtimeLogLevel = isolateLogLevel;
-    final n = _Native(LiteRtLmBindings(openLiteRtLmLibrary()));
+    final n = _Native(LiteRtLmBindings(openLiteRtLmLibrary(library)));
     n.b.litert_lm_clear_last_error();
     final sessionConfig = n.greedySessionConfig(applyPromptTemplate: null);
     final Pointer<LiteRtLmConversation> conversation;
@@ -115,9 +115,10 @@ Future<ScoringRun> scoreTargetsOffMainIsolate({
   required String prompt,
   required List<String> targets,
   required int stopFlagAddr,
+  required LiteRtLmLibrary library,
 }) {
   final isolateLogLevel = currentRuntimeLogLevel();
-  return Isolate.run(() {
+  return libraryCallOffMainIsolate(() {
     runtimeLogLevel = isolateLogLevel;
     final stop = Pointer<Int32>.fromAddress(stopFlagAddr);
     void stopIfAsked() {
@@ -127,7 +128,7 @@ Future<ScoringRun> scoreTargetsOffMainIsolate({
     }
 
     stopIfAsked();
-    final n = _Native(LiteRtLmBindings(openLiteRtLmLibrary()));
+    final n = _Native(LiteRtLmBindings(openLiteRtLmLibrary(library)));
     n.b.litert_lm_clear_last_error();
     final config = n.greedySessionConfig(applyPromptTemplate: false);
     final Pointer<LiteRtLmSession> session;

@@ -39,12 +39,15 @@ variants:
     sha256: a53a59001894c58e6bdb5b9b227709f91a2e3e556baa7d85acf9c55402ba5cf5
     size: 2008432640
     install_filename: gemma-4-E2B-it-gpu.litertlm
-  withhold:
-    reason: A GPU-artisan build, for LiteRT-LM's Backend::GPU_ARTISAN engine (kAdvancedLegacyTfLite,
-      kLegacyTfLite), which the open-source LiteRT-LM runtime registers on no native platform, so
-      flutter_edge_ai_litertlm refuses it ("No available engine for backend GPU_ARTISAN"). Use the
-      generic variant.
-    issue: https://github.com/google-ai-edge/LiteRT-LM/blob/771b06e1a2c7f70a399a718599109facf37e38fd/runtime/engine/engine_factory.h#L209-L212
+  # A GPU_ARTISAN build: its text model is a tf_lite_artisan_text_decoder,
+  # which runs only through Google's prebuilt LiteRT-LM library, bundled by
+  # `hooks: user_defines: litertlm_dart: gpu_artisan: true`. Text and tool
+  # calls ran on macOS Metal and Windows Arc on 2026-12-04
+  # (litertlm_gpu_artisan_test.dart). The file has no vision or audio
+  # encoder.
+  capabilities:
+    image: false
+    audio: false
 - slug: web
   file_type: litertlm
   web_bundle: true

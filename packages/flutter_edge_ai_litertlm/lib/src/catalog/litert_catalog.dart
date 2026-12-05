@@ -89,7 +89,13 @@ final class LiteRtLmVariant extends InferenceVariant {
     this.npuTarget,
     this.requiredMaxTokens,
     this._withheld = const {},
+    this._gpuArtisan = false,
   });
+
+  /// Whether the file is a GPU_ARTISAN build, which runs on the GPU through
+  /// Google's prebuilt LiteRT-LM library, bundled by the `gpu_artisan` define
+  /// on [gpuArtisanAbis] only.
+  final bool _gpuArtisan;
 
   /// Backends the registry withholds this variant from (all of them for a
   /// withheld variant, which stays in the catalog, deprecated, so code that
@@ -152,7 +158,10 @@ final class LiteRtLmVariant extends InferenceVariant {
   /// that vendor's dispatch: Qualcomm on Android arm64 and Linux arm64,
   /// Google Tensor on Android arm64, Intel on Windows x64 (whether the app
   /// bundled the vendor's stack, which Qualcomm and Google Tensor make
-  /// opt-in, is known only at load).
+  /// opt-in, is known only at load). A GPU_ARTISAN build runs on the GPU
+  /// where Google's library is bundled ([gpuArtisanAbis]: Android arm64,
+  /// iOS arm64, Linux x64 and arm64, macOS arm64, Windows x64), once the app
+  /// sets the `gpu_artisan` define, which is known only at load too.
   /// A withheld backend is in none of these answers.
   @override
   Set<PreferredBackend> get backendsHere => _runsOn.difference(_withheld);
@@ -163,6 +172,9 @@ final class LiteRtLmVariant extends InferenceVariant {
       return isWebBundle ? const {PreferredBackend.gpu} : const {};
     }
     if (isWebBundle || !liteRtLmNativeAbis.contains(abi)) return const {};
+    if (_gpuArtisan) {
+      return gpuArtisanAbis.contains(abi) ? _textBackends : const {};
+    }
     return _npuRuns(npuTarget, abi) ?? _textBackends;
   }
 }

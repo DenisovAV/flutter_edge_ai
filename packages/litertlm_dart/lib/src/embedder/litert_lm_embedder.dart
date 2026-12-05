@@ -389,7 +389,7 @@ LiteRtLmEmbeddingBindings bindLiteRtLmEmbeddings(
 }
 
 LiteRtLmEmbeddingBindings _openBindings() =>
-    bindLiteRtLmEmbeddings(openLiteRtLmLibrary());
+    bindLiteRtLmEmbeddings(openLiteRtLmLibrary(LiteRtLmLibrary.own));
 
 /// The `.litertlm` embedder: text, images on a bundle with a vision
 /// encoder, audio on a bundle with an audio encoder, and any combination of

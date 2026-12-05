@@ -32,11 +32,15 @@
 //   the NPU dispatch for an NPU text attempt only, so a GPU or CPU attempt
 //   would fail at engine create. Both are refused before any engine. No
 //   published bundle compiles an encoder for the NPU next to a generic text
-//   model; an all-NPU build compiles both.
+//   model; an all-NPU build compiles both;
+// - a GPU_ARTISAN bundle (a `tf_lite_artisan_text_decoder` text model) runs on
+//   the GPU only, through Google's prebuilt LiteRT-LM library
+//   (runtime/gpu_artisan.dart); every other backend is refused by name.
 
 import 'package:meta/meta.dart' show visibleForTesting;
 import '../runtime/types.dart';
 
+import '../runtime/gpu_artisan.dart';
 import '../runtime/load_errors.dart';
 import '../runtime/npu_stacks.dart';
 import 'litertlm_bundle_info.dart';
@@ -64,7 +68,17 @@ typedef LiteRtLmLoadPlan = ({
   /// tried. An NPU left out because this device cannot reach it is not here:
   /// `initializeFfiRuntime` words that reason from the host.
   Map<BackendKind, String> dropped,
+
+  /// Whether the text model runs on LiteRT-LM's GPU artisan executor
+  /// ([bundleIsGpuArtisan]): the load goes through Google's prebuilt library.
+  bool gpuArtisan,
 });
+
+/// Whether [bundle]'s text model is a [gpuArtisanSectionType] section, which
+/// only LiteRT-LM's GPU artisan executor runs (Google's prebuilt library,
+/// runtime/gpu_artisan.dart). False for a file that was not read.
+bool bundleIsGpuArtisan(BundleInfo? bundle) =>
+    bundle?.sectionOf(gpuArtisanSectionType) != null;
 
 /// The text backends a load of [path] tries before it asks whether the NPU
 /// can be reached, and the backends of the request the file rules out (see
@@ -324,6 +338,7 @@ LiteRtLmLoadPlan planLiteRtLmLoad({
     audioBackend: audioBackend,
     npuTarget: loadNpuTarget,
     dropped: candidates.dropped,
+    gpuArtisan: bundleIsGpuArtisan(bundle),
   );
 }
 
@@ -352,6 +367,7 @@ List<BackendKind> _fallbackOrder(BackendKind requested) => switch (requested) {
 /// backend.
 Set<BackendKind> _textBackendsAllowed(BundleInfo? bundle) {
   if (bundle == null) return BackendKind.values.toSet();
+  if (bundleIsGpuArtisan(bundle)) return const {BackendKind.gpu};
   if (bundle.isCompiledForNpu) return {BackendKind.npu};
   final declared = _backends(bundle.textModel?.backendConstraint);
   return declared.isEmpty
@@ -401,6 +417,12 @@ String _wrongTextBackend(
   BundleInfo bundle,
   BackendKind? requested,
 ) {
+  if (bundleIsGpuArtisan(bundle)) {
+    // Set: with none asked, it runs on the GPU.
+    final asked = requested!;
+    return '${_textRulesOut(path, bundle, asked)}. Load it '
+        '${_loadOn([BackendKind.gpu])}.';
+  }
   if (bundle.isCompiledForNpu) {
     // Set: with none asked, a bundle compiled for an NPU runs there.
     final asked = requested!;
@@ -453,6 +475,11 @@ bool _noNpuGraphRulesOut(BundleInfo bundle, BackendKind backend) {
 /// NPU; it is compiled for none ([_noNpuGraphRulesOut]); else it declares the
 /// backends it runs on ([_textBackendsAllowed]).
 String _textRulesOut(String path, BundleInfo bundle, BackendKind backend) {
+  if (bundleIsGpuArtisan(bundle)) {
+    return '$path is a GPU_ARTISAN build (its text model is a '
+        '$gpuArtisanSectionType section), which runs only on LiteRT-LM\'s GPU '
+        'artisan executor: on the GPU, not on ${backend.name}';
+  }
   if (bundle.isCompiledForNpu) {
     final target = _textNpuTarget(bundle);
     return '$path is compiled for the ${target == null ? 'NPU' : '$target NPU'} '

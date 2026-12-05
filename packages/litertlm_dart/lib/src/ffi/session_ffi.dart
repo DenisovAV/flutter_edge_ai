@@ -7,7 +7,6 @@
 
 import 'dart:convert' show utf8;
 import 'dart:ffi';
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -50,7 +49,8 @@ typedef SessionCallResult = ({
 Future<SessionCallResult> createSessionOffMainIsolate({
   required int engineAddr,
   required SessionSettings settings,
-}) => _run((b) {
+  required LiteRtLmLibrary library,
+}) => _run(library, (b) {
   final config = createLiteRtLm(
     'litert_lm_session_config_create',
     b.litert_lm_session_config_create,
@@ -165,7 +165,9 @@ Future<SessionCallResult> createSessionOffMainIsolate({
 Future<SessionCallResult> sessionPrefillOffMainIsolate({
   required int sessionAddr,
   required List<SessionInput> inputs,
+  required LiteRtLmLibrary library,
 }) => _run(
+  library,
   (b) => _withInputs(
     b,
     inputs,
@@ -185,7 +187,8 @@ Future<SessionCallResult> sessionPrefillOffMainIsolate({
 Future<SessionCallResult> sessionDecodeOffMainIsolate({
   required int sessionAddr,
   List<SessionInput>? inputs,
-}) => _run((b) {
+  required LiteRtLmLibrary library,
+}) => _run(library, (b) {
   final out = calloc<Pointer<LiteRtLmResponses>>();
   try {
     final session = Pointer<LiteRtLmSession>.fromAddress(sessionAddr);
@@ -222,7 +225,8 @@ Future<SessionCallResult> sessionDecodeOffMainIsolate({
 /// `litert_lm_session_clone`.
 Future<SessionCallResult> sessionCloneOffMainIsolate({
   required int sessionAddr,
-}) => _run((b) {
+  required LiteRtLmLibrary library,
+}) => _run(library, (b) {
   final out = calloc<Pointer<LiteRtLmSession>>();
   try {
     final code = b.litert_lm_session_clone(
@@ -271,7 +275,9 @@ Future<SessionCallResult> sessionGenerateStreamOffMainIsolate({
   required List<SessionInput> inputs,
   required int callbackAddr,
   required int callbackDataAddr,
+  required LiteRtLmLibrary library,
 }) => _run(
+  library,
   (b) => _withInputs(
     b,
     inputs,
@@ -295,13 +301,14 @@ SessionInput sessionText(String text) => (
 );
 
 Future<SessionCallResult> _run(
+  LiteRtLmLibrary library,
   SessionCallResult Function(LiteRtLmBindings b) body,
 ) {
   final level = currentRuntimeLogLevel();
-  return Isolate.run(() {
+  return libraryCallOffMainIsolate(() {
     runtimeLogLevel = level;
     // Plain open: only called on a client whose engine is loaded.
-    final b = LiteRtLmBindings(openLiteRtLmLibrary());
+    final b = LiteRtLmBindings(openLiteRtLmLibrary(library));
     b.litert_lm_clear_last_error();
     try {
       return body(b);

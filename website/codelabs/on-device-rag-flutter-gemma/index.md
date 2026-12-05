@@ -302,7 +302,8 @@ A copy from 1.20.0 to 1.22.2 fails silently instead: it loads, and on WebGPU
 returns NaN or all-zero vectors for EmbeddingGemma 300M, because LiteRT.js
 2.6.0 compiles it at fp16 by default. 1.23.0's copy asks for fp32. Rebuild
 any index such a copy embedded on WebGPU — hard-reload the page so the new
-copy runs, **Empty the store** (Step 3), then **Embed the corpus** again: `RagIndex` refused the NaN vectors, but zero
+copy runs, tap the **Empty the store** icon in the app bar (Step 3), then
+**Index the corpus** again: `RagIndex` refused the NaN vectors, but zero
 vectors could be stored.
 
 Then load the entry point from `web/index.html`:

@@ -43,14 +43,11 @@ Detailed setup and reference for running Flutter Edge AI on **macOS, Windows, an
 └──────────────────────────────────────────────────────┘
 ```
 
-**Native libraries** are fetched at build time by `hook/build.dart` from the
-GitHub release `native-v0.18.0-h`, SHA256-verified, and bundled by Flutter
+**Native libraries** are fetched at build time by `litertlm_dart`'s
+`hook/build.dart` from the GitHub release, SHA256-verified, and bundled by Flutter
 [Native Assets](https://docs.flutter.dev/development/platform-integration/c-interop)
-into the application bundle. On **macOS** the two upstream companion libraries
-come from `flutter_edge_ai_litertlm`'s Swift package with Swift Package Manager
-on, and from a `post_install` block in `macos/Podfile` with it off — see
-[macOS setup in the README](README.md#macos).
-Linux and Windows are fully self-contained (no manual setup).
+into the application bundle. Every desktop platform is self-contained (no
+manual setup).
 
 The Dart FFI layer is shared with mobile — Android and iOS use the same
 `LiteRtLmFfiClient` against the same C API. Only the dynamic library
@@ -87,7 +84,7 @@ For mobile platforms see the main [README](README.md).
 
 - **Flutter** ≥ 3.44.0
 - **Dart SDK** ≥ 3.12.0
-- **macOS**: 11+ (Apple Silicon, arm64); 12.0 with `flutter_edge_ai_builtin_ai`, 14.0 with `flutter_edge_ai_llama`
+- **macOS**: 14.0+ (Apple Silicon, arm64) with `flutter_edge_ai_litertlm` or `flutter_edge_ai_llama`; 12.0 with `flutter_edge_ai_builtin_ai` alone
 - **Windows**: 10/11 64-bit. LiteRT-LM needs no Visual C++ Redistributable since `flutter_gemma_litertlm` 1.7.1 (see below); `flutter_edge_ai_llama` does — llamadart needs the matching Visual C++ runtime.
 - **Linux**: glibc ≥ 2.34, libstdc++ ≥ 6.0.30 (Ubuntu 22.04+, Debian 12+, Fedora 36+, RHEL 10+)
 - **GPU drivers**: any vendor driver with WebGPU/Vulkan/Metal/DX12 support; falls back to CPU if not available (`LiteRtLmEngine(backendFallback: false)` turns the fallback off)
@@ -170,7 +167,9 @@ Swift Package Manager on from this package's Swift package, with it off from a
 1.22.0: the build replaces the script it runs with one that does nothing and
 says the block can be removed. Delete the block, and the
 `[flutter_gemma] Setup LiteRT-LM macOS` build phase from the Runner target,
-when convenient.
+when convenient. An older inline block of the same name, which copies
+`libGemmaModelConstraintProvider.dylib` itself, fails the build on 1.22.0:
+delete it.
 
 **Entitlements** in both `macos/Runner/DebugProfile.entitlements` and
 `Release.entitlements`, beside the `com.apple.security.app-sandbox` key that
@@ -214,7 +213,7 @@ registry opens `libLiteRtWebGpuAccelerator.dll`, by those names. Dawn ships once
 `LiteRtLmArtisan.dll`.
 
 `StreamProxy.dll` exposes a `LoadLibraryExA(LOAD_WITH_ALTERED_SEARCH_PATH)`
-helper that the plugin uses to pre-load `LiteRt.dll` and
+helper that `litertlm_dart` uses to pre-load `LiteRt.dll` and
 `libLiteRtWebGpuAccelerator.dll`, then `LiteRtLm.dll` itself. Without
 this, modern Windows DLL search order doesn't always include the application
 directory for secondary `LoadLibrary` calls made by `gpu_registry.cc` at runtime — they would fail to find the GPU accelerator
@@ -263,7 +262,7 @@ The bundle includes:
 - `libwebgpu_dawn.so` (Dawn WebGPU backend — split into a shared lib in LiteRT-LM v0.14.0; the accelerator loads it via `$ORIGIN` rpath, so GPU fails without it)
 
 `libStreamProxy.so` is a tiny helper that exposes `stream_proxy_load_global`
-(an `RTLD_GLOBAL` `dlopen`). The plugin uses it to pre-load `libLiteRt.so`,
+(an `RTLD_GLOBAL` `dlopen`). `litertlm_dart` uses it to pre-load `libLiteRt.so`,
 then `libLiteRtWebGpuAccelerator.so`, before `libLiteRtLm.so`, so the WebGPU
 accelerator's runtime `dlsym(RTLD_DEFAULT, "LiteRt*")` resolves and LiteRT's
 GPU registry finds the accelerator by its bare name — without `RTLD_GLOBAL` Dart's
@@ -316,12 +315,7 @@ model is first opened.
 
 `getActiveModel` reuses the same `InferenceModel` while the requested
 parameters match. To swap models at runtime, call `model.close()` first, then
-`getActiveModel(...)` again with the new active model's spec. On Linux the
-plugin does not preload LiteRT-LM's WebGPU sampler, whose process-wide
-`wgpu::Instance` rejects a second engine (`wgpu::Instance already set`); the
-sampler factory falls back to a CPU sampler instead. On macOS per-token
-sampling already runs on CPU. Windows preloads the GPU sampler (see Known
-Limitations below), so a model swap on Windows GPU is unverified.
+`getActiveModel(...)` again with the new active model's spec.
 
 ### Several models at once
 
@@ -366,9 +360,7 @@ await cpu.close();
   engines, and both created at the same time on an empty cache. On Windows
   Lunar Lake, CPU, GPU and NPU engines ran together in the Intel NPU demo
   (LiteRT-LM clients on `native-v0.18.0-f`). Not measured: Android, iOS,
-  Linux, and two GPU engines on Windows, which preloads LiteRT-LM's WebGPU
-  sampler: it keeps one `wgpu::Instance` per process, and a second one fails
-  with `wgpu::Instance already set`.
+  Linux, and two GPU engines on Windows.
 
 ### Switching backend (CPU ↔ GPU)
 

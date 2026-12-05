@@ -287,8 +287,7 @@ earlier `flutter_edge_ai_litertlm` can delete the
 the Podfile still there; Flutter then prints the steps that remove CocoaPods
 (`pod deintegrate`, the two `Pods-Runner` includes). The
 `[flutter_gemma] Setup LiteRT-LM macOS` build phase stays in the Xcode project
-after them. It leaves the Swift package's frameworks alone; delete it from the
-Runner target's Build Phases.
+after them; delete it from the Runner target's Build Phases.
 
 **Entitlements** — add to both `macos/Runner/DebugProfile.entitlements` and
 `Release.entitlements`:

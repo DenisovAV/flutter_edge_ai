@@ -479,7 +479,7 @@ required for it. `LocalAIService` and `AiEngine` below both switch `_hfRepo`,
 `FlutterEdgeAiModelConfig` on `kIsWeb`; native keeps Gemma 3 1B unchanged. The
 web file is pinned to commit `cccc664`: the same file name in that repository
 has also held a 2.01 GB native GPU build, which the browser cannot run. A browser
-that ran this step before keeps the file it stored under that name
+that ran this step before at the same address keeps the file it stored under that name
 (`flutter_edge_ai` 2.8.0 finds a streamed file by its name); if that run may
 have stored another build, clear the site's data in Chrome DevTools
 (**Application → Storage → Clear site data**) before running it again.

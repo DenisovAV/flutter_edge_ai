@@ -214,8 +214,9 @@ per-message choice, so `required` does not reach Gemma 4 there.
 Natively, a session's `loraPath` (`openSession`, `openChat`) is a `.tflite`
 LoRA adapter for a `.litertlm` exported with LoRA input signatures
 (LiteRT-LM's LoRA Colab, step 3); sessions without it on the same model run
-the base weights. A file that is not there, a model without LoRA inputs and
-the NPU are refused by name before the session opens; the web takes no
+the base weights. A file that is not there, a model without LoRA inputs, the
+NPU and GPU_ARTISAN `*-gpu` bundles are refused by name before the session
+opens; the web takes no
 adapter (`UnsupportedError`). An adapter installed with `withLora…` is not
 applied by itself. Measured on macOS, CPU and
 Metal, with the FunctionGemma 270M LoRA of LiteRT-LM's Colab: the adapter

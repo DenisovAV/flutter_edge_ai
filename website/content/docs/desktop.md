@@ -187,7 +187,7 @@ product 'flutter-edge-ai-litertlm-product' requires minimum platform version
 
 Native libs are fetched and bundled via Native Assets. Since
 `flutter_edge_ai_litertlm` 1.22.0 (`litertlm_dart` 0.20.0) that is all there
-is: `libLiteRtLm` carries the tool-call constraints and the Metal accelerator
+is (plus `LiteRtLmArtisan` with `gpu_artisan: true`): `libLiteRtLm` carries the tool-call constraints and the Metal accelerator
 itself, so there are no companion libraries to stage, with Swift Package
 Manager on or off.
 

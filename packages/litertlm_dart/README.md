@@ -843,8 +843,8 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   with `native-v0.20.1-a`.
 - **GPU caches after an upgrade:** the GPU program and weight caches are
   keyed by a label of the native build, so the first GPU load of a model
-  after an upgrade to a new build rebuilds them once; later loads restore
-  them.
+  after an upgrade to a build with other pins or GPU code (such as 0.20.0 →
+  0.20.1) rebuilds them once; later loads restore them.
 - **macOS and iOS:** nothing. The hook bundles `LiteRtLm` and
   `StreamProxy` (plus `LiteRtLmArtisan` with `gpu_artisan: true`), and that
   is all there is: the tool-call constraints are

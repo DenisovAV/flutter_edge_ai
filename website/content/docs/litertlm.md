@@ -48,8 +48,8 @@ EmbeddingGemma 1 / Gecko
 > `.litertlm` installs on web and then fails at the first generation. Natively
 > a session's `loraPath` applies a `.tflite` LoRA adapter to a `.litertlm`
 > exported with LoRA input signatures (LiteRT-LM's LoRA Colab, step 3); a
-> model without them is refused, and so are the NPU and the web, where
-> `loraPath` throws `UnsupportedError`. An adapter installed with `withLora…`
+> model without them is refused, and so are the NPU, GPU_ARTISAN `*-gpu`
+> bundles and the web, where `loraPath` throws `UnsupportedError`. An adapter installed with `withLora…`
 > is not applied by itself. On web you
 > also need the JS handshake in `web/index.html` (see [Web setup](#web-setup)).
 

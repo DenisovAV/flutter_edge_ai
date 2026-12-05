@@ -213,8 +213,8 @@ Deployment Target** on the Runner target in Xcode, or the build fails with `requ
 minimum platform version 15.0 … but this target supports 13.0`. Neither iOS nor
 macOS needs a Podfile step, with Swift Package Manager on or off; a macOS
 Podfile that still carries the old `[flutter_gemma] Setup LiteRT-LM macOS`
-block keeps building and the block can be removed — see
-[Desktop → macOS](/docs/desktop#macos).
+block keeps building and the block can be removed (an older inline variant
+fails; see [Desktop → macOS](/docs/desktop#macos)).
 `flutter_edge_ai_mediapipe` ships no `Package.swift`, so an app using it also gets a
 `Podfile`; set the platform there as well:
 

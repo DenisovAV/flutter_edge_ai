@@ -97,6 +97,8 @@ final class Conversation {
     required this._engineCloseListeners,
     this._constraintRefusal,
     this._toolChoiceRefusal,
+    this._visionLoaded = true,
+    this._audioLoaded = true,
   }) : _budgetCapsNothing = thinkingTokenBudgetCapsNothing,
        _automaticTools =
            _config.automaticToolCalling &&
@@ -116,6 +118,14 @@ final class Conversation {
   /// family (LiteRT-LM drops it for most families); null where the family
   /// applies one.
   final String? _toolChoiceRefusal;
+
+  /// Whether the engine loaded a vision encoder: a message with an image is
+  /// refused before it is sent otherwise.
+  final bool _visionLoaded;
+
+  /// Whether the engine loaded an audio encoder: a message with audio is
+  /// refused before it is sent otherwise.
+  final bool _audioLoaded;
 
   /// The declared tools by name while the conversation runs tool calls
   /// itself: [ConversationConfig.automaticToolCalling] is on and some tool
@@ -171,9 +181,12 @@ final class Conversation {
   /// a send on a conversation that is closed, or whose engine is closed, is a
   /// [StateError] thrown by this call; on the stream, before anything is
   /// sent, a tool response on a conversation that declares no tools is an
-  /// [ArgumentError], and a [toolChoice] other than auto on a model family
+  /// [ArgumentError], a [toolChoice] other than auto on a model family
   /// that does not apply one (LiteRT-LM 0.20.0 applies it for Gemma 3,
-  /// Gemma 3n, Gemma 4 and FunctionGemma only) an [UnsupportedError].
+  /// Gemma 3n, Gemma 4 and FunctionGemma only) an [UnsupportedError], and so
+  /// is an image on an engine that loaded no vision encoder
+  /// (`EngineConfig.visionBackend`) or audio on one that loaded no audio
+  /// encoder (`EngineConfig.audioBackend`), as on the web.
   Stream<Message> sendMessageStream(
     Message message, {
     Map<String, Object?>? extraContext,
@@ -257,6 +270,17 @@ final class Conversation {
               '(ConversationConfig.tools)',
         ),
       );
+    }
+    // Native fails such a message only once it is sent, with the runtime's
+    // own words ("Vision executor should not be null"), so it is refused
+    // first, as a session's prefill and the web refuse it.
+    if (mediaRefusal(
+          message.contents,
+          visionLoaded: _visionLoaded,
+          audioLoaded: _audioLoaded,
+        )
+        case final refusal?) {
+      return Stream.error(refusal);
     }
     final automaticTools = _automaticTools;
     // Kotlin's and Swift's rule (Kotlin's `resolveResponseFormat`,
@@ -833,6 +857,8 @@ final class Conversation {
       engineCloseListeners: _engineCloseListeners,
       constraintRefusal: _constraintRefusal,
       toolChoiceRefusal: _toolChoiceRefusal,
+      visionLoaded: _visionLoaded,
+      audioLoaded: _audioLoaded,
     );
   }
 
@@ -870,6 +896,8 @@ Conversation newConversation(
   required Set<void Function()> engineCloseListeners,
   String? constraintRefusal,
   String? toolChoiceRefusal,
+  bool visionLoaded = true,
+  bool audioLoaded = true,
 }) => Conversation._(
   handle,
   config: config,
@@ -878,6 +906,8 @@ Conversation newConversation(
   engineCloseListeners: engineCloseListeners,
   constraintRefusal: constraintRefusal,
   toolChoiceRefusal: toolChoiceRefusal,
+  visionLoaded: visionLoaded,
+  audioLoaded: audioLoaded,
 );
 
 /// A conversation over [handle], for tests that drive it with a fake; a test
@@ -887,13 +917,42 @@ Conversation conversationForTest(
   ConversationConfig? config,
   bool Function()? engineClosed,
   Set<void Function()>? engineCloseListeners,
+  bool visionLoaded = true,
+  bool audioLoaded = true,
 }) => Conversation._(
   handle,
   config: config ?? ConversationConfig(),
   thinkingTokenBudgetCapsNothing: () {},
   engineClosed: engineClosed ?? () => false,
   engineCloseListeners: engineCloseListeners ?? {},
+  visionLoaded: visionLoaded,
+  audioLoaded: audioLoaded,
 );
+
+/// The refusal of [contents] when they hold an image and no vision encoder
+/// was loaded ([visionLoaded]), or audio and no audio encoder
+/// ([audioLoaded]); null when the engine can take them.
+UnsupportedError? mediaRefusal(
+  List<Content> contents, {
+  required bool visionLoaded,
+  required bool audioLoaded,
+}) {
+  if (!visionLoaded &&
+      contents.any((c) => c is ImageBytesContent || c is ImageFileContent)) {
+    return UnsupportedError(
+      'This engine loaded no vision encoder: create it with a '
+      'visionBackend to send images.',
+    );
+  }
+  if (!audioLoaded &&
+      contents.any((c) => c is AudioBytesContent || c is AudioFileContent)) {
+    return UnsupportedError(
+      'This engine loaded no audio encoder: create it with an '
+      'audioBackend to send audio.',
+    );
+  }
+  return null;
+}
 
 /// How many tokens [text] is, by [conversation]'s model's own tokenizer;
 /// null when the engine cannot tell (closed, or the native call failed).

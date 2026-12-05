@@ -994,6 +994,11 @@ final class Engine {
   /// engine's conversations share one native conversation and replay their
   /// messages when they take it over. Either way a stopped, refused or failed
   /// turn is recovered before the next one (see [Conversation]).
+  ///
+  /// [ConversationConfig.initialMessages] holding an image when the engine
+  /// loaded no vision encoder ([visionBackend] null), or audio when it loaded
+  /// no audio encoder ([audioBackend] null), are an [UnsupportedError], as
+  /// on the web; so is such a message sent later.
   Future<Conversation> createConversation([ConversationConfig? config]) =>
       _createConversation(config, own: _backing == OpenSessionBacking.native);
 
@@ -1005,6 +1010,16 @@ final class Engine {
     if (_closed) throw StateError('The engine is closed.');
     final c = config ?? ConversationConfig();
     _checkSpeculation(c.speculativeDecoding);
+    for (final message in c.initialMessages) {
+      if (mediaRefusal(
+            message.contents,
+            visionLoaded: visionBackend != null,
+            audioLoaded: audioBackend != null,
+          )
+          case final refusal?) {
+        throw refusal;
+      }
+    }
     final lora = c.loraConfig;
     if (lora != null) await _checkLora(lora);
     if (c.visualTokenBudget case final budget?) {
@@ -1109,6 +1124,8 @@ final class Engine {
       engineCloseListeners: _closeListeners,
       constraintRefusal: _constraintRefusal,
       toolChoiceRefusal: _toolChoiceRefusal,
+      visionLoaded: visionBackend != null,
+      audioLoaded: audioBackend != null,
     );
   }
 

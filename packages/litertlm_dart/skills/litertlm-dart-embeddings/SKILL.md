@@ -7,12 +7,13 @@ description: Use when computing embeddings with litertlm_dart — EmbeddingEngin
 
 ## Rules
 
-1. Natively `EmbeddingEngineConfig.cacheDir` is required: one weight cache per bundle, in a directory that is not backed up. A null one is an `ArgumentError`. On the web a set one is refused.
-2. Write the task prefix into the text yourself, as the model card gives it (`task: search result | query: ...`). Nothing adds one.
-3. `EmbeddingEngine` runs on the isolate that creates it: the load and every `computeEmbedding` block that isolate. In an app with a UI, create and use it on a worker isolate.
-4. An input over `info.maxInputTokens` is an `EmbedderInputTooLongException`. It is never truncated: split the text yourself.
-5. Keep one index per bundle: an NPU bundle's vectors and the generic bundle's are in different spaces.
-6. Close the engine with `close()`.
+1. Import `package:litertlm_dart/litertlm_dart.dart` only.
+2. Natively `EmbeddingEngineConfig.cacheDir` is required: one weight cache per bundle, in a directory that is not backed up. A null one is an `ArgumentError`. On the web a set one is refused. On Windows keep it short and ASCII: a cache file path of 260 characters or more leaves the engine without a weight cache (a printed warning; with `requireWeightCache: true` an `EmbedderLoadException`).
+3. Write the task prefix into the text yourself, as the model card gives it (`task: search result | query: ...`). Nothing adds one.
+4. `EmbeddingEngine` runs on the isolate that creates it: the load and every `computeEmbedding` block that isolate. Natively, in an app with a UI, create, use and close it inside one long-lived worker isolate (`Isolate.spawn` and a `SendPort`); never `Isolate.run` per call, which loads the model again each time. The web has no such isolate: see litertlm-dart-web.
+5. An input over `info.maxInputTokens` is an `EmbedderInputTooLongException`. It is never truncated: split the text yourself.
+6. Keep one index per bundle: an NPU bundle's vectors and the generic bundle's are in different spaces.
+7. Close the engine with `close()`.
 
 ## Embed
 
@@ -30,14 +31,55 @@ print(
   '${embedder.info.dimension} dimensions, '
   '${embedder.info.maxInputTokens} tokens at most',
 );
-final vector = await embedder.computeEmbedding([
-  Content.text('A photo of a red apple'),
-  Content.imageBytes(imageBytes),
+final query = await embedder.computeEmbedding([
+  Content.text('task: search result | query: a red apple'),
 ]);
+final photo = await embedder.computeEmbedding([Content.imageBytes(imageBytes)]);
 await embedder.close();
 ```
 
-`computeEmbedding` takes at most one text part (its prefix in front), any image parts and at most one audio part, and returns one `Float32List` for all of them. Contents the engine was not loaded for are an `ArgumentError`.
+`computeEmbedding` takes at most one text part (its prefix in front), any image parts and at most one audio part, and returns one `Float32List` for all of them. Media go as bytes only (`Content.imageBytes`, `Content.audioBytes`): `Content.imageFile`, `Content.audioFile`, a tool response, an empty list and contents the engine was not loaded for are an `ArgumentError`.
+
+## On a worker isolate
+
+Natively the load and each request block the isolate that runs them. Keep one engine in one long-lived isolate:
+
+```dart
+import 'dart:async';
+import 'dart:isolate';
+
+import 'package:litertlm_dart/litertlm_dart.dart';
+
+final replies = ReceivePort();
+// The entry point: in an app, a top-level or static function.
+await Isolate.spawn((List<Object> args) async {
+  final reply = args[0] as SendPort;
+  final requests = ReceivePort();
+  reply.send(requests.sendPort);
+  final embedder = await EmbeddingEngine.create(
+    EmbeddingEngineConfig(
+      modelPath: args[1] as String,
+      cacheDir: args[2] as String,
+    ),
+  );
+  await for (final text in requests) {
+    if (text == null) break; // null closes the engine and ends the worker
+    reply.send(await embedder.computeEmbedding([Content.text(text as String)]));
+  }
+  await embedder.close();
+  requests.close();
+}, [replies.sendPort, embeddingModelPath, cacheDir],
+    onError: replies.sendPort); // a failed load arrives as [error, stack]
+
+final responses = StreamIterator(replies);
+await responses.moveNext();
+final worker = responses.current as SendPort;
+worker.send('task: search result | query: red apples');
+await responses.moveNext();
+final vector = responses.current as Float32List;
+worker.send(null);
+await responses.cancel();
+```
 
 ## Which bundle, which tower
 
@@ -81,7 +123,7 @@ A per-SoC bundle (`…_Qualcomm_<SoC>.litertlm`, `…_Intel_PTL.litertlm`, …) 
 | Exception | When |
 |---|---|
 | `EmbedderLoadException` | the embedder could not load |
-| `EmbedderInputTooLongException` | an input over the limit; `maxInputTokens` and `actualTokens` say by how much |
+| `EmbedderInputTooLongException` | an input over the limit; `maxInputTokens` is the limit, `actualTokens` (an `int?`) the input's length when known |
 | `EmbedderEngineException` | a loaded embedder failed a request |
 
 All extend `LiteRtLmException`.

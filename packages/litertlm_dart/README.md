@@ -819,14 +819,25 @@ litertlm_dart runs in Flutter apps (Android, iOS, macOS, Linux, Windows), in
 plain Dart programs (`dart run`, `dart test`, `dart build cli`) on macOS,
 Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
 
-- **Android:** the GPU and the NPU load vendor libraries Android hands out
-  only when the app's manifest declares them as `<uses-native-library
-  android:required="false">`: `libOpenCL.so`, `libOpenCL-car.so`,
-  `libOpenCL-pixel.so` and `libvndksupport.so` for the GPU, `libcdsprpc.so`
-  for the Qualcomm NPU, `libedgetpu_litert.so` and `libedgetpu_util.so` for
-  Google Tensor, and MediaTek's NeuroPilot libraries for MediaTek. For
-  `Backend.npu`, pass a `dispatchDir` holding one vendor's dispatch
-  libraries, copied out of the APK by the app.
+- **Android:** arm64-v8a only, API 30 and later (`minSdk = 30`); the x86_64
+  emulator has no build. The GPU and the NPU load vendor libraries Android
+  hands out only when the app's manifest declares them, inside
+  `<application>`, as `<uses-native-library android:required="false">`:
+  `libOpenCL.so`, `libOpenCL-car.so`, `libOpenCL-pixel.so` and
+  `libvndksupport.so` for the GPU, `libcdsprpc.so` for the Qualcomm NPU,
+  `libedgetpu_litert.so` and `libedgetpu_util.so` for Google Tensor, and
+  MediaTek's NeuroPilot libraries for MediaTek.
+- **Android NPU:** pass `Backend.npu(dispatchDir:)` with a directory holding
+  one vendor's libraries only, which the app copies with its own platform
+  code from `lib/arm64-v8a/` of its base APK or its ABI config split:
+  `libLiteRtDispatch_Qualcomm.so` and the QNN runtime (`libQnnHtp.so`,
+  `libQnnSystem.so` and the `libQnnHtpV73`/`V75`/`V79`/`V81` `Stub` and
+  `Skel` pairs) with `qualcomm_npu: true`;
+  `libLiteRtDispatch_GoogleTensor.so` with `google_tensor_npu: true`;
+  `libLiteRtDispatch_MediaTek.so` and `libmtk_litert_dispatch_legacy.so` with
+  `mediatek_npu: true`. The app's `nativeLibraryDir` holds them only with
+  `extractNativeLibs="true"`, and then holds every vendor the app ships: pass
+  it only when the build sets a single NPU option.
 - **Android GPU work-group limit:** on some Adreno GPUs a compiled GPU kernel
   allows fewer work items per work group than the device (Galaxy S25 Ultra
   at float32, Galaxy A05s). `Engine.create` then lowers an OpenCL
@@ -845,7 +856,14 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   keyed by a label of the native build, so the first GPU load of a model
   after an upgrade to a build with other pins or GPU code (such as 0.20.0 →
   0.20.1) rebuilds them once; later loads restore them.
-- **macOS and iOS:** nothing. The hook bundles `LiteRtLm` and
+- **iOS:** an app that loads an LLM declares the
+  `com.apple.developer.kernel.increased-memory-limit` and
+  `com.apple.developer.kernel.extended-virtual-addressing` entitlements
+  (macOS has neither). The iOS
+  Simulator's Metal caps one allocation at 256 MB, so a model that needs a
+  larger one fails at create on `Backend.gpu()` (Gemma 3 1B measured): use
+  `Backend.cpu()` there.
+- **macOS and iOS:** nothing else. The hook bundles `LiteRtLm` and
   `StreamProxy` (plus `LiteRtLmArtisan` with `gpu_artisan: true`), and that
   is all there is: the tool-call constraints are
   built into `libLiteRtLm` (LLGuidance) and so is the Metal accelerator. A
@@ -1000,8 +1018,8 @@ window.litertLmReady = (async () => {
 
 `EngineConfig.modelPath` is then a URL the page can fetch (`blob:`, `https:`),
 with `backend: Backend.gpu()`. For Gemma 4 E2B use its GPU export
-`gemma-4-E2B-it-gpu.litertlm` of 2026-11-11 (2.34 GB, so open it as a stream:
-a `blob:` URL of more than 2 GB fails in Chrome); the older
+`gemma-4-E2B-it-gpu.litertlm` of 2026-11-11 (2.34 GB: pass an `https:` URL
+the page can fetch, since a `blob:` URL of more than 2 GB fails in Chrome); the older
 `gemma-4-E2B-it-web.litertlm` of 2026-05-19 answers a tool result with an
 empty reply on 0.19.0. Import exactly the version above: this release is
 measured on it, and another is said once with `print`, before the engine is

@@ -60,6 +60,7 @@ class _SkillSet {
     this.package,
     this.allowedImports,
     this.forbidden,
+    this.allowedNames = const [],
   });
   final String dir;
   final String host;
@@ -75,8 +76,12 @@ class _SkillSet {
   /// When set, every import in a code block must match one of these.
   final List<RegExp>? allowedImports;
 
-  /// When set, no line of a skill file (SKILL.md or a reference) may match.
+  /// When set, no line of a skill file (SKILL.md or a reference) may match,
+  /// once the strings in [allowedNames] are taken out of it.
   final RegExp? forbidden;
+
+  /// Exact strings [forbidden] does not apply to.
+  final List<String> allowedNames;
 }
 
 /// Most core skills also use app dependencies such as record from this
@@ -149,6 +154,9 @@ final _skillSets = [
       'flutter_edge_ai|flutter-edge-ai|flutter_gemma',
       caseSensitive: false,
     ),
+    // The name of an old Podfile build phase, which the troubleshooting
+    // reference quotes so an app can find it in its own Podfile.
+    allowedNames: ['[flutter_gemma] Setup LiteRT-LM macOS'],
   ),
 ];
 
@@ -232,11 +240,12 @@ Future<void> main() async {
         int? column;
         for (var i = 0; i < src.length; i++) {
           final line = src[i];
-          if (set.forbidden?.hasMatch(line) ?? false) {
-            forbidden.add(
-              '  $label:${i + 1}\n      names '
-              '"${set.forbidden!.firstMatch(line)!.group(0)}"',
-            );
+          final checked = set.allowedNames.fold(
+            line,
+            (text, name) => text.replaceAll(name, ''),
+          );
+          if (set.forbidden?.firstMatch(checked) case final hit?) {
+            forbidden.add('  $label:${i + 1}\n      names "${hit.group(0)}"');
           }
           final fence = RegExp(r'^```(\w*)\s*$').firstMatch(line);
           if (fence != null) {

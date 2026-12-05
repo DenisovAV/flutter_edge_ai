@@ -9,11 +9,12 @@ Loading the engine is in litertlm-dart-inference. This skill starts from an `Eng
 
 ## Rules
 
-1. Declare `Tool.parameters` as a JSON Schema object and write `description` as the action the tool performs: the model matches the request against it.
-2. A tool with `execute` is run by the conversation (`automaticToolCalling: true`, the default). A tool without it, or `automaticToolCalling: false`, hands the calls to you.
-3. `execute` returns any JSON value (a map, a list, a string, a number, a bool or null) and may be `async`. Return errors as data; an exception reaches the model only as `Error: …` text.
-4. A `ToolChoice` other than `ToolChoice.auto` works only on Gemma 3, Gemma 3n, Gemma 4 and FunctionGemma bundles; every other model family drops it, so it is refused there.
-5. A tool response on a conversation that declares no tools is an `ArgumentError`.
+1. Import `package:litertlm_dart/litertlm_dart.dart` only.
+2. Declare `Tool.parameters` as a JSON Schema object and write `description` as the action the tool performs: the model matches the request against it.
+3. A tool with `execute` is run by the conversation (`automaticToolCalling: true`, the default). A tool without it, or `automaticToolCalling: false`, hands the calls to you.
+4. `execute` returns any JSON value (a map, a list, a string, a number, a bool or null) and may be `async`. Return errors as data; an exception (a bug in `execute` included) reaches the model only as `Error: …` text and a printed warning, so test `execute` on its own.
+5. A `ToolChoice` other than `ToolChoice.auto` works only on Gemma 3, Gemma 3n, Gemma 4 and FunctionGemma bundles; every other model family drops it, so it is refused there.
+6. A tool response on a conversation that declares no tools is an `ArgumentError`.
 
 ## Automatic: the conversation runs the tools
 
@@ -49,7 +50,7 @@ print(reply.text);
 - A call to a name no tool declares gets `Error: Tool not found: <name>` and the loop goes on. Errors and non-JSON results are also printed as warnings.
 - After 25 rounds of calls in one message the send fails with `TurnFailedException`.
 - A stop (`cancel()` or a cancelled subscription) also stops the loop. A stop while the tools run ends the reply with their calls: they have run, only their results were not sent — do not run them again blindly. A close while the tools run ends the reply with `ConversationClosedException`, and the calls after the one running are not run.
-- Natively, with a `responseFormat`, a message goes without it while a tool has `execute`, so the model can call it; the replies to tool results keep it.
+- Natively, with a `responseFormat`, a message goes without it while a tool has `execute`, so the model can call it; the replies to tool results keep it. So a reply that calls no tool comes back unconstrained: validate it, or run the tools yourself and send the final turn on a conversation with the format.
 
 ## Manual: you run the calls
 
@@ -76,7 +77,9 @@ final conversation = await engine.createConversation(
 var reply = await conversation.sendMessage(
   Message.user("What's the weather like in London?"),
 );
-while (reply.toolCalls.isNotEmpty) {
+// Bound the loop as the automatic path does (25 rounds).
+for (var round = 0; reply.toolCalls.isNotEmpty; round++) {
+  if (round == 25) throw StateError('The model kept calling tools.');
   reply = await conversation.sendMessage(
     Message.tool([
       for (final call in reply.toolCalls)
@@ -107,7 +110,7 @@ print(reply.text);
 | `ToolChoice.none` | no call (the model may still write one as text) |
 | `ToolChoice.required` | at least one call |
 | `ToolChoice.forcedFunction(name)` | a call of that tool |
-| `ToolChoice.allowedTools(names, required: ...)` | only those tools; with `required: true`, one of them |
+| `ToolChoice.allowedTools(names, required: ...)` | only those tools; with `required: true`, one of them (the list is kept as passed, not copied: pass a const list) |
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';

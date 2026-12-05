@@ -822,10 +822,9 @@ final class AnySyncAccount {
       // Fetch what reachable peers have first; "reached" only when the
       // space then converged, as the bind's gate decides.
       final reached = await _converge(sid) == null;
-      // A 0.1 location of the same name is not refused here: its 0.2
-      // documents and manifests are deleted, its 0.1 objects (which 0.2
-      // does not read) stay.
-      final mans = await sdk(ragManifestsJob(sid, location.indexName));
+      // Before anything is deleted: a space whose manifests have not synced
+      // fails here (not ready), not halfway.
+      await sdk(ragManifestsJob(sid, location.indexName));
       final failures = <String>[];
       var notHere = 0;
       var deleted = 0;
@@ -886,7 +885,12 @@ final class AnySyncAccount {
       if (failures.isEmpty && notHere == 0) {
         // Every document of the location this device knows is gone: the
         // manifests, then the local files. Otherwise both stay, so a later
-        // call finds the location again.
+        // call finds the location again. The manifests are listed now, not
+        // before the document pass: a merge another location's follower ran
+        // meanwhile may have written one. A 0.1 location of the same name is
+        // not refused here: its 0.2 documents and manifests are deleted, its
+        // 0.1 objects (which 0.2 does not read) stay.
+        final mans = await sdk(ragManifestsJob(sid, location.indexName));
         for (final m in (mans['manifests'] as List? ?? const [])) {
           await delete((m as Map)['id']! as String);
         }

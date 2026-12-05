@@ -938,8 +938,10 @@ its floor is iOS 15 (it links Swift Concurrency strongly), the plugins' own
 floor. On Windows it is `LiteRtLmArtisan.dll` (Google names it
 `litert-lm.dll`) and uses the DirectX shader compiler this package's Windows
 archive bundles, Google's own copy. Measured on macOS (Metal), Windows (Arc
-B390, D3D12), the iOS simulator and an iPhone 17 Pro on iOS 26.5, beside
-MediaPipe GenAI. Not run: Android and Linux through this package, and iOS 27,
+B390, D3D12), the iOS simulator, an iPhone 17 Pro on iOS 26.5 beside
+MediaPipe GenAI, and Android (Galaxy S25 Ultra, Adreno 830, beside this
+package's own Gemma 4 E2B on the GPU in one process). Not run: Linux through
+this package, and iOS 27,
 where the framework takes another path (it weak-links Core AI).
 
 On macOS a host `flutter test` (unit and widget tests, no `-d`) of an app with

@@ -1,5 +1,6 @@
 ## 0.20.1
 - LiteRT-LM 0.20.1 (`native-v0.20.1`): cached GPU programs of large models restore instead of recompiling (#906).
+- `gpu_artisan: true` bundles Google's prebuilt LiteRT-LM, which runs GPU_ARTISAN `*-gpu.litertlm` bundles.
 
 ## 0.20.0+4
 - `native-v0.20.0-a`: Android GPU no longer fails with "Invalid work group size" on Adreno 830 FP32 and Adreno 610.

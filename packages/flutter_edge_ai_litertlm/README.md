@@ -1369,6 +1369,34 @@ It reads the header and a few hundred bytes per compiled section, never the
 weights. A file that is not a `.litertlm` container, of another container
 version, or with an unreadable header throws `LiteRtLmBundleException`.
 
+### GPU_ARTISAN bundles (`*-gpu.litertlm`, opt-in)
+
+litert-community's `*-gpu.litertlm` builds (Gemma 4 E2B, E4B and 26B A4B,
+`LiteRtLmModels.gemma4_26bA4bIt.gpu` among them) carry a
+`tf_lite_artisan_text_decoder`, which only LiteRT-LM's GPU artisan executor
+runs. That executor is not in LiteRT-LM's open source; Google ships it in the
+prebuilt LiteRT-LM library of each release. An app opts in to bundling that
+library in its own `pubspec.yaml` (the workspace root's if the app is a
+workspace member):
+
+```
+hooks:
+  user_defines:
+    litertlm_dart:
+      gpu_artisan: true
+```
+
+Such a bundle then loads through Google's library, on `PreferredBackend.gpu`
+only (CPU and NPU are refused by name), on Android arm64, iOS, macOS arm64,
+Linux x64/arm64 and Windows x64; every other bundle stays on this package's
+build, and both can be open in one process. Without the define the load is
+refused with the line to add. On it a tool choice other than `auto` is
+refused, a stopped turn is rebuilt from the history instead of rewound, and
+Gemma 4's float32 rule above 2,048 tokens is not applied. The E2B and E4B
+`-gpu` files have no vision or audio encoder. Google's licence and notices
+ship in `litertlm_dart`'s `NOTICES`. Details:
+[`litertlm_dart`'s README](https://pub.dev/packages/litertlm_dart).
+
 ### Google Tensor NPU on Android (opt-in)
 
 A bundle compiled for a Tensor NPU (`…_Google_Tensor_G5.litertlm`,

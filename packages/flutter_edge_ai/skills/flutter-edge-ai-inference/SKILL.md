@@ -122,6 +122,8 @@ try {
 }
 ```
 
+A reply cut at `maxOutputTokens` ends as `TurnEnd.outputLimit`, not as a natural end; with a `responseFormat` it throws `IncompleteStructuredOutputException`.
+
 Use 4096 or more with images or audio — one image costs hundreds of tokens.
 
 **`isUser` left out**
@@ -434,7 +436,7 @@ Prefill gets slower (about 3× on an iPhone 11, under 1.5× on an Apple M3 Max);
 
 ### GPU_ARTISAN bundles (`*-gpu.litertlm`, opt-in)
 
-litert-community's native `*-gpu.litertlm` builds (Gemma 4 E2B, E4B and 26B A4B: `LiteRtLmModels.gemma4E2bIt.gpu`, `gemma4E4bIt.gpu`, `gemma4_26bA4bIt.gpu`) carry a `tf_lite_artisan_text_decoder`, which only LiteRT-LM's GPU artisan executor runs. That executor is not in LiteRT-LM's open source; Google ships it in the prebuilt LiteRT-LM library of each release. From `flutter_edge_ai_litertlm` 1.23.0 an app opts in to bundling that library in its own `pubspec.yaml` (the workspace root's if the app is a workspace member):
+litert-community's native `*-gpu.litertlm` builds (Gemma 4 E2B, E4B and 26B A4B: `LiteRtLmModels.gemma4E2bIt.gpu`, `gemma4E4bIt.gpu`, `gemma4_26bA4bIt.gpu`) carry a `tf_lite_artisan_text_decoder`, which only LiteRT-LM's GPU artisan executor runs. That executor is not in LiteRT-LM's open source; Google ships it in its prebuilt LiteRT-LM 0.20.1 library. From `flutter_edge_ai_litertlm` 1.23.0 an app opts in to bundling that library in its own `pubspec.yaml` (the workspace root's if the app is a workspace member):
 
 ```yaml
 hooks:
@@ -443,7 +445,7 @@ hooks:
       gpu_artisan: true
 ```
 
-Such a bundle then loads through Google's library, on `PreferredBackend.gpu` only (CPU and NPU are refused by name), on Android arm64, iOS devices and Apple-silicon simulators, macOS arm64, Linux x64/arm64 and Windows x64 (not run yet on Linux and iOS 27); every other bundle stays on the package's own build, and both can be open in one process. Without the define the load is refused with the line to add, after the download: set it before installing a `.gpu` variant. `gpu_artisan_zip: <path>` and `gpu_artisan_ios_zip: <path>` build offline from local copies of Google's zips. On it a tool choice other than `auto`, response formats (Google's library reports no turn end, so a reply cut short cannot be told from a complete one), `InferenceModel.createDecider` and a LoRA adapter are refused; its sessions share one native conversation by replay, a stopped turn is rebuilt from the history instead of rewound, and Gemma 4's `float32` rule above 2,048 tokens is not applied. The native E2B and E4B `.gpu` files have no vision or audio encoder; the 26B takes images, not audio, and is 16.4 GB, a desktop model in practice. On the web none of this applies: `@litert-lm/core` runs Gemma 4's GPU exports itself, with no define (`gemma4E2bIt.webGpu` has images and audio). On macOS a host `flutter test` (no `-d`) of an app with the define fails at the native-assets build (`install_name_tool`); run host tests without it. Google's licence and notices ship in `litertlm_dart`'s NOTICES file.
+Such a bundle then loads through Google's library, on `PreferredBackend.gpu` only (CPU and NPU are refused by name), on Android arm64, iOS devices and Apple-silicon simulators, macOS arm64, Linux x64/arm64 and Windows x64 (not run yet on Linux and iOS 27); every other bundle stays on the package's own build, and both can be open in one process. Without the define the load is refused, with the line to add, only after the bundle has been downloaded: set the define before installing a `.gpu` variant. `gpu_artisan_zip: <path>` and `gpu_artisan_ios_zip: <path>` build offline from local copies of Google's zips. On it a tool choice other than `auto`, response formats (Google's library reports no turn end, so a reply cut short cannot be told from a complete one), `InferenceModel.createDecider` and a LoRA adapter are refused; its sessions share one native conversation by replay, a stopped turn is rebuilt from the history instead of rewound, and Gemma 4's `float32` rule above 2,048 tokens is not applied. The native E2B and E4B `.gpu` files have no vision or audio encoder; the 26B takes images, not audio, and is 16.4 GB, a desktop model in practice. On the web none of this applies: `@litert-lm/core` runs Gemma 4's GPU exports itself, with no define (`gemma4E2bIt.webGpu` has images and audio). On macOS a host `flutter test` (no `-d`) of an app with the define fails at the native-assets build (`install_name_tool`); run host tests without it. Google's licence and notices ship in `litertlm_dart`'s NOTICES file.
 
 ## Platform setup
 

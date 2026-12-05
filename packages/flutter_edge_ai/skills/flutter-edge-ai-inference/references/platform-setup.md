@@ -188,18 +188,12 @@ they got there depended on Swift Package Manager:
   embeds and signs them with the app's identity. This holds when the app also
   has a `macos/Podfile` for another plugin.
 - **Off** (`flutter: config: enable-swift-package-manager: false` in
-  `pubspec.yaml`): paste the block below into `macos/Podfile`, replacing any
-  existing `post_install` block; the next build runs `pod install` itself. Also
-  add `com.apple.security.cs.disable-library-validation` to both entitlements
-  files: the build phase signs the libraries ad hoc, and under Hardened Runtime
-  (which notarization requires) library validation refuses them without it.
-  The `flutter_gemma` phase, cache and stamp names in this snippet are
-  intentional compatibility identifiers used by the current package; do not
-  rename them.
-
-Up to 1.21.3 a green build proved nothing: without the libraries the first
-model load failed with an error that contains
-`litertlm_dart: LiteRT-LM did not load on macOS` and names the fix.
+  `pubspec.yaml`): the block below in `macos/Podfile` staged them, and both
+  entitlements files needed `com.apple.security.cs.disable-library-validation`,
+  because the build phase signed the libraries ad hoc and under Hardened
+  Runtime (which notarization requires) library validation refused them. From
+  1.22.0 neither is needed. Without the libraries the first model load failed
+  with an error that contains `litertlm_dart: LiteRT-LM did not load on macOS`.
 
 ```ruby
 post_install do |installer|

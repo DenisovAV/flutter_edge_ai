@@ -817,6 +817,11 @@ final class _LocationCore {
       _retry = null;
       _clearError();
     } catch (e) {
+      if (account._state != AnySyncAccountState.open) {
+        // The account went to the background or closed under this pull:
+        // not a failure, and no backoff, so resume's wake pulls at once.
+        return;
+      }
       if (e is _V1Refusal) {
         // A 0.1 location: no retry changes that, so no backoff loop. An
         // app's pull (which restarts the follower when it succeeds) or a

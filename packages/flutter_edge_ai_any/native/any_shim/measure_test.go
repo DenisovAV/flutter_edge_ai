@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"os"
@@ -326,4 +327,109 @@ func TestExpDiskReuse(t *testing.T) {
 	t.Logf("REUSE fresh store: %s -> %s (+%s for 10,000 new objects)", mb(fb), mb(fa), mb(fa-fb))
 	db, da := run(true)
 	t.Logf("REUSE after 10,000 deletes: %s -> %s (+%s for 10,000 new objects)", mb(db), mb(da), mb(da-db))
+}
+
+// One device of a two-process LAN run (the 60 s first-open capture): run
+// with ANY_LAN_ROLE=A or B and the same ANY_LAN_DIR, B after A. Each process
+// logs the SDK at debug to its stderr and writes its events to
+// <dir>/<role>.events.jsonl.
+func TestExpLanDevice(t *testing.T) {
+	role, dir := os.Getenv("ANY_LAN_ROLE"), os.Getenv("ANY_LAN_DIR")
+	if role == "" || dir == "" {
+		t.Skip("ANY_LAN_ROLE and ANY_LAN_DIR")
+	}
+	ev, err := os.OpenFile(filepath.Join(dir, role+".events.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ev.Close()
+	event := func(name string, kv ...any) {
+		m := map[string]any{"ts": time.Now().UTC().Format(time.RFC3339Nano), "event": name}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[fmt.Sprint(kv[i])] = kv[i+1]
+		}
+		b, _ := json.Marshal(m)
+		ev.Write(append(b, '\n'))
+	}
+	type shared struct{ Mnemonic, Space, Service string }
+	state := filepath.Join(dir, "shared.json")
+	open := func(m, svc string) *account {
+		var o map[string]any
+		_ = json.Unmarshal([]byte(acctOpts(t, acctCfg{base: filepath.Join(dir, role), mnemonic: m, nodeConf: deadNodeConf(t), service: svc, p2p: true, token: role})), &o)
+		o["logLevel"] = "debug"
+		b, _ := json.Marshal(o)
+		a, err := openAccount(string(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		event("account_open", "peerId", a.sdk.PeerId())
+		return a
+	}
+	if role == "A" {
+		m := newMnemonic(t)
+		svc := fmt.Sprintf("_fea%x._tcp", rand.Int31())
+		a := open(m, svc)
+		defer a.closeNow()
+		sid := mustCreateSpace(t, a, "lan60")
+		event("space_created", "spaceId", sid)
+		ids := mustRagBundles(t, a, sid, true)
+		for i := 0; i < 6; i++ {
+			if _, err := patch(a, sid, map[string]any{"create": map[string]any{"type": ids.doc}},
+				[]any{map[string]any{"xkey": "doc", "value": fmt.Sprintf(`{"i":%d}`, i)}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		event("objects_written", "count", 6)
+		b, _ := json.Marshal(shared{m, sid, svc})
+		if err := os.WriteFile(state, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(4 * time.Minute); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(dir, "B.done")); err == nil {
+				event("b_done_seen")
+				return
+			}
+		}
+		event("timeout")
+		return
+	}
+	var sh shared
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(100 * time.Millisecond) {
+		if b, err := os.ReadFile(state); err == nil && json.Unmarshal(b, &sh) == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("A never wrote its state")
+		}
+	}
+	b := open(sh.Mnemonic, sh.Service)
+	defer b.closeNow()
+	t0 := time.Now()
+	for {
+		if known, _ := b.knows(sh.Space); known {
+			break
+		}
+		h := b.startOp(func(ctx context.Context) (any, error) { return b.spaceListSync(ctx, 5*time.Second) })
+		waitOpDone(t, h, 10*time.Second)
+	}
+	event("space_learned", "afterMs", time.Since(t0).Milliseconds())
+	t1 := time.Now()
+	h := b.startOp(func(ctx context.Context) (any, error) { return b.resolve(ctx, sh.Space) })
+	if _, err := waitOpDone(t, h, 4*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	event("space_opened", "openMs", time.Since(t1).Milliseconds())
+	sp, _ := b.space(sh.Space)
+	for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(50 * time.Millisecond) {
+		n, _ := sp.QueryObjects().Count(b.ctx)
+		if n > 0 {
+			event("first_objects", "count", n, "afterOpenMs", time.Since(t1).Milliseconds())
+			break
+		}
+		if time.Now().After(deadline) {
+			event("no_objects")
+			break
+		}
+	}
+	_ = os.WriteFile(filepath.Join(dir, "B.done"), nil, 0o644)
 }

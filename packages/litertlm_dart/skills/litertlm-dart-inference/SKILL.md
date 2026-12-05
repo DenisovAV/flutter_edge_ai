@@ -82,7 +82,7 @@ conversation
       },
     );
 await Future<void>.delayed(const Duration(seconds: 2));
-conversation.cancel(); // the reply keeps its end; a subscription cancel drops what had not arrived
+conversation.cancel(); // keeps `text`, the stream ends normally; a subscription cancel would drop what had not arrived
 await done.future;
 ```
 

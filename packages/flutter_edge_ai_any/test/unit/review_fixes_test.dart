@@ -37,6 +37,37 @@ void main() {
     });
 
     test(
+      'a pull the account suspends under is not a follower failure',
+      () async {
+        final p = await pair(w);
+        final events = <AnySyncFollowerEvent>[];
+        final sub = p.b.followerEvents().listen(events.add);
+        addTearDown(sub.cancel);
+        Future<AnySyncAccountState>? suspending;
+        // The page apply fails because the account is going to the
+        // background under it, as a native call fails when suspend closes
+        // the SDK under a pull.
+        FakeIndex.failApply = (ops) {
+          if (!hasPageApply(ops)) return false;
+          suspending ??= p.b.suspend();
+          return true;
+        };
+        await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+        w.net.sync(p.da, p.db); // a change event wakes B's follower
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(suspending, isNotNull, reason: 'the follower pulled');
+        expect(await suspending, AnySyncAccountState.suspended);
+        FakeIndex.failApply = null;
+        expect(events.where((e) => !e.recovered), isEmpty);
+        expect((await p.b.locationStatus(p.loc)).lastFollowerError, isNull);
+        // No backoff stands in the way: resume's wake pulls at once.
+        expect(await p.b.resume(), AnySyncAccountState.open);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(await idsOf(p.ib, [1, 0, 0, 0]), ['x']);
+      },
+    );
+
+    test(
       'a background failure reaches followerEvents; the retry clears it',
       () async {
         final p = await pair(w);

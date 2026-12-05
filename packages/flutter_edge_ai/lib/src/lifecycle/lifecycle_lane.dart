@@ -1,7 +1,9 @@
 import 'dart:async';
 
 /// Runs the steps that change what is installed or active one at a time:
-/// the lane of one `ServiceRegistry`, a FIFO in this isolate.
+/// the lane of one `ServiceRegistry`, a FIFO in this isolate. The order holds
+/// within this app process: another running instance of the app (two
+/// windows of a desktop app share its stored state) is not ordered with it.
 ///
 /// An activation and the deleting step of an uninstall are lane steps, so an
 /// activation never completes between an uninstall's last check and its last
@@ -68,7 +70,7 @@ final class LifecycleLane {
   }
 
   static StateError _retiredError() => StateError(
-    'FlutterEdgeAi was reset or disposed while this operation ran; call it '
-    'again.',
+    'FlutterEdgeAi was reset or disposed while this operation ran; call '
+    'FlutterEdgeAi.initialize(), then call it again.',
   );
 }

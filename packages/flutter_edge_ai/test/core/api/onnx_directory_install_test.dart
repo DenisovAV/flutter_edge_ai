@@ -28,12 +28,13 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
 import 'package:flutter_edge_ai/src/registry/hugging_face_resolver.dart';
 import 'package:flutter_edge_ai/src/registry/hugging_face_resolver_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
-import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart'
     show FileNameUtils;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show FlutterEdgeAiMobile, MobileModelManager;
+
+import '../../support/installed_records.dart';
 
 const _modelId = 'org__repo__cpu';
 const _dirModel = ResolvedHfModel(
@@ -385,16 +386,7 @@ void main() {
         tokenizerFilename: 'emb_tok.json',
       );
       expect(spec.files.first.filename, '$_modelId/model.onnx');
-      await ServiceRegistry.instance.modelRepository.saveModel(
-        repo.ModelInfo(
-          id: 'emb_tok.json',
-          source: spec.files[1].source,
-          installedAt: DateTime(2026),
-          sizeBytes: 2048,
-          type: repo.ModelType.embedding,
-          hasLoraWeights: false,
-        ),
-      );
+      await recordFilesOf(spec);
       return spec;
     }
 

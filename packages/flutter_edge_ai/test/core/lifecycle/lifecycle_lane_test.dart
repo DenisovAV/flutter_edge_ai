@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/lifecycle/activation_step.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 
@@ -147,7 +148,11 @@ void main() {
     await expectLater(
       old.run(() async => 2),
       throwsA(
-        isA<StateError>().having((e) => '$e', 'message', contains('reset')),
+        isA<StateError>().having(
+          (e) => '$e',
+          'message',
+          contains('call FlutterEdgeAi.initialize(), then call it again'),
+        ),
       ),
     );
 
@@ -258,5 +263,23 @@ void main() {
     expect(error, isA<StateError>());
     expect('$error', contains('while FlutterEdgeAi.dispose waits'));
     await dispose;
+  });
+
+  test('an activation without a registry fails its future, not its '
+      'call', () async {
+    ServiceRegistry.reset();
+    late Future<void> activation;
+    expect(
+      () => activation = runActivationStep(
+        EmbeddingModelSpec(
+          name: 'emb',
+          modelSource: NetworkSource('https://a.example/emb.tflite'),
+          tokenizerSource: NetworkSource('https://a.example/t.json'),
+        ),
+        activate: () async {},
+      ),
+      returnsNormally,
+    );
+    await expectLater(activation, throwsStateError);
   });
 }

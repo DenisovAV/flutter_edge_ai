@@ -452,7 +452,7 @@ class ServiceRegistry {
   /// Resets the singleton (primarily for testing)
   static void reset() {
     download_hub.clearDownloadUpdatesStream();
-    unawaited(retireLifecycleLane());
+    _instance?._lifecycleLane.retire();
     _instance = null;
   }
 

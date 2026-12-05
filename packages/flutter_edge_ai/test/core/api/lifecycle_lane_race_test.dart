@@ -1,3 +1,8 @@
+// Not on Windows: the platform file system keeps models in the real
+// %LOCALAPPDATA%\flutter_gemma there, whatever path_provider says.
+@TestOn('!windows')
+library;
+
 // B125: an uninstall and an activation that run at the same time.
 //
 // Before the lifecycle lane an activation could complete while an uninstall
@@ -285,11 +290,17 @@ void main() {
     final error = await uninstall;
 
     expect(error, isA<StateError>());
-    expect('$error', contains('b_tok.json'));
     expect(
       '$error',
-      isNot(contains('b.tflite')),
-      reason: 'the active model reads it: not advised for removal',
+      contains(
+        'b was installed again with other files (b.tflite, '
+        'b_other_tok.json)',
+      ),
+    );
+    expect(
+      '$error',
+      contains('stay installed: b_tok.json;'),
+      reason: 'b.tflite is read by the active model: not advised for removal',
     );
     expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isTrue);
     expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isTrue);
@@ -332,8 +343,8 @@ void main() {
     expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isFalse);
   });
 
-  test('uninstallEmbedder does nothing when no embedder is active any more '
-      'once the old one has closed', () async {
+  test('uninstallEmbedder still removes its files when the identity was '
+      'cleared while the embedder was closing', () async {
     await install('b');
     await FlutterEdgeAi.getActiveEmbedder();
 
@@ -344,11 +355,9 @@ void main() {
 
     closeGate.open();
     expect(await uninstall, isNull);
-    expect(
-      await FlutterEdgeAi.isModelInstalled('b.tflite'),
-      isTrue,
-      reason: 'as when none was active at the call: nothing to uninstall',
-    );
+    expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isFalse);
+    expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isFalse);
+    expect((await coreFile('b.tflite')).existsSync(), isFalse);
   });
 }
 

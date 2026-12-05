@@ -1,3 +1,5 @@
+import 'dart:async' show Completer;
+
 import 'package:flutter/foundation.dart'
     show
         kIsWeb,
@@ -158,7 +160,12 @@ class FlutterEdgeAi {
 
   /// Initialize Flutter Edge AI
   ///
-  /// Call this once at app startup before using any other API.
+  /// Call this once at app startup before using any other API. Every install
+  /// needs it, a built-in OS model's included: an install's activation runs
+  /// in the lifecycle lane it sets up.
+  ///
+  /// Calls of [initialize] and [dispose] take effect in the order they were
+  /// made, each once the one before has ended.
   ///
   /// Parameters:
   /// - [huggingFaceToken]: Optional HuggingFace API token for authenticated downloads
@@ -264,82 +271,86 @@ class FlutterEdgeAi {
     /// implementation from your app or tests.
     FileSystemService? fileSystemService,
   }) async {
-    // A dispose() still waiting for a lifecycle step resets the registry
-    // when it ends: initialize after it, not into the registry it removes.
-    // From inside that step the wait would be for itself.
-    if (_disposing != null && LifecycleLane.inStep) {
+    // Runs after every initialize and dispose called before it has ended. A
+    // dispose waits for a running lifecycle step: from inside that step the
+    // wait would be for itself.
+    if (_disposesPending > 0 && LifecycleLane.inStep) {
       throw StateError(
         'FlutterEdgeAi.initialize was called from inside a model install, '
         'activation or uninstall while FlutterEdgeAi.dispose waits for it; '
         'call it after that one ends.',
       );
     }
-    await _disposing;
-    // Read (and checked) before anything registers: a provider whose resolver
-    // serves another role refuses the whole initialize, not half of it.
-    final providerResolvers = [
-      ...engineHuggingFaceResolvers(inferenceEngines),
-      ..._providerHuggingFaceResolvers(
-        embeddingBackends,
-        ModelManagementType.embedding,
-        'embeddingBackends',
-      ),
-      ..._providerHuggingFaceResolvers(
-        sttBackends,
-        ModelManagementType.stt,
-        'sttBackends',
-      ),
-      ..._providerHuggingFaceResolvers(
-        ttsBackends,
-        ModelManagementType.tts,
-        'ttsBackends',
-      ),
-    ];
-    await ServiceRegistry.initialize(
-      huggingFaceToken: huggingFaceToken,
-      maxDownloadRetries: maxDownloadRetries,
-      webStorageMode: webStorageMode,
-      downloadUpdatesStream: downloadUpdatesStream,
-      fileSystemService: fileSystemService,
-    );
+    final endTurn = await _takeTurn();
+    try {
+      // Read (and checked) before anything registers: a provider whose resolver
+      // serves another role refuses the whole initialize, not half of it.
+      final providerResolvers = [
+        ...engineHuggingFaceResolvers(inferenceEngines),
+        ..._providerHuggingFaceResolvers(
+          embeddingBackends,
+          ModelManagementType.embedding,
+          'embeddingBackends',
+        ),
+        ..._providerHuggingFaceResolvers(
+          sttBackends,
+          ModelManagementType.stt,
+          'sttBackends',
+        ),
+        ..._providerHuggingFaceResolvers(
+          ttsBackends,
+          ModelManagementType.tts,
+          'ttsBackends',
+        ),
+      ];
+      await ServiceRegistry.initialize(
+        huggingFaceToken: huggingFaceToken,
+        maxDownloadRetries: maxDownloadRetries,
+        webStorageMode: webStorageMode,
+        downloadUpdatesStream: downloadUpdatesStream,
+        fileSystemService: fileSystemService,
+      );
 
-    if (inferenceEngines.isNotEmpty) {
-      EngineRegistry.instance.registerAll(inferenceEngines);
-    }
-    if (embeddingBackends.isNotEmpty) {
-      EmbeddingRegistry.instance.registerAll(embeddingBackends);
-    }
-    if (embeddingTokenizers.isNotEmpty) {
-      EmbeddingTokenizerRegistry.instance.registerAll(embeddingTokenizers);
-    }
-    if (sttBackends.isNotEmpty) {
-      SttRegistry.instance.registerAll(sttBackends);
-    }
-    if (ttsBackends.isNotEmpty) {
-      TtsRegistry.instance.registerAll(ttsBackends);
-    }
-    if (skillExecutors.isNotEmpty) {
-      SkillExecutorRegistry.instance.registerAll(skillExecutors);
-    }
-    if (huggingFaceResolvers.isNotEmpty) {
-      HuggingFaceResolverRegistry.instance.registerAll(huggingFaceResolvers);
-    }
-    // Auto-register resolvers that ride on the providers themselves (one
-    // that `implements HuggingFaceResolverSource` — LiteRtLmEngine, OnnxEngine,
-    // BuiltInAiEngine, or an embedding/STT/TTS backend). Registered AFTER the
-    // explicit list so an app-supplied resolver wins the equal-priority tie
-    // within its role (findFor: first-registered). Dedup is handled by
-    // registerAll (a `const` resolver passed both explicitly and via its
-    // provider is the same instance → registered once).
-    if (providerResolvers.isNotEmpty) {
-      HuggingFaceResolverRegistry.instance.registerAll(providerResolvers);
-    }
+      if (inferenceEngines.isNotEmpty) {
+        EngineRegistry.instance.registerAll(inferenceEngines);
+      }
+      if (embeddingBackends.isNotEmpty) {
+        EmbeddingRegistry.instance.registerAll(embeddingBackends);
+      }
+      if (embeddingTokenizers.isNotEmpty) {
+        EmbeddingTokenizerRegistry.instance.registerAll(embeddingTokenizers);
+      }
+      if (sttBackends.isNotEmpty) {
+        SttRegistry.instance.registerAll(sttBackends);
+      }
+      if (ttsBackends.isNotEmpty) {
+        TtsRegistry.instance.registerAll(ttsBackends);
+      }
+      if (skillExecutors.isNotEmpty) {
+        SkillExecutorRegistry.instance.registerAll(skillExecutors);
+      }
+      if (huggingFaceResolvers.isNotEmpty) {
+        HuggingFaceResolverRegistry.instance.registerAll(huggingFaceResolvers);
+      }
+      // Auto-register resolvers that ride on the providers themselves (one
+      // that `implements HuggingFaceResolverSource` — LiteRtLmEngine, OnnxEngine,
+      // BuiltInAiEngine, or an embedding/STT/TTS backend). Registered AFTER the
+      // explicit list so an app-supplied resolver wins the equal-priority tie
+      // within its role (findFor: first-registered). Dedup is handled by
+      // registerAll (a `const` resolver passed both explicitly and via its
+      // provider is the same instance → registered once).
+      if (providerResolvers.isNotEmpty) {
+        HuggingFaceResolverRegistry.instance.registerAll(providerResolvers);
+      }
 
-    // Single-flight model-manager init: restore the previously-active model
-    // identity from storage before the app reads it (#227/#314). Awaited here
-    // so the first getActiveModel/isModelInstalled after initialize() can't
-    // race an in-flight restore. Restore failure degrades to no-active-model.
-    await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      // Single-flight model-manager init: restore the previously-active model
+      // identity from storage before the app reads it (#227/#314). Awaited here
+      // so the first getActiveModel/isModelInstalled after initialize() can't
+      // race an in-flight restore. Restore failure degrades to no-active-model.
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+    } finally {
+      endTurn();
+    }
   }
 
   /// Start building an inference model installation
@@ -1441,8 +1452,9 @@ class FlutterEdgeAi {
   /// under another installed record stays open.
   ///
   /// An install that activates a model while the uninstall runs is ordered
-  /// with it (core's model managers; a third-party `ModelFileManager`
-  /// activates as before). An activation done before the uninstall's last
+  /// with it, within this app process (another running instance of the app
+  /// is not ordered with it; core's model managers; a third-party
+  /// `ModelFileManager` activates as before). An activation done before the uninstall's last
   /// check counts as above: another role's model reading the file refuses
   /// the uninstall, the inference model reading it has its identity
   /// cleared. One that would complete while the file is being deleted waits
@@ -1592,9 +1604,10 @@ class FlutterEdgeAi {
     // Whether the file goes. On the web its bytes stay while another
     // installed record stores them under the same cache key: then only this
     // record goes, as for the app's own file.
-    final deletesFiles =
+    final sharedByAnother =
         copy != null &&
-        !await webStoredBytesSharedByAnother(modelId, modelInfo.source);
+        await webStoredBytesSharedByAnother(modelId, modelInfo.source);
+    final deletesFiles = copy != null && !sharedByAnother;
 
     Future<void> delete() async {
       // Again, after the closes, which can wait up to 60 seconds each: a
@@ -1981,7 +1994,8 @@ class FlutterEdgeAi {
   /// retried. When another embedder was made active while this one was
   /// closing, nothing is deleted and a [StateError] says so; an activation
   /// that would complete while the files are being deleted waits for the
-  /// uninstall to end.
+  /// uninstall to end. Both hold within this app process: another running
+  /// instance of the app is not ordered with it.
   static Future<void> uninstallEmbedder() async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
@@ -1992,6 +2006,7 @@ class FlutterEdgeAi {
       spec,
       lane: lane,
       active: () => manager.activeEmbeddingModel,
+      deleteFiles: () => manager.deleteModel(spec),
       remove: () async {
         // The manager deletes every artifact in the spec. Clear only after
         // the whole delete succeeds, so a partial storage failure leaves the
@@ -2032,7 +2047,8 @@ class FlutterEdgeAi {
   /// When another model was made active while this one was closing, nothing
   /// is deleted and a [StateError] says so; an activation that would
   /// complete while the files are being deleted waits for the uninstall to
-  /// end.
+  /// end. Both hold within this app process: another running instance of the
+  /// app is not ordered with it.
   static Future<void> uninstallStt() async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
@@ -2043,6 +2059,7 @@ class FlutterEdgeAi {
       spec,
       lane: lane,
       active: () => manager.activeSttModel,
+      deleteFiles: () => manager.deleteModel(spec),
       remove: () async {
         await manager.deleteModel(spec);
         await manager.clearActiveSttIdentity();
@@ -2069,7 +2086,8 @@ class FlutterEdgeAi {
   /// When another model was made active while this one was closing, nothing
   /// is deleted and a [StateError] says so; an activation that would
   /// complete while the files are being deleted waits for the uninstall to
-  /// end.
+  /// end. Both hold within this app process: another running instance of the
+  /// app is not ordered with it.
   static Future<void> uninstallTts() async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
@@ -2080,6 +2098,7 @@ class FlutterEdgeAi {
       spec,
       lane: lane,
       active: () => manager.activeTtsModel,
+      deleteFiles: () => manager.deleteModel(spec),
       remove: () async {
         await manager.deleteModel(spec);
         await manager.clearActiveTtsIdentity();
@@ -2097,21 +2116,23 @@ class FlutterEdgeAi {
   /// not compared: a restored spec and the builder's spec of one model can
   /// differ in it.
   ///
-  /// With no model active any more (another uninstall ran meanwhile, or the
-  /// identity was cleared) nothing is done, as when none was active at the
-  /// call. A model with other files made active while [spec]'s model was
-  /// closing is not touched: nothing is deleted and a [StateError] names the
-  /// files of [spec] the active model does not read, which [uninstallModel]
-  /// removes.
+  /// With no model active any more (the identity was cleared meanwhile)
+  /// [spec]'s files are still deleted with [deleteFiles], which keeps a file
+  /// another role's active model reads and skips one with no record (another
+  /// uninstall removed it). A model with other
+  /// files made active while [spec]'s model was closing is not touched:
+  /// nothing is deleted and a [StateError] names the files of [spec] the
+  /// active model does not read, which [uninstallModel] removes.
   static Future<void> _removeIfStillActive(
     ModelSpec spec, {
     required LifecycleLane lane,
     required ModelSpec? Function() active,
     required Future<void> Function() remove,
+    required Future<void> Function() deleteFiles,
   }) => lane.run(() async {
     final now = active();
-    if (now == null) return;
     final files = {for (final f in spec.files) f.filename};
+    if (now == null) return deleteFiles();
     final nowFiles = {for (final f in now.files) f.filename};
     if (!setEquals(files, nowFiles)) {
       final left = files.difference(nowFiles);
@@ -2120,10 +2141,14 @@ class FlutterEdgeAi {
           : ' Files of ${spec.name} it does not read stay installed: '
                 '${left.join(', ')}; FlutterEdgeAi.uninstallModel removes '
                 'each of them.';
+      final made = now.name == spec.name
+          ? '${spec.name} was installed again with other files '
+                '(${nowFiles.join(', ')})'
+          : '${now.name} was made active';
       throw StateError(
-        '${now.name} was made active while ${spec.name} was closing for the '
-        'uninstall, so nothing was uninstalled.$kept Call the uninstall '
-        'again to remove the model that is active now.',
+        '$made while ${spec.name} was closing for the uninstall, so nothing '
+        'was uninstalled.$kept Call the uninstall again to remove the model '
+        'that is active now.',
       );
     }
     await remove();
@@ -2199,7 +2224,11 @@ class FlutterEdgeAi {
     }
   }
 
-  /// Reset ServiceRegistry (primarily for testing).
+  /// Resets core's services at once, for tests; apps call [dispose].
+  ///
+  /// Unlike [dispose] it does not wait for an install, activation or
+  /// uninstall step that is running: that step goes on beside whatever is
+  /// initialized next.
   static void reset() {
     _resetCoreState();
   }
@@ -2225,24 +2254,37 @@ class FlutterEdgeAi {
         'that one ends.',
       );
     }
-    // An install's activation or an uninstall's delete that is running ends
-    // first, with the registry it began with: none of it then runs beside
-    // the next initialize's.
-    final disposing = () async {
+    _disposesPending++;
+    final endTurn = await _takeTurn();
+    try {
+      // An install's activation or an uninstall's delete that is running
+      // ends first, with the registry it began with: none of it then runs
+      // beside the next initialize's.
       await ServiceRegistry.retireLifecycleLane();
       _resetCoreState();
-    }();
-    _disposing = disposing;
-    try {
-      await disposing;
     } finally {
-      if (identical(_disposing, disposing)) _disposing = null;
+      _disposesPending--;
+      endTurn();
     }
   }
 
-  /// The [dispose] still waiting for a lifecycle step, which [initialize]
-  /// waits for.
-  static Future<void>? _disposing;
+  /// The end of the last [initialize] or [dispose] called: each runs once
+  /// every one called before it has ended, so overlapping calls leave the
+  /// state the last one asks for.
+  static Future<void> _transitions = Future<void>.value();
+
+  /// The [dispose] calls that have not ended.
+  static int _disposesPending = 0;
+
+  /// Waits for every [initialize] and [dispose] called before, and returns
+  /// what ends this one's turn.
+  static Future<void Function()> _takeTurn() async {
+    final previous = _transitions;
+    final ended = Completer<void>();
+    _transitions = ended.future;
+    await previous;
+    return ended.complete;
+  }
 
   static void _resetCoreState() {
     _catalog = null;

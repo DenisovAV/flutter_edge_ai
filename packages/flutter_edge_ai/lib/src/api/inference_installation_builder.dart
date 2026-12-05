@@ -432,8 +432,9 @@ class InferenceInstallationBuilder {
     }
 
     // Built-in OS models: no file to install. Validate constraints, build the
-    // spec, and persist the active identity without touching SourceHandlers
-    // or ServiceRegistry (native side owns the model — nothing to download).
+    // spec, and activate it without touching SourceHandlers (the OS owns the
+    // model, nothing to download); the activation runs in the registry's
+    // lifecycle lane, so FlutterEdgeAi.initialize() comes first.
     if (_fileType == ModelFileType.builtIn) {
       if (_loraSource != null) {
         throw ArgumentError(

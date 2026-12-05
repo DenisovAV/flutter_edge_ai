@@ -40,9 +40,9 @@ void main() {
       ..registerAll([engine]);
     final manager =
         FlutterEdgeAiPlugin.instance.modelManager as WebModelManager;
-    await manager.ensureInitialized();
     // Activation runs in the registry's lane and needs the file's record.
     await ServiceRegistry.initialize();
+    await manager.ensureInitialized();
     final spec = InferenceModelSpec(
       name: 'gemma-4-E2B-it-web',
       modelSource: ModelSource.network('https://x/gemma-4-E2B-it-web.task'),

@@ -516,8 +516,12 @@ class WebModelManager extends ModelFileManager
     );
 
     final repository = ServiceRegistry.instance.modelRepository;
-    if (!await repository.isInstalled(modelFilename) ||
-        !await repository.isInstalled(effectiveTokenizerFilename)) {
+    // Dart 3.13.1 dart2wasm misreads `!await a || ...`: test/web/dart2wasm_await_test.dart.
+    final modelInstalled = await repository.isInstalled(modelFilename);
+    final tokenizerInstalled = await repository.isInstalled(
+      effectiveTokenizerFilename,
+    );
+    if (!modelInstalled || !tokenizerInstalled) {
       _restoreSkipped(
         '[WebModelManager] active STT restore: file missing — skipping',
       );

@@ -42,7 +42,9 @@ void main() {
         isA<StateError>().having(
           (e) => e.message,
           'message',
-          contains('has no install record (an uninstall that ran meanwhile'),
+          contains(
+            'emb.tflite has no install record, so emb was not made active. Install emb again.',
+          ),
         ),
       ),
     );

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
@@ -9,10 +7,10 @@ import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/interface.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/installed_records.dart';
+import '../support/temp_path_provider.dart';
 
 /// A [TtsBackendProvider] that never matches — used to prove `createTtsModel`
 /// does NOT silently fall back to an unrelated backend (the bug fixed here).
@@ -55,9 +53,7 @@ void main() {
     final plugin = FlutterEdgeAiMobile();
     // Activation runs in the registry's lane and needs the files' records;
     // the files themselves are not there.
-    final dir = await Directory.systemTemp.createTemp('fg_create_tts_');
-    addTearDown(() => dir.delete(recursive: true));
-    PathProviderPlatform.instance = _TempPathProvider(dir.path);
+    await useTempPathProvider();
     ServiceRegistry.reset();
     await ServiceRegistry.initialize();
     addTearDown(ServiceRegistry.reset);
@@ -82,19 +78,4 @@ void main() {
       expect(TtsRegistry.instance.hasAny, isTrue);
     },
   );
-}
-
-class _TempPathProvider extends PathProviderPlatform {
-  _TempPathProvider(this.path);
-
-  final String path;
-
-  @override
-  Future<String?> getApplicationDocumentsPath() async => path;
-
-  @override
-  Future<String?> getApplicationSupportPath() async => path;
-
-  @override
-  Future<String?> getTemporaryPath() async => path;
 }

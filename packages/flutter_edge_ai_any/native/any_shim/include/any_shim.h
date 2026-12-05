@@ -57,7 +57,7 @@ extern "C" {
 /* Bumped on any incompatible change to this header. The Dart side refuses
  * a library whose any_shim_abi_version() differs from the value it was
  * written against. */
-#define ANY_SHIM_ABI_VERSION 3
+#define ANY_SHIM_ABI_VERSION 4
 
 typedef int32_t any_shim_status;
 
@@ -110,7 +110,7 @@ uint32_t any_shim_abi_version(void);
 /* Frees a string this library returned. NULL is a no-op. */
 void any_shim_free(void *ptr);
 
-/* {"abi":3,"shim":"…","go":"go1.x","modules":{"github.com/…":"v…"}} */
+/* {"abi":4,"shim":"…","go":"go1.x","modules":{"github.com/…":"v…"}} */
 any_shim_status any_shim_version(char **out_json, char **out_error);
 
 /* A new 12-word BIP-39 mnemonic. Persisting it is the caller's job. */
@@ -291,25 +291,24 @@ any_shim_status any_shim_rag_manifests(uint64_t account, char *space_id,
  * loser-typed ones exist; leaves the canonical lacks are set, a leaf it
  * has in a lower fmt replaced, tombstone revs added), every loser-typed
  * document re-created under the winner
- * type and the old object deleted. Never calls ResolveLoser: loser roots
- * stay, so writes made under them later are copied by a later merge.
- * Idempotent. Failures of single objects are listed, not fatal.
+ * type and the old object deleted; a folded manifest is deleted too. At
+ * the end of a pass every loser root with nothing left under it on this
+ * device is resolved (Bundles().ResolveLoser), as the SDK's bundles doc
+ * prescribes. Idempotent. Failures of single objects are listed, not fatal.
  * request_json (NULL or "" = {}): {"maxMoves": writes (documents moved,
- * manifests created, copies that wrote something) before the call stops
- * (default 50, at most 1000; a copy that finds nothing new is not one),
- * "mark": the mark the last call returned, "after": the next the last call
- * returned with more (the pass resumes there)}.
+ * manifests created or folded) before the call stops (default 50, at most
+ * 1000), "after": the next the last call returned with more (the pass
+ * resumes there)}.
  * {"manifestsCopied","manifestCreated","documentsMoved","pending" (loser
- *  documents whose doc has not arrived),
+ *  documents whose doc has not arrived, and losers whose tree has not:
+ *  a later pass moves or resolves them),
  *  "errors":[{"code" (an ANY_SHIM_ERR_*; CONFLICT: two values of one
  *   manifest leaf, CORRUPT: a manifest property that is not an object,
  *   neither goes away by retrying), "loc" (the index name, when known),
  *   "message"}],
+ *  "losersResolved" (loser roots resolved at the end of this pass),
  *  "more" (maxMoves reached: call again with after = next),
- *  "next" (with more: where the pass stopped),
- *  "unchanged" (the space holds what it held at "mark": nothing done),
- *  "mark" ("" while more is true, after errors, while a move is pending,
- *  and from a call that resumed a pass: a mark certifies one whole pass)} */
+ *  "next" (with more: where the pass stopped)} */
 any_shim_status any_shim_rag_merge(uint64_t account, char *space_id,
                                    char *request_json, char **out_json,
                                    char **out_error);

@@ -226,15 +226,16 @@ periodic re-handshake.
 `native/any_shim/` is **libany_shim**, a Go library that runs
 [any-sync-sdk](https://github.com/anyproto/any-sync-sdk) v0.8.3 and an
 [any-store](https://github.com/anyproto/any-store) v2.6.1 local index in
-process. Its C API is `include/any_shim.h` (ABI 3); see
+process. Its C API is `include/any_shim.h` (ABI 4); see
 [native/any_shim/README.md](native/any_shim/README.md). `hook/build.dart`
 registers a local build (`native/any_shim/prebuilt/<target>/`) or downloads
-the pinned release, `native-any-v0.3.0` (ABI 3), checking each archive's
+the pinned release, `native-any-v0.4.0` (ABI 4), checking each archive's
 SHA256. The `/v2` bundles install on created roots, so every manifest and
 document this package writes can be deleted. Two devices that install them
 while apart fork: the next open or pull merges the losing install's
-documents and manifests into the winner, in bounded steps, and again for
-anything written under it later. A merge that fails, for errors about that
+documents and manifests into the winner, in bounded steps, and then
+resolves the losing install (`ResolveLoser`, as the SDK's bundles doc
+prescribes). A merge that fails, for errors about that
 location, refuses its first open (later opens and pulls go on, following
 the winner) and is reported in `locationStatus().lastFollowerError` until
 it succeeds; a conflict in its manifests is not retryable and names
@@ -243,13 +244,13 @@ it succeeds; a conflict in its manifests is not retryable and names
 ## Testing
 
 ```bash
-native/any_shim/build.sh macos_arm64          # the ABI-3 library for this Mac
+native/any_shim/build.sh macos_arm64          # the ABI-4 library for this Mac
 cd native/any_shim && go test ./... && cd -   # Go
 flutter test                                  # unit suites on an in-memory fake + native suites
 flutter test -t lan --run-skipped test/lan    # two devices of one account over LAN (needs multicast)
 ```
 
-The native suites skip, with the reason, when no ABI-3 library is loadable.
+The native suites skip, with the reason, when no ABI-4 library is loadable.
 
 ## Known limits
 
@@ -262,13 +263,14 @@ The native suites skip, with the reason, when no ABI-3 library is loadable.
 - Locations written by 0.1 are refused, not migrated, and are seen only once
   their data has synced to the device.
 - When two devices that were apart both install the bundles, the losing
-  install's definitions stay in the space for good (a few objects); its
-  documents and manifests are copied to the winner, also ones written
-  under it later.
+  install is resolved once nothing of it is left on the device that
+  merges. A write another device makes under the losing install after
+  that is not merged.
 - A document of a losing install that cannot move yet (its data, or the
-  body of the winner's copy, has not arrived) keeps every pull running a
-  whole merge pass until it does; `locationStatus().pendingMoves` counts
-  them. One that never arrives keeps it so.
+  body of the winner's copy, has not arrived) keeps the losing install and
+  every pull running a merge pass until it does;
+  `locationStatus().pendingMoves` counts them. One that never arrives keeps
+  it so.
 - `deleteLocation` deletes only the documents the device it runs on has.
 - ~33-37 MB per ABI (12-13 MB compressed).
 - The body format is `any`'s editor module, copied from `any` v0.4.1

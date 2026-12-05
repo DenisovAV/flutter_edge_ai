@@ -3,7 +3,7 @@
 // any_shim_free), decodes the JSON results and turns a status into an
 // AnyShimException. No policy lives here: what a call does is any_shim.h's.
 //
-// Every call blocks the calling isolate until the native call returns. ABI 3
+// Every call blocks the calling isolate until the native call returns. ABI 4
 // keeps that short: a call that may wait on the network or on a close is
 // split into *_start, which returns an op handle, and opWait, which waits
 // at most 250 ms per call. Handles are plain ints, so an AnyShimAccount or
@@ -147,7 +147,8 @@ abstract final class AnyShim {
 
   /// Throws [AnyShimAbiException] unless [found] is the ABI these bindings
   /// were written for: an ABI 2 library (flutter_edge_ai_any 0.1) is
-  /// refused, not driven with ABI 3 calls.
+  /// refused, not driven with ABI 4 calls; so is an
+  /// ABI 3 one (native-any-v0.3.0, whose merge kept loser roots).
   static void verifyAbi(int found) {
     if (found != b.anyShimAbiVersion) {
       throw AnyShimAbiException(found, b.anyShimAbiVersion);
@@ -226,7 +227,7 @@ abstract final class AnyShim {
       _check('any_shim_op_cancel', (_, err) => b.any_shim_op_cancel(op, err));
 
   /// Finalizer-shaped release: never blocks, and throws only when the
-  /// library is not ABI 3 ([AnyShimAbiException], before any call).
+  /// library is not ABI 4 ([AnyShimAbiException], before any call).
   static void accountRelease(int handle) {
     ensureAbi();
     b.any_shim_account_release(handle);
@@ -360,8 +361,8 @@ final class AnyShimAccount {
         ),
       );
 
-  /// [request] `{maxMoves?, mark?}`; `{manifestsCopied, manifestCreated,
-  /// documentsMoved, pending, errors, more, unchanged, mark}`.
+  /// [request] `{maxMoves?, after?}`; `{manifestsCopied, manifestCreated,
+  /// documentsMoved, pending, errors, losersResolved, more, next?}`.
   Map<String, Object?> ragMerge(String spaceId, Map<String, Object?> request) =>
       _jsonMap(
         'any_shim_rag_merge',

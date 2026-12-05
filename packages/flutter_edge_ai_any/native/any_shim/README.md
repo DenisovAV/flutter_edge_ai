@@ -42,7 +42,7 @@ any-sync-sdk v0.8.3, any-sync v0.13.8, any-store v2.6.1 (`go.sum`).
   `check_exports.py`, and the Dart package's
   `test/bindings_match_header_test.dart` compares it with the bindings.
 
-## Native API (ABI 3)
+## Native API (ABI 4)
 
 `include/any_shim.h` is the reference; this is the shape of it.
 
@@ -131,14 +131,14 @@ under every claimed root; the canonical one is the smallest winner-typed id.
 `rag_merge` folds what concurrent installs and publishes split, for the
 whole space: every other manifest of an index name into the canonical one
 (leaves it lacks, tombstone revs added; created under the winner when only
-loser-typed ones exist), every loser-typed document re-created under the
-winner type (same `doc`, same vector leaves, one change) and the old object
-deleted. It never calls `ResolveLoser`: deleting a loser root purges its
-collections (its manifests' tombstones among them) and parks every later
-write under it, so a device that has not seen the merge would lose its
-removes. Loser roots stay as definition objects, and a later merge copies
-what was written under them. Idempotent; the Dart side runs it on open and on every pull while there is
-something to fold. `rag_manifests` also reports `v1Present`: the 0.1
+loser-typed ones exist) and the folded one deleted, every loser-typed
+document re-created under the winner type (same `doc`, same vector leaves,
+one change) and the old object deleted. At the end of a pass a loser root
+with nothing left under it on this device is resolved
+(`Bundles().ResolveLoser`), as the SDK's `docs/bundles.md` prescribes:
+merge through the winner's declaration, then resolve. Idempotent; the Dart
+side runs it on open and on every pull while the registry shows a loser or
+a location has more than one manifest. `rag_manifests` also reports `v1Present`: the 0.1
 bundle is installed and the manifest 0.1 derived for the index name is here.
 
 **Objects and records.** `object_patch` sets declared properties, or
@@ -152,8 +152,10 @@ dataset (the tombstones). Tombstone records are never deleted
 (`DeleteBy: none`) and `revs` grows by one entry per remove of the same
 key: bundle v2 cannot compact them either.
 
-**Frozen at `native-any-v0.2.0`:** ABI 2 and the `/v1` bundles. ABI 3 and
-the `/v2` bundles (`native-any-v0.3.0`) do not read `/v1` locations: 0.1
+**Frozen at `native-any-v0.2.0`:** ABI 2 and the `/v1` bundles. ABI 3
+(`native-any-v0.3.0`, a merge that kept loser roots and a merge mark) was
+never used by a published package; ABI 4 (`native-any-v0.4.0`) resolves
+losers. Both read the `/v2` bundles and refuse `/v1` locations: 0.1
 locations are refused, not migrated.
 
 **Local index.** One any-store file per location: `meta` (format,

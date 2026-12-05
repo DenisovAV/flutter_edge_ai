@@ -106,9 +106,10 @@ func TestRagManifestsCanonical(t *testing.T) {
 	}
 }
 
-// Two manifests of one location (two first publishes at once): a merge
-// copies the other one's leaves and tombstones into the canonical one,
-// never overwrites a leaf it has, keeps the other one, and is idempotent.
+// Two manifests of one location (two first publishes at once) that
+// conflict: a merge copies the other one's leaves and tombstones into the
+// canonical one, never overwrites a leaf it has, keeps the other one while
+// the conflict stands, and is idempotent.
 func TestRagMergeDuplicateManifests(t *testing.T) {
 	a := openOffline(t)
 	sid := mustCreateSpace(t, a, "dup")
@@ -139,9 +140,9 @@ func TestRagMergeDuplicateManifests(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The two manifests give profile p1 different values: everything
-		// else is copied, the conflict is an error (and the merge returns
-		// no mark, so it is tried again).
-		if r.ManifestsCopied != 0 || len(r.Errors) != 1 || !strings.Contains(r.Errors[0].Message, "profiles.p1 differs") || r.Errors[0].Code != codeConflict || r.Errors[0].Loc != "main" || r.Mark != "" || r.ManifestCreated {
+		// else is copied, the conflict is an error, and the other manifest
+		// stays (it is deleted only once folded).
+		if r.ManifestsCopied != 0 || len(r.Errors) != 1 || !strings.Contains(r.Errors[0].Message, "profiles.p1 differs") || r.Errors[0].Code != codeConflict || r.Errors[0].Loc != "main" || r.ManifestCreated {
 			t.Fatalf("merge %d: %+v", i, r)
 		}
 		if i == 0 {
@@ -168,6 +169,65 @@ func TestRagMergeDuplicateManifests(t *testing.T) {
 	}
 }
 
+// fakeResolve stands in for Bundles().ResolveLoser in tests whose losers
+// are testExtraLosers (not registry losers): it records the root and
+// drops it from the losers, as a resolved loser leaves the registry's.
+func fakeResolve(t *testing.T) *[]string {
+	t.Helper()
+	var got []string
+	orig := resolveLoserHook
+	resolveLoserHook = func(_ context.Context, _ space.Space, bundleId, root string) error {
+		got = append(got, root)
+		var keep []string
+		for _, r := range testExtraLosers[bundleId] {
+			if r != root {
+				keep = append(keep, r)
+			}
+		}
+		testExtraLosers[bundleId] = keep
+		return nil
+	}
+	t.Cleanup(func() { resolveLoserHook = orig })
+	return &got
+}
+
+// keepLosers records resolutions but keeps the losers, for tests that
+// write under a loser again after a pass emptied it.
+func keepLosers(t *testing.T) {
+	t.Helper()
+	orig := resolveLoserHook
+	resolveLoserHook = func(context.Context, space.Space, string, string) error { return nil }
+	t.Cleanup(func() { resolveLoserHook = orig })
+}
+
+// A duplicate manifest without a conflict is folded into the canonical
+// one and deleted, so the next merge has nothing to do.
+func TestRagMergeDuplicateFoldedAndDeleted(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "dup2")
+	ids := mustRagBundles(t, a, sid, true)
+	m1 := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
+	m2 := mkManifest(t, a, sid, ids.loc, "main", leaf("fields", "a-string", map[string]any{"fmt": 1}))
+	canon, other := min(m1, m2), max(m1, m2)
+	r, err := a.ragMerge(sid, "")
+	if err != nil || r.ManifestsCopied != 1 || len(r.Errors) != 0 {
+		t.Fatalf("merge: %+v %v", r, err)
+	}
+	if st, _, _ := objectState(a.ctx, mustSpace(t, a, sid), other); st != "deleted" {
+		t.Fatalf("the folded manifest is %s", st)
+	}
+	p := props(t, a, sid, canon, "core", "fields")
+	if p["core"].(map[string]any)["text"] == nil || p["fields"].(map[string]any)["a-string"] == nil {
+		t.Fatalf("canonical after merge: %v", p)
+	}
+	if c, refs, _ := manifests(t, a, sid, "main"); c != canon || len(refs) != 1 {
+		t.Fatalf("manifests after merge: %v %v", c, refs)
+	}
+	if r, err := a.ragMerge(sid, ""); err != nil || r.ManifestsCopied != 0 || len(r.Errors) != 0 {
+		t.Fatalf("second merge: %+v %v", r, err)
+	}
+}
+
 func mustSpace(t *testing.T, a *account, sid string) space.Space {
 	t.Helper()
 	sp, err := a.space(sid)
@@ -179,10 +239,10 @@ func mustSpace(t *testing.T, a *account, sid string) space.Space {
 
 // A losing root (simulated: a second install of the same declarations
 // under a test id, reported as a loser): its manifests are copied into a
-// winner manifest created for them, its documents re-created under the
-// winner type and deleted. A document whose doc has not arrived stays
-// pending. Nothing is resolved: a tombstone written to the loser manifest
-// after the merge is copied by the next one.
+// winner manifest created for them and deleted, its documents re-created
+// under the winner type and deleted, and a loser with nothing left under
+// it is resolved. A document whose doc has not arrived stays pending and
+// keeps its loser until it moves.
 func TestRagMergeLoserRoots(t *testing.T) {
 	a := openOffline(t)
 	sid := mustCreateSpace(t, a, "fork")
@@ -207,6 +267,7 @@ func TestRagMergeLoserRoots(t *testing.T) {
 		delete(testExtraLosers, ragLocationBundleId)
 		delete(testExtraLosers, ragDocumentBundleId)
 	})
+	resolved := fakeResolve(t)
 
 	lm := mkManifest(t, a, sid, L, "main", leaf("core", "text", map[string]any{"fmt": 1}), leaf("textSearch", "on", true))
 	k := strings.Repeat("c", 64)
@@ -228,8 +289,13 @@ func TestRagMergeLoserRoots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.ManifestCreated || r.ManifestsCopied != 1 || r.DocumentsMoved != 1 || len(r.Errors) != 0 {
+	if !r.ManifestCreated || r.ManifestsCopied != 1 || r.DocumentsMoved != 1 || len(r.Errors) != 0 || r.LosersResolved != 1 {
 		t.Fatalf("merge: %+v", r)
+	}
+	// The location loser is empty and resolved; the document loser holds
+	// the half object and stays.
+	if !reflect.DeepEqual(*resolved, []string{L}) {
+		t.Fatalf("resolved %v, want the location loser only", *resolved)
 	}
 	if r.Pending != 1 {
 		t.Fatalf("pending %d: the document loser has a half object left", r.Pending)
@@ -249,8 +315,8 @@ func TestRagMergeLoserRoots(t *testing.T) {
 	if st, _, _ := objectState(a.ctx, sp, ld["id"].(string)); st != "deleted" {
 		t.Fatalf("the moved loser document is %s", st)
 	}
-	if st, _, _ := objectState(a.ctx, sp, lm); st != "ok" {
-		t.Fatalf("a loser manifest must stay, is %s", st)
+	if st, _, _ := objectState(a.ctx, sp, lm); st != "deleted" {
+		t.Fatalf("the folded loser manifest is %s", st)
 	}
 	moved, err := typedObjects(a.ctx, sp, ids.doc, nil)
 	if err != nil || len(moved) != 1 {
@@ -271,22 +337,15 @@ func TestRagMergeLoserRoots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.ManifestCreated || r.DocumentsMoved != 1 || r.Pending != 0 || len(r.Errors) != 0 {
+	if r.ManifestCreated || r.DocumentsMoved != 1 || r.Pending != 0 || len(r.Errors) != 0 || r.LosersResolved != 1 {
 		t.Fatalf("second merge: %+v", r)
 	}
-
-	// A device that has not seen the merge removes a key through the
-	// loser manifest: the loser root is still there, and the next merge
-	// copies the remove.
-	k2 := strings.Repeat("e", 64)
-	if err := a.recordsModify(sid, lm, tombCollection(L), `[{"id":"`+k2+`","set":{"key":"late"},"addToSet":{"revs":8}}]`); err != nil {
-		t.Fatalf("a late remove on the loser manifest: %v", err)
+	if !reflect.DeepEqual(*resolved, []string{L, D}) {
+		t.Fatalf("resolved %v, want both losers", *resolved)
 	}
-	if r, err = a.ragMerge(sid, ""); err != nil || len(r.Errors) != 0 {
+	// Nothing left: the next merge does nothing.
+	if r, err = a.ragMerge(sid, ""); err != nil || r.DocumentsMoved != 0 || r.ManifestsCopied != 0 || r.LosersResolved != 0 || len(r.Errors) != 0 {
 		t.Fatalf("third merge: %+v %v", r, err)
-	}
-	if got := tombs(t, a, sid, canon, ids.tombstones); !reflect.DeepEqual(got, map[string][]float64{k: {7}, k2: {8}}) {
-		t.Fatalf("winner tombstones after a late remove %v", got)
 	}
 }
 
@@ -466,33 +525,22 @@ func TestForkOverLAN(t *testing.T) {
 		}
 	}
 
-	// The loser stays: B, which has not merged, removes a key through its
-	// own manifest; A's next merge copies the remove into the winner.
-	ra := mustRB(t, A, sid)
-	if l := ra["location"].(installedBundle).Losers; len(l) != 1 || l[0].RootId != loser {
-		t.Fatalf("the loser root %s left the registry: %+v", loser, l)
-	}
-	k3 := strings.Repeat("f", 64)
-	if err := B.recordsModify(sid, mB, idsB.tombstones, `[{"id":"`+k3+`","set":{"key":"late"},"addToSet":{"revs":10}}]`); err != nil {
-		t.Fatalf("a late remove on B's loser manifest: %v", err)
-	}
-	deadline = time.Now().Add(3 * time.Minute)
-	for {
-		syncBoth(t, A, B, sid)
-		if _, err := A.ragMerge(sid, ""); err != nil {
-			t.Fatal(err)
+	// The merge resolved both losers: neither registry names one any more.
+	for name, x := range map[string]*account{"A": A, "B": B} {
+		deadline := time.Now().Add(3 * time.Minute)
+		for {
+			syncBoth(t, A, B, sid)
+			r := mustRB(t, x, sid)
+			if len(r["location"].(installedBundle).Losers) == 0 && len(r["document"].(installedBundle).Losers) == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("device %s still lists losers (location loser %s, document loser %s): %+v", name, loser, docLoser, r)
+			}
+			time.Sleep(time.Second)
 		}
-		c, _, _ := manifests(t, A, sid, "main")
-		canon, _ := c.(string)
-		ids := idsOf(t, mustRB(t, A, sid))
-		if got := tombs(t, A, sid, canon, ids.tombstones); got[k3] != nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("B's late remove never reached the winner manifest (winner root %s)", winner)
-		}
-		time.Sleep(time.Second)
 	}
+	_ = winner
 }
 
 func mustRB(t *testing.T, a *account, sid string) map[string]any {
@@ -558,11 +606,9 @@ func TestRagBundlesDerivedRootRefused(t *testing.T) {
 }
 
 // One rag_merge call does at most maxMoves moves and says more; repeated,
-// it finishes. A finished merge returns a mark; with it the next call is
-// "unchanged" and writes nothing until something it reads changes. A
-// write to the canonical manifest leaves the mark alone, a late write
-// to a loser manifest does not.
-func TestRagMergeBoundedAndMarked(t *testing.T) {
+// it finishes, and the end of the pass resolves the emptied losers. A
+// merge after that has nothing to do and writes nothing.
+func TestRagMergeBounded(t *testing.T) {
 	a := openOffline(t)
 	sid := mustCreateSpace(t, a, "bounded")
 	ids := mustRagBundles(t, a, sid, true)
@@ -586,8 +632,9 @@ func TestRagMergeBoundedAndMarked(t *testing.T) {
 		delete(testExtraLosers, ragLocationBundleId)
 		delete(testExtraLosers, ragDocumentBundleId)
 	})
-	canon := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
-	lm := mkManifest(t, a, sid, L, "main", leaf("textSearch", "on", true))
+	resolved := fakeResolve(t)
+	mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
+	mkManifest(t, a, sid, L, "main", leaf("textSearch", "on", true))
 	for i := 0; i < 5; i++ {
 		if _, err := patch(a, sid, map[string]any{"create": map[string]any{"type": D}},
 			[]any{map[string]any{"xkey": "doc", "value": fmt.Sprintf(`{"fmt":1,"key":"k%d","rev":5}`, i)}}); err != nil {
@@ -595,7 +642,7 @@ func TestRagMergeBoundedAndMarked(t *testing.T) {
 		}
 	}
 	moved, calls := 0, 0
-	var mark, next string
+	var next string
 	for {
 		r, err := a.ragMerge(sid, mergeReq(t, map[string]any{"maxMoves": 2, "after": next}))
 		if err != nil || len(r.Errors) != 0 {
@@ -608,22 +655,15 @@ func TestRagMergeBoundedAndMarked(t *testing.T) {
 			t.Fatalf("one call moved %d documents, maxMoves 2", r.DocumentsMoved)
 		}
 		if r.More {
-			if r.Mark != "" {
-				t.Fatalf("a mark with more: %+v", r)
+			if r.LosersResolved != 0 {
+				t.Fatalf("a call with more resolved losers: %+v", r)
 			}
 			continue
 		}
-		mark = r.Mark
 		break
 	}
-	if moved != 5 || calls < 3 || mark != "" {
-		t.Fatalf("moved %d in %d calls, mark %q (a resumed pass gives none)", moved, calls, mark)
-	}
-	// A whole pass: nothing left to write, and a mark.
-	if r, err := a.ragMerge(sid, ""); err != nil || r.More || r.DocumentsMoved != 0 || r.Mark == "" {
-		t.Fatalf("a whole pass after the bounded one: %+v %v", r, err)
-	} else {
-		mark = r.Mark
+	if moved != 5 || calls < 3 || len(*resolved) != 2 {
+		t.Fatalf("moved %d in %d calls, resolved %v", moved, calls, *resolved)
 	}
 	head := func() any {
 		r, err := a.changesSince(sid, 0, 1)
@@ -633,31 +673,14 @@ func TestRagMergeBoundedAndMarked(t *testing.T) {
 		return r["maxApplySeq"]
 	}
 	before := head()
-	r, err := a.ragMerge(sid, `{"mark":"`+mark+`"}`)
-	if err != nil || !r.Unchanged || r.Mark != mark || head() != before {
-		t.Fatalf("a merge with the current mark: %+v %v (head %v -> %v)", r, err, before, head())
-	}
-	// The canonical manifest takes a remove: the mark holds.
-	if err := a.recordsModify(sid, canon, ids.tombstones, `[{"id":"`+strings.Repeat("a", 64)+`","set":{"key":"x"},"addToSet":{"revs":1}}]`); err != nil {
-		t.Fatal(err)
-	}
-	if r, _ := a.ragMerge(sid, `{"mark":"`+mark+`"}`); !r.Unchanged {
-		t.Fatalf("a write to the canonical manifest changed the mark: %+v", r)
-	}
-	// A late remove on the loser manifest: the mark moves and it is copied.
-	k := strings.Repeat("b", 64)
-	if err := a.recordsModify(sid, lm, tombCollection(L), `[{"id":"`+k+`","set":{"key":"y"},"addToSet":{"revs":2}}]`); err != nil {
-		t.Fatal(err)
-	}
-	r, err = a.ragMerge(sid, `{"mark":"`+mark+`"}`)
-	if err != nil || r.Unchanged || r.ManifestsCopied != 1 {
-		t.Fatalf("a late loser write was skipped: %+v %v", r, err)
-	}
-	if got := tombs(t, a, sid, canon, ids.tombstones); got[k] == nil {
-		t.Fatalf("the late remove was not copied: %v", got)
+	if r, err := a.ragMerge(sid, ""); err != nil || r.DocumentsMoved != 0 || r.ManifestsCopied != 0 || r.LosersResolved != 0 || head() != before {
+		t.Fatalf("a merge after the fork is gone: %+v %v (head %v -> %v)", r, err, before, head())
 	}
 	if _, err := a.ragMerge(sid, `{"maxMoves":1001}`); codeOf(err) != codeInvalidArgument {
 		t.Fatalf("maxMoves 1001: %v", err)
+	}
+	if _, err := a.ragMerge(sid, `{"mark":"x"}`); codeOf(err) != codeInvalidArgument {
+		t.Fatalf("a request with the removed mark: %v", err)
 	}
 }
 
@@ -678,6 +701,7 @@ func TestRagMergeMoveDocument(t *testing.T) {
 	D := db.RootId
 	testExtraLosers[ragDocumentBundleId] = []string{D}
 	t.Cleanup(func() { delete(testExtraLosers, ragDocumentBundleId) })
+	keepLosers(t)
 	mk := func(key string) string {
 		r, err := patch(a, sid, map[string]any{"create": map[string]any{"type": D}},
 			[]any{map[string]any{"xkey": "doc", "value": `{"fmt":1,"key":"` + key + `","rev":5,"content":"line one\nline two"}`}})
@@ -718,7 +742,7 @@ func TestRagMergeMoveDocument(t *testing.T) {
 	}
 	r, err := a.ragMerge(sid, "")
 	checkLandedHook = orig
-	if err != nil || len(r.Errors) != 1 || r.DocumentsMoved != 0 || r.Mark != "" {
+	if err != nil || len(r.Errors) != 1 || r.DocumentsMoved != 0 {
 		t.Fatalf("merge with a refused copy: %+v %v", r, err)
 	}
 	if c := winnerCopies("b"); len(c) != 0 {
@@ -741,7 +765,7 @@ func TestRagMergeMoveDocument(t *testing.T) {
 	}
 	r, err = a.ragMerge(sid, "")
 	copyBodyHook = origBody
-	if err != nil || len(r.Errors) != 1 || r.DocumentsMoved != 0 || r.Mark != "" {
+	if err != nil || len(r.Errors) != 1 || r.DocumentsMoved != 0 {
 		t.Fatalf("merge with a failed body copy: %+v %v", r, err)
 	}
 	if c := winnerCopies("b"); len(c) != 0 {
@@ -834,6 +858,7 @@ func TestRagMergeCreatedManifestChecked(t *testing.T) {
 	L := lb.RootId
 	testExtraLosers[ragLocationBundleId] = []string{L}
 	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	fakeResolve(t)
 	mkManifest(t, a, sid, L, "main", leaf("core", "text", map[string]any{"fmt": 1}))
 	orig := checkLandedHook
 	checkLandedHook = func(context.Context, space.Space, string, string, []resolvedOp) error {
@@ -865,6 +890,7 @@ func TestRagMergeManyTombstones(t *testing.T) {
 	L := lb.RootId
 	testExtraLosers[ragLocationBundleId] = []string{L}
 	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	fakeResolve(t)
 	canon := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
 	lm := mkManifest(t, a, sid, L, "main")
 	const n = 450
@@ -908,6 +934,7 @@ func TestRagMergeResumes(t *testing.T) {
 	L := lb.RootId
 	testExtraLosers[ragLocationBundleId] = []string{L}
 	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	fakeResolve(t)
 	canon := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
 	for i := 0; i < 3; i++ {
 		mkManifest(t, a, sid, L, "main", leaf("fields", fmt.Sprintf("f%d-string", i), map[string]any{"fmt": 1}))
@@ -921,9 +948,6 @@ func TestRagMergeResumes(t *testing.T) {
 		calls++
 		copied += r.ManifestsCopied
 		if !r.More {
-			if next != "" && r.Mark != "" {
-				t.Fatalf("a resumed call returned a mark: %+v", r)
-			}
 			break
 		}
 		if r.Next == "" || r.Next == next {
@@ -946,10 +970,8 @@ func TestRagMergeResumes(t *testing.T) {
 			t.Fatalf("manifest %d was never copied: %v", i, f)
 		}
 	}
-	// Copied already: a pass from the start writes nothing, needs no
-	// second call, and certifies the space with a mark (the resumed pass
-	// before it could not).
-	if r, err := a.ragMerge(sid, `{"maxMoves":2}`); err != nil || r.More || r.Mark == "" {
+	// Copied and deleted already: a pass from the start has nothing to do.
+	if r, err := a.ragMerge(sid, `{"maxMoves":2}`); err != nil || r.More || r.ManifestsCopied != 0 {
 		t.Fatalf("a pass over copied manifests: %+v %v", r, err)
 	}
 	if _, err := a.ragMerge(sid, `{"after":"not a cursor"}`); codeOf(err) != codeInvalidArgument {
@@ -964,45 +986,6 @@ func mergeReq(t *testing.T, m map[string]any) string {
 		t.Fatal(err)
 	}
 	return string(b)
-}
-
-// The mark a call returns is the state it started from: a write that lands
-// under a loser manifest while the call runs (after that manifest was
-// copied) is still seen as new by the next marked call.
-func TestRagMergeMarkFromTheStart(t *testing.T) {
-	a := openOffline(t)
-	sid := mustCreateSpace(t, a, "markstart")
-	ids := mustRagBundles(t, a, sid, true)
-	sp := mustSpace(t, a, sid)
-	lreq := ragLocationBundle()
-	lreq.Id, lreq.XKey = "test.loser.location", "test.loser.location"
-	lb, _, err := sp.Bundles().Ensure(a.ctx, lreq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	L := lb.RootId
-	testExtraLosers[ragLocationBundleId] = []string{L}
-	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
-	canon := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
-	lm := mkManifest(t, a, sid, L, "main")
-	k := strings.Repeat("c", 64)
-	mergeMidPassHook = func() {
-		if err := a.recordsModify(sid, lm, tombCollection(L), `[{"id":"`+k+`","set":{"key":"mid"},"addToSet":{"revs":4}}]`); err != nil {
-			t.Error(err)
-		}
-	}
-	r, err := a.ragMerge(sid, "")
-	mergeMidPassHook = nil
-	if err != nil || r.Mark == "" {
-		t.Fatalf("merge: %+v %v", r, err)
-	}
-	r, err = a.ragMerge(sid, mergeReq(t, map[string]any{"mark": r.Mark}))
-	if err != nil || r.Unchanged {
-		t.Fatalf("a write made during the last call was skipped: %+v %v", r, err)
-	}
-	if got := tombs(t, a, sid, canon, ids.tombstones); got[k] == nil {
-		t.Fatalf("the mid-pass remove never reached the canonical manifest: %v", got)
-	}
 }
 
 // Loser manifests of one name under two loser roots: a resumed pass orders
@@ -1024,6 +1007,7 @@ func TestRagMergeResumesAcrossRoots(t *testing.T) {
 	}
 	testExtraLosers[ragLocationBundleId] = roots
 	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	fakeResolve(t)
 	canon := mkManifest(t, a, sid, ids.loc, "main", leaf("core", "text", map[string]any{"fmt": 1}))
 	for i := 0; i < 8; i++ {
 		mkManifest(t, a, sid, roots[i%2], "main", leaf("fields", fmt.Sprintf("f%d-string", i), map[string]any{"fmt": 1}))
@@ -1091,6 +1075,7 @@ func TestRagMergeReusedCopy(t *testing.T) {
 	D := db.RootId
 	testExtraLosers[ragDocumentBundleId] = []string{D}
 	t.Cleanup(func() { delete(testExtraLosers, ragDocumentBundleId) })
+	fakeResolve(t)
 	const docv = `{"fmt":1,"loc":"n","key":"k","rev":5,"content":"one"}`
 	old, err := patch(a, sid, map[string]any{"create": map[string]any{"type": D}},
 		[]any{map[string]any{"xkey": "doc", "value": docv}, leaf("vecs", "h1", map[string]any{"dim": 2})})
@@ -1109,11 +1094,6 @@ func TestRagMergeReusedCopy(t *testing.T) {
 	r, err := a.ragMerge(sid, "")
 	if err != nil || len(r.Errors) != 0 || r.DocumentsMoved != 0 || r.Pending != 1 {
 		t.Fatalf("merge while the copy's body has not arrived: %+v %v", r, err)
-	}
-	// Nothing the mark reads changes when the copy's body arrives: a mark
-	// now would make the next marked call skip the pending move for good.
-	if r.Mark != "" {
-		t.Fatalf("a mark over a pending move: %+v", r)
 	}
 	if st, _, _ := objectState(a.ctx, sp, old["id"].(string)); st != "ok" {
 		t.Fatalf("the original is %s before the copy's body arrived", st)
@@ -1150,6 +1130,7 @@ func TestRagMergeReusedCopyChecked(t *testing.T) {
 	}
 	testExtraLosers[ragDocumentBundleId] = []string{db.RootId}
 	t.Cleanup(func() { delete(testExtraLosers, ragDocumentBundleId) })
+	fakeResolve(t)
 	const docv = `{"fmt":1,"loc":"n","key":"k","rev":5}`
 	old, err := patch(a, sid, map[string]any{"create": map[string]any{"type": db.RootId}}, []any{map[string]any{"xkey": "doc", "value": docv}})
 	if err != nil {
@@ -1214,6 +1195,7 @@ func TestRagMergeResumesAcrossDocumentRoots(t *testing.T) {
 	sort.Sort(sort.Reverse(sort.StringSlice(roots)))
 	testExtraLosers[ragDocumentBundleId] = roots
 	t.Cleanup(func() { delete(testExtraLosers, ragDocumentBundleId) })
+	fakeResolve(t)
 	for i := 0; i < 6; i++ {
 		if _, err := patch(a, sid, map[string]any{"create": map[string]any{"type": roots[i%2]}},
 			[]any{map[string]any{"xkey": "doc", "value": fmt.Sprintf(`{"fmt":1,"loc":"n","key":"k%d","rev":5}`, i)}}); err != nil {
@@ -1275,6 +1257,7 @@ func TestRagMergeFmtWinsAndCorrupt(t *testing.T) {
 	}
 	testExtraLosers[ragLocationBundleId] = []string{b.RootId}
 	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	fakeResolve(t)
 	if _, err := patch(a, sid, map[string]any{"create": map[string]any{"type": b.RootId}},
 		[]any{map[string]any{"xkey": "loc", "value": "main"}, map[string]any{"xkey": "fields", "value": "flat"}}); err != nil {
 		t.Fatal(err)
@@ -1302,6 +1285,7 @@ func TestRagMergeCreationFillsThePage(t *testing.T) {
 	L := lb.RootId
 	testExtraLosers[ragLocationBundleId] = []string{L}
 	t.Cleanup(func() { delete(testExtraLosers, ragLocationBundleId) })
+	fakeResolve(t)
 	for i := 0; i < 2; i++ {
 		mkManifest(t, a, sid, L, "main", leaf("fields", fmt.Sprintf("f%d-string", i), map[string]any{"fmt": 1}))
 	}

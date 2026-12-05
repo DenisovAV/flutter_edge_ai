@@ -7,8 +7,6 @@ import "C"
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -155,12 +153,10 @@ type mergeResult struct {
 	// merge moves them.
 	Pending int          `json:"pending"`
 	Errors  []mergeError `json:"errors"`
-	// More: maxMoves was reached; call again. Unchanged: the space holds
-	// what it held when Mark was returned, so nothing was done. Mark is
-	// that fingerprint, "" while more is true.
-	More      bool   `json:"more"`
-	Unchanged bool   `json:"unchanged"`
-	Mark      string `json:"mark"`
+	// Loser roots resolved (deleted) after everything under them moved.
+	LosersResolved int `json:"losersResolved"`
+	// More: maxMoves was reached; call again.
+	More bool `json:"more"`
 	// Next: with more, where the next call resumes (its after).
 	Next string `json:"next,omitempty"`
 }
@@ -180,8 +176,6 @@ type mergeRequest struct {
 	// Documents moved plus manifests copied before the call stops with
 	// more: true. Default 50, at most 1000.
 	MaxMoves int `json:"maxMoves"`
-	// The mark the last call returned: equal to now means nothing to do.
-	Mark string `json:"mark"`
 	// The next the last call returned with more: the pass resumes after it
 	// instead of starting again from the first index name.
 	After string `json:"after"`
@@ -223,77 +217,6 @@ const (
 	defaultMergeMoves = 50
 	maxMergeMoves     = 1000
 )
-
-// mergeMark fingerprints what a merge reads: the winners, every
-// loser-typed document, and every manifest that is not its name's
-// canonical one with its tombstones. A merge with the same mark has
-// nothing new to do. Writes to the canonical manifests and to
-// winner-typed documents do not change it.
-func mergeMark(ctx context.Context, sp space.Space, loc, doc installedBundle) (string, error) {
-	h := sha256.New()
-	w := func(parts ...string) {
-		for _, p := range parts {
-			h.Write([]byte(p))
-			h.Write([]byte{0})
-		}
-		h.Write([]byte{1})
-	}
-	if doc.Installed {
-		w("doc", doc.Winner.RootId)
-		roots := append([]string{}, doc.Roots...)
-		sort.Strings(roots)
-		for _, r := range roots {
-			if r == doc.Winner.RootId {
-				continue
-			}
-			rows, err := sp.QueryObjects().Filter(map[string]any{"any.type": r}).Sort("id").All(ctx)
-			if err != nil {
-				return "", err
-			}
-			for _, row := range rows {
-				w("d", r, row.String())
-			}
-		}
-	}
-	if loc.Installed {
-		w("loc", loc.Winner.RootId)
-		byName, names, err := allManifests(ctx, sp, loc)
-		if err != nil {
-			return "", err
-		}
-		for _, name := range names {
-			ms := byName[name]
-			if len(ms) == 1 && ms[0].Root == loc.Winner.RootId {
-				continue
-			}
-			w("n", name)
-			for i, m := range ms {
-				if i == 0 && m.Root == loc.Winner.RootId {
-					w("c", m.Id)
-					continue
-				}
-				row, err := sp.Objects().Get(ctx, m.Id)
-				if err != nil {
-					return "", err
-				}
-				recs, err := sp.Query(m.Id, tombCollection(m.Root)).Sort("-_applySeq").Limit(1).All(ctx)
-				if err != nil {
-					return "", err
-				}
-				n, err := sp.Query(m.Id, tombCollection(m.Root)).Count(ctx)
-				if err != nil {
-					return "", err
-				}
-				top := ""
-				if len(recs) > 0 {
-					top = recs[0].String()
-				}
-				w("m", m.Id, row.String(), top, fmt.Sprint(n))
-			}
-		}
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
 
 // copyManifest copies src's leaves and tombstones into dst. Leaves dst
 // already has are left alone (a leaf is written once by design); every
@@ -623,14 +546,14 @@ func allManifests(ctx context.Context, sp space.Space, loc installedBundle) (map
 }
 
 // ragMerge folds what concurrent installs and publishes split, for the
-// whole space: every manifest of an index name into that name's
-// canonical one (created under the winner when only loser-typed ones
-// exist) and every loser-typed document into the winner type.
-// Idempotent. It never calls ResolveLoser: deleting a loser root purges
-// its collections (the tombstones of its manifests among them) and parks
-// every later write under it for good, so a device that has not seen the
-// merge would lose its removes. Loser roots stay as definition objects
-// and a later merge copies what was written under them meanwhile.
+// whole space, as the SDK's bundles doc prescribes: merge a loser's
+// records through the winner's declaration, then ResolveLoser. Every
+// manifest of an index name is copied into that name's canonical one
+// (created under the winner when only loser-typed ones exist) and then
+// deleted; every loser-typed document is re-created under the winner type
+// and the old one deleted. A loser root with nothing left under it on this
+// device is resolved (deleted) at the end of a pass. Idempotent; bounded
+// by maxMoves, resumed with after.
 func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 	res := mergeResult{Errors: []mergeError{}}
 	var req mergeRequest
@@ -664,17 +587,6 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 			c = codeInternal
 		}
 		res.Errors = append(res.Errors, mergeError{Code: c, Loc: loc, Message: fmt.Sprintf(format, args...) + ": " + err.Error()})
-	}
-	// The mark of the state this call starts from: what it returns, so a
-	// write that lands while it runs is still new to the next call (a mark
-	// taken at the end would cover it without it having been merged).
-	startMark, err := mergeMark(ctx, sp, loc, doc)
-	if err != nil {
-		return res, err
-	}
-	if req.Mark != "" && startMark == req.Mark {
-		res.Unchanged, res.Mark = true, startMark
-		return res, nil
 	}
 	// Only writes count against maxMoves: copies that find nothing new
 	// cost reads, not moves, so a call always gets past them (counting
@@ -745,14 +657,23 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 					break
 				}
 				wrote, err := copyManifest(ctx, sp, m, ms[0])
-				if wrote {
-					moves++
-				}
 				res.Next = key.String()
 				if err != nil {
+					if wrote {
+						moves++
+					}
 					note(name, err, "manifest %s", m.Id)
 					continue
 				}
+				// Folded into the canonical one: it goes.
+				if err := sp.Objects().Delete(ctx, m.Id); err != nil && !errors.Is(err, space.ErrObjectDeleted) {
+					if wrote {
+						moves++
+					}
+					note(name, writeErr(err), "manifest %s", m.Id)
+					continue
+				}
+				moves++
 				res.ManifestsCopied++
 			}
 		}
@@ -801,19 +722,46 @@ func (a *account) ragMerge(spaceId, reqJSON string) (mergeResult, error) {
 		}
 	}
 
-	if !res.More {
-		res.Next = ""
+	if res.More {
+		return res, nil
 	}
-	// A mark certifies a whole pass from its start: never after errors (a
-	// failed copy is retried by the next call), and never from a call that
-	// resumed one (its start mark does not cover what earlier calls of the
-	// pass read, nor their errors). The pass after a resumed one is whole.
-	// Nor over a pending move: what it waits for (a copy's body, a doc)
-	// may not change anything the mark reads.
-	if !res.More && len(res.Errors) == 0 && res.Pending == 0 && req.After == "" {
-		res.Mark = startMark
+	res.Next = ""
+	// The end of a pass: a loser root with nothing of ours left under it on
+	// this device is resolved. One still holding objects (a move that
+	// failed or waits for its data) stays for a later pass.
+	for _, b := range []struct {
+		id  string
+		ins installedBundle
+	}{{ragLocationBundleId, loc}, {ragDocumentBundleId, doc}} {
+		if !b.ins.Installed {
+			continue
+		}
+		for _, l := range b.ins.Losers {
+			left, err := typedObjects(ctx, sp, l.RootId, nil)
+			if err != nil {
+				return res, err
+			}
+			if len(left) > 0 {
+				continue
+			}
+			err = resolveLoserHook(ctx, sp, b.id, l.RootId)
+			switch {
+			case err == nil:
+				res.LosersResolved++
+			case errors.Is(err, space.ErrLoserNotSynced):
+				res.Pending++ // its tree is not here yet: a later pass
+			default:
+				note("", err, "resolving the loser %s of %s", l.RootId, b.id)
+			}
+		}
 	}
 	return res, nil
+}
+
+// resolveLoserHook is Bundles().ResolveLoser; tests whose losers are not
+// registry losers replace it.
+var resolveLoserHook = func(ctx context.Context, sp space.Space, bundleId, root string) error {
+	return sp.Bundles().ResolveLoser(ctx, bundleId, root)
 }
 
 //export any_shim_rag_manifests

@@ -184,6 +184,8 @@ void main() {
     test(
       'third-party manager deletes both artifacts then clears exactly once',
       () async {
+        // The uninstall runs its deleting step in the registry's lane.
+        await ServiceRegistry.initialize();
         final spec = EmbeddingModelSpec(
           name: 'third-party',
           modelSource: NetworkSource('https://example.com/model.tflite'),
@@ -218,6 +220,8 @@ void main() {
     test(
       'third-party partial delete failure does not clear identity',
       () async {
+        // The uninstall runs its deleting step in the registry's lane.
+        await ServiceRegistry.initialize();
         final spec = EmbeddingModelSpec(
           name: 'third-party-failure',
           modelSource: NetworkSource('https://example.com/model.tflite'),

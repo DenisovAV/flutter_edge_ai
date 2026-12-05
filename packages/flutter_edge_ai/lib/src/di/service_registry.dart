@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
+import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/remote_size_probe.dart';
@@ -449,7 +452,25 @@ class ServiceRegistry {
   /// Resets the singleton (primarily for testing)
   static void reset() {
     download_hub.clearDownloadUpdatesStream();
+    _instance?._lifecycleLane.retire();
     _instance = null;
+  }
+
+  final _lifecycleLane = LifecycleLane();
+
+  /// The lane every install activation and uninstall step of this registry
+  /// runs in; retired by [reset].
+  LifecycleLane get lifecycleLane => _lifecycleLane;
+
+  /// Retires the current registry's lane, as [reset] does, and completes
+  /// once the step it was running has ended; at once with no registry.
+  /// `FlutterEdgeAi.dispose()` awaits it before it resets, so that step
+  /// still finds this registry.
+  static Future<void> retireLifecycleLane() {
+    final lane = _instance?._lifecycleLane;
+    if (lane == null) return Future<void>.value();
+    lane.retire();
+    return lane.idle;
   }
 
   // Public getters for services

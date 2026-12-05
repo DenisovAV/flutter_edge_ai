@@ -8,8 +8,8 @@ and each device keeps its own local vector + BM25 index of them. Search never
 touches the network.
 
 Every public type is `@experimental`. Native platforms only (Android arm64,
-iOS arm64 device and Apple-silicon simulator, macOS arm64, Linux x64 and
-arm64, Windows x64); on the web `AnyVectorStoreProvider.canHandle` is false
+iOS arm64 device and Apple-silicon simulator, macOS arm64 13.0+, Linux x64
+and arm64, Windows x64); on the web `AnyVectorStoreProvider.canHandle` is false
 and `AnySyncAccount.open` throws `UnsupportedError`.
 
 ## Install
@@ -57,8 +57,10 @@ deletes only the documents this device has, so call it on a device where
 the location is in sync: `reachedPeer` says whether it had converged with a
 peer first. `complete` is false when something was not deleted, and
 what stays depends on where: a document that failed (`failed`,
-`firstFailure`) or had not arrived (`notHere`) keeps the manifests and the
-local files; a manifest that failed or was not here (`notHere` counts
+`firstFailure`) or had not arrived (`notHere`, which also counts a
+document of the space whose data has not arrived, whatever its location,
+since its location cannot be told yet) keeps the manifests and the local
+files; a manifest that failed or was not here (`notHere` counts
 manifests too) may leave some manifests gone, and the local files stay;
 local files that could not be deleted (counted in `failed`) come after the
 manifests are gone. A later call finishes each case. It
@@ -113,6 +115,11 @@ reports it as corrupt). Locations written by 0.1 are refused with an
 - **Hybrid search** has no snapshot between its two legs: a document arriving
   from a peer in between can be in one leg only. Its topK is at most 2,500
   (each leg asks for 4 × topK; exact search takes at most 10,000).
+- **Backups.** Keep the data and index directories out of OS backups
+  (on Android `dataExtractionRules` / `fullBackupContent`): restored on
+  another device they come without the device key and the local key,
+  which stay on the old one, and the SDK's database can exceed Android's
+  25 MB cloud backup limit.
 - **Encryption.** `localEncryptionKey` encrypts the local index files. The
   SDK's own database (`sdk.db`) keeps document text in plaintext; space
   contents are end-to-end encrypted on the wire and on peers.
@@ -164,8 +171,10 @@ reports it as corrupt). Locations written by 0.1 are refused with an
 
 ## Disk
 
-Measured on macOS arm64 with any-sync-sdk 0.8.3, sizes of the data
-directory after the account closed:
+Measured with any-sync-sdk 0.8.3 on macOS arm64 (2026-12-02) and an
+Android arm64 emulator (2026-12-05, the same numbers), sizes of the data
+directory after the account closed; the program is
+`native/any_shim/measure_test.go` (`go test -tags experiment`):
 
 - **Every saved version is an object.** A document with 320 bytes of text
   and one 384-dimension vector costs about 20 KB (29 KB on 0.1's SDK); an
@@ -186,7 +195,26 @@ An account needs a nodeconf; there is no default network. The shim refuses
 the production any-sync network (the one Anytype and `any` use) until its
 terms for third-party apps are known, and never enables global p2p (relays).
 What works today is LAN p2p between devices of one account (mDNS + QUIC),
-with a nodeconf whose nodes are unreachable, as the tests do. Sharing a
+with a nodeconf whose nodes are unreachable, as the tests do: two accounts
+in one process on macOS (local runs) and Linux x64 (CI, where it must
+find the peer).
+Between two phones it has not been run. What an app needs for it:
+
+- **Android:** the `INTERNET` permission in the main manifest (Flutter's
+  template has it only in debug and profile). Discovery lists network
+  interfaces from Go, which Android 11+ may refuse an app, and many Wi-Fi
+  drivers drop multicast without a `WifiManager.MulticastLock`
+  (`CHANGE_WIFI_MULTICAST_STATE`), which this package does not take: LAN
+  sync between Android phones is unverified.
+- **iOS:** mDNS runs on plain sockets, so iOS 14+ needs Apple's multicast
+  entitlement (`com.apple.developer.networking.multicast`, granted on
+  request), `NSLocalNetworkUsageDescription` and `NSBonjourServices` with
+  `_any._tcp`. Unverified between two iPhones.
+- **macOS:** in the app sandbox, `com.apple.security.network.client` and
+  `com.apple.security.network.server` (the listener) in the Release
+  entitlements too; the library needs macOS 13.0.
+
+Without them an account opens and searches, and nothing syncs. Sharing a
 space with another account (invites, members) needs a reachable network:
 without one only this account's devices sync. any-sync's one-to-one spaces
 need no network node, but this package neither offers nor has tested them.

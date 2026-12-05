@@ -1,0 +1,47 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-11-29 (#865). Both builds are LiteRT-LM 0.19-era fp32 exports
+# (GPU peaks of 4.7-5.5 GB, GPU programs recompiled at every engine creation,
+# LiteRT-LM #4178), so they default to the CPU, and their templates hard-code
+# an empty think block. Function calls stay off: core sends Qwen3.5 a JSON
+# tools prompt, not the model's own `<function=...>` format.
+id: qwen3.5-2b
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: Qwen3.5 2B
+family: qwen3.5
+arch_class: linear-attention-hybrid
+license: apache-2.0
+license_url: https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/LICENSE
+model_type: qwen35
+capabilities:
+  image: false
+  audio: false
+  function_calls: false
+  thinking: false
+runtime:
+  max_tokens: 4096
+  preferred_backend: cpu
+variants:
+- slug: int8
+  file_type: litertlm
+  file:
+    repo: litert-community/Qwen3.5-2B
+    revision: ab919e9d348ec29deb9b5c3c9c559dd50a3a147d
+    path: Qwen3.5-2B_int8.litertlm
+    sha256: c2438cb9c050220e667366b4beeca4daac56e693b226420674f53fc40f007c49
+    size: 2119843840
+    install_filename: Qwen3.5-2B_int8.litertlm
+- slug: vl-int8
+  file_type: litertlm
+  file:
+    repo: litert-community/Qwen3.5-2B
+    revision: ab919e9d348ec29deb9b5c3c9c559dd50a3a147d
+    path: Qwen3.5-2B-VL_int8.litertlm
+    sha256: 90ece8de37537b757ef21075a7d17c14bc11ac29793dada058a5be7c3fe03ccc
+    size: 3152429056
+    install_filename: Qwen3.5-2B-VL_int8.litertlm
+  capabilities:
+    image: true
+    audio: false
+    function_calls: false
+    thinking: false

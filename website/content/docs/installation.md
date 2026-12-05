@@ -542,7 +542,9 @@ module is loaded locally:
 Copy the four files again after every `flutter_edge_ai_litertlm` upgrade: 1.13.0
 changed the bundle's API, and a copy from an earlier version fails
 `getActiveEmbedder()` with an `EmbeddingLoadException` that names
-`litert_embeddings.js`. These four files serve `.tflite` embedding models;
+`litert_embeddings.js`. 1.23.0 changed it again (WebGPU at fp32): a copy from
+1.20.0 to 1.22.2 loads without an error and returns NaN or zero vectors on
+WebGPU. These four files serve `.tflite` embedding models;
 EmbeddingGemma 2 `.litertlm` embedders (flutter_edge_ai_litertlm 1.13.1+) need
 none of them, only the `@litert-lm/core` module script above
 (`window.litertLm = m;`).

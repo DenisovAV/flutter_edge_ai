@@ -113,6 +113,7 @@ final chat = await model.openChat(maxOutputTokens: 100);        // reply cap
 
 - **Large models (>2GB):** use `WebStorageMode.streaming` (OPFS) to bypass the ~2 GB blob limit. Check support with `await FlutterEdgeAi.isStreamingSupported()`. See [Installation → web storage](/docs/installation#2-initialize-flutter-edge-ai).
 - **Storage modes:** `cacheApi` (default, persists across restarts, <2GB), `streaming` (OPFS, large models, requires Chrome 86+/Edge 86+/Safari 15.2+), `none` (ephemeral, testing only).
+- **Web `.tflite` embeddings are all zeros or NaN on WebGPU:** the app's `web/litert_embeddings.js` is a copy from `flutter_edge_ai_litertlm` 1.20.0 to 1.22.2 (LiteRT.js 2.6.0 at fp16). Copy the four files from 1.23.0 and rebuild the index; see [Migration](/docs/migration).
 
 ### LiteRT-LM on web (early preview)
 

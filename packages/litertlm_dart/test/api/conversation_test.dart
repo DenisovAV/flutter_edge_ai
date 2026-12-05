@@ -2,6 +2,7 @@
 // ends, the two ways to stop it, and the errors it ends with.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:litertlm_dart/internal_io.dart';
 import 'package:litertlm_dart/litertlm_dart.dart';
@@ -111,6 +112,60 @@ void main() {
             Content.toolResponse('f', {'ok': true}),
           ]),
         )
+        .drain<void>();
+    await Future<void>.delayed(Duration.zero);
+    expect(handle.messages, hasLength(1));
+    handle.sends.single.finished();
+    await reply;
+  });
+
+  test('an image or audio part on an engine that loaded no encoder for it is '
+      'refused before anything is sent; with the encoder it goes', () async {
+    final handle = _Handle();
+    final image = Content.imageBytes(Uint8List.fromList([1, 2, 3]));
+    final audio = Content.audioBytes(Uint8List.fromList([4, 5, 6]));
+    final cases = [
+      (
+        'vision encoder',
+        Message(role: Role.user, contents: [image, const Content.text('?')]),
+        conversationForTest(handle, visionLoaded: false),
+      ),
+      (
+        'audio encoder',
+        Message(role: Role.user, contents: [audio, const Content.text('?')]),
+        conversationForTest(handle, audioLoaded: false),
+      ),
+      (
+        'vision encoder',
+        Message(role: Role.user, contents: [const Content.imageFile('/x.jpg')]),
+        conversationForTest(handle, visionLoaded: false),
+      ),
+      (
+        'audio encoder',
+        Message(role: Role.user, contents: [const Content.audioFile('/x.wav')]),
+        conversationForTest(handle, audioLoaded: false),
+      ),
+    ];
+    for (final (encoder, message, conversation) in cases) {
+      await expectLater(
+        conversation.sendMessageStream(message).drain<void>(),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => '${e.message}',
+            'message',
+            contains('This engine loaded no $encoder'),
+          ),
+        ),
+      );
+      await expectLater(
+        conversation.sendMessage(message),
+        throwsA(isA<UnsupportedError>()),
+      );
+    }
+    expect(handle.messages, isEmpty);
+    final loaded = conversationForTest(handle);
+    final reply = loaded
+        .sendMessageStream(Message(role: Role.user, contents: [image, audio]))
         .drain<void>();
     await Future<void>.delayed(Duration.zero);
     expect(handle.messages, hasLength(1));

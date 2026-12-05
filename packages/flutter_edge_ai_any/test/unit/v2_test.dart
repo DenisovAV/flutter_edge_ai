@@ -604,7 +604,8 @@ void main() {
     Matcher v1Refusal() => throwsA(
       isA<AnySyncException>()
           .having((e) => e.retryable, 'retryable', isFalse)
-          .having((e) => e.message, 'message', contains('0.1')),
+          .having((e) => e.message, 'message', contains('0.1'))
+          .having((e) => '$e', 'toString', startsWith('AnySyncException: ')),
     );
 
     test('the refusal comes before any install and writes nothing', () async {

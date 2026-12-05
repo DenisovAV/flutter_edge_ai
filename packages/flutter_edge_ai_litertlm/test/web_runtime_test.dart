@@ -42,6 +42,42 @@ void main() {
     );
   });
 
+  // @litertjs/core 2.6.0 compiles WebGPU in fp16 when the device has
+  // shader-f16, and EmbeddingGemma 300M and Gecko then embed to all-NaN or
+  // all-zero vectors without an error (google-ai-edge/LiteRT#12554). The
+  // source asks for fp32 (tool/web_build, `npm test` holds the source); this
+  // holds the file that ships, so a bundle rebuilt from an older source or
+  // copied from an older release fails here, not in a user's browser.
+  test('the shipped bundle compiles WebGPU at fp32', () {
+    // The file ships in the package (it is not in .pubignore), so a missing
+    // one is a broken package, not a reason to skip.
+    final bundle = File('web/litert_embeddings.js');
+    expect(
+      bundle.existsSync(),
+      isTrue,
+      reason: 'web/litert_embeddings.js is missing; run from the package root',
+    );
+    final source = bundle.readAsStringSync();
+    // One WebGPU compile in the bundle, and it is the fp32 one: a second
+    // `accelerator: "webgpu"` would be a compile this check does not cover.
+    expect(
+      RegExp(r'''accelerator:\s*["']webgpu["']''').allMatches(source),
+      hasLength(1),
+      reason: 'web/litert_embeddings.js must have exactly one WebGPU compile.',
+    );
+    final fp32WebGpu = RegExp(
+      r'''accelerator:\s*["']webgpu["'],\s*'''
+      r'''gpuOptions:\s*\{\s*precision:\s*["']fp32["']\s*\}''',
+    );
+    expect(
+      fp32WebGpu.allMatches(source),
+      hasLength(1),
+      reason:
+          'web/litert_embeddings.js must compile WebGPU with '
+          "gpuOptions: {precision: 'fp32'}; rebuild it from tool/web_build.",
+    );
+  });
+
   test('the default points at the pinned release', () {
     expect(
       LiteRtWebRuntime.wasmPath,

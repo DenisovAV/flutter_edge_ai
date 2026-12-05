@@ -1,3 +1,6 @@
+## Unreleased
+- Web: LiteRT.js embeddings run WebGPU at fp32; fp16 returned NaN or zero vectors (re-copy `litert_embeddings.js`).
+
 ## 1.22.2
 - Gemma 4 above 2,048 tokens runs float32 on the Android GPU too; `float16` keeps half precision.
 - On `litertlm_dart` 0.20.0+4 (`native-v0.20.0-a`): Android GPU no longer fails with "Invalid work group size" on Adreno 830 FP32 and Adreno 610.

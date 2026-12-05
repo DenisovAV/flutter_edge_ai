@@ -1,0 +1,178 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-01",
+  "host": "ios_arm64",
+  "device": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB",
+  "commit": "1d030ba3737f32f20875fe1191b679f76ffea78e",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.22.1",
+    "flutter_edge_ai_speech": "0.7.0"
+  },
+  "native": "d94c23c97f86fd2b30b597d2a9fdde08c526060457ac36a8b3b4fa77c7e6f680",
+  "log_sha256": "ed8cc6d285514d246716b743276543b1a57dc6b77df37eba7ecba956bda3fea2",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-740m/generic": {
+      "cpu": [
+        "combined inputs",
+        "golden audio vectors",
+        "text to audio retrieval"
+      ]
+    },
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "embeddinggemma-300m/seq256": {
+      "cpu": [
+        "embeds"
+      ]
+    },
+    "fastvlm-0.5b/generic": {
+      "cpu": [
+        "text",
+        "vision"
+      ],
+      "gpu": [
+        "text",
+        "vision"
+      ]
+    },
+    "functiongemma-270m-it/generic": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "gecko-110m-en/seq64-quant": {
+      "cpu": [
+        "embeds"
+      ]
+    },
+    "gemma-3-1b-it/q4-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "seeded sampling",
+        "text"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "structured output",
+        "text",
+        "thinking",
+        "tool call",
+        "tool call across sessions",
+        "vision"
+      ],
+      "gpu": [
+        "structured output",
+        "text",
+        "thinking",
+        "tool call",
+        "tool call across sessions"
+      ]
+    },
+    "inflect-nano-v2/bundle": {
+      "cpu": [
+        "synthesizes",
+        "synthesizes non-silent audio"
+      ]
+    },
+    "matcha-tts/bundle": {
+      "cpu": [
+        "skips a non-speech clause",
+        "synthesizes numbers",
+        "synthesizes oov words",
+        "synthesizes punctuation",
+        "synthesizes several clauses",
+        "synthesizes the golden pcm within 8 lsb",
+        "synthesizes within the golden tolerance"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes",
+        "transcribes the bundled clip"
+      ],
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "moonshine-tiny/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "parakeet-ctc-0.6b/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ],
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "phi-4-mini-reasoning/generic": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "qwen2.5-1.5b-instruct/q8-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "qwen3-tts-0.6b/bundle": {
+      "cpu": [
+        "synthesizes"
+      ]
+    },
+    "smollm3-3b/q4-block32-ekv4096": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "whisper-base/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "whisper-tiny/f32": {
+      "gpu": [
+        "transcribes per-call language",
+        "transcribes the bundled clip"
+      ],
+      "cpu": [
+        "transcribes per-call language",
+        "transcribes the bundled clip"
+      ]
+    },
+    "whisper-tiny/i8": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

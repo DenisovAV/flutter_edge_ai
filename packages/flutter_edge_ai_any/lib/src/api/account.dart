@@ -890,9 +890,25 @@ final class AnySyncAccount {
         // meanwhile may have written one. A 0.1 location of the same name is
         // not refused here: its 0.2 documents and manifests are deleted, its
         // 0.1 objects (which 0.2 does not read) stay.
-        final mans = await sdk(ragManifestsJob(sid, location.indexName));
-        for (final m in (mans['manifests'] as List? ?? const [])) {
-          await delete((m as Map)['id']! as String);
+        // Listed again until none is left: between two deletes, a merge
+        // may make a new winner manifest out of one not deleted yet.
+        for (var round = 0; ; round++) {
+          final mans = await sdk(ragManifestsJob(sid, location.indexName));
+          final ids = [
+            for (final m in (mans['manifests'] as List? ?? const []))
+              (m as Map)['id']! as String,
+          ];
+          if (ids.isEmpty || failures.isNotEmpty || notHere > 0) break;
+          if (round == 5) {
+            failures.add(
+              'manifests of ${location.indexName}: still ${ids.length} '
+              'after 5 rounds of deletes',
+            );
+            break;
+          }
+          for (final id in ids) {
+            await delete(id);
+          }
         }
         // A manifest whose tree is not here (NOT_FOUND) was not deleted
         // either: the location is not gone, the local files stay.

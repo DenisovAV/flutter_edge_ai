@@ -311,15 +311,14 @@ abstract class InferenceModel {
   /// native `.litertlm` bundle's sampler, an ONNX model's
   /// `genai_config.json`), otherwise from the family's published defaults
   /// ([SamplingParams.forModelType]), otherwise from [SamplingParams.fallback].
-  /// Engines that cannot take a value say so once, and two depart from this:
-  /// ONNX leaves unset fields to its config, and built-in AI sends
-  /// `temperature: 0.8, topK: 1`. Pass `topK: 1` or `temperature: 0` for
-  /// greedy decoding. Native `.litertlm` takes each session's own values on
-  /// the CPU and the GPU from LiteRT-LM 0.20 (`flutter_edge_ai_litertlm`
-  /// 1.22.0) and decodes greedily on the NPU; on web `.litertlm`, and natively
-  /// before 0.20, the sampler is fixed by the engine's first generation
+  /// Engines that cannot take a value say so once, and three depart from
+  /// this: ONNX leaves unset fields to its config, built-in AI sends
+  /// `temperature: 0.8, topK: 1`, and `.litertlm` on the NPU decodes greedily.
+  /// Pass `topK: 1` or `temperature: 0` for greedy decoding. Native
+  /// `.litertlm` takes each session's own values on the CPU and the GPU; web
+  /// `.litertlm` keeps the sampler of the engine's first generation
   /// (LiteRT-LM#2080), so a later session with different values needs the
-  /// model reloaded.
+  /// model reloaded there.
   /// [loraPath] — optional path to LoRA model.
   /// [enableVisionModality] — enable vision modality for multimodal models.
   /// [enableAudioModality] — enable audio modality (e.g. Gemma 4 or Gemma 3n

@@ -702,10 +702,8 @@ class FlutterEdgeAi {
   /// anything is loaded. Open models share the engine cache directory
   /// [getActiveModel] uses, the native libraries the process loaded and the
   /// engine's process-wide settings (LiteRT-LM's log level). Each session on
-  /// a model takes its own sampling on the CPU and the GPU from LiteRT-LM 0.20
-  /// (`flutter_edge_ai_litertlm` 1.22.0); before it a model's sampler was
-  /// fixed by its first generation (LiteRT-LM#2080), so sessions sharing one
-  /// model should use the same sampling there.
+  /// a `.litertlm` model takes its own sampling on the CPU and the GPU; on the
+  /// NPU decoding is greedy whatever is passed.
   ///
   /// The parameters mean what they mean on [getActiveModel], with the same
   /// precedence over [defaults].

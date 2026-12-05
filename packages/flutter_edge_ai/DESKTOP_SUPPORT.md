@@ -411,25 +411,28 @@ Linux too.
 
 ### `randomSeed` / `temperature` / `topK` / `topP` — each session's own
 
-From `flutter_edge_ai_litertlm` 1.22.0 (`litertlm_dart` 0.20.0, LiteRT-LM 0.20,
-`native-v0.20.0`) every session on one engine gets its own sampler on the CPU
-and the GPU: [LiteRT-LM #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)
-no longer reproduces natively. Measured with one engine and sessions greedy →
-`topK: 40, randomSeed: 7` → the same → greedy, the seeded pair equal to each
-other and not to greedy, on macOS arm64 CPU and Metal, Linux x64 CPU and a
-Tesla T4, and Windows x64 CPU and an Arc B390 (D3D12); not measured on Linux
-arm64. On the NPU the executor decodes greedily whatever is sent, and an
-explicit sampler prints a warning.
+From `flutter_edge_ai_litertlm` 1.22.0 (LiteRT-LM 0.20, `native-v0.20.0`) every
+session on one engine gets its own sampler on the CPU and the GPU: [LiteRT-LM
+#2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080) no longer
+reproduces natively. Measured with one engine and sessions greedy → `topK: 40,
+randomSeed: 7` → the same → greedy, the seeded pair equal to each other and not
+to greedy, on macOS arm64 CPU and Metal, Linux x64 CPU and a Tesla T4, and
+Windows x64 CPU and an Arc B390 (D3D12); each conversation's own sampler was
+also measured on Android Adreno 830 and Mali-G715 (GPU and CPU). Not measured on
+iOS, Linux arm64, Android PowerVR or a GPU_ARTISAN bundle (`gpu_artisan: true`).
+On the NPU the executor decodes greedily whatever is sent, and an explicit
+sampler prints a warning.
 
 Up to `flutter_edge_ai_litertlm` 1.21.x (LiteRT-LM 0.19 and earlier) the first
 generation on an engine set the sampler, random state included, for every later
-session: closing and reloading the model was the way to change it. A warning
-said so once per loaded model when a later session asked for other values and
-either set was the caller's. The web runtime (`@litert-lm/core`) still behaves
-this way, and warns the same.
+session: closing and reloading the model was the way to change it, and from
+1.12.0 a warning said so once per loaded model when a later session asked for
+other values and either set was the caller's. Web `.litertlm` still keeps the
+sampler of the first generation and warns the same way (`@litert-lm/core` 0.20.0
+not re-measured).
 
-The retests live in `example/integration_test/sampler_baking_2080_test.dart`
-and `sampler_reverse_probe_test.dart`.
+The retest is `example/integration_test/sampler_baking_2080_test.dart`
+(`--dart-define=LATCH_BACKEND=gpu` for the GPU).
 
 ### Audio modality requires LiteRT-LM or llama.cpp models
 

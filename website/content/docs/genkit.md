@@ -194,10 +194,11 @@ alone.
 
 Leave `temperature`, `topK` and `topP` unset to get the model's own sampler: the
 one a `.litertlm` file ships, else the defaults its family publishes. Native
-`.litertlm` takes each request's own values (`flutter_edge_ai_litertlm`
-1.22.0, LiteRT-LM 0.20); on web `.litertlm` the first request after a model
-loads fixes the sampler for that loaded model (LiteRT-LM#2080), so a later
-request with different values needs the model reloaded.
+`.litertlm` takes each request's own values on the CPU and the GPU
+(`flutter_edge_ai_litertlm` 1.22.0, LiteRT-LM 0.20) and decodes greedily on the
+NPU; on web `.litertlm` the first request after a model loads fixes the sampler
+for that loaded model (LiteRT-LM#2080), so a later request with different values
+needs the model reloaded.
 
 Prefer Genkit's standard top-level parameter — `ai.generate(toolChoice: .none)`
 — which takes **precedence** over the `toolChoice` config field above (kept as a

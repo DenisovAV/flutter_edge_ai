@@ -120,18 +120,20 @@ else from the model family's defaults (`SamplingParams.forModelType`), else
 field by field. `topK: 1` or `temperature: 0` decodes greedily. Before core
 2.2.0 an unset `topK` was 1, so every session decoded greedily.
 
-- Natively, from 1.22.0 (LiteRT-LM 0.20), each session gets its own sampler,
-  seed included, on the CPU and the GPU: two sessions on one model with the
-  same values give the same answer to the same prompt, so vary `randomSeed`
-  for another one. Up to 1.21.x the sampler of an engine's first generation
-  stayed in effect for every later conversation
-  ([LiteRT-LM #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)).
+- Natively, from 1.22.0 (LiteRT-LM 0.20), each session gets its own sampler on
+  the CPU and the GPU. Measured on macOS arm64 CPU and Metal, Linux x64 CPU
+  and a Tesla T4, Windows x64 CPU and an Arc B390, and Android Adreno 830 and
+  Mali-G715; not measured on iOS, Linux arm64, Android PowerVR or a
+  GPU_ARTISAN bundle (`gpu_artisan: true`). Up to 1.21.x the sampler of an
+  engine's first generation, random state included, stayed in effect for every
+  later conversation ([LiteRT-LM
+  #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)).
 - On web the file's sampler is not read, so unset values come from the family
   defaults. The values you pass are applied; before 1.12.0 web dropped them.
-  `@litert-lm/core` still fixes the sampler at an engine's first generation:
-  set sampling before it, or close and reload the model to change it. A
-  warning says so once per loaded model when a later session asks for other
-  values and either set was yours.
+  The web engine still keeps the sampler of an engine's first generation
+  (`@litert-lm/core` 0.20.0 not re-measured): set sampling before it, or close
+  and reload the model to change it. A warning says so once per loaded model
+  when a later session asks for other values and either set was yours.
 - On the NPU decoding is greedy whatever you pass; a one-time warning says so
   when you set any value.
 

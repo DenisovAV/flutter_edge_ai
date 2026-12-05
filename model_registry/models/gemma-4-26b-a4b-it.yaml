@@ -33,6 +33,9 @@ variants:
 # (Google's library registers its own, statically linked).
 - slug: gpu
   file_type: litertlm
+  target:
+    gpu:
+      runtime: artisan
   file:
     repo: litert-community/gemma-4-26B-A4B-it-litert-lm
     revision: 47cb26910fef6709504358c0f8129ccd1175a4d7

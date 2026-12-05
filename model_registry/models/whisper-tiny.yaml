@@ -56,9 +56,10 @@ variants:
     sha256: 5796d1877d6bcc6e307d744bbfd3d1b99f8d517bbe59aa755dffbf0779a0a869
     size: 158197360
     install_filename: whisper_tiny_30s_f32_MediaTek_MT6877.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6877
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6877
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -75,9 +76,10 @@ variants:
     sha256: 0db6686f62bb7c473b1d30082703502138707c1da56408d7b49b0ffffd0bc430
     size: 155711828
     install_filename: whisper_tiny_30s_f32_MediaTek_MT6878.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6878
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6878
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -94,9 +96,10 @@ variants:
     sha256: 7522769c42180f98c176a232fa500bb34a1ac6e2bf6bcfa09801fcc19961f97e
     size: 158197360
     install_filename: whisper_tiny_30s_f32_MediaTek_MT6879.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6879
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6879
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -113,9 +116,10 @@ variants:
     sha256: 462ee83c1d5f58d7fde60de3efad489797f27e159662c772184b4c05f5ef62d9
     size: 155814356
     install_filename: whisper_tiny_30s_f32_MediaTek_MT6897.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6897
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6897
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -132,9 +136,10 @@ variants:
     sha256: 3902fd38bb485295c592b0c83edabf540b2e700ac0e0e22b92a55c3d0ee9bafe
     size: 155711828
     install_filename: whisper_tiny_30s_f32_MediaTek_MT6983.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6983
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6983
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -151,9 +156,10 @@ variants:
     sha256: 7a3b106d8e820c68967b1465141020b53aec379ac17b1c0c7fccfc99c5eaaa25
     size: 155711828
     install_filename: whisper_tiny_30s_f32_MediaTek_MT6985.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6985
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6985
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -170,9 +176,10 @@ variants:
     sha256: fcc46116d520b7514e1d423e740e9703d5893f9c455f49a7acd130ef1cf58796
     size: 155634208
     install_filename: whisper_tiny_30s_f32_MediaTek_MT6989.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6989
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6989
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -189,9 +196,10 @@ variants:
     sha256: 539386c03dcac03f1409d672a9805973f5afc93a6f1d0e0d808570d16d111aa9
     size: 155717804
     install_filename: whisper_tiny_30s_f32_MediaTek_MT6991.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6991
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6991
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -208,9 +216,10 @@ variants:
     sha256: 8b0d0267c6c874705eff82124cebb7cabd7a843e775973bf15c5f650a59efb26
     size: 155720152
     install_filename: whisper_tiny_30s_f32_MediaTek_MT6993.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6993
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6993
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -227,9 +236,10 @@ variants:
     sha256: 6128e86917d78aca67b1f4ed0dcbe866f0cc8329593e72bca38c94fa6bfc7603
     size: 155717804
     install_filename: whisper_tiny_30s_f32_MediaTek_MT8171.tflite
-  npu:
-    vendor: mediatek
-    soc: mt8171
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt8171
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -246,9 +256,10 @@ variants:
     sha256: 208de1204756eb158dd1f0db971e850ad44a537521e0ab7bad61053d5f154939
     size: 155711828
     install_filename: whisper_tiny_30s_f32_MediaTek_MT8188.tflite
-  npu:
-    vendor: mediatek
-    soc: mt8188
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt8188
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -265,9 +276,10 @@ variants:
     sha256: 948c2a1255e580506b619e704d22ea1c1415e17cc340c292a0b9cfc056d0b81f
     size: 155717804
     install_filename: whisper_tiny_30s_f32_MediaTek_MT8189.tflite
-  npu:
-    vendor: mediatek
-    soc: mt8189
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt8189
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -284,9 +296,10 @@ variants:
     sha256: 09115cde157641170fa80875456e07cfcdabcdfdb560478e0d601a4d550d2d0f
     size: 119933264
     install_filename: whisper_tiny_30s_f32_Qualcomm_SA8255.tflite
-  npu:
-    vendor: qualcomm
-    soc: SA8255
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SA8255
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -303,9 +316,10 @@ variants:
     sha256: 628844c285638c4cb948ee8a22bde86062c6bb4be50cd924c4d5a71843607f6d
     size: 118782288
     install_filename: whisper_tiny_30s_f32_Qualcomm_SA8295.tflite
-  npu:
-    vendor: qualcomm
-    soc: SA8295
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SA8295
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -322,9 +336,10 @@ variants:
     sha256: ff876f01485f7b0140b5061056e3847e35e1a67b25166e5be9f7a9dc5bd95cab
     size: 118831440
     install_filename: whisper_tiny_30s_f32_Qualcomm_SM8450.tflite
-  npu:
-    vendor: qualcomm
-    soc: SM8450
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8450
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -341,9 +356,10 @@ variants:
     sha256: c00cdd5ced2c12682754a89069e32dff3ca465e5aa648ec1d0b717330a8ee207
     size: 119949648
     install_filename: whisper_tiny_30s_f32_Qualcomm_SM8550.tflite
-  npu:
-    vendor: qualcomm
-    soc: SM8550
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8550
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -360,9 +376,10 @@ variants:
     sha256: e72a316010b502e9607f53ad76eb6097b445d1272272611203b8638af04336e0
     size: 119859536
     install_filename: whisper_tiny_30s_f32_Qualcomm_SM8650.tflite
-  npu:
-    vendor: qualcomm
-    soc: SM8650
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8650
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -379,9 +396,10 @@ variants:
     sha256: 6280afec96131a07a1af111684380bf1b6bfaf3fbba2001433e9205d3d887144
     size: 119916880
     install_filename: whisper_tiny_30s_f32_Qualcomm_SM8750.tflite
-  npu:
-    vendor: qualcomm
-    soc: SM8750
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8750
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af
@@ -398,9 +416,10 @@ variants:
     sha256: 67207435852ac403b90dcb60f57631526f528ceb88ff074993816c77a2f7e147
     size: 120109392
     install_filename: whisper_tiny_30s_f32_Qualcomm_SM8850.tflite
-  npu:
-    vendor: qualcomm
-    soc: SM8850
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8850
   tokenizer:
     repo: openai/whisper-tiny
     revision: 169d4a4341b33bc18d8881c4b69c2e104e1cc0af

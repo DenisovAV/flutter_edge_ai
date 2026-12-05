@@ -285,6 +285,28 @@ mark.
 | [SmolLM3 3B](/docs/registry#smollm3-3b) | 2.00–3.13&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
 | [SmolVLM2 500M](/docs/registry#smolvlm2-500m) | 361&nbsp;MB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
 | [TranslateGemma 4B](/docs/registry#translategemma-4b-it) | 2.01–3.92&nbsp;GB | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;🕓 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;⚪ |  | no |
+
+Builds that need a `litertlm_dart` user_define:
+
+- [FastVLM 0.5B](/docs/registry#fastvlm-0.5b) `npu-sm8750`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
+- [FastVLM 0.5B](/docs/registry#fastvlm-0.5b) `npu-sm8850`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
+- [Gemma 3 1B](/docs/registry#gemma-3-1b-it) `npu-mt6989`: Needs `hooks: user_defines: litertlm_dart: mediatek_npu: true`
+- [Gemma 3 1B](/docs/registry#gemma-3-1b-it) `npu-mt6991`: Needs `hooks: user_defines: litertlm_dart: mediatek_npu: true`
+- [Gemma 3 1B](/docs/registry#gemma-3-1b-it) `npu-mt6993`: Needs `hooks: user_defines: litertlm_dart: mediatek_npu: true`
+- [Gemma 3 1B](/docs/registry#gemma-3-1b-it) `npu-sm8850`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
+- [Gemma 3 1B](/docs/registry#gemma-3-1b-it) `npu-tensor-g5`: Needs `hooks: user_defines: litertlm_dart: google_tensor_npu: true`
+- [Gemma 3 1B](/docs/registry#gemma-3-1b-it) `npu-tensor-g6`: Needs `hooks: user_defines: litertlm_dart: google_tensor_npu: true`
+- [Gemma 3 270M](/docs/registry#gemma-3-270m-it) `npu-mt6991`: Needs `hooks: user_defines: litertlm_dart: mediatek_npu: true`
+- [Gemma 3 270M](/docs/registry#gemma-3-270m-it) `npu-mt6993`: Needs `hooks: user_defines: litertlm_dart: mediatek_npu: true`
+- [Gemma 3n E2B](/docs/registry#gemma-3n-e2b-it) `npu-mt6993`: Needs `hooks: user_defines: litertlm_dart: mediatek_npu: true`
+- [Gemma 4 26B A4B](/docs/registry#gemma-4-26b-a4b-it) `gpu`: Needs `hooks: user_defines: litertlm_dart: gpu_artisan: true`
+- [Gemma 4 E2B](/docs/registry#gemma-4-e2b-it) `gpu`: Needs `hooks: user_defines: litertlm_dart: gpu_artisan: true`
+- [Gemma 4 E2B](/docs/registry#gemma-4-e2b-it) `npu-tensor-g5`: Needs `hooks: user_defines: litertlm_dart: google_tensor_npu: true`
+- [Gemma 4 E2B](/docs/registry#gemma-4-e2b-it) `npu-tensor-g6`: Needs `hooks: user_defines: litertlm_dart: google_tensor_npu: true`
+- [Gemma 4 E2B](/docs/registry#gemma-4-e2b-it) `npu-qcs8275`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
+- [Gemma 4 E2B](/docs/registry#gemma-4-e2b-it) `npu-sm8750`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
+- [Gemma 4 E4B](/docs/registry#gemma-4-e4b-it) `gpu`: Needs `hooks: user_defines: litertlm_dart: gpu_artisan: true`
+- [Qwen3 0.6B](/docs/registry#qwen3-0.6b) `npu-mt6993`: Needs `hooks: user_defines: litertlm_dart: mediatek_npu: true`
 <!-- /registry:llm-platforms -->
 
 The Qwen3 0.6B build the catalog installs is

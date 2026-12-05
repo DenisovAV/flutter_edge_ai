@@ -32,6 +32,9 @@ variants:
   - gemma4_E4B_litertlm
 - slug: gpu
   file_type: litertlm
+  target:
+    gpu:
+      runtime: artisan
   file:
     repo: litert-community/gemma-4-E4B-it-litert-lm
     revision: 2eee7ac325f20eb8c9ac1d0e972f7c84663062da

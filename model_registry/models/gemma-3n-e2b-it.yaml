@@ -59,9 +59,10 @@ variants:
     size: 4330192896
     install_filename: gemma-3n-E2B-it-int4.mediatek.mt6993.litertlm
     gated: manual
-  npu:
-    vendor: mediatek
-    soc: mt6993
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6993
   fixed_max_tokens: 2048
   runtime:
     preferred_backend: npu

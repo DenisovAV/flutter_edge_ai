@@ -45,9 +45,10 @@ variants:
     size: 187654076
     install_filename: embeddinggemma-300M_seq256_mixed-precision.mediatek.mt6991__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: mediatek
-    soc: mt6991
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6991
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -70,9 +71,10 @@ variants:
     size: 176160768
     install_filename: embeddinggemma-300M_seq256_mixed-precision.mediatek.mt6993__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: mediatek
-    soc: mt6993
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6993
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -95,9 +97,10 @@ variants:
     size: 184412704
     install_filename: embeddinggemma-300M_seq256_mixed-precision.qualcomm.sm8550__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8550
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8550
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -120,9 +123,10 @@ variants:
     size: 184400416
     install_filename: embeddinggemma-300M_seq256_mixed-precision.qualcomm.sm8650__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8650
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8650
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -145,9 +149,10 @@ variants:
     size: 181676576
     install_filename: embeddinggemma-300M_seq256_mixed-precision.qualcomm.sm8750__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8750
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8750
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -170,9 +175,10 @@ variants:
     size: 181987872
     install_filename: embeddinggemma-300M_seq256_mixed-precision.qualcomm.sm8850__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8850
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8850
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -195,9 +201,10 @@ variants:
     size: 191474704
     install_filename: embeddinggemma-300M_seq256_mixed-precision.google.tensor_g5__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G5
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G5
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -220,9 +227,10 @@ variants:
     size: 201284320
     install_filename: embeddinggemma-300M_seq256_mixed-precision.google.tensor_g6__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G6
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G6
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -268,9 +276,10 @@ variants:
     size: 187803028
     install_filename: embeddinggemma-300M_seq512_mixed-precision.mediatek.mt6991__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: mediatek
-    soc: mt6991
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6991
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -293,9 +302,10 @@ variants:
     size: 183543612
     install_filename: embeddinggemma-300M_seq512_mixed-precision.mediatek.mt6993__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: mediatek
-    soc: mt6993
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6993
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -318,9 +328,10 @@ variants:
     size: 190290464
     install_filename: embeddinggemma-300M_seq512_mixed-precision.qualcomm.sm8550__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8550
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8550
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -343,9 +354,10 @@ variants:
     size: 190294560
     install_filename: embeddinggemma-300M_seq512_mixed-precision.qualcomm.sm8650__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8650
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8650
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -368,9 +380,10 @@ variants:
     size: 184363552
     install_filename: embeddinggemma-300M_seq512_mixed-precision.qualcomm.sm8750__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8750
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8750
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -393,9 +406,10 @@ variants:
     size: 184474144
     install_filename: embeddinggemma-300M_seq512_mixed-precision.qualcomm.sm8850__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8850
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8850
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -418,9 +432,10 @@ variants:
     size: 191971472
     install_filename: embeddinggemma-300M_seq512_mixed-precision.google.tensor_g5__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G5
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G5
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -443,9 +458,10 @@ variants:
     size: 201824480
     install_filename: embeddinggemma-300M_seq512_mixed-precision.google.tensor_g6__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G6
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G6
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -491,9 +507,10 @@ variants:
     size: 187525992
     install_filename: embeddinggemma-300M_seq1024_mixed-precision.mediatek.mt6991__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: mediatek
-    soc: mt6991
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6991
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -516,9 +533,10 @@ variants:
     size: 185540768
     install_filename: embeddinggemma-300M_seq1024_mixed-precision.mediatek.mt6993__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: mediatek
-    soc: mt6993
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6993
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -541,9 +559,10 @@ variants:
     size: 195254816
     install_filename: embeddinggemma-300M_seq1024_mixed-precision.qualcomm.sm8550__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8550
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8550
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -566,9 +585,10 @@ variants:
     size: 195361312
     install_filename: embeddinggemma-300M_seq1024_mixed-precision.qualcomm.sm8650__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8650
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8650
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -591,9 +611,10 @@ variants:
     size: 195271200
     install_filename: embeddinggemma-300M_seq1024_mixed-precision.qualcomm.sm8750__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8750
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8750
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -616,9 +637,10 @@ variants:
     size: 198740512
     install_filename: embeddinggemma-300M_seq1024_mixed-precision.qualcomm.sm8850__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8850
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8850
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -641,9 +663,10 @@ variants:
     size: 201603664
     install_filename: embeddinggemma-300M_seq1024_mixed-precision.google.tensor_g5__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G5
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G5
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -666,9 +689,10 @@ variants:
     size: 209530336
     install_filename: embeddinggemma-300M_seq1024_mixed-precision.google.tensor_g6__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G6
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G6
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -714,9 +738,10 @@ variants:
     size: 194214772
     install_filename: embeddinggemma-300M_seq2048_mixed-precision.mediatek.mt6991__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: mediatek
-    soc: mt6991
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6991
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -739,9 +764,10 @@ variants:
     size: 192133828
     install_filename: embeddinggemma-300M_seq2048_mixed-precision.mediatek.mt6993__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: mediatek
-    soc: mt6993
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6993
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -764,9 +790,10 @@ variants:
     size: 244877856
     install_filename: embeddinggemma-300M_seq2048_mixed-precision.qualcomm.sm8550__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8550
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8550
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -789,9 +816,10 @@ variants:
     size: 244771360
     install_filename: embeddinggemma-300M_seq2048_mixed-precision.qualcomm.sm8650__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8650
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8650
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -814,9 +842,10 @@ variants:
     size: 219793952
     install_filename: embeddinggemma-300M_seq2048_mixed-precision.qualcomm.sm8750__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8750
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8750
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -839,9 +868,10 @@ variants:
     size: 221776416
     install_filename: embeddinggemma-300M_seq2048_mixed-precision.qualcomm.sm8850__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: qualcomm
-    soc: SM8850
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8850
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -864,9 +894,10 @@ variants:
     size: 247708816
     install_filename: embeddinggemma-300M_seq2048_mixed-precision.google.tensor_g5__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G5
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G5
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7
@@ -889,9 +920,10 @@ variants:
     size: 252056544
     install_filename: embeddinggemma-300M_seq2048_mixed-precision.google.tensor_g6__rev-459f1d37fec9.tflite
     gated: auto
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G6
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G6
   tokenizer:
     repo: litert-community/embeddinggemma-300m
     revision: 459f1d37fec9635eb1730ebdbc219bfc3226c8e7

@@ -67,6 +67,7 @@
       "size": 1833451520,
       "url": "https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B/resolve/9fd875541bb0f277e4b3cefe7d9622c4c1de2fb5/DeepSeek-R1-Distill-Qwen-1.5B_multi-prefill-seq_q8_ekv4096.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -141,6 +142,7 @@
       "size": 484622336,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -223,10 +225,13 @@
       "size": 895008768,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_MediaTek_MT6991.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -246,10 +251,13 @@
       "size": 864681984,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_MediaTek_MT6993.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -269,9 +277,11 @@
       "size": 856410804,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Intel_PTL.litertlm"
      },
-     "npu": {
-      "vendor": "intel",
-      "soc": "PTL"
+     "target": {
+      "npu": {
+       "vendor": "intel",
+       "soc": "PTL"
+      }
      },
      "cells": {
       "windows_x64": {
@@ -292,10 +302,13 @@
       "size": 562888704,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Qualcomm_QCS8275.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "QCS8275"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "QCS8275"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -320,10 +333,13 @@
       "size": 562905088,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Qualcomm_SM8550.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -348,10 +364,13 @@
       "size": 562659328,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Qualcomm_SM8650.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -376,10 +395,13 @@
       "size": 543522816,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Qualcomm_SM8750.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -404,10 +426,13 @@
       "size": 559448064,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Qualcomm_SM8850.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -433,10 +458,13 @@
       "size": 657656500,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Google_Tensor_G5.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -456,10 +484,13 @@
       "size": 615713460,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/24d962e906c7d332c6428e71c9676855024569e2/embeddinggemma-2-740m_Google_Tensor_G6.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -491,6 +522,7 @@
       "size": 164626432,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -578,10 +610,13 @@
       "size": 416350208,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_MediaTek_MT6991.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -601,10 +636,13 @@
       "size": 385925120,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_MediaTek_MT6993.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -624,9 +662,11 @@
       "size": 316715544,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Intel_PTL.litertlm"
      },
-     "npu": {
-      "vendor": "intel",
-      "soc": "PTL"
+     "target": {
+      "npu": {
+       "vendor": "intel",
+       "soc": "PTL"
+      }
      },
      "cells": {
       "windows_x64": {
@@ -648,10 +688,13 @@
       "size": 208011264,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_QCS8275.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "QCS8275"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "QCS8275"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -677,10 +720,13 @@
       "size": 207896576,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8550.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -705,10 +751,13 @@
       "size": 207798272,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8650.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -735,10 +784,13 @@
       "size": 187596800,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8750.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -765,10 +817,13 @@
       "size": 202293248,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Qualcomm_SM8850.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -795,10 +850,13 @@
       "size": 166007264,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Google_Tensor_G5.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -818,10 +876,13 @@
       "size": 199532256,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/embeddinggemma-2-text-270m_Google_Tensor_G6.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -854,6 +915,7 @@
       "size": 387710976,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -941,10 +1003,13 @@
       "size": 798097408,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_MediaTek_MT6991.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -964,10 +1029,13 @@
       "size": 767770624,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_MediaTek_MT6993.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -987,9 +1055,11 @@
       "size": 752061108,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Intel_PTL.litertlm"
      },
-     "npu": {
-      "vendor": "intel",
-      "soc": "PTL"
+     "target": {
+      "npu": {
+       "vendor": "intel",
+       "soc": "PTL"
+      }
      },
      "cells": {
       "windows_x64": {
@@ -1010,10 +1080,13 @@
       "size": 465977344,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_QCS8275.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "QCS8275"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "QCS8275"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1039,10 +1112,13 @@
       "size": 465993728,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8550.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1067,10 +1143,13 @@
       "size": 465747968,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8650.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1097,10 +1176,13 @@
       "size": 446611456,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8750.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1127,10 +1209,13 @@
       "size": 462536704,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Qualcomm_SM8850.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1157,10 +1242,13 @@
       "size": 559418036,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Google_Tensor_G5.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1180,10 +1268,13 @@
       "size": 513166004,
       "url": "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/e301f74d5551b0c2641bd5cb4652a76239d5c5f8/embeddinggemma-2-text-vision-440m_Google_Tensor_G6.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1226,6 +1317,7 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/29888fcee3216acadc7e844906e5fe0d79a61875/sentencepiece.model",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -1318,10 +1410,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1352,10 +1447,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1386,10 +1484,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1426,10 +1527,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1466,10 +1570,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1506,10 +1613,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1546,10 +1656,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1580,10 +1693,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1614,6 +1730,7 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/29888fcee3216acadc7e844906e5fe0d79a61875/sentencepiece.model",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -1705,10 +1822,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1739,10 +1859,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1773,10 +1896,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1813,10 +1939,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1853,10 +1982,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1893,10 +2025,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1933,10 +2068,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -1967,10 +2105,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2001,6 +2142,7 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/29888fcee3216acadc7e844906e5fe0d79a61875/sentencepiece.model",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -2092,10 +2234,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2126,10 +2271,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2160,10 +2308,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2200,10 +2351,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2240,10 +2394,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2280,10 +2437,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2320,10 +2480,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2354,10 +2517,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2388,6 +2554,7 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/29888fcee3216acadc7e844906e5fe0d79a61875/sentencepiece.model",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -2479,10 +2646,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2513,10 +2683,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2547,10 +2720,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2587,10 +2763,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2627,10 +2806,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2667,10 +2849,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2707,10 +2892,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2741,10 +2929,13 @@
       "url": "https://huggingface.co/litert-community/embeddinggemma-300m/resolve/459f1d37fec9635eb1730ebdbc219bfc3226c8e7/sentencepiece.model",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -2777,6 +2968,7 @@
       "size": 1156342768,
       "url": "https://huggingface.co/litert-community/FastVLM-0.5B/resolve/460013246392191f8532e45e518576bb6513eace/FastVLM-0.5B.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -2850,10 +3042,13 @@
       "size": 943226880,
       "url": "https://huggingface.co/litert-community/FastVLM-0.5B/resolve/460013246392191f8532e45e518576bb6513eace/FastVLM-0.5B.qualcomm.sm8750.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -2879,10 +3074,13 @@
       "size": 942374912,
       "url": "https://huggingface.co/litert-community/FastVLM-0.5B/resolve/460013246392191f8532e45e518576bb6513eace/FastVLM-0.5B.qualcomm.sm8850.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -2920,6 +3118,7 @@
       "size": 284426240,
       "url": "https://huggingface.co/sasha-denisov/functiongemma-flutter-gemma-demo/resolve/8ec9e7e36db12e8ca040b4b28263fdb793943996/functiongemma-flutter_q8_ekv1024.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -2994,6 +3193,7 @@
       "size": 284426240,
       "url": "https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/5576af584d75618cdf0cd07b5e79c6fd9ac0ace5/functiongemma-270M-it.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -3096,6 +3296,7 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -3186,6 +3387,7 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -3275,6 +3477,7 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -3364,6 +3567,7 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -3448,6 +3652,7 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -3532,6 +3737,7 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -3616,6 +3822,7 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -3700,6 +3907,7 @@
       "size": 794346,
       "url": "https://huggingface.co/litert-community/Gecko-110m-en/resolve/61a0d0c2cdc9b4f2c1727e63acb7ad86e68508c2/sentencepiece.model"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -3789,6 +3997,7 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -3868,10 +4077,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6989"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6989"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -3894,10 +4106,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q4_ekv1280_mt6991.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -3919,10 +4134,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q4_ekv1280_mt6993.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -3944,10 +4162,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q4_ekv1280_sm8850.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -3975,10 +4196,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q8_ekv1280_Google_Tensor_G5.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -4000,10 +4224,13 @@
       "url": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_q8_ekv1280_Google_Tensor_G6.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "fixed_max_tokens": 1280,
      "cells": {
       "android_arm64": {
@@ -4037,6 +4264,7 @@
       "url": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.litertlm",
       "gated": "auto"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4103,10 +4331,13 @@
       "url": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.mediatek.mt6991.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -4128,10 +4359,13 @@
       "url": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.mediatek.mt6993.litertlm",
       "gated": "auto"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -4165,6 +4399,7 @@
       "url": "https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/resolve/c03b6f60b8da6c5400b6838a2cf26420f80c0a01/gemma-3n-E2B-it-int4.litertlm",
       "gated": "manual"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4239,6 +4474,7 @@
       "url": "https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/resolve/c03b6f60b8da6c5400b6838a2cf26420f80c0a01/gemma-3n-E2B-it-int4-Web.litertlm",
       "gated": "manual"
      },
+     "target": "generic",
      "web_bundle": true,
      "cells": {
       "web": {
@@ -4261,10 +4497,13 @@
       "url": "https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/resolve/c03b6f60b8da6c5400b6838a2cf26420f80c0a01/gemma-3n-E2B-it-int4.mediatek.mt6993.litertlm",
       "gated": "manual"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 2048,
      "cells": {
       "android_arm64": {
@@ -4298,6 +4537,7 @@
       "url": "https://huggingface.co/google/gemma-3n-E4B-it-litert-lm/resolve/297ed75955702dec3503e00c2c2ecbbf475300bc/gemma-3n-E4B-it-int4.litertlm",
       "gated": "manual"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4366,6 +4606,7 @@
       "url": "https://huggingface.co/google/gemma-3n-E4B-it-litert-lm/resolve/297ed75955702dec3503e00c2c2ecbbf475300bc/gemma-3n-E4B-it-int4-Web.litertlm",
       "gated": "manual"
      },
+     "target": "generic",
      "web_bundle": true,
      "cells": {
       "web": {
@@ -4399,6 +4640,12 @@
       "size": 16391646836,
       "url": "https://huggingface.co/litert-community/gemma-4-26B-A4B-it-litert-lm/resolve/47cb26910fef6709504358c0f8129ccd1175a4d7/gemma-4-26B-A4B-it-gpu.litertlm"
      },
+     "target": {
+      "gpu": {
+       "runtime": "artisan"
+      }
+     },
+     "user_define": "gpu_artisan",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4479,6 +4726,7 @@
       "size": 2588147712,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4563,6 +4811,12 @@
       "size": 2008432640,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it-gpu.litertlm"
      },
+     "target": {
+      "gpu": {
+       "runtime": "artisan"
+      }
+     },
+     "user_define": "gpu_artisan",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4632,6 +4886,7 @@
       "size": 2008432640,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it-web.litertlm"
      },
+     "target": "generic",
      "web_bundle": true,
      "cells": {
       "web": {
@@ -4654,6 +4909,7 @@
       "size": 2340870772,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/cccc664ea93091c52eeb7867ad4e5466357e14f3/gemma-4-E2B-it-gpu.litertlm"
      },
+     "target": "generic",
      "web_bundle": true,
      "cells": {
       "web": {
@@ -4675,10 +4931,13 @@
       "size": 3113545589,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_Google_Tensor_G5.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G5"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G5"
+      }
      },
+     "user_define": "google_tensor_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -4699,10 +4958,13 @@
       "size": 3313938293,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_Google_Tensor_G6.litertlm"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G6"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
      },
+     "user_define": "google_tensor_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -4725,9 +4987,11 @@
       "size": 2960506880,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_intel_LNL.litertlm"
      },
-     "npu": {
-      "vendor": "intel",
-      "soc": "LNL"
+     "target": {
+      "npu": {
+       "vendor": "intel",
+       "soc": "LNL"
+      }
      },
      "fixed_max_tokens": 4096,
      "cells": {
@@ -4751,9 +5015,11 @@
       "size": 2948333568,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_intel_PTL.litertlm"
      },
-     "npu": {
-      "vendor": "intel",
-      "soc": "PTL"
+     "target": {
+      "npu": {
+       "vendor": "intel",
+       "soc": "PTL"
+      }
      },
      "fixed_max_tokens": 4096,
      "cells": {
@@ -4777,10 +5043,13 @@
       "size": 3294593024,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_qualcomm_qcs8275.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "QCS8275"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "QCS8275"
+      }
      },
+     "user_define": "qualcomm_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -4807,10 +5076,13 @@
       "size": 3016294400,
       "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_qualcomm_sm8750.litertlm"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -4850,6 +5122,7 @@
       "size": 3659530240,
       "url": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/2eee7ac325f20eb8c9ac1d0e972f7c84663062da/gemma-4-E4B-it.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4917,6 +5190,12 @@
       "size": 2969059328,
       "url": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/2eee7ac325f20eb8c9ac1d0e972f7c84663062da/gemma-4-E4B-it-gpu.litertlm"
      },
+     "target": {
+      "gpu": {
+       "runtime": "artisan"
+      }
+     },
+     "user_define": "gpu_artisan",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -4985,6 +5264,7 @@
       "size": 2969059328,
       "url": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/2eee7ac325f20eb8c9ac1d0e972f7c84663062da/gemma-4-E4B-it-web.litertlm"
      },
+     "target": "generic",
      "web_bundle": true,
      "cells": {
       "web": {
@@ -5061,6 +5341,7 @@
        "url": "https://huggingface.co/litert-community/Matcha-TTS/resolve/ee32148115e2dd25913f70b1d71b587c73e0866e/g2p_meta.json"
       }
      ],
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5145,6 +5426,7 @@
       "size": 176756720,
       "url": "https://huggingface.co/litert-community/LFM2.5-230M/resolve/58f0603b4576964013c87bbd75124a358d48cd44/LFM2.5-230M_int4.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5212,6 +5494,7 @@
       "size": 266053344,
       "url": "https://huggingface.co/litert-community/LFM2.5-230M/resolve/58f0603b4576964013c87bbd75124a358d48cd44/LFM2.5-230M_int8.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5286,6 +5569,7 @@
       "size": 828590400,
       "url": "https://huggingface.co/litert-community/LLaVA-OneVision-0.5B/resolve/f7e470a3f4c9de3b980fbd845358eaa958c70c67/LLaVA-OneVision-0.5B.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5423,6 +5707,7 @@
        "url": "https://huggingface.co/litert-community/Matcha-TTS/resolve/6dd0418da3204f5704d7afb66722d795e84fcbe5/g2p_meta.json"
       }
      ],
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5516,6 +5801,7 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5607,6 +5893,7 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -5687,10 +5974,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6877"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6877"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -5719,10 +6009,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6878"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6878"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -5751,10 +6044,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6879"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6879"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -5783,10 +6079,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6897"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6897"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -5815,10 +6114,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6983"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6983"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -5847,10 +6149,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6985"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6985"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -5879,10 +6184,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6989"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6989"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -5911,10 +6219,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -5943,10 +6254,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -5975,10 +6289,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8171"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8171"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6007,10 +6324,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8188"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8188"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6039,10 +6359,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8189"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8189"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6071,10 +6394,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8255"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8255"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6109,10 +6435,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8295"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8295"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6147,10 +6476,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8450"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8450"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6185,10 +6517,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6223,10 +6558,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6261,10 +6599,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6299,10 +6640,13 @@
       "size": 1985534,
       "url": "https://huggingface.co/moonshine-ai/moonshine/resolve/48b4e427b587bcf67797a5be706d6ddc4a298149/ctranslate2/tiny/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6349,6 +6693,7 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -6433,6 +6778,7 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -6504,10 +6850,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6877"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6877"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6536,10 +6885,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6878"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6878"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6568,10 +6920,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6879"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6879"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6600,10 +6955,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6897"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6897"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6632,10 +6990,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6983"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6983"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6664,10 +7025,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6985"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6985"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6696,10 +7060,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6989"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6989"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6728,10 +7095,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6760,10 +7130,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6792,10 +7165,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8171"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8171"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6824,10 +7200,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8188"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8188"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6856,10 +7235,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8189"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8189"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6888,10 +7270,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8255"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8255"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6926,10 +7311,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8295"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8295"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -6964,10 +7352,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8450"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8450"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -7002,10 +7393,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -7040,10 +7434,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -7078,10 +7475,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -7116,10 +7516,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -7154,10 +7557,13 @@
       "size": 412363,
       "url": "https://huggingface.co/nvidia/parakeet-ctc-0.6b/resolve/ad09ba1cc62743fbc9814de5d2016fca9096485a/tokenizer.json"
      },
-     "npu": {
-      "vendor": "google-tensor",
-      "soc": "Tensor_G3"
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G3"
+      }
      },
+     "user_define": "google_tensor_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -7190,6 +7596,7 @@
       "size": 3910090752,
       "url": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/edafb1440931b748aeb7d0ae767109903d3d6d8d/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7267,6 +7674,7 @@
       "size": 2784187376,
       "url": "https://huggingface.co/litert-community/Phi-4-mini-reasoning/resolve/62a183af7b3d3d46f8df17dde9bf8381988bbf68/model.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7358,6 +7766,7 @@
       "size": 1783424544,
       "url": "https://huggingface.co/litert-community/Qwen2-VL-2B/resolve/98723e7d59acce5f56befd5c25164510e1fe790a/Qwen2-VL-2B.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7437,6 +7846,7 @@
       "size": 1597922856,
       "url": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7519,6 +7929,7 @@
       "size": 6182436864,
       "url": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_f32_ekv4096.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7593,6 +8004,7 @@
       "size": 344671744,
       "url": "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7660,6 +8072,7 @@
       "size": 613722264,
       "url": "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/Qwen3-0.6B.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7746,6 +8159,7 @@
       "size": 497516544,
       "url": "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/qwen3_0_6b_mixed_int4.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -7832,10 +8246,13 @@
       "size": 1202913280,
       "url": "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/Qwen3-0.6B.mediatek.mt6993.litertlm"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "fixed_max_tokens": 4096,
      "cells": {
       "android_arm64": {
@@ -7934,6 +8351,7 @@
        "url": "https://huggingface.co/litert-community/Qwen3-TTS-12Hz-0.6B-Base/resolve/5ad41057956abe19b6a3b78e677a0356ea606663/voices/demo_speaker.npy"
       }
      ],
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8015,6 +8433,7 @@
       "size": 2004633520,
       "url": "https://huggingface.co/litert-community/SmolLM3-3B/resolve/7621a4f099a00b0518e0a6e7c5628af08ab4184e/SmolLM3-3B_q4_block32_ekv4096.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8094,6 +8513,7 @@
       "size": 3125204208,
       "url": "https://huggingface.co/litert-community/SmolLM3-3B/resolve/7621a4f099a00b0518e0a6e7c5628af08ab4184e/SmolLM3-3B.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8168,6 +8588,7 @@
       "size": 360822960,
       "url": "https://huggingface.co/litert-community/SmolVLM2-500M/resolve/78a25681a0811230bfa3079504a717e9a4a139d1/SmolVLM2-500M.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8247,6 +8668,7 @@
       "size": 2011201536,
       "url": "https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized/resolve/a45b06a66177e5cbc6d95babe2f89c1df75c0219/artifacts/int4-generic/translategemma-4b-it-int4-generic.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8327,6 +8749,7 @@
       "size": 3920576512,
       "url": "https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized/resolve/a45b06a66177e5cbc6d95babe2f89c1df75c0219/artifacts/dynamic_int8-generic/translategemma-4b-it-dynamic_int8-generic.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8406,6 +8829,7 @@
       "size": 2757894128,
       "url": "https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized/resolve/a45b06a66177e5cbc6d95babe2f89c1df75c0219/artifacts/int4-multimodal/translategemma-4b-it-int4-multimodal.litertlm"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8500,6 +8924,7 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8570,6 +8995,7 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8662,6 +9088,7 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8752,6 +9179,7 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
+     "target": "generic",
      "cells": {
       "android_arm64": {
        "gpu": {
@@ -8832,10 +9260,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6877"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6877"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -8864,10 +9295,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6878"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6878"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -8896,10 +9330,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6879"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6879"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -8928,10 +9365,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6897"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6897"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -8960,10 +9400,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6983"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6983"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -8992,10 +9435,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6985"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6985"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9024,10 +9470,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6989"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6989"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9056,10 +9505,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6991"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6991"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9088,10 +9540,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt6993"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt6993"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9120,10 +9575,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8171"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8171"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9152,10 +9610,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8188"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8188"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9184,10 +9645,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "mediatek",
-      "soc": "mt8189"
+     "target": {
+      "npu": {
+       "vendor": "mediatek",
+       "soc": "mt8189"
+      }
      },
+     "user_define": "mediatek_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9216,10 +9680,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8255"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8255"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9254,10 +9721,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SA8295"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SA8295"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9292,10 +9762,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8450"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8450"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9330,10 +9803,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8550"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8550"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9368,10 +9844,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8650"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8650"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9406,10 +9885,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8750"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8750"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {
@@ -9444,10 +9926,13 @@
       "size": 2480466,
       "url": "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json"
      },
-     "npu": {
-      "vendor": "qualcomm",
-      "soc": "SM8850"
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
      },
+     "user_define": "qualcomm_npu",
      "cells": {
       "android_arm64": {
        "npu": {

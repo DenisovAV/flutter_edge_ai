@@ -21,6 +21,7 @@ import 'check.dart';
 import 'dart_names.dart';
 import 'evidence.dart';
 import 'pub_dev.dart';
+import 'target.dart';
 
 const backends = ['gpu', 'cpu', 'npu'];
 
@@ -717,7 +718,8 @@ String modelsJson(SiteInputs inputs, List<Entry> entries) {
                     for (final f in files.cast<Map<String, Object?>>())
                       artifact(f),
                   ],
-                if (v['npu'] != null) 'npu': v['npu'],
+                'target': targetOf(v),
+                if (userDefineOf(v) case final define?) 'user_define': define,
                 if (v['web_bundle'] == true) 'web_bundle': true,
                 if (v['fixed_max_tokens'] != null)
                   'fixed_max_tokens': v['fixed_max_tokens'],
@@ -830,8 +832,22 @@ List<String> _capabilitiesOf(Entry e, Map<String, Object?> v) {
 }
 
 /// The line that installs variant [slug] of [e] from its package's catalog.
+///
+/// A build that needs a `litertlm_dart` user_define says so in a trailing
+/// comment, so the copied line carries it.
 String installSnippet(Entry e, String slug) {
   final ref = '${dartMemberName(e.id)}.${dartMemberName(slug)}';
+  final variant = (e.data['variants']! as List)
+      .cast<Map<String, Object?>>()
+      .firstWhere((v) => v['slug'] == slug);
+  final needs = switch (userDefineOf(variant)) {
+    final define? => ' // ${needsUserDefine(define)}',
+    null => '',
+  };
+  return '${_installCall(e, ref)}$needs';
+}
+
+String _installCall(Entry e, String ref) {
   return switch (e.data['kind']) {
     'llm' =>
       'await FlutterEdgeAi.installModelFromCatalog(LiteRtLmModels.$ref).install();',
@@ -843,6 +859,11 @@ String installSnippet(Entry e, String slug) {
       'await FlutterEdgeAi.installTts().fromCatalog(LiteRtSpeechModels.$ref).install();',
   };
 }
+
+/// [needsUserDefine] as HTML: the define in `<code>`.
+String _needsHtml(String define) => _h(
+  needsUserDefine(define),
+).replaceFirstMapped(RegExp('`([^`]*)`'), (m) => '<code>${m[1]}</code>');
 
 /// [text] escaped for HTML text and double-quoted attribute values.
 String _h(Object? text) => '$text'
@@ -1111,6 +1132,7 @@ void _buildRow(
     if (v['npu'] case final Map npu)
       '<span class="rg-tag">NPU · ${_h(_vendorNames[npu['vendor']] ?? npu['vendor'])} '
           '${_h('${npu['soc']}'.replaceFirst('Tensor_', '').replaceAll('_', ' '))}</span>',
+    if (v['gpu_artisan'] == true) '<span class="rg-tag">GPU_ARTISAN</span>',
     if (v['web_bundle'] == true) '<span class="rg-tag">Web export</span>',
     if (v['fixed_max_tokens'] != null)
       '<span class="rg-tag">context ${v['fixed_max_tokens']}</span>',
@@ -1183,6 +1205,15 @@ void _buildRow(
       '<div><dt>NPU</dt><dd>${_h(_vendorNames[npu['vendor']] ?? npu['vendor'])}, '
       '<code>${_h(npu['soc'])}</code></dd></div>',
     );
+  }
+  if (v['gpu_artisan'] == true) {
+    w(
+      '<div><dt>GPU</dt><dd>GPU_ARTISAN: Google\'s prebuilt LiteRT-LM '
+      'library, the GPU only</dd></div>',
+    );
+  }
+  if (userDefineOf(v) case final define?) {
+    w('<div><dt>setup</dt><dd>${_needsHtml(define)}</dd></div>');
   }
   if (v['fixed_max_tokens'] != null) {
     w(
@@ -1374,6 +1405,25 @@ String llmPlatformsBlock(SiteInputs inputs, List<Entry> entries) {
     }
     row.write(' ${gated ? 'yes' : 'no'} |');
     out.writeln(row);
+  }
+  // The builds an app must opt into in its pubspec.
+  final needs = [
+    for (final e in entries)
+      if (e.data['kind'] == 'llm')
+        for (final v
+            in (e.data['variants']! as List).cast<Map<String, Object?>>())
+          if (v['withhold'] == null)
+            if (userDefineOf(v) case final define?)
+              '- [${e.data['display_name']}](/docs/registry#${e.id}) '
+                  '`${v['slug']}`: ${needsUserDefine(define)}',
+  ];
+  if (needs.isNotEmpty) {
+    out
+      ..writeln()
+      ..writeln('Builds that need a `litertlm_dart` user_define:')
+      ..writeln()
+      ..writeAll(needs, '\n')
+      ..writeln();
   }
   return out.toString().trimRight();
 }

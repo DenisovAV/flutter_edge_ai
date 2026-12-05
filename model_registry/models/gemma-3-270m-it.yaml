@@ -41,9 +41,10 @@ variants:
     size: 554467328
     install_filename: gemma3-270m-it-q8.mediatek.mt6991.litertlm
     gated: auto
-  npu:
-    vendor: mediatek
-    soc: mt6991
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6991
   fixed_max_tokens: 4096
   runtime:
     preferred_backend: npu
@@ -57,9 +58,10 @@ variants:
     size: 554663936
     install_filename: gemma3-270m-it-q8.mediatek.mt6993.litertlm
     gated: auto
-  npu:
-    vendor: mediatek
-    soc: mt6993
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6993
   fixed_max_tokens: 4096
   runtime:
     preferred_backend: npu

@@ -56,9 +56,10 @@ variants:
     sha256: aa89556f7f16ed4c98405f53e6d7335b9249191d644f12b814439d6cc735fe73
     size: 101947496
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT6877.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6877
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6877
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -75,9 +76,10 @@ variants:
     sha256: 955683ce3d968ba6e35cef741911d99e6981b21da6aa65928d7254f63345cbb0
     size: 98265852
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT6878.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6878
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6878
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -94,9 +96,10 @@ variants:
     sha256: f3cec70fbefc3c0995e3b64ba168531e8f1ac1bca3243889ac527ac60908ed90
     size: 101947496
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT6879.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6879
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6879
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -113,9 +116,10 @@ variants:
     sha256: 95d48832839473d145b31e1b2e404d691fd568fe2c3bc0bc9d30c4fbb8989db2
     size: 97534400
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT6897.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6897
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6897
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -132,9 +136,10 @@ variants:
     sha256: e0f359d0783191a97301e264d7e957310ccfff48ccee224b590334210471a06e
     size: 98265852
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT6983.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6983
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6983
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -151,9 +156,10 @@ variants:
     sha256: f11b1f48b48bd3969b50e384ee846a9f56045ab64e632e3cd237448b5fa2060f
     size: 98265852
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT6985.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6985
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6985
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -170,9 +176,10 @@ variants:
     sha256: 171723ab7a9256d971b3b22c1acd221e7d1836f041c104673c4b9ff9e724004d
     size: 97291772
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT6989.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6989
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6989
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -189,9 +196,10 @@ variants:
     sha256: 4dbff02824f8fc67853fb7003987e79fd6ac0ddcf42d0675394f8c99be0ed8a3
     size: 97548784
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT6991.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6991
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6991
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -208,9 +216,10 @@ variants:
     sha256: 2821a5f1ac1457d879c581ef5e88949eefcb20ef734b827d8f347bb502b0ad38
     size: 94990336
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT6993.tflite
-  npu:
-    vendor: mediatek
-    soc: mt6993
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt6993
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -227,9 +236,10 @@ variants:
     sha256: f65ad4e7d0d12e56748bfff2168b49bfec2eb3dc82ffe2d1801368eeab4a41ab
     size: 97548784
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT8171.tflite
-  npu:
-    vendor: mediatek
-    soc: mt8171
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt8171
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -246,9 +256,10 @@ variants:
     sha256: 9a0632e8b9004256e68d80b2ce760641cafaee1061847082f8a55c8f55daf093
     size: 98265852
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT8188.tflite
-  npu:
-    vendor: mediatek
-    soc: mt8188
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt8188
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -265,9 +276,10 @@ variants:
     sha256: 2b263c02ab3ebd3fec8a3253699f74af99b9eecaf990dd93bfec565fddb959cd
     size: 97548784
     install_filename: moonshine_tiny_5s_f32_MediaTek_MT8189.tflite
-  npu:
-    vendor: mediatek
-    soc: mt8189
+  target:
+    npu:
+      vendor: mediatek
+      soc: mt8189
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -284,9 +296,10 @@ variants:
     sha256: 3c44a69c9c767dc4fceaa37760c0044f85668119bb72ccdad90e07000d8c4e17
     size: 77371856
     install_filename: moonshine_tiny_5s_f32_Qualcomm_SA8255.tflite
-  npu:
-    vendor: qualcomm
-    soc: SA8255
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SA8255
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -303,9 +316,10 @@ variants:
     sha256: fca5c9a7a785bfae9c3934fb2ce4d9a426dedc6828c002b2f1074ab470ffde13
     size: 77183440
     install_filename: moonshine_tiny_5s_f32_Qualcomm_SA8295.tflite
-  npu:
-    vendor: qualcomm
-    soc: SA8295
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SA8295
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -322,9 +336,10 @@ variants:
     sha256: b366e09eec0480cd9205c87add3a16b6cbcc43b19e7148d93413160453e8f7bd
     size: 77208016
     install_filename: moonshine_tiny_5s_f32_Qualcomm_SM8450.tflite
-  npu:
-    vendor: qualcomm
-    soc: SM8450
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8450
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -341,9 +356,10 @@ variants:
     sha256: 14f47ef1267bd0cecd935f803271a723a3a95c27e574c216f483fc94eaebec75
     size: 77371856
     install_filename: moonshine_tiny_5s_f32_Qualcomm_SM8550.tflite
-  npu:
-    vendor: qualcomm
-    soc: SM8550
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8550
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -360,9 +376,10 @@ variants:
     sha256: 2d1081120e7cb51169bdbeba713d9e93eb8071219600bbb2cc11b5a84dc16fc6
     size: 77392336
     install_filename: moonshine_tiny_5s_f32_Qualcomm_SM8650.tflite
-  npu:
-    vendor: qualcomm
-    soc: SM8650
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8650
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -379,9 +396,10 @@ variants:
     sha256: d45a43cc7fa0daf80d7291b9ec1f290ba655ca5ca86a02f9ca1098ffb66afa0a
     size: 77421008
     install_filename: moonshine_tiny_5s_f32_Qualcomm_SM8750.tflite
-  npu:
-    vendor: qualcomm
-    soc: SM8750
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8750
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149
@@ -398,9 +416,10 @@ variants:
     sha256: b2b5ec846a354680cbc82d42e7f0d72d3bbb466b5ce22db65cca5725b3630b86
     size: 77588944
     install_filename: moonshine_tiny_5s_f32_Qualcomm_SM8850.tflite
-  npu:
-    vendor: qualcomm
-    soc: SM8850
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8850
   tokenizer:
     repo: moonshine-ai/moonshine
     revision: 48b4e427b587bcf67797a5be706d6ddc4a298149

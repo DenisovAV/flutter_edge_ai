@@ -47,6 +47,7 @@ Map<String, Object?> _llm() => {
     {
       'slug': 'generic',
       'file_type': 'litertlm',
+      'target': 'generic',
       'file': _artifact('tiny.litertlm'),
     },
     {
@@ -58,10 +59,20 @@ Map<String, Object?> _llm() => {
     {
       'slug': 'npu-sm8750',
       'file_type': 'litertlm',
-      'npu': {'vendor': 'qualcomm', 'soc': 'SM8750'},
+      'target': {
+        'npu': {'vendor': 'qualcomm', 'soc': 'SM8750'},
+      },
       'fixed_max_tokens': 1280,
       'runtime': {'preferred_backend': 'npu'},
       'file': _artifact('tiny_sm8750.litertlm', sha: _shaNpu),
+    },
+    {
+      'slug': 'gpu',
+      'file_type': 'litertlm',
+      'target': {
+        'gpu': {'runtime': 'artisan'},
+      },
+      'file': _artifact('tiny-gpu.litertlm', sha: _shaArtisan),
     },
   ],
 };
@@ -136,6 +147,8 @@ Map<String, Object?> _tts() => {
 
 const _shaNpu =
     'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
+const _shaArtisan =
+    'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd';
 
 /// What inspect_bundle_test.dart would read from [_llm]'s three files.
 Map<String, String> _llmFacts({
@@ -145,10 +158,18 @@ Map<String, String> _llmFacts({
     'npu_target': 'Qualcomm/SM8750',
     'kv_cache_length': 1280,
   },
+  Map<String, Object?> artisan = const {
+    'size': 1024,
+    'npu_target': null,
+    'sections': [
+      {'model_type': 'tf_lite_artisan_text_decoder'},
+    ],
+  },
 }) => {
   'derived/$_sha1.json': jsonEncode(generic),
   'derived/$_sha2.json': jsonEncode({'size': 1024, 'npu_target': null}),
   'derived/$_shaNpu.json': jsonEncode(npu),
+  'derived/$_shaArtisan.json': jsonEncode(artisan),
 };
 
 /// A registry in a temp dir; [entries] are written as models/<id>.yaml.
@@ -268,8 +289,90 @@ void main() {
       _with(_llm(), (e) => e['model_type'] = 'gemma'),
     ], '"gemma" is not one of');
     fails('an unknown NPU vendor', [
-      _with(_llm(), (e) => (_variant(e, 2)['npu'] as Map)['vendor'] = 'apple'),
+      _with(
+        _llm(),
+        (e) => ((_variant(e, 2)['target'] as Map)['npu'] as Map)['vendor'] =
+            'apple',
+      ),
     ], '"apple" is not one of');
+    // `target:` (target.dart): generic, {gpu: {runtime: artisan}} or
+    // {npu: {vendor, soc}}, and nothing else says it.
+    fails('a variant that writes npu: itself', [
+      _with(_llm(), (e) {
+        final v = _variant(e, 2);
+        v['npu'] = (v.remove('target') as Map)['npu'];
+      }),
+    ], 'npu: not a variant key; write `target: {npu: {vendor, soc}}`');
+    fails('a variant that writes gpu_artisan: itself', [
+      _with(_llm(), (e) {
+        _variant(e, 3)
+          ..remove('target')
+          ..['gpu_artisan'] = true;
+      }),
+    ], 'gpu_artisan: not a variant key');
+    fails('a bare target string', [
+      _with(_llm(), (e) => _variant(e, 3)['target'] = 'gpu_artisan'),
+    ], '"generic", {gpu: {runtime: artisan}} or {npu: {vendor, soc}}');
+    fails('a GPU runtime other than artisan', [
+      _with(
+        _llm(),
+        (e) => _variant(e, 3)['target'] = {
+          'gpu': {'runtime': 'metal'},
+        },
+      ),
+    ], 'target.gpu: needs exactly `runtime`, one of artisan');
+    fails('a GPU_ARTISAN target on a web bundle', [
+      _with(
+        _llm(),
+        (e) => _variant(e, 1)['target'] = {
+          'gpu': {'runtime': 'artisan'},
+        },
+      ),
+    ], 'a web bundle runs on @litert-lm/core, never on GPU_ARTISAN');
+    fails('a GPU_ARTISAN target on a file that is not .litertlm', [
+      _with(_llm(), (e) => _variant(e, 3)['file_type'] = 'task'),
+    ], 'GPU_ARTISAN loads a .litertlm bundle only');
+    fails('a GPU_ARTISAN target that prefers the CPU', [
+      _with(
+        _llm(),
+        (e) => _variant(e, 3)['runtime'] = {'preferred_backend': 'cpu'},
+      ),
+    ], 'a GPU_ARTISAN build runs on the GPU only; it prefers cpu');
+    fails('a GPU_ARTISAN target on an embedder', [
+      _with(
+        _embedder(),
+        (e) => _variant(e, 0)['target'] = {
+          'gpu': {'runtime': 'artisan'},
+        },
+      ),
+    ], 'target: only an LLM build has a GPU runtime target');
+    fails('an NPU target on a TTS model', [
+      _with(
+        _tts(),
+        (e) => _variant(e, 0)['target'] = {
+          'npu': {'vendor': 'qualcomm', 'soc': 'SM8750'},
+        },
+      ),
+    ], 'target: a tts build has no NPU target');
+    fails(
+      'a GPU_ARTISAN file without the target',
+      [_with(_llm(), (e) => _variant(e, 3).remove('target'))],
+      'the text model is a tf_lite_artisan_text_decoder; declare '
+          '`target: {gpu: {runtime: artisan}}`',
+      extraFiles: _llmFacts(),
+    );
+    fails(
+      'a GPU_ARTISAN target on a file without the artisan decoder',
+      [_llm()],
+      'declared GPU_ARTISAN, but the file has no tf_lite_artisan_text_decoder',
+      extraFiles: _llmFacts(artisan: const {'size': 1024, 'npu_target': null}),
+    );
+    fails('a generic build that prefers npu', [
+      _with(
+        _llm(),
+        (e) => _variant(e, 0)['runtime'] = {'preferred_backend': 'npu'},
+      ),
+    ], 'npu without an npu target');
     fails('a duplicate slug', [
       _with(_llm(), (e) => _variant(e, 1)['slug'] = 'generic'),
     ], 'duplicate "generic"');

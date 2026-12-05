@@ -32,6 +32,9 @@ variants:
   - gemma4_E2B_litertlm
 - slug: gpu
   file_type: litertlm
+  target:
+    gpu:
+      runtime: artisan
   file:
     repo: litert-community/gemma-4-E2B-it-litert-lm
     revision: b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1
@@ -98,9 +101,10 @@ variants:
     sha256: af1082986639ecde7db95d91be6fe54f8b6b458104734c5bafc204e69d6852dc
     size: 3113545589
     install_filename: gemma-4-E2B-it_Google_Tensor_G5.litertlm
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G5
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G5
   fixed_max_tokens: 4096
   runtime:
     preferred_backend: npu
@@ -113,9 +117,10 @@ variants:
     sha256: f86c7c19c736e9307267946edef58b0a45494a9127036d54d90dd6b7617c95b7
     size: 3313938293
     install_filename: gemma-4-E2B-it_Google_Tensor_G6.litertlm
-  npu:
-    vendor: google-tensor
-    soc: Tensor_G6
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G6
   fixed_max_tokens: 4096
   capabilities:
     image: true
@@ -136,9 +141,10 @@ variants:
     sha256: dacc900381bdc837696fc5deb1f3b7dbfe0854295dc3934564e1841086ab0383
     size: 2960506880
     install_filename: gemma-4-E2B-it_intel_LNL.litertlm
-  npu:
-    vendor: intel
-    soc: LNL
+  target:
+    npu:
+      vendor: intel
+      soc: LNL
   fixed_max_tokens: 4096
   capabilities:
     image: false
@@ -158,9 +164,10 @@ variants:
     sha256: 8c0877f721ff0c057a007b330bbf9f6ec4d0278e730f88db95f2252372c701e8
     size: 2948333568
     install_filename: gemma-4-E2B-it_intel_PTL.litertlm
-  npu:
-    vendor: intel
-    soc: PTL
+  target:
+    npu:
+      vendor: intel
+      soc: PTL
   fixed_max_tokens: 4096
   capabilities:
     image: false
@@ -180,9 +187,10 @@ variants:
     sha256: ebc103e548e76a34b8114a1dc1dd6d33a893c38add108d8bae8165b51f320f02
     size: 3294593024
     install_filename: gemma-4-E2B-it_qualcomm_qcs8275.litertlm
-  npu:
-    vendor: qualcomm
-    soc: QCS8275
+  target:
+    npu:
+      vendor: qualcomm
+      soc: QCS8275
   fixed_max_tokens: 4096
   runtime:
     preferred_backend: npu
@@ -195,9 +203,10 @@ variants:
     sha256: 41dd675fbe735b6029012b5576a5716bac614fd8156de0128db4c9dff3cebd4e
     size: 3016294400
     install_filename: gemma-4-E2B-it_qualcomm_sm8750.litertlm
-  npu:
-    vendor: qualcomm
-    soc: SM8750
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8750
   fixed_max_tokens: 4096
   runtime:
     preferred_backend: npu

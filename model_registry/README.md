@@ -75,11 +75,26 @@ variants:
     sha256: 41dd675f...       # the LFS oid at that revision
     size: 3016294400
     install_filename: gemma-4-E2B-it_qualcomm_sm8750.litertlm
-  npu: {vendor: qualcomm, soc: SM8750}   # as the compiler stamped it
+  target: {npu: {vendor: qualcomm, soc: SM8750}}   # as the compiler stamped it
   fixed_max_tokens: 4096      # the KV-cache length the build is compiled for
   runtime: {preferred_backend: npu}
   example: [gemma4_E2B_litertlm]   # the example enum values that install it
 ```
+
+`target` says what a build is compiled for:
+
+| `target` | The build | `litertlm_dart` user_define an app sets |
+|---|---|---|
+| `generic` (the default; leave it out) | CPU and GPU through `litertlm_dart`'s own library | none |
+| `{gpu: {runtime: artisan}}` | a text model only LiteRT-LM's GPU artisan executor runs (Google's prebuilt library, the GPU only); `runtime` names the GPU runtime, `artisan` the only one so far | `gpu_artisan: true` |
+| `{npu: {vendor, soc}}` | one NPU; `vendor` is `qualcomm`, `google-tensor`, `mediatek` or `intel`, `soc` as the compiler stamped it | `qualcomm_npu`, `google_tensor_npu` or `mediatek_npu: true`; none for `intel` |
+
+A GPU target is for a native `.litertlm` LLM that prefers `gpu`; an NPU
+target needs `preferred_backend: npu`, and only an NPU target may prefer it.
+The site prints the user_define on the variant's card, after its install
+snippet and on the models page; `models.json` carries `target` and
+`user_define`. The generated Dart catalog keeps `npuTarget` and
+`gpuArtisan`, both as before.
 
 Per kind:
 
@@ -138,7 +153,7 @@ added to an existing family follows the family's pattern:
 
 ## Facts read from the bytes
 
-The `npu` target, `fixed_max_tokens` and the container format are read from the
+The `target`, `fixed_max_tokens` and the container format are read from the
 file, not taken from its name. File names on Hugging Face follow no single
 pattern, and once a file named `tensor_g6` held a Tensor G5 build.
 
@@ -153,7 +168,8 @@ HF_TOKEN=<token, for gated repositories> \
 It runs the package's own readers over HTTP range requests (a few hundred
 kilobytes per file) and writes `derived/<sha256>.json` for each file:
 - the compiler's NPU stamp;
-- for a `.litertlm`, also its sections, `LlmMetadata.max_num_tokens` and the
+- for a `.litertlm`, also its sections (a `tf_lite_artisan_text_decoder` is
+  a GPU_ARTISAN build), `LlmMetadata.max_num_tokens` and the
   KV-cache length of its decode graph.
 
 ## Evidence
@@ -353,6 +369,14 @@ UPDATE_GOLDENS=1 flutter test test/catalog/litert_catalog_test.dart
 - a duplicate id or slug;
 - an NPU LLM build without `fixed_max_tokens`;
 - an NPU target or compiled context that the bytes contradict;
+- a `target` that is not `generic`, `{gpu: {runtime: artisan}}` or
+  `{npu: {vendor, soc}}`, or a variant that writes `npu:` or `gpu_artisan:`
+  itself;
+- a GPU_ARTISAN target the bytes contradict (a native file with a
+  `tf_lite_artisan_text_decoder` and no such target, or the target on a file
+  without one), on a web bundle, on a file that is not `.litertlm`, on a kind
+  other than an LLM, or on a variant that does not prefer `gpu`;
+- an NPU target on a TTS model;
 - a `.litertlm` or NPU file that was never read;
 - a native file that is not a LiteRT-LM container;
 - one install file name for two different files (names that differ only by

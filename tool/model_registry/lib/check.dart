@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import 'dart_names.dart';
+import 'target.dart';
 
 /// One broken rule, anchored to the file and the key path it was found at.
 final class Problem {
@@ -90,6 +91,10 @@ const _modelTypes = {
   'phi',
 };
 const _backends = {'cpu', 'gpu', 'npu'};
+
+/// The text model section only GPU_ARTISAN runs (generate.dart reads the
+/// same name).
+const _gpuArtisanSection = 'tf_lite_artisan_text_decoder';
 const _npuVendors = {'qualcomm', 'intel', 'google-tensor', 'mediatek'};
 const _sttTypes = {'moonshine', 'whisper', 'parakeet'};
 const _ttsTypes = {'matcha', 'qwen3', 'inflect'};
@@ -122,6 +127,7 @@ const _variantKeys = {
     'file',
     'web_bundle',
     'npu',
+    'gpu_artisan',
     'fixed_max_tokens',
     'capabilities',
     'runtime',
@@ -141,6 +147,10 @@ const _variantKeys = {
   'stt': {'file_type', 'file', 'tokenizer', 'npu'},
   'tts': {'files'},
 };
+
+/// The keys `target:` becomes (target.dart); a kind without one is refused
+/// at `target`, not as an unknown key.
+const _targetKeys = {'npu', 'gpu_artisan'};
 
 const _artifactKeys = {
   'repo',
@@ -204,6 +214,19 @@ CheckResult checkRegistry(Directory registryDir) {
     if (doc is! Map<String, Object?>) {
       problems.add(Problem(rel, '-', 'not a mapping'));
       continue;
+    }
+    // `target:` becomes the internal `npu` / `gpu_artisan` keys the rest of
+    // the tool reads (target.dart).
+    if (doc['variants'] case final List variants) {
+      for (final (i, v) in variants.indexed) {
+        if (v is Map<String, Object?>) {
+          normalizeTarget(
+            v,
+            '.variants[$i](${v['slug']})',
+            (where, message) => problems.add(Problem(rel, where, message)),
+          );
+        }
+      }
     }
     final entry = Entry(rel, doc);
     entries.add(entry);
@@ -344,11 +367,28 @@ void _checkDerived(
         problems.add(
           Problem(
             e.file,
-            '$where.npu',
+            '$where.target.npu',
             declared == null
                 ? 'the file is compiled for $stamp; declare that npu target'
                 : 'declared $declared, but the file is compiled for '
                       '${stamp ?? 'no NPU'}',
+          ),
+        );
+      }
+      final artisanBytes = (read['sections'] as List? ?? const []).any(
+        (s) => s is Map && s['model_type'] == _gpuArtisanSection,
+      );
+      if (v['web_bundle'] != true &&
+          artisanBytes != (v['gpu_artisan'] == true)) {
+        problems.add(
+          Problem(
+            e.file,
+            '$where.target',
+            artisanBytes
+                ? 'the text model is a $_gpuArtisanSection; declare '
+                      '`target: {gpu: {runtime: artisan}}`'
+                : 'declared GPU_ARTISAN, but the file has no '
+                      '$_gpuArtisanSection',
           ),
         );
       }
@@ -545,7 +585,21 @@ void _checkVariant(
   String package,
   Map<String, Object?> model,
 ) {
-  c.keys(where, v, {..._variantKeys['common']!, ..._variantKeys[kind]!});
+  final variantKeys = {..._variantKeys['common']!, ..._variantKeys[kind]!};
+  for (final key in _targetKeys) {
+    if (v.containsKey(key) && !variantKeys.contains(key)) {
+      c.error(
+        '$where.target',
+        key == 'npu'
+            ? 'a $kind build has no NPU target'
+            : 'only an LLM build has a GPU runtime target',
+      );
+    }
+  }
+  c.keys(where, {
+    for (final e in v.entries)
+      if (!_targetKeys.contains(e.key)) e.key: e.value,
+  }, variantKeys.difference(_targetKeys));
   final example = c.opt<List>(where, v, 'example');
   for (final x in example ?? const []) {
     if (x is! String) c.error('$where.example', 'entries must be strings');
@@ -597,21 +651,22 @@ void _checkVariant(
 
   final npu = c.opt<Map<String, Object?>>(where, v, 'npu');
   if (npu != null) {
-    c.keys('$where.npu', npu, {'vendor', 'soc'});
+    c.keys('$where.target.npu', npu, {'vendor', 'soc'});
     c.oneOf(
-      '$where.npu.vendor',
-      c.need<String>('$where.npu', npu, 'vendor'),
+      '$where.target.npu.vendor',
+      c.need<String>('$where.target.npu', npu, 'vendor'),
       _npuVendors,
     );
-    c.need<String>('$where.npu', npu, 'soc');
+    c.need<String>('$where.target.npu', npu, 'soc');
     if (v['web_bundle'] == true) {
-      c.error('$where.npu', 'a web bundle is never compiled for an NPU');
+      c.error('$where.target.npu', 'a web bundle is never compiled for an NPU');
     }
   }
   c.opt<bool>(where, v, 'web_bundle');
 
   switch (kind) {
     case 'llm':
+      if (v['gpu_artisan'] == true) _checkGpuArtisan(c, where, v, model);
       if (npu != null) {
         final fixed = v['fixed_max_tokens'];
         if (fixed == null) {
@@ -1243,3 +1298,33 @@ bool _never(String file) => false;
 
 /// A fence line: up to three spaces, then three or more ` or ~, then the rest.
 final _fence = RegExp(r'^ {0,3}(`{3,}|~{3,})(.*)$');
+
+/// `target: {gpu: {runtime: artisan}}`: a native `.litertlm` whose text model
+/// only GPU_ARTISAN runs, so the variant prefers the GPU.
+void _checkGpuArtisan(
+  _Ctx c,
+  String where,
+  Map<String, Object?> v,
+  Map<String, Object?> model,
+) {
+  if (v['web_bundle'] == true) {
+    c.error(
+      '$where.target.gpu',
+      'a web bundle runs on @litert-lm/core, never on GPU_ARTISAN',
+    );
+  }
+  if (v['file_type'] != 'litertlm') {
+    c.error('$where.target.gpu', 'GPU_ARTISAN loads a .litertlm bundle only');
+  }
+  final runtime = v['runtime'];
+  final modelRuntime = model['runtime'];
+  final backend =
+      (runtime is Map ? runtime['preferred_backend'] : null) ??
+      (modelRuntime is Map ? modelRuntime['preferred_backend'] : null);
+  if (backend != 'gpu') {
+    c.error(
+      '$where.runtime.preferred_backend',
+      'a GPU_ARTISAN build runs on the GPU only; it prefers ${backend ?? 'nothing'}',
+    );
+  }
+}

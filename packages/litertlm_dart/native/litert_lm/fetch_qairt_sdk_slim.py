@@ -16,8 +16,8 @@ that LITERT_QAIRT_SDK can point at:
 
 Usage: fetch_qairt_sdk_slim.py <out-dir> [--host aarch64-oe-linux-gcc11.2]
 
-The URL, build and archive size are LiteRT's pin at bf49eb62 (the LiteRT-LM
-v0.20.0 pin, third_party/qairt/workspace.bzl) and the hook's
+The URL, build and archive size are LiteRT's pin at 28e1e805 (the LiteRT-LM
+v0.20.1 pin, third_party/qairt/workspace.bzl) and the hook's
 (lib/src/hook/qairt_linux.dart, qairtBuild). Android uses its own release
 (qnnRuntimeVersion), so this BUILD may differ from it.
 A different total size in a range answer means a different file, and stops.
@@ -37,15 +37,15 @@ import sys
 import urllib.request
 import zlib
 
-BUILD = "2.51.1.261002"
+BUILD = "2.52.0.261104"
 URL = ("https://softwarecenter.qualcomm.com/api/download/software/sdks/"
        f"Qualcomm_AI_Runtime_Community/All/{BUILD}/v{BUILD}.zip")
-LENGTH = 2971039746
+LENGTH = 3036597557
 ROOT = f"qairt/{BUILD}/"
 # 222 headers + sdk.yaml + LICENSE.pdf + the two host libraries; the libraries
 # are the same bytes the hook pins (lib/src/hook/qairt_linux.dart).
 SLICE_FILES = 226
-SLICE_SHA256 = "bb0440cdb3d7dc2a74eaa915e93121a48ea3188662c4f57ac0e7a85343850adf"
+SLICE_SHA256 = "ee0bab438e18a2197119e5d93ae7f5338b0f5bb1ebf237cffa61912910cfc527"
 
 
 def ranged(url, start, end):

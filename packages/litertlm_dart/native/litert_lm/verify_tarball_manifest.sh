@@ -710,10 +710,11 @@ fi
 
 echo
 echo "==> Checking section 34 (OpenCL work groups) is in Android alone"
-# patch_c_api.sh section 34 is built into Android's libLiteRtLm (its delegate,
-# program-cache key suffix and create retry) and into nothing else: on another
-# platform the same delegate code would change the program-cache key of a
-# release meant to be unchanged. The markers are strings only that code holds.
+# patch_c_api.sh section 34 is built into Android's libLiteRtLm (its delegate
+# check, the |wgcheck2 program-cache suffix and the create retry) and into
+# nothing else: the check is OpenCL's, and on another platform the same
+# delegate code would only add a suffix nothing needs. The markers are strings
+# only that code holds.
 # Every file of a non-Android archive is read: there the delegate can live in
 # libLiteRt or an accelerator library, not in libLiteRtLm.
 wg_fail=0
@@ -725,7 +726,7 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from check_embedding_exports import find_main_library
 root, label = sys.argv[2], sys.argv[3]
-markers = (b"|wgcheck1", b"Creating the engine again")
+markers = (b"|wgcheck2", b"Creating the engine again")
 if label.startswith("litertlm-android_"):
     libraries = find_main_library(root)
     if len(libraries) != 1:
@@ -762,6 +763,72 @@ if [[ $wg_fail -eq 1 ]]; then
   echo
   echo "❌ SECTION 34 CHECK FAILED — Android must carry it and nothing else may."
   echo "   build_android.sh sets LITERTLM_KERNEL_WG_PATCH=1; no other build does."
+  exit 1
+fi
+
+echo
+echo "==> Checking section 38 (the computed GPU cache label) in every delegate binary"
+# patches/litert_gpu_cache_build_label.patch keys the GPU program cache and the
+# weight cache by the build (program_cache_label.py: the pins and a hash over
+# the patches that change generated code). The label is computed here again
+# from the same file patch_c_api.sh wrote it from, so a stale label, a binary
+# from another build or a delegate binary without the patch fails. Every
+# binary that holds the ML Drift delegate must carry it twice (program cache,
+# weight cache): libLiteRtLm on Android, iOS and macOS, the WebGPU accelerator
+# on Linux and Windows (both of Windows' names).
+if ! python3 - "$(dirname "$0")" "$align_tmp" <<'PYEOF_LABEL'
+import glob
+import os
+import sys
+sys.path.insert(0, sys.argv[1])
+from check_embedding_exports import find_main_library
+from program_cache_label import label
+checked = 0
+failed = False
+for root in sorted(glob.glob(os.path.join(sys.argv[2], "litertlm-*"))):
+    if not os.path.isdir(root):
+        continue
+    name = os.path.basename(root)
+    expected = label(name.startswith("litertlm-android_")).encode()
+    if name.startswith(("litertlm-android_", "litertlm-ios_", "litertlm-macos_")):
+        binaries = find_main_library(root)
+        if len(binaries) != 1:
+            print(f"  [FAIL] {name} — expected one libLiteRtLm, found {binaries}")
+            failed = True
+            continue
+    elif name.startswith("litertlm-linux_"):
+        binaries = [os.path.join(root, "libLiteRtWebGpuAccelerator.so")]
+    elif name.startswith("litertlm-windows_"):
+        binaries = [os.path.join(root, "LiteRtWebGpuAccelerator.dll"),
+                    os.path.join(root, "libLiteRtWebGpuAccelerator.dll")]
+    else:
+        print(f"  [FAIL] {name} — no rule for which binary holds the delegate")
+        failed = True
+        continue
+    for path in binaries:
+        if not os.path.isfile(path):
+            print(f"  [FAIL] {name} — {os.path.basename(path)} is missing")
+            failed = True
+            continue
+        count = open(path, "rb").read().count(expected)
+        if count < 2:
+            print(f"  [FAIL] {name} — {os.path.basename(path)} carries the label "
+                  f"{expected.decode()} {count} time(s), expected 2 (program and weight cache)")
+            failed = True
+            continue
+    checked += 1
+    if not failed:
+        print(f"  [ok]   {name} — {expected.decode()} in "
+              f"{', '.join(os.path.basename(p) for p in binaries)}")
+if checked == 0:
+    print("  [FAIL] no archive was checked")
+    failed = True
+print(f"  {checked} archive(s) checked")
+sys.exit(1 if failed else 0)
+PYEOF_LABEL
+then
+  echo
+  echo "❌ SECTION 38 CHECK FAILED — every delegate binary must carry this build's GPU cache label."
   exit 1
 fi
 

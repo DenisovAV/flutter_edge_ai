@@ -1,5 +1,5 @@
 diff --git a/c/conversation.cc b/c/conversation.cc
-index 1e1f23a4..42c2f74d 100644
+index 1e1f23a..42c2f74 100644
 --- a/c/conversation.cc
 +++ b/c/conversation.cc
 @@ -15,7 +15,9 @@
@@ -162,10 +162,22 @@ index 1e1f23a4..42c2f74d 100644
      LiteRtLmConversation* conversation) {
    if (!IsValidConversation(conversation)) {
 diff --git a/c/conversation.h b/c/conversation.h
-index 66f13601..71ca8cfa 100644
+index 66f1360..ee3d2e5 100644
 --- a/c/conversation.h
 +++ b/c/conversation.h
-@@ -674,6 +674,42 @@ LITERT_LM_C_API_EXPORT
+@@ -594,6 +594,11 @@ LiteRtLmStatusCode litert_lm_json_response_get_string(
+ //   stream from starting. Errors that occur after the stream has started are
+ //   reported through the callback.
+ //
++// flutter_edge_ai (section 16): the call waits for every task of the
++// conversation's session before it saves its turn-start checkpoint, so it
++// must not be made from this conversation's own stream callback: the wait
++// would last until Engine::kDefaultTimeout.
++//
+ // Added in version 0.1.0.
+ // Changed in version 1.0.0: returns LiteRtLmStatusCode and failures return a
+ // canonical LiteRtLmStatusCode instead of -1.
+@@ -674,6 +679,42 @@ LITERT_LM_C_API_EXPORT
  LiteRtLmStatusCode litert_lm_conversation_cancel_process(
      LiteRtLmConversation* conversation);
  
@@ -209,7 +221,7 @@ index 66f13601..71ca8cfa 100644
  // session to complete.
  //
 diff --git a/c/conversation_internal.h b/c/conversation_internal.h
-index 497b81a8..02f37142 100644
+index 497b81a..02f3714 100644
 --- a/c/conversation_internal.h
 +++ b/c/conversation_internal.h
 @@ -15,7 +15,9 @@
@@ -238,7 +250,7 @@ index 497b81a8..02f37142 100644
    // This field stores the result of the last call to
    // `litert_lm_conversation_render_message_to_string`. This ties the lifetime
 diff --git a/runtime/conversation/conversation.cc b/runtime/conversation/conversation.cc
-index 4dcd8e15..f1f1b227 100644
+index b142a40..ff9c107 100644
 --- a/runtime/conversation/conversation.cc
 +++ b/runtime/conversation/conversation.cc
 @@ -71,6 +71,9 @@ namespace litert::lm {
@@ -251,7 +263,7 @@ index 4dcd8e15..f1f1b227 100644
  constexpr absl::string_view kChannelContentCheckpoint =
      "channel_content_checkpoint";
  
-@@ -765,6 +768,11 @@ absl::Status Conversation::SendMessageAsync(
+@@ -777,6 +780,11 @@ absl::Status Conversation::SendMessageAsync(
    {
      absl::MutexLock lock(history_mutex_);  // NOLINT
      prev_is_appending_message = is_appending_message_;
@@ -263,7 +275,7 @@ index 4dcd8e15..f1f1b227 100644
    }
    ABSL_ASSIGN_OR_RETURN(std::string single_turn_text,
                          GetSingleTurnText(message, optional_args));
-@@ -971,7 +979,13 @@ absl::Status Conversation::SendMessageAsync(
+@@ -983,7 +991,13 @@ absl::Status Conversation::SendMessageAsync(
            CreateInternalCallback(
                *model_data_processor_, std::move(data_processor_args),
                config_.GetChannels(), std::move(wrapped_user_callback),
@@ -278,19 +290,17 @@ index 4dcd8e15..f1f1b227 100644
                open_channel_name, config_.return_error_on_max_tokens_reached(),
                config_.stream_tool_calls(),
                config_.stream_tool_calls_channel_name()));
-@@ -990,6 +1004,25 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1002,6 +1016,23 @@ absl::Status Conversation::SendMessageAsync(
      return absl::OkStatus();
    }
  
 +  // flutter_edge_ai section 16: the step RewindCancelledTurn() returns to.
-+  // SaveCheckpoint reads the step on this thread, and since v0.20.0 the
-+  // previous turn's channel-content refill runs in the background after its
-+  // completion was reported, so wait for it first, as upstream does before its
-+  // own pre-prefill checkpoint above. Not fatal: a turn without the checkpoint
-+  // runs as before and cannot be rewound.
-+  absl::Status saved = config_.filter_channel_content_from_kv_cache()
-+                           ? session_->WaitUntilDone()
-+                           : absl::OkStatus();
++  // SaveCheckpoint reads the step on this thread, so wait for every task of
++  // the session first (since v0.20.0 the previous turn's channel-content refill
++  // runs in the background after its completion was reported), as upstream
++  // does before each synchronous save. Not fatal: a turn without the
++  // checkpoint runs as before and cannot be rewound.
++  absl::Status saved = session_->WaitUntilDone();
 +  if (saved.ok()) saved = session_->SaveCheckpoint(kTurnStartCheckpoint);
 +  if (saved.ok()) {
 +    absl::MutexLock lock(history_mutex_);
@@ -304,7 +314,7 @@ index 4dcd8e15..f1f1b227 100644
    ABSL_ASSIGN_OR_RETURN(
        auto prefill_task_controller,
        session_->RunPrefillAsync(
-@@ -1086,6 +1119,108 @@ absl::Status Conversation::RunTextScoringAsync(
+@@ -1098,6 +1129,108 @@ absl::Status Conversation::RunTextScoringAsync(
    return absl::OkStatus();
  }
  
@@ -414,10 +424,10 @@ index 4dcd8e15..f1f1b227 100644
    // Do NOT wait for in-flight session tasks here. Clients call this from
    // inside `SendMessageAsync` callbacks (e.g. on the final message), which run
 diff --git a/runtime/conversation/conversation.h b/runtime/conversation/conversation.h
-index 986fa1a6..a202c381 100644
+index eff8c72..aa3c48a 100644
 --- a/runtime/conversation/conversation.h
 +++ b/runtime/conversation/conversation.h
-@@ -688,6 +688,28 @@ class Conversation {
+@@ -691,6 +691,28 @@ class Conversation {
    // on the same Conversation will fail.
    void CancelProcess();
  
@@ -446,7 +456,7 @@ index 986fa1a6..a202c381 100644
    // Clones the conversation. The cloned conversation will be independent of the
    // original conversation, including the history, state, etc.
    //
-@@ -865,6 +887,22 @@ class Conversation {
+@@ -868,6 +890,22 @@ class Conversation {
        std::vector<std::unique_ptr<Engine::Session::TaskController>>>
        task_controllers_ ABSL_GUARDED_BY(task_controllers_mutex_);
  

@@ -11,7 +11,7 @@
 #
 # Usage:
 #   ./build_android.sh [ref]
-#   ./build_android.sh 95df4c2a       # v0.20.0 (the default)
+#   ./build_android.sh 12e5b654       # v0.20.1 (the default)
 #   ./build_android.sh v0.11.0        # WARNING: v0.11.0 prebuilt accelerators
 #                                     # are ABI-incompatible with libLiteRtLm
 #                                     # rebuilt from v0.11.0 source. Use 032334d
@@ -23,7 +23,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PREBUILT_DIR="$SCRIPT_DIR/prebuilt/android_arm64"
 LITERT_LM_DIR="${LITERT_LM_DIR:-/tmp/LiteRT-LM}"
-DEFAULT_REF="95df4c2a932b4917ace66fcfef6c154e8d2a6699"   # v0.20.0
+DEFAULT_REF="12e5b6543934ee7a8707dbf8b8093dd232ce52d9"   # v0.20.1
 VERSION="${1:-}"
 
 # Resolve Android NDK — prefer ANDROID_NDK_HOME env, else newest under
@@ -180,7 +180,7 @@ echo "  GPU accelerator: OpenCL only"
 # Section 34 compiled in: the program-cache key suffix and the create retry.
 # The positive test on the file itself (no pipe: SIGPIPE under pipefail): a
 # missing or unreadable file fails it too.
-for marker in '|wgcheck1' 'Creating the engine again'; do
+for marker in '|wgcheck2' 'Creating the engine again'; do
   if ! LC_ALL=C grep -q -a -F "$marker" "$PREBUILT_DIR/libLiteRtLm.so"; then
     echo "ERROR: libLiteRtLm.so lacks '$marker': patch_c_api.sh section 34 did not compile in" >&2
     exit 1

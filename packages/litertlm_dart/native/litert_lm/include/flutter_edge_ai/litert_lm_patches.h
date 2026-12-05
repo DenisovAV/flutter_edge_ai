@@ -1,7 +1,8 @@
 // Declarations patch_c_api.sh adds to LiteRT-LM's C API: sections 4b and 4c
 // (engine settings) in `c/engine.h`, sections 16 and 23 (the stopped-turn
 // rewind and the turn-end record) in `c/conversation.h`. Copied from the
-// patched tree at LiteRT-LM 95df4c2a (v0.20.0); section 14's two response
+// patched tree at LiteRT-LM 12e5b654 (v0.20.1; the same as at 95df4c2a,
+// v0.20.0); section 14's two response
 // getters stay in `c/embedding_engine.h`, as before. The bindings are
 // generated from upstream's headers plus this one, so `include/c/` stays
 // upstream's own and a pin bump that makes one of these upstream's shows.
@@ -46,9 +47,14 @@ LITERT_LM_C_API_EXPORT
 LiteRtLmStatusCode litert_lm_engine_settings_set_use_hw_ple_for_npu(
     LiteRtLmEngineSettings* settings, bool value);
 
-// Lowers the GPU inference context priority (OpenCL kLow) so on-device GPU
-// prefill/decode does not starve the host UI compositor (#364). GPU-only;
-// a no-op on backends whose delegate ignores context priority.
+// Sets the ML Drift GPU priority to low. Only OpenCL (Android) reads it: on a
+// driver with cl_qcom_perf_hint / cl_qcom_priority_hint (Adreno) the context
+// gets the low performance and low priority hints (a lower performance
+// level requested from the driver); elsewhere with cl_khr_priority_hints the command
+// queue gets CL_QUEUE_PRIORITY_LOW_KHR, except on PowerVR, where it could hang
+// inference. It reorders submissions between contexts and does not preempt a
+// running dispatch; Metal and WebGPU ignore it. The Dart client does not set
+// it (more jank and a later first token on Adreno, #364).
 LITERT_LM_C_API_EXPORT
 LiteRtLmStatusCode litert_lm_engine_settings_set_gpu_context_low_priority(
     LiteRtLmEngineSettings* settings, bool value);

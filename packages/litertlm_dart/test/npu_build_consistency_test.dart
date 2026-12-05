@@ -201,11 +201,15 @@ void main() {
 
   test('the OpenVINO release the Windows workflows require is the one the '
       'LiteRT pin builds against', () {
-    // From LiteRT-LM v0.19.0 the LiteRT pin (dcb657e8) carries OpenVINO
-    // 2026.4.1 itself (third_party/intel_openvino/openvino_version.bzl:
-    // OPENVINO_PEP440_VERSION and the windows archive's build number), so our
-    // backport patch is gone. Re-read that file when the pin moves.
-    const pinRelease = '2026.4.1-22982';
+    // The LiteRT pin names the OpenVINO build in
+    // third_party/intel_openvino/openvino_version.bzl (OPENVINO_PEP440_VERSION
+    // and the windows archive's build number): 2026.4.1-22982 at LiteRT-LM
+    // v0.19.0 to v0.20.0, the 2026.5.0 pre-release (rc1) at v0.20.1 (LiteRT
+    // 28e1e805, e824c17401): openvino_version.bzl names only
+    // 2026.5.0.dev20261106; the build number 23816 is the one the windows
+    // archive's runtime/version.txt carries (2026.5.0-23816-92096e1c255),
+    // which is what the workflows compare. Re-read both when the pin moves.
+    const pinRelease = '2026.5.0-23816';
     for (final workflow in _windowsWorkflows) {
       expect(
         _workflow(workflow),

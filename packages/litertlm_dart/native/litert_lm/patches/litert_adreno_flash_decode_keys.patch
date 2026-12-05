@@ -3,9 +3,10 @@ work item on Adreno OpenCL", verbatim (`git show --format= 95d3d567b`).
 patch_c_api.sh section 10b adds it to the litert archive.
 Gemma 4 at float32 on Adreno 830 failed at the first decode with OpenCL
 "Invalid work group size: {64, 4, 1}" (Galaxy S25 Ultra, 2026-11-18). The fix
-is ML Drift e420a73d9 (in the v0.20.0 ML Drift pin) + LiteRT b2008e798 (in the
-LiteRT pin bf49eb62) + this commit, which is not in bf49eb62. Drop this patch
-once the LiteRT pin contains 95d3d567b.
+is ML Drift e420a73d9 (patch_c_api.sh section 37 on the v0.20.1 ML Drift pin
+1b18771f) + LiteRT b2008e798 (in the LiteRT pins bf49eb62 and 28e1e805) + this
+commit, which is in neither (28e1e805 forked before it). Drop this patch once
+the LiteRT pin contains 95d3d567b.
 
 diff --git a/ml_drift_delegate/delegate/composite/sdpa_transposed_kernel.cc b/ml_drift_delegate/delegate/composite/sdpa_transposed_kernel.cc
 index 189344e9b..0439413ed 100644

@@ -1,0 +1,45 @@
+flutter_edge_ai (patch_c_api.sh section 38): the GPU program-cache key and the
+weight-cache identifier name the build that generated the kernels and
+converted the weights: the ML Drift, LiteRT and LiteRT-LM refs and a hash over
+our ML Drift patches and the LiteRT patches that change generated code
+(program_cache_label.py; Android's label also covers section 34). An app
+upgraded across any of them rebuilds its GPU caches once instead of restoring
+another build's kernels or weights. Every platform. patch_c_api.sh writes the
+label in place of the two placeholders below when it queues this patch;
+nobody edits it by hand. Cost: one cold compile and weight conversion on the
+first load after an upgrade, and one more set of entries in the append-only
+program-cache file.
+
+diff --git a/ml_drift_delegate/delegate/delegate_kernel.cc b/ml_drift_delegate/delegate/delegate_kernel.cc
+index 2d6bdfab..98f5625f 100644
+--- a/ml_drift_delegate/delegate/delegate_kernel.cc
++++ b/ml_drift_delegate/delegate/delegate_kernel.cc
+@@ -855,6 +855,10 @@ std::string DelegateKernel::ComputeOptionsFingerprint() const {
+        delegate_data_->options->litert_external_tensor_patterns) {
+     absl::StrAppend(&options_fingerprint, "|", pattern);
+   }
++  // flutter_edge_ai (patch_c_api.sh section 38): the build that generated an
++  // entry's kernels (ML Drift and LiteRT refs, the codegen patches on them).
++  // An entry written by another build is not looked up at all.
++  absl::StrAppend(&options_fingerprint, "|@FLUTTER_EDGE_AI_GPU_CACHE_LABEL@");
+   // Keeps entries built for one backend from being restored by another; the
+   // program cache file itself is keyed only by the model token.
+   absl::StrAppend(&options_fingerprint, backend_->GetBackendName());
+diff --git a/ml_drift_delegate/delegate/serialization_weight_cache/serialization_weight_cache.cc b/ml_drift_delegate/delegate/serialization_weight_cache/serialization_weight_cache.cc
+index 53d3a3fc..6b8baafd 100644
+--- a/ml_drift_delegate/delegate/serialization_weight_cache/serialization_weight_cache.cc
++++ b/ml_drift_delegate/delegate/serialization_weight_cache/serialization_weight_cache.cc
+@@ -505,8 +505,11 @@ uint64_t SerializationWeightCache::GenerateUniqueModelIdentifier(
+ 
+   // Add "_external_tensors" to prevent collision with the non-external
+   // tensors serialization.
+-  std::string custom_key = absl::StrCat(
+-      serialization_prefix, options_fingerprint, "_external_tensors");
++  // flutter_edge_ai (patch_c_api.sh section 38): and the build that converted
++  // the weights, as in the program-cache key.
++  std::string custom_key =
++      absl::StrCat(serialization_prefix, options_fingerprint,
++                   "_external_tensors|@FLUTTER_EDGE_AI_GPU_CACHE_LABEL@");
+   // Generate a unique fingerprint for the model and runtime options.
+   return tflite::delegates::Serialization::GetFingerprint(
+       model_token.data(), custom_key, context, delegate_params);

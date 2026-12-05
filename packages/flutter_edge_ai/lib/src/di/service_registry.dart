@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
+import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/remote_size_probe.dart';
@@ -449,8 +450,15 @@ class ServiceRegistry {
   /// Resets the singleton (primarily for testing)
   static void reset() {
     download_hub.clearDownloadUpdatesStream();
+    _instance?._lifecycleLane.retire();
     _instance = null;
   }
+
+  final _lifecycleLane = FifoLifecycleLane();
+
+  /// The lane every install activation and uninstall step of this registry
+  /// runs in; retired by [reset].
+  LifecycleLane get lifecycleLane => _lifecycleLane;
 
   // Public getters for services
 

@@ -39,6 +39,8 @@ void main() {
     PathProviderPlatform.instance = mockProvider;
     SharedPreferences.setMockInitialValues({});
     ServiceRegistry.reset();
+    // FlutterEdgeAi.initialize() builds it: activation runs in its lane.
+    await ServiceRegistry.initialize();
   });
 
   tearDown(() async {

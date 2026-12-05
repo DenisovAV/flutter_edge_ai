@@ -1,3 +1,4 @@
+import 'package:flutter_edge_ai/src/lifecycle/activation_step.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
@@ -1051,7 +1052,18 @@ class WebModelManager extends ModelFileManager
     edgeAiLog('WebModelManager: active TTS identity cleared (in-memory only)');
   }
 
-  Future<void> _activateModel(ModelSpec spec) async {
+  /// Makes [spec] the active model of its role, as one lifecycle lane step.
+  Future<void> _activateModel(ModelSpec spec) {
+    final registry = ServiceRegistry.instance;
+    return runActivationStep(
+      spec,
+      lane: registry.lifecycleLane,
+      repository: registry.modelRepository,
+      activate: () => _setActiveModel(spec),
+    );
+  }
+
+  Future<void> _setActiveModel(ModelSpec spec) async {
     if (spec is InferenceModelSpec) {
       await _persistActiveInferenceIdentity(spec);
       _activeInferenceModel = spec;

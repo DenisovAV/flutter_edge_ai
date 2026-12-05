@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
+
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/tts_backend_provider.dart';
@@ -5,7 +9,10 @@ import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/interface.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/installed_records.dart';
 
 /// A [TtsBackendProvider] that never matches — used to prove `createTtsModel`
 /// does NOT silently fall back to an unrelated backend (the bug fixed here).
@@ -46,6 +53,15 @@ void main() {
       'registered but none can handle the active model', () async {
     TtsRegistry.instance.registerAll([_NonMatchingBackend()]);
     final plugin = FlutterEdgeAiMobile();
+    // Activation runs in the registry's lane and needs the files' records;
+    // the files themselves are not there.
+    final dir = await Directory.systemTemp.createTemp('fg_create_tts_');
+    addTearDown(() => dir.delete(recursive: true));
+    PathProviderPlatform.instance = _TempPathProvider(dir.path);
+    ServiceRegistry.reset();
+    await ServiceRegistry.initialize();
+    addTearDown(ServiceRegistry.reset);
+    await recordFilesOf(_matchaSpec());
     await plugin.modelManager.activateInstalledModel(_matchaSpec());
     // The active model isn't installed on disk, so the "files not found"
     // fail-loud check fires before backend selection is reached — but the
@@ -66,4 +82,19 @@ void main() {
       expect(TtsRegistry.instance.hasAny, isTrue);
     },
   );
+}
+
+class _TempPathProvider extends PathProviderPlatform {
+  _TempPathProvider(this.path);
+
+  final String path;
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => path;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => path;
+
+  @override
+  Future<String?> getTemporaryPath() async => path;
 }

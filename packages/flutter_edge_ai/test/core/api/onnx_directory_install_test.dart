@@ -28,6 +28,7 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
 import 'package:flutter_edge_ai/src/registry/hugging_face_resolver.dart';
 import 'package:flutter_edge_ai/src/registry/hugging_face_resolver_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart'
     show FileNameUtils;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -372,15 +373,28 @@ void main() {
   group('uninstallModel and a member another role reads', () {
     // A URL's last segment is decoded: `%2F` gives the embedder a file name
     // with a slash, the name of a directory model's member.
-    EmbeddingModelSpec embedderOnMember() {
+    // Its tokenizer is outside the directory, recorded: activation is
+    // refused for a file with no record.
+    Future<EmbeddingModelSpec> embedderOnMember() async {
       final spec = EmbeddingModelSpec(
         name: 'emb',
         modelSource: NetworkSource(
           'https://a.example/m/$_modelId%2Fmodel.onnx',
         ),
         tokenizerSource: NetworkSource('https://a.example/m/tok.json'),
+        tokenizerFilename: 'emb_tok.json',
       );
       expect(spec.files.first.filename, '$_modelId/model.onnx');
+      await ServiceRegistry.instance.modelRepository.saveModel(
+        repo.ModelInfo(
+          id: 'emb_tok.json',
+          source: spec.files[1].source,
+          installedAt: DateTime(2026),
+          sizeBytes: 2048,
+          type: repo.ModelType.embedding,
+          hasLoraWeights: false,
+        ),
+      );
       return spec;
     }
 
@@ -422,7 +436,7 @@ void main() {
       addTearDown(EngineRegistry.instance.reset);
       final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
       addTearDown(built.close);
-      await manager.activateInstalledModel(embedderOnMember());
+      await manager.activateInstalledModel(await embedderOnMember());
 
       await expectLater(
         FlutterEdgeAi.uninstallModel(install.spec.name),
@@ -431,7 +445,8 @@ void main() {
 
       expect(built.isClosed, isFalse);
       expect(weights.existsSync(), isTrue);
-      expect(await FlutterEdgeAi.listInstalledModels(), hasLength(3));
+      // The directory's three members and the embedder's tokenizer.
+      expect(await FlutterEdgeAi.listInstalledModels(), hasLength(4));
     });
 
     test('made active while that model closes, is refused after the '
@@ -457,13 +472,14 @@ void main() {
         refusal,
       );
       await closing.future;
-      await manager.activateInstalledModel(embedderOnMember());
+      await manager.activateInstalledModel(await embedderOnMember());
       release.complete();
       await refused;
 
       expect(built.isClosed, isTrue);
       expect(weights.existsSync(), isTrue);
-      expect(await FlutterEdgeAi.listInstalledModels(), hasLength(3));
+      // The directory's three members and the embedder's tokenizer.
+      expect(await FlutterEdgeAi.listInstalledModels(), hasLength(4));
     });
 
     // Only the manager's deleteModel reaches this: uninstallModel refuses a
@@ -471,7 +487,7 @@ void main() {
     test('deleteModel keeps a member another active model reads, and the '
         'directory it is in', () async {
       final (manager, install, weights) = await installDir();
-      await manager.activateInstalledModel(embedderOnMember());
+      await manager.activateInstalledModel(await embedderOnMember());
 
       // As uninstallModel does: the directory model's identity goes first.
       await manager.clearActiveInferenceIdentity();

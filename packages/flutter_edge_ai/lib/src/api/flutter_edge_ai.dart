@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
         TargetPlatform,
         visibleForTesting;
 import 'package:path/path.dart' as path;
+import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
     show FileIdentity, appFileLocator, compareFiles, filesUnder;
@@ -1425,9 +1426,13 @@ class FlutterEdgeAi {
   /// of a bundled resource) counts as that record's file: refused when an
   /// active model reads it, its cached model closed otherwise. When only
   /// the record goes (the app's own file), an embedder reading the file
-  /// under another installed record stays open. An install that activates a
-  /// model on the same file while the uninstall runs is not coordinated
-  /// with it.
+  /// under another installed record stays open.
+  ///
+  /// An install that activates a model while the uninstall runs is ordered
+  /// with it: an activation done before the uninstall's last check is
+  /// refused as above, and one that would complete while the file is being
+  /// deleted waits for the uninstall to end, then fails with a [StateError]
+  /// saying to install that model again when one of its files is gone.
   ///
   /// The model [getActiveModel] built from the file is closed first, with its
   /// sessions and chats: a generation running on it stops early, with or
@@ -1454,6 +1459,7 @@ class FlutterEdgeAi {
     final repository = registry.modelRepository;
     final fileSystem = registry.fileSystemService;
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
+    final lane = registry.lifecycleLane;
     // The active model is restored at start; it is known once that is done.
     await manager.ensureInitialized();
 
@@ -1515,7 +1521,7 @@ class FlutterEdgeAi {
       refuseRemovingActive([
         for (final f in directory.files) f.filename,
       ], activeModelsOf(manager));
-      return _uninstallDirectoryModel(directory);
+      return _uninstallDirectoryModel(directory, lane);
     }
     // What the uninstall deletes: core's copy, not a file named after the
     // record. None for the app's file and a resource the iOS bundle reads in
@@ -1641,6 +1647,7 @@ class FlutterEdgeAi {
       await _closingRoleModelsOf(
         current,
         delete,
+        lane: lane,
         deletesFiles: deletesFiles,
         refresh: () async => {
           modelId,
@@ -1672,9 +1679,13 @@ class FlutterEdgeAi {
   /// [refresh] finds the names again (the records sharing a copy) before
   /// each role's close: a close can wait up to 60 seconds, and a record
   /// sharing the copy may be installed, and a model built from it, meanwhile.
+  ///
+  /// The last check and [delete] run as one step of [lane], after every
+  /// close: no activation completes between them (B125).
   static Future<void> _closingRoleModelsOf(
     Set<String> filenames,
     Future<void> Function() delete, {
+    required LifecycleLane lane,
     bool deletesFiles = true,
     Future<Set<String>> Function()? refresh,
   }) async {
@@ -1688,10 +1699,10 @@ class FlutterEdgeAi {
       refuseRemovingActive(current, activeModelsOf(plugin.modelManager));
     }
 
-    Future<void> checkedDelete() async {
+    Future<void> checkedDelete() => lane.run(() async {
       await again();
       await delete();
-    }
+    });
 
     Future<void> synthesizers() async {
       await again();
@@ -1906,14 +1917,17 @@ class FlutterEdgeAi {
   /// does one file: the model built from it is closed first, the active
   /// identity is cleared when it is this model, and the manager deletes each
   /// file before its record, then the emptied directory.
-  static Future<void> _uninstallDirectoryModel(InferenceModelSpec spec) async {
+  static Future<void> _uninstallDirectoryModel(
+    InferenceModelSpec spec,
+    LifecycleLane lane,
+  ) async {
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final names = {for (final f in spec.files) f.filename};
 
     Future<void> remove() async {
       // Again here, after the close the cache may have waited on.
       refuseRemovingActive(names, activeModelsOf(manager));
-      await _closingRoleModelsOf(names, () async {
+      await _closingRoleModelsOf(names, lane: lane, () async {
         // Cleared before the records go: a delete that fails part-way leaves
         // the remaining members recorded, so the uninstall can be retried by
         // the same name, while a model with some of its files gone is no
@@ -1947,21 +1961,30 @@ class FlutterEdgeAi {
   /// made meanwhile waits for the uninstall to end. When that close is still
   /// running after 60 seconds, the uninstall throws
   /// [EmbedderCloseTimeoutException] before anything is deleted, and can be
-  /// retried.
+  /// retried. When another embedder was made active while this one was
+  /// closing, nothing is deleted and a [StateError] says so; an activation
+  /// that would complete while the files are being deleted waits for the
+  /// uninstall to end.
   static Future<void> uninstallEmbedder() async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
     final spec = manager.activeEmbeddingModel;
     if (spec == null) return;
-    Future<void> remove() async {
-      // The manager deletes every artifact in the spec. Clear only after the
-      // whole delete succeeds, so a partial storage failure leaves the
-      // identity available for a retry. The facade is the sole owner of this
-      // clear: one awaited tombstone, regardless of which platform manager is
-      // installed.
-      await manager.deleteModel(spec);
-      await manager.clearActiveEmbeddingIdentity();
-    }
+    final lane = ServiceRegistry.instance.lifecycleLane;
+    Future<void> remove() => _removeWhileActive(
+      lane,
+      spec,
+      () => manager.activeEmbeddingModel,
+      () async {
+        // The manager deletes every artifact in the spec. Clear only after
+        // the whole delete succeeds, so a partial storage failure leaves the
+        // identity available for a retry. The facade is the sole owner of
+        // this clear: one awaited tombstone, regardless of which platform
+        // manager is installed.
+        await manager.deleteModel(spec);
+        await manager.clearActiveEmbeddingIdentity();
+      },
+    );
 
     // Closed before the files go: left open, the embedder keeps answering
     // from files that are gone and stays resident (measured on macOS).
@@ -1989,15 +2012,21 @@ class FlutterEdgeAi {
   /// A [getActiveStt] call made meanwhile waits for the uninstall to end.
   /// When that close is still running after 60 seconds, the uninstall throws
   /// `TimeoutException` before anything is deleted, and can be retried.
+  /// When another model was made active while this one was closing, nothing
+  /// is deleted and a [StateError] says so; an activation that would
+  /// complete while the files are being deleted waits for the uninstall to
+  /// end.
   static Future<void> uninstallStt() async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
     final spec = manager.activeSttModel;
     if (spec == null) return;
-    Future<void> remove() async {
-      await manager.deleteModel(spec);
-      await manager.clearActiveSttIdentity();
-    }
+    final lane = ServiceRegistry.instance.lifecycleLane;
+    Future<void> remove() =>
+        _removeWhileActive(lane, spec, () => manager.activeSttModel, () async {
+          await manager.deleteModel(spec);
+          await manager.clearActiveSttIdentity();
+        });
 
     final removal = sttRemovalOf(plugin);
     if (removal == null) return remove();
@@ -2016,20 +2045,50 @@ class FlutterEdgeAi {
   /// [getActiveTts] call made meanwhile waits for the uninstall to end. When
   /// that close is still running after 60 seconds, the uninstall throws
   /// `TimeoutException` before anything is deleted, and can be retried.
+  /// When another model was made active while this one was closing, nothing
+  /// is deleted and a [StateError] says so; an activation that would
+  /// complete while the files are being deleted waits for the uninstall to
+  /// end.
   static Future<void> uninstallTts() async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
     final spec = manager.activeTtsModel;
     if (spec == null) return;
-    Future<void> remove() async {
-      await manager.deleteModel(spec);
-      await manager.clearActiveTtsIdentity();
-    }
+    final lane = ServiceRegistry.instance.lifecycleLane;
+    Future<void> remove() =>
+        _removeWhileActive(lane, spec, () => manager.activeTtsModel, () async {
+          await manager.deleteModel(spec);
+          await manager.clearActiveTtsIdentity();
+        });
 
     final removal = ttsRemovalOf(plugin);
     if (removal == null) return remove();
     return removal({for (final file in spec.files) file.filename}, remove);
   }
+
+  /// Runs [remove], the deleting step of `uninstallEmbedder`, `uninstallStt`
+  /// or `uninstallTts` for [spec], as one step of [lane], once [spec] is
+  /// checked to be still the active model of its role ([active]).
+  ///
+  /// Another model may have been made active while [spec]'s model was
+  /// closing: then nothing is deleted and a [StateError] says so, rather
+  /// than removing a model that is no longer the active one and clearing the
+  /// identity of the one that is.
+  static Future<void> _removeWhileActive(
+    LifecycleLane lane,
+    ModelSpec spec,
+    ModelSpec? Function() active,
+    Future<void> Function() remove,
+  ) => lane.run(() async {
+    if (active()?.name != spec.name) {
+      throw StateError(
+        '${spec.name} stopped being the active model while it was closing '
+        'for the uninstall, so nothing was uninstalled; call the uninstall '
+        'again to remove the model that is active now.',
+      );
+    }
+    await remove();
+  });
 
   /// Delete orphaned files and stale metadata left by interrupted installs.
   static Future<void> performCleanup() =>

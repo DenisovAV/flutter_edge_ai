@@ -1579,7 +1579,18 @@ class MobileModelManager extends ModelFileManager
   @override
   ModelSpec? get activeTtsModel => _activeTtsModel;
 
-  Future<void> _activateModel(ModelSpec spec) async {
+  /// Makes [spec] the active model of its role, as one lifecycle lane step.
+  Future<void> _activateModel(ModelSpec spec) {
+    final registry = ServiceRegistry.instance;
+    return runActivationStep(
+      spec,
+      lane: registry.lifecycleLane,
+      repository: registry.modelRepository,
+      activate: () => _setActiveModel(spec),
+    );
+  }
+
+  Future<void> _setActiveModel(ModelSpec spec) async {
     if (spec is InferenceModelSpec) {
       await _persistActiveInferenceIdentity(spec);
       _activeInferenceModel = spec;

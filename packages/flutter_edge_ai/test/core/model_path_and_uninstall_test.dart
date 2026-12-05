@@ -529,13 +529,14 @@ void main() {
       addTearDown(EngineRegistry.instance.reset);
       final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
       addTearDown(built.close);
-      await manager.activateInstalledModel(
-        EmbeddingModelSpec(
-          name: 'emb',
-          modelSource: NetworkSource('https://a.example/m/model.task'),
-          tokenizerSource: NetworkSource('https://a.example/m/tok.json'),
-        ),
+      final embedder = EmbeddingModelSpec(
+        name: 'emb',
+        modelSource: NetworkSource('https://a.example/m/model.task'),
+        tokenizerSource: NetworkSource('https://a.example/m/tok.json'),
       );
+      // Activation is refused for a file with no record.
+      await saveRecord(embedder.files[1].filename, embedder.files[1].source);
+      await manager.activateInstalledModel(embedder);
 
       await expectLater(
         FlutterEdgeAi.uninstallModel('model.task'),
@@ -597,6 +598,8 @@ void main() {
           tokenizerSource: NetworkSource('https://a.example/m/tok.json'),
         );
         expect(embedder.files.first.filename, 'model.task');
+        // Activation is refused for a file with no record.
+        await saveRecord(embedder.files[1].filename, embedder.files[1].source);
         await manager.activateInstalledModel(embedder);
         release.complete();
         await refused;

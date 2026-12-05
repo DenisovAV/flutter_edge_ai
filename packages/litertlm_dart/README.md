@@ -34,7 +34,7 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: '>=0.20.0 <0.20.1'
+  litertlm_dart: '>=0.20.1 <0.20.2'
 ```
 
 The version is the upstream LiteRT-LM version this package is built from:
@@ -47,10 +47,10 @@ This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.0, our build `native-v0.20.0-a` |
+| Native | LiteRT-LM 0.20.1, our build `native-v0.20.1` |
 | Web | `@litert-lm/core` 0.20.0 |
 
-`dart pub add litertlm_dart` writes `^0.20.0`, which for a 0.x
+`dart pub add litertlm_dart` writes `^0.20.1`, which for a 0.x
 version also takes later 0.20.x releases; those follow newer LiteRT-LM
 releases and may change the Dart API, so bound it at the next upstream patch,
 as above, to stay on one.

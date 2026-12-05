@@ -6,14 +6,14 @@
 # hand. `dart run bin/registry.dart pub-check` compares it with
 # pub.dev. See README.md, "What pub.dev ships".
 packages:
-  flutter_edge_ai_litertlm: 1.22.2
-  flutter_edge_ai_speech: 0.7.0
-litertlm_dart: 0.20.0+4
-native_release: native-v0.20.0-a
+  flutter_edge_ai_litertlm: 1.23.0
+  flutter_edge_ai_speech: 0.7.1
+litertlm_dart: 0.20.1
+native_release: native-v0.20.1
 archives:
-  android_arm64: cc883dd7d31fc48143c4e087274e5953c56f9c7f419b3d00633e45595e966525
-  ios_arm64: d94c23c97f86fd2b30b597d2a9fdde08c526060457ac36a8b3b4fa77c7e6f680
-  linux_arm64: e3f5a0ba6eb1e31c5baab680f1ebf95575d8395ae7a397613da8725742ef969c
-  linux_x64: 207691315ba167e894c784db489ab740a7e3b86b8e378fa83740af263270727e
-  macos_arm64: e820e3acc547edbbb11380c02958d1c95160a79147b437ec3f2b1a5f9f361fa6
-  windows_x64: ff8da8c4c7757b4d0bbcd40206e6866bcd8fb6fb92dd4a44b0199ebea5b9b95e
+  android_arm64: f8d74db846faddaf9a08327e946427f0a9d983d857de99a10e71691aad6f216c
+  ios_arm64: dbdd89307c9b75133ccc07599a586be06247a36ee53d518d55d8b57f1db6415a
+  linux_arm64: f3cf1dbbfd9a7ddf3ec6d963fef2efa566f622f23e40c564e1a8263dd0d72b92
+  linux_x64: d233e35a2d99524b8bebc76321d85a894547f22f6a2805641006ba61a31e6dc2
+  macos_arm64: ef016f63cdfb921edfa4f050d60a677fcfd1a48780620e579750778733a3d46c
+  windows_x64: 4667ca8f09903bb9f85ff53590176ada78f9956a88d666adae181b9963c2cc2d

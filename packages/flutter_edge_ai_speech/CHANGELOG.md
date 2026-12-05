@@ -1,3 +1,6 @@
+## 0.7.1
+- Requires `litertlm_dart` 0.20.1 (`native-v0.20.1`) and `flutter_edge_ai_litertlm` ^1.23.0.
+
 ## 0.7.0
 - Voice activity detection: `VoiceActivityDetector`, with Silero VAD v6.3 bundled.
 - Streaming speech-to-text for Parakeet CTC: `transcribeStream` and `flush`.

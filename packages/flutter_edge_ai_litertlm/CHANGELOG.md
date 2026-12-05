@@ -1,4 +1,5 @@
-## Unreleased
+## 1.23.0
+- Requires `litertlm_dart` 0.20.1 (LiteRT-LM 0.20.1, `native-v0.20.1`).
 - Web: LiteRT.js embeddings run WebGPU at fp32; fp16 returned NaN or zero vectors (re-copy `litert_embeddings.js`).
 
 ## 1.22.2

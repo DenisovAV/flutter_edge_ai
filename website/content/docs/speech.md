@@ -38,7 +38,7 @@ yourself only when you also run `.litertlm` inference, and never
 ```
 dependencies:
   flutter_edge_ai: ^2.8.0
-  flutter_edge_ai_speech: ^0.7.0
+  flutter_edge_ai_speech: ^0.7.1
 ```
 
 ## Register the backend

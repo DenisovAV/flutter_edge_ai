@@ -1,3 +1,6 @@
+## 0.20.1
+- LiteRT-LM 0.20.1 (`native-v0.20.1`): cached GPU programs of large models restore instead of recompiling (#906).
+
 ## 0.20.0+4
 - `native-v0.20.0-a`: Android GPU no longer fails with "Invalid work group size" on Adreno 830 FP32 and Adreno 610.
 - Gemma 4 above a 2,048-token context runs float32 on the Android GPU too, as elsewhere.

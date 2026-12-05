@@ -514,37 +514,28 @@ only where the section allows it
 - **Linux and Windows** — CPU. From `native-v0.19.0-a` no GPU sampler ships there (our build of the fused WebGPU sampler crashed the first GPU decode), so LiteRT-LM samples on the CPU while the logits stay on the GPU.
 - **macOS** — LiteRT-LM's samplers are linked into `libLiteRtLm` (from `native-v0.19.0-a`).
 
-### `randomSeed` / `temperature` / `topK` / `topP` — only the first session's values apply
+### `randomSeed` / `temperature` / `topK` / `topP` — each session's own
+
+From `flutter_edge_ai_litertlm` 1.22.0 (`litertlm_dart` 0.20.0, LiteRT-LM 0.20,
+`native-v0.20.0`) every session on one engine gets its own sampler on the CPU
+and the GPU: [LiteRT-LM #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)
+no longer reproduces natively. Measured with one engine and sessions greedy →
+`topK: 40, randomSeed: 7` → the same → greedy, the seeded pair equal to each
+other and not to greedy, on macOS arm64 CPU and Metal, Linux x64 CPU and a
+Tesla T4, and Windows x64 CPU and an Arc B390 (D3D12); not measured on Linux
+arm64. On the NPU the executor decodes greedily whatever is sent, and an
+explicit sampler prints a warning.
 
 <Warning>
 
-**Only the first generation on an engine sets the sampler.** Every later session
-on that same engine keeps those values, whatever it asks for. Upstream defect
-([LiteRT-LM #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080),
-open), reproducing on v0.14.0, v0.15.0 and v0.16.0 on CPU as well as GPU, and on
-v0.17.0 (checked on CPU) and v0.18.0 (macOS).
+Up to `flutter_edge_ai_litertlm` 1.21.x (LiteRT-LM 0.19 and earlier) the first
+generation on an engine set the sampler, random state included, for every later
+session: closing and reloading the model was the way to change it. A warning
+said so once per loaded model when a later session asked for other values and
+either set was the caller's. The web runtime (`@litert-lm/core`) still behaves
+this way, and warns the same.
 
 </Warning>
-
-So the common shape is: an app loads a model, runs one generation with the
-defaults (the model's own sampler, else its family's), and from then on the
-engine keeps them. A later `temperature: 1.5` changes nothing, and a later
-`topK: 1` will not give you argmax. Since `flutter_edge_ai_litertlm` 1.12.0 a
-warning is printed, once per loaded model, when a later session's values
-differ and either set was chosen by the caller. The seed is not
-re-applied either — the sampler keeps its RNG state across sessions, so two
-identical requests on one engine produce different text.
-
-**Workaround:** close and recreate the engine when you need different sampler
-settings — `model.close()` then `FlutterEdgeAi.getActiveModel(...)` — at the cost
-of a model reload. If your app uses one fixed configuration throughout, as most
-chat apps do, this never surfaces: the first session already set the values you
-wanted.
-
-Before `flutter_gemma_litertlm` 1.2.0 we carried a build-time patch that fixed this downstream
-(offered upstream as [PR #2081](https://github.com/google-ai-edge/LiteRT-LM/pull/2081)).
-v0.14.0 added a native session-config sampler API and the patch was dropped, but
-the underlying baking was never fixed.
 
 ### Audio modality requires LiteRT-LM models
 

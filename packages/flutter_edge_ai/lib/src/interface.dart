@@ -314,9 +314,12 @@ abstract class InferenceModel {
   /// Engines that cannot take a value say so once, and two depart from this:
   /// ONNX leaves unset fields to its config, and built-in AI sends
   /// `temperature: 0.8, topK: 1`. Pass `topK: 1` or `temperature: 0` for
-  /// greedy decoding. On `.litertlm` the sampler is fixed by the engine's
-  /// first generation (LiteRT-LM#2080), so a later session with different
-  /// values needs the model reloaded.
+  /// greedy decoding. Native `.litertlm` takes each session's own values on
+  /// the CPU and the GPU from LiteRT-LM 0.20 (`flutter_edge_ai_litertlm`
+  /// 1.22.0) and decodes greedily on the NPU; on web `.litertlm`, and natively
+  /// before 0.20, the sampler is fixed by the engine's first generation
+  /// (LiteRT-LM#2080), so a later session with different values needs the
+  /// model reloaded.
   /// [loraPath] — optional path to LoRA model.
   /// [enableVisionModality] — enable vision modality for multimodal models.
   /// [enableAudioModality] — enable audio modality (e.g. Gemma 4 or Gemma 3n

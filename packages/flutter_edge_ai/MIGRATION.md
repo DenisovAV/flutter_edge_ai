@@ -708,8 +708,9 @@ whatever the config said; built-in AI keeps `temperature: 0.8, topK: 1`. Pass
 ONNX and web `.litertlm`, which used to drop them, and a value no engine can
 sample with (a negative temperature,
 `topK` below 1, `topP` outside (0, 1]) throws an `ArgumentError`. `.litertlm`
-keeps the sampler of an engine's first generation for every later conversation
-(google-ai-edge/LiteRT-LM#2080): close and reload the model to change it.
+kept the sampler of an engine's first generation for every later conversation
+(google-ai-edge/LiteRT-LM#2080) up to `flutter_edge_ai_litertlm` 1.21.x, and
+still does on web: close and reload the model to change it there.
 `genkit_flutter_edge_ai` 0.8.1 and `flutter_edge_ai_agent` 0.2.8 pass unset
 values through the same way. What each engine reads, and what it ignores, is
 under [Sampling](https://flutteredge.ai/docs/getting-started#sampling).

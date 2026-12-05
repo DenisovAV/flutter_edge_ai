@@ -427,12 +427,14 @@ wins, field by field. Pass `topK: 1` or `temperature: 0` for greedy decoding.
   family (Phi, Hammer) or model config contributes no `topK: 1`: the session
   gets the next layer's top-k instead. Built-in AI is the exception: it keeps
   `topK: 1`, and says so once.
-- **`.litertlm` keeps the sampler of an engine's first generation** for every
-  later conversation ([LiteRT-LM #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)).
-  To change it, close the model and load it again; a warning says so once when
-  you set either sampler. A new chat on the same model still gets a new answer
-  to the same prompt, and a freshly loaded model repeats its first answer for
-  the same seed.
+- **Native `.litertlm` gives each session its own sampler**, seed included,
+  on the CPU and the GPU from `flutter_edge_ai_litertlm` 1.22.0 (LiteRT-LM
+  0.20): two chats with the same values give the same answer to the same
+  prompt, so vary `randomSeed` for another one. Up to 1.21.x, and still on
+  web `.litertlm`, an engine keeps the sampler of its first generation for
+  every later conversation ([LiteRT-LM #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)):
+  to change it there, close the model and load it again; a warning says so
+  once when you set either sampler.
 - **What an engine ignores** is printed once: built-in AI takes no seed and
   applies top-p only on Windows, MediaPipe web takes no top-p, ONNX web
   applies neither the seed nor top-p, and the NPU decodes greedily whatever

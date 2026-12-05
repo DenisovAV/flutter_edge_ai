@@ -522,10 +522,17 @@ func moveDocument(ctx context.Context, sp space.Space, id, from string, to bundl
 			}
 			return false, err
 		}
-		wd[string(doc)] = nid
-		if err := copyBody(ctx, sp, id, nid, doc); err != nil {
-			return false, fmt.Errorf("body of %s: %w", id, err)
+		if err := copyBodyHook(ctx, sp, id, nid, doc); err != nil {
+			// A copy left without its body would be taken for another
+			// device's copy whose body has not arrived, and wait for it
+			// forever: it goes, and the next merge copies again.
+			err = fmt.Errorf("body of %s: %w", id, err)
+			if derr := sp.Objects().Delete(ctx, nid); derr != nil && !errors.Is(derr, space.ErrObjectDeleted) {
+				return false, fmt.Errorf("%w; deleting the copy %s: %v", err, nid, derr)
+			}
+			return false, err
 		}
+		wd[string(doc)] = nid
 	}
 	if err := sp.Objects().Delete(ctx, id); err != nil && !errors.Is(err, space.ErrObjectDeleted) {
 		return false, writeErr(err)
@@ -555,6 +562,9 @@ func winnerDocIndex(ctx context.Context, sp space.Space, to bundleIds) func() (m
 		return m, nil
 	}
 }
+
+// copyBodyHook is copyBody; a test replaces it to make the copy fail.
+var copyBodyHook = copyBody
 
 // copyBody gives dst the editor body src has, written from the doc's
 // content as object_set_body writes it; nothing when src has none or dst

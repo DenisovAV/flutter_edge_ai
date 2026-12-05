@@ -58,7 +58,7 @@ try {
 | `SttModelType.whisper` | 99, selectable, default `'en'` | 30 s |
 | `SttModelType.parakeet` | English | 5 s; f32 is 2.35 GB, for desktop — on a Galaxy S23 (8 GB) its GPU load was killed. On a phone use the int8 `parakeet_ctc_0.6b_5s_i8.tflite` (596 MB) on the CPU (#747) |
 
-On the GPU, run the f32 files: on Adreno 740 the int8 (`_i8`) ones did not compile there, and the load fails with an error naming the file. On an Adreno 610 (Galaxy A05s), on `litertlm_dart` 0.20.0+4 and 0.20.1 (`flutter_edge_ai_speech` 0.7.1 requires 0.20.1), a GPU speech model is refused at load (the `.litertlm` engine's OpenCL work-group retry does not reach models loaded through the LiteRT C API yet): use the CPU there; the fix is planned for `native-v0.20.1-a`.
+On the GPU, run the f32 files: on Adreno 740 the int8 (`_i8`) ones did not compile there, and the load fails with an error naming the file. On an Adreno 610 (Galaxy A05s), with `flutter_edge_ai_speech` 0.7.0 on `litertlm_dart` 0.20.0+4 and with 0.7.1, a GPU speech model is refused at load (the `.litertlm` engine's OpenCL work-group retry does not reach models loaded through the LiteRT C API yet): use the CPU there; the fix is planned for `native-v0.20.1-a`.
 
 **Audio longer than the window is silently truncated**, not rejected: it is zero-padded when shorter and cut when longer, so a 40-second clip on Whisper returns the first 30 seconds with no error. Split long recordings yourself.
 

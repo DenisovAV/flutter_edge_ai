@@ -52,6 +52,12 @@ builds, so without this line the release build cannot download:
 Only `arm64-v8a` is shipped for `.litertlm`. The OpenCL manifest entries the GPU
 backend needs are merged in by the plugin; nothing to add.
 
+On an Adreno 610 (Galaxy A05s), with `flutter_edge_ai_litertlm` 1.22.2 and
+1.23.0, a GPU model loaded through the LiteRT C API (speech, a `.tflite`
+embedder) is refused at load: the `.litertlm` engine creates itself again
+with a lower OpenCL work-group limit, these loads do not yet. Use the CPU
+there; the fix is planned for `native-v0.20.1-a`.
+
 `PreferredBackend.npu` on Snapdragon is opt-in (`flutter_edge_ai_litertlm`
 1.10.0+; the `user_defines` key below is `litertlm_dart:` from 1.21.0, and
 earlier releases read `flutter_edge_ai_litertlm:`, which 1.21.0 still accepts
@@ -72,12 +78,6 @@ an NPU (`…_qualcomm_sm8750.litertlm`) runs on the NPU only and is refused with
 the reason: a `BackendInitException` whose one attempt is an
 `NpuDispatchUnavailableException` naming the flag. A generic bundle never runs
 on the NPU, flag or not: `npu` falls back to GPU, then CPU, for it.
-
-On an Adreno 610 (Galaxy A05s), with `flutter_edge_ai_litertlm` 1.22.2 and
-1.23.0, a GPU model loaded through the LiteRT C API (speech, a `.tflite`
-embedder) is refused at load: the `.litertlm` engine creates itself again
-with a lower OpenCL work-group limit, these loads do not yet. Use the CPU
-there; the fix is planned for `native-v0.20.1-a`.
 
 Google Tensor takes its own flag in the same block, `google_tensor_npu: true`:
 the build then bundles the Tensor dispatch (built from LiteRT; the runtime,
@@ -359,7 +359,8 @@ Storage mode, set in `FlutterEdgeAi.initialize(webStorageMode: ...)`:
 
 The `.litertlm` web engine loads a web build of a model: for Gemma 4 E2B its
 GPU export, `LiteRtLmModels.gemma4E2bIt.webGpu`
-(`gemma-4-E2B-it-gpu.litertlm`, 2.34 GB, so install it with
+(`gemma-4-E2B-it-gpu.litertlm`, 2.34 GB, not the native GPU_ARTISAN file of
+the same name, `.gpu`, so install it with
 `WebStorageMode.streaming`), not `gemma-4-E2B-it.litertlm`. The older
 `gemma-4-E2B-it-web.litertlm` and the E4B web build are withheld: on
 the 0.19.0 runtime the E2B one answers a tool result with an empty
@@ -367,9 +368,9 @@ reply. With `supportImage`/`supportAudio` it takes images and audio as
 natively; without them an image or audio message throws `UnsupportedError`.
 On the web a `.litertlm` session's `loraPath` throws `UnsupportedError`.
 Natively (`flutter_edge_ai_litertlm` 1.22.0+) it applies a `.tflite` LoRA
-adapter to a `.litertlm` exported with LoRA input signatures, on the CPU and
-the GPU; a model without them, the NPU and GPU_ARTISAN bundles
-(litert-community's native `*-gpu.litertlm`) are refused. An adapter installed with `withLora…` is
+adapter to a `.litertlm` exported with LoRA input signatures (measured on
+macOS CPU and Metal); a missing file, a model without them, the NPU and
+GPU_ARTISAN bundles (the catalog's native `.gpu` variants) are refused. An adapter installed with `withLora…` is
 downloaded but not applied by itself. LoRA also runs on a MediaPipe `.task`
 model (flutter-edge-ai-mediapipe) and, natively, on a `.gguf` model through
 `flutter_edge_ai_llama`. Gemma 4 thinking works.

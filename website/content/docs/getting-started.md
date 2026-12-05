@@ -64,7 +64,7 @@ only the engines, stores and features your app uses — see
 - **A synced RAG store** (`flutter_edge_ai_any` 0.2.0, experimental, native
   only): a `flutter_edge_ai_rag` location that syncs end-to-end encrypted
   between one user's devices over any-sync, LAN only for now;
-  `AnySyncAccount.deleteLocation` deletes a location everywhere. See
+  `AnySyncAccount.deleteLocation` deletes a location. See
   [Synced store](/docs/embeddings-and-rag#synced-store-any-sync-experimental).
 - **`litertlm_dart`** (`flutter_edge_ai_litertlm` 1.21.0): the LiteRT-LM
   runtime and its native build hook moved to this package, so NPU flags go

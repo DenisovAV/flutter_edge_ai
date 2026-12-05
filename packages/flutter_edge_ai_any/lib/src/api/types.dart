@@ -608,7 +608,9 @@ final class AnySyncLocationDeletion {
   final int deleted;
 
   /// Documents and manifests of the location whose data has not arrived
-  /// on this device: not deleted.
+  /// on this device: not deleted. A document of the space whose data has
+  /// not arrived counts here whatever its location, since its location
+  /// cannot be told until it does.
   final int notHere;
 
   /// Deletes that failed, the local index files' delete included, and the

@@ -243,13 +243,17 @@ published, never changes: different bytes go out under a new version with a
 letter suffix (`0.1.0-a`).
 
 1. Run `any-native.yml` on the commit; download the `any-shim-release-layout`
-   artifact (all archives, checksums and manifest, already verified).
+   artifact (all archives, checksums and manifest, already verified). The
+   hook's `_checksums` are pinned from that same run, and `release-layout`
+   checks them: the Apple and Windows bytes depend on the runner image
+   (Xcode SDK, MinGW), so upload that run's artifact, not a later rebuild.
 2. Regenerate `THIRD_PARTY_NOTICES.md` when `go.sum` changed (the
    modules `go list -deps -tags nographviz` reports for the seven targets,
    with their license texts).
-3. Create the tag and upload the artifact's files.
+3. `gh release view native-any-v<version>` must fail (the tag must not
+   exist), then create the tag and upload the artifact's files with
+   `gh release create`; never `--clobber`.
 4. Download the assets back, `release.py verify <dir> <version>` (it also checks that `shim.go`
    says `shimVersion = <version>`, so a `-dev` build is never released,
-   and that `abiVersion` equals the header's).
-5. Put the checksums into `_checksums` in `hook/build.dart` and run
+   and that `abiVersion` equals the header's), then
    `release.py verify <dir> <version> --hook ../../hook/build.dart`.

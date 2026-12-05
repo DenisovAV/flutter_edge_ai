@@ -1013,9 +1013,9 @@ so search never touches the network. Every public type is experimental.
   with another embedding profile is found by text search until a vector is
   written for it.
 - **No `removeWhere`:** it throws `UnsupportedError` on this store; remove
-  documents by id, or delete a whole location on every device with
-  `account.deleteLocation(location)`, whose result says what it deleted and
-  whether it had synced with a peer first.
+  documents by id. `account.deleteLocation(location)` deletes the documents
+  of a location this device has, then the location itself; call it on a
+  device that is in sync, and read its result for what it deleted.
 - **Upgrading from 0.1:** 0.2 opens a 0.1 data directory, after which 0.1
   cannot open it again. Locations 0.1 wrote are refused, not migrated: use a
   new location and add the documents again.

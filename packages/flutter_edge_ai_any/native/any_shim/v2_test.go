@@ -732,6 +732,24 @@ func TestRagMergeMoveDocument(t *testing.T) {
 	if err := setBody(a.ctx, sp, old, "line one\nline two"); err != nil {
 		t.Fatal(err)
 	}
+	// The body's copy fails: the copy goes (a bodiless copy would read as
+	// another device's whose body has not arrived, pending forever), the
+	// old one stays, and the next merge moves it with its body.
+	origBody := copyBodyHook
+	copyBodyHook = func(context.Context, space.Space, string, string, []byte) error {
+		return withCode(codeRefused, "injected")
+	}
+	r, err = a.ragMerge(sid, "")
+	copyBodyHook = origBody
+	if err != nil || len(r.Errors) != 1 || r.DocumentsMoved != 0 || r.Mark != "" {
+		t.Fatalf("merge with a failed body copy: %+v %v", r, err)
+	}
+	if c := winnerCopies("b"); len(c) != 0 {
+		t.Fatalf("a copy without its body was kept: %v", c)
+	}
+	if st, _, _ := objectState(a.ctx, sp, old); st != "ok" {
+		t.Fatalf("the old document is %s after a failed body copy", st)
+	}
 	if r, err := a.ragMerge(sid, ""); err != nil || len(r.Errors) != 0 || r.DocumentsMoved != 1 {
 		t.Fatalf("merge: %+v %v", r, err)
 	}

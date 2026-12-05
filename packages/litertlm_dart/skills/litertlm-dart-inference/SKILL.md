@@ -69,15 +69,20 @@ import 'package:litertlm_dart/litertlm_dart.dart';
 
 final text = StringBuffer();
 final done = Completer<void>();
-final StreamSubscription<Message> subscription = conversation
+conversation
     .sendMessageStream(Message.user('Count to one thousand.'))
     .listen(
       (piece) => text.write(piece.text),
-      onError: done.completeError, // a failed turn ends the stream with it
-      onDone: done.complete,
+      // A failed turn ends the stream with its error; the stream then closes.
+      onError: (Object e, StackTrace s) {
+        if (!done.isCompleted) done.completeError(e, s);
+      },
+      onDone: () {
+        if (!done.isCompleted) done.complete();
+      },
     );
 await Future<void>.delayed(const Duration(seconds: 2));
-conversation.cancel(); // keeps `text`; subscription.cancel() would drop the rest
+conversation.cancel(); // the reply keeps its end; a subscription cancel drops what had not arrived
 await done.future;
 ```
 
@@ -214,7 +219,7 @@ final fast = await Engine.create(
 );
 ```
 
-- Speculative decoding uses the bundle's multi-token-prediction drafter: check `info.hasMtpDrafter` (`readBundleInfo`) before turning it on.
+- Speculative decoding uses the bundle's multi-token-prediction drafter: check `(await readBundleInfo(modelPath)).hasMtpDrafter` before turning it on.
 - `ConversationConfig.speculativeDecoding` overrides it per conversation; each null field inherits the engine's. A conversation asking for mode on or adaptive on an engine whose mode is off is an `ArgumentError`: the drafter loads at engine create only. The NPU ignores the lenience.
 - `EngineConfig.selectedSignatures` compiles only the named signatures (for example `['prefill_128', 'decode']`; keep `verify` with speculative decoding). A name the model does not have is an `ArgumentError`.
 - LoRA: `ConversationConfig(loraConfig: LoraConfig(loraPath: ..., audioLoraPath: ...))` with `.tflite` adapter weights, on a model exported with LoRA input signatures. A conversation without an adapter on the same engine runs the base weights. Refused before the conversation exists: a missing file, a model whose `decode` signature has no LoRA inputs, an audio adapter on an engine that loaded no audio encoder, the NPU, a GPU_ARTISAN engine and the web.
@@ -253,7 +258,7 @@ Unset, `cacheDir` is the model's directory and its caches outlive the process; p
 
 ## Errors and logging
 
-Every exception below extends `LiteRtLmException`. Programming errors stay `ArgumentError` and `StateError`.
+Every exception below extends `LiteRtLmException`. Programming errors stay `ArgumentError`, `StateError` and `UnsupportedError` (a call this backend, platform or model family does not take, such as a `ToolChoice` other than auto on a family that drops it).
 
 | Exception | When |
 |---|---|

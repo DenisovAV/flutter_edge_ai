@@ -859,10 +859,9 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
 - **iOS:** an app that loads an LLM declares the
   `com.apple.developer.kernel.increased-memory-limit` and
   `com.apple.developer.kernel.extended-virtual-addressing` entitlements
-  (macOS has neither). The iOS
-  Simulator's Metal caps one allocation at 256 MB, so a model that needs a
-  larger one fails at create on `Backend.gpu()` (Gemma 3 1B measured): use
-  `Backend.cpu()` there.
+  (macOS has neither). The iOS Simulator's Metal caps one allocation at
+  256 MB: a model that needs a larger one fails at create on
+  `Backend.gpu()` (Gemma 3 1B measured); use `Backend.cpu()` for it.
 - **macOS and iOS:** nothing else. The hook bundles `LiteRtLm` and
   `StreamProxy` (plus `LiteRtLmArtisan` with `gpu_artisan: true`), and that
   is all there is: the tool-call constraints are
@@ -970,8 +969,8 @@ plugins' own floor. On Android `libLiteRtLmArtisan.so` adds 17.6 MB
 (uncompressed) to each arm64 APK. On Windows it is `LiteRtLmArtisan.dll` (Google names it
 `litert-lm.dll`) and uses the DirectX shader compiler this package's Windows
 archive bundles, Google's own copy. Measured on macOS (Metal), Windows (Arc
-B390, D3D12), the iOS simulator, an iPhone 17 Pro on iOS 26.5 beside
-MediaPipe GenAI, and Android (Galaxy S25 Ultra, Adreno 830, beside this
+B390, D3D12), the iOS simulator (Gemma 4 E2B and 26B A4B `-gpu` on its
+GPU), an iPhone 17 Pro on iOS 26.5 beside MediaPipe GenAI, and Android (Galaxy S25 Ultra, Adreno 830, beside this
 package's own Gemma 4 E2B on the GPU in one process). Not run: Linux through
 this package, and iOS 27,
 where the framework takes another path (its device slice weak-links Core AI).
@@ -1018,9 +1017,9 @@ window.litertLmReady = (async () => {
 
 `EngineConfig.modelPath` is then a URL the page can fetch (`blob:`, `https:`),
 with `backend: Backend.gpu()`. For Gemma 4 E2B use its GPU export
-`gemma-4-E2B-it-gpu.litertlm` of 2026-11-11 (2.34 GB: pass an `https:` URL
-the page can fetch, since a `blob:` URL of more than 2 GB fails in Chrome); the older
-`gemma-4-E2B-it-web.litertlm` of 2026-05-19 answers a tool result with an
+`gemma-4-E2B-it-gpu.litertlm` of 2026-11-11 (2.34 GB: pass an `https:`
+URL the page can fetch, since a `blob:` URL of more than 2 GB fails in
+Chrome); the older `gemma-4-E2B-it-web.litertlm` of 2026-05-19 answers a tool result with an
 empty reply on 0.19.0. Import exactly the version above: this release is
 measured on it, and another is said once with `print`, before the engine is
 created, when the page fetched it by a versioned URL (0.18.0 refuses the GPU

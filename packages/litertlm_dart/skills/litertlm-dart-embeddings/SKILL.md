@@ -8,7 +8,7 @@ description: Use when computing embeddings with litertlm_dart — EmbeddingEngin
 ## Rules
 
 1. Import `package:litertlm_dart/litertlm_dart.dart` only.
-2. Natively `EmbeddingEngineConfig.cacheDir` is required: one weight cache per bundle, in a directory that is not backed up. A null one is an `ArgumentError`. On the web a set one is refused. On Windows keep it short and ASCII: a cache file path of 260 characters or more leaves the engine without a weight cache (a printed warning; with `requireWeightCache: true` an `EmbedderLoadException`).
+2. Natively `EmbeddingEngineConfig.cacheDir` is required: one weight cache per bundle, in a directory that is not backed up. A null one is an `ArgumentError`. On the web a set one is refused. On Windows keep it short and ASCII: a cache file path of 260 characters or more leaves the engine without a weight cache (a printed warning; with `requireWeightCache: true` an `EmbedderLoadException` when no cache file is written at all, while one tower's missing file stays a warning).
 3. Write the task prefix into the text yourself, as the model card gives it (`task: search result | query: ...`). Nothing adds one.
 4. `EmbeddingEngine` runs on the isolate that creates it: the load and every `computeEmbedding` block that isolate. Natively, in an app with a UI, create, use and close it inside one long-lived worker isolate (`Isolate.spawn` and a `SendPort`); never `Isolate.run` per call, which loads the model again each time. The web has no such isolate: see litertlm-dart-web.
 5. An input over `info.maxInputTokens` is an `EmbedderInputTooLongException`. It is never truncated: split the text yourself.
@@ -47,6 +47,7 @@ Natively the load and each request block the isolate that runs them. Keep one en
 ```dart
 import 'dart:async';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:litertlm_dart/litertlm_dart.dart';
 
@@ -72,11 +73,18 @@ await Isolate.spawn((List<Object> args) async {
     onError: replies.sendPort); // a failed load arrives as [error, stack]
 
 final responses = StreamIterator(replies);
-await responses.moveNext();
-final worker = responses.current as SendPort;
+Future<Object?> next() async {
+  await responses.moveNext();
+  // onError's message: the worker failed (a failed load, say).
+  if (responses.current case [final String error, final String? stack]) {
+    throw RemoteError(error, stack ?? '');
+  }
+  return responses.current;
+}
+
+final worker = await next() as SendPort;
 worker.send('task: search result | query: red apples');
-await responses.moveNext();
-final vector = responses.current as Float32List;
+final vector = await next() as Float32List;
 worker.send(null);
 await responses.cancel();
 ```

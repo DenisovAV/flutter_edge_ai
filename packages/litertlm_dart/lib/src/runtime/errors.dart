@@ -24,7 +24,7 @@ final class LiteRtLmNativeException extends LiteRtLmException {
   String toString() => 'LiteRtLmNativeException: $message';
 }
 
-/// An option-scoring run was cancelled. Core: `DeciderCancelledException`.
+/// An option-scoring run was cancelled (`Engine.scoreTargets`).
 final class ScoringCancelledException extends LiteRtLmException {
   const ScoringCancelledException(super.message);
 
@@ -33,7 +33,8 @@ final class ScoringCancelledException extends LiteRtLmException {
 }
 
 /// LiteRT-LM refused a response constraint (a JSON schema LLGuidance cannot
-/// compile). Core: `ResponseFormatUnsupportedException`.
+/// compile), or constrained decoding is not qualified on this host and
+/// backend.
 final class ConstraintUnsupportedException extends LiteRtLmException {
   const ConstraintUnsupportedException(super.message);
 

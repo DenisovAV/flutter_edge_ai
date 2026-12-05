@@ -185,7 +185,7 @@ final class EmbedderInfo {
   final BackendKind activeBackend;
 }
 
-/// The embedder could not load. Core: `EmbeddingLoadException`.
+/// The embedder could not load.
 final class EmbedderLoadException extends LiteRtLmException {
   const EmbedderLoadException(super.message, {this.nativeCode, this.cause});
 
@@ -199,7 +199,7 @@ final class EmbedderLoadException extends LiteRtLmException {
   String toString() => 'EmbedderLoadException: $message';
 }
 
-/// A loaded embedder failed a request. Core: `EmbeddingEngineException`.
+/// A loaded embedder failed a request.
 final class EmbedderEngineException extends LiteRtLmException {
   const EmbedderEngineException(super.message, {this.nativeCode, this.cause});
 
@@ -213,8 +213,7 @@ final class EmbedderEngineException extends LiteRtLmException {
   String toString() => 'EmbedderEngineException: $message';
 }
 
-/// An input longer than the embedder takes; never truncated. Core:
-/// `EmbeddingInputTooLongException`.
+/// An input longer than the embedder takes; never truncated.
 final class EmbedderInputTooLongException extends LiteRtLmException {
   const EmbedderInputTooLongException(
     super.message, {

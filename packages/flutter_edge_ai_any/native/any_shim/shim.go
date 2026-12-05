@@ -32,7 +32,7 @@ import (
 const abiVersion = 4
 
 // shimVersion names this shim's own release, independent of the SDK's.
-const shimVersion = "0.4.0"
+const shimVersion = "0.8.3"
 
 //export any_shim_abi_version
 func any_shim_abi_version() C.uint32_t { return C.uint32_t(abiVersion) }

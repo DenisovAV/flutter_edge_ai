@@ -121,7 +121,7 @@ Future<Message> askWeather(Conversation conversation) =>
 
 - It applies to the message's first round only; the rounds answering tool results go with no choice, so `required` cannot loop.
 - A choice other than `auto` needs a conversation with tools, a send without the response format, and tool names the conversation has; otherwise `ArgumentError`. On a model family other than Gemma 3, 3n, 4 and FunctionGemma, or a bundle whose family cannot be read, it is an `UnsupportedError`.
-- Any explicit choice, `ToolChoice.auto` included, builds a constraint: where constrained decoding is not qualified (every NPU, Linux arm64; see litertlm-dart-inference) the send fails with `ConstraintUnsupportedException`. Leave `toolChoice` null there.
+- Any explicit choice, `ToolChoice.auto` included, builds a constraint: where constrained decoding is not qualified (every NPU, Linux arm64, an unidentified Android GPU; see litertlm-dart-inference) the send fails with `ConstraintUnsupportedException`. Leave `toolChoice` null there.
 - On a GPU_ARTISAN bundle (`*-gpu.litertlm`) and on the web, only `auto` is accepted.
 
 ## Streaming tool calls

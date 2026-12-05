@@ -106,7 +106,7 @@ final quick = await thinker.sendMessage(
 ## Sampling and constrained decoding
 
 - `SamplerConfig(topK:, topP:, temperature:, seed:)` — `topK`, `topP` and `temperature` are required, `seed` defaults to 0. With no `SamplerConfig`, a conversation uses the sampler the model file carries, field by field, then 0.8 / 40 / 0.95 / seed 1. Natively each conversation on the CPU and the GPU has its own sampler. On the NPU the executor decodes greedily whatever is sent, and an explicit sampler prints a warning.
-- `ResponseFormat.json(schema)` and `ResponseFormat.regex(pattern)` constrain every reply of the conversation while it is decoded. Constrained decoding is qualified on the CPU and GPU of macOS arm64, iOS, Linux x64 and Windows x64, the Android CPU and the Adreno, Mali and PowerVR GPUs; elsewhere (every NPU, Linux arm64) `createConversation` throws `ConstraintUnsupportedException`; a send ends with the same exception for a schema LLGuidance cannot compile, or for a response format combined with a thinking budget.
+- `ResponseFormat.json(schema)` and `ResponseFormat.regex(pattern)` constrain every reply of the conversation while it is decoded. Constrained decoding is qualified on the CPU and GPU of macOS arm64, iOS, Linux x64 and Windows x64, the Android CPU and the Adreno, Mali and PowerVR GPUs; elsewhere (every NPU, Linux arm64, an Android GPU that is none of those three or cannot be identified) `createConversation` throws `ConstraintUnsupportedException`; a send ends with the same exception for a schema LLGuidance cannot compile, or for a response format combined with a thinking budget.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';

@@ -184,7 +184,8 @@ void main() {
         return (await tb.stats()).documentCount == 1;
       }, what: 'B indexes the second location');
       await ta.dispose();
-      await a.deleteLocation(loc2);
+      final gone = await a.deleteLocation(loc2);
+      expect(gone.complete, isTrue, reason: '$gone');
       await until(() async {
         await a.syncNow(loc, timeout: const Duration(seconds: 5));
         await b.pull(loc2);

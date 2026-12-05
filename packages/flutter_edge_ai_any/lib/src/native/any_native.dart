@@ -316,3 +316,7 @@ final Map<String, int> debugAccountClockSkewMs = {};
 /// Test seam: when set, AnySyncAccount uses it instead of the FFI runtime.
 /// Not exported from the barrel.
 AnyNative? debugAnyNativeOverride;
+
+/// Test seam: how long a space waits before its merge's resolve gate runs
+/// again after an attempt that left work (default 60 s).
+Duration debugAnyResolveRetry = const Duration(seconds: 60);

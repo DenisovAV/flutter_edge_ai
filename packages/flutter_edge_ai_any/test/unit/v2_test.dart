@@ -8,6 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flutter_edge_ai_any/src/native/any_status.dart';
 
+import 'package:flutter_edge_ai_any/src/native/any_native.dart'
+    show debugAnyResolveRetry;
+
 import '../support/harness.dart';
 
 void main() {
@@ -181,6 +184,8 @@ void main() {
       expect(p.sb.resolvedRoots, isNot(contains('docloser')));
       // Converged: the next open's merge resolves it.
       p.db.neverConverges = false;
+      debugAnyResolveRetry = Duration.zero;
+      addTearDown(() => debugAnyResolveRetry = const Duration(seconds: 60));
       await p.ib.dispose();
       await openVectors(p.b, p.loc);
       expect(sdk.resolveCalls, greaterThan(0));
@@ -217,10 +222,50 @@ void main() {
         expect(s.resolvedRoots, isNot(contains('docloser')));
         expect((await a.locationStatus(loc)).lastFollowerError, isNull);
         sdk.loserNotSynced.clear();
+        debugAnyResolveRetry = Duration.zero;
+        addTearDown(() => debugAnyResolveRetry = const Duration(seconds: 60));
         await a.pull(loc);
         expect(s.resolvedRoots, contains('docloser'));
       },
     );
+
+    test('the gate runs once a minute per space, whichever location asks, '
+        'and its failure is not the pull\'s', () async {
+      final p = await pair(w);
+      await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await p.sync();
+      final other = AnySyncLocation(spaceId: p.loc.spaceId, indexName: 'm');
+      await openVectors(p.b, other);
+      p.sb.claimLoser(doc: 'docloser');
+      craftDoc(p.sb, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
+      final sdk = w.runtimeOf('b').sdkImpl..failSyncHeads = true;
+      final before = sdk.syncHeadsCalls;
+      await p.b.pull(p.loc);
+      await p.b.pull(other);
+      await p.b.pull(p.loc);
+      expect(sdk.syncHeadsCalls - before, 1);
+      expect(sdk.resolveCalls, 0);
+      expect(p.sb.resolvedRoots, isNot(contains('docloser')));
+    });
+
+    test('a resolve error is cleared once a peer resolved the loser', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      s.claimLoser(doc: 'docloser');
+      craftDoc(s, indexName: 'n', key: 'y', rev: 5, type: 'docloser');
+      final sdk = w.runtimeOf('a').sdkImpl..failResolve = true;
+      await a.pull(loc);
+      expect(
+        (await a.locationStatus(loc)).lastFollowerError,
+        contains('resolving'),
+      );
+      // A peer resolved it; the next pull has nothing to fold.
+      sdk.failResolve = false;
+      s.resolvedRoots.add('docloser');
+      await a.pull(loc);
+      expect((await a.locationStatus(loc)).lastFollowerError, isNull);
+    });
 
     test(
       'pendingMoves goes back to 0 when a peer resolved the loser',

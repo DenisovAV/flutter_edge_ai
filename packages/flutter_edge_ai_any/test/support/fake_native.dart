@@ -690,6 +690,10 @@ final class FakeSdk implements AnySdk {
   int syncHeadsStart(String spaceId, int timeoutMs) {
     final d = _d;
     d.space(spaceId);
+    syncHeadsCalls++;
+    if (failSyncHeads) {
+      throw _err('any_shim_space_sync_heads', AnyShimStatus.io, 'injected');
+    }
     return _start(() {
       final reached = network.syncLinked(d);
       return {'reachedPeer': reached, 'timedOut': false, 'error': null};
@@ -850,6 +854,11 @@ final class FakeSdk implements AnySdk {
 
   /// rag_merge calls with resolve (the caller's gate passed).
   int resolveCalls = 0;
+
+  /// space_sync_heads calls (the convergence gate), and a knob that fails
+  /// them.
+  int syncHeadsCalls = 0;
+  bool failSyncHeads = false;
 
   /// Losers whose tree "has not arrived": a resolve leaves them waiting.
   final loserNotSynced = <String>{};

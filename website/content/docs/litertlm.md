@@ -311,12 +311,12 @@ OS, so a PC without an Intel NPU still attempts it.
 
 ### GPU_ARTISAN bundles (`*-gpu.litertlm`, opt-in)
 
-litert-community's `*-gpu.litertlm` builds (Gemma 4 E2B, E4B and 26B A4B,
-`LiteRtLmModels.gemma4_26bA4bIt.gpu` among them) carry a
-`tf_lite_artisan_text_decoder`, which only LiteRT-LM's GPU artisan executor
-runs. That executor is not in LiteRT-LM's open source; Google ships it in the
-prebuilt LiteRT-LM library of each release. An app opts in to bundling that
-library in its own `pubspec.yaml` (the workspace root's if the app is a
+litert-community's `*-gpu.litertlm` builds (Gemma 4 E2B, E4B and 26B A4B:
+`LiteRtLmModels.gemma4E2bIt.gpu`, `gemma4E4bIt.gpu`, `gemma4_26bA4bIt.gpu`)
+carry a `tf_lite_artisan_text_decoder`, which only LiteRT-LM's GPU artisan
+executor runs. That executor is not in LiteRT-LM's open source; Google ships it
+in the prebuilt LiteRT-LM library of each release. An app opts in to bundling
+that library in its own `pubspec.yaml` (the workspace root's if the app is a
 workspace member):
 
 ```
@@ -328,14 +328,27 @@ hooks:
 
 Such a bundle then loads through Google's library, on `PreferredBackend.gpu`
 only (CPU and NPU are refused by name), on Android arm64, iOS, macOS arm64,
-Linux x64/arm64 and Windows x64; every other bundle stays on this package's
-build, and both can be open in one process. Without the define the load is
-refused with the line to add. On it a tool choice other than `auto` is
-refused, a stopped turn is rebuilt from the history instead of rewound, and
-Gemma 4's float32 rule above 2,048 tokens is not applied. The E2B and E4B
-`-gpu` files have no vision or audio encoder. Google's licence and notices
-ship in `litertlm_dart`'s `NOTICES`. Details:
-[`litertlm_dart`'s README](https://pub.dev/packages/litertlm_dart#build-options), "Build options".
+Linux x64/arm64 (not run on Linux yet) and Windows x64; every other bundle
+stays on this package's build, and both can be open in one process. Without the
+define the load is refused with the line to add. On it:
+
+- a tool choice other than `auto` is refused;
+- response formats (structured output) are refused: Google's library reports
+  no turn end, so a reply cut short cannot be told from a complete one;
+- `createDecider` is refused (its option scoring is not checked there);
+- a LoRA adapter is refused;
+- a stopped turn is rebuilt from the history instead of rewound, and Gemma 4's
+  float32 rule above 2,048 tokens is not applied.
+
+The native E2B and E4B `.gpu` files have no vision or audio encoder; the 26B is
+16.4 GB, a desktop model in practice. On the web none of this applies:
+`@litert-lm/core` runs Gemma 4's GPU exports itself, with no define, and the
+web E2B export (`gemma4E2bIt.webGpu`, 2.34 GB) has images and audio. On macOS a
+host `flutter test` (no `-d`) of an app with the define fails at the
+native-assets build (`install_name_tool`); run host tests without it. Google's
+licence and notices ship in `litertlm_dart`'s `NOTICES`. Details:
+[`litertlm_dart`'s README](https://pub.dev/packages/litertlm_dart#build-options),
+"Build options".
 
 ### Where a model runs
 

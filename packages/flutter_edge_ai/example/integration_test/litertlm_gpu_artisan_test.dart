@@ -2,8 +2,9 @@
 /// E4B and 26B A4B) through Google's prebuilt LiteRT-LM library, which an app
 /// bundles with `hooks: user_defines: litertlm_dart: gpu_artisan: true`.
 ///
-/// The example does not set that define: add it under the workspace root's
-/// `hooks: user_defines: litertlm_dart:` for the run (and
+/// The example does not set that define: add it under the example's own
+/// `hooks: user_defines: litertlm_dart:` (the example is not a workspace
+/// member, so its pubspec is the root that declares them) for the run (and
 /// `gpu_artisan_zip:` / `gpu_artisan_ios_zip:` to build offline).
 ///
 /// The model is staged, never downloaded (2-16 GB):

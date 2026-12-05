@@ -934,24 +934,27 @@ GenAI's). A bundle whose text model is a `tf_lite_artisan_text_decoder`
 on LiteRT-LM's GPU artisan executor, which is not in LiteRT-LM's open source;
 such a bundle loads through that library, on `Backend.gpu()` only, and every
 other bundle stays on this package's build. Without the define it is refused
-with the line to add. On it a tool choice other than auto is refused, a
-stopped turn is rebuilt from the history instead of rewound, and Gemma 4's
-float32 rule above 2,048 tokens is not applied. `gpu_artisan_zip: <path>`
+with the line to add. On it a tool choice other than auto and a LoRA adapter
+are refused, a stopped turn is rebuilt from the history instead of rewound,
+and Gemma 4's float32 rule above 2,048 tokens is not applied. It keeps no
+turn-end record (a reply cut short by the context window cannot be told from a
+complete one), and its conversations share one native conversation by replay. `gpu_artisan_zip: <path>`
 and `gpu_artisan_ios_zip: <path>` build offline from local copies of the
 zips.
 
 Google's library ships in the app: its licence and the third-party notices
 it carries are in this package's `NOTICES` under "LiteRtLmArtisan
 (gpu_artisan only)", which Flutter puts on every app's licence page. On iOS
-its floor is iOS 15 (it links Swift Concurrency strongly), the plugins' own
-floor. On Windows it is `LiteRtLmArtisan.dll` (Google names it
+its floor is iOS 15 (its device slice links Swift Concurrency strongly), the
+plugins' own floor. On Android `libLiteRtLmArtisan.so` adds 17.6 MB
+(uncompressed) to each arm64 APK. On Windows it is `LiteRtLmArtisan.dll` (Google names it
 `litert-lm.dll`) and uses the DirectX shader compiler this package's Windows
 archive bundles, Google's own copy. Measured on macOS (Metal), Windows (Arc
 B390, D3D12), the iOS simulator, an iPhone 17 Pro on iOS 26.5 beside
 MediaPipe GenAI, and Android (Galaxy S25 Ultra, Adreno 830, beside this
 package's own Gemma 4 E2B on the GPU in one process). Not run: Linux through
 this package, and iOS 27,
-where the framework takes another path (it weak-links Core AI).
+where the framework takes another path (its device slice weak-links Core AI).
 
 On macOS a host `flutter test` (unit and widget tests, no `-d`) of an app with
 the define fails at the native-assets build: Flutter rewrites each library's

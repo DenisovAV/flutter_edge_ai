@@ -48,9 +48,10 @@ EmbeddingGemma 1 / Gecko
 > `.litertlm` installs on web and then fails at the first generation. Natively
 > a session's `loraPath` applies a `.tflite` LoRA adapter to a `.litertlm`
 > exported with LoRA input signatures (LiteRT-LM's LoRA Colab, step 3); a
-> model without them is refused, and so are the NPU, GPU_ARTISAN `*-gpu`
-> bundles and the web, where `loraPath` throws `UnsupportedError`. An adapter installed with `withLora…`
-> is not applied by itself. On web you
+> model without them is refused, and so are the NPU, GPU_ARTISAN bundles
+> (litert-community's native `*-gpu.litertlm`) and the web, where `loraPath`
+> throws `UnsupportedError`. An adapter installed with `withLora…` is not
+> applied by itself. On web you
 > also need the JS handshake in `web/index.html` (see [Web setup](#web-setup)).
 
 ## Setup
@@ -232,7 +233,7 @@ Hexagon V68–V81 compute DSP (Dragonwing QCS6490, QCS8275 — the Arduino
 VENTUNO Q — QCS9075, …), `qualcomm_npu: true` bundles the stack into the
 Linux arm64 build. Qualcomm publishes no Maven artifact for Linux, so the hook
 reads the 14 libraries it needs out of Qualcomm's public QAIRT 2.52 SDK zip with
-HTTP range requests — about 31 MB of the 3.0 GB archive — checks each one
+HTTP range requests — about 35 MB of the 3.0 GB archive — checks each one
 against a pinned SHA-256, and caches them; about 92 MB more installed. Offline,
 download the zip yourself and add `qualcomm_npu_qairt_zip: <path>`. On the
 board, Qualcomm's FastRPC library has to be present (`qcom-fastrpc1` on Ubuntu;

@@ -215,9 +215,9 @@ Natively, a session's `loraPath` (`openSession`, `openChat`) is a `.tflite`
 LoRA adapter for a `.litertlm` exported with LoRA input signatures
 (LiteRT-LM's LoRA Colab, step 3); sessions without it on the same model run
 the base weights. A file that is not there, a model without LoRA inputs, the
-NPU and GPU_ARTISAN `*-gpu` bundles are refused by name before the session
-opens; the web takes no
-adapter (`UnsupportedError`). An adapter installed with `withLora…` is not
+NPU and GPU_ARTISAN bundles (litert-community's native `*-gpu.litertlm`) are
+refused by name before the session opens; the web takes no adapter
+(`UnsupportedError`). An adapter installed with `withLora…` is not
 applied by itself. Measured on macOS, CPU and
 Metal, with the FunctionGemma 270M LoRA of LiteRT-LM's Colab: the adapter
 turns "Turn on the living room lights" into the fine-tuned
@@ -1554,7 +1554,7 @@ the registry lists such bundles for the QCS8275 only
 for Linux, so the hook reads
 the fourteen libraries it needs (libQnnHtp, libQnnSystem and a Stub/Skel pair
 per Hexagon version) out of Qualcomm's public QAIRT 2.52 SDK zip with HTTP range
-requests — about 31 MB of a 3.0 GB archive — checks each against a pinned
+requests — about 35 MB of a 3.0 GB archive — checks each against a pinned
 SHA-256, and caches them; about 92 MB more installed. Offline, download
 `v2.52.0.261104.zip` yourself and point the hook at it:
 

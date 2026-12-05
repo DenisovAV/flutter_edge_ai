@@ -791,8 +791,8 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
   }
 
   /// The checks of a session's [loraPath] that need no engine call, as
-  /// litertlm_dart makes them: no adapter on the NPU, and a file that is
-  /// there.
+  /// litertlm_dart makes them: no adapter on the NPU or GPU_ARTISAN, and a
+  /// file that is there.
   void _checkLoraPath(String loraPath) {
     if (activeBackend == PreferredBackend.npu) {
       throw UnsupportedError(

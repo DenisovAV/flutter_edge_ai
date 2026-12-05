@@ -59,8 +59,8 @@ abstract interface class WebLlmEngine {
 ///   (`web_thinking_test.dart`).
 /// - LoRA throws [UnsupportedError]: the web runtime takes no adapter file
 ///   (native `.litertlm` takes `loraPath` on the CPU and the GPU, on a model
-///   exported with LoRA inputs; not on the NPU or a GPU_ARTISAN `*-gpu`
-///   bundle).
+///   exported with LoRA inputs; not on the NPU or a GPU_ARTISAN bundle,
+///   litert-community's native `*-gpu.litertlm`).
 /// - `stopGeneration()` closes the local stream and stops the runtime's
 ///   generation (`conversation.cancel()`).
 /// - For models over 2 GiB use `WebStorageMode.streaming`: a `cacheApi`
@@ -285,9 +285,9 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
         'LoRA weights are not supported on the .litertlm web path '
         '(loraPath=$loraPath): $liteRtLmWebRuntime takes no adapter file. '
         '.litertlm LoRA runs natively on the CPU and the GPU on a model '
-        'exported with LoRA inputs (not on the NPU or GPU_ARTISAN *-gpu '
-        'bundles); on the web, remove loraPath or use a MediaPipe .task '
-        'model.',
+        'exported with LoRA inputs (not on the NPU or GPU_ARTISAN bundles, '
+        "litert-community's native *-gpu.litertlm); on the web, remove "
+        'loraPath or use a MediaPipe .task model.',
       );
     }
     final sessionTools = _toolChoiceTools(toolChoice, tools);
@@ -399,8 +399,9 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
         'LoRA weights are not supported on the .litertlm web path: '
         '$liteRtLmWebRuntime takes no adapter file. .litertlm LoRA runs '
         'natively on the CPU and the GPU on a model exported with LoRA '
-        'inputs (not on the NPU or GPU_ARTISAN *-gpu bundles); on the web, '
-        'remove loraPath or use a MediaPipe .task model.',
+        'inputs (not on the NPU or GPU_ARTISAN bundles, litert-community\'s '
+        'native *-gpu.litertlm); on the web, remove loraPath or use a '
+        'MediaPipe .task model.',
       );
     }
     final cap = maxConcurrentSessions;

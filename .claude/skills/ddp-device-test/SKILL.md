@@ -77,6 +77,12 @@ adb -s $SERIAL shell "nohup /system/bin/curl --capath /system/etc/security/cacer
 adb -s $SERIAL shell ls -l /data/local/tmp/flutter_gemma_test/   # poll the size; pidof curl must stay set
 # without curl (Pixel): from a local copy
 adb -s $SERIAL push <local file> /data/local/tmp/flutter_gemma_test/<file>
+# litertlm_ffi_test's "Embedding non-blocking (#299)" group: EmbeddingGemma 1,
+# gated on Hugging Face, so never fetched on the phone (no token on a shared
+# device) — push the Mac mini's checked copies on every phone, Samsung too:
+for f in embeddinggemma-300M_seq256_mixed-precision.tflite sentencepiece.model; do
+  adb -s $SERIAL push ~/models/$f /data/local/tmp/flutter_gemma_test/$f
+done
 
 $D/run_instrumented.sh <run-name> integration_test/<file>.dart [KEY=VALUE ...]
 $D/ddp.sh cancel

@@ -4,6 +4,12 @@
 ///   macOS:   models in ~/models (container Documents fallback)
 ///   Android: adb push models to /data/local/tmp/flutter_gemma_test/
 ///   iOS:     models downloaded via FlutterEdgeAi.installModel()
+///   Linux, Windows: ~/models, %USERPROFILE%\models
+///   The "Embedding non-blocking (#299)" group also needs EmbeddingGemma 1
+///   (embeddinggemma-300M_seq256_mixed-precision.tflite and
+///   sentencepiece.model, litert-community/embeddinggemma-300m, gated) in that
+///   place; on iOS in the app's Documents. Its assets/test/ fallback does
+///   not carry it: the model is not added to the app.
 ///
 /// Run:
 ///   flutter test integration_test/litertlm_ffi_test.dart -d <device>

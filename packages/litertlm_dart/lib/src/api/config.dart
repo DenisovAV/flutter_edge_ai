@@ -438,7 +438,8 @@ final class EngineConfig {
   /// whose LoRA rank is read from the model's LoRA inputs. Above 0 it is
   /// passed as Swift passes it, with `set_lora_rank` and
   /// `set_supported_lora_ranks([rank])`; LiteRT-LM keeps the supported ranks
-  /// only for its GPU_ARTISAN backend, which this package does not offer, and
+  /// only for its GPU_ARTISAN backend (reachable here through Google's library
+  /// with `gpu_artisan: true`, where a LoRA adapter is refused), and
   /// logs an ERROR line ("supported_lora_ranks is only supported for
   /// GpuArtisanConfig. The provided lora ranks will be ignored.") on every
   /// other backend each time an engine is created with a rank. Refused on the
@@ -483,8 +484,9 @@ void checkVisualTokenBudget(int? budget) {
 /// Colab, step 3): a bundle whose `decode` signature has no LoRA inputs is
 /// refused, because LiteRT-LM would take the adapter and leave it without
 /// effect. A conversation without a [LoraConfig] on such a model runs the base
-/// weights (its LoRA inputs bound to zeros). Native only: refused on the web
-/// and on an NPU.
+/// weights (its LoRA inputs bound to zeros). Native only: refused on the web,
+/// on an NPU and on a GPU_ARTISAN bundle (Google's library is loaded without
+/// an adapter path).
 @immutable
 final class LoraConfig {
   /// At least one of the two paths; an empty path is refused.

@@ -323,7 +323,8 @@ final base = await engine.createConversation(); // the same engine, no adapter
 
 Before the conversation is created, a file that is not there, a model whose
 `decode` signature has no LoRA inputs (LiteRT-LM would take the adapter and
-leave it without effect) and an NPU engine are refused; the web takes no
+leave it without effect), an NPU engine and a GPU_ARTISAN engine (Google's
+library is loaded without an adapter path) are refused; the web takes no
 adapter. A conversation with an adapter always has its own native
 conversation. `EngineConfig.loraRank` / `audioLoraRank` are Swift's: LoRA on
 the CPU and the GPU needs no rank, and a rank above 0 is passed with
@@ -983,7 +984,7 @@ fix (`native/litert_lm/patch_c_api.sh`).
 
 The same `Engine`, `Conversation` and `EmbeddingEngine` run in a browser over
 `@litert-lm/core` 0.20.0, which the page loads itself (the web stays on 0.20.0;
-`@litert-lm/core` 0.20.1 is not measured). Add to
+the newer `@litert-lm/core` patch release is not measured). Add to
 `web/index.html`:
 
 ```html

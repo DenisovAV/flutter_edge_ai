@@ -16,14 +16,16 @@
 # EmbeddingGemma 2 bundles, and on Linux arm64 everything but the CPU and what
 # the Arduino VENTUNO Q (QCS8275) runs below.
 
-# --- GPU_ARTISAN on an Android GPU (PR #930, 2026-12-04) -------------------
+# --- GPU_ARTISAN on an Android GPU (PRs #929, #930, 2026-12-04/05 UTC) -----
 - what: Gemma 4 E2B's GPU_ARTISAN build on the GPU, text and a tool call, and beside the
     generic E2B on the GPU in one process (DDP Galaxy S25 Ultra, Adreno 830)
   variants: [gemma-4-e2b-it/gpu]
   hosts: [android_arm64]
   backends: [gpu]
   status: documented
-  source: "PR #930, #929's GPU_ARTISAN suite and the coexistence test on a DDP Galaxy S25 Ultra"
+  source: "PR #929's GPU_ARTISAN suite and coexistence test on a DDP Galaxy S25 Ultra: on PR
+    #930's native-v0.20.1 build 2026-12-04 14:35-14:40 UTC, on PR #929's final head
+    2026-12-05 07:58-08:02 UTC (the phone's clock is US Pacific)"
 
 # --- The web on @litert-lm/core 0.19.0 (PR #872, 2026-11-23) ---------------
 - what: Gemma 4 E2B's GPU export on the web, text, images and audio, on @litert-lm/core

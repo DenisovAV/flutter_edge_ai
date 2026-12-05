@@ -157,7 +157,7 @@ key: bundle v2 cannot compact them either.
 
 **Frozen at `native-any-v0.2.0`:** ABI 2 and the `/v1` bundles. ABI 3
 (`native-any-v0.3.0`, a merge that kept loser roots and a merge mark) was
-never used by a published package; ABI 4 (`native-any-v0.4.0`) resolves
+never used by a published package; ABI 4 (`native-any-v0.8.3`) resolves
 losers. Both read the `/v2` bundles and refuse `/v1` locations: 0.1
 locations are refused, not migrated.
 
@@ -243,9 +243,16 @@ link it).
 
 A release is the tag `native-any-v<version>` with seven archives,
 `checksums_any_shim.txt` and `manifest.json`. `<version>` is `shimVersion`
-in `shim.go` and `_bundleVersion` in `../../hook/build.dart`. A tag, once
-published, never changes: different bytes go out under a new version with a
-letter suffix (`0.1.0-a`).
+in `shim.go` and `_bundleVersion` in `../../hook/build.dart`.
+
+**Versions follow the any-sync-sdk the library is built on**, as
+`litertlm_dart`'s native builds follow LiteRT-LM: the first build on an SDK
+version carries it bare (`native-any-v0.8.3` on any-sync-sdk v0.8.3), and
+every later build on the same SDK adds a letter (`0.8.3-a`, `0.8.3-b`), also
+for an ABI change. A tag, once published, never changes: different bytes
+go out under the next letter. `native-any-v0.2.0` (ABI 2, flutter_edge_ai_any
+0.1.0) and `native-any-v0.3.0` (ABI 3, never used by a published package)
+predate the scheme and stay as uploaded.
 
 1. Run `any-native.yml` on the commit; download the `any-shim-release-layout`
    artifact (all archives, checksums and manifest, already verified). The

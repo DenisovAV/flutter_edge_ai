@@ -282,59 +282,56 @@ void main() {
     });
   });
 
-  test(
-    'the hook fetches the QNN runtime the bundled dispatch was built for',
-    () {
-      // The dispatch inside a native-v* archive is immutable, while
-      // qnnRuntimeVersion is a constant any plugin release can move. Moving
-      // either side alone pairs a dispatch with a runtime it negotiates another
-      // API version with — a failure that shows only on Snapdragon hardware.
-      // build_qualcomm_dispatch.sh refuses the mismatch when the dispatch is
-      // built; this holds the pair together afterwards.
-      const builtAgainst = {
-        '0.18.0': '2.50.0',
-        '0.18.0-a': '2.50.0',
-        '0.18.0-b': '2.50.0',
-        '0.18.0-c': '2.50.0',
-        '0.18.0-d': '2.50.0',
-        '0.18.0-e': '2.50.0',
-        '0.18.0-f': '2.50.0',
-        // Android archive byte-identical to 0.18.0-f.
-        '0.18.0-g': '2.50.0',
-        // Android archive byte-identical to 0.18.0-g.
-        '0.18.0-h': '2.50.0',
-        // Built at LiteRT dcb657e8, whose third_party/qairt pins 2.50.0.260828
-        // (the Qualcomm NPU runs of 2026-11-04 on a Galaxy S25 Ultra).
-        '0.19.0-a': '2.50.0',
-        // Same LiteRT pin; the Qualcomm dispatch is byte-identical to 0.19.0-a
-        // (QAIRT 2.50.0, checked by build_qualcomm_dispatch.sh).
-        '0.19.1-a': '2.50.0',
-        // Android archive byte-identical to 0.19.1-a.
-        '0.19.1-b': '2.50.0',
-        // 0.19.1-b's Android archive plus the MediaTek adapter; the Qualcomm
-        // dispatch is byte-identical.
-        '0.19.1-c': '2.50.0',
-        // LiteRT-LM v0.20.0 (LiteRT bf49eb62): the Qualcomm dispatch is built
-        // against QAIRT 2.52.0, the QNN runtime the hook fetches (decision D3).
-        '0.20.0': '2.52.0',
-        // The Android archive changes in libLiteRtLm.so alone; its Qualcomm
-        // dispatch is 0.20.0's file, carried over unchanged (QAIRT 2.52.0).
-        '0.20.0-a': '2.52.0',
-        // LiteRT-LM v0.20.1 (LiteRT 28e1e805): the Qualcomm dispatch is built
-        // against QAIRT 2.52.0.261104; the hook still fetches the 2.52.0 runtime.
-        '0.20.1': '2.52.0',
-      };
-      const bundle = liteRtLmNativeVersion;
-      expect(
-        builtAgainst,
-        contains(bundle),
-        reason:
-            'native-v$bundle: add the QAIRT release build_qualcomm_dispatch.sh '
-            'built its dispatch against',
-      );
-      expect(qnnRuntimeVersion, builtAgainst[bundle]);
-    },
-  );
+  test('the hook fetches the QNN runtime the bundled dispatch was built for', () {
+    // The dispatch inside a native-v* archive is immutable, while
+    // qnnRuntimeVersion is a constant any plugin release can move. Moving
+    // either side alone pairs a dispatch with a runtime it negotiates another
+    // API version with — a failure that shows only on Snapdragon hardware.
+    // build_qualcomm_dispatch.sh refuses the mismatch when the dispatch is
+    // built; this holds the pair together afterwards.
+    const builtAgainst = {
+      '0.18.0': '2.50.0',
+      '0.18.0-a': '2.50.0',
+      '0.18.0-b': '2.50.0',
+      '0.18.0-c': '2.50.0',
+      '0.18.0-d': '2.50.0',
+      '0.18.0-e': '2.50.0',
+      '0.18.0-f': '2.50.0',
+      // Android archive byte-identical to 0.18.0-f.
+      '0.18.0-g': '2.50.0',
+      // Android archive byte-identical to 0.18.0-g.
+      '0.18.0-h': '2.50.0',
+      // Built at LiteRT dcb657e8, whose third_party/qairt pins 2.50.0.260828
+      // (the Qualcomm NPU runs of 2026-11-04 on a Galaxy S25 Ultra).
+      '0.19.0-a': '2.50.0',
+      // Same LiteRT pin; the Qualcomm dispatch is byte-identical to 0.19.0-a
+      // (QAIRT 2.50.0, checked by build_qualcomm_dispatch.sh).
+      '0.19.1-a': '2.50.0',
+      // Android archive byte-identical to 0.19.1-a.
+      '0.19.1-b': '2.50.0',
+      // 0.19.1-b's Android archive plus the MediaTek adapter; the Qualcomm
+      // dispatch is byte-identical.
+      '0.19.1-c': '2.50.0',
+      // LiteRT-LM v0.20.0 (LiteRT bf49eb62): the Qualcomm dispatch is built
+      // against QAIRT 2.52.0, the QNN runtime the hook fetches (decision D3).
+      '0.20.0': '2.52.0',
+      // The Android archive changes in libLiteRtLm.so alone; its Qualcomm
+      // dispatch is 0.20.0's file, carried over unchanged (QAIRT 2.52.0).
+      '0.20.0-a': '2.52.0',
+      // LiteRT-LM v0.20.1 (LiteRT 28e1e805): the Qualcomm dispatch is built
+      // against QAIRT 2.52.0.261104; the hook still fetches the 2.52.0 runtime.
+      '0.20.1': '2.52.0',
+    };
+    const bundle = liteRtLmNativeVersion;
+    expect(
+      builtAgainst,
+      contains(bundle),
+      reason:
+          'native-v$bundle: add the QAIRT release build_qualcomm_dispatch.sh '
+          'built its dispatch against',
+    );
+    expect(qnnRuntimeVersion, builtAgainst[bundle]);
+  });
 
   group('cache', () {
     late Directory root;

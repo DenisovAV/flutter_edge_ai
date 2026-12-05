@@ -319,10 +319,6 @@ final eg2Index = await rag.open(
   (XNNPack); no flag catches that. Web keeps no weight cache and ignores the
   flag, and so does a `.tflite` embedder (EmbeddingGemma 1, Gecko); each says
   so once, in a debug-build log line.
-- On an Adreno 610 (Galaxy A05s) a `.tflite` embedder on the GPU is refused
-  at load (the LiteRT C API
-  path lacks the `.litertlm` engine's OpenCL work-group retry). Use the CPU
-  there; the fix is planned for `native-v0.20.1-a`.
 - EmbeddingGemma 1, 2 and Gecko all produce 768-d vectors but are different
   spaces: give each its own location and profile ID — the dimension check alone
   cannot tell them apart. `FlutterEdgeAiActiveEmbedder.forActiveModel` already
@@ -1136,15 +1132,14 @@ location.
 
 - Copy `web/rag/sqlite3.wasm` from `flutter_edge_ai_sqlite` to the same path in
   the app. Copy the four matching LiteRT embedding files from
-  `flutter_edge_ai_litertlm/web/` when that runtime is used, and copy them
-  again after upgrading it: a stale `litert_embeddings.js` fails
-  `getActiveEmbedder()` with an `EmbeddingLoadException` that names the file.
-  Re-copy `litert_embeddings.js` for `flutter_edge_ai_litertlm` 1.23.0: from
-  1.20.0 to 1.22.2 it let `@litertjs/core` 2.6.0 run WebGPU at half precision,
-  and EmbeddingGemma 300M and Gecko returned NaN or zero vectors; an old copy
-  still loads and keeps doing so. Rebuild any web index those embedders built
-  on WebGPU with 1.20.0 to 1.22.2: NaN vectors were refused, zero vectors could
-  be stored.
+  `flutter_edge_ai_litertlm/web/` when that runtime is used, and re-copy all
+  four after every upgrade of it, 1.23.0 included. A copy older than 1.13.0
+  fails `getActiveEmbedder()` with an `EmbeddingLoadException` that names
+  `litert_embeddings.js`. A 1.20.0 to 1.22.2 copy loads without error but lets
+  `@litertjs/core` 2.6.0 run WebGPU at half precision, where EmbeddingGemma
+  300M and Gecko return NaN or zero vectors. Rebuild any web index those
+  embedders built on WebGPU with 1.20.0 to 1.22.2: NaN vectors were refused,
+  zero vectors could be stored.
   EmbeddingGemma 2 (`.litertlm`) needs none of those files, only
   `window.litertLm = m;` in the `@litert-lm/core` module script of
   `web/index.html`, and a browser with WebGPU.

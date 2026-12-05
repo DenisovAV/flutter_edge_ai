@@ -52,8 +52,8 @@ builds, so without this line the release build cannot download:
 Only `arm64-v8a` is shipped for `.litertlm`. The OpenCL manifest entries the GPU
 backend needs are merged in by the plugin; nothing to add.
 
-On an Adreno 610 (Galaxy A05s) a GPU model loaded through the LiteRT C API
-(speech, a `.tflite` embedder) is refused at load: the `.litertlm` engine
+On an Adreno 610 (Galaxy A05s) a GPU speech model, loaded through the LiteRT
+C API, is refused at load with a `StateError`: the `.litertlm` engine
 creates itself again with a lower OpenCL work-group limit, these loads do not
 yet. Use the CPU
 there; the fix is planned for `native-v0.20.1-a`.
@@ -74,7 +74,9 @@ hooks:
 ```
 
 The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.52.0` from Maven
-Central and bundles it (about 90 MB installed). Without the flag, a bundle compiled for
+Central and bundles it (about 90 MB installed; the first NPU run copies the
+libraries out of the APK once more, so a phone that uses the NPU holds about
+180 MB of them). Without the flag, a bundle compiled for
 an NPU (`…_qualcomm_sm8750.litertlm`) runs on the NPU only and is refused with
 the reason: a `BackendInitException` whose one attempt is an
 `NpuDispatchUnavailableException` naming the flag. A generic bundle never runs
@@ -264,7 +266,9 @@ post_install do |installer|
 end
 ```
 
-Without it the build succeeds and the model fails to load at runtime.
+Up to 1.21.3, without it the build succeeded and the model failed to load at
+runtime. From 1.22.0 the stager it runs is a no-op stub that prints that the
+block can be removed.
 
 **Flutter 3.44 with Xcode 27.** With Swift Package Manager off, the first
 build stops with `The macOS deployment target 'MACOSX_DEPLOYMENT_TARGET' is set
@@ -272,8 +276,8 @@ to 10.15, but the range of supported deployment target versions is 12.0 to
 27.0.x` on the Pods targets, `FlutterMacOS` among them. This is Flutter 3.44.0
 on Xcode 27, not this package: an app with only `shared_preferences` and Swift
 Package Manager off fails the same way. Add one line inside the
-`installer.pods_project.targets.each` loop of the block above, after
-`flutter_additional_macos_build_settings(target)`:
+`installer.pods_project.targets.each` loop of your `macos/Podfile`'s
+`post_install` block, after `flutter_additional_macos_build_settings(target)`:
 
 ```ruby
 target.build_configurations.each { |c| c.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '14.0' }
@@ -288,7 +292,9 @@ Nothing to add to the project. The native libraries — including the Windows GP
 shader compiler and NPU runtime — are bundled at build time.
 
 - Windows: `x64` only — no Windows on Arm build. End users need no VC++
-  redistributable installed. (In the legacy `flutter_gemma_litertlm` package
+  redistributable installed for the package's own libraries (Google's
+  `LiteRtLmArtisan.dll`, bundled with `gpu_artisan: true`, is not part of the
+  measurement below). (In the legacy `flutter_gemma_litertlm` package
   this arrived in 1.7.1.) Measured on `native-v0.20.0`:
   12 of the bundle's 20 DLLs import no C++ runtime; the other eight, the Intel
   NPU stack, import only `msvcp140`, `vcruntime140` and `vcruntime140_1`,

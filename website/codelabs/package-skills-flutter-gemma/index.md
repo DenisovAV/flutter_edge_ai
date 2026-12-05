@@ -112,7 +112,7 @@ It shows one line of text and nothing else. That is the whole app:
   CLI needs — if you skip this run, do a `flutter pub get` before Step 2.
 * **The platform setup is already done**: Android's internet permission and
   `minSdk 30`, iOS 15 and its three memory entitlements, the two macOS
-  entitlements and the `post_install` block in `macos/Podfile`, and
+  entitlements and its macOS 14.0 deployment target, and
   `web/index.html`'s three script tags — the `@litert-lm/core` handshake plus
   `cache_api.js` and `opfs_helper.js`, the two scripts core's web model storage
   reaches for. What they buy you is storage, not a lasting install: the bytes
@@ -122,13 +122,11 @@ It shows one line of text and nothing else. That is the whole app:
   They are here so that when the assistant's code fails, it is the code — not a
   missing entitlement that looks the same from outside.
 
-One macOS caveat carries over from Getting Started: the starter turns Swift
-Package Manager off in `pubspec.yaml`
-(`flutter: config: enable-swift-package-manager: false`), so it needs the
-`post_install` block in `macos/Podfile`, or the first model load fails. If your
-assistant scaffolds a fresh app instead, it can keep Swift Package Manager on:
-from `flutter_edge_ai_litertlm` 1.19.0 that app needs only a macOS 14.0
-deployment target, no Podfile block.
+On macOS the starter's `post_install` block in `macos/Podfile` is left over
+from `flutter_edge_ai_litertlm` 1.21.3 and earlier, which staged companion
+libraries through it; from 1.22.0 it stages nothing. If your assistant scaffolds
+a fresh app instead, that app needs only a macOS 14.0 deployment target and
+`network.client`, no Podfile block, with Swift Package Manager on or off.
 
 A clean run on your platform is all this step asks for.
 

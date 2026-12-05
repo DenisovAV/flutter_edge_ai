@@ -2,8 +2,11 @@ import { m as E, d as k, s as $, r as S } from "./tensorflow.js";
 import { l as M, a as y, T as I } from "./litert.js";
 import { S as _ } from "./sentencepiece.js";
 const z = 2, L = 2, R = 1, F = 0;
+function W() {
+  return { accelerator: "webgpu", gpuOptions: { precision: "fp32" } };
+}
 let r = null, s = null, u = !1, w = !1, c = null, f = null, p = null, a = null, d = null, m = null;
-async function W(e) {
+async function B(e) {
   try {
     const t = await fetch(e);
     if (!t.ok)
@@ -31,13 +34,11 @@ async function W(e) {
     throw new Error("Failed to load SentencePiece tokenizer: " + t.message);
   }
 }
-async function B(e, t = "/node_modules/@litertjs/core/wasm/") {
+async function O(e, t = "/node_modules/@litertjs/core/wasm/") {
   try {
     console.log(`[LiteRT] Loading model from: ${e}`), console.log(`[LiteRT] WASM loaded flag: ${w}`), await $("webgl"), await S(), w ? console.log("[LiteRT] WASM runtime already loaded, reusing") : (console.log(`[LiteRT] Loading WASM runtime from: ${t}`), await M(t), w = !0, console.log("[LiteRT] WASM runtime loaded successfully"));
     try {
-      console.log("[LiteRT] Attempting to compile model with WebGPU..."), a = "webgpu", r = await y(e, {
-        accelerator: "webgpu"
-      }), console.log("[LiteRT] Model compiled, accelerator confirmed on first run");
+      console.log("[LiteRT] Attempting to compile model with WebGPU..."), a = "webgpu", r = await y(e, W()), console.log("[LiteRT] Model compiled, accelerator confirmed on first run");
     } catch (n) {
       console.warn("[LiteRT] WebGPU not available, falling back to WASM:", n.message), a = "wasm", r = await y(e, {
         accelerator: "wasm"
@@ -45,7 +46,7 @@ async function B(e, t = "/node_modules/@litertjs/core/wasm/") {
     }
     return d = r.options?.accelerator ?? null, d && d !== a && console.warn(
       `[LiteRT] Compiled for ${d}, not the requested ${a}. LiteRT recompiled without raising.`
-    ), v(r), x(r), c = C(r), f = D(r), console.log(
+    ), N(r), x(r), c = C(r), f = D(r), console.log(
       `[LiteRT] Model input length ${c}, dimension ${f}`
     ), r;
   } catch (n) {
@@ -86,7 +87,7 @@ function A(e) {
     throw new Error(`The text must be a string, got ${typeof e}`);
   return [L, ...s.processor.encodeIds(e), R];
 }
-async function O(e) {
+async function v(e) {
   const t = new Int32Array(c).fill(F);
   t.set(e);
   const n = new I(t, [1, c]);
@@ -95,7 +96,7 @@ async function O(e) {
     o = await r.run(n);
     const i = o[0];
     if (!i) throw new Error("the model returned no output tensor");
-    return N(i.accelerator), l = i.accelerator === "webgpu" ? await i.moveTo("wasm") : i, Float32Array.from(l.toTypedArray());
+    return j(i.accelerator), l = i.accelerator === "webgpu" ? await i.moveTo("wasm") : i, Float32Array.from(l.toTypedArray());
   } finally {
     for (const i of Array.isArray(o) ? o : [])
       T(i);
@@ -110,7 +111,7 @@ function T(e) {
       console.warn("[LiteRT] Could not free a tensor:", t);
     }
 }
-function v(e) {
+function N(e) {
   if (d && d !== a) {
     m = !1;
     return;
@@ -126,7 +127,7 @@ function v(e) {
     `[LiteRT] Model is not fully accelerated on ${n}. Unsupported ops run in WASM, so the accelerator reported after the first embedding is where the output buffer lives, not where every op ran.`
   )) : t === !0 && (m = !0));
 }
-function N(e) {
+function j(e) {
   p !== null || !e || (p = e, a && e !== a ? console.warn(
     `[LiteRT] Running on ${e}, not the requested ${a}. LiteRT fell back without raising — the model was not fully accelerated.`
   ) : console.log(`[LiteRT] Running on ${e}`));
@@ -143,7 +144,7 @@ window.loadLiteRtEmbeddings = async function(e, t, n) {
       }
     }
     const o = n ?? "/node_modules/@litertjs/core/wasm/";
-    return await W(t), await B(e, o), u = !0, { dimension: f, maxInputTokens: c };
+    return await B(t), await O(e, o), u = !0, { dimension: f, maxInputTokens: c };
   } catch (o) {
     throw u = !1, new Error("Failed to initialize LiteRT embeddings: " + o.message);
   }
@@ -154,7 +155,7 @@ window.embedLiteRtText = async function(e) {
     status: "too_long",
     actualTokens: t.length,
     maxInputTokens: c
-  } : { status: "ok", values: await O(t) };
+  } : { status: "ok", values: await v(t) };
 };
 window.tokenizeLiteRtText = function(e) {
   return Int32Array.from(A(e));

@@ -264,6 +264,9 @@ class FlutterEdgeAi {
     /// implementation from your app or tests.
     FileSystemService? fileSystemService,
   }) async {
+    // A dispose() still waiting for a lifecycle step resets the registry
+    // when it ends: initialize after it, not into the registry it removes.
+    await _disposing;
     // Read (and checked) before anything registers: a provider whose resolver
     // serves another role refuses the whole initialize, not half of it.
     final providerResolvers = [
@@ -2212,9 +2215,21 @@ class FlutterEdgeAi {
     // An install's activation or an uninstall's delete that is running ends
     // first, with the registry it began with: none of it then runs beside
     // the next initialize's.
-    await ServiceRegistry.retireLifecycleLane();
-    _resetCoreState();
+    final disposing = () async {
+      await ServiceRegistry.retireLifecycleLane();
+      _resetCoreState();
+    }();
+    _disposing = disposing;
+    try {
+      await disposing;
+    } finally {
+      if (identical(_disposing, disposing)) _disposing = null;
+    }
   }
+
+  /// The [dispose] still waiting for a lifecycle step, which [initialize]
+  /// waits for.
+  static Future<void>? _disposing;
 
   static void _resetCoreState() {
     _catalog = null;

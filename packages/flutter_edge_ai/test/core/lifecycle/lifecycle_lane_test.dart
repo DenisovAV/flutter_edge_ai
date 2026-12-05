@@ -205,4 +205,33 @@ void main() {
     expect(error, isA<StateError>());
     expect('$error', contains('from inside'));
   });
+
+  test('FlutterEdgeAi.initialize during a dispose that waits for a step '
+      'initializes after it', () async {
+    SharedPreferences.setMockInitialValues({});
+    ServiceRegistry.reset();
+    await ServiceRegistry.initialize();
+    addTearDown(ServiceRegistry.reset);
+    final gate = Completer<void>();
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    final step = ServiceRegistry.instance.lifecycleLane.run(() => gate.future);
+    await pumpEventQueue();
+
+    final dispose = FlutterEdgeAi.dispose();
+    final initialize = FlutterEdgeAi.initialize();
+    await pumpEventQueue();
+    gate.complete();
+    await step;
+    await dispose;
+    await initialize;
+
+    expect(
+      () => ServiceRegistry.instance,
+      returnsNormally,
+      reason: 'the dispose ended before the initialize',
+    );
+    expect(await ServiceRegistry.instance.lifecycleLane.run(() async => 1), 1);
+  });
 }

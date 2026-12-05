@@ -37,7 +37,7 @@ statement: **there is no MediaPipe engine on desktop.** See
 │   │  (litertlm_dart/lib/src/ffi/)                   │ │
 │   │           ↓ dart:ffi                           │ │
 │   │  ───────────────────────────────────           │ │
-│   │  libLiteRtLm.{dylib,dll,so}                    │ │
+│   │  libLiteRtLm.{dylib,so} / LiteRtLm.dll         │ │
 │   │  + libLiteRt.{dll,so} (Linux/Windows)          │ │
 │   │  + libLiteRtWebGpuAccelerator.{dll,so}         │ │
 │   │    (Linux/Windows; macOS: Metal is built in)   │ │
@@ -188,7 +188,7 @@ product 'flutter-edge-ai-litertlm-product' requires minimum platform version
 
 Native libs are fetched and bundled via Native Assets. Since
 `flutter_edge_ai_litertlm` 1.22.0 (`litertlm_dart` 0.20.0) that is all there
-is (plus `LiteRtLmArtisan` with `gpu_artisan: true`): `libLiteRtLm` carries
+is (plus, from 1.23.0, `LiteRtLmArtisan` with `gpu_artisan: true`): `libLiteRtLm` carries
 the tool-call constraints and the Metal accelerator itself, so there are no
 companion libraries to stage, with Swift Package Manager on or off.
 
@@ -210,16 +210,12 @@ post_install do |installer|
     flutter_additional_macos_build_settings(target)
   end
 
-  # flutter_gemma: stage the upstream Apple companion dylibs into the built
-  # .app. `hook/build.dart` deliberately skips them from Native Assets on macOS
-  # (#247 — Google ships them without `-Wl,-headerpad_max_install_names`, so the
-  # JIT bundling path cannot rewrite their install_name), which leaves this
-  # build phase to stage them.
-  #
-  # The phase only LOCATES and RUNS a script; the staging logic itself lives in
-  # flutter_edge_ai_litertlm and is delivered next to the dylibs it stages. That
-  # is deliberate: this block is frozen into your Xcode project, and a copy of
-  # the logic frozen there cannot be fixed by upgrading the package.
+  # Up to flutter_edge_ai_litertlm 1.21.3 (litertlm_dart 0.19.1+4) this build
+  # phase staged LiteRT-LM's macOS companion libraries into the built .app.
+  # From litertlm_dart 0.20.0 there are none: Native Assets bundles everything,
+  # and the script the phase runs is a no-op stub litertlm_dart's build hook
+  # writes, so an app that keeps this block still builds. The block can be
+  # removed; delete the phase from the Runner target's Build Phases as well.
   installer.aggregate_targets.each do |aggregate_target|
     aggregate_target.user_targets.each do |user_target|
       phase_name = '[flutter_gemma] Setup LiteRT-LM macOS'
@@ -239,11 +235,8 @@ post_install do |installer|
 
       existing = user_target.shell_script_build_phases.find { |p| p.name == phase_name }
       phase = existing || user_target.new_shell_script_build_phase(phase_name)
-      # The embedded LiteRtLm binary is an INPUT so the phase re-runs whenever
-      # Flutter's always-out-of-date `embed` phase re-copies the raw, unpatched
-      # binary over the patched one. Without it Xcode caches the phase after the
-      # first build and the second incremental build ships an unpatched
-      # LiteRtLm that fails dlopen at runtime (#368).
+      # The embedded LiteRtLm binary is an INPUT so the phase re-ran whenever
+      # Flutter's `embed` phase re-copied it (#368, up to 1.21.3).
       phase.input_paths = [
         '$(BUILT_PRODUCTS_DIR)/$(PRODUCT_NAME).app/Contents/Frameworks/LiteRtLm.framework/Versions/A/LiteRtLm',
       ]
@@ -333,14 +326,15 @@ drops them. A `.litertlm` model loads on macOS without them.
 includes:
 
 - `LiteRtLm.dll`, `LiteRt.dll`, `StreamProxy.dll`
-- `libLiteRtWebGpuAccelerator.dll`
-- `webgpu_dawn.dll` (Dawn WebGPU backend — split into a shared lib in LiteRT-LM v0.14.0; the accelerator DLL imports it, so GPU fails without it)
+- `LiteRtWebGpuAccelerator.dll`
+- `webgpu_dawn.dll` (Dawn WebGPU backend — split into a shared lib in LiteRT-LM v0.14.0; the accelerator delay-loads it, so GPU fails without it)
 - `dxil.dll` + `dxcompiler.dll` (DirectX Shader Compiler runtime — required for WebGPU/DX12 shader compilation; from [microsoft/DirectXShaderCompiler v1.9.2602](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.9.2602))
 - `LiteRtDispatch.dll`, the OpenVINO runtime (`openvino*.dll`) and TBB (`tbb*.dll`) — the Intel NPU dispatch behind `PreferredBackend.npu` on Lunar Lake / Panther Lake
 
 `LiteRt.dll` and `LiteRtWebGpuAccelerator.dll` also ship as `libLiteRt.dll` and
 `libLiteRtWebGpuAccelerator.dll`: Native Assets drops the `lib` prefix on
-Windows, while `LiteRtLm.dll` imports them with it. Dawn ships once, as
+Windows, while `LiteRtLm.dll` imports `libLiteRt.dll` and LiteRT's GPU
+registry opens `libLiteRtWebGpuAccelerator.dll`, by those names. Dawn ships once, as
 `webgpu_dawn.dll`. With `gpu_artisan: true` the bundle also carries
 `LiteRtLmArtisan.dll`.
 
@@ -373,12 +367,15 @@ The bundle includes:
 - `libLiteRtLm.so`, `libLiteRt.so`
 - `libLiteRtWebGpuAccelerator.so`, `libStreamProxy.so`
 - `libLiteRtLmArtisan.so`, only with `gpu_artisan: true`
+- `libLiteRtDispatch_Qualcomm.so`, the `libcdsprpc.so` shim and Qualcomm's QNN runtime — Linux arm64 only, with `qualcomm_npu: true`
 - `libwebgpu_dawn.so` (Dawn WebGPU backend — split into a shared lib in LiteRT-LM v0.14.0; the accelerator loads it via `$ORIGIN` rpath, so GPU fails without it)
 
 `libStreamProxy.so` exposes `stream_proxy_load_global` (an `RTLD_GLOBAL`
-`dlopen`). `flutter_edge_ai_litertlm` uses it to pre-load `libLiteRt.so` before `libLiteRtLm.so`
-so the WebGPU accelerator's runtime `dlsym(RTLD_DEFAULT, "LiteRt*")` resolves —
-without `RTLD_GLOBAL`, Dart's default `RTLD_LOCAL` would hide the symbols.
+`dlopen`). `litertlm_dart` uses it to pre-load `libLiteRt.so`, then
+`libLiteRtWebGpuAccelerator.so`, before `libLiteRtLm.so`, so the WebGPU
+accelerator's runtime `dlsym(RTLD_DEFAULT, "LiteRt*")` resolves and LiteRT's GPU
+registry finds the accelerator by its bare name — without `RTLD_GLOBAL`, Dart's
+default `RTLD_LOCAL` would hide the symbols.
 
 Build dependencies:
 

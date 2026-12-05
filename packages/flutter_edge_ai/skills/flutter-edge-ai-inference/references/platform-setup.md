@@ -198,16 +198,12 @@ post_install do |installer|
     flutter_additional_macos_build_settings(target)
   end
 
-  # flutter_gemma: stage the upstream Apple companion dylibs into the built
-  # .app. `hook/build.dart` deliberately skips them from Native Assets on macOS
-  # (#247 — Google ships them without `-Wl,-headerpad_max_install_names`, so the
-  # JIT bundling path cannot rewrite their install_name), which leaves this
-  # build phase to stage them.
-  #
-  # The phase only LOCATES and RUNS a script; the staging logic itself lives in
-  # flutter_edge_ai_litertlm and is delivered next to the dylibs it stages. That
-  # is deliberate: this block is frozen into your Xcode project, and a copy of
-  # the logic frozen there cannot be fixed by upgrading the package.
+  # Up to flutter_edge_ai_litertlm 1.21.3 (litertlm_dart 0.19.1+4) this build
+  # phase staged LiteRT-LM's macOS companion libraries into the built .app.
+  # From litertlm_dart 0.20.0 there are none: Native Assets bundles everything,
+  # and the script the phase runs is a no-op stub litertlm_dart's build hook
+  # writes, so an app that keeps this block still builds. The block can be
+  # removed; delete the phase from the Runner target's Build Phases as well.
   installer.aggregate_targets.each do |aggregate_target|
     aggregate_target.user_targets.each do |user_target|
       phase_name = '[flutter_gemma] Setup LiteRT-LM macOS'
@@ -227,11 +223,8 @@ post_install do |installer|
 
       existing = user_target.shell_script_build_phases.find { |p| p.name == phase_name }
       phase = existing || user_target.new_shell_script_build_phase(phase_name)
-      # The embedded LiteRtLm binary is an INPUT so the phase re-runs whenever
-      # Flutter's always-out-of-date `embed` phase re-copies the raw, unpatched
-      # binary over the patched one. Without it Xcode caches the phase after the
-      # first build and the second incremental build ships an unpatched
-      # LiteRtLm that fails dlopen at runtime (#368).
+      # The embedded LiteRtLm binary is an INPUT so the phase re-ran whenever
+      # Flutter's `embed` phase re-copied it (#368, up to 1.21.3).
       phase.input_paths = [
         '$(BUILT_PRODUCTS_DIR)/$(PRODUCT_NAME).app/Contents/Frameworks/LiteRtLm.framework/Versions/A/LiteRtLm',
       ]

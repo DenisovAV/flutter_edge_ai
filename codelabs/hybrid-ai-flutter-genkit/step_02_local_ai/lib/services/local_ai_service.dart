@@ -16,8 +16,8 @@ const String _hfRepo = kIsWeb
 const String _hfModelFile = kIsWeb
     ? 'gemma-4-E2B-it-gpu.litertlm'
     : 'Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm';
-// The web file is pinned to a commit: the same file name in this repository
-// has also held a 2.01 GB native GPU build that the browser cannot run.
+// The web file is pinned to a commit: the same file name in this Hugging Face
+// repository has also held a 2.01 GB native GPU build the browser cannot run.
 const String _hfRevision = kIsWeb
     ? 'cccc664ea93091c52eeb7867ad4e5466357e14f3'
     : 'main';

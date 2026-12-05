@@ -398,7 +398,7 @@ Face at all. `disable-library-validation` mattered up to
 `flutter_edge_ai_litertlm` 1.21.3, under Hardened Runtime: a Podfile build phase
 signed LiteRT-LM's companion libraries ad hoc, and library validation refuses
 code not signed by Apple or by your own team. From 1.22.0 there are no companion
-libraries to sign, and an app of your own leaves it out. The iOS keys
+libraries to sign. The iOS keys
 above are deliberately **not** here: they are iOS entitlements. On macOS a build
 with no signing team fails outright with `"Runner" has entitlements that require
 signing with a development certificate`, and a team-signed build silently drops
@@ -478,7 +478,11 @@ required for it. `LocalAIService` and `AiEngine` below both switch `_hfRepo`,
 `_hfModelFile`, `_hfRevision` and the `ModelType` passed to `installModel` and
 `FlutterEdgeAiModelConfig` on `kIsWeb`; native keeps Gemma 3 1B unchanged. The
 web file is pinned to commit `cccc664`: the same file name in that repository
-has also held a 2.01 GB native GPU build, which the browser cannot run.
+has also held a 2.01 GB native GPU build, which the browser cannot run. A browser
+that ran this step before keeps the file it stored under that name
+(`flutter_edge_ai` 2.8.0 finds a streamed file by its name); if that run may
+have stored another build, clear the site's data in Chrome DevTools
+(**Application → Storage → Clear site data**) before running it again.
 
 The web arm is an early preview: WebGPU, and text only. That matters for one
 policy in particular — an image on **Smart** still routes to the cloud, which
@@ -543,8 +547,8 @@ const String _hfRepo = kIsWeb
 const String _hfModelFile = kIsWeb
     ? 'gemma-4-E2B-it-gpu.litertlm'
     : 'Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm';
-// The web file is pinned to a commit: the same file name in this repository
-// has also held a 2.01 GB native GPU build that the browser cannot run.
+// The web file is pinned to a commit: the same file name in this Hugging Face
+// repository has also held a 2.01 GB native GPU build the browser cannot run.
 const String _hfRevision = kIsWeb
     ? 'cccc664ea93091c52eeb7867ad4e5466357e14f3'
     : 'main';
@@ -801,8 +805,8 @@ const _hfRepo = kIsWeb
 const _hfModelFile = kIsWeb
     ? 'gemma-4-E2B-it-gpu.litertlm'
     : 'Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm';
-// The web file is pinned to a commit: the same file name in this repository
-// has also held a 2.01 GB native GPU build that the browser cannot run.
+// The web file is pinned to a commit: the same file name in this Hugging Face
+// repository has also held a 2.01 GB native GPU build the browser cannot run.
 const _hfRevision = kIsWeb
     ? 'cccc664ea93091c52eeb7867ad4e5466357e14f3'
     : 'main';

@@ -199,52 +199,38 @@ that applies while a debugger is attached, which is every `flutter run` this
 codelab asks you to do, so leaving it out costs you exactly the runs you are
 about to make.
 
-**macOS** — a deployment target, two entitlements and one build phase. The
-deployment target is macOS 14.0, because LiteRT-LM's companion libraries are
-built for macOS 14; the step apps set it on the Runner target and in
-`macos/Podfile`. The entitlements go in
+**macOS** — a deployment target and one entitlement. The deployment target is
+macOS 14.0, because `flutter_edge_ai_litertlm` declares it; the step apps set it
+on the Runner target and in `macos/Podfile`. The entitlement goes in
 **both** `macos/Runner/DebugProfile.entitlements` and
 `macos/Runner/Release.entitlements`, beside the keys `flutter create` already
 wrote there:
 
 ```xml
-	<key>com.apple.security.cs.disable-library-validation</key>
-	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
 ```
 
 `network.client` is what lets a sandboxed macOS app reach Hugging Face at all.
-`disable-library-validation` does nothing yet: it matters once Hardened Runtime
-is on, which notarizing the app for distribution requires. The build phase below
-signs the companion libraries ad hoc, and library validation refuses code not
-signed by Apple or by your own team. The iOS keys above are
+The step apps also carry `com.apple.security.cs.disable-library-validation`:
+up to `flutter_edge_ai_litertlm` 1.21.3 a Podfile build phase signed the
+runtime's companion libraries ad hoc, and under Hardened Runtime library
+validation refuses code not signed by Apple or by your own team. From 1.22.0
+there are no companion libraries to sign. The iOS keys above are
 deliberately **not** here: they are iOS entitlements. On macOS a build with no
 signing team fails outright with `"Runner" has entitlements that require signing
 with a development certificate`, and a team-signed build silently drops them — a
 model this size does not need them. macOS support is Apple Silicon only.
 
-The build phase is the part unique to macOS. Every step app from this one on
-ships a `macos/Podfile`, and its `post_install` block stages the runtime's
-companion libraries into the built `.app` and repoints LiteRT-LM at them. It is
-not cosmetic. Without the block — whether the Podfile lacks it or there is no
-Podfile at all — nothing is staged, `LiteRtLm.framework` is the only thing in
-`Contents/Frameworks`, the dynamic loader cannot resolve the companion it links
-against, and the first model load fails on every backend, CPU included. Copy the
-block from any step app's `macos/Podfile` — or from the
-[desktop docs](/docs/desktop), which quote it in full with the reasoning for
-each line; the next build runs `pod install` itself.
-
-The step apps need that block because their `pubspec.yaml` turns Swift Package
-Manager off (`flutter: config: enable-swift-package-manager: false`), and a
-macOS build that succeeds proves nothing there: the app compiles, links, signs
-and launches without the block, and the failure — `LiteRT-LM did not load on
-macOS`, naming the missing library — arrives at the first model load, which no
-build log warns you about. An app of your own can keep Swift Package Manager on,
-Flutter's default since 3.44: from `flutter_edge_ai_litertlm` 1.19.0 its Swift
-package brings the companion libraries and Xcode signs them with your team, so
-it needs only the 14.0 deployment target and `network.client` — no Podfile
-block, no `disable-library-validation`.
+The step apps turn Swift Package Manager off (`flutter: config:
+enable-swift-package-manager: false`) and ship a `macos/Podfile` whose
+`post_install` block adds a `[flutter_gemma] Setup LiteRT-LM macOS` build
+phase. Up to 1.21.3 that phase staged two companion libraries into the built
+`.app`. From 1.22.0 `libLiteRtLm` carries them itself, Native Assets bundles
+everything, and the phase runs a script the build hook replaces with one that
+does nothing: an app of your own needs no Podfile block, with Swift Package
+Manager on or off. The [desktop docs](/docs/desktop) say how to remove the
+block from an app that has it.
 
 **Windows** — nothing in the app, and x86_64 only: there is no Windows arm64
 build of the runtime, so a Snapdragon-X machine is out. Nothing needs installing:

@@ -381,7 +381,7 @@ iOS imposes: half a gigabyte of weights plus a KV cache is comfortably over the
 default jetsam limit on an older iPhone, and the kill that follows has no
 Dart-visible error — the app simply disappears.
 
-**macOS** — two entitlements and one build phase. The entitlements go in
+**macOS** — two entitlements. The entitlements go in
 **both** `macos/Runner/DebugProfile.entitlements` and
 `macos/Runner/Release.entitlements`, and every step app from this one on already
 carries them:
@@ -394,26 +394,25 @@ carries them:
 ```
 
 `network.client` is what lets a sandboxed macOS app reach Gemini and Hugging
-Face at all. `disable-library-validation` does nothing yet: it matters once
-Hardened Runtime is on, which notarizing the app for distribution requires. The
-build phase below signs the companion libraries ad hoc, and library validation
-refuses code not signed by Apple or by your own team. The iOS keys
+Face at all. `disable-library-validation` mattered up to
+`flutter_edge_ai_litertlm` 1.21.3, under Hardened Runtime: a Podfile build phase
+signed LiteRT-LM's companion libraries ad hoc, and library validation refuses
+code not signed by Apple or by your own team. From 1.22.0 there are no companion
+libraries to sign. The iOS keys
 above are deliberately **not** here: they are iOS entitlements. On macOS a build
 with no signing team fails outright with `"Runner" has entitlements that require
 signing with a development certificate`, and a team-signed build silently drops
 them. macOS support is Apple Silicon only.
 
-The build phase is the part unique to macOS. Every step app from this one on
-targets macOS 14.0 (LiteRT-LM's companion libraries are built for it), turns
-Swift Package Manager off in `pubspec.yaml`
+Every step app from this one on targets macOS 14.0 (`flutter_edge_ai_litertlm`
+declares it), turns Swift Package Manager off in `pubspec.yaml`
 (`flutter: config: enable-swift-package-manager: false`), and ships a
-`macos/Podfile` whose `post_install` block stages those libraries into the
-built `.app`. A macOS build that succeeds proves nothing here — the app
-compiles, links, signs and launches without the staging too, and the failure
-arrives at the first model load. An app of your own can keep Swift Package
-Manager on, Flutter's default since 3.44: from `flutter_edge_ai_litertlm` 1.19.0
-its Swift package brings the libraries, and the app needs only the 14.0
-deployment target and `network.client`.
+`macos/Podfile` with a `post_install` build phase. Up to
+`flutter_edge_ai_litertlm` 1.21.3 that phase staged LiteRT-LM's companion
+libraries into the built `.app`; from 1.22.0 there are none, Native Assets
+bundles everything, and the phase runs a script that does nothing. An app of
+your own needs only the 14.0 deployment target and `network.client`, with Swift
+Package Manager on or off.
 
 **Windows** — nothing in the app, and x86_64 only: there is no Windows arm64
 build of the runtime. Nothing needs installing: nothing in the bundle needs a C++
@@ -494,7 +493,7 @@ tokenizers:
   flutter_edge_ai: ^2.7.0
   # flutter_edge_ai registers no engine by default — opt into LiteRT-LM
   # (.litertlm inference) here.
-  flutter_edge_ai_litertlm: ^1.22.0
+  flutter_edge_ai_litertlm: ^1.23.0
   # Step 5 embeds your documents. The engine above runs the forward pass;
   # this package supplies the tokenizers it needs.
   flutter_edge_ai_embeddings: ^2.3.3
@@ -1568,7 +1567,10 @@ They come from `flutter_edge_ai_litertlm/web/`. The bundle moved there in the
 legacy `flutter_gemma_litertlm` 1.8.0 release and remains owned by the current
 package. Take them from the version your app resolves: 1.13.0 changed the
 bundle's API, and a copy from an older release fails `getActiveEmbedder()` with
-an error that names the file. Then load the entry point in `web/index.html`:
+an error that names the file. A copy from 1.20.0 to 1.22.2 fails silently
+instead: it loads, and on WebGPU returns NaN or all-zero vectors for
+EmbeddingGemma 300M, because LiteRT.js 2.6.0 compiles it at fp16 by default.
+1.23.0's copy asks for fp32. Then load the entry point in `web/index.html`:
 
 ```html
 <script type="module" src="litert_embeddings.js"></script>

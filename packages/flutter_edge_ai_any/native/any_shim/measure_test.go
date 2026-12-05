@@ -257,3 +257,73 @@ func TestExpJoiner(t *testing.T) {
 	t.Logf("JOINER: B sees %d document(s); after close A data %s, B data %s", n,
 		mb(expDirSize(filepath.Join(base, "A", "data"))), mb(expDirSize(filepath.Join(base, "B", "data"))))
 }
+
+// After 10,000 objects were deleted (and the account reopened), do 10,000
+// new ones reuse the freed space? The data directory's growth against the
+// same 10,000 writes into a store that never deleted anything.
+func TestExpDiskReuse(t *testing.T) {
+	run := func(deleteFirst bool) (before, after int64) {
+		m := newMnemonic(t)
+		base := t.TempDir()
+		cfg := acctCfg{base: base, mnemonic: m, nodeConf: deadNodeConf(t)}
+		data := filepath.Join(base, "data")
+		A := openAt(t, cfg)
+		sid := mustCreateSpace(t, A, "reuse")
+		ids := mustRagBundles(t, A, sid, true)
+		write := func(a *account, n int) []string {
+			h := a.startOp(func(ctx context.Context) (any, error) { return a.resolve(ctx, sid) })
+			if _, err := waitOpDone(t, h, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			sp, err := a.space(sid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out []string
+			for i := 0; i < n; i++ {
+				o, err := sp.Objects().Create(a.ctx, space.CreateObjectOpts{Type: ids.doc})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := sp.Modify(a.ctx, space.ModifyBatch{ObjectId: o, Dataset: "objects", Records: []space.RecordModify{{Id: o, Upsert: true,
+					Ops: []space.Op{{Type: space.OpSet, Path: ids.doc + "." + ids.docProp, Value: fmt.Sprint(i)}}}}}); err != nil {
+					t.Fatal(err)
+				}
+				out = append(out, o)
+			}
+			return out
+		}
+		reopen := func() *account {
+			a, err := openAccount(acctOpts(t, cfg))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return a
+		}
+		if deleteFirst {
+			created := write(A, 10000)
+			sp, err := A.space(sid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, o := range created {
+				if err := sp.Objects().Delete(A.ctx, o); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		_ = A.closeNow()
+		A = reopen()
+		_ = A.closeNow()
+		before = expDirSize(data)
+		A = reopen()
+		write(A, 10000)
+		_ = A.closeNow()
+		after = expDirSize(data)
+		return before, after
+	}
+	fb, fa := run(false)
+	t.Logf("REUSE fresh store: %s -> %s (+%s for 10,000 new objects)", mb(fb), mb(fa), mb(fa-fb))
+	db, da := run(true)
+	t.Logf("REUSE after 10,000 deletes: %s -> %s (+%s for 10,000 new objects)", mb(db), mb(da), mb(da-db))
+}

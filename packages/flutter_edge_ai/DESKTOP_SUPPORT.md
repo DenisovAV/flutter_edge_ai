@@ -32,24 +32,22 @@ Detailed setup and reference for running Flutter Edge AI on **macOS, Windows, an
 │   │  (litertlm_dart/lib/src/ffi/)                   │ │
 │   │           ↓ dart:ffi                           │ │
 │   │  ───────────────────────────────────           │ │
-│   │  libLiteRtLm.{dylib,dll,so}                    │ │
+│   │  libLiteRtLm.{dylib,so} / LiteRtLm.dll         │ │
 │   │  + libLiteRt.{dll,so} (Linux/Windows)          │ │
-│   │  + libLiteRtLmMetalAccelerator.dylib (macOS)   │ │
 │   │  + libLiteRtWebGpuAccelerator.{dll,so}         │ │
-│   │  + libwebgpu_dawn.{dll,so} (Linux/Windows GPU) │ │
+│   │    (Linux/Windows; macOS: Metal is built in)   │ │
+│   │  + webgpu_dawn.dll / libwebgpu_dawn.so         │ │
+│   │    (Windows / Linux GPU)                       │ │
 │   │  + dxil.dll + dxcompiler.dll (Windows GPU)     │ │
 │   └──────────────────────────────────────────────┘ │
 └──────────────────────────────────────────────────────┘
 ```
 
-**Native libraries** are fetched at build time by `hook/build.dart` from the
-GitHub release `native-v0.18.0-h`, SHA256-verified, and bundled by Flutter
+**Native libraries** are fetched at build time by `litertlm_dart`'s
+`hook/build.dart` from the GitHub release, SHA256-verified, and bundled by Flutter
 [Native Assets](https://docs.flutter.dev/development/platform-integration/c-interop)
-into the application bundle. On **macOS** the two upstream companion libraries
-come from `flutter_edge_ai_litertlm`'s Swift package with Swift Package Manager
-on, and from a `post_install` block in `macos/Podfile` with it off — see
-[macOS setup in the README](README.md#macos).
-Linux and Windows are fully self-contained (no manual setup).
+into the application bundle. Every desktop platform is self-contained (no
+manual setup).
 
 The Dart FFI layer is shared with mobile — Android and iOS use the same
 `LiteRtLmFfiClient` against the same C API. Only the dynamic library
@@ -86,7 +84,7 @@ For mobile platforms see the main [README](README.md).
 
 - **Flutter** ≥ 3.44.0
 - **Dart SDK** ≥ 3.12.0
-- **macOS**: 11+ (Apple Silicon, arm64); 12.0 with `flutter_edge_ai_builtin_ai`, 14.0 with `flutter_edge_ai_llama`
+- **macOS**: 14.0+ (Apple Silicon, arm64) with `flutter_edge_ai_litertlm` or `flutter_edge_ai_llama`; 12.0 with `flutter_edge_ai_builtin_ai` alone
 - **Windows**: 10/11 64-bit. LiteRT-LM needs no Visual C++ Redistributable since `flutter_gemma_litertlm` 1.7.1 (see below); `flutter_edge_ai_llama` does — llamadart needs the matching Visual C++ runtime.
 - **Linux**: glibc ≥ 2.34, libstdc++ ≥ 6.0.30 (Ubuntu 22.04+, Debian 12+, Fedora 36+, RHEL 10+)
 - **GPU drivers**: any vendor driver with WebGPU/Vulkan/Metal/DX12 support; falls back to CPU if not available (`LiteRtLmEngine(backendFallback: false)` turns the fallback off)
@@ -151,28 +149,27 @@ For the high-level chat API with history + thinking + tool calling, use
 
 ### macOS
 
-The app's deployment target must be macOS 14.0 or later: LiteRT-LM's companion
-libraries are built for macOS 14.
+The app's deployment target must be macOS 14.0 or later:
+`flutter_edge_ai_litertlm` declares macOS 14.0.
 
-Native libs are fetched and bundled automatically via Native Assets, except the
-two upstream companion libraries (`GemmaModelConstraintProvider`, which
-`LiteRtLm` links, and the Metal accelerator `LiteRtLmMetalAccelerator`), which
-Native Assets cannot relocate (#247). The hook points `LiteRtLm` at them as
-`@rpath/<X>.framework/Versions/A/<X>`, and they reach the app one of two ways:
+Native libs are fetched and bundled via Native Assets. Since
+`flutter_edge_ai_litertlm` 1.22.0 (`litertlm_dart` 0.20.0) that is all there
+is (plus, from 1.23.0, `LiteRtLmArtisan` with `gpu_artisan: true`):
+`libLiteRtLm` carries the tool-call constraints and the Metal accelerator
+itself, so there are no companion libraries to stage, with Swift Package
+Manager on or off.
 
-- **Swift Package Manager on** (Flutter's default since 3.44):
-  `flutter_edge_ai_litertlm`'s Swift package
-  (`macos/flutter_edge_ai_litertlm/Package.swift`) declares them as binary
-  targets fetched from the native release, and Xcode embeds and signs them
-  with the app's identity. Nothing to set up (#689).
-- **Swift Package Manager off**: a `post_install` block in `macos/Podfile`
-  installs a build phase that wraps them into `.framework` bundles inside
-  `Contents/Frameworks/` and signs them ad hoc. See the
-  [macOS setup snippet in the README](README.md#macos) for the exact block.
-
-Without them `LiteRtLm` fails to load on every backend, CPU included.
-`flutter_edge_ai_llama` needs Swift Package Manager on; both libraries load in
-one such app.
+Up to 1.21.3 two companion libraries, `GemmaModelConstraintProvider` and
+`LiteRtLmMetalAccelerator`, reached the app outside Native Assets (#247): with
+Swift Package Manager on from this package's Swift package, with it off from a
+`post_install` block in `macos/Podfile` (see the
+[README](README.md#macos)). An app that has that block keeps building on
+1.22.0: the build replaces the script it runs with one that does nothing and
+says the block can be removed. Delete the block, and the
+`[flutter_gemma] Setup LiteRT-LM macOS` build phase from the Runner target,
+when convenient. An older inline block of the same name, which copies
+`libGemmaModelConstraintProvider.dylib` itself, fails the build on 1.22.0:
+delete it.
 
 **Entitlements** in both `macos/Runner/DebugProfile.entitlements` and
 `Release.entitlements`, beside the `com.apple.security.app-sandbox` key that
@@ -183,11 +180,13 @@ one such app.
 <true/>
 ```
 
-`network.client` lets the sandboxed app download a model. With Swift Package
-Manager off, also add `com.apple.security.cs.disable-library-validation`. It
-takes effect once Hardened Runtime is on, which notarization requires: the
-build phase signs the companion libraries ad hoc, and library validation
-refuses code not signed by Apple or by the app's own team.
+`network.client` lets the sandboxed app download a model. Up to 1.21.3, with
+Swift Package Manager off, also add
+`com.apple.security.cs.disable-library-validation`. It takes effect once
+Hardened Runtime is on, which notarization requires: the build phase signed the
+companion libraries ad hoc, and library validation refuses code not signed by
+Apple or by the app's own team. From 1.22.0 there are no companion libraries to
+sign.
 
 Do not add the iOS `com.apple.developer.kernel.*` memory entitlements — they are
 iOS-only. Without a signing team the build fails with `"Runner" has entitlements
@@ -199,24 +198,25 @@ drops them. A `.litertlm` model loads on macOS without them.
 `flutter_edge_ai_litertlm` bundles every required DLL — no manual setup. The
 bundle includes:
 
-- `LiteRtLm.dll`, `LiteRt.dll`, `libGemmaModelConstraintProvider.dll`, `StreamProxy.dll`
-- `libLiteRtWebGpuAccelerator.dll`, `libLiteRtTopKWebGpuSampler.dll`
-- `webgpu_dawn.dll` (Dawn WebGPU backend — split into a shared lib in LiteRT-LM v0.14.0; the accelerator DLL imports it, so GPU fails without it)
+- `LiteRtLm.dll`, `LiteRt.dll`, `StreamProxy.dll`
+- `LiteRtWebGpuAccelerator.dll`
+- `webgpu_dawn.dll` (Dawn WebGPU backend — split into a shared lib in LiteRT-LM v0.14.0; the accelerator delay-loads it, so GPU fails without it)
 - `dxil.dll` + `dxcompiler.dll` (DirectX Shader Compiler runtime — required for WebGPU/DX12 shader compilation; sourced from
   [microsoft/DirectXShaderCompiler v1.9.2602](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.9.2602))
 - `LiteRtDispatch.dll`, the OpenVINO runtime (`openvino*.dll`) and TBB (`tbb*.dll`) — the Intel NPU dispatch behind `PreferredBackend.npu` on Lunar Lake / Panther Lake
 
-Most companion DLLs ship under two names (`LiteRt.dll` and `libLiteRt.dll`, and
-so on): Native Assets drops the `lib` prefix on Windows, while `LiteRtLm.dll`
-imports them with it.
+`LiteRt.dll` and `LiteRtWebGpuAccelerator.dll` also ship as `libLiteRt.dll` and
+`libLiteRtWebGpuAccelerator.dll`: Native Assets drops the `lib` prefix on
+Windows, while `LiteRtLm.dll` imports `libLiteRt.dll` and LiteRT's GPU
+registry opens `libLiteRtWebGpuAccelerator.dll`, by those names. Dawn ships once, as
+`webgpu_dawn.dll`. With `gpu_artisan: true` the bundle also carries
+`LiteRtLmArtisan.dll`.
 
 `StreamProxy.dll` exposes a `LoadLibraryExA(LOAD_WITH_ALTERED_SEARCH_PATH)`
-helper that the plugin uses to pre-load `LiteRt.dll`,
-`libLiteRtTopKWebGpuSampler.dll` and `libLiteRtWebGpuAccelerator.dll`, then
-`LiteRtLm.dll` itself. Without
+helper that `litertlm_dart` uses to pre-load `LiteRt.dll` and
+`libLiteRtWebGpuAccelerator.dll`, then `LiteRtLm.dll` itself. Without
 this, modern Windows DLL search order doesn't always include the application
-directory for secondary `LoadLibrary` calls made by `gpu_registry.cc` /
-`sampler_factory.cc` at runtime — they would fail to find the GPU accelerator
+directory for secondary `LoadLibrary` calls made by `gpu_registry.cc` at runtime — they would fail to find the GPU accelerator
 DLL and silently fall back to CPU. (Mirrors the Linux `RTLD_GLOBAL` pattern.)
 
 Your end-users need nothing installed. Since `flutter_gemma_litertlm` 1.7.1
@@ -255,14 +255,17 @@ driver 32.0.100.4778.
 
 The bundle includes:
 
-- `libLiteRtLm.so`, `libLiteRt.so`, `libGemmaModelConstraintProvider.so`
-- `libLiteRtWebGpuAccelerator.so`, `libLiteRtTopKWebGpuSampler.so`, `libStreamProxy.so`
+- `libLiteRtLm.so`, `libLiteRt.so`
+- `libLiteRtWebGpuAccelerator.so`, `libStreamProxy.so`
+- `libLiteRtLmArtisan.so`, only with `gpu_artisan: true`
+- `libLiteRtDispatch_Qualcomm.so`, the `libcdsprpc.so` shim and Qualcomm's QNN runtime — Linux arm64 only, with `qualcomm_npu: true`
 - `libwebgpu_dawn.so` (Dawn WebGPU backend — split into a shared lib in LiteRT-LM v0.14.0; the accelerator loads it via `$ORIGIN` rpath, so GPU fails without it)
 
 `libStreamProxy.so` is a tiny helper that exposes `stream_proxy_load_global`
-(an `RTLD_GLOBAL` `dlopen`). The plugin uses it to pre-load `libLiteRt.so`
-before `libLiteRtLm.so` so the WebGPU accelerator's runtime
-`dlsym(RTLD_DEFAULT, "LiteRt*")` resolves — without `RTLD_GLOBAL` Dart's
+(an `RTLD_GLOBAL` `dlopen`). `litertlm_dart` uses it to pre-load `libLiteRt.so`,
+then `libLiteRtWebGpuAccelerator.so`, before `libLiteRtLm.so`, so the WebGPU
+accelerator's runtime `dlsym(RTLD_DEFAULT, "LiteRt*")` resolves and LiteRT's
+GPU registry finds the accelerator by its bare name — without `RTLD_GLOBAL` Dart's
 default `RTLD_LOCAL` would hide the symbols. The Windows variant of the
 same helper (`StreamProxy.dll` → `LoadLibraryExA`) plays the equivalent
 role on Windows; macOS dyld auto-resolves by basename so no helper is
@@ -312,12 +315,7 @@ model is first opened.
 
 `getActiveModel` reuses the same `InferenceModel` while the requested
 parameters match. To swap models at runtime, call `model.close()` first, then
-`getActiveModel(...)` again with the new active model's spec. On Linux the
-plugin does not preload LiteRT-LM's WebGPU sampler, whose process-wide
-`wgpu::Instance` rejects a second engine (`wgpu::Instance already set`); the
-sampler factory falls back to a CPU sampler instead. On macOS per-token
-sampling already runs on CPU. Windows preloads the GPU sampler (see Known
-Limitations below), so a model swap on Windows GPU is unverified.
+`getActiveModel(...)` again with the new active model's spec.
 
 ### Several models at once
 
@@ -362,9 +360,7 @@ await cpu.close();
   engines, and both created at the same time on an empty cache. On Windows
   Lunar Lake, CPU, GPU and NPU engines ran together in the Intel NPU demo
   (LiteRT-LM clients on `native-v0.18.0-f`). Not measured: Android, iOS,
-  Linux, and two GPU engines on Windows, which preloads LiteRT-LM's WebGPU
-  sampler: it keeps one `wgpu::Instance` per process, and a second one fails
-  with `wgpu::Instance already set`.
+  Linux, and two GPU engines on Windows.
 
 ### Switching backend (CPU ↔ GPU)
 
@@ -382,32 +378,18 @@ was linked statically and conflicted with the separately shipped WebGPU
 accelerator. Fixed in 1.4.0, before the rename — every
 `flutter_edge_ai_litertlm` release has the fix.
 
-### Per-token sampler: GPU on Windows, CPU on macOS and Linux
+### Per-token sampler: CPU on Linux and Windows
 
 When `preferredBackend: PreferredBackend.gpu`, the **forward pass** (prefill +
 decode) runs on the GPU accelerator (Metal, DX12, Vulkan). Where the
 **per-token sampler** (top-k / top-p / argmax) runs depends on the platform; on
 CPU it costs roughly 1–5 ms per token, small next to the forward pass.
 
-- **Windows** — GPU. The plugin preloads `libLiteRtTopKWebGpuSampler.dll`,
-  which in `native-v0.18.0` exports its full C ABI (7 of 7 functions; the
-  3-of-7 prebuilt of [#2073](https://github.com/google-ai-edge/LiteRT-LM/issues/2073)
-  is gone).
-- **macOS** — CPU. The bundle does not ship `libLiteRtTopKMetalSampler`:
-  upstream opens it by bare file name, which cannot reach a library inside the
-  app bundle, so the factory uses the CPU chain.
-- **Linux** — CPU. The sampler `.so` exports its full C ABI, but the prebuilt
-  `libLiteRtTopKWebGpuSampler.so` holds a
-  process-static `wgpu::Instance` that any second `engine_create` rejects with
-  `ALREADY_EXISTS: wgpu::Instance already set`. Since runtime model swap is
-  more important than the few ms saved by GPU sampling, the plugin
-  intentionally does not preload the sampler `.so` and lets the factory fall
-  back to CPU.
-  - [google-ai-edge/LiteRT #3133](https://github.com/google-ai-edge/LiteRT/issues/3133) — "MLDrift fails running second model" (closed; upstream confirms env singleton is intentional)
-  - [google-ai-edge/LiteRT-LM #966](https://github.com/google-ai-edge/LiteRT-LM/issues/966) — community ask for the one-engine-many-sessions pattern
-
-Once upstream lands a wgpu reset API, the plugin can preload the sampler on
-Linux too.
+- **Linux and Windows** — CPU. From `native-v0.19.0-a` no GPU sampler ships
+  there (our build of the fused WebGPU sampler crashed the first GPU decode),
+  so LiteRT-LM samples on the CPU while the logits stay on the GPU.
+- **macOS** — LiteRT-LM's samplers are linked into `libLiteRtLm` (from
+  `native-v0.19.0-a`).
 
 ### `randomSeed` / `temperature` / `topK` / `topP` — only the first session's values apply
 

@@ -381,10 +381,10 @@ iOS imposes: half a gigabyte of weights plus a KV cache is comfortably over the
 default jetsam limit on an older iPhone, and the kill that follows has no
 Dart-visible error — the app simply disappears.
 
-**macOS** — two entitlements. The entitlements go in
-**both** `macos/Runner/DebugProfile.entitlements` and
-`macos/Runner/Release.entitlements`, and every step app from this one on already
-carries them:
+**macOS** — one entitlement, `network.client`, in **both**
+`macos/Runner/DebugProfile.entitlements` and
+`macos/Runner/Release.entitlements`. Every step app already carries it, next to
+`disable-library-validation`, which is left from releases before 1.22.0:
 
 ```xml
 	<key>com.apple.security.cs.disable-library-validation</key>
@@ -475,8 +475,14 @@ and never had to on the ~0.6 GB native file), from the same ungated
 `litert-community/gemma-4-E2B-it-litert-lm` repository the
 [Multimodal](/codelabs/multimodal-flutter-gemma) codelab uses — no token
 required for it. `LocalAIService` and `AiEngine` below both switch `_hfRepo`,
-`_hfModelFile`, and the `ModelType` passed to `installModel` and
-`FlutterEdgeAiModelConfig` on `kIsWeb`; native keeps Gemma 3 1B unchanged.
+`_hfModelFile`, `_hfRevision` and the `ModelType` passed to `installModel` and
+`FlutterEdgeAiModelConfig` on `kIsWeb`; native keeps Gemma 3 1B unchanged. The
+web file is pinned to commit `cccc664`: the same file name in that repository
+has also held a 2.01 GB native GPU build, which the browser cannot run. A browser
+that ran this step before at the same address keeps the file it stored under that name
+(`flutter_edge_ai` 2.8.0 finds a streamed file by its name); if that run may
+have stored another build, clear the site's data in Chrome DevTools
+(**Application → Storage → Clear site data**) before running it again.
 
 The web arm is an early preview: WebGPU, and text only. That matters for one
 policy in particular — an image on **Smart** still routes to the cloud, which
@@ -541,6 +547,11 @@ const String _hfRepo = kIsWeb
 const String _hfModelFile = kIsWeb
     ? 'gemma-4-E2B-it-gpu.litertlm'
     : 'Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm';
+// The web file is pinned to a commit: the same file name in this Hugging Face
+// repository has also held a 2.01 GB native GPU build the browser cannot run.
+const String _hfRevision = kIsWeb
+    ? 'cccc664ea93091c52eeb7867ad4e5466357e14f3'
+    : 'main';
 const ModelType _modelType = kIsWeb ? ModelType.gemma4 : ModelType.gemmaIt;
 
 // Pass at build time: flutter run --dart-define=HF_TOKEN=hf_xxx
@@ -586,6 +597,7 @@ class LocalAIService implements AIService {
         .fromHuggingFace(
           _hfRepo,
           file: _hfModelFile,
+          revision: _hfRevision,
           token: _hfToken.isEmpty ? null : _hfToken,
         )
         .withProgress((p) => onProgress?.call(p)) // p is int 0..100
@@ -793,6 +805,11 @@ const _hfRepo = kIsWeb
 const _hfModelFile = kIsWeb
     ? 'gemma-4-E2B-it-gpu.litertlm'
     : 'Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm';
+// The web file is pinned to a commit: the same file name in this Hugging Face
+// repository has also held a 2.01 GB native GPU build the browser cannot run.
+const _hfRevision = kIsWeb
+    ? 'cccc664ea93091c52eeb7867ad4e5466357e14f3'
+    : 'main';
 const _modelType = kIsWeb ? ModelType.gemma4 : ModelType.gemmaIt;
 const _embeddingModelUrl =
     'https://huggingface.co/litert-community/embeddinggemma-300m/resolve/main/embeddinggemma-300M_seq1024_mixed-precision.tflite';
@@ -984,6 +1001,7 @@ class AiEngine {
             .fromHuggingFace(
               _hfRepo,
               file: _hfModelFile,
+              revision: _hfRevision,
               token: _hfToken.isEmpty ? null : _hfToken,
             )
             .withProgress((p) => onProgress?.call(p)) // p is int 0..100

@@ -23,6 +23,8 @@ import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/installed_records.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -38,15 +40,17 @@ void main() {
       ..registerAll([engine]);
     final manager =
         FlutterEdgeAiPlugin.instance.modelManager as WebModelManager;
+    // Activation runs in the registry's lane and needs the file's record.
+    await ServiceRegistry.initialize();
     await manager.ensureInitialized();
-    await manager.activateInstalledModel(
-      InferenceModelSpec(
-        name: 'gemma-4-E2B-it-web',
-        modelSource: ModelSource.network('https://x/gemma-4-E2B-it-web.task'),
-        modelType: ModelType.gemma4,
-        fileType: ModelFileType.task,
-      ),
+    final spec = InferenceModelSpec(
+      name: 'gemma-4-E2B-it-web',
+      modelSource: ModelSource.network('https://x/gemma-4-E2B-it-web.task'),
+      modelType: ModelType.gemma4,
+      fileType: ModelFileType.task,
     );
+    await recordFilesOf(spec);
+    await manager.activateInstalledModel(spec);
   });
 
   tearDown(() async {

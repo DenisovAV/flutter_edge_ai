@@ -47,6 +47,8 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show FlutterEdgeAiMobile, MobileModelManager;
 
+import '../support/installed_records.dart';
+
 /// Over the 1 MB floor install validation applies to model files.
 final _modelBytes = Uint8List(1024 * 1024 + 1);
 
@@ -392,6 +394,40 @@ void main() {
   // file: a resource the iOS bundle serves in place is not core's, and
   // Android's copy of a bundled resource is under its resource name.
   group('uninstalling a bundled file', () {
+    // B125 with Android's one copy of a bundled resource: two records share
+    // it, an uninstall of one deletes the copy and keeps the other record.
+    test('an activation of a model whose shared Android copy an uninstall '
+        'deleted is refused', () async {
+      debugBundledResourcesAreCopies = true;
+      final apk = Directory('${root.path}/apk')..createSync();
+      File('${apk.path}/gemma.task').writeAsBytesSync(_modelBytes);
+      await useServices(fileSystem: _ApkAssets(apk));
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromBundled('gemma.task').install();
+      await saveRecord('alias.task', BundledSource('gemma.task'));
+      final manager = FlutterEdgeAiPlugin.instance.modelManager;
+      await manager.clearActiveInferenceIdentity();
+      await FlutterEdgeAi.uninstallModel('alias.task');
+      final copy = await ServiceRegistry.instance.fileSystemService
+          .getWriteTargetPath('gemma.task');
+      expect(File(copy).existsSync(), isFalse);
+      expect(await records().isInstalled('gemma.task'), isTrue);
+
+      await expectLater(
+        activateInstalledModel(manager, installation.spec),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('gemma.task'),
+          ),
+        ),
+      );
+      expect(manager.activeInferenceModel, isNull);
+    });
+
     test('on iOS deletes nothing in core\'s directory', () async {
       final bundle = Directory('${root.path}/Runner.app')..createSync();
       await useServices(fileSystem: _BundleFiles(bundle));
@@ -529,13 +565,14 @@ void main() {
       addTearDown(EngineRegistry.instance.reset);
       final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
       addTearDown(built.close);
-      await manager.activateInstalledModel(
-        EmbeddingModelSpec(
-          name: 'emb',
-          modelSource: NetworkSource('https://a.example/m/model.task'),
-          tokenizerSource: NetworkSource('https://a.example/m/tok.json'),
-        ),
+      final embedder = EmbeddingModelSpec(
+        name: 'emb',
+        modelSource: NetworkSource('https://a.example/m/model.task'),
+        tokenizerSource: NetworkSource('https://a.example/m/tok.json'),
       );
+      // Activation is refused for a file with no record.
+      await recordFilesOf(embedder);
+      await manager.activateInstalledModel(embedder);
 
       await expectLater(
         FlutterEdgeAi.uninstallModel('model.task'),
@@ -597,6 +634,8 @@ void main() {
           tokenizerSource: NetworkSource('https://a.example/m/tok.json'),
         );
         expect(embedder.files.first.filename, 'model.task');
+        // Activation is refused for a file with no record.
+        await recordFilesOf(embedder);
         await manager.activateInstalledModel(embedder);
         release.complete();
         await refused;

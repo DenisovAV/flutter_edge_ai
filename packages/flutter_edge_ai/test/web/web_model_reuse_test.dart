@@ -25,6 +25,8 @@ import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/installed_records.dart';
+
 InferenceModelSpec _spec(
   String name, {
   String host = 'x',
@@ -52,14 +54,16 @@ void main() {
     final manager =
         FlutterEdgeAiPlugin.instance.modelManager as WebModelManager;
     await manager.ensureInitialized();
-    await manager.activateInstalledModel(
-      _spec(name, host: host, lora: lora, modelType: modelType),
-    );
+    final spec = _spec(name, host: host, lora: lora, modelType: modelType);
+    // Activation runs in the registry's lane and needs the files' records.
+    await recordFilesOf(spec);
+    await manager.activateInstalledModel(spec);
   }
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     ServiceRegistry.reset();
+    await ServiceRegistry.initialize();
     FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
     engine = _CountingEngine();
     EngineRegistry.instance
@@ -260,13 +264,13 @@ void main() {
         hasLoraWeights: false,
       ),
     );
-    await manager.activateInstalledModel(
-      EmbeddingModelSpec(
-        name: 'emb',
-        modelSource: ModelSource.network('https://x/emb.tflite'),
-        tokenizerSource: ModelSource.network('https://x/t.json'),
-      ),
+    final embedder = EmbeddingModelSpec(
+      name: 'emb',
+      modelSource: ModelSource.network('https://x/emb.tflite'),
+      tokenizerSource: ModelSource.network('https://x/t.json'),
     );
+    await recordFilesOf(embedder);
+    await manager.activateInstalledModel(embedder);
 
     await expectLater(
       FlutterEdgeAi.uninstallModel('emb.tflite'),

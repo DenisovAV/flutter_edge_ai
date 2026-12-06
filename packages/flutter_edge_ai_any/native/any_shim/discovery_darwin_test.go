@@ -494,7 +494,7 @@ func TestDnssdSelfFilter(t *testing.T) {
 
 // NameConflict: an older registration of the same peer (another port) is
 // still alive. Announce never renames; it retries the same name and
-// registers once the old one is gone.
+// registers once the old one is gone; the conflict stays in driverError.
 func TestDnssdNameConflictRetry(t *testing.T) {
 	typ := requireDnssd(t)
 	old := dnssdConflictRetry
@@ -518,8 +518,10 @@ func TestDnssdNameConflictRetry(t *testing.T) {
 	}
 	stopOld()
 	waitFor(t, "PeerDup on the new port", 15*time.Second, func() bool { return ipv4AddrsOnPort(log.addrsOf("PeerDup"), 41241) })
-	if _, ok := platformDiscoveryInfo()["driverError"]; ok {
-		t.Fatalf("driverError not cleared by the registration: %v", platformDiscoveryInfo())
+	// The registration that succeeded leaves driverError: the next clean
+	// probe clears it.
+	if e, _ := platformDiscoveryInfo()["driverError"].(string); !strings.Contains(e, "NameConflict") {
+		t.Fatalf("driverError %q after the registration", e)
 	}
 }
 

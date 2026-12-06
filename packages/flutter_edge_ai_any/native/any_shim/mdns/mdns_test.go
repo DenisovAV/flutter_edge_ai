@@ -601,8 +601,11 @@ func TestProbeVerdicts(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: %v (%v), want %v", c.name, got, err, c.want)
 		}
-		if got != Possible && got != NoInterfaces && err == nil {
+		if got != Possible && err == nil {
 			t.Errorf("%s: %v without an error", c.name, got)
+		}
+		if got == NoInterfaces && !errors.Is(err, ErrNoInterfaces) {
+			t.Errorf("%s: %v with %v, want ErrNoInterfaces", c.name, got, err)
 		}
 	}
 	if Restricted.String() != "restricted" || NoInterfaces.String() != "nointerfaces" || Possible.String() != "possible" || Unknown.String() != "unknown" {

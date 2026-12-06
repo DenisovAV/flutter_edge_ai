@@ -14,7 +14,8 @@ const (
 	// Possible: a usable interface, and a socket binds, joins and sends on
 	// it (on the ephemeral socket of browse-only mode while 5353 is held).
 	Possible Verdict = iota
-	// NoInterfaces: no usable interface in the table.
+	// NoInterfaces: no usable interface in the table (the error is
+	// ErrNoInterfaces).
 	NoInterfaces
 	// Restricted: the OS refused the table or the socket (EACCES/EPERM),
 	// as Android 17's local network protection does for an app without
@@ -44,7 +45,8 @@ const probeName = "any-shim-probe.local."
 
 // Probe decides whether discovery can run: the table must have a usable
 // interface, and a group socket must bind, join and send one query on at
-// least one of them. While port 5353 is held by another responder
+// least one of them. No usable interface is NoInterfaces with
+// ErrNoInterfaces. While port 5353 is held by another responder
 // (EADDRINUSE) the ephemeral socket of browse-only mode (openEph) must
 // bind and send instead. EACCES or EPERM at any step is Restricted; any
 // other failure is Unknown, unless an interface passed: then Possible,
@@ -56,7 +58,7 @@ func Probe(table func() ([]Iface, error), open, openEph Opener) (Verdict, error)
 	}
 	usable := Usable(t)
 	if len(usable) == 0 {
-		return NoInterfaces, nil
+		return NoInterfaces, ErrNoInterfaces
 	}
 	c, err := open()
 	group := true

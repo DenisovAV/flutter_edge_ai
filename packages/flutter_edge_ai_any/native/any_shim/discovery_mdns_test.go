@@ -287,6 +287,23 @@ func TestMDNSProbeKeepsErrorWrittenWhileItRan(t *testing.T) {
 	}
 }
 
+// A probe that finds no usable interface is nointerfaces with an error,
+// which overwrites driverError: only a probe that says possible is clean
+// (as on Apple platforms).
+func TestMDNSProbeNoInterfacesNoted(t *testing.T) {
+	noneTable := func() ([]mdns.Iface, error) {
+		return mdns.MergeTable([]mdns.Row{{Name: "lo", Index: 1, Up: true, Loopback: true, IPv4: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)}}), nil
+	}
+	swapMDNSIO(t, noneTable, okOpener, okOpener)
+	noteMDNSError(errors.New("mdns browse: before"))
+	if p := mdnsProbe(context.Background(), 0); p != sdkp2p.PossibilityNoInterfaces {
+		t.Fatalf("probe %v", p)
+	}
+	if e := driverError(); e != "mdns probe (nointerfaces): "+mdns.ErrNoInterfaces.Error() {
+		t.Fatalf("driverError %q after a nointerfaces probe", e)
+	}
+}
+
 func driverError() string {
 	e, _ := mdnsDiscoveryInfo()["driverError"].(string)
 	return e

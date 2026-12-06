@@ -289,12 +289,12 @@ needs for it:
   without a restart. With several accounts open, the probe checks the
   type of each one that has p2p on, so every one of them must be in
   `NSBonjourServices`. `p2p.dropped` and `p2p.droppedEvents` in the same
-  account info count what a browse refused for its bounds (64 instances,
-  8 per host, 8 addresses each) and the events it lost. Past a bound, a
-  refused or evicted instance can take up to 5 minutes to reappear: the
-  browse restarts that often while it has dropped anything. LAN sync
-  needs `AnySyncLifecycle`: a suspend closes the SDK, and the resume
-  restarts discovery. Unverified between two iPhones.
+  account info count what a browse refused or evicted for its bounds (64
+  instances, 8 per host, 8 addresses each) and the events it lost. Past a
+  bound, a refused or evicted instance can take up to 5 minutes to
+  reappear: the browse restarts that often while it has dropped anything.
+  LAN sync needs `AnySyncLifecycle`: a suspend closes the SDK, and the
+  resume restarts discovery. Unverified between two iPhones.
 - **macOS:** in the app sandbox, `com.apple.security.network.client` and
   `com.apple.security.network.server` (the listener) in the Release
   entitlements too; macOS 15 and later show the Local Network alert as iOS

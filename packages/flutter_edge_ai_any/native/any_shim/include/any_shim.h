@@ -241,6 +241,12 @@ void any_shim_account_release(uintptr_t account);
  *                  started (sockets, joins, sends, the interface table,
  *                  the multicast lock), cleared by a probe without one
  *                  (the SDK probes before every session)
+ *   dropped        iOS, macOS, process-wide: the instances and addresses
+ *                  a browse refused or evicted for its bounds (64
+ *                  instances, 8 per host, 8 addresses each)
+ *   droppedEvents  iOS, macOS, process-wide: the dns_sd events dropped
+ *                  because their queue was full or could not be
+ *                  allocated (the session then restarts)
  * A field a platform does not report, or an empty one, is absent. */
 any_shim_status any_shim_account_info(uint64_t account, char **out_json,
                                       char **out_error);

@@ -1438,6 +1438,19 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # LiteRT-LM c/BUILD); build_android.sh and
 # verify_tarball_manifest.sh require the retry's WARNING text in
 # libLiteRtLm.so.
+# Per kernel (native-v0.20.1-a): the ML Drift check also reports every kernel
+# that did not fit with its CL_KERNEL_WORK_GROUP_SIZE
+# (kKernelWorkGroupLimitsPayload, "name=limit;..."). A kernel that takes its
+# work group from GpuInfo's limit and can lay out fewer work items than the
+# process-wide floor of 64 gets a limit of its own, never below its floor:
+# flash_sdpa, floor 32 (it halves its query rows until they fit, sdpa_kernel.cc
+# reads the limit; 32 is the floor every kernel is known to compute right at,
+# mean_stddev_normalization computes x = 0 below it). Other kernels keep the
+# process-wide limit with its floor of 64. Measured before this: Moonshine's
+# encoder on the GPU of a Galaxy A05s (Adreno 610), whose compiled flash_sdpa
+# allows 32 work items against the 64 it used, was below the floor, so nothing
+# was recorded and no create was retried. A lowering of any limit counts as
+# progress for both retries; their WARNING names every limit in force.
 # Not covered, and loud rather than silent: ops that ignore the limit (a
 # retry regenerates the same kernel and the error stands); GPU vision and
 # audio encoders LiteRT-LM loads lazily after the engine create, which get no

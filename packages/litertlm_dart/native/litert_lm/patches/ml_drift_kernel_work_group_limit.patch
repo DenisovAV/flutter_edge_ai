@@ -1,5 +1,5 @@
 diff --git a/ml_drift/cl/BUILD b/ml_drift/cl/BUILD
-index 0b02b2f..393b111 100644
+index 06311e5..4b1274a 100644
 --- a/ml_drift/cl/BUILD
 +++ b/ml_drift/cl/BUILD
 @@ -499,6 +499,7 @@ cc_library(
@@ -28,10 +28,18 @@ index cb6a4ff..e476ba2 100644
  
    uint64_t GetConstArgsSize() const { return operation_->const_args_size_; }
 diff --git a/ml_drift/cl/inference_context.cc b/ml_drift/cl/inference_context.cc
-index bdf6d32..6a246dd 100644
+index bdf6d32..81aafde 100644
 --- a/ml_drift/cl/inference_context.cc
 +++ b/ml_drift/cl/inference_context.cc
-@@ -31,6 +31,7 @@
+@@ -19,6 +19,7 @@
+ #include <cstring>
+ #include <functional>
+ #include <limits>
++#include <map>
+ #include <memory>
+ #include <set>
+ #include <string>
+@@ -31,6 +32,7 @@
  #include "absl/status/status.h"
  #include "absl/status/status_macros.h"
  #include "absl/status/statusor.h"
@@ -39,7 +47,7 @@ index bdf6d32..6a246dd 100644
  #include "absl/strings/str_cat.h"
  #include "absl/time/time.h"
  #include "absl/types/span.h"
-@@ -261,6 +262,18 @@ absl::Status InferenceContext::InitFromGpuModel(
+@@ -261,6 +263,18 @@ absl::Status InferenceContext::InitFromGpuModel(
      }
    }
    ABSL_RETURN_IF_ERROR(Tune(tuning_type, gpu_info_, env->profiling_queue()));
@@ -58,7 +66,7 @@ index bdf6d32..6a246dd 100644
    ABSL_RETURN_IF_ERROR(
        BuildExecutionPlan(env, create_info.options.allow_cl_khr_command_buffer));
  
-@@ -282,6 +295,40 @@ absl::Status InferenceContext::InitFromGpuModel(
+@@ -282,6 +296,50 @@ absl::Status InferenceContext::InitFromGpuModel(
    return absl::OkStatus();
  }
  
@@ -72,6 +80,8 @@ index bdf6d32..6a246dd 100644
 +  int over = 0;
 +  int min_limit = 0;
 +  std::string first;
++  // Each kernel that does not fit, once, with the smallest limit it got.
++  std::map<std::string, int> limits;
 +  for (const auto& node : nodes_) {
 +    const int3 wg = node.cl_operation.GetWorkGroupSize();
 +    const int limit = node.cl_operation.GetKernelMaxWorkGroupSize();
@@ -84,6 +94,8 @@ index bdf6d32..6a246dd 100644
 +    }
 +    ++over;
 +    min_limit = min_limit == 0 ? limit : std::min(min_limit, limit);
++    auto [it, inserted] = limits.emplace(node.name, limit);
++    if (!inserted) it->second = std::min(it->second, limit);
 +  }
 +  if (over == 0) return absl::OkStatus();
 +  absl::Status status = absl::FailedPreconditionError(absl::StrCat(
@@ -93,13 +105,19 @@ index bdf6d32..6a246dd 100644
 +      over > 1 ? absl::StrCat(" (", over, " kernels in all)") : ""));
 +  status.SetPayload(kKernelWorkGroupLimitPayload,
 +                    absl::Cord(absl::StrCat(min_limit)));
++  std::string per_kernel;
++  for (const auto& [name, limit] : limits) {
++    absl::StrAppend(&per_kernel, per_kernel.empty() ? "" : ";", name, "=",
++                    limit);
++  }
++  status.SetPayload(kKernelWorkGroupLimitsPayload, absl::Cord(per_kernel));
 +  return status;
 +}
 +
  absl::Status InferenceContext::AddToCommandBuffer(cl_command_buffer_khr cb) {
    for (auto& node : nodes_) {
      ABSL_RETURN_IF_ERROR(node.cl_operation.AddToCommandBuffer(cb));
-@@ -344,6 +391,16 @@ absl::Status InferenceContext::RestoreDeserialized(
+@@ -344,6 +402,16 @@ absl::Status InferenceContext::RestoreDeserialized(
          *env->program_cache(), fingerprint, env->GetDevicePtr()->GetInfo(),
          wg_size, &env->context()));
    }
@@ -132,10 +150,10 @@ index 552867f..5e4e224 100644
        const CLDevice& device, const ProgramCache& program_cache,
        flatbuffers::Offset<ml_drift::data::GpuModel> gpu_model_fb,
 diff --git a/ml_drift/common/gpu_info.h b/ml_drift/common/gpu_info.h
-index f9c018e..a4582d0 100644
+index f9c018e..49302f5 100644
 --- a/ml_drift/common/gpu_info.h
 +++ b/ml_drift/common/gpu_info.h
-@@ -26,6 +26,14 @@
+@@ -26,6 +26,20 @@
  
  namespace ml_drift {
  
@@ -146,6 +164,12 @@ index f9c018e..a4582d0 100644
 +// below it. Here so the delegate reads the same key without an OpenCL header.
 +inline constexpr char kKernelWorkGroupLimitPayload[] =
 +    "flutter_edge_ai/kernel_work_group_limit";
++// flutter_edge_ai: with kKernelWorkGroupLimitPayload, each kernel that does
++// not fit and its CL_KERNEL_WORK_GROUP_SIZE, as "name=limit" joined by ';'
++// (a kernel's node name, its smallest limit). A caller can lower the work
++// group of one kind of kernel only.
++inline constexpr char kKernelWorkGroupLimitsPayload[] =
++    "flutter_edge_ai/kernel_work_group_limits";
 +
  // The VendorID returned by the GPU driver.
  enum class GpuVendor {

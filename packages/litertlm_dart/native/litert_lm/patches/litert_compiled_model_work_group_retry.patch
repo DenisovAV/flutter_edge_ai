@@ -41,10 +41,10 @@ index b3e06aa27..0ca77e1ac 100644
              LiteRtGetCompiledModelInputBufferRequirements,
          .litert_get_compiled_model_output_buffer_requirements =
 diff --git a/litert/c/litert_compiled_model.cc b/litert/c/litert_compiled_model.cc
-index 6eaa964ab..5f92c9161 100644
+index 6eaa964ab..a695ca57c 100644
 --- a/litert/c/litert_compiled_model.cc
 +++ b/litert/c/litert_compiled_model.cc
-@@ -35,33 +35,155 @@
+@@ -35,33 +35,154 @@
  #include "litert/cc/litert_common.h"
  #include "litert/cc/litert_macros.h"
  #include "litert/core/util/perfetto_profiling.h"
@@ -61,7 +61,7 @@ index 6eaa964ab..5f92c9161 100644
 +extern "C" void flutter_edge_ai_kernel_work_group_begin_create();
 +extern "C" void flutter_edge_ai_kernel_work_group_begin_attempt();
 +extern "C" int flutter_edge_ai_kernel_work_group_recorded();
-+extern "C" int flutter_edge_ai_kernel_work_group_cap();
++extern "C" const char* flutter_edge_ai_kernel_work_group_caps_text();
  #endif
  
 -LiteRtStatus LiteRtCreateCompiledModel(LiteRtEnvironment environment,
@@ -191,9 +191,8 @@ index 6eaa964ab..5f92c9161 100644
 +    }
 +    const std::string why =
 +        (reason & kLimitLowered) != 0
-+            ? "OpenCL work groups are now limited to " +
-+                  std::to_string(flutter_edge_ai_kernel_work_group_cap()) +
-+                  " work items"
++            ? std::string("OpenCL work groups are now limited to ") +
++                  flutter_edge_ai_kernel_work_group_caps_text()
 +        : (reason & kEntryRefused) != 0
 +            ? std::string("a cached program whose work groups do not fit was "
 +                          "refused and is rebuilt")

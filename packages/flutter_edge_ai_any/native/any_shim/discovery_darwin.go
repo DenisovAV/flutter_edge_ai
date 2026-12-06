@@ -514,6 +514,12 @@ type evq struct {
 	stop   func() bool
 	woke   chan struct{} // closed once the wake closure is done with q
 	freed  atomic.Bool   // set by close, before the queue is freed
+
+	// wakeAfter's timer: its closure wakes q under timerMu, and close
+	// sets timerClosed under it first, so it never wakes a freed queue.
+	timerMu     sync.Mutex
+	timer       *time.Timer // armed, not yet fired
+	timerClosed bool
 }
 
 type dnssdRef struct {
@@ -523,6 +529,7 @@ type dnssdRef struct {
 
 // dnssdEvent is a C event copied into Go.
 type dnssdEvent struct {
+	woken   bool // no event: a wakeAfter came due
 	id      uint64
 	kind    int
 	flags   uint32
@@ -615,6 +622,13 @@ func (e *evq) release(id uint64) {
 // When the context is already done, the wake closure has started (or is
 // about to) and may still touch q: close waits for it before freeing.
 func (e *evq) close() {
+	e.timerMu.Lock()
+	e.timerClosed = true
+	if e.timer != nil {
+		e.timer.Stop()
+		e.timer = nil
+	}
+	e.timerMu.Unlock()
 	if !e.stop() {
 		<-e.woke
 	}
@@ -628,13 +642,36 @@ func (e *evq) close() {
 	dnssdLive.queues.Add(-1)
 }
 
+// wakeAfter makes next return a woken event after d, once, unless one is
+// already due.
+func (e *evq) wakeAfter(d time.Duration) {
+	e.timerMu.Lock()
+	defer e.timerMu.Unlock()
+	if e.timerClosed || e.timer != nil {
+		return
+	}
+	q, delay := e.q, evqWakeDelay
+	e.timer = time.AfterFunc(d, func() {
+		if delay > 0 {
+			time.Sleep(delay)
+		}
+		e.timerMu.Lock()
+		defer e.timerMu.Unlock()
+		e.timer = nil
+		if !e.timerClosed {
+			C.any_dnssd_wake(q)
+		}
+	})
+}
+
 // droppedEvents is how many events a full queue has dropped so far.
 func (e *evq) droppedEvents() uint64 { return uint64(C.any_dnssd_evq_dropped(e.q)) }
 
 // inject queues an empty event of kind under id (tests).
 func (e *evq) inject(id uint64, kind int) { C.any_dnssd_inject(e.q, C.uint64_t(id), C.int(kind)) }
 
-// next blocks for the next event; false once ctx is done.
+// next blocks for the next event, or a wakeAfter (an event with woken
+// set); false once ctx is done.
 func (e *evq) next(ctx context.Context) (dnssdEvent, bool) {
 	for {
 		if ctx.Err() != nil {
@@ -642,7 +679,10 @@ func (e *evq) next(ctx context.Context) (dnssdEvent, bool) {
 		}
 		var ce *C.any_dnssd_ev
 		if C.any_dnssd_next(e.q, &ce) == 0 {
-			continue // woken: re-check ctx
+			if ctx.Err() != nil {
+				return dnssdEvent{}, false
+			}
+			return dnssdEvent{woken: true}, true
 		}
 		ev := dnssdEvent{
 			id:      uint64(ce.id),
@@ -666,7 +706,8 @@ func (e *evq) next(ctx context.Context) (dnssdEvent, bool) {
 	}
 }
 
-// evqWakeDelay delays the wake closure (tests widen the race with it).
+// evqWakeDelay delays the wake closures, the context's and wakeAfter's
+// (tests widen the race with it).
 var evqWakeDelay time.Duration
 
 // startObserver, when set (tests), sees each ref's kind and domain.
@@ -823,6 +864,10 @@ func (b *browser) run(ctx context.Context, q *evq, browseId uint64, selfId func(
 		if !ok {
 			return nil
 		}
+		if ev.woken {
+			b.retry()
+			continue
+		}
 		if n := q.droppedEvents(); n > 0 {
 			// An add or remove may be among them: start again from a
 			// fresh browse (the SDK restarts the session).
@@ -857,7 +902,12 @@ func (b *browser) run(ctx context.Context, q *evq, browseId uint64, selfId func(
 type refStarter interface {
 	start(kind int, name, typ, domain, host string, port int, ifIndex uint32) (uint64, int32)
 	release(id uint64)
+	wakeAfter(d time.Duration)
 }
+
+// dnssdStartRetry: a sighting whose resolve or address query could not
+// start is tried again this long after (overridable in tests).
+var dnssdStartRetry = time.Second
 
 type browser struct {
 	q         refStarter
@@ -880,13 +930,52 @@ func (b *browser) add(k peerKey) {
 	b.seq++
 	s := &sighting{seq: b.seq, ips: map[string]bool{}}
 	b.sightings[k] = s
+	if !b.startResolve(k, s) {
+		b.q.wakeAfter(dnssdStartRetry)
+	}
+}
+
+// startResolve starts k's resolve; false when dns_sd refused (the error
+// noted; retry tries again).
+func (b *browser) startResolve(k peerKey, s *sighting) bool {
 	id, code := b.q.start(evResolve, k.name, b.typ, dnssdDomain, "", 0, k.ifIndex)
 	if code != 0 {
 		noteDriverError(newDnssdError(code, "resolve", b.typ))
-		return
+		return false
 	}
 	s.resolveId = id
 	b.byRef[id] = k
+	return true
+}
+
+// startAddr starts the query of s.host's IPv4 addresses, as startResolve.
+func (b *browser) startAddr(k peerKey, s *sighting) bool {
+	id, code := b.q.start(evAddr, "", "", "", s.host, 0, k.ifIndex)
+	if code != 0 {
+		noteDriverError(newDnssdError(code, "getaddrinfo", b.typ))
+		return false
+	}
+	s.addrId = id
+	b.byRef[id] = k
+	return true
+}
+
+// retry starts again each resolve and address query that could not
+// start, and comes back after dnssdStartRetry while any still cannot: a
+// sighting never waits for an event that will not come.
+func (b *browser) retry() {
+	pending := false
+	for k, s := range b.sightings {
+		if s.resolveId == 0 && !b.startResolve(k, s) {
+			pending = true
+		}
+		if s.host != "" && s.addrId == 0 && !b.startAddr(k, s) {
+			pending = true
+		}
+	}
+	if pending {
+		b.q.wakeAfter(dnssdStartRetry)
+	}
 }
 
 // evict makes room for one sighting: the oldest without an address, else
@@ -977,12 +1066,8 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 			}
 			s.host = ev.host
 			s.ips = map[string]bool{}
-			id, code := b.q.start(evAddr, "", "", "", ev.host, 0, k.ifIndex)
-			if code != 0 {
-				noteDriverError(newDnssdError(code, "getaddrinfo", b.typ))
-			} else {
-				s.addrId = id
-				b.byRef[id] = k
+			if !b.startAddr(k, s) {
+				b.q.wakeAfter(dnssdStartRetry)
 			}
 		}
 		b.report(k.name)
@@ -1005,8 +1090,9 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 }
 
 // report tells the SDK what changed for one instance: found with its
-// sorted address list when that changed and is not empty, lost when no
-// sighting is left of an instance reported before.
+// sorted address list when that changed and is not empty, lost when an
+// instance reported before has no sighting left or no address left (it
+// is found again when an address comes back).
 func (b *browser) report(name string) {
 	seen := false
 	set := map[string]bool{}
@@ -1020,14 +1106,11 @@ func (b *browser) report(name string) {
 		}
 	}
 	prev, wasReported := b.reported[name]
-	if !seen {
+	if !seen || len(set) == 0 {
 		if wasReported {
 			delete(b.reported, name)
 			b.lost(name)
 		}
-		return
-	}
-	if len(set) == 0 {
 		return
 	}
 	addrs := make([]string, 0, len(set))

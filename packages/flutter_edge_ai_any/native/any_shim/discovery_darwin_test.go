@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -228,14 +229,16 @@ func TestDnssdBrowserReports(t *testing.T) {
 	b.report("P")
 	b.drop(k1)
 	b.report("P")
-	b.sightings[k2].ips = map[string]bool{} // addresses gone, instance still seen: no lost
+	b.sightings[k2].ips = map[string]bool{} // addresses gone, instance still seen: lost
 	b.report("P")
-	b.sightings[k2].ips["10.0.1.2"] = true
+	b.report("P")                          // already lost: nothing
+	b.sightings[k2].ips["10.0.1.2"] = true // an address back: found again
 	b.report("P")
 	b.drop(k2)
 	b.report("P")
 	b.report("P") // already lost: nothing
-	want := []string{"found P 10.0.0.2:5", "found P 10.0.0.2:5,10.0.1.2:5", "found P 10.0.0.2:6,10.0.1.2:5", "found P 10.0.1.2:5", "lost P"}
+	want := []string{"found P 10.0.0.2:5", "found P 10.0.0.2:5,10.0.1.2:5", "found P 10.0.0.2:6,10.0.1.2:5", "found P 10.0.1.2:5",
+		"lost P", "found P 10.0.1.2:5", "lost P"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("reports %q\nwant    %q", got, want)
 	}
@@ -251,7 +254,8 @@ func TestDnssdBrowserReports(t *testing.T) {
 	b.onRefEvent(dnssdEvent{id: 2, kind: evAddr, flags: dnssdFlagAdd, ipv4: net.IPv4(10, 0, 0, 10).To4()})
 	b.onRefEvent(dnssdEvent{id: 2, kind: evAddr, ipv4: net.IPv4(10, 0, 0, 9).To4()})
 	b.onRefEvent(dnssdEvent{id: 99, kind: evAddr, flags: dnssdFlagAdd, ipv4: net.IPv4(10, 0, 0, 11).To4()}) // released ref
-	want = []string{"found Q 10.0.0.9:7", "found Q 10.0.0.9:8", "found Q 10.0.0.10:8,10.0.0.9:8", "found Q 10.0.0.10:8"}
+	b.onRefEvent(dnssdEvent{id: 2, kind: evAddr, ipv4: net.IPv4(10, 0, 0, 10).To4()})                       // the last address goes
+	want = []string{"found Q 10.0.0.9:7", "found Q 10.0.0.9:8", "found Q 10.0.0.10:8,10.0.0.9:8", "found Q 10.0.0.10:8", "lost Q"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("reports %q\nwant    %q", got, want)
 	}
@@ -632,18 +636,34 @@ func TestDnssdOnlyLocalDomain(t *testing.T) {
 	}
 }
 
-// fakeRefs stands in for the event queue: every start succeeds.
+// fakeRefs stands in for the event queue: a start succeeds unless its
+// kind is in fail; wakeAfter is counted, and passed on to wake when set.
 type fakeRefs struct {
 	next     uint64
 	released map[uint64]bool
+	fail     map[int]bool
+	wakes    int
+	wake     func(time.Duration)
+	started  atomic.Int64 // read by another goroutine
 }
 
-func (f *fakeRefs) start(int, string, string, string, string, int, uint32) (uint64, int32) {
+func (f *fakeRefs) start(kind int, _, _, _, _ string, _ int, _ uint32) (uint64, int32) {
+	if f.fail[kind] {
+		return 0, dnssdServiceNotRunning
+	}
 	f.next++
+	f.started.Add(1)
 	return f.next, 0
 }
 
 func (f *fakeRefs) release(id uint64) { f.released[id] = true }
+
+func (f *fakeRefs) wakeAfter(d time.Duration) {
+	f.wakes++
+	if f.wake != nil {
+		f.wake(d)
+	}
+}
 
 func newTestBrowser(refs refStarter) (*browser, *[]string) {
 	var got []string
@@ -784,5 +804,101 @@ func TestDnssdEventQueueBound(t *testing.T) {
 	}
 	if n := q2.droppedEvents(); n != 0 {
 		t.Fatalf("a drained queue dropped %d", n)
+	}
+}
+
+// A sighting whose resolve or address query could not start is not left
+// waiting: it asks for a wake, and the retry starts it once dns_sd takes
+// it, asking again while it still refuses.
+func TestDnssdBrowserRetriesFailedStarts(t *testing.T) {
+	refs := &fakeRefs{released: map[uint64]bool{}, fail: map[int]bool{evResolve: true}}
+	b, got := newTestBrowser(refs)
+	k := peerKey{"P", 4}
+	b.add(k)
+	s := b.sightings[k]
+	if s.resolveId != 0 || refs.wakes != 1 {
+		t.Fatalf("refused resolve: id %d, %d wakes", s.resolveId, refs.wakes)
+	}
+	b.retry() // still refused: asks again
+	if s.resolveId != 0 || refs.wakes != 2 {
+		t.Fatalf("refused again: id %d, %d wakes", s.resolveId, refs.wakes)
+	}
+	refs.fail = map[int]bool{evAddr: true}
+	b.retry()
+	if s.resolveId == 0 || refs.wakes != 2 {
+		t.Fatalf("resolve not retried: id %d, %d wakes", s.resolveId, refs.wakes)
+	}
+	b.onRefEvent(dnssdEvent{id: s.resolveId, kind: evResolve, host: "p.local.", port: 9})
+	if s.addrId != 0 || refs.wakes != 3 {
+		t.Fatalf("refused address query: id %d, %d wakes", s.addrId, refs.wakes)
+	}
+	refs.fail = nil
+	b.retry()
+	if s.addrId == 0 {
+		t.Fatal("address query not retried")
+	}
+	b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, flags: dnssdFlagAdd, ipv4: net.IPv4(10, 0, 5, 1).To4()})
+	if fmt.Sprint(*got) != "[found P 10.0.5.1:9]" {
+		t.Fatalf("reports %v", *got)
+	}
+}
+
+// The browse loop runs the retry when the wake comes: a resolve refused
+// at the browse's Add is started a dnssdStartRetry later, with no other
+// event in between.
+func TestDnssdBrowseLoopRetriesOnWake(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q, err := newEvq(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	refs := &fakeRefs{released: map[uint64]bool{}, fail: map[int]bool{evResolve: true}}
+	refs.wake = func(time.Duration) { q.wakeAfter(20 * time.Millisecond) }
+	b, _ := newTestBrowser(refs)
+	b.add(peerKey{"P", 4}) // refused: arms the wake
+	refs.fail = nil
+	done := make(chan error, 1)
+	go func() { done <- b.run(ctx, q, 1, func() string { return "" }) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if refs.started.Load() > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			<-done
+			t.Fatal("the refused resolve was never retried")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A wake armed and pending when the queue closes never fires on it.
+func TestEvqWakeAfterClose(t *testing.T) {
+	evqWakeDelay = 200 * time.Microsecond
+	defer func() { evqWakeDelay = 0 }()
+	before := dnssdLive.wakesAfterFree.Load()
+	for i := 0; i < 200; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		q, err := newEvq(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q.wakeAfter(time.Duration(i%3) * 100 * time.Microsecond)
+		if i%2 == 0 {
+			time.Sleep(50 * time.Microsecond)
+		}
+		q.close()
+		cancel()
+	}
+	time.Sleep(20 * time.Millisecond)
+	if n := dnssdLive.wakesAfterFree.Load() - before; n != 0 || dnssdLive.queues.Load() != 0 {
+		t.Fatalf("%d wakes after free, %d queues left", n, dnssdLive.queues.Load())
 	}
 }

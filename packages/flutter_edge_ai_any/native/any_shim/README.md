@@ -7,7 +7,7 @@ number of local indexes.
 
 | file | what |
 |---|---|
-| `include/any_shim.h` | the C ABI (version 3): the contract, documented per function |
+| `include/any_shim.h` | the C ABI (version 5): the contract, documented per function |
 | `shim.go`, `errors.go`, `registry.go`, `ops.go` | exports, status codes, the handle registry, started ops |
 | `account.go`, `state.go`, `lock_unix.go`, `lock_windows.go`, `bgtask_ios.go` | account open/close, directory claims and locks, the account state file, the iOS background task |
 | `spaces.go`, `bundles.go`, `manifests.go`, `objects.go`, `files.go`, `events.go` | SDK side: spaces and their loads, the RAG bundles, location manifests and the fork merge, objects and records, files, the change feed |
@@ -42,7 +42,7 @@ any-sync-sdk v0.8.3, any-sync v0.13.8, any-store v2.6.1 (`go.sum`).
   `check_exports.py`, and the Dart package's
   `test/bindings_match_header_test.dart` compares it with the bindings.
 
-## Native API (ABI 4)
+## Native API (ABI 5)
 
 `include/any_shim.h` is the reference; this is the shape of it.
 
@@ -158,8 +158,9 @@ key: bundle v2 cannot compact them either.
 **Frozen at `native-any-v0.2.0`:** ABI 2 and the `/v1` bundles. ABI 3
 (`native-any-v0.3.0`, a merge that kept loser roots and a merge mark) was
 never used by a published package; ABI 4 (`native-any-v0.8.3`) resolves
-losers. Both read the `/v2` bundles and refuse `/v1` locations: 0.1
-locations are refused, not migrated.
+losers; ABI 5 (`native-any-v0.8.3-a`) adds the discovery fields of
+`account_info`. All three read the `/v2` bundles and refuse `/v1`
+locations: 0.1 locations are refused, not migrated.
 
 **Local index.** One any-store file per location: `meta` (format,
 fileId, active generation, bind config), `docs_<n>` (rows: `id`, `text`,

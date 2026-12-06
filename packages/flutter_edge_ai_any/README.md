@@ -228,7 +228,7 @@ periodic re-handshake.
 `native/any_shim/` is **libany_shim**, a Go library that runs
 [any-sync-sdk](https://github.com/anyproto/any-sync-sdk) v0.8.3 and an
 [any-store](https://github.com/anyproto/any-store) v2.6.1 local index in
-process. Its C API is `include/any_shim.h` (ABI 4); see
+process. Its C API is `include/any_shim.h` (ABI 5); see
 [native/any_shim/README.md](native/any_shim/README.md). `hook/build.dart`
 registers a local build (`native/any_shim/prebuilt/<target>/`) or downloads
 the pinned release, `native-any-v0.8.3` (ABI 4), checking each archive's

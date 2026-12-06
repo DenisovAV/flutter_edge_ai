@@ -57,7 +57,7 @@ extern "C" {
 /* Bumped on any incompatible change to this header. The Dart side refuses
  * a library whose any_shim_abi_version() differs from the value it was
  * written against. */
-#define ANY_SHIM_ABI_VERSION 4
+#define ANY_SHIM_ABI_VERSION 5
 
 typedef int32_t any_shim_status;
 
@@ -110,7 +110,7 @@ uint32_t any_shim_abi_version(void);
 /* Frees a string this library returned. NULL is a no-op. */
 void any_shim_free(void *ptr);
 
-/* {"abi":4,"shim":"…","go":"go1.x","modules":{"github.com/…":"v…"}} */
+/* {"abi":5,"shim":"…","go":"go1.x","modules":{"github.com/…":"v…"}} */
 any_shim_status any_shim_version(char **out_json, char **out_error);
 
 /* A new 12-word BIP-39 mnemonic. Persisting it is the caller's job. */
@@ -198,7 +198,17 @@ any_shim_status any_shim_account_close_start(uint64_t account,
  * blocks, never panics across the boundary. */
 void any_shim_account_release(uintptr_t account);
 
-/* {"accountId","peerId","techSpaceId","p2p":{…}} */
+/* {"accountId","peerId","techSpaceId","p2p":{…}}. p2p:
+ *   enabled, listening, port, state, localDiscovery, peers:[{"peerId",
+ *   "connected","spaceIds"}]  the SDK's p2p status
+ *   discovery      "dns_sd" (iOS, macOS) | "android-mdns" (Android) |
+ *                  "sdk" (Linux, Windows: the SDK's own mDNS)
+ *   rxFromOthers   Android only: mDNS packets received from an address
+ *                  that is not this device's; 0 after 30 s with a usable
+ *                  interface means multicast does not reach this device
+ *   multicastLock  Android only: "held" | "released" |
+ *                  "unavailable: <reason>" | "failed: <reason>"
+ * A field a platform does not report is absent. */
 any_shim_status any_shim_account_info(uint64_t account, char **out_json,
                                       char **out_error);
 

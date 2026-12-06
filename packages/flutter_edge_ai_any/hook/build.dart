@@ -27,12 +27,13 @@ const _packageName = 'flutter_edge_ai_any';
 /// The asset id of the bindings' @DefaultAsset, minus `package:<name>/`.
 const _assetName = 'src/ffi/any_shim_bindings.dart';
 
-/// The libany_shim release these bytes are: the shim's own version
-/// (`shimVersion` in native/any_shim/shim.go), not the SDK's; the SDK and
-/// any-store versions it was built from are in its go.mod and in
-/// `any_shim_version()`. A rebuild of an already published version takes a
-/// letter suffix (`0.1.0-a`), as the `native-v*` tags do; different bytes
-/// under a published tag are never uploaded.
+/// The libany_shim release these bytes are (`shimVersion` in
+/// native/any_shim/shim.go). It follows the any-sync-sdk version the shim is
+/// built on: the first build on an SDK version carries it bare (`0.8.3` on
+/// any-sync-sdk v0.8.3), every later build on it adds a letter (`0.8.3-a`,
+/// `0.8.3-b`), also for an ABI change; the any-store version is in go.mod
+/// and in `any_shim_version()`. Different bytes under a published tag are
+/// never uploaded.
 const _bundleVersion = '0.8.3';
 
 const _releaseTag = 'native-any-v$_bundleVersion';

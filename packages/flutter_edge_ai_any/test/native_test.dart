@@ -1,4 +1,4 @@
-// libany_shim (ABI 4) through the Dart wrapper, offline: one account with
+// libany_shim (ABI 5) through the Dart wrapper, offline: one account with
 // p2p off and a nodeconf whose nodes are all on a closed port, so nothing
 // leaves the process. Skipped, with the reason, when no ABI-4 library is
 // loadable here (support/native_library.dart). The LAN case is
@@ -74,9 +74,9 @@ void main() {
   }
 
   group('process-wide', skip: skip, () {
-    test('version names ABI 4 and the pinned SDK', () {
+    test('version names ABI 5 and the pinned SDK', () {
       final v = AnyShim.version();
-      expect(v['abi'], 4);
+      expect(v['abi'], 5);
       expect(
         (v['modules'] as Map)['github.com/anyproto/any-sync-sdk'],
         'v0.8.3',

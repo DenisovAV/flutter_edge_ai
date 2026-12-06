@@ -21,7 +21,7 @@ typedef Status = Int32;
 typedef OutStr = Pointer<Pointer<Utf8>>;
 
 /// The `ANY_SHIM_ABI_VERSION` these bindings were written against.
-const int anyShimAbiVersion = 4;
+const int anyShimAbiVersion = 5;
 
 // ---------------------------------------------------------------- misc
 

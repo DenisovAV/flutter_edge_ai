@@ -18,8 +18,8 @@ func readHeader(t *testing.T) string {
 }
 
 func TestAbiVersionMatchesHeader(t *testing.T) {
-	if abiVersion != 4 {
-		t.Fatalf("abiVersion %d: this test file is written for ABI 4", abiVersion)
+	if abiVersion != 5 {
+		t.Fatalf("abiVersion %d: this test file is written for ABI 5", abiVersion)
 	}
 	m := regexp.MustCompile(`#define ANY_SHIM_ABI_VERSION (\d+)`).FindStringSubmatch(readHeader(t))
 	if m == nil {
@@ -27,6 +27,15 @@ func TestAbiVersionMatchesHeader(t *testing.T) {
 	}
 	if m[1] != strconv.Itoa(abiVersion) {
 		t.Fatalf("header ABI %s, Go abiVersion %d", m[1], abiVersion)
+	}
+}
+
+// any_shim_version() names the ABI and the native tag's version: ABI 5 is
+// the first later build on any-sync-sdk v0.8.3, native-any-v0.8.3-a.
+func TestVersionInfoNamesAbiAndTag(t *testing.T) {
+	v := versionInfo()
+	if v["abi"] != 5 || v["shim"] != "0.8.3-a" {
+		t.Fatalf("version: abi %v shim %v, want 5 and 0.8.3-a", v["abi"], v["shim"])
 	}
 }
 

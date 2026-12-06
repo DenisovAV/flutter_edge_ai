@@ -12,7 +12,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, debugDefaultTargetPlatformOverride;
+    show TargetPlatform, debugDefaultTargetPlatformOverride, kIsWeb;
 import 'package:flutter_edge_ai/engine.dart'
     show ChatRequest, ChatTurnHooks, Message, ModelType, RuntimeConfig, Tool;
 import 'package:flutter_edge_ai_builtin_ai/flutter_edge_ai_builtin_ai.dart'
@@ -107,7 +107,9 @@ void main() {
         web.contextWindowStart(model.sessions.single, coreStart: 0),
         isNull,
       );
+      expect(chat.contextWindow.start, kIsWeb ? isNull : 0);
       await chat.clearHistory();
+      expect(chat.contextWindow.start, 0);
       expect(host.closedIds, contains(oldId));
       expect(web.contextWindowStart(model.sessions.single, coreStart: 0), 0);
       await overflow(oldId);
@@ -124,6 +126,7 @@ void main() {
         replayHistory: [const Message(text: 'replay', isUser: true)],
       );
       await pumpEventQueue();
+      expect(chat.contextWindow.start, kIsWeb ? isNull : 0);
       expect(
         web.contextWindowStart(model.sessions.single, coreStart: 0),
         isNull,
@@ -200,7 +203,11 @@ void main() {
       }
 
       await open(TargetPlatform.windows);
-      expect(lines.where((l) => l.contains('topP is ignored')), isEmpty);
+      // A Windows platform override does not turn Chrome into native Windows.
+      expect(
+        lines.where((l) => l.contains('topP is ignored')),
+        hasLength(kIsWeb ? 1 : 0),
+      );
       await open(TargetPlatform.android);
       await open(TargetPlatform.iOS);
       expect(lines.where((l) => l.contains('topP is ignored')), hasLength(1));

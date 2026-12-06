@@ -82,6 +82,12 @@ void main() {
   group('runWithTimeout', () {
     test('past the deadline the process and its children are killed', () async {
       if (Platform.isWindows) return;
+      // A sandbox that hides the process list (pgrep exits 2 or more) cannot
+      // find the children: nothing to measure there.
+      if ((await Process.run('pgrep', ['-P', '1'])).exitCode > 1) {
+        markTestSkipped('pgrep cannot list processes here');
+        return;
+      }
       final dir = Directory.systemTemp.createTempSync('kill_tree');
       addTearDown(() => dir.deleteSync(recursive: true));
       final pidFile = p.join(dir.path, 'child.pid');

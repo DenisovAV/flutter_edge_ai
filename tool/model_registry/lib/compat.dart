@@ -91,21 +91,27 @@ Future<void> killProcessTree(
   }
 
   final tree = [...await descendants(pid), pid];
+  Future<bool> gone(Duration within) async {
+    final deadline = DateTime.now().add(within);
+    while (true) {
+      final alive = [
+        for (final p in tree)
+          if ((await Process.run('kill', ['-0', '$p'])).exitCode == 0) p,
+      ];
+      if (alive.isEmpty) return true;
+      if (!DateTime.now().isBefore(deadline)) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+  }
+
   for (final p in tree) {
     Process.killPid(p, ProcessSignal.sigterm);
   }
-  final deadline = DateTime.now().add(grace);
-  while (DateTime.now().isBefore(deadline)) {
-    final alive = [
-      for (final p in tree)
-        if ((await Process.run('kill', ['-0', '$p'])).exitCode == 0) p,
-    ];
-    if (alive.isEmpty) return;
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-  }
+  if (await gone(grace)) return;
   for (final p in tree) {
     Process.killPid(p, ProcessSignal.sigkill);
   }
+  await gone(const Duration(seconds: 5));
 }
 
 /// A published package that depends on litertlm_dart, and the packages of

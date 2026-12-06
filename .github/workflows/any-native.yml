@@ -138,9 +138,13 @@ jobs:
           set +o pipefail
           status=0
           # Every test of the two files, read from them, so a new test
-          # cannot be left out of CI by a hand-kept list.
-          tests=$(sed -n 's/^func \(Test[A-Za-z0-9_]*\)(t \*testing\.T).*/\1/p' discovery_mdns_test.go lan_mdns_test.go | paste -sd '|' -)
+          # cannot be left out of CI by a hand-kept list. A missing file, or
+          # a func Test line the name pattern does not read, fails the step.
+          files="discovery_mdns_test.go lan_mdns_test.go"
+          for f in $files; do test -f "$f"; done
+          tests=$(sed -n 's/^func \(Test[A-Za-z0-9_]*\)(.*/\1/p' $files | paste -sd '|' -)
           test -n "$tests"
+          test "$(grep -c '^func Test' $files | awk -F: '{n += $2} END {print n}')" = "$(echo "$tests" | tr '|' '\n' | wc -l | tr -d ' ')"
           echo "anymdns tests: $tests"
           go test -count=1 -v -tags anymdns -run "^($tests)\$" . > "$RUNNER_TEMP/mdns_test.log" 2>&1 || status=$?
           grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(discovery_mdns|lan_mdns)_test\.go:' "$RUNNER_TEMP/mdns_test.log"

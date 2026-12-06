@@ -47,6 +47,10 @@ var mdnsState struct {
 	// deduplicated. The multicast lock's failures are not in it
 	// (multicastLock, mcastlock.go).
 	driverError string
+	// errGen counts the writes of driverError: a probe clears it only
+	// when none happened while it ran (an error another account's session
+	// noted meanwhile is newer than the probe's start).
+	errGen uint64
 	// responder is set while an Announce runs without a responder;
 	// respOff counts those Announce calls (one per account).
 	responder string
@@ -56,12 +60,25 @@ var mdnsState struct {
 func noteMDNSError(err error) {
 	mdnsState.Lock()
 	mdnsState.driverError = err.Error()
+	mdnsState.errGen++
 	mdnsState.Unlock()
 }
 
-func clearMDNSError() {
+// mdnsErrGen is the count of driverError writes so far (a probe reads it
+// at its start).
+func mdnsErrGen() uint64 {
 	mdnsState.Lock()
-	mdnsState.driverError = ""
+	defer mdnsState.Unlock()
+	return mdnsState.errGen
+}
+
+// clearMDNSErrorSince clears driverError for a clean probe that started
+// at gen, unless an error was written since.
+func clearMDNSErrorSince(gen uint64) {
+	mdnsState.Lock()
+	if mdnsState.errGen == gen {
+		mdnsState.driverError = ""
+	}
 	mdnsState.Unlock()
 }
 
@@ -292,11 +309,12 @@ func sessionError(ctx context.Context, op string, err error) error {
 // interface, unknown when anything else fails (the SDK then runs no
 // session and probes again after its backoff).
 func mdnsProbe(_ context.Context, _ int) sdkp2p.Possibility {
+	gen := mdnsErrGen()
 	v, err := mdns.Probe(mdnsIO.table, mdnsIO.group, mdnsIO.ephemeral)
 	if err != nil {
 		noteMDNSError(fmt.Errorf("mdns probe (%v): %w", v, err))
 	} else {
-		clearMDNSError()
+		clearMDNSErrorSince(gen)
 	}
 	if err != nil || v != mdns.Possible {
 		discoveryWarn(fmt.Sprintf("mdns probe: %v (%v)", v, err), zap.String("verdict", v.String()), zap.Error(err))

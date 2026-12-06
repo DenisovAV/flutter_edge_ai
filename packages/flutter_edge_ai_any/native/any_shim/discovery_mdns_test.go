@@ -256,6 +256,37 @@ func swapMDNSIO(t *testing.T, table func() ([]mdns.Iface, error), group, eph mdn
 	t.Cleanup(func() { mdnsIO = old; reset() })
 }
 
+// clearMDNSError empties driverError (a test's reset between steps).
+func clearMDNSError() {
+	mdnsState.Lock()
+	mdnsState.driverError = ""
+	mdnsState.Unlock()
+}
+
+// A clean probe clears driverError only when no error was written while
+// it ran: one written meanwhile (another account's session) stays.
+func TestMDNSProbeKeepsErrorWrittenWhileItRan(t *testing.T) {
+	swapMDNSIO(t, usableTable, okOpener, okOpener)
+	noteMDNSError(errors.New("before the probe"))
+	mdnsIO.table = func() ([]mdns.Iface, error) {
+		noteMDNSError(errors.New("mdns browse: written while the probe ran"))
+		return usableTable()
+	}
+	if p := mdnsProbe(context.Background(), 0); p != sdkp2p.PossibilityPossible {
+		t.Fatalf("probe %v", p)
+	}
+	if e := driverError(); e != "mdns browse: written while the probe ran" {
+		t.Fatalf("a clean probe erased the error written while it ran: driverError %q", e)
+	}
+	mdnsIO.table = usableTable
+	if p := mdnsProbe(context.Background(), 0); p != sdkp2p.PossibilityPossible {
+		t.Fatalf("probe %v", p)
+	}
+	if e := driverError(); e != "" {
+		t.Fatalf("a clean probe with no write meanwhile kept driverError %q", e)
+	}
+}
+
 func driverError() string {
 	e, _ := mdnsDiscoveryInfo()["driverError"].(string)
 	return e

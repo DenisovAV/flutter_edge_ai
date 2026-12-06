@@ -398,6 +398,10 @@ var dnssdState struct {
 	// possible (the SDK probes before every session); every error
 	// overwrites it.
 	lastErr string
+	// errGen counts the writes of lastErr: a probe clears lastErr only
+	// when none happened while it ran (an error another account's session
+	// noted meanwhile is newer than the probe's start).
+	errGen uint64
 }
 
 // probeTypeOpening is discoveryAccountHook: it counts an account opening
@@ -471,6 +475,7 @@ func platformDiscoveryInfo() map[string]any {
 func noteDriverError(err error) {
 	dnssdState.mu.Lock()
 	dnssdState.lastErr = err.Error()
+	dnssdState.errGen++
 	dnssdState.mu.Unlock()
 }
 
@@ -1375,13 +1380,16 @@ func (b *browser) report(name string) {
 // restricted (the Local Network alert not answered yet), or nointerfaces
 // without a usable IPv4 interface, either noted in driverError; unknown
 // when the interfaces cannot be listed. The verdict is possible only when every
-// type says so (combineProbe), and then clears driverError; a probe with
-// an error overwrites it, one ended by its context (unknown, no error)
-// leaves it. The SDK runs it before every discovery
+// type says so (combineProbe), and then clears driverError unless an
+// error was noted while it ran; a probe with an error overwrites it, one
+// ended by its context (unknown, no error) leaves it. The SDK runs it before every discovery
 // session and, while it says anything but possible, again after its 5 s
 // session retry delay, so an "Allow" in Settings after a "Don't Allow" is
 // picked up within about 8 s (the delay plus one probe).
 func dnssdProbe(ctx context.Context, port int) sdkp2p.Possibility {
+	dnssdState.mu.Lock()
+	gen := dnssdState.errGen
+	dnssdState.mu.Unlock()
 	types := currentProbeTypes()
 	results := make([]probeResult, len(types))
 	var wg sync.WaitGroup
@@ -1395,7 +1403,8 @@ func dnssdProbe(ctx context.Context, port int) sdkp2p.Possibility {
 	switch {
 	case err != nil:
 		dnssdState.lastErr = err.Error()
-	case p == sdkp2p.PossibilityPossible:
+		dnssdState.errGen++
+	case p == sdkp2p.PossibilityPossible && dnssdState.errGen == gen:
 		dnssdState.lastErr = "" // a clean probe: what failed before is past
 	}
 	dnssdState.mu.Unlock()

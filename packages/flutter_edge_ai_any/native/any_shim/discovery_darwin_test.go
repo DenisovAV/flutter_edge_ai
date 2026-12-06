@@ -1447,6 +1447,32 @@ func TestDnssdRegisterDoesNotClearDriverError(t *testing.T) {
 	}
 }
 
+// A clean probe clears driverError only when no error was noted while it
+// ran: one noted meanwhile (another account's session, another probe)
+// stays.
+func TestDnssdProbeKeepsErrorNotedWhileItRan(t *testing.T) {
+	orig := probeTypeHook
+	defer func() { probeTypeHook = orig }()
+	noteDriverError(errors.New("before the probe"))
+	probeTypeHook = func(context.Context, int, string) probeResult {
+		noteDriverError(errors.New("dns_sd browse _t._tcp: error -65569"))
+		return probeResult{p: sdkp2p.PossibilityPossible}
+	}
+	if p := dnssdProbe(context.Background(), 9); p != sdkp2p.PossibilityPossible {
+		t.Fatalf("verdict %v", p)
+	}
+	if e := dnssdState.lastErr; e != "dns_sd browse _t._tcp: error -65569" {
+		t.Fatalf("a clean probe erased the error noted while it ran: driverError %q", e)
+	}
+	probeTypeHook = func(context.Context, int, string) probeResult {
+		return probeResult{p: sdkp2p.PossibilityPossible}
+	}
+	dnssdProbe(context.Background(), 9)
+	if e := dnssdState.lastErr; e != "" {
+		t.Fatalf("a clean probe with no error noted meanwhile kept driverError %q", e)
+	}
+}
+
 // driverError is the most recent error since the last clean probe: a
 // probe that sees its instance on every type clears it, one that fails
 // overwrites it, and one that ends without a verdict of its own (its

@@ -254,7 +254,9 @@ void any_shim_account_release(uintptr_t account);
  *                  multicast lock's failures (multicastLock and logcat
  *                  have them), nor a failure on one interface while
  *                  another works (p2p0, ap0): it goes to logcat once per
- *                  interface and error text
+ *                  interface and error text. On every platform a probe
+ *                  clears only what was written before it started: an
+ *                  error written while it ran stays
  *   dropped        iOS, macOS, process-wide: the instances and addresses
  *                  a browse refused or evicted for its bounds (64
  *                  instances, 8 per host, 8 addresses each)

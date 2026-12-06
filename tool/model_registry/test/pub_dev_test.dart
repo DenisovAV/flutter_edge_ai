@@ -60,8 +60,11 @@ void main() {
       );
     });
 
-    test('the web is judged by the adapter version', () {
-      expect(_pin().nativeFor('web'), '$adapterPackage@1.2.3');
+    test('the web is judged by the adapter and litertlm_dart versions', () {
+      expect(
+        _pin().nativeFor('web'),
+        '$adapterPackage@1.2.3+litertlm_dart@0.9.0+1',
+      );
       expect(_pin().nativeFor('macos_arm64'), 'a' * 64);
       expect(_pin().nativeFor('ios_arm64'), isNull);
     });
@@ -99,15 +102,21 @@ void main() {
       ]);
     });
 
-    void workspace({String dep = '0.9.0+2', String lt = '0.9.0+2'}) {
+    void workspace({
+      String dep = '0.9.0+2',
+      String lt = '0.9.0+2',
+      String adapter = '1.3.0',
+      String? speechDep,
+    }) {
       write(
         'packages/$adapterPackage/pubspec.yaml',
-        'name: $adapterPackage\nversion: 1.3.0\n'
+        'name: $adapterPackage\nversion: $adapter\n'
             'dependencies:\n  litertlm_dart: $dep\n',
       );
       write(
         'packages/flutter_edge_ai_speech/pubspec.yaml',
-        'name: flutter_edge_ai_speech\nversion: 0.2.0\n',
+        'name: flutter_edge_ai_speech\nversion: 0.2.0\n'
+            '${speechDep == null ? '' : 'dependencies:\n  litertlm_dart: "$speechDep"\n'}',
       );
       write('packages/litertlm_dart/pubspec.yaml', 'name: x\nversion: $lt\n');
       write(
@@ -130,6 +139,34 @@ void main() {
       expect(moved.litertlmDart, '0.9.0+2');
       expect(moved.nativeRelease, 'native-v0.9.0-b');
       expect(moved.archives, {'macos_arm64': 'c' * 64, 'linux_x64': 'd' * 64});
+    });
+
+    test('pin refuses a litertlm_dart a pinned speech does not allow', () {
+      workspace(dep: '^0.9.0', speechDep: '>=0.9.0 <0.9.0+2');
+      final pin = PubDevPin(
+        packages: {adapterPackage: '1.2.3', 'flutter_edge_ai_speech': '0.2.0'},
+        litertlmDart: '0.9.0+1',
+        nativeRelease: 'native-v0.9.0-a',
+        archives: _archives,
+      );
+      expect(
+        () => movePin(pin, root.path, adapterPackage),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('flutter_edge_ai_speech 0.2.0 allows'),
+          ),
+        ),
+      );
+      // Releasing a speech that excludes the pinned litertlm_dart is refused.
+      workspace(dep: '^0.9.0', speechDep: '>=0.9.0+2 <0.10.0');
+      expect(
+        () => movePin(_pin(), root.path, 'flutter_edge_ai_speech'),
+        throwsA(isA<StateError>()),
+      );
+      workspace(dep: '^0.9.0', speechDep: '>=0.9.0 <0.10.0');
+      expect(movePin(pin, root.path, adapterPackage).litertlmDart, '0.9.0+2');
     });
 
     test('pin moves speech alone', () {
@@ -164,16 +201,29 @@ void main() {
     });
 
     test('pin moves litertlm_dart alone, within the adapter range', () {
-      workspace(dep: '^0.9.0');
+      workspace(dep: '^0.9.0', adapter: '1.2.3');
       final moved = movePin(_pin(), root.path, 'litertlm_dart');
       expect(moved.packages, _pin().packages);
       expect(moved.litertlmDart, '0.9.0+2');
       expect(moved.nativeRelease, 'native-v0.9.0-b');
       expect(moved.archives, {'macos_arm64': 'c' * 64, 'linux_x64': 'd' * 64});
-      workspace(dep: '0.9.0+1');
+      workspace(dep: '0.9.0+1', adapter: '1.2.3');
       expect(
         () => movePin(_pin(), root.path, 'litertlm_dart'),
         throwsA(isA<StateError>()),
+      );
+      // The workspace adapter is ahead of the pinned one: its constraint is
+      // not what pub.dev serves.
+      workspace(dep: '^0.9.0');
+      expect(
+        () => movePin(_pin(), root.path, 'litertlm_dart'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('names $adapterPackage 1.2.3'),
+          ),
+        ),
       );
       expect(
         () => movePin(null, root.path, 'litertlm_dart'),
@@ -187,7 +237,9 @@ void main() {
     late Map<String, Object?> adapterLatest;
     late List<int> archive;
     late List<Map<String, Object?>> runtimeVersions;
+    late Map<String, Object?> speechPubspec;
     setUp(() async {
+      speechPubspec = <String, Object?>{};
       runtimeVersions = [
         {'version': '0.9.0'},
         {'version': '0.9.0+1'},
@@ -215,7 +267,7 @@ void main() {
           json({'latest': adapterLatest});
         } else if (path == '/api/packages/flutter_edge_ai_speech') {
           json({
-            'latest': {'version': '0.1.0', 'pubspec': <String, Object?>{}},
+            'latest': {'version': '0.1.0', 'pubspec': speechPubspec},
           });
         } else if (path == '/api/packages/litertlm_dart') {
           json({'versions': runtimeVersions});
@@ -277,6 +329,27 @@ void main() {
         expect(await pubCheck(_pin(), base: base()), isEmpty);
       },
     );
+
+    test('a pinned speech that resolves another litertlm_dart', () async {
+      adapterLatest = {
+        'version': '1.2.3',
+        'pubspec': {
+          'dependencies': {'litertlm_dart': '^0.9.0'},
+        },
+      };
+      speechPubspec = {
+        'dependencies': {'litertlm_dart': '>=0.9.0 <0.9.0+1'},
+      };
+      expect(await pubCheck(_pin(), base: base()), [
+        contains(
+          'an app with flutter_edge_ai_speech resolves litertlm_dart 0.9.0 ',
+        ),
+      ]);
+      speechPubspec = {
+        'dependencies': {'litertlm_dart': '>=0.9.0 <0.10.0'},
+      };
+      expect(await pubCheck(_pin(), base: base()), isEmpty);
+    });
 
     test('archives that differ from the published hook', () async {
       expect(

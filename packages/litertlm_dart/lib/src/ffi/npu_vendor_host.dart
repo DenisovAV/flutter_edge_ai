@@ -502,8 +502,9 @@ Future<String> prepareNpuDispatchDir(
 /// installer extracted them and it holds no other dispatch or compiler plugin,
 /// else a copy taken from the base APK or its config split (a Play install).
 /// A core from before that rule returns nativeLibraryDir whatever else it
-/// holds, so the release that adds a second Android vendor must raise this
-/// package's flutter_edge_ai floor to the first core with it. The list comes
+/// holds, so the release that adds a second Android vendor must raise the
+/// flutter_edge_ai floor of flutter_edge_ai_litertlm (this package does not
+/// depend on core) to the first core with it. The list comes
 /// from here because the build decides it; [platform] asks the core plugin
 /// (`FlutterNpuPlatform.prepareAndroidDispatchDir`).
 Future<String> prepareAndroidNpuDispatchDir(

@@ -50,7 +50,7 @@ This release runs:
 | Native | LiteRT-LM 0.20.1, our build `native-v0.20.1` |
 | Web | `@litert-lm/core` 0.20.0 |
 
-`dart pub add litertlm_dart` writes `^0.20.1`, which for a 0.x
+`dart pub add litertlm_dart` writes a caret constraint (`^0.20.1+1`), which for a 0.x
 version also takes later 0.20.x releases; those follow newer LiteRT-LM
 releases and may change the Dart API, so bound it at the next upstream patch,
 as above, to stay on one.
@@ -981,10 +981,11 @@ device slice weak-links Core AI).
 
 On macOS a host `flutter test` (unit and widget tests, no `-d`) of an app with
 the define fails at the native-assets build when the app's directory path is
-longer than 36 characters: Flutter rewrites each library's install name to its
-absolute path, `<app>/build/native_assets/macos/libLiteRtLmArtisan.dylib`, and
-Google's library has 64 bytes free in its header, which an install name longer
-than 87 characters does not fit ("install_name_tool: … larger updated load
+longer than 36 bytes (characters, for an ASCII path): Flutter rewrites each
+library's install name to its absolute path,
+`<app>/build/native_assets/macos/libLiteRtLmArtisan.dylib`, and Google's
+library has 64 bytes free in its header, which an install name longer than 87
+bytes does not fit ("install_name_tool: … larger updated load
 commands do not fit"). Flutter's fix, flutter/flutter#194802, keeps the install
 name when the new one does not fit; it is on Flutter's master since
 2026-11-16 and in no stable or beta release yet (stable 3.50.2, beta

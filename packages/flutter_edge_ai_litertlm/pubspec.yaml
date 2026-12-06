@@ -50,14 +50,19 @@ dependencies:
   # members, with default bodies, to classes this adapter does not implement.
   flutter_edge_ai: '>=2.7.0 <2.9.0'
   # The LiteRT-LM runtime and its build hook (libLiteRtLm and the NPU
-  # stacks). Any 0.20.x from 0.20.1 (0.20.1+N, 0.20.2, ...; not 0.21.0), so
-  # an app takes a litertlm_dart fix without a new adapter. This adapter reads
-  # litertlm_dart's internal libraries (internal.dart, internal_io.dart,
-  # internal_web.dart), so the rule is: every litertlm_dart 0.20.x release
-  # keeps them, and the public API this adapter calls, compatible with the
-  # published adapter. A release that cannot keep that needs a new adapter
-  # with a raised floor first.
-  litertlm_dart: ^0.20.1
+  # stacks). Any 0.20.x from 0.20.1+1 (not 0.21.0), so an app gets a
+  # litertlm_dart fix without a new adapter; 0.20.1+1 is the floor because
+  # the media refusal and the web sampler fix this release lists live there.
+  # This adapter reads litertlm_dart's internal libraries (internal.dart,
+  # internal_io.dart, internal_web.dart) and re-exports some of their names,
+  # so the rule is: no litertlm_dart 0.20.x may break an adapter on pub.dev
+  # that allows it. That covers those libraries, the public API it calls, the
+  # names it re-exports, the error texts its hints match, and what
+  # litertlm_dart needs from core's Android plugin (manifest entries, the NPU
+  # dispatch directory). A published adapter keeps resolving every later
+  # 0.20.x, so a new adapter with a raised floor does not repair a break: a
+  # change that cannot keep this must not be published as 0.20.x.
+  litertlm_dart: ^0.20.1+1
   ffi: ^2.1.0
   mutex: ^3.1.0
   crypto: ^3.0.6

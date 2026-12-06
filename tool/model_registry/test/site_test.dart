@@ -198,6 +198,13 @@ const _docClaim = '''
   );
   if (!withoutPin) write('model_registry/pub_dev.yaml', pin ?? _pin);
   extraFiles.forEach(write);
+  // The web build key names the workspace litertlm_dart; a version the pin
+  // does not name keeps the pin's archive checks out of these tests.
+  if (hook && !extraFiles.containsKey('packages/litertlm_dart/pubspec.yaml'))
+    write(
+      'packages/litertlm_dart/pubspec.yaml',
+      'name: litertlm_dart\nversion: 0.0.9\n',
+    );
   if (hook)
     write(
       'packages/litertlm_dart/hook/build.dart',

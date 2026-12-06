@@ -1413,7 +1413,7 @@ The native E2B and E4B `.gpu` files have no vision or audio encoder; the 26B is
 web E2B export (`gemma4E2bIt.webGpu`, 2.34 GB) has images and audio. On macOS a
 host `flutter test` (no `-d`) of an app with the define fails at the
 native-assets build (`install_name_tool`) when the app's directory path is
-longer than 36 characters, until a Flutter release carries
+longer than 36 bytes (characters, for an ASCII path), until a Flutter release carries
 [flutter/flutter#194802](https://github.com/flutter/flutter/pull/194802) (on
 master since 2026-11-16, in no stable or beta yet): use a shorter path, a Linux
 host, or run host tests without the define. Google's

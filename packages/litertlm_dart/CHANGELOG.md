@@ -1,5 +1,5 @@
 ## 0.20.1+1
-- A conversation refuses an image or audio its engine loaded no encoder for, before sending.
+- A conversation refuses an image or audio its engine loaded no encoder for, before sending (`UnsupportedError`).
 - Web: no sampler warning; each conversation gets its own sampler on `@litert-lm/core` 0.20.0.
 - Agent skills in `skills/` (inference, function calling, embeddings, setup, web).
 

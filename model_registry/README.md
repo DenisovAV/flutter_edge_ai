@@ -300,7 +300,7 @@ not run there.
 The site describes what an app gets when it resolves the catalog packages from
 pub.dev, not the workspace. An app resolves the newest `litertlm_dart` the
 published `flutter_edge_ai_litertlm` allows (one version up to 1.23.0,
-`^0.20.1` from 1.23.1), and that version's hook names one native release and
+`^0.20.1+1` from 1.23.1), and that version's hook names one native release and
 one archive per host, so the published adapter and the newest `litertlm_dart`
 it allows decide the native build.
 `pub_dev.yaml` records it:
@@ -334,8 +334,13 @@ dart run bin/registry.dart generate
 ```
 
 `pin flutter_edge_ai_litertlm` and `pin litertlm_dart` take the workspace's
-`litertlm_dart` and refuse when the workspace adapter's `litertlm_dart`
-constraint does not allow it.
+`litertlm_dart` and refuse when a pinned package that depends on it (the
+adapter, speech), read from the workspace at its pinned version, does not
+allow it; `pin litertlm_dart` also refuses when the workspace adapter is not
+the pinned one, whose published constraint is the one apps resolve with. Web
+runs are judged by the adapter and `litertlm_dart` versions together
+(`flutter_edge_ai_litertlm@<v>+litertlm_dart@<v>`): the web runtime lives in
+`litertlm_dart`.
 `release-check` refuses until the pin names the version being published.
 
 ```sh
@@ -344,8 +349,9 @@ dart run bin/registry.dart pub-check
 
 asks pub.dev (network; the weekly live workflow runs it): every pinned package
 must be its latest version, the newest `litertlm_dart` on pub.dev (not
-retracted) that the latest adapter allows must be the pinned one, and that
-version's published hook must name the pinned tag and archives.
+retracted) that the latest adapter allows must be the pinned one, an app with
+any other pinned package that depends on `litertlm_dart` must resolve the same
+one, and that version's published hook must name the pinned tag and archives.
 
 ## Check
 

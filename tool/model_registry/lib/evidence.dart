@@ -47,14 +47,15 @@ bool isWebHost(String host) => host == 'web';
 const evidenceSchemaVersion = 2;
 
 /// What a run of [host] ran against: the sha256 of the host's native archive
-/// in the workspace's litertlm_dart hook, or on the web the litertlm package
-/// version, whose JavaScript pins ride with it. Null when the hook does not
+/// in the workspace's litertlm_dart hook, or on the web [webBuildKey] of the
+/// adapter and litertlm_dart versions. Null when the hook does not
 /// name an archive for [host]. The site judges runs against the published
 /// build instead (pub_dev.dart).
 String? nativeKey(String repoRoot, String host, Map<String, String> versions) {
   if (host == 'web') {
-    final v = versions['flutter_edge_ai_litertlm'];
-    return v == null ? null : 'flutter_edge_ai_litertlm@$v';
+    final v = versions[adapterPackage];
+    final lt = workspaceLitertlmDart(repoRoot)?.version;
+    return v == null || lt == null ? null : webBuildKey(v, lt);
   }
   final hook = File(
     p.join(repoRoot, 'packages', 'litertlm_dart', 'hook', 'build.dart'),

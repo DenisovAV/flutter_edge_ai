@@ -20,8 +20,10 @@
 // every generated file are current, the frozen fields are written, and its
 // cells in release_critical.yaml are verified. `pin` records in
 // model_registry/pub_dev.yaml that <package> ships at its workspace version
-// (for flutter_edge_ai_litertlm also the litertlm_dart it pins and that
-// package's native build); the site judges evidence against that file.
+// (for flutter_edge_ai_litertlm also the workspace litertlm_dart, which every
+// pinned package depending on it must allow, and its native build; `pin
+// litertlm_dart` moves only those, for a litertlm_dart released alone); the
+// site judges evidence against that file.
 // `pub-check` compares the file with pub.dev (network).
 // See ../../model_registry/README.md.
 
@@ -361,9 +363,12 @@ int _pin(Directory registry, String repoRoot, String package) {
     return 1;
   }
   file.writeAsStringSync(pin.toYaml());
+  final moved = package == runtimePackage
+      ? ''
+      : '$package ${pin.packages[package]}, ';
   stdout.writeln(
-    'wrote model_registry/$pinFile: $package ${pin.packages[package]}, '
-    'litertlm_dart ${pin.litertlmDart}, ${pin.nativeRelease}; run '
+    'wrote model_registry/$pinFile: ${moved}litertlm_dart '
+    '${pin.litertlmDart}, ${pin.nativeRelease}; run '
     '`dart run bin/registry.dart generate`',
   );
   return 0;

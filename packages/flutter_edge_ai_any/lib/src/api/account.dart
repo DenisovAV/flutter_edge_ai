@@ -598,6 +598,12 @@ final class AnySyncAccount {
 
   /// The spaces this account knows; with [sync], after asking reachable
   /// peers (bounded by [timeout]).
+  ///
+  /// With [sync] the call returns as soon as every peer it can ask has
+  /// answered or refused, which is at once when no node and no LAN peer
+  /// is reachable ([AnySyncSpaceList.syncError] says why). To wait for a
+  /// space another device creates, call it again after a pause (seconds,
+  /// growing), never in a tight loop.
   Future<AnySyncSpaceList> spaces({
     bool sync = false,
     Duration timeout = const Duration(seconds: 20),

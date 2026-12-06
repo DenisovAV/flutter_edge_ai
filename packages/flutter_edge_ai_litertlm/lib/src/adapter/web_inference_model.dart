@@ -1,7 +1,7 @@
 // Core's InferenceModel and InferenceModelSession on the web, over
 // litertlm_dart's web `Engine` and `Conversation` (`@litert-lm/core` in the
 // page): what [FfiInferenceModel] is natively. The runtime — the JS interop,
-// the stream pump, the page lock, the sampler latch — is litertlm_dart's
+// the stream pump, the page lock — is litertlm_dart's
 // (`src/web/`); this file keeps what core sees: the session cap, the LoRA and
 // media refusals, tool results staged as one role-`tool` message, the reply's
 // raw JSON for core's tool-call parser, the model-wide generation lock and how
@@ -475,12 +475,6 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     thinking: thinking,
   );
 
-  /// A conversation for a session. The resolved sampling is the caller's
-  /// choice when [explicit] sets any of it, else the model's default, which
-  /// never counts as the caller's for LiteRT-LM#2080's warning. Tools go to
-  /// the runtime only for the models whose tool calling LiteRT-LM runs
-  /// natively (Gemma 4, FunctionGemma), the same predicate as the native path
-  /// and as core's chat, so the declarations are rendered exactly once.
   /// The tools a session's conversation gets for core's [toolChoice]:
   /// none for [ToolChoice.none], so the model never sees them, as natively.
   /// [ToolChoice.required] without tools is an [ArgumentError]. The page's
@@ -498,6 +492,13 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     return toolChoice == ToolChoice.none ? const <Tool>[] : tools;
   }
 
+  /// A conversation for a session. The resolved sampling is the caller's
+  /// choice when [explicit] sets any of it, else the model's default; the
+  /// split is kept as natively, and on the web the two reach the runtime
+  /// alike. Tools go to the runtime only for the models whose tool calling
+  /// LiteRT-LM runs natively (Gemma 4, FunctionGemma), the same predicate as
+  /// the native path and as core's chat, so the declarations are rendered
+  /// exactly once.
   Future<lm.Conversation> _buildConversation({
     required SamplingParams explicit,
     required ResolvedSampling sampling,

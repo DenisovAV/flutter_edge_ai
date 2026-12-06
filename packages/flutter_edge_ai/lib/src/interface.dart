@@ -314,11 +314,10 @@ abstract class InferenceModel {
   /// Engines that cannot take a value say so once, and three depart from
   /// this: ONNX leaves unset fields to its config, built-in AI sends
   /// `temperature: 0.8, topK: 1`, and `.litertlm` on the NPU decodes greedily.
-  /// Pass `topK: 1` or `temperature: 0` for greedy decoding. Native
-  /// `.litertlm` takes each session's own values on the CPU and the GPU; web
-  /// `.litertlm` keeps the sampler of the engine's first generation
-  /// (LiteRT-LM#2080), so a later session with different values needs the
-  /// model reloaded there.
+  /// Pass `topK: 1` or `temperature: 0` for greedy decoding. `.litertlm`
+  /// takes each session's own values on the CPU and the GPU, natively and on
+  /// the web's WebGPU; MediaPipe on the web keeps the first session's, so a
+  /// later session with different values needs the model reloaded there.
   /// [loraPath] — optional path to LoRA model.
   /// [enableVisionModality] — enable vision modality for multimodal models.
   /// [enableAudioModality] — enable audio modality (e.g. Gemma 4 or Gemma 3n

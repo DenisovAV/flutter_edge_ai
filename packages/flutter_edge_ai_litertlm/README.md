@@ -130,10 +130,9 @@ field by field. `topK: 1` or `temperature: 0` decodes greedily. Before core
   #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)).
 - On web the file's sampler is not read, so unset values come from the family
   defaults. The values you pass are applied; before 1.12.0 web dropped them.
-  The web engine still keeps the sampler of an engine's first generation
-  (`@litert-lm/core` 0.20.0 not re-measured): set sampling before it, or close
-  and reload the model to change it. A warning says so once per loaded model
-  when a later session asks for other values and either set was yours.
+  Each session gets its own sampler there too (`@litert-lm/core` 0.20.0,
+  measured on WebGPU with Gemma 4 E2B's GPU export in Chrome 158 on macOS;
+  the WebAssembly backend not measured).
 - On the NPU decoding is greedy whatever you pass; a one-time warning says so
   when you set any value.
 

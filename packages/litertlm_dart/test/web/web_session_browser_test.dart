@@ -1,9 +1,9 @@
 // The web Session's lifecycle over the stub `@litert-lm/core`
 // (web_runtime_stub.dart): a session or a clone the runtime finishes after
 // the engine's close began is deleted and refused, and that close waits for
-// it; generateContent is one hold of the page lock; a session's generation
-// meets the engine's sampler latch (LiteRT-LM#2080); a close under a
-// poisoned page lock still marks the session closed and lets the engine go
+// it; generateContent is one hold of the page lock; a later session's
+// sampler is its own, said about by nothing; a close under a poisoned page
+// lock still marks the session closed and lets the engine go
 // of it.
 //
 // Run: dart test -p chrome test/web/web_session_browser_test.dart
@@ -16,7 +16,6 @@ import 'dart:js_interop_unsafe';
 
 import 'package:litertlm_dart/internal_web.dart' as web;
 import 'package:litertlm_dart/litertlm_dart.dart';
-import 'package:litertlm_dart/src/runtime/types.dart' show Sampler;
 import 'package:litertlm_dart/src/web/litert_lm_js.dart' show JsLiteRtLmSession;
 import 'package:litertlm_dart/src/web/web_session.dart';
 import 'package:test/test.dart';
@@ -37,9 +36,6 @@ final class _Owner implements WebSessionOwner {
 
   @override
   Future<T> pendingCreate<T>(Future<T> Function() body) => body();
-
-  @override
-  void noteGeneration(Sampler sampling, {required bool explicit}) {}
 
   @override
   String incompleteRuntime(String what, List<String> missing) =>
@@ -109,30 +105,39 @@ void main() {
     await engine.close();
   });
 
-  test(
-    "a session's decode is a generation of the engine: another caller's "
-    'sampler after the first is warned about once (LiteRT-LM#2080)',
-    () async {
-      final engine = await webEngine();
-      final printed = await printsOf(() async {
-        final first = await engine.createSession(
-          SessionConfig(
-            samplerConfig: SamplerConfig(topK: 1, topP: 1, temperature: 1),
-          ),
-        );
-        await first.generateContent([const InputData.text('a')]);
-        final second = await engine.createSession(
-          SessionConfig(
-            samplerConfig: SamplerConfig(topK: 40, topP: 0.9, temperature: 0.7),
-          ),
-        );
-        await second.generateContent([const InputData.text('b')]);
-        await second.runDecode();
-      });
-      expect(printed.where((l) => l.contains('LiteRT-LM#2080')), hasLength(1));
-      await engine.close();
-    },
-  );
+  test("a later session's sampler is its own: each reaches the runtime, and "
+      "nothing warns that the engine kept the first generation's "
+      '(@litert-lm/core 0.20.0)', () async {
+    final engine = await webEngine();
+    final printed = await printsOf(() async {
+      final first = await engine.createSession(
+        SessionConfig(
+          samplerConfig: SamplerConfig(topK: 1, topP: 1, temperature: 1),
+        ),
+      );
+      await first.generateContent([const InputData.text('a')]);
+      final second = await engine.createSession(
+        SessionConfig(
+          samplerConfig: SamplerConfig(topK: 40, topP: 0.9, temperature: 0.7),
+        ),
+      );
+      await second.generateContent([const InputData.text('b')]);
+      await second.runDecode();
+    });
+    expect(
+      list(
+        'sessionConfigs',
+      ).map((c) => ((c! as Map)['samplerParams'] as Map)['k']),
+      [1, 40],
+    );
+    expect(
+      printed.where(
+        (l) => l.contains('first generation') || l.contains('2080'),
+      ),
+      isEmpty,
+    );
+    await engine.close();
+  });
 
   test('a close under a poisoned page lock marks the session closed and '
       'leaves the owner\'s sessions; the poison is the error', () async {
@@ -146,13 +151,7 @@ void main() {
                   .toJS,
             )
             as JsLiteRtLmSession;
-    final handle = await WebSessionHandle.adopt(
-      js,
-      lock,
-      owner,
-      sampling: const Sampler(temperature: 1, topK: 1, topP: 1, randomSeed: 0),
-      explicitSampler: false,
-    );
+    final handle = await WebSessionHandle.adopt(js, lock, owner);
     expect(owner.sessions, {handle});
     lock.poisonFor(await lock.acquire(), 'A test held the page.');
     await expectLater(

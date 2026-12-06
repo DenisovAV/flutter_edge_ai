@@ -132,25 +132,6 @@ void checkLiteRtLmCApiVersion(
   }
 }
 
-/// The C API version [library] reports (`litert_lm_get_api_version`); call
-/// only on a library [requireOwnLiteRtLmBuild] passed.
-({int code, int major, int minor, int patch}) readLiteRtLmCApiVersion(
-  DynamicLibrary library,
-) => _readApiVersion(library);
-
-/// Whether a native engine of a library on C API [version] keeps the sampler
-/// of its first generation for every later conversation on the CPU and the
-/// GPU (google-ai-edge/LiteRT-LM#2080): C API 1.0 (LiteRT-LM 0.19) does, 1.1
-/// (LiteRT-LM 0.20.0) builds each conversation's sampler from its own config,
-/// measured on macOS arm64 CPU and Metal, Linux x64 CPU and Tesla T4 (Vulkan),
-/// Windows x64 CPU and Arc B390 (D3D12), and Android Adreno 830 (Galaxy S25
-/// Ultra) and Mali-G715 (Pixel 8a), GPU and CPU. Not measured: iOS (simulator
-/// and device Metal), Linux arm64 and Android PowerVR. A version that cannot
-/// be read is taken to keep it.
-bool liteRtLmSamplerFixedAtFirstGeneration(
-  ({int code, int major, int minor, int patch}) version,
-) => version.code != 0 || (version.major == 1 && version.minor < 1);
-
 /// Both checks every open of libLiteRtLm makes, in order:
 /// [checkOwnLiteRtLmBuild], then [checkLiteRtLmCApiVersion].
 void checkLiteRtLmLibrary(

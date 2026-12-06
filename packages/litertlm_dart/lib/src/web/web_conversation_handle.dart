@@ -88,7 +88,6 @@ final class WebConversationHandle
     this._conversation, {
     required this._enableThinking,
     required this._extraContext,
-    required this._onGeneration,
     required this._rebuild,
     this._preface = const [],
     this._vision = false,
@@ -284,7 +283,6 @@ final class WebConversationHandle
 
   final bool _enableThinking;
   final Map<String, Object?> _extraContext;
-  final void Function() _onGeneration;
   final void Function()? _onClose;
   final LiteRtLmPageLock _pageLock;
 
@@ -446,7 +444,6 @@ final class WebConversationHandle
       _images += _imagesIn([turn.message]);
       final JsAsyncIterator iterator;
       try {
-        _onGeneration();
         final asyncIterator = globalContext
             .getProperty<JSObject>('Symbol'.toJS)
             .getProperty<JSAny>('asyncIterator'.toJS);

@@ -58,7 +58,6 @@ WebConversationHandle _handle(JsLiteRtLmConversation conversation) =>
       conversation,
       enableThinking: false,
       extraContext: const {},
-      onGeneration: () {},
       rebuild: (_) => throw StateError('no rebuild in this suite'),
     );
 

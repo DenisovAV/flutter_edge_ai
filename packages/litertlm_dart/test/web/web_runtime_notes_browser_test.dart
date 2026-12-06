@@ -136,7 +136,11 @@ void main() {
       expect(printed, hasLength(1));
       expect(
         printed.single,
-        allOf(contains('0.19.0'), contains(web.liteRtLmWebRuntimeVersion)),
+        allOf(
+          contains('0.19.0'),
+          contains(web.liteRtLmWebRuntimeVersion),
+          contains('sampler'),
+        ),
       );
     });
   });

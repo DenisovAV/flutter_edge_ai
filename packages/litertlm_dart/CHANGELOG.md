@@ -1,5 +1,6 @@
 ## Unreleased
 - A conversation refuses an image or audio its engine loaded no encoder for, before sending.
+- Web: no sampler warning; each conversation gets its own sampler on `@litert-lm/core` 0.20.0.
 
 ## 0.20.1
 - LiteRT-LM 0.20.1 (`native-v0.20.1`): cached GPU programs of large models restore instead of recompiling (#906).

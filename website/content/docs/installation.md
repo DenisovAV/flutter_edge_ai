@@ -708,6 +708,6 @@ Release builds keep one part of this log, the restore notices, and
 notices about model files that are gone stay in the debug log, since no file
 outlives a page load there. Some messages are printed in every build whatever
 `logLevel` says: warnings about failures the app would not otherwise see, and
-a few notices (for example the sampler latch, at most once per engine, and the
+a few notices (for example the NPU's greedy-decoding note, once per engine, and the
 hidden-reasoning note, once per chat). The level is
 process-global and per-isolate; set it once at startup.

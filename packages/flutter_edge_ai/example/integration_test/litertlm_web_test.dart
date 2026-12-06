@@ -64,11 +64,9 @@ InferenceModel? _model;
 bool _enginesRegistered = false;
 
 /// Every session here decodes greedily, as all of them did before
-/// flutter_edge_ai 2.2 made the model's own sampler the default (#572). The
-/// suite shares one engine, and LiteRT-LM keeps the sampler of an engine's
-/// first generation (google-ai-edge/LiteRT-LM#2080), so pinning only some
-/// sessions would pin nothing. Sampling on web is covered by
-/// litertlm_web_sampling_test.dart.
+/// flutter_edge_ai 2.2 made the model's own sampler the default (#572), so
+/// the replies stay reproducible. Sampling on web is covered by
+/// litertlm_web_sampling_test.dart and litertlm_web_sampler_latch_test.dart.
 const _topK = 1;
 
 Future<InferenceModel> _ensureModel() async {

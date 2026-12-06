@@ -1,19 +1,19 @@
-/// Falsification probe for the #2080 diagnosis — NOT a regression test.
+/// LiteRT-LM #2080 retest from the other side: a stochastic first generation
+/// must not fix the sampler of an engine either.
 ///
-/// sampler_baking_2080_test.dart concludes "the engine bakes whatever its first
-/// generation used". That conclusion makes a prediction that has nothing to do
-/// with greedy being a special case, and this file tests it:
+/// sampler_baking_2080_test.dart starts each engine greedy and checks that a
+/// later stochastic session is not greedy. This starts stochastic:
 ///
 ///   Engine D, FIRST session STOCHASTIC (topK 64, temp 1.5, seed 7)  -> S
-///   Engine D, LATER session GREEDY     (topK 1,  temp 0.8, seed 1)  -> Gd
+///   Engine D, the same request again                               -> S2
+///   Engine D, LATER session GREEDY     (topK 1,  temp 0.8, seed 7)  -> Gd
+///   a fresh engine, greedy first (topK 1, temp 0.8, seed 1)         -> G
 ///
-///   baking real      : Gd == S   (locked to the stochastic first generation)
-///   baking not real  : Gd == G   (the greedy text a fresh greedy engine gives)
+///   each session its own sampler : S2 == S and Gd == G
+///   fixed by the first generation: S2 != S (the random state carried on)
+///                                  and Gd != G (still sampling)
 ///
-/// The two outcomes are mutually exclusive and both are observable, so this
-/// cannot come back "inconclusive" the way a single-direction test can. If Gd
-/// comes out equal to the known greedy text, the baking diagnosis is wrong and
-/// the docs' "honored natively" claim is right.
+/// Native `.litertlm`, CPU, from LiteRT-LM 0.20 (native-v0.20.0, C API 1.1).
 ///
 /// Run: cd example && flutter test integration_test/sampler_reverse_probe_test.dart -d macos
 library;
@@ -72,7 +72,7 @@ void main() {
     ).fromFile(_model).install();
   });
 
-  testWidgets('reverse probe — does a stochastic-first engine bake stochastic?', (
+  testWidgets('#2080 — a stochastic first generation fixes no later sampler', (
     _,
   ) async {
     final String g, s, gd;
@@ -85,37 +85,25 @@ void main() {
       await refEngine.close();
     }
 
-    // The probe: stochastic FIRST, greedy SECOND, same engine.
-    //
-    // Both sessions use seed 7 deliberately. The first run of this probe
-    // varied topK/temperature AND the seed together, and produced a third
-    // value that matched neither hypothesis — because under baked stochastic
-    // params a different seed still gives different text. Holding the seed
-    // fixed makes the two outcomes exactly comparable: if the later greedy
-    // session returns S verbatim, topK/temperature were baked.
+    // Stochastic first, greedy later, same engine. Every session on engine D
+    // uses seed 7, so the only thing that changes is topK/temperature.
     final engineD = await _engine();
     String s2;
     try {
       s = await _gen(engineD, topK: 64, temperature: 1.5, randomSeed: 7);
-      // Identical request to S. If params were re-applied per session the
-      // seed would be re-seeded and this must equal S; if the engine baked
-      // them and simply keeps drawing, the RNG stream has advanced and it
-      // will differ. Either way it separates "re-applied" from "baked".
+      // Identical request to S: equal only when the session seeds its own
+      // sampler.
       s2 = await _gen(engineD, topK: 64, temperature: 1.5, randomSeed: 7);
       gd = await _gen(engineD, topK: 1, temperature: 0.8, randomSeed: 7);
     } finally {
       await engineD.close();
     }
     // ignore: avoid_print
-    print('[probe] S2 (identical request to S)         ="$s2"');
-
-    // ignore: avoid_print
     print(
       '[probe] G  (greedy on a greedy-first engine) ="$g"\n'
       '[probe] S  (stochastic, engine D first)      ="$s"\n'
-      '[probe] Gd (greedy, engine D second)         ="$gd"\n'
-      '[probe] verdict: ${gd == g ? "BAKING DISPROVED — the greedy request was honoured" : "BAKING CONFIRMED — engine D never returned to greedy; it kept "
-                "sampling from what its first generation baked"}',
+      '[probe] S2 (identical request to S)          ="$s2"\n'
+      '[probe] Gd (greedy, engine D later)          ="$gd"',
     );
 
     // Control: if stochastic and greedy coincide on this prompt, nothing
@@ -128,26 +116,26 @@ void main() {
           'fresh engine, so the two outcomes are indistinguishable here',
     );
 
-    // 1. An identical repeat request must reproduce, if the seed is applied
-    //    per session. It does not — the RNG stream simply carries on.
+    // An identical request on the same engine reproduces when each session
+    // seeds its own sampler; under #2080 the random state carried on.
     expect(
       s2,
-      isNot(equals(s)),
+      equals(s),
       reason:
-          'the second identical stochastic request reproduced "$s2", which '
-          'would mean seeds ARE re-applied per session — that contradicts '
-          'the baking diagnosis and this probe should be rewritten',
+          'the same seeded request on engine D gave other text: the sampler '
+          "of the engine's first generation carried its random state on "
+          '(LiteRT-LM #2080)',
     );
 
-    // 2. The decisive one. Greedy (topK 1) is argmax: deterministic, seed
-    //    independent. A session that asks for greedy and does not get the
-    //    greedy answer did not get its parameters.
+    // Greedy is argmax: deterministic and seed independent. A later greedy
+    // session that does not give the greedy answer did not get its sampler.
     expect(
       gd,
-      isNot(equals(g)),
+      equals(g),
       reason:
-          'the greedy request on engine D returned the greedy answer, so '
-          'later sessions DO honour their params — #2080 would be fixed',
+          'the greedy request on engine D did not decode greedily: the '
+          "engine kept its first generation's stochastic sampler "
+          '(LiteRT-LM #2080)',
     );
   }, timeout: const Timeout(Duration(minutes: 15)));
 }

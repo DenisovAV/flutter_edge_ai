@@ -39,7 +39,6 @@ import 'npu_vendor_host.dart';
 import 'option_scoring_ffi.dart';
 import '../bundle/litertlm_bundle_activation.dart' show GpuActivationReason;
 import '../bundle/litertlm_bundle_sampler.dart';
-import 'engine_sampler_latch.dart';
 import 'intel_weight_banks.dart';
 import 'sigprof_mask.dart';
 import 'stderr_redirect.dart';
@@ -1872,23 +1871,7 @@ class LiteRtLmFfiClient {
   int? get thinkingTokenBudget => _thinkingTokenBudget;
   int? _thinkingTokenBudget;
 
-  /// The sampler of the engine's first generation, which LiteRT-LM 0.19 (C
-  /// API 1.0) keeps for every later conversation
-  /// (google-ai-edge/LiteRT-LM#2080). LiteRT-LM 0.20 builds each
-  /// conversation's own ([liteRtLmSamplerFixedAtFirstGeneration]), so the
-  /// latch says nothing on a library of C API 1.1 or later.
-  final _samplerLatch = EngineSamplerLatch();
-
-  /// Whether the loaded library keeps the sampler of an engine's first
-  /// generation ([liteRtLmSamplerFixedAtFirstGeneration]); read when the
-  /// library loads.
-  bool _samplerFixedAtFirstGeneration = true;
   bool _warnedNpuSampling = false;
-
-  /// The sampler each live conversation was created with, so the first
-  /// generation can record it (see [_noteGeneration]).
-  final Map<Pointer<LiteRtLmConversation>, (Sampler, bool)>
-  _conversationSampling = {};
   // Holding a reference prevents the proxy DynamicLibrary from being GC'd
   // while function pointers obtained via lookupFunction are still in use.
   // ignore: unused_field
@@ -2540,9 +2523,6 @@ class LiteRtLmFfiClient {
           rewind: _hasTurnRewind,
         );
       }
-      _samplerFixedAtFirstGeneration = liteRtLmSamplerFixedAtFirstGeneration(
-        readLiteRtLmCApiVersion(lib),
-      );
       _proxyDestroy = proxyLib
           .lookupFunction<
             Void Function(Pointer<Void>),
@@ -3006,32 +2986,6 @@ class LiteRtLmFfiClient {
     );
   }
 
-  /// Reports what LiteRT-LM#2080 means for [conv]'s generation (see
-  /// [EngineSamplerLatch]). A LiteRT-LM 0.19 engine builds its sampler at its
-  /// first generation, not when a conversation is created; from 0.20 (C API
-  /// 1.1) each conversation's sampler is its own on the CPU and the GPU, and
-  /// nothing is said.
-  void _noteGeneration(Pointer<LiteRtLmConversation> conv) {
-    final entry = _conversationSampling[conv];
-    // The NPU executor never reads a sampler; its own warning covers it.
-    if (entry == null || _backend == 'npu' || !_samplerFixedAtFirstGeneration) {
-      return;
-    }
-    final note = _samplerLatch.onGeneration(entry.$1, explicit: entry.$2);
-    if (note == null) return;
-    if (!note.warn) {
-      runtimeLog('[LiteRtLmFfi] ${note.message}', verbose: true);
-      return;
-    }
-    // A release build is where a wrong sampler gets reported, and runtimeLog
-    // is silent there.
-    // ignore: avoid_print
-    print(
-      '[litertlm_dart] WARNING: ${note.message} Shown once per '
-      'engine.',
-    );
-  }
-
   /// Create a new conversation handle with optional system message and
   /// tools. The engine allows only ONE live conversation at a time
   /// (upstream LiteRT-LM #966), so the caller must delete any prior
@@ -3413,7 +3367,6 @@ class LiteRtLmFfiClient {
     // A create may prefill its seeded messages on the executor.
     _executor.unknown();
     _liveConvs.add(conv); // #379: track liveness so late cancels can't UAF
-    _conversationSampling[conv] = (sampling, samplingExplicit);
     return conv;
   }
 
@@ -4426,7 +4379,6 @@ class LiteRtLmFfiClient {
     void handleResult(int result, String? nativeError) {
       if (result == 0) {
         b.litert_lm_conversation_optional_args_delete(optionalArgs);
-        _noteGeneration(conv);
         _sentConvs.add(conv);
         return;
       }
@@ -4582,7 +4534,6 @@ class LiteRtLmFfiClient {
         } finally {
           _recordTurnEnd(conv);
         }
-        _noteGeneration(conv);
 
         try {
           final strPtr = readLiteRtLmPointer<Char>(
@@ -5001,7 +4952,6 @@ class LiteRtLmFfiClient {
       return;
     }
     _executor.forget(conv);
-    _conversationSampling.remove(conv);
     _sentConvs.remove(conv);
     _lastTurnEnds.remove(conv);
     if (_bindings != null) {
@@ -5145,9 +5095,7 @@ class LiteRtLmFfiClient {
     _prefillLengths = null;
     _linearAttentionState = null;
     _npuWindowRead = false;
-    _samplerLatch.reset();
     _warnedNpuSampling = false;
-    _conversationSampling.clear();
     _tokenizerMissing = false;
     _isShuttingDown = false;
   }
@@ -5331,9 +5279,6 @@ class LiteRtLmFfiClient {
       // context.
       _executor.unknown();
       _liveConvs.add(cloned);
-      if (_conversationSampling[conv] case final sampling?) {
-        _conversationSampling[cloned] = sampling;
-      }
       final handle = LiteRtLmConversationHandle._(
         this,
         cloned,

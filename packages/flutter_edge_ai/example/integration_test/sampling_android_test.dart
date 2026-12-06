@@ -10,7 +10,9 @@
 //   topP is honoured (p 0.05 stays near greedy), and the decode speed against
 //   greedy.
 //
-// Every sampler config gets a freshly loaded model (LiteRT-LM #2080). Results
+// Every sampler config gets a freshly loaded model, so no result depends on an
+// earlier session on the same engine (LiteRT-LM 0.19 and earlier kept the
+// sampler of an engine's first generation, LiteRT-LM #2080). Results
 // are printed as `[SAMPLING-ANDROID]` lines; the hard expectations are only
 // that every reply is non-empty, readable text.
 //

@@ -78,7 +78,6 @@ export 'src/embedder/litertlm_container.dart'
         litertlmHasAudioTower,
         litertlmHasVisionTower,
         readLitertlmModelTypesFrom;
-export 'src/ffi/engine_sampler_latch.dart' show EngineSamplerLatch;
 export 'src/ffi/thinking_context.dart' show thinkingContext;
 export 'src/runtime/native_hosts.dart'
     show

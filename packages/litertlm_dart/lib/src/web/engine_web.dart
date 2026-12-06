@@ -23,7 +23,6 @@ import '../api/config.dart';
 import '../api/conversation.dart';
 import '../api/message.dart';
 import '../bundle/litertlm_bundle_info.dart' show BundleInfo;
-import '../ffi/engine_sampler_latch.dart';
 import '../ffi/thinking_context.dart';
 import '../runtime/errors.dart';
 import '../runtime/load_errors.dart' show LiteRtLmEngineCreateException;
@@ -103,7 +102,6 @@ final class Engine {
 
   final _handles = <WebConversationHandle>{};
   final _pendingCreates = <Future<void>>{};
-  final _samplerLatch = EngineSamplerLatch();
   bool _closed = false;
   bool _samplerDefaultNoted = false;
   Future<void>? _closing;
@@ -210,7 +208,6 @@ final class Engine {
       c.samplerConfig ?? defaultSamplerConfig,
       const BundleSampler(),
     );
-    final explicit = c.samplerConfig != null;
     final base = <Map<String, Object?>>[
       if (c.systemInstruction case final system? when system.isNotEmpty)
         {'role': 'system', 'content': system},
@@ -323,7 +320,6 @@ final class Engine {
         js,
         enableThinking: enableThinking,
         extraContext: c.extraContext,
-        onGeneration: () => _noteGeneration(sampling, explicit: explicit),
         rebuild: create,
         preface: base,
         vision: visionBackend != null,
@@ -376,8 +372,7 @@ final class Engine {
   /// [SessionConfig] with LoRA or speculative decoding is refused, as for a
   /// conversation. A page whose runtime has no `createSession`, or makes a
   /// session without a member this release calls, is a [StateError] naming
-  /// the module line to load. Its sampler is fixed by the engine's first
-  /// generation, as a conversation's (LiteRT-LM#2080).
+  /// the module line to load.
   Future<Session> createSession([SessionConfig? config]) async {
     if (_closed) throw StateError('The engine is closed.');
     final c = config ?? SessionConfig();
@@ -403,32 +398,10 @@ final class Engine {
             '$liteRtLmWebRuntime refused the session: $e',
           );
         }
-        return WebSessionHandle.adopt(
-          js,
-          _pageLock,
-          _sessionOwner,
-          sampling: sampling,
-          explicitSampler: c.samplerConfig != null,
-        );
+        return WebSessionHandle.adopt(js, _pageLock, _sessionOwner);
       }),
     );
     return newSession(handle, () => _closed);
-  }
-
-  /// Reports what LiteRT-LM#2080 means for a generation with [sampling], as
-  /// the native client does: the web runtime is the same LiteRT-LM and keeps
-  /// the sampler of its first generation too.
-  void _noteGeneration(Sampler sampling, {required bool explicit}) {
-    final note = _samplerLatch.onGeneration(sampling, explicit: explicit);
-    if (note == null) return;
-    if (!note.warn) {
-      runtimeLog('[litertlm_dart/web] ${note.message}', verbose: true);
-      return;
-    }
-    // A release build is where a wrong sampler gets reported, and runtimeLog
-    // is silent there.
-    // ignore: avoid_print
-    print('[litertlm_dart] WARNING: ${note.message} Shown once per engine.');
   }
 
   /// Refused on the web: `@litert-lm/core` counts a conversation's tokens
@@ -712,8 +685,8 @@ bool _hasKeys(JSObject object) => (globalContext['Object']! as JSObject)
     .isNotEmpty;
 
 /// [Engine.createConversation] with the model's sampler default when the
-/// config sets none, as natively: values the Flutter adapter resolves, which
-/// never count as the caller's choice for LiteRT-LM#2080's warning.
+/// config sets none, as natively: values the Flutter adapter resolves, so the
+/// web's note on a conversation without a sampler is not printed.
 Future<Conversation> createConversationWithDefault(
   Engine engine,
   ConversationConfig config,
@@ -852,10 +825,6 @@ final class _EngineSessionOwner implements WebSessionOwner {
       pending.complete();
     }
   }
-
-  @override
-  void noteGeneration(Sampler sampling, {required bool explicit}) =>
-      _engine._noteGeneration(sampling, explicit: explicit);
 
   @override
   String incompleteRuntime(String what, List<String> missing) =>

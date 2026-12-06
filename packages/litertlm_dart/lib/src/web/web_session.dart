@@ -6,7 +6,6 @@ import 'dart:js_interop';
 
 import '../api/session.dart';
 import '../runtime/errors.dart' show LiteRtLmNativeException;
-import '../runtime/types.dart' show Sampler;
 import 'litert_lm_js.dart';
 import 'page_lock.dart';
 import 'web_runtime_version.dart';
@@ -24,8 +23,8 @@ const webSessionMembers = [
 const webResponsesMembers = ['getTexts', 'delete'];
 
 /// What a [WebSessionHandle] needs of the engine that made it: its open
-/// sessions, whether its close has begun, the creates that close waits for,
-/// and the sampler latch (LiteRT-LM #2080).
+/// sessions, whether its close has begun, and the creates that close waits
+/// for.
 abstract interface class WebSessionOwner {
   /// The engine's open sessions; its close closes them.
   Set<WebSessionHandle> get sessions;
@@ -37,10 +36,6 @@ abstract interface class WebSessionOwner {
   /// engine's close waits for.
   Future<T> pendingCreate<T>(Future<T> Function() body);
 
-  /// Says what LiteRT-LM #2080 means for a generation of a session that
-  /// asked for [sampling], set by the caller ([explicit]) or not.
-  void noteGeneration(Sampler sampling, {required bool explicit});
-
   /// Why a runtime [what] lacking [missing] cannot be driven, with the line
   /// that loads the pinned runtime.
   String incompleteRuntime(String what, List<String> missing);
@@ -48,13 +43,7 @@ abstract interface class WebSessionOwner {
 
 /// A [SessionHandle] over a runtime session.
 final class WebSessionHandle implements SessionHandle {
-  WebSessionHandle._(
-    this._js,
-    this._pageLock,
-    this._owner, {
-    required this._sampling,
-    required this._explicitSampler,
-  }) {
+  WebSessionHandle._(this._js, this._pageLock, this._owner) {
     _owner.sessions.add(this);
   }
 
@@ -65,10 +54,8 @@ final class WebSessionHandle implements SessionHandle {
   static Future<WebSessionHandle> adopt(
     JsLiteRtLmSession js,
     LiteRtLmPageLock pageLock,
-    WebSessionOwner owner, {
-    required Sampler sampling,
-    required bool explicitSampler,
-  }) async {
+    WebSessionOwner owner,
+  ) async {
     final missing = liteRtLmWebObjectMissing(js, webSessionMembers);
     if (missing.isNotEmpty || owner.closed) {
       if (!missing.contains('delete')) {
@@ -83,20 +70,12 @@ final class WebSessionHandle implements SessionHandle {
       }
       throw StateError('The engine was closed while a session opened.');
     }
-    return WebSessionHandle._(
-      js,
-      pageLock,
-      owner,
-      sampling: sampling,
-      explicitSampler: explicitSampler,
-    );
+    return WebSessionHandle._(js, pageLock, owner);
   }
 
   final JsLiteRtLmSession _js;
   final LiteRtLmPageLock _pageLock;
   final WebSessionOwner _owner;
-  final Sampler _sampling;
-  final bool _explicitSampler;
   bool _closed = false;
 
   /// [cancelProcess] was called: a prefill or decode that has not reached
@@ -166,9 +145,8 @@ final class WebSessionHandle implements SessionHandle {
       _js.runPrefill(texts).toDart;
 
   /// The decode, while the caller holds the page lock: the first candidate's
-  /// text. Each is a generation of the engine, for LiteRT-LM #2080.
+  /// text.
   Future<String> _decode() async {
-    _owner.noteGeneration(_sampling, explicit: _explicitSampler);
     final responses = await _js.runDecode().toDart;
     final missing = liteRtLmWebObjectMissing(responses, webResponsesMembers);
     try {
@@ -231,13 +209,7 @@ final class WebSessionHandle implements SessionHandle {
   Future<SessionHandle> clone() => _owner.pendingCreate(
     () => _call('could not clone the session', () async {
       final js = await _js.clone().toDart;
-      return adopt(
-        js,
-        _pageLock,
-        _owner,
-        sampling: _sampling,
-        explicitSampler: _explicitSampler,
-      );
+      return adopt(js, _pageLock, _owner);
     }),
   );
 

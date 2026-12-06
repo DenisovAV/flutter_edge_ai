@@ -302,9 +302,12 @@ needs for it:
   type of each one that has p2p on, so every one of them must be in
   `NSBonjourServices`. `p2p.dropped` and `p2p.droppedEvents` in the same
   account info count what a browse refused or evicted for its bounds (64
-  instances, 8 per host, 8 addresses each) and the events it lost. Past a
-  bound, a refused or evicted instance can take up to 5 minutes to
-  reappear: the browse restarts that often while it has dropped anything.
+  instances, 8 per host, 8 addresses each) and the events it lost. After
+  a passing overload, a refused or evicted instance can take up to 5
+  minutes to reappear: the browse restarts that often while it has
+  dropped anything. While more instances than a bound stay on the LAN,
+  some of them keep being refused, and which ones can change at each
+  restart.
   LAN sync needs `AnySyncLifecycle`: a suspend closes the SDK, and the
   resume restarts discovery. Unverified between two iPhones.
 - **macOS:** in the app sandbox, `com.apple.security.network.client` and

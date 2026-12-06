@@ -87,7 +87,7 @@ func watchRxSilence(ctx context.Context) {
 
 // mdnsLock is the process's Wi-Fi multicast lock, held while any browse
 // session runs (mcastlock.go).
-var mdnsLock = newMulticastLock(platformLockLayer, discoveryLogf)
+var mdnsLock = newMulticastLock(platformLockLayer, discoveryLogf, nil)
 
 // mdnsSDKDriver adapts mdns.Driver to the SDK's Driver.
 type mdnsSDKDriver struct{ d *mdns.Driver }

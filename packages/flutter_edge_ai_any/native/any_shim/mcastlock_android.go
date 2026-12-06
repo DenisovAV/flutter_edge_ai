@@ -74,7 +74,12 @@ static int any_lock_op(int op, char *err, int n) {
 		return ANY_LOCK_FAILED;
 	}
 	rc = ANY_LOCK_FAILED;
-	(*env)->PushLocalFrame(env, 16);
+	if ((*env)->PushLocalFrame(env, 16) != 0) {
+		// OutOfMemoryError pending; no frame to pop.
+		any_exc(env, "PushLocalFrame", err, n);
+		if (attached) (*any_vm)->DetachCurrentThread(any_vm);
+		return ANY_LOCK_FAILED;
+	}
 	if (op == 1 && !any_lock) {
 		jclass at = (*env)->FindClass(env, "android/app/ActivityThread"); ANY_CHK("FindClass ActivityThread");
 		jmethodID ca = (*env)->GetStaticMethodID(env, at, "currentApplication", "()Landroid/app/Application;"); ANY_CHK("currentApplication");
@@ -128,7 +133,9 @@ func (jniLockLayer) release() error { return jniLockOp(0) }
 
 func jniLockOp(op int) error {
 	// JNI only on a locked OS thread, attached for the call and detached
-	// (when attached here) before the thread is unlocked.
+	// (when attached here) before the thread is unlocked. multicastLock
+	// runs one call at a time (its opMu), so any_vm and any_lock are
+	// never written by two threads at once.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	buf := make([]byte, 512)

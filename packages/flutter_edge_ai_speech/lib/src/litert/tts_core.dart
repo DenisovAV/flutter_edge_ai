@@ -503,14 +503,13 @@ class TtsCore {
     // window-local output frame maps to (searchSorted on the LOCAL cum, then
     // offset by pStart). Identical to today for the single-window case.
     final muY = Float32List(_nFeats * _maxMel);
-    final ymask = Float32List(_maxMel);
+    final ymask = FixedLength(_maxMel).mask(winFrames);
     for (var t = 0; t < winFrames; t++) {
       var idx = pStart + searchSortedRight(localCum, t.toDouble());
       if (idx > _maxText - 1) idx = _maxText - 1;
       for (var f = 0; f < _nFeats; f++) {
         muY[f * _maxMel + t] = mu[f * _maxText + idx];
       }
-      ymask[t] = 1.0;
     }
 
     // Euler CFM ODE — seed-fixed Gaussian noise (byte-reproducible).

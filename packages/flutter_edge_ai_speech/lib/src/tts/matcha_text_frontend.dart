@@ -11,6 +11,7 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../litert/fixed_length.dart';
 import '../model/tts_model_profile.dart';
 import 'g2p_dict_bundle.dart';
 import 'tts_frontend_input.dart';
@@ -141,14 +142,13 @@ class MatchaTextFrontend implements TtsTextFrontend {
       return MatchaFrontendInput(Float32List(0), Float32List(0), 0);
     }
     final realLen = 2 * pids.length + 1;
-    final ids = List<int>.filled(maxText, 0);
-    for (var i = 0; i < pids.length; i++) {
-      ids[1 + 2 * i] = pids[i];
-    }
-    final textMask = Float32List(maxText);
-    for (var t = 0; t < maxText; t++) {
-      textMask[t] = t < realLen ? 1.0 : 0.0;
-    }
+    // Blank (0) between and around the phoneme ids, padded to MAX_TEXT.
+    final text = FixedLength(maxText);
+    final ids = text.padInts([
+      for (final pid in pids) ...[0, pid],
+      0,
+    ]);
+    final textMask = text.mask(realLen);
     final symbolEmbeddings = Float32List(maxText * nChannels);
     for (var t = 0; t < maxText; t++) {
       final srcBase = ids[t] * nChannels;

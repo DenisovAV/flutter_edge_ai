@@ -101,9 +101,10 @@ void main() {
     );
   });
 
-  test('only speech-to-text asks for the fp32 GPU options', () {
+  test('speech-to-text and Inflect on the GPU ask for the fp32 GPU options', () {
     // SttCore.load compiles the speech-to-text graph; loadLiteRtGraph compiles
-    // every text-to-speech graph, which keeps LiteRT's GPU defaults.
+    // every text-to-speech graph, which keeps LiteRT's GPU defaults unless its
+    // caller asks: only InflectTtsCore does, for its fixed-length GPU set.
     expect(
       _count(
         sources['lib/src/litert/stt_core.dart']!,
@@ -115,8 +116,30 @@ void main() {
     final load = graph.substring(
       _find(graph, r'LoadedGraph loadLiteRtGraph\('),
     );
+    expect(_count(load, r'bool fp32OnGpu = false,'), 1);
     expect(
-      _count(load, r'configureSpeechAccelerator\([^;]*fp32OnGpu: false,'),
+      _count(load, r'configureSpeechAccelerator\([^;]*fp32OnGpu: fp32OnGpu,'),
+      1,
+    );
+    // Inflect's neural G2P runs on the CPU when the rest runs on the GPU: its
+    // graph has INT64 ops no LiteRT GPU delegate takes (status 504).
+    expect(
+      _count(
+        sources['lib/src/litert/inflect_tts_core.dart']!,
+        r'plan\.gpu \? kLiteRtHwAcceleratorCpu : accelerator,',
+      ),
+      1,
+    );
+    final callers = {
+      for (final MapEntry(:key, :value) in sources.entries)
+        if (_count(value, r'loadLiteRtGraph\([^;]*fp32OnGpu:') > 0) key,
+    };
+    expect(callers, ['lib/src/litert/inflect_tts_core.dart']);
+    expect(
+      _count(
+        sources['lib/src/litert/inflect_tts_core.dart']!,
+        r'loadLiteRtGraph\([^;]*fp32OnGpu: plan\.gpu,',
+      ),
       1,
     );
     final ttsLoaders = {
@@ -140,6 +163,18 @@ void main() {
       _count(
         sources['lib/src/vad/silero_vad_core.dart']!,
         r'loadLiteRtGraph\([^;]*kLiteRtHwAcceleratorCpu,',
+      ),
+      1,
+    );
+  });
+
+  test('a clip longer than the window is trimmed to it, not refused', () {
+    // SttCore.transcribe runs the first window of a longer clip, as the
+    // verified recipe does (FixedLength.pad's trim, tested on its own).
+    expect(
+      _count(
+        sources['lib/src/litert/stt_core.dart']!,
+        r'FixedLength\(\s*_profile\.windowSamples,?\s*\)\.pad\(samples, trim: true\)',
       ),
       1,
     );

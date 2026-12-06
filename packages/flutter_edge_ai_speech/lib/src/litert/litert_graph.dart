@@ -31,6 +31,8 @@ import 'package:meta/meta.dart' show visibleForTesting;
 // (not the `if (dart.library.ffi)` barrel) is correct in a native-only file.
 import 'package:litertlm_dart/litert_bindings.dart';
 
+export 'fixed_length.dart';
+
 /// Maps the public [PreferredBackend] to the LiteRT hardware-accelerator
 /// constant. Shared by every speech core (`SttCore`, `TtsCore`,
 /// `Qwen3TtsCore`, `InflectTtsCore`) — they used to carry identical private
@@ -277,12 +279,18 @@ class LoadedGraph {
 /// whatever handles it already created for THIS graph before rethrowing;
 /// the caller is responsible for freeing any earlier, already-succeeded
 /// graphs + the shared environment. Was `TtsCore`'s private `_loadGraph`.
+///
+/// Text-to-speech graphs keep LiteRT's GPU defaults unless [fp32OnGpu] asks
+/// for the fp32 GPU options ([sttGpuOptionsToml]); Inflect's static GPU
+/// graphs do (in fp16 compute their audio drifted from the CPU's, corr 0.996
+/// on macOS Metal).
 LoadedGraph loadLiteRtGraph(
   LiteRtBindings bindings,
   LiteRtEnvironment environment,
   String path,
-  int accelerator,
-) {
+  int accelerator, {
+  bool fp32OnGpu = false,
+}) {
   LiteRtModel? model;
   LiteRtOptions? options;
   LiteRtCompiledModel? compiled;
@@ -303,14 +311,14 @@ LoadedGraph loadLiteRtGraph(
     bindings.createOptions(optsPtr).check('LiteRtCreateOptions($path)');
     options = optsPtr.value;
     calloc.free(optsPtr);
-    // Text-to-speech graphs only (TtsCore, InflectTtsCore, Qwen3TtsCore): they
-    // keep LiteRT's GPU defaults. SttCore.load compiles its own.
+    // Text-to-speech graphs (TtsCore, InflectTtsCore, Qwen3TtsCore) and the
+    // VAD. SttCore.load compiles its own.
     configureSpeechAccelerator(
       bindings,
       options,
       accelerator,
       context: path,
-      fp32OnGpu: false,
+      fp32OnGpu: fp32OnGpu,
     );
 
     final compiledPtr = calloc<LiteRtCompiledModel>();

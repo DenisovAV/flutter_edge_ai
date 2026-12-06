@@ -1501,13 +1501,23 @@ func TestDnssdBrowseQueueFailureNoted(t *testing.T) {
 	orig := evqHook
 	defer func() { evqHook = orig }()
 	evqHook = func(context.Context) (*evq, error) { return nil, errors.New("dns_sd: out of memory") }
+	t.Cleanup(func() {
+		dnssdState.mu.Lock()
+		dnssdState.lastErr = ""
+		dnssdState.mu.Unlock()
+	})
 	noteDriverError(errors.New("before"))
+	const want = "dns_sd browse _t._tcp: dns_sd: out of memory"
 	err := (&dnssdDriver{}).Browse(context.Background(), "_t._tcp", func(sdkp2p.DiscoveredPeer) {}, func(string) {})
-	if err == nil || err.Error() != "dns_sd: out of memory" {
+	if err == nil || err.Error() != want {
 		t.Fatalf("browse %v", err)
 	}
-	if e := dnssdState.lastErr; e != "dns_sd: out of memory" {
+	if e := dnssdState.lastErr; e != want {
 		t.Fatalf("driverError %q", e)
+	}
+	err = registerOnce(context.Background(), sdkp2p.Announcement{PeerId: "p", ServiceType: "_t._tcp", Port: 9})
+	if err == nil || err.Error() != "dns_sd register _t._tcp: dns_sd: out of memory" {
+		t.Fatalf("register %v", err)
 	}
 }
 
@@ -1521,6 +1531,15 @@ func TestCombineProbePrefersAnError(t *testing.T) {
 		{p: sdkp2p.PossibilityUnknown, err: own},
 	})
 	if p != sdkp2p.PossibilityUnknown || err != own {
+		t.Fatalf("combined %v, %v", p, err)
+	}
+	// The preference stays within the verdict: restricted still wins over
+	// an unknown with an error.
+	p, err = combineProbe([]probeResult{
+		{p: sdkp2p.PossibilityUnknown, err: own},
+		{p: sdkp2p.PossibilityRestricted},
+	})
+	if p != sdkp2p.PossibilityRestricted || err != nil {
 		t.Fatalf("combined %v, %v", p, err)
 	}
 }

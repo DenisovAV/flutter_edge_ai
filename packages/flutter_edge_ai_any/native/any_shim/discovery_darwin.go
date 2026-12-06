@@ -447,7 +447,8 @@ func currentProbeTypes() []string {
 // platformDiscoveryInfo adds to info().p2p, each only once set, all
 // process-wide: "probe", the last possibility probe's verdict (possible,
 // restricted, nointerfaces, unknown), "driverError", the most recent
-// dns_sd error since the last probe that said possible, "dropped", the
+// dns_sd error since the last probe that said possible (except one
+// written while that probe ran), "dropped", the
 // sightings and addresses a browse refused or evicted for its bounds, and
 // "droppedEvents", the dns_sd events dropped because their queue was full.
 func platformDiscoveryInfo() map[string]any {
@@ -478,9 +479,10 @@ func noteDriverError(err error) {
 	dnssdState.mu.Unlock()
 }
 
-// setDriverErrorLocked is the one write of driverError: it overwrites the
-// field and counts the write, so a probe running meanwhile does not clear
-// it. dnssdState.mu is held.
+// setDriverErrorLocked is the one place an error is written to
+// driverError: it overwrites the field and counts the write, so a probe
+// running meanwhile does not clear it. The only other write is a clean
+// probe's clear, which is not counted. dnssdState.mu is held.
 func setDriverErrorLocked(err error) {
 	dnssdState.lastErr = err.Error()
 	dnssdState.errGen++
@@ -861,7 +863,7 @@ func (d *dnssdDriver) Announce(ctx context.Context, a sdkp2p.Announcement) error
 func registerOnce(ctx context.Context, a sdkp2p.Announcement) error {
 	q, err := evqHook(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("dns_sd register %s: %w", a.ServiceType, err)
 	}
 	defer q.close()
 	if _, code := q.start(evRegister, a.PeerId, a.ServiceType, dnssdDomain, "", a.Port, 0); code != 0 {
@@ -931,6 +933,7 @@ type sighting struct {
 func (d *dnssdDriver) Browse(ctx context.Context, serviceType string, found func(sdkp2p.DiscoveredPeer), lost func(peerId string)) error {
 	q, err := evqHook(ctx)
 	if err != nil {
+		err = fmt.Errorf("dns_sd browse %s: %w", serviceType, err)
 		noteDriverError(err)
 		return err
 	}

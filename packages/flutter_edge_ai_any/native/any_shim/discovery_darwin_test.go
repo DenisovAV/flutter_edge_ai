@@ -631,3 +631,158 @@ func TestDnssdOnlyLocalDomain(t *testing.T) {
 		}
 	}
 }
+
+// fakeRefs stands in for the event queue: every start succeeds.
+type fakeRefs struct {
+	next     uint64
+	released map[uint64]bool
+}
+
+func (f *fakeRefs) start(int, string, string, string, string, int, uint32) (uint64, int32) {
+	f.next++
+	return f.next, 0
+}
+
+func (f *fakeRefs) release(id uint64) { f.released[id] = true }
+
+func newTestBrowser(refs refStarter) (*browser, *[]string) {
+	var got []string
+	b := &browser{q: refs, typ: "_t._tcp",
+		found:     func(p sdkp2p.DiscoveredPeer) { got = append(got, "found "+p.PeerId+" "+strings.Join(p.Addrs, ",")) },
+		lost:      func(id string) { got = append(got, "lost "+id) },
+		sightings: map[peerKey]*sighting{}, byRef: map[uint64]peerKey{}, reported: map[string]string{}}
+	return b, &got
+}
+
+// resolveTo feeds k's resolve and one address.
+func resolveTo(b *browser, k peerKey, host string, ip net.IP) {
+	s := b.sightings[k]
+	b.onRefEvent(dnssdEvent{id: s.resolveId, kind: evResolve, host: host, port: 9})
+	if s := b.sightings[k]; s != nil && s.addrId != 0 {
+		b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, flags: dnssdFlagAdd, ipv4: ip})
+	}
+}
+
+// A browse holds at most dnssdMaxSightings sightings (a newcomer evicts the
+// oldest unresolved, else the oldest, which is then lost), dnssdMaxPerHost
+// per host, dnssdMaxAddrs addresses per sighting; each refusal counts.
+func TestDnssdBrowserBounds(t *testing.T) {
+	refs := &fakeRefs{released: map[uint64]bool{}}
+	b, got := newTestBrowser(refs)
+	dropped := dnssdDropped.Load()
+	// 63 resolved, each on its own host, then one unresolved.
+	for i := 0; i < dnssdMaxSightings-1; i++ {
+		k := peerKey{fmt.Sprintf("R%02d", i), 4}
+		b.add(k)
+		resolveTo(b, k, fmt.Sprintf("h%02d.local.", i), net.IPv4(10, 0, 1, byte(i)).To4())
+	}
+	b.add(peerKey{"U", 4})
+	if len(b.sightings) != dnssdMaxSightings || dnssdDropped.Load() != dropped {
+		t.Fatalf("%d sightings, %d dropped", len(b.sightings), dnssdDropped.Load()-dropped)
+	}
+	b.add(peerKey{"N1", 4}) // evicts U, the only one without an address
+	if _, ok := b.sightings[peerKey{"U", 4}]; ok || len(b.sightings) != dnssdMaxSightings || dnssdDropped.Load()-dropped != 1 {
+		t.Fatalf("U kept: %d sightings, %d dropped", len(b.sightings), dnssdDropped.Load()-dropped)
+	}
+	resolveTo(b, peerKey{"N1", 4}, "n1.local.", net.IPv4(10, 0, 2, 1).To4())
+	*got = nil
+	b.add(peerKey{"N2", 4}) // all resolved: evicts R00, the oldest, which is lost
+	if _, ok := b.sightings[peerKey{"R00", 4}]; ok || fmt.Sprint(*got) != "[lost R00]" || dnssdDropped.Load()-dropped != 2 {
+		t.Fatalf("R00 kept or not lost: %v, %d dropped", *got, dnssdDropped.Load()-dropped)
+	}
+
+	// Per host: the ninth sighting resolving to one host is refused.
+	b, got = newTestBrowser(refs)
+	dropped = dnssdDropped.Load()
+	for i := 0; i < dnssdMaxPerHost; i++ {
+		k := peerKey{fmt.Sprintf("S%d", i), 4}
+		b.add(k)
+		resolveTo(b, k, "flood.local.", net.IPv4(10, 0, 3, 1).To4())
+	}
+	k := peerKey{"S9", 4}
+	b.add(k)
+	resolveTo(b, k, "FLOOD.local.", net.IPv4(10, 0, 3, 1).To4())
+	if _, ok := b.sightings[k]; ok || dnssdDropped.Load()-dropped != 1 {
+		t.Fatalf("ninth on one host kept: %d dropped", dnssdDropped.Load()-dropped)
+	}
+	if strings.Contains(fmt.Sprint(*got), "S9") {
+		t.Fatalf("S9 reported: %v", *got)
+	}
+
+	// Per sighting: the ninth address is refused, a known one is not.
+	b, _ = newTestBrowser(refs)
+	dropped = dnssdDropped.Load()
+	k = peerKey{"A", 4}
+	b.add(k)
+	resolveTo(b, k, "a.local.", net.IPv4(10, 0, 4, 0).To4())
+	s := b.sightings[k]
+	for i := 1; i <= dnssdMaxAddrs; i++ {
+		b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, flags: dnssdFlagAdd, ipv4: net.IPv4(10, 0, 4, byte(i)).To4()})
+	}
+	b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, flags: dnssdFlagAdd, ipv4: net.IPv4(10, 0, 4, 0).To4()})
+	if len(s.ips) != dnssdMaxAddrs || dnssdDropped.Load()-dropped != 1 {
+		t.Fatalf("%d addresses, %d dropped", len(s.ips), dnssdDropped.Load()-dropped)
+	}
+	if platformDiscoveryInfo()["dropped"] == nil {
+		t.Fatalf("info has no dropped: %v", platformDiscoveryInfo())
+	}
+}
+
+// The C event queue holds at most evqMaxEvents: a callback past it drops
+// its event and counts it, and a browse reading such a queue ends with an
+// error (the SDK starts a fresh session), counted in info.
+func TestDnssdEventQueueBound(t *testing.T) {
+	old := evqMaxEvents
+	evqMaxEvents = 4
+	defer func() { evqMaxEvents = old }()
+	before := dnssdDroppedEvents.Load()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q, err := newEvq(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6; i++ {
+		q.inject(uint64(100+i), evAddr)
+	}
+	if n := q.droppedEvents(); n != 2 {
+		t.Fatalf("%d dropped, want 2", n)
+	}
+	b, _ := newTestBrowser(&fakeRefs{released: map[uint64]bool{}})
+	done := make(chan error, 1)
+	go func() { done <- b.run(ctx, q, 1, func() string { return "" }) }()
+	select {
+	case err = <-done:
+	case <-time.After(2 * time.Second):
+		cancel()
+		<-done
+		q.close()
+		t.Fatal("the browse kept reading a queue that dropped events")
+	}
+	if err == nil || !strings.Contains(err.Error(), "2 events dropped") {
+		t.Fatalf("browse over a full queue: %v", err)
+	}
+	q.close()
+	if n := dnssdDroppedEvents.Load() - before; n != 2 {
+		t.Fatalf("droppedEvents grew by %d, want 2", n)
+	}
+	if platformDiscoveryInfo()["droppedEvents"] == nil {
+		t.Fatalf("info has no droppedEvents: %v", platformDiscoveryInfo())
+	}
+	// The bound is on what is queued, not on what ever came: a queue read
+	// as it fills drops nothing.
+	q2, err := newEvq(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q2.close()
+	for i := 0; i < 3*evqMaxEvents; i++ {
+		q2.inject(uint64(i+1), evAddr)
+		if _, ok := q2.next(ctx); !ok {
+			t.Fatal("no event")
+		}
+	}
+	if n := q2.droppedEvents(); n != 0 {
+		t.Fatalf("a drained queue dropped %d", n)
+	}
+}

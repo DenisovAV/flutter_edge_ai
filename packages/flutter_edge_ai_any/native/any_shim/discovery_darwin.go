@@ -49,12 +49,17 @@ typedef struct any_dnssd_ev {
 	uint8_t ipv4[4];  // addr
 } any_dnssd_ev;
 
-// One per Go call: the events of every ref it started, in arrival order.
+// One per Go call: the events of every ref it started, in arrival order,
+// at most max of them; a callback finding it full drops its event and
+// counts it (dropped), never waiting: it runs on the dispatch queue every
+// ref of the process shares.
 typedef struct {
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
 	any_dnssd_ev *head, *tail;
 	int woken;
+	size_t len, max;
+	uint64_t dropped;
 } any_dnssd_evq;
 
 // A ref's callback context: its queue and id. Freed after the ref.
@@ -76,9 +81,10 @@ static dispatch_queue_t any_dnssd_queue(void) {
 	return any_dnssd_q;
 }
 
-static any_dnssd_evq *any_dnssd_evq_new(void) {
+static any_dnssd_evq *any_dnssd_evq_new(size_t max) {
 	any_dnssd_evq *q = calloc(1, sizeof(*q));
 	if (q == NULL) return NULL;
+	q->max = max;
 	pthread_mutex_init(&q->mu, NULL);
 	pthread_cond_init(&q->cv, NULL);
 	return q;
@@ -106,12 +112,20 @@ static void any_dnssd_evq_free(any_dnssd_evq *q) {
 }
 
 // An event that cannot be allocated is dropped: the next one of the same
-// ref, or the session's restart, brings the state back.
+// ref, or the session's restart, brings the state back. One that finds the
+// queue full is dropped and counted: the reader restarts its session.
 static void any_dnssd_push(any_dnssd_ctx *c, any_dnssd_ev *e) {
 	if (e == NULL) return;
 	e->id = c->id;
 	any_dnssd_evq *q = c->q;
 	pthread_mutex_lock(&q->mu);
+	if (q->len >= q->max) {
+		q->dropped++;
+		pthread_mutex_unlock(&q->mu);
+		any_dnssd_ev_free(e);
+		return;
+	}
+	q->len++;
 	if (q->tail == NULL) q->head = e; else q->tail->next = e;
 	q->tail = e;
 	pthread_cond_signal(&q->cv);
@@ -128,6 +142,7 @@ static int any_dnssd_next(any_dnssd_evq *q, any_dnssd_ev **out) {
 		*out = q->head;
 		q->head = q->head->next;
 		if (q->head == NULL) q->tail = NULL;
+		q->len--;
 		(*out)->next = NULL;
 		r = 1;
 	} else {
@@ -135,6 +150,21 @@ static int any_dnssd_next(any_dnssd_evq *q, any_dnssd_ev **out) {
 	}
 	pthread_mutex_unlock(&q->mu);
 	return r;
+}
+
+static uint64_t any_dnssd_evq_dropped(any_dnssd_evq *q) {
+	pthread_mutex_lock(&q->mu);
+	uint64_t n = q->dropped;
+	pthread_mutex_unlock(&q->mu);
+	return n;
+}
+
+// Tests: queues an empty event of kind under id, as a callback would.
+static void any_dnssd_inject(any_dnssd_evq *q, uint64_t id, int kind) {
+	any_dnssd_ctx c = {q, id};
+	any_dnssd_ev *e = calloc(1, sizeof(*e));
+	if (e != NULL) e->kind = kind;
+	any_dnssd_push(&c, e);
 }
 
 static void any_dnssd_wake(any_dnssd_evq *q) {
@@ -396,10 +426,13 @@ func currentProbeTypes() []string {
 	return types
 }
 
-// platformDiscoveryInfo adds to info().p2p, each only once set, both
+// platformDiscoveryInfo adds to info().p2p, each only once set, all
 // process-wide: "probe", the last possibility probe's verdict (possible,
-// restricted, nointerfaces, unknown), and "driverError", the last error a
-// dns_sd call reported, cleared when a registration later succeeds.
+// restricted, nointerfaces, unknown), "driverError", the last error a
+// dns_sd call reported, cleared when a registration later succeeds,
+// "dropped", the sightings and addresses a browse refused or evicted for
+// its bounds, and "droppedEvents", the dns_sd events dropped because their
+// queue was full.
 func platformDiscoveryInfo() map[string]any {
 	dnssdState.mu.Lock()
 	defer dnssdState.mu.Unlock()
@@ -409,6 +442,12 @@ func platformDiscoveryInfo() map[string]any {
 	}
 	if dnssdState.lastErr != "" {
 		m["driverError"] = dnssdState.lastErr
+	}
+	if n := dnssdDropped.Load(); n > 0 {
+		m["dropped"] = int(n)
+	}
+	if n := dnssdDroppedEvents.Load(); n > 0 {
+		m["droppedEvents"] = int(n)
 	}
 	if len(m) == 0 {
 		return nil
@@ -495,8 +534,11 @@ type dnssdEvent struct {
 	ipv4    net.IP
 }
 
+// evqMaxEvents bounds each event queue (tests lower it).
+var evqMaxEvents = 1024
+
 func newEvq(ctx context.Context) (*evq, error) {
-	q := C.any_dnssd_evq_new()
+	q := C.any_dnssd_evq_new(C.size_t(evqMaxEvents))
 	if q == nil {
 		return nil, errors.New("dns_sd: out of memory")
 	}
@@ -579,11 +621,18 @@ func (e *evq) close() {
 	for id := range e.refs {
 		e.release(id)
 	}
+	dnssdDroppedEvents.Add(int64(C.any_dnssd_evq_dropped(e.q)))
 	e.freed.Store(true)
 	C.any_dnssd_evq_free(e.q)
 	e.q = nil
 	dnssdLive.queues.Add(-1)
 }
+
+// droppedEvents is how many events a full queue has dropped so far.
+func (e *evq) droppedEvents() uint64 { return uint64(C.any_dnssd_evq_dropped(e.q)) }
+
+// inject queues an empty event of kind under id (tests).
+func (e *evq) inject(id uint64, kind int) { C.any_dnssd_inject(e.q, C.uint64_t(id), C.int(kind)) }
 
 // next blocks for the next event; false once ctx is done.
 func (e *evq) next(ctx context.Context) (dnssdEvent, bool) {
@@ -622,6 +671,24 @@ var evqWakeDelay time.Duration
 
 // startObserver, when set (tests), sees each ref's kind and domain.
 var startObserver func(kind int, domain string)
+
+// Bounds on what one Browse holds, whatever the LAN announces (as the mdns
+// browser's): at most dnssdMaxSightings sightings, a newcomer past it
+// evicting the oldest one still without an address, else the oldest; one
+// host holds at most dnssdMaxPerHost of them (dns_sd does not say which
+// address an answer came from, so the resolved host stands for it); a
+// sighting keeps at most dnssdMaxAddrs IPv4 addresses. Each refusal or
+// eviction counts in dnssdDropped.
+const (
+	dnssdMaxSightings = 64
+	dnssdMaxPerHost   = 8
+	dnssdMaxAddrs     = 8
+)
+
+// dnssdDropped (sightings and addresses past the bounds) and
+// dnssdDroppedEvents (events a full queue dropped) are process-wide
+// counters, info().p2p.dropped and .droppedEvents.
+var dnssdDropped, dnssdDroppedEvents atomic.Int64
 
 // dnssdLive counts the refs and event queues not yet released, across
 // every driver call (tests check both return to zero after a cancel).
@@ -715,6 +782,7 @@ type peerKey struct {
 }
 
 type sighting struct {
+	seq       uint64 // order of arrival
 	resolveId uint64 // the resolve, kept for the sighting's life
 	addrId    uint64 // the host's IPv4 addresses, once resolved
 	host      string
@@ -745,21 +813,33 @@ func (d *dnssdDriver) Browse(ctx context.Context, serviceType string, found func
 	}
 	b := &browser{q: q, typ: serviceType, found: found, lost: lost,
 		sightings: map[peerKey]*sighting{}, byRef: map[uint64]peerKey{}, reported: map[string]string{}}
+	return b.run(ctx, q, browseId, d.selfId)
+}
+
+// run reads q's events until ctx is done or the browse ends.
+func (b *browser) run(ctx context.Context, q *evq, browseId uint64, selfId func() string) error {
 	for {
 		ev, ok := q.next(ctx)
 		if !ok {
 			return nil
+		}
+		if n := q.droppedEvents(); n > 0 {
+			// An add or remove may be among them: start again from a
+			// fresh browse (the SDK restarts the session).
+			err := fmt.Errorf("dns_sd browse %s: %d events dropped, the event queue was full", b.typ, n)
+			noteDriverError(err)
+			return err
 		}
 		if ev.id != browseId {
 			b.onRefEvent(ev)
 			continue
 		}
 		if ev.err != dnssdNoError {
-			err := newDnssdError(ev.err, "browse", serviceType)
+			err := newDnssdError(ev.err, "browse", b.typ)
 			noteDriverError(err)
 			return err
 		}
-		if ev.name == "" || ev.name == d.selfId() || strings.HasPrefix(ev.name, probeInstancePrefix) {
+		if ev.name == "" || ev.name == selfId() || strings.HasPrefix(ev.name, probeInstancePrefix) {
 			continue
 		}
 		k := peerKey{ev.name, ev.ifIndex}
@@ -772,8 +852,16 @@ func (d *dnssdDriver) Browse(ctx context.Context, serviceType string, found func
 	}
 }
 
+// refStarter is what a browser needs of its event queue (*evq; tests
+// fake it).
+type refStarter interface {
+	start(kind int, name, typ, domain, host string, port int, ifIndex uint32) (uint64, int32)
+	release(id uint64)
+}
+
 type browser struct {
-	q         *evq
+	q         refStarter
+	seq       uint64
 	typ       string
 	found     func(sdkp2p.DiscoveredPeer)
 	lost      func(string)
@@ -786,7 +874,11 @@ func (b *browser) add(k peerKey) {
 	if _, ok := b.sightings[k]; ok {
 		return
 	}
-	s := &sighting{ips: map[string]bool{}}
+	if len(b.sightings) >= dnssdMaxSightings {
+		b.evict()
+	}
+	b.seq++
+	s := &sighting{seq: b.seq, ips: map[string]bool{}}
 	b.sightings[k] = s
 	id, code := b.q.start(evResolve, k.name, b.typ, dnssdDomain, "", 0, k.ifIndex)
 	if code != 0 {
@@ -795,6 +887,43 @@ func (b *browser) add(k peerKey) {
 	}
 	s.resolveId = id
 	b.byRef[id] = k
+}
+
+// evict makes room for one sighting: the oldest without an address, else
+// the oldest.
+func (b *browser) evict() {
+	var victim peerKey
+	var vs *sighting
+	for _, unresolvedOnly := range []bool{true, false} {
+		for k, s := range b.sightings {
+			if unresolvedOnly && len(s.ips) > 0 {
+				continue
+			}
+			if vs == nil || s.seq < vs.seq {
+				victim, vs = k, s
+			}
+		}
+		if vs != nil {
+			break
+		}
+	}
+	if vs == nil {
+		return
+	}
+	dnssdDropped.Add(1)
+	b.drop(victim)
+	b.report(victim.name)
+}
+
+// onHost counts the sightings other than k resolved to host.
+func (b *browser) onHost(host string, k peerKey) int {
+	n := 0
+	for o, s := range b.sightings {
+		if o != k && strings.EqualFold(s.host, host) {
+			n++
+		}
+	}
+	return n
 }
 
 func (b *browser) drop(k peerKey) {
@@ -832,6 +961,12 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 		if ev.host == "" {
 			return
 		}
+		if ev.host != s.host && b.onHost(ev.host, k) >= dnssdMaxPerHost {
+			dnssdDropped.Add(1)
+			b.drop(k)
+			b.report(k.name)
+			return
+		}
 		s.port = ev.port
 		if ev.host != s.host {
 			// A new host: follow its addresses instead.
@@ -856,7 +991,12 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 			return
 		}
 		if ev.flags&dnssdFlagAdd != 0 {
-			s.ips[ev.ipv4.String()] = true
+			ip := ev.ipv4.String()
+			if !s.ips[ip] && len(s.ips) >= dnssdMaxAddrs {
+				dnssdDropped.Add(1)
+				return
+			}
+			s.ips[ip] = true
 		} else {
 			delete(s.ips, ev.ipv4.String())
 		}

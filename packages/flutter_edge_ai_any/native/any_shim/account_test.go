@@ -358,7 +358,7 @@ func TestSpaceLoadSingleFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-l1.done
-	if codeOf(loadErr(bogus, l1.err)) != codeNotFound {
+	if codeOf(loadErr(bogus, l1.err)) != codeNotSynced {
 		t.Fatalf("unknown space load: %v", l1.err)
 	}
 	if a.loading(bogus) {
@@ -375,11 +375,11 @@ func TestSpaceLoadSingleFlight(t *testing.T) {
 		t.Fatal("a failed load was reused")
 	}
 	<-l2.done
-	if _, err := a.space(bogus); codeOf(err) != codeNotFound {
+	if _, err := a.space(bogus); codeOf(err) != codeNotSynced {
 		t.Fatalf("space(unknown): %v", err)
 	}
 	h := a.startOp(func(ctx context.Context) (any, error) { return a.resolve(ctx, bogus) })
-	if _, err := waitOpDone(t, h, 5*time.Second); codeOf(err) != codeNotFound {
+	if _, err := waitOpDone(t, h, 5*time.Second); codeOf(err) != codeNotSynced {
 		t.Fatalf("resolve unknown: %v", err)
 	}
 	sid := mustCreateSpace(t, a, "s")
@@ -450,7 +450,7 @@ func TestSpaceStatusAndList(t *testing.T) {
 	if st["createdHere"] != true || st["everPeerSynced"] != false {
 		t.Fatalf("status = %v", st)
 	}
-	if _, err := a.spaceStatus("bafyreinosuchspace.abc"); codeOf(err) != codeNotFound {
+	if _, err := a.spaceStatus("bafyreinosuchspace.abc"); codeOf(err) != codeNotSynced {
 		t.Fatalf("unknown space: code %d (%v)", codeOf(err), err)
 	}
 	l, err := a.spaceListJSON(a.ctx)
@@ -696,7 +696,7 @@ func TestObjectPatchCreateAndErrors(t *testing.T) {
 		{"two targets", map[string]any{"id": id, "create": map[string]any{"type": ids.doc}}, []any{}, codeInvalidArgument},
 		{"no target", map[string]any{}, []any{}, codeInvalidArgument},
 		{"unknown id", map[string]any{"id": "bafyreinosuchobject"}, []any{map[string]any{"xkey": "doc", "value": "x"}}, codeNotFound},
-		{"type without definitions", map[string]any{"create": map[string]any{"type": "bafyreinosuchtype"}}, []any{map[string]any{"xkey": "doc", "value": "x"}}, codeNotFound},
+		{"type without definitions", map[string]any{"create": map[string]any{"type": "bafyreinosuchtype"}}, []any{map[string]any{"xkey": "doc", "value": "x"}}, codeNotSynced},
 		{"missing value", map[string]any{"id": id}, []any{map[string]any{"xkey": "doc"}}, codeInvalidArgument},
 	}
 	for _, c := range cases {

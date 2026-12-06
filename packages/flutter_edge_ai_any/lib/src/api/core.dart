@@ -49,22 +49,20 @@ final class _LocationCore {
 
   Future<T> _sdk<T>(SdkJob<T> job) => account._sdk(job, spaceId: spaceId);
 
-  /// An SDK write (object_patch, records_modify), with NOT_FOUND mapped
-  /// by [_notFoundAsNotReady].
+  /// An SDK write (object_patch, records_modify), with NOT_SYNCED mapped
+  /// by [_notSyncedAsNotReady].
   Future<T> _sdkWrite<T>(SdkJob<T> job) async {
     try {
       return await _sdk(job);
     } on AnySyncException catch (e) {
-      throw _notFoundAsNotReady(e) ?? e;
+      throw await _notSyncedAsNotReady(e) ?? e;
     }
   }
 
-  /// The one NOT_FOUND mapping of bind, the bundle reads and the writes
-  /// (D3-7): definitions not synced here (either wording) and a space the
-  /// account does not know are retryable readiness, with the native message
-  /// and cause; anything else ("object … is not here") is not, and null.
-  AnySyncNotReadyException? _notFoundAsNotReady(AnySyncException e) =>
-      _notReadyFromNotFound(spaceId, e);
+  /// The one NOT_SYNCED mapping of bind, the bundle reads and the writes
+  /// (D3-7), see [AnySyncAccount._notReadyFromNotSynced].
+  Future<AnySyncNotReadyException?> _notSyncedAsNotReady(AnySyncException e) =>
+      account._notReadyFromNotSynced(spaceId, e);
 
   /// Records a background failure and reports it on followerEvents.
   void _recordError(String error) {
@@ -411,7 +409,7 @@ final class _LocationCore {
               'account may not install them',
             );
           } on AnySyncException catch (e) {
-            throw _notFoundAsNotReady(e) ?? e;
+            throw await _notSyncedAsNotReady(e) ?? e;
           }
         }
       }
@@ -477,7 +475,7 @@ final class _LocationCore {
     try {
       return await _sdk(ragBundlesJob(spaceId, false));
     } on AnySyncException catch (e) {
-      throw _notFoundAsNotReady(e) ?? e;
+      throw await _notSyncedAsNotReady(e) ?? e;
     }
   }
 
@@ -519,7 +517,7 @@ final class _LocationCore {
     try {
       m = await _sdk(ragManifestsJob(spaceId, location.indexName));
     } on AnySyncException catch (e) {
-      throw _notFoundAsNotReady(e) ?? e;
+      throw await _notSyncedAsNotReady(e) ?? e;
     }
     if (m['v1Present'] == true) throw _v1Refusal('its manifest');
     return m;
@@ -1569,36 +1567,6 @@ AnySyncException _v1RefusalOf(AnySyncLocation location, String what) =>
       'it and does not migrate it. Use a new location (another index name or '
       'space).',
     );
-
-/// NOT_FOUND that means "not yet": definitions not synced here, or a
-/// space the account does not know, as retryable readiness (D3-7).
-AnySyncNotReadyException? _notReadyFromNotFound(
-  String spaceId,
-  AnySyncException e,
-) {
-  final c = e.cause;
-  if (c is! AnyShimException || c.status != AnyShimStatus.notFound) {
-    return null;
-  }
-  if (c.message.contains('have not synced') ||
-      c.message.contains('has not synced')) {
-    return AnySyncNotReadyException._(
-      spaceId,
-      AnySyncNotReadyReason.definitionsNotSynced,
-      c.message,
-      c,
-    );
-  }
-  if (c.message.contains('is not known to this account')) {
-    return AnySyncNotReadyException._(
-      spaceId,
-      AnySyncNotReadyReason.unknownSpace,
-      c.message,
-      c,
-    );
-  }
-  return null;
-}
 
 /// One object a merge could not fold (any_shim.h rag_merge errors).
 typedef _MergeError = ({int code, String? loc, String message});

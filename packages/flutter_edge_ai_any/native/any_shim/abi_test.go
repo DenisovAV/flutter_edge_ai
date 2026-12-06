@@ -49,6 +49,7 @@ func TestStatusCodesMatchHeader(t *testing.T) {
 		"ANY_SHIM_ERR_CORRUPT": codeCorrupt, "ANY_SHIM_ERR_KEY_MISMATCH": codeKeyMismatch,
 		"ANY_SHIM_ERR_BUSY": codeBusy, "ANY_SHIM_ERR_PENDING": codePending,
 		"ANY_SHIM_ERR_KEY_MISSING": codeKeyMissing, "ANY_SHIM_ERR_IO": codeIO,
+		"ANY_SHIM_ERR_NOT_SYNCED": codeNotSynced,
 	}
 	got := map[string]int{}
 	for _, m := range regexp.MustCompile(`#define (ANY_SHIM_(?:OK|ERR_[A-Z_]+)) (\d+)`).FindAllStringSubmatch(readHeader(t), -1) {

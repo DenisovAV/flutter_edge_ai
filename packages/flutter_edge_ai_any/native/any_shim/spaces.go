@@ -85,10 +85,10 @@ func (a *account) dropLoad(id string, l *spaceLoad) {
 }
 
 // loadErr reports a failed load: an id the account does not know is
-// NOT_FOUND (the SDK says so in microseconds, from the local list).
+// NOT_SYNCED (the SDK says so in microseconds, from the local list).
 func loadErr(id string, err error) error {
 	if errors.Is(err, space.ErrSpaceUnknown) {
-		return withCode(codeNotFound, "space %s is not known to this account: %v", id, err)
+		return withCode(codeNotSynced, "space %s is not known to this account: %v", id, err)
 	}
 	return err
 }
@@ -199,7 +199,7 @@ func (a *account) spaceStatus(id string) (map[string]any, error) {
 		return nil, err
 	}
 	if !known {
-		return nil, withCode(codeNotFound, "space %s is not known to this account", id)
+		return nil, withCode(codeNotSynced, "space %s is not known to this account", id)
 	}
 	st := a.sdk.Spaces().Status(id)
 	if !st.LastSyncedAt.IsZero() {

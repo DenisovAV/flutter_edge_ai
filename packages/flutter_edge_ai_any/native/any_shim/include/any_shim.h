@@ -64,7 +64,8 @@ typedef int32_t any_shim_status;
 #define ANY_SHIM_OK 0
 /* An argument is malformed: bad JSON, a dimension mismatch, an empty id. */
 #define ANY_SHIM_ERR_INVALID_ARGUMENT 1
-/* The space, object or file is not known on this device (yet). */
+/* The object, file or watch is not on this device. "Not here yet" is
+ * ANY_SHIM_ERR_NOT_SYNCED. */
 #define ANY_SHIM_ERR_NOT_FOUND 2
 /* The object existed and was deleted, here or on a peer. */
 #define ANY_SHIM_ERR_DELETED 3
@@ -96,6 +97,11 @@ typedef int32_t any_shim_status;
 #define ANY_SHIM_ERR_KEY_MISSING 14
 /* Retryable: the file system refused (permission, disk full). */
 #define ANY_SHIM_ERR_IO 15
+/* Retryable (since ABI 5): not on this device yet. A space the account
+ * does not know (a space list sync may bring it), RAG bundle definitions,
+ * their tombstones dataset or install root that have not synced, a type
+ * whose definitions have not synced. */
+#define ANY_SHIM_ERR_NOT_SYNCED 16
 
 /* No exported call blocks for long. A call that may wait on the network or
  * on a close is split into *_start, which returns an op handle at once,
@@ -238,7 +244,7 @@ any_shim_status any_shim_space_list_sync_start(uint64_t account,
 /* Makes the space available. The first call per space starts one detached
  * load (single-flight; only the account's close cancels it; a failed load
  * frees the slot). Op result: {"spaceId"}. Unknown to the account:
- * ANY_SHIM_ERR_NOT_FOUND. Other calls that take a space id return
+ * ANY_SHIM_ERR_NOT_SYNCED. Other calls that take a space id return
  * ANY_SHIM_ERR_PENDING while the load runs. */
 any_shim_status any_shim_space_resolve_start(uint64_t account,
                                              char *space_id,
@@ -249,7 +255,7 @@ any_shim_status any_shim_space_resolve_start(uint64_t account,
  *  "globalPeers","synced","total","lastSyncedAt":null|RFC3339,
  *  "everPeerSynced":bool,"createdHere":bool}.
  * everPeerSynced is persisted in the account state: set the first time a
- * peer sync of the space completed on this device. ANY_SHIM_ERR_NOT_FOUND
+ * peer sync of the space completed on this device. ANY_SHIM_ERR_NOT_SYNCED
  * for an id the account does not know. Also "stateSaveError":null|string:
  * the last save of the account state failed (cleared by a later save that
  * succeeds), so the persisted flags may be behind the reported ones. */
@@ -279,7 +285,7 @@ any_shim_status any_shim_space_sync_heads_start(uint64_t account,
  * (Bundles().Ensure); the caller runs its own gate first. A member
  * without write permission is ANY_SHIM_ERR_REFUSED with "read-only"; an
  * install on a derived root is ANY_SHIM_ERR_REFUSED; the winner's
- * definitions not synced yet is ANY_SHIM_ERR_NOT_FOUND. Property ids are
+ * definitions not synced yet is ANY_SHIM_ERR_NOT_SYNCED. Property ids are
  * the SDK's derived ones, so a loser's are known without reading it.
  * {"location":{…},"document":{…}} */
 any_shim_status any_shim_rag_bundles(uint64_t account, char *space_id,
@@ -334,7 +340,7 @@ any_shim_status any_shim_rag_merge(uint64_t account, char *space_id,
 /* target_json: {"id"} | {"create":{"type"}}
  * ops_json: [{"xkey","value"} | {"xkey","leaf","value"}]: $set of a
  * declared property, or of one leaf of an object-kind property (leaf:
- * [0-9a-z-]+). An xkey the type does not declare: ANY_SHIM_ERR_NOT_FOUND
+ * [0-9a-z-]+). An xkey the type does not declare: ANY_SHIM_ERR_NOT_SYNCED
  * while the type's definitions are not synced, else
  * ANY_SHIM_ERR_INVALID_ARGUMENT. Any SDK error or op rejection is non-OK:
  * a deleted object or record is ANY_SHIM_ERR_DELETED, anything else

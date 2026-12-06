@@ -570,6 +570,10 @@ final class AnySyncAccount {
         return AnySyncReadOnlyException._(e.message);
       case AnyShimStatus.timeout:
         return AnySyncException(e.message, retryable: true, cause: e);
+      case AnyShimStatus.notSynced:
+        // Not on this device yet; the call sites that know what was
+        // missing map it to AnySyncNotReadyException.
+        return AnySyncException(e.message, retryable: true, cause: e);
       default:
         return AnySyncException(
           '${e.operation}: ${e.message}',
@@ -577,6 +581,35 @@ final class AnySyncAccount {
           cause: e,
         );
     }
+  }
+
+  /// NOT_SYNCED ("not on this device yet", ABI 5) as retryable readiness
+  /// (D3-7), by its code alone: a space the account does not know (asked of
+  /// space_status, which answers locally), else definitions, a dataset or an
+  /// install root not synced here; with the native message and cause.
+  /// Anything else, NOT_FOUND included, is not readiness: null.
+  Future<AnySyncNotReadyException?> _notReadyFromNotSynced(
+    String spaceId,
+    AnySyncException e,
+  ) async {
+    final c = e.cause;
+    if (c is! AnyShimException || c.status != AnyShimStatus.notSynced) {
+      return null;
+    }
+    var unknown = false;
+    try {
+      await _rt.sdk(spaceStatusJob(spaceId));
+    } on AnyShimException catch (s) {
+      unknown = s.status == AnyShimStatus.notSynced;
+    }
+    return AnySyncNotReadyException._(
+      spaceId,
+      unknown
+          ? AnySyncNotReadyReason.unknownSpace
+          : AnySyncNotReadyReason.definitionsNotSynced,
+      c.message,
+      c,
+    );
   }
 
   /// BUSY says which in its message only: a lock another process holds, or
@@ -639,13 +672,15 @@ final class AnySyncAccount {
         await _sdk(spaceStatusJob(spaceId), spaceId: spaceId),
       );
     } on AnySyncException catch (e) {
-      throw _notFoundAsUnknown(e, spaceId);
+      throw _notSyncedAsUnknown(e, spaceId);
     }
   }
 
-  Object _notFoundAsUnknown(AnySyncException e, String spaceId) {
+  /// space_status and space_resolve answer NOT_SYNCED only for a space
+  /// the account does not know.
+  Object _notSyncedAsUnknown(AnySyncException e, String spaceId) {
     final c = e.cause;
-    if (c is AnyShimException && c.status == AnyShimStatus.notFound) {
+    if (c is AnyShimException && c.status == AnyShimStatus.notSynced) {
       return AnySyncNotReadyException._(
         spaceId,
         AnySyncNotReadyReason.unknownSpace,
@@ -821,7 +856,7 @@ final class AnySyncAccount {
         try {
           return await _sdk(job, spaceId: sid);
         } on AnySyncException catch (e) {
-          throw _notReadyFromNotFound(sid, e) ?? e;
+          throw await _notReadyFromNotSynced(sid, e) ?? e;
         }
       }
 
@@ -1224,7 +1259,7 @@ final class AnySyncAccount {
         spaceId: spaceId,
       );
     } on AnySyncException catch (e) {
-      throw _notFoundAsUnknown(e, spaceId);
+      throw _notSyncedAsUnknown(e, spaceId);
     }
     if (r == 'loading') {
       throw AnySyncNotReadyException._(

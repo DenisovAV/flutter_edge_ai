@@ -19,7 +19,10 @@ enum AnyShimStatus {
   busy(12),
   pending(13),
   keyMissing(14),
-  io(15);
+  io(15),
+
+  /// Not on this device yet (ABI 5): retryable.
+  notSynced(16);
 
   const AnyShimStatus(this.code);
   final int code;

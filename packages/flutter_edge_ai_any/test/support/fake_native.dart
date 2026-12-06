@@ -144,7 +144,7 @@ final class FakeDevice {
   FakeSpace space(String id) {
     final s = spaces[id];
     if (s == null) {
-      throw _err('fake', AnyShimStatus.notFound, 'space $id is not known');
+      throw _err('fake', AnyShimStatus.notSynced, 'space $id is not known');
     }
     return s;
   }
@@ -711,7 +711,7 @@ final class FakeSdk implements AnySdk {
       if (ensureIndexNotSynced) {
         throw _err(
           'any_shim_rag_bundles',
-          AnyShimStatus.notFound,
+          AnyShimStatus.notSynced,
           'bundle x: the definitions have not synced here: the space\'s index '
               'did not converge',
         );
@@ -801,7 +801,7 @@ final class FakeSdk implements AnySdk {
     if (manifestsNotSynced) {
       throw _err(
         'any_shim_rag_manifests',
-        AnyShimStatus.notFound,
+        AnyShimStatus.notSynced,
         'bundle x: the definitions of r have not synced here',
       );
     }
@@ -1139,7 +1139,7 @@ final class FakeSdk implements AnySdk {
       obj = o;
     } else if (target['create'] != null) {
       final type = (target['create']! as Map)['type'] as String;
-      if (!s.definitions) throw _err(op, AnyShimStatus.notFound, 'type');
+      if (!s.definitions) throw _err(op, AnyShimStatus.notSynced, 'type');
       final id = nextObjectId ?? network.newObjectId();
       nextObjectId = null;
       obj = FakeObject(id, type);

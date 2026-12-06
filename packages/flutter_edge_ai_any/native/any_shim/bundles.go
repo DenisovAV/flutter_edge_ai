@@ -157,7 +157,7 @@ func computedIds(rootId string, xkeys []string, withTombs bool) bundleIds {
 }
 
 // readBundleIds checks the winner's definitions are here and as declared:
-// missing definitions are ANY_SHIM_ERR_NOT_FOUND (not synced yet); a
+// missing definitions are ANY_SHIM_ERR_NOT_SYNCED (not here yet); a
 // definition of another kind, or one removed, is ANY_SHIM_ERR_REFUSED.
 // The ids are the computed ones, which a live definition must carry.
 func readBundleIds(ctx context.Context, sp space.Space, req space.EnsureBundleRequest, root string, withTombs bool) (bundleIds, error) {
@@ -173,7 +173,7 @@ func readBundleIds(ctx context.Context, sp space.Space, req space.EnsureBundleRe
 		return out, fmt.Errorf("bundle %s: properties of %s: %w", req.Id, root, err)
 	}
 	if len(props) == 0 {
-		return out, withCode(codeNotFound, "bundle %s: the definitions of %s have not synced here", req.Id, root)
+		return out, withCode(codeNotSynced, "bundle %s: the definitions of %s have not synced here", req.Id, root)
 	}
 	byId := map[string]space.PropertyDef{}
 	for _, p := range props {
@@ -205,7 +205,7 @@ func readBundleIds(ctx context.Context, sp space.Space, req space.EnsureBundleRe
 			}
 		}
 		if !found {
-			return out, withCode(codeNotFound, "bundle %s: dataset %q has not synced here", req.Id, tombstonesDatasetKey)
+			return out, withCode(codeNotSynced, "bundle %s: dataset %q has not synced here", req.Id, tombstonesDatasetKey)
 		}
 	}
 	return out, nil
@@ -252,7 +252,7 @@ func ragBundle(ctx context.Context, sp space.Space, req space.EnsureBundleReques
 		case errors.Is(werr, context.DeadlineExceeded) && ctx.Err() == nil:
 			// Installing now could fork a bundle a peer installed that has
 			// not reached this device's index yet.
-			return installedBundle{}, withCode(codeNotFound, "bundle %s: the definitions have not synced here: the space's index did not converge in %v; retry", req.Id, waitIndexForEnsure)
+			return installedBundle{}, withCode(codeNotSynced, "bundle %s: the definitions have not synced here: the space's index did not converge in %v; retry", req.Id, waitIndexForEnsure)
 		default:
 			return installedBundle{}, fmt.Errorf("bundle %s: waiting for the space's index: %w", req.Id, werr)
 		}
@@ -263,7 +263,7 @@ func ragBundle(ctx context.Context, sp space.Space, req space.EnsureBundleReques
 	} else if err != nil && !errors.Is(err, space.ErrBundleRootNotSynced) {
 		return installedBundle{}, err
 	} else if errors.Is(err, space.ErrBundleRootNotSynced) {
-		return installedBundle{}, withCode(codeNotFound, "bundle %s: the install root has not synced here", req.Id)
+		return installedBundle{}, withCode(codeNotSynced, "bundle %s: the install root has not synced here", req.Id)
 	}
 	if b.Derived {
 		return installedBundle{}, withCode(codeRefused, "bundle %s is installed on a derived root %s: this build installs on created roots only", req.Id, b.RootId)

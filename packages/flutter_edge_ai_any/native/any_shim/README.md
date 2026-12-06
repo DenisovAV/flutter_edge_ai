@@ -105,7 +105,7 @@ whose save failed is OK with `stateSaveError` (the space exists).
 **Spaces load once.** The first call that needs a space starts one
 detached `Spaces().Get` on the account's context (single-flight per space;
 a failed load frees the slot; an unknown id fails at once as
-`ERR_NOT_FOUND`). A call that needs the space waits for it at most
+`ERR_NOT_SYNCED`). A call that needs the space waits for it at most
 150 ms, then answers `ERR_PENDING`; `space_resolve_start` is the wait.
 
 **RAG bundles.** `rag_bundles(ensure)` declares
@@ -158,8 +158,8 @@ key: bundle v2 cannot compact them either.
 **Frozen at `native-any-v0.2.0`:** ABI 2 and the `/v1` bundles. ABI 3
 (`native-any-v0.3.0`, a merge that kept loser roots and a merge mark) was
 never used by a published package; ABI 4 (`native-any-v0.8.3`) resolves
-losers; ABI 5 (`native-any-v0.8.3-a`) adds the discovery fields of
-`account_info`. All three read the `/v2` bundles and refuse `/v1`
+losers; ABI 5 (`native-any-v0.8.3-a`) adds `ERR_NOT_SYNCED` and the
+discovery fields of `account_info`. All three read the `/v2` bundles and refuse `/v1`
 locations: 0.1 locations are refused, not migrated.
 
 **Local index.** One any-store file per location: `meta` (format,
@@ -201,8 +201,9 @@ any-store source by `TestAnystoreFullTextIsCurrent`). The index lock is
 **Status codes.** 0 OK, 1 INVALID_ARGUMENT, 2 NOT_FOUND, 3 DELETED,
 4 CLOSED, 5 TIMEOUT, 6 REFUSED, 7 INTERNAL, 8 PANIC, 9 CONFLICT,
 10 CORRUPT, 11 KEY_MISMATCH, 12 BUSY (retry), 13 PENDING (op not
-finished, or space loading), 14 KEY_MISSING (retry), 15 IO (retry). A
-caller maps a code it does not know to INTERNAL.
+finished, or space loading), 14 KEY_MISSING (retry), 15 IO (retry),
+16 NOT_SYNCED (retry: not on this device yet; since ABI 5). A caller maps
+a code it does not know to INTERNAL.
 
 ## Testing
 

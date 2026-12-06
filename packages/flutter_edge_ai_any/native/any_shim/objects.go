@@ -230,7 +230,7 @@ func parsePatch(targetJSON, opsJSON string) (patchTarget, []patchOp, error) {
 }
 
 // resolveOps maps each op's XKey to the type's property id. An XKey the
-// type does not declare is NOT_FOUND while the type has no definitions
+// type does not declare is NOT_SYNCED while the type has no definitions
 // here (they have not synced), INVALID_ARGUMENT otherwise.
 func resolveOps(ctx context.Context, sp space.Space, typeId string, ops []patchOp) ([]resolvedOp, error) {
 	if len(ops) == 0 {
@@ -245,7 +245,7 @@ func resolveOps(ctx context.Context, sp space.Space, typeId string, ops []patchO
 		p, ok := props[o.XKey]
 		if !ok {
 			if !synced {
-				return nil, withCode(codeNotFound, "the definitions of type %s have not synced here (property %q)", typeId, o.XKey)
+				return nil, withCode(codeNotSynced, "the definitions of type %s have not synced here (property %q)", typeId, o.XKey)
 			}
 			removed, err := declaredByOurBundle(ctx, sp, typeId, o.XKey)
 			if err != nil {

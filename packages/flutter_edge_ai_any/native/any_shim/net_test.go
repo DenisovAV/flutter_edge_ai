@@ -145,7 +145,7 @@ func TestTwoDevicesOverLAN(t *testing.T) {
 			bIds = idsOf(t, r)
 			break
 		}
-		if (err != nil && codeOf(err) != codeNotFound) || time.Since(t0) > 5*time.Minute {
+		if (err != nil && codeOf(err) != codeNotSynced) || time.Since(t0) > 5*time.Minute {
 			t.Fatalf("rag_bundles on B: %v", err)
 		}
 		time.Sleep(200 * time.Millisecond)

@@ -429,7 +429,7 @@ void main() {
   });
 
   group('D15 error mapping', () {
-    test('NOT_FOUND from object_patch is definitionsNotSynced', () async {
+    test('NOT_SYNCED from object_patch is definitionsNotSynced', () async {
       final a = await w.open('a');
       final s = await a.createSpace('s');
       final i = await openVectors(
@@ -438,7 +438,7 @@ void main() {
       );
       final sdk = w.runtimeOf('a').sdkImpl;
       sdk.failPatch = (t, ops) => t['create'] != null;
-      sdk.failPatchStatus = AnyShimStatus.notFound;
+      sdk.failPatchStatus = AnyShimStatus.notSynced;
       sdk.failPatchMessage =
           'the definitions of type docroot have not synced here (property "doc")';
       await expectLater(
@@ -452,6 +452,7 @@ void main() {
         ),
       );
       // An object that is not here is not a readiness question (D-R12).
+      sdk.failPatchStatus = AnyShimStatus.notFound;
       sdk.failPatchMessage = 'object docroot is not here';
       await expectLater(
         i.addVector(id: 'z', embedding: [1, 0, 0, 0], content: 'Z'),

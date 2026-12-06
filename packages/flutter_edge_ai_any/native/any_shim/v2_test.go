@@ -809,7 +809,7 @@ func TestRagMergeMoveDocument(t *testing.T) {
 }
 
 // The SDK's index gate before an install: a deadline is "not synced"
-// (NOT_FOUND, retryable for the Dart side) and installs nothing; any other
+// (NOT_SYNCED, retryable for the Dart side) and installs nothing; any other
 // error is returned as it is, never swallowed.
 func TestRagBundlesWaitIndexGate(t *testing.T) {
 	a := openOffline(t)
@@ -822,12 +822,12 @@ func TestRagBundlesWaitIndexGate(t *testing.T) {
 		return ctx.Err()
 	}
 	_, err := a.ragBundles(sid, true)
-	if codeOf(err) != codeNotFound || !strings.Contains(err.Error(), "have not synced") {
-		t.Fatalf("a deadline: %v, want NOT_FOUND not synced", err)
+	if codeOf(err) != codeNotSynced {
+		t.Fatalf("a deadline: %v, want NOT_SYNCED", err)
 	}
 	waitIndexSyncedHook = func(context.Context, space.Space) error { return errors.New("injected") }
 	_, err = a.ragBundles(sid, true)
-	if err == nil || codeOf(err) == codeNotFound || !strings.Contains(err.Error(), "injected") {
+	if err == nil || codeOf(err) == codeNotSynced || !strings.Contains(err.Error(), "injected") {
 		t.Fatalf("another error: %v, want it returned", err)
 	}
 	r, err := a.ragBundles(sid, false)

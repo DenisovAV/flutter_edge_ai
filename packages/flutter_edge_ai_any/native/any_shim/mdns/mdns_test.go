@@ -423,20 +423,22 @@ func TestInterfaceChange(t *testing.T) {
 	}
 }
 
-// With only the PTR heard, the browser resolves the SRV with a QU query
-// from an ephemeral socket; the responder answers such a query unicast to
-// that socket, and the browser completes the peer from the answer.
-func TestQUResolveFromEphemeral(t *testing.T) {
+// With only the PTR heard, the browser asks for the SRV from its group
+// socket (port 5353, QM): the answer comes back by multicast with the full
+// TTL, never a legacy unicast one capped at 10 s that would flap the peer
+// found and lost.
+func TestResolveFromGroupSocket(t *testing.T) {
 	n := newFakeNet()
 	a := n.host("A", wifi(3, "192.168.1.10"))
 	b := n.host("B", wifi(5, "192.168.1.20"))
-	// A's multicast answers lose everything but the PTR.
+	// A's announcements and PTR answers lose everything but the PTR; its
+	// answers to an SRV query go through whole.
 	n.edit = func(from *fakeHost, dst *net.UDPAddr, p []byte) []byte {
 		if from != a || !dst.IP.Equal(Group) {
 			return p
 		}
 		m := &dns.Msg{}
-		if m.Unpack(p) != nil || !m.Response {
+		if m.Unpack(p) != nil || !m.Response || !slices.ContainsFunc(m.Answer, func(rr dns.RR) bool { _, ok := rr.(*dns.PTR); return ok }) {
 			return p
 		}
 		var keep []dns.RR
@@ -452,37 +454,29 @@ func TestQUResolveFromEphemeral(t *testing.T) {
 	run(t, func(ctx context.Context) error { return a.driver(nil).Announce(ctx, "peerA", svcType, 4242) })
 	var w watch
 	run(t, func(ctx context.Context) error { return b.driver(nil).Browse(ctx, svcType, w.found, w.lost) })
-	waitFor(t, "found", 2*time.Second, func() bool { return w.has("found peerA 192.168.1.20:4242") || w.has("found peerA 192.168.1.10:4242") })
-	if !w.has("found peerA 192.168.1.10:4242") {
-		t.Fatalf("events %v", w.all())
+	waitFor(t, "found", 2*time.Second, func() bool { return w.has("found peerA 192.168.1.10:4242") })
+	srvQ := n.sentBy("B", func(s sent) bool { return !s.msg.Response && s.msg.Question[0].Qtype == dns.TypeSRV })
+	if len(srvQ) == 0 {
+		t.Fatal("no SRV query")
 	}
-	qu := n.sentBy("B", func(s sent) bool {
-		return !s.msg.Response && s.msg.Question[0].Qclass&unicastQU != 0
+	for _, q := range n.sentBy("B", func(s sent) bool { return !s.msg.Response }) {
+		if q.src.Port != Port || q.msg.Question[0].Qclass != dns.ClassINET {
+			t.Fatalf("query from port %d, class %#x: every query goes QM from 5353", q.src.Port, q.msg.Question[0].Qclass)
+		}
+	}
+	if uni := n.sentBy("A", func(s sent) bool { return s.msg.Response && !s.dst.IP.Equal(Group) }); len(uni) != 0 {
+		t.Fatalf("%d unicast answers", len(uni))
+	}
+	srvA := n.sentBy("A", func(s sent) bool {
+		return s.msg.Response && len(s.msg.Answer) > 0 && s.msg.Answer[0].Header().Rrtype == dns.TypeSRV
 	})
-	if len(qu) == 0 {
-		t.Fatal("no QU query")
+	if len(srvA) == 0 || srvA[0].msg.Answer[0].Header().Ttl != fastTiming().TTL {
+		t.Fatalf("SRV answers %v: want a multicast one with the full TTL", srvA)
 	}
-	for _, q := range qu {
-		if q.src.Port == Port {
-			t.Fatalf("QU query from port %d: QU goes from an ephemeral socket only", q.src.Port)
-		}
-	}
-	for _, q := range n.sentBy("B", func(s sent) bool { return !s.msg.Response && s.src.Port == Port }) {
-		if q.msg.Question[0].Qclass&unicastQU != 0 {
-			t.Fatal("QU query from 5353")
-		}
-	}
-	uni := n.sentBy("A", func(s sent) bool { return s.msg.Response && !s.dst.IP.Equal(Group) })
-	if len(uni) == 0 || uni[0].dst.Port == Port {
-		t.Fatalf("no unicast answer to the ephemeral port: %v", uni)
-	}
-	if !slices.ContainsFunc(qu, func(q sent) bool { return q.msg.Id == uni[0].msg.Id }) {
-		t.Fatalf("legacy answer id %d matches no QU query", uni[0].msg.Id)
-	}
-	for _, rr := range records(uni[0]) {
-		if rr.Header().Ttl > legacyTTL {
-			t.Fatalf("legacy answer TTL %d", rr.Header().Ttl)
-		}
+	// Found once, never lost while A runs (TTL 120 units = 1.2 s here).
+	time.Sleep(1500 * time.Millisecond)
+	if got := w.all(); len(got) != 1 {
+		t.Fatalf("events %v", got)
 	}
 }
 
@@ -756,7 +750,7 @@ func TestLegacyAnswerOnlyOnLink(t *testing.T) {
 	off := n.host("OFF", fakeIface{iface(6, "wlan0", "203.0.113.5"), "lan"}) // same link, other subnet
 	run(t, func(ctx context.Context) error { return a.driver(nil).Announce(ctx, "peerA", svcType, 4242) })
 	time.Sleep(200 * time.Millisecond) // announcements done
-	q, _ := query(77, serviceFQDN(svcType), dns.TypePTR, false)
+	q, _ := query(77, serviceFQDN(svcType), dns.TypePTR)
 	for _, h := range []*fakeHost{off, on} {
 		c := h.open(0)
 		f := h.ifaces[0]
@@ -901,4 +895,78 @@ func TestDriverReportsErrors(t *testing.T) {
 	stop := run(t, func(ctx context.Context) error { return d.Announce(ctx, strings.Repeat("p", 70), svcType, 1) })
 	waitFor(t, "pack failure", time.Second, func() bool { return strings.Contains(strings.Join(got(), "\n"), "announcement of") })
 	_ = stop()
+}
+
+// Port 5353 held by a responder that does not share it (Android 12-13's
+// mdnsd binds it with SO_REUSEPORT only): the browser runs browse-only
+// from an ephemeral port with legacy queries, finds the peer from the
+// unicast answers and keeps it although their TTL is at most 10; the
+// responder is off and says so, without ending the session, and comes
+// back once the port is free.
+func TestBrowseOnlyWhenPortHeld(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	inUse := &net.OpError{Op: "listen", Net: "udp4", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)}
+	b.setGroupErr(inUse)
+	var mu sync.Mutex
+	var states []string
+	cfg := Config{Table: b.table, Open: b.group(), OpenEphemeral: b.ephemeral(), Timing: fastTiming(),
+		Responder: func(off error) {
+			mu.Lock()
+			defer mu.Unlock()
+			s := "on"
+			if off != nil {
+				s = off.Error()
+			}
+			if len(states) == 0 || states[len(states)-1] != s {
+				states = append(states, s)
+			}
+		}}
+	last := func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), states...) }
+
+	run(t, func(ctx context.Context) error { return a.driver(nil).Announce(ctx, "peerA", svcType, 4242) })
+	bd := newDriver(cfg)
+	annDone := make(chan error, 1)
+	stopAnn := run(t, func(ctx context.Context) error {
+		err := bd.Announce(ctx, "peerB", svcType, 4243)
+		annDone <- err
+		return err
+	})
+	var w watch
+	run(t, func(ctx context.Context) error { return bd.Browse(ctx, svcType, w.found, w.lost) })
+	waitFor(t, "found over legacy queries", 2*time.Second, func() bool { return w.has("found peerA 192.168.1.10:4242") })
+	// Ten legacy TTLs (100 ms each here): refreshed, never lost.
+	time.Sleep(time.Second)
+	if got := w.all(); len(got) != 1 {
+		t.Fatalf("events %v: legacy TTLs flap the peer", got)
+	}
+	for _, q := range n.sentBy("B", func(s sent) bool { return !s.msg.Response }) {
+		if q.src.Port == Port {
+			t.Fatal("a query from 5353 while the port is held")
+		}
+	}
+	uni := n.sentBy("A", func(s sent) bool { return s.msg.Response && s.dst.Port != Port })
+	if len(uni) == 0 {
+		t.Fatal("no unicast (legacy) answer")
+	}
+	if got := last(); len(got) != 1 || got[0] != ErrPortHeld.Error() {
+		t.Fatalf("responder states %v", got)
+	}
+	select {
+	case err := <-annDone:
+		t.Fatalf("Announce returned (%v): it must keep the session", err)
+	default:
+	}
+	if r := n.sentBy("B", isResponse); len(r) != 0 {
+		t.Fatalf("B answered %d times without a responder", len(r))
+	}
+
+	// The port is free again: the responder comes back within a poll.
+	b.setGroupErr(nil)
+	waitFor(t, "responder back", time.Second, func() bool { g := last(); return len(g) == 2 && g[1] == "on" })
+	waitFor(t, "B announces", time.Second, func() bool { return len(n.sentBy("B", isResponse)) > 0 })
+	if err := stopAnn(); err != nil {
+		t.Fatal(err)
+	}
 }

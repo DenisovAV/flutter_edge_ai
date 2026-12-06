@@ -2,11 +2,13 @@ package mdns
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/miekg/dns"
@@ -57,28 +59,31 @@ type browseState struct {
 // a peer once its PTR, SRV and A records are all held, and again when its
 // addresses change; lost gets it on a goodbye or when a record expires.
 // The browser queries with backoff (1 s doubling to 60 s), refreshes each
-// record at 80% of its TTL, and resolves an incomplete instance with a QU
-// query from an ephemeral socket.
+// record at 80% of its TTL, and asks for the SRV or A an incomplete
+// instance lacks. Every query goes from the group socket (port 5353), so
+// the answers come back by multicast with their full TTL.
+//
+// When port 5353 is held by a responder that does not share it
+// (EADDRINUSE: Android 12-13's mdnsd binds it with SO_REUSEPORT only), the
+// browser runs browse-only from an ephemeral socket (Config.OpenEphemeral):
+// its queries are legacy ones (RFC 6762 §6.7), answered by unicast to that
+// socket with TTLs of at most 10 s, which the 80% refresh renews. Peers
+// found so dial this device, and the far side learns its address from the
+// connection, so one-way discovery still pairs the two.
 func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peerId string, addrs []string), lost func(peerId string)) error {
 	c, set, err := d.open()
+	jc := c // the socket whose memberships follow the table
+	if errors.Is(err, syscall.EADDRINUSE) && d.cfg.OpenEphemeral != nil {
+		d.logf("mdns: port 5353 is held by another mDNS responder: browsing from an ephemeral port")
+		c, set, err = d.openLegacy()
+		jc = noGroup{c}
+	}
 	if err != nil {
 		return err
 	}
 	pkts := make(chan packet, 32)
-	r := startReader(c, false, pkts)
+	r := startReader(c, pkts)
 	defer r.stop()
-	var eph PacketConn
-	var ephErr <-chan error
-	if d.cfg.OpenEphemeral != nil {
-		if e, err := d.cfg.OpenEphemeral(); err != nil {
-			d.logf("mdns: ephemeral socket: %v (no QU queries)", err)
-		} else {
-			eph = e
-			er := startReader(e, true, pkts)
-			defer er.stop()
-			ephErr = er.err
-		}
-	}
 
 	t := d.cfg.Timing
 	st := &browseState{
@@ -91,16 +96,13 @@ func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peer
 	}
 	backoff := t.QueryMin
 	nextQuery := time.Now()
-	ask := func(conn PacketConn, name string, qt uint16, qu bool) {
-		if conn == nil {
-			return
-		}
-		b, err := query(d.newQueryID(), name, qt, qu)
+	ask := func(name string, qt uint16) {
+		b, err := query(d.newQueryID(), name, qt)
 		if err != nil {
 			d.fail(fmt.Errorf("query for %s: %w", name, err))
 			return
 		}
-		_ = d.send(conn, b, set.list(), GroupAddr())
+		_ = d.send(c, b, set.list(), GroupAddr())
 	}
 
 	tick := time.NewTicker(t.Tick)
@@ -113,9 +115,6 @@ func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peer
 			return nil
 		case err := <-r.err:
 			return err
-		case err := <-ephErr:
-			d.logf("mdns: ephemeral socket: %v", err)
-			ephErr, eph = nil, nil
 		case p := <-pkts:
 			if !set.isOwn(p.src) {
 				d.cfg.Stats.rxFromOthers.Add(1)
@@ -128,18 +127,18 @@ func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peer
 				d.reconcile(st, found, lost)
 			}
 			if !now.Before(nextQuery) {
-				ask(c, st.svc, dns.TypePTR, false)
+				ask(st.svc, dns.TypePTR)
 				nextQuery = now.Add(backoff)
 				backoff = min(backoff*2, t.QueryMax)
 			}
 			for _, q := range st.refreshes(now) {
-				ask(c, q.name, q.qtype, false)
+				ask(q.name, q.qtype)
 			}
 			for _, q := range st.incomplete(now, t.Resolve) {
-				ask(eph, q.name, q.qtype, true)
+				ask(q.name, q.qtype)
 			}
 		case <-poll.C:
-			gone, fresh := d.poll(c, set)
+			gone, fresh := d.poll(jc, set)
 			if len(gone) > 0 || len(fresh) > 0 {
 				// A new network: browse it from the start.
 				backoff = t.QueryMin
@@ -446,8 +445,8 @@ func (st *browseState) refreshes(now time.Time) []question {
 	return out
 }
 
-// incomplete returns QU queries for instances whose SRV or A is missing,
-// at most one per name per gap.
+// incomplete returns queries for the SRV or A an instance is missing, at
+// most one per name per gap.
 func (st *browseState) incomplete(now time.Time, gap time.Duration) []question {
 	var out []question
 	for k, last := range st.resolved {

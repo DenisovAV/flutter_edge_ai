@@ -65,8 +65,9 @@ func (s *Stats) RxFromOthers() int64 { return s.rxFromOthers.Load() }
 type Config struct {
 	// Table reads the interface table (getifaddrs on Android).
 	Table func() ([]Iface, error)
-	// Open opens the group socket; OpenEphemeral the QU socket (may be
-	// nil: no QU queries then).
+	// Open opens the group socket. OpenEphemeral opens the socket of
+	// browse-only mode, used when the group socket's port is held
+	// (EADDRINUSE); nil: Browse fails then.
 	Open, OpenEphemeral Opener
 	Timing              Timing
 	// Stats, when set, receives the browsers' counters.
@@ -78,6 +79,10 @@ type Config struct {
 	// packet it could not build (each is logged through Logf too). The
 	// errors Browse and Announce end with are returned, not passed here.
 	Error func(err error)
+	// Responder, when set, is told by each Announce whether it answers:
+	// ErrPortHeld while port 5353 is held by another responder (the
+	// driver then only browses), nil once its socket is open.
+	Responder func(off error)
 }
 
 // Driver is one SDK instance's responder and browser. Announce and Browse
@@ -237,7 +242,6 @@ type packet struct {
 	b       []byte
 	ifIndex int
 	src     *net.UDPAddr
-	eph     bool // read on the ephemeral (QU) socket
 }
 
 // reader reads c until it is closed; stop closes it and waits.
@@ -248,7 +252,7 @@ type reader struct {
 	wg   sync.WaitGroup
 }
 
-func startReader(c PacketConn, eph bool, out chan<- packet) *reader {
+func startReader(c PacketConn, out chan<- packet) *reader {
 	r := &reader{c: c, done: make(chan struct{}), err: make(chan error, 1)}
 	r.wg.Add(1)
 	go func() {
@@ -264,7 +268,7 @@ func startReader(c PacketConn, eph bool, out chan<- packet) *reader {
 				}
 				return
 			}
-			p := packet{b: append([]byte(nil), buf[:n]...), ifIndex: idx, src: src, eph: eph}
+			p := packet{b: append([]byte(nil), buf[:n]...), ifIndex: idx, src: src}
 			select {
 			case out <- p:
 			case <-r.done:
@@ -373,6 +377,36 @@ func (d *Driver) open() (PacketConn, *ifaceSet, error) {
 	}
 	return c, set, nil
 }
+
+// openLegacy opens the ephemeral socket of browse-only mode: it joins no
+// group (multicast to 5353 never reaches its port), and its set lists the
+// usable interfaces its queries go out of.
+func (d *Driver) openLegacy() (PacketConn, *ifaceSet, error) {
+	table, err := d.cfg.Table()
+	if err != nil {
+		return nil, nil, fmt.Errorf("interface table: %w", err)
+	}
+	if len(Usable(table)) == 0 {
+		return nil, nil, ErrNoInterfaces
+	}
+	c, err := d.cfg.OpenEphemeral()
+	if err != nil {
+		return nil, nil, err
+	}
+	if w, ok := c.(interface{ OpenWarning() error }); ok && w.OpenWarning() != nil {
+		d.fail(w.OpenWarning())
+	}
+	set := &ifaceSet{byIndex: map[int]Iface{}}
+	_, _, _ = set.update(noGroup{c}, table, d)
+	return c, set, nil
+}
+
+// noGroup is a socket that joins nothing: the ephemeral socket's set
+// tracks the interfaces without memberships.
+type noGroup struct{ PacketConn }
+
+func (noGroup) JoinGroup(Iface) error  { return nil }
+func (noGroup) LeaveGroup(Iface) error { return nil }
 
 // ErrNoInterfaces means the table has no usable interface.
 var ErrNoInterfaces = errors.New("no usable multicast interface with IPv4")

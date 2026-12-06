@@ -129,15 +129,13 @@ func response(answers, extra []dns.RR) ([]byte, error) {
 	return m.Pack()
 }
 
-// query builds a query with the given id for one name and type.
-func query(id uint16, name string, t uint16, qu bool) ([]byte, error) {
+// query builds a QM query (multicast answer asked) with the given id for
+// one name and type. Never QU: from port 5353 a unicast answer would reach
+// whichever socket on this device shares the port, not necessarily ours.
+func query(id uint16, name string, t uint16) ([]byte, error) {
 	m := &dns.Msg{}
 	m.Id = id
-	class := uint16(dns.ClassINET)
-	if qu {
-		class |= unicastQU
-	}
-	m.Question = []dns.Question{{Name: name, Qtype: t, Qclass: class}}
+	m.Question = []dns.Question{{Name: name, Qtype: t, Qclass: dns.ClassINET}}
 	return m.Pack()
 }
 

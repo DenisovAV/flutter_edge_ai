@@ -53,7 +53,7 @@ func Probe(table func() ([]Iface, error), open Opener) (Verdict, error) {
 		return verdictOf(err), err
 	}
 	defer c.Close()
-	q, err := query(0, probeName, dns.TypeA, false)
+	q, err := query(0, probeName, dns.TypeA)
 	if err != nil {
 		return Possible, err
 	}

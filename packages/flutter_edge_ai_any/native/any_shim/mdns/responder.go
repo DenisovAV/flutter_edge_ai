@@ -2,12 +2,24 @@ package mdns
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
+	"syscall"
 	"time"
 
 	"github.com/miekg/dns"
 )
+
+// ErrPortHeld is what Config.Responder gets while Announce cannot bind
+// port 5353: another mDNS responder holds it without sharing it.
+var ErrPortHeld = errors.New("responder off: port 5353 is held by another mDNS responder")
+
+func (d *Driver) responder(off error) {
+	if d.cfg.Responder != nil {
+		d.cfg.Responder(off)
+	}
+}
 
 // legacyTTL caps the TTL of a unicast answer to a legacy (non-5353)
 // query (RFC 6762 §6.7).
@@ -18,16 +30,31 @@ const legacyTTL = 10
 // of each interface, until ctx is done. It announces three times on start
 // and whenever the interfaces change, answers queries, and sends a goodbye
 // (TTL 0) for every record when it stops or an interface goes away.
+//
+// When port 5353 is held by a responder that does not share it
+// (EADDRINUSE), Announce runs without a responder: it reports that through
+// Config.Responder, tries the port again every Poll, and returns only when
+// ctx is done, so the session (and its browse-only browser) goes on.
 func (d *Driver) Announce(ctx context.Context, peerId, serviceType string, port int) error {
 	s := newService(peerId, serviceType, port)
 	c, set, err := d.open()
+	for errors.Is(err, syscall.EADDRINUSE) {
+		d.responder(ErrPortHeld)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(d.cfg.Timing.Poll):
+		}
+		c, set, err = d.open()
+	}
 	if err != nil {
 		return err
 	}
+	d.responder(nil)
 	d.addOwnInstance(s)
 	defer d.removeOwnInstance(s)
 	pkts := make(chan packet, 16)
-	r := startReader(c, false, pkts)
+	r := startReader(c, pkts)
 	defer r.stop()
 
 	t := d.cfg.Timing

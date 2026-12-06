@@ -42,6 +42,8 @@ type fakeHost struct {
 	ifaces   []fakeIface
 	nextPort int
 	tableErr error
+	// groupErr, when set, refuses the group socket (5353 held elsewhere).
+	groupErr error
 }
 
 func newFakeNet() *fakeNet { return &fakeNet{} }
@@ -105,7 +107,23 @@ func (h *fakeHost) open(port int) *fakeConn {
 	return c
 }
 
-func (h *fakeHost) group() Opener { return func() (PacketConn, error) { return h.open(Port), nil } }
+func (h *fakeHost) group() Opener {
+	return func() (PacketConn, error) {
+		h.net.mu.Lock()
+		err := h.groupErr
+		h.net.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return h.open(Port), nil
+	}
+}
+
+func (h *fakeHost) setGroupErr(err error) {
+	h.net.mu.Lock()
+	h.groupErr = err
+	h.net.mu.Unlock()
+}
 func (h *fakeHost) ephemeral() Opener {
 	return func() (PacketConn, error) { return h.open(0), nil }
 }

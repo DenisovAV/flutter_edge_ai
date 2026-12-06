@@ -33,11 +33,22 @@ const runtimePackage = 'litertlm_dart';
 
 /// The litertlm_dart constraint in [pubspec]'s dependencies, or null when it
 /// is missing or not a version constraint.
-VersionConstraint? litertlmDartConstraint(Map<Object?, Object?> pubspec) {
-  final dep = (pubspec['dependencies'] as Map?)?[runtimePackage];
-  if (dep is! String) return null;
+VersionConstraint? litertlmDartConstraint(Map<Object?, Object?> pubspec) =>
+    dependencyConstraint((pubspec['dependencies'] as Map?)?[runtimePackage]);
+
+/// The version constraint of one pubspec dependency: its string, or the
+/// `version` of a hosted map (`{hosted: ..., version: ...}`). Null for any
+/// other form (path, git, a hosted map without a version) or one that does
+/// not parse.
+VersionConstraint? dependencyConstraint(Object? dep) {
+  final text = switch (dep) {
+    final String s => s,
+    final Map m when m['version'] is String => m['version'] as String,
+    _ => null,
+  };
+  if (text == null) return null;
   try {
-    return VersionConstraint.parse(dep);
+    return VersionConstraint.parse(text);
   } on FormatException {
     return null;
   }
@@ -433,14 +444,9 @@ Future<List<String>> pubCheck(
               as Map?)?[adapterPackage];
       final pinnedAdapter = pin.packages[adapterPackage];
       if (package != adapterPackage &&
-          adapterDep is String &&
+          adapterDep != null &&
           pinnedAdapter != null) {
-        VersionConstraint? allowed;
-        try {
-          allowed = VersionConstraint.parse(adapterDep);
-        } on FormatException {
-          allowed = null;
-        }
+        final allowed = dependencyConstraint(adapterDep);
         if (allowed == null || !allowed.allows(Version.parse(pinnedAdapter))) {
           out.add(
             '$package ${latest['version']} on pub.dev allows $adapterPackage '

@@ -365,6 +365,31 @@ void main() {
         contains('allows $adapterPackage >=1.0.0 <1.2.3, not the pinned 1.2.3'),
       ]);
       speechPubspec = {
+        'dependencies': {
+          adapterPackage: {
+            'hosted': 'https://pub.dev',
+            'version': '>=1.0.0 <1.2.3',
+          },
+        },
+      };
+      expect(await pubCheck(_pin(), base: base()), [
+        contains('not the pinned 1.2.3'),
+      ]);
+      speechPubspec = {
+        'dependencies': {
+          adapterPackage: {'hosted': 'https://pub.dev', 'version': '^1.2.0'},
+        },
+      };
+      expect(await pubCheck(_pin(), base: base()), isEmpty);
+      speechPubspec = {
+        'dependencies': {
+          adapterPackage: {'git': 'https://example.com/a.git'},
+        },
+      };
+      expect(await pubCheck(_pin(), base: base()), [
+        contains('not the pinned 1.2.3'),
+      ]);
+      speechPubspec = {
         'dependencies': {adapterPackage: '^1.2.0'},
       };
       expect(await pubCheck(_pin(), base: base()), isEmpty);

@@ -124,9 +124,9 @@ Optional on any variant:
 A variant's getter is public API of its package: an app that names
 `LiteRtLmModels.gemma4E2bIt.npuSm8750` breaks at compile time if it goes.
 So a variant that a release has shipped is never deleted or renamed: one
-that must stop being offered is withheld (`withhold`, or `withhold_backends`
-for a backend), which keeps its getter, marks it `@Deprecated` and empties
-its `backendsHere`. `check` refuses a release snapshot under `published/`
+that must stop being offered is withheld. `withhold` keeps its getter, marks
+it `@Deprecated` and empties its `backendsHere`; `withhold_backends` keeps the
+getter as it is and drops only those backends from `backendsHere`. `check` refuses a release snapshot under `published/`
 whose variant is gone, and a package whose CHANGELOG has released a catalog
 without a `published/` snapshot for that version.
 

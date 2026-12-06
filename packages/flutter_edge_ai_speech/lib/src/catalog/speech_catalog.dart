@@ -202,13 +202,14 @@ final class LiteRtTtsVariant extends TtsVariant {
     required this.baseUrl,
     required this.files,
     Set<PreferredBackend> withheld = const {},
-    // An initializing formal here makes the analyzer warn that no variant
-    // passes it (none is withheld today); the generator passes it when the
-    // registry withholds one.
+    // A plain parameter, as in [LiteRtSttVariant]; the generator passes it
+    // for a variant the registry withholds from a backend (Inflect-Nano-v2
+    // from gpu).
     // ignore: prefer_initializing_formals
   }) : _withheld = withheld;
 
-  /// Backends the registry withholds this variant from (see
+  /// Backends the registry withholds this variant from: one backend
+  /// (`withhold_backends`), or all of them for a withheld variant (see
   /// [LiteRtSttVariant]).
   final Set<PreferredBackend> _withheld;
 

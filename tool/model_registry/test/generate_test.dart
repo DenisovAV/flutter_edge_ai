@@ -68,16 +68,33 @@ void main() {
         else
           e,
     ];
-    // Counted against the registry as it is: a real variant may already
-    // withhold the same backend (inflect-nano-v2 withholds gpu).
+    // `edited` changes each model's first variant: the edited block carries
+    // the withheld backend, and no other block gains one. Counted against
+    // the registry as it is, where a real variant may already withhold the
+    // same backend (inflect-nano-v2 withholds gpu).
+    String block(String out, String name) {
+      final rest = out.substring(out.indexOf('const $name ='));
+      return rest.substring(0, rest.indexOf(');\n'));
+    }
+
+    final litertOut = litert(list);
+    final speechOut = speech(list);
+    expect(
+      block(litertOut, r'_embeddinggemma300m$seq256'),
+      contains('withheld: {PreferredBackend.cpu},'),
+    );
+    expect(
+      block(speechOut, r'_moonshineTiny$f32'),
+      contains('withheld: {PreferredBackend.gpu},'),
+    );
     final cpu = RegExp(r'withheld: \{PreferredBackend\.cpu\},');
     final gpu = RegExp(r'withheld: \{PreferredBackend\.gpu\},');
     expect(
-      cpu.allMatches(litert(list)),
+      cpu.allMatches(litertOut),
       hasLength(cpu.allMatches(litert(entries)).length + 1),
     );
     expect(
-      gpu.allMatches(speech(list)),
+      gpu.allMatches(speechOut),
       hasLength(gpu.allMatches(speech(entries)).length + 1),
     );
   });

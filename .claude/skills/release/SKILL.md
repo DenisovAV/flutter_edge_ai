@@ -161,7 +161,10 @@ silently do the other thing.
         analyzing its lib with pub.dev's dependencies and passing its tests
         (VM and browser, from its publish commit, with that commit's siblings)
         against it. Needs the network; pass `--scratch ~/Work/.scratch/<dir>`
-        (the unpacked trees and builds are large)
+        (the unpacked trees and builds are large). Only on the maintainer's
+        word may earlier runs stand: `--accept-evidence-from <version>
+        --reason "<decision>"` waives each cell it lists (same native build
+        family only); quote that output in the release PR body
 [ ] 10a  litertlm or speech published? → `(cd tool/model_registry && dart run
         bin/registry.dart pub-check)` must say pub_dev.yaml matches pub.dev
 [ ] 10b  after publishing: pub.dev actually SERVES the new versions (its API

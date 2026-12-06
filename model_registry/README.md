@@ -372,6 +372,22 @@ among those checked. Any failure, and any step that cannot run or runs past
 30 minutes, is a reason not to publish. The unpacked trees and builds go under
 `--scratch` (default the system temp directory): give it a disk with room.
 
+When the maintainer decides that runs on an earlier `litertlm_dart` stand for
+this one, the waiver is explicit and recorded:
+
+```sh
+dart run bin/registry.dart release-check litertlm_dart --scratch <dir> \
+  --accept-evidence-from 0.20.1 --reason "<the decision, who, when>"
+```
+
+A critical cell with no run on the new `litertlm_dart` is then waived when a
+run passed it on the accepted version (its commit says so too), with its
+package at the minor pub.dev ships, and on a native build of the new one's
+family (`native-v0.20.1` and `native-v0.20.1-a` are one family). Every waived
+cell is printed (`WAIVED …`, with its evidence file and native tag) under the
+reason; a cell whose accepted runs are from another family is a reason not to
+publish; the release PR body quotes the output.
+
 ```sh
 dart run bin/registry.dart pub-check
 ```

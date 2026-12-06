@@ -79,6 +79,64 @@ void main() {
     });
   });
 
+  group('waiveRuntimeCells', () {
+    ({
+      List<RuntimeWaiver> waived,
+      List<String> problems,
+      List<CriticalCell> left,
+    })
+    waive(
+      List<EvidenceRun> evidence, {
+      String tag = 'native-v0.9.0',
+      String atCommit = '0.9.0+1',
+    }) => waiveRuntimeCells(
+      cells: [_cell],
+      evidence: evidence,
+      shipped: {adapterPackage: '1.3.0'},
+      acceptFrom: '0.9.0+1',
+      family: 'native-v0.9.0',
+      runtimeAt: (commit) => atCommit,
+      nativeTagAt: (commit) => tag,
+    );
+
+    test('a run on the accepted version and native family waives the cell', () {
+      final result = waive([_run(runtime: '0.9.0+1', native: 'old-sha')]);
+      expect(result.waived.single.cell, _cell);
+      expect(result.waived.single.tag, 'native-v0.9.0');
+      expect(result.problems, isEmpty);
+      expect(result.left, isEmpty);
+      // A rebuild of the same upstream version is the same family.
+      expect(
+        waive([_run(runtime: '0.9.0+1')], tag: 'native-v0.9.0-a').waived,
+        hasLength(1),
+      );
+    });
+
+    test('another native family is a problem, not a waiver', () {
+      final result = waive([_run(runtime: '0.9.0+1')], tag: 'native-v0.8.0');
+      expect(result.waived, isEmpty);
+      expect(result.problems.single, contains('native-v0.8.0'));
+      expect(result.problems.single, contains('not the native-v0.9.0 family'));
+    });
+
+    test('no run on the accepted version leaves the cell', () {
+      final result = waive([_run(runtime: '0.9.0')]);
+      expect(result.waived, isEmpty);
+      expect(result.left, [_cell]);
+      expect(waive([_run(runtime: '0.9.0+1', adapter: '1.4.0')]).left, [_cell]);
+      // The file says the accepted version, its commit another one.
+      expect(waive([_run(runtime: '0.9.0+1')], atCommit: '0.9.0').left, [
+        _cell,
+      ]);
+    });
+
+    test('nativeFamily drops a rebuild letter only', () {
+      expect(nativeFamily('native-v0.20.1-a'), 'native-v0.20.1');
+      expect(nativeFamily('native-v0.20.1'), 'native-v0.20.1');
+      expect(nativeFamily('native-v0.19.1-d'), 'native-v0.19.1');
+    });
+  });
+
   group('runWithTimeout', () {
     test('past the deadline the process and its children are killed', () async {
       if (Platform.isWindows) return;

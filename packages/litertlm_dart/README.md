@@ -41,7 +41,8 @@ The version is the upstream LiteRT-LM version this package is built from:
 the first release on an upstream version carries it as is (`0.20.0`), and
 each later one adds its number (`0.20.0+1`, `0.20.0+2`). The 0.20.x line is
 one compatibility line: no 0.20.x release breaks the Dart API, so `^0.20.1+1`
-takes every later 0.20.x and a breaking change waits for 0.21.0. Up to 0.20.0
+takes every later 0.20.x. A breaking Dart API change never ships in 0.20.x:
+it is made non-breaking or deferred to upstream 0.21 and this package's 0.21.0. Up to 0.20.0
 a new upstream version could change it (0.20.0: `SpeculativeDecodingConfig`
 replaces `SpeculativeDecodingMode`, and a web page hands over
 `@litert-lm/core` as `window.litertLm`).

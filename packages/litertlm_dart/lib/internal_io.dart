@@ -1,8 +1,10 @@
 // litertlm_dart's internals that flutter_edge_ai_litertlm builds on and its
 // tests drive: the bundle reader and load plan, the NPU stacks and the vendor
 // choice, the LLM client and its conversation handles, the EmbeddingGemma 2
-// embedder. For this repository's packages only: no compatibility promise,
-// changed with any release. Apps use `package:litertlm_dart/litertlm_dart.dart`.
+// embedder. For this repository's packages only: no compatibility promise to
+// anyone else, but no 0.20.x release breaks what a published
+// flutter_edge_ai_litertlm uses from it. Apps use
+// `package:litertlm_dart/litertlm_dart.dart`.
 // Native only (dart:ffi, dart:io); the web arm's are internal_web.dart.
 library;
 

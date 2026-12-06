@@ -34,15 +34,17 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: '>=0.20.1+1 <0.20.2'
+  litertlm_dart: ^0.20.1+1
 ```
 
 The version is the upstream LiteRT-LM version this package is built from:
 the first release on an upstream version carries it as is (`0.20.0`), and
-each later one adds its number (`0.20.0+1`, `0.20.0+2`). Within one upstream
-version the Dart API stays compatible; a new upstream version may change it
-(0.20.0: `SpeculativeDecodingConfig` replaces `SpeculativeDecodingMode`, and a
-web page hands over `@litert-lm/core` as `window.litertLm`).
+each later one adds its number (`0.20.0+1`, `0.20.0+2`). The 0.20.x line is
+one compatibility line: no 0.20.x release breaks the Dart API, so `^0.20.1+1`
+takes every later 0.20.x and a breaking change waits for 0.21.0. Up to 0.20.0
+a new upstream version could change it (0.20.0: `SpeculativeDecodingConfig`
+replaces `SpeculativeDecodingMode`, and a web page hands over
+`@litert-lm/core` as `window.litertLm`).
 This release runs:
 
 | | |
@@ -50,10 +52,10 @@ This release runs:
 | Native | LiteRT-LM 0.20.1, our build `native-v0.20.1` |
 | Web | `@litert-lm/core` 0.20.0 |
 
-`dart pub add litertlm_dart` writes a caret constraint (`^0.20.1+1`), which for a 0.x
-version also takes later 0.20.x releases; those follow newer LiteRT-LM
-releases and may change the Dart API, so bound it at the next upstream patch,
-as above, to stay on one.
+`dart pub add litertlm_dart` writes the same caret constraint. A later
+0.20.x may follow a newer LiteRT-LM patch release with a new native build;
+bound it at the next upstream patch (`'>=0.20.1+1 <0.20.2'`) to stay on this
+one.
 
 The build hook downloads our patched LiteRT-LM build (the `native-v*`
 releases of this repository, SHA256-verified) for Android arm64, iOS, macOS
@@ -1177,5 +1179,6 @@ dart run skills@ get --all
   compatibility promise; native only.
 - `package:litertlm_dart/internal.dart` (no `dart:io`, `dart:ffi` or
   `dart:js_interop`), `internal_io.dart` (native) and `internal_web.dart`
-  (web): internals for packages built on this one; no compatibility promise,
-  not for apps.
+  (web): internals for flutter_edge_ai_litertlm, not for apps. They promise
+  nothing to other users, but no 0.20.x release breaks what a published
+  flutter_edge_ai_litertlm uses from them.

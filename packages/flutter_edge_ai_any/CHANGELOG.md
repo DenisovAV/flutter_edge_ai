@@ -2,6 +2,7 @@
 - Breaking: any-sync-sdk 0.8.3; 0.1 locations are refused, not migrated.
 - `AnySyncAccount.deleteLocation` deletes the documents this device has, then the location.
 - Editor bodies are off by default: `AnySyncAccount.open(writeDisplayBody: true)` turns them on.
+- LAN discovery on Android (own mDNS, Wi-Fi multicast lock) and Apple (dns_sd).
 - `AnySyncLifecycle(onFailure:)` reports failed suspends and resumes; retryable resumes are retried.
 
 ## 0.1.0

@@ -17,6 +17,9 @@ func TestInfoNamesDiscoveryBackend(t *testing.T) {
 	if p2p["discovery"] != want {
 		t.Fatalf("info().p2p.discovery = %v, want %q", p2p["discovery"], want)
 	}
+	if p, ok := p2p["possibility"].(string); !ok || p == "" {
+		t.Fatalf("info().p2p.possibility = %v", p2p["possibility"])
+	}
 	if _, ok := p2p["peers"]; !ok {
 		t.Fatal("info().p2p lost its SDK fields")
 	}

@@ -731,6 +731,7 @@ func (a *account) info() map[string]any {
 		"port":           st.Port,
 		"state":          st.State.String(),
 		"localDiscovery": st.LocalDiscovery,
+		"possibility":    st.Possibility.String(),
 		"peers":          peers,
 	}
 	for k, v := range discoveryInfo() {

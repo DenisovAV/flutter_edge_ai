@@ -26,6 +26,16 @@ type srvRec struct {
 	port   int
 }
 
+// Bounds on what a browser holds, whatever the LAN sends: a received TTL
+// is cut to MaxTTL (RFC 6762's longest recommended, 75 min), at most
+// MaxInstances instances and MaxAddrsPerHost addresses per host are held,
+// and the excess is counted in Stats.Dropped.
+const (
+	MaxTTL          = 4500
+	MaxInstances    = 64
+	MaxAddrsPerHost = 8
+)
+
 type browseState struct {
 	svc      string
 	ptrs     map[string]*cached            // lowercased instance → PTR
@@ -137,7 +147,7 @@ func (d *Driver) take(st *browseState, p packet, now time.Time) bool {
 	}
 	unit := d.cfg.Timing.TTLUnit
 	hold := func(c *cached, name string, ttl uint32) {
-		life := time.Duration(ttl) * unit
+		life := time.Duration(min(ttl, MaxTTL)) * unit
 		c.name = name
 		c.expires = now.Add(life)
 		c.refreshAt = now.Add(life * 8 / 10)
@@ -146,89 +156,141 @@ func (d *Driver) take(st *browseState, p packet, now time.Time) bool {
 	changed := false
 	flushed := map[string]bool{}
 	rrs := append(append(append([]dns.RR(nil), m.Answer...), m.Ns...), m.Extra...)
+	// Three passes, PTR then SRV then A: an SRV is held only for an
+	// instance whose PTR is held, an A only for a host a held SRV targets,
+	// so nothing on the LAN can fill the cache with records nobody asked
+	// for, and the caps below bound what a flood of instances can.
 	for _, rr := range rrs {
-		h := rr.Header()
-		if c := h.Class &^ cacheFlush; c != dns.ClassINET {
+		v, ok := rr.(*dns.PTR)
+		if !ok || !isINET(rr) || !sameName(v.Hdr.Name, st.svc) || d.isOwnInstance(v.Ptr) {
 			continue
 		}
-		name := strings.ToLower(h.Name)
-		switch v := rr.(type) {
-		case *dns.PTR:
-			if !sameName(h.Name, st.svc) || d.isOwnInstance(v.Ptr) {
-				continue
-			}
-			inst := strings.ToLower(v.Ptr)
-			if h.Ttl == 0 {
-				if _, ok := st.ptrs[inst]; ok {
-					delete(st.ptrs, inst)
-					changed = true
-				}
-				continue
-			}
-			c := st.ptrs[inst]
-			if c == nil {
-				c = &cached{}
-				st.ptrs[inst] = c
+		inst := strings.ToLower(v.Ptr)
+		if v.Hdr.Ttl == 0 {
+			if _, ok := st.ptrs[inst]; ok {
+				delete(st.ptrs, inst)
 				changed = true
 			}
-			hold(c, v.Ptr, h.Ttl)
-		case *dns.SRV:
-			if !strings.HasSuffix(name, "."+strings.ToLower(st.svc)) || d.isOwnInstance(h.Name) {
+			continue
+		}
+		c := st.ptrs[inst]
+		if c == nil {
+			if len(st.ptrs) >= MaxInstances {
+				d.cfg.Stats.dropped.Add(1)
 				continue
 			}
-			if h.Ttl == 0 {
-				if _, ok := st.srvs[name]; ok {
-					delete(st.srvs, name)
-					changed = true
-				}
-				continue
-			}
-			s := st.srvs[name]
-			if s == nil {
-				s = &srvRec{}
-				st.srvs[name] = s
-			}
-			if s.target != strings.ToLower(v.Target) || s.port != int(v.Port) {
+			c = &cached{}
+			st.ptrs[inst] = c
+			changed = true
+		}
+		hold(c, v.Ptr, v.Hdr.Ttl)
+	}
+	for _, rr := range rrs {
+		v, ok := rr.(*dns.SRV)
+		if !ok || !isINET(rr) {
+			continue
+		}
+		name := strings.ToLower(v.Hdr.Name)
+		if _, held := st.ptrs[name]; !held {
+			continue
+		}
+		if v.Hdr.Ttl == 0 {
+			if _, ok := st.srvs[name]; ok {
+				delete(st.srvs, name)
 				changed = true
 			}
-			s.target, s.port = strings.ToLower(v.Target), int(v.Port)
-			hold(&s.cached, h.Name, h.Ttl)
-		case *dns.A:
-			ip4 := v.A.To4()
-			if ip4 == nil {
-				continue
-			}
-			ips := st.as[name]
-			if h.Class&cacheFlush != 0 && !flushed[name] {
-				// A unique record set replaces what we held for the
-				// name (RFC 6762 §10.2; held for 1 s there, dropped here:
-				// the set arrives in one packet).
-				flushed[name] = true
-				for ip := range ips {
-					if !packetHasA(rrs, h.Name, ip) {
-						delete(ips, ip)
-						changed = true
-					}
-				}
-			}
-			if h.Ttl == 0 {
-				if _, ok := ips[ip4.String()]; ok {
-					delete(ips, ip4.String())
+			continue
+		}
+		s := st.srvs[name]
+		if s == nil {
+			s = &srvRec{}
+			st.srvs[name] = s
+		}
+		if s.target != strings.ToLower(v.Target) || s.port != int(v.Port) {
+			changed = true
+		}
+		s.target, s.port = strings.ToLower(v.Target), int(v.Port)
+		hold(&s.cached, v.Hdr.Name, v.Hdr.Ttl)
+	}
+	targets := st.targets()
+	for _, rr := range rrs {
+		v, ok := rr.(*dns.A)
+		if !ok || !isINET(rr) {
+			continue
+		}
+		name := strings.ToLower(v.Hdr.Name)
+		ip4 := v.A.To4()
+		if ip4 == nil || !targets[name] {
+			continue
+		}
+		ips := st.as[name]
+		if v.Hdr.Class&cacheFlush != 0 && !flushed[name] {
+			// A unique record set replaces what we held for the name
+			// (RFC 6762 §10.2; held for 1 s there, dropped here: the set
+			// arrives in one packet).
+			flushed[name] = true
+			for ip := range ips {
+				if !packetHasA(rrs, v.Hdr.Name, ip) {
+					delete(ips, ip)
 					changed = true
 				}
-				continue
 			}
-			if ips == nil {
-				ips = map[string]*cached{}
-				st.as[name] = ips
-			}
-			c := ips[ip4.String()]
-			if c == nil {
-				c = &cached{}
-				ips[ip4.String()] = c
+		}
+		if v.Hdr.Ttl == 0 {
+			if _, ok := ips[ip4.String()]; ok {
+				delete(ips, ip4.String())
 				changed = true
 			}
-			hold(c, h.Name, h.Ttl)
+			continue
+		}
+		if ips == nil {
+			ips = map[string]*cached{}
+			st.as[name] = ips
+		}
+		c := ips[ip4.String()]
+		if c == nil {
+			if len(ips) >= MaxAddrsPerHost {
+				d.cfg.Stats.dropped.Add(1)
+				continue
+			}
+			c = &cached{}
+			ips[ip4.String()] = c
+			changed = true
+		}
+		hold(c, v.Hdr.Name, v.Hdr.Ttl)
+	}
+	if st.prune() {
+		changed = true
+	}
+	return changed
+}
+
+func isINET(rr dns.RR) bool { return rr.Header().Class&^cacheFlush == dns.ClassINET }
+
+// targets is the set of host names the held SRV records point at.
+func (st *browseState) targets() map[string]bool {
+	t := map[string]bool{}
+	for _, s := range st.srvs {
+		t[s.target] = true
+	}
+	return t
+}
+
+// prune drops SRV records whose PTR went and A records no SRV targets any
+// more; it reports whether anything went.
+func (st *browseState) prune() bool {
+	changed := false
+	for inst := range st.srvs {
+		if _, ok := st.ptrs[inst]; !ok {
+			delete(st.srvs, inst)
+			changed = true
+		}
+	}
+	targets := st.targets()
+	for h := range st.as {
+		if !targets[h] {
+			delete(st.as, h)
+			changed = true
 		}
 	}
 	return changed
@@ -269,7 +331,7 @@ func (st *browseState) expire(now time.Time) bool {
 			delete(st.as, h)
 		}
 	}
-	return changed
+	return st.prune() || changed
 }
 
 type question struct {
@@ -315,6 +377,11 @@ func (st *browseState) refreshes(now time.Time) []question {
 // at most one per name per gap.
 func (st *browseState) incomplete(now time.Time, gap time.Duration) []question {
 	var out []question
+	for k, last := range st.resolved {
+		if now.Sub(last) >= gap {
+			delete(st.resolved, k) // no longer holds a query back
+		}
+	}
 	ask := func(name string, qt uint16) {
 		k := strings.ToLower(name)
 		if last, ok := st.resolved[k]; ok && now.Sub(last) < gap {

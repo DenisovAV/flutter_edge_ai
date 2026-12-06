@@ -49,7 +49,12 @@ func DefaultTiming() Timing {
 // Stats counts what reaches the browser.
 type Stats struct {
 	rxFromOthers atomic.Int64
+	dropped      atomic.Int64
 }
+
+// Dropped is the number of records the browsers refused for their caps
+// (MaxInstances, MaxAddrsPerHost).
+func (s *Stats) Dropped() int64 { return s.dropped.Load() }
 
 // RxFromOthers is the number of mDNS packets the browsers received from a
 // source address that is not one of this device's.

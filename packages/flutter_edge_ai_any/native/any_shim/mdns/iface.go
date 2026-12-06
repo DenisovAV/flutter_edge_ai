@@ -27,6 +27,8 @@ type Row struct {
 	Loopback     bool
 	PointToPoint bool
 	IPv4         net.IP
+	// Mask is the IPv4 entry's netmask (nil: a host route, /32).
+	Mask net.IPMask
 }
 
 // Iface is one interface of the merged table.
@@ -38,6 +40,8 @@ type Iface struct {
 	Loopback     bool
 	PointToPoint bool
 	IPv4         []net.IP
+	// Subnets are the IPv4 networks of the interface, one per address.
+	Subnets []*net.IPNet
 }
 
 // MergeTable merges getifaddrs rows into one row per interface name, in
@@ -62,6 +66,11 @@ func MergeTable(rows []Row) []Iface {
 		f.PointToPoint = f.PointToPoint || r.PointToPoint
 		if ip4 := r.IPv4.To4(); ip4 != nil && !slices.ContainsFunc(f.IPv4, ip4.Equal) {
 			f.IPv4 = append(f.IPv4, ip4)
+			mask := r.Mask
+			if len(mask) != net.IPv4len {
+				mask = net.CIDRMask(32, 32)
+			}
+			f.Subnets = append(f.Subnets, &net.IPNet{IP: ip4.Mask(mask), Mask: mask})
 		}
 	}
 	return out
@@ -110,6 +119,16 @@ func Fingerprint(table []Iface) string {
 	}
 	slices.Sort(parts)
 	return strings.Join(parts, ";")
+}
+
+// OnLink says whether ip is inside one of the interface's IPv4 subnets.
+func (f Iface) OnLink(ip net.IP) bool {
+	for _, n := range f.Subnets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // ownIPs is the set of every IPv4 address of the table, usable or not.

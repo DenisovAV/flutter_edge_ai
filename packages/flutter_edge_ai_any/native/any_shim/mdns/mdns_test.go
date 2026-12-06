@@ -384,7 +384,7 @@ func TestInterfaceChange(t *testing.T) {
 		t.Fatal("no goodbye for the old address")
 	}
 
-	eth := fakeIface{Iface{Index: 7, Name: "eth0", Up: true, Multicast: true, IPv4: []net.IP{net.ParseIP("10.1.0.10").To4()}}, "wired"}
+	eth := fakeIface{iface(7, "eth0", "10.1.0.10"), "wired"}
 	addedAt := time.Now()
 	a.setIfaces(wifi(3, "192.168.1.11"), eth)
 	waitFor(t, "announce on eth0", 2*time.Second, func() bool {
@@ -515,5 +515,138 @@ func TestProbeVerdicts(t *testing.T) {
 	}
 	if Restricted.String() != "restricted" || NoInterfaces.String() != "nointerfaces" || Possible.String() != "possible" {
 		t.Fatal("verdict names")
+	}
+}
+
+// --------------------------------------------------------------- hardening
+
+func newState() *browseState {
+	return &browseState{
+		svc:      serviceFQDN(svcType),
+		ptrs:     map[string]*cached{},
+		srvs:     map[string]*srvRec{},
+		as:       map[string]map[string]*cached{},
+		reported: map[string]string{},
+		resolved: map[string]time.Time{},
+	}
+}
+
+func pkt(t *testing.T, rrs ...dns.RR) packet {
+	t.Helper()
+	b, err := response(rrs, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return packet{b: b, src: &net.UDPAddr{IP: net.IPv4(192, 168, 1, 99), Port: Port}}
+}
+
+// What the LAN sends cannot grow the browser's cache without bound: A
+// records only for hosts a held SRV targets, SRV only for held instances,
+// TTLs cut to MaxTTL, instances and addresses per host capped (counted).
+func TestBrowseCacheBounded(t *testing.T) {
+	d := New(Config{Timing: fastTiming()})
+	st := newState()
+	now := time.Now()
+	unit := fastTiming().TTLUnit
+
+	// Unsolicited A and SRV records are not held.
+	stray := newService("stray", svcType, 1)
+	d.take(st, pkt(t, stray.srv(120)), now)
+	d.take(st, pkt(t, stray.a([]net.IP{net.IPv4(10, 0, 0, 1)}, 120)...), now)
+	d.take(st, pkt(t, &dns.A{Hdr: hdr("random.local.", dns.TypeA, true, 120), A: net.IPv4(10, 0, 0, 2)}), now)
+	if len(st.srvs) != 0 || len(st.as) != 0 {
+		t.Fatalf("held unsolicited records: srv %d, a %d", len(st.srvs), len(st.as))
+	}
+
+	// A huge TTL is cut to MaxTTL.
+	big := newService("big", svcType, 2)
+	d.take(st, pkt(t, append([]dns.RR{big.ptr(0xffffffff), big.srv(0xffffffff)}, big.a([]net.IP{net.IPv4(10, 0, 0, 3)}, 0xffffffff)...)...), now)
+	limit := now.Add(MaxTTL * unit)
+	if p := st.ptrs[strings.ToLower(big.instance)]; p == nil || p.expires.After(limit) {
+		t.Fatalf("PTR held until %v, limit %v", p, limit)
+	}
+	if s := st.srvs[strings.ToLower(big.instance)]; s == nil || s.expires.After(limit) {
+		t.Fatal("SRV TTL not cut")
+	}
+	for _, c := range st.as[strings.ToLower(big.host)] {
+		if c.expires.After(limit) {
+			t.Fatal("A TTL not cut")
+		}
+	}
+
+	// Addresses per host are capped.
+	var ips []net.IP
+	for i := 0; i < 20; i++ {
+		ips = append(ips, net.IPv4(10, 1, 0, byte(i+1)))
+	}
+	before := d.cfg.Stats.Dropped()
+	d.take(st, pkt(t, big.a(ips, 120)...), now)
+	if n := len(st.as[strings.ToLower(big.host)]); n != MaxAddrsPerHost {
+		t.Fatalf("%d addresses held, cap %d", n, MaxAddrsPerHost)
+	}
+	if got := d.cfg.Stats.Dropped() - before; got != int64(20-MaxAddrsPerHost) {
+		t.Fatalf("dropped %d addresses", got)
+	}
+
+	// Instances are capped.
+	before = d.cfg.Stats.Dropped()
+	for i := 0; i < 100; i++ {
+		s := newService(fmt.Sprintf("flood%d", i), svcType, 3)
+		d.take(st, pkt(t, s.ptr(120)), now)
+	}
+	if len(st.ptrs) != MaxInstances {
+		t.Fatalf("%d instances held, cap %d", len(st.ptrs), MaxInstances)
+	}
+	if got := d.cfg.Stats.Dropped() - before; got != int64(100+1-MaxInstances) {
+		t.Fatalf("dropped %d instances", got)
+	}
+
+	// A goodbye of an instance drops its SRV and its host's addresses.
+	d.take(st, pkt(t, big.ptr(0)), now)
+	if st.srvs[strings.ToLower(big.instance)] != nil || st.as[strings.ToLower(big.host)] != nil {
+		t.Fatal("SRV/A outlive their instance")
+	}
+
+	// QU bookkeeping does not outlive its gap.
+	gap := 20 * time.Millisecond
+	st.incomplete(now, gap)
+	if len(st.resolved) == 0 {
+		t.Fatal("no QU asked for the incomplete instances")
+	}
+	for k := range st.ptrs {
+		delete(st.ptrs, k)
+	}
+	st.incomplete(now.Add(gap), gap)
+	if len(st.resolved) != 0 {
+		t.Fatalf("%d stale QU entries kept", len(st.resolved))
+	}
+}
+
+// A legacy query (source port not 5353) is answered unicast only when its
+// source is on the subnet of the interface it arrived on: a spoofed
+// off-link source gets nothing, so the responder is no reflector.
+func TestLegacyAnswerOnlyOnLink(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	on := n.host("ON", wifi(4, "192.168.1.40"))
+	off := n.host("OFF", fakeIface{iface(6, "wlan0", "203.0.113.5"), "lan"}) // same link, other subnet
+	run(t, func(ctx context.Context) error { return a.driver(nil).Announce(ctx, "peerA", svcType, 4242) })
+	time.Sleep(200 * time.Millisecond) // announcements done
+	q, _ := query(77, serviceFQDN(svcType), dns.TypePTR, false)
+	for _, h := range []*fakeHost{off, on} {
+		c := h.open(0)
+		f := h.ifaces[0]
+		if err := c.WriteTo(q, f.Iface, GroupAddr()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	uni := n.sentBy("A", func(s sent) bool { return s.msg.Response && !s.dst.IP.Equal(Group) })
+	if len(uni) != 1 || !uni[0].dst.IP.Equal(net.IPv4(192, 168, 1, 40)) {
+		var to []string
+		for _, u := range uni {
+			to = append(to, u.dst.String())
+		}
+		t.Fatalf("unicast answers to %v, want only the on-link asker", to)
 	}
 }

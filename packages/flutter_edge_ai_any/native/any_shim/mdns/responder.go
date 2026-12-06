@@ -96,10 +96,17 @@ func (d *Driver) answer(c PacketConn, set *ifaceSet, s service, p packet) {
 		return // our own browser's query, looped back
 	}
 	ifaces := set.list()
-	if f, ok := set.byIndex[p.ifIndex]; ok {
-		ifaces = []Iface{f}
+	arrival, known := set.byIndex[p.ifIndex]
+	if known {
+		ifaces = []Iface{arrival}
 	}
 	legacy := p.src != nil && p.src.Port != Port
+	if legacy && (!known || !arrival.OnLink(p.src.IP)) {
+		// A unicast answer goes only to an asker on the link the query
+		// came in on (RFC 6762 §11): anything else could be a spoofed
+		// source that turns us into a reflector.
+		return
+	}
 	for _, f := range ifaces {
 		ttl := d.cfg.Timing.TTL
 		if legacy && ttl > legacyTTL {

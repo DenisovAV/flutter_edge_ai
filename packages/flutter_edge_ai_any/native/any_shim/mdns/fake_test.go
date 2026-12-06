@@ -56,7 +56,13 @@ func (n *fakeNet) host(name string, ifaces ...fakeIface) *fakeHost {
 
 // wifi is a usable interface on link "lan".
 func wifi(index int, ip string) fakeIface {
-	return fakeIface{Iface{Index: index, Name: "wlan0", Up: true, Multicast: true, IPv4: []net.IP{net.ParseIP(ip).To4()}}, "lan"}
+	return fakeIface{iface(index, "wlan0", ip), "lan"}
+}
+
+// iface is a usable interface with one address in a /24, built through
+// MergeTable as the real table is.
+func iface(index int, name, ip string) Iface {
+	return MergeTable([]Row{{Name: name, Index: index, Up: true, Multicast: true, IPv4: net.ParseIP(ip), Mask: net.CIDRMask(24, 32)}})[0]
 }
 
 func (h *fakeHost) table() ([]Iface, error) {

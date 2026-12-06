@@ -55,8 +55,9 @@ variants:
         The export has dynamic shapes: on the GPU the text encoder fails to
         compile (LiteRT status 504; the delegate takes only 44 of its 492 ops)
         and the decoder fails with status 3 (its TRANSPOSE_CONV takes its
-        output shape from tf.shape at run time). Measured on macOS Metal and
-        an iPhone 17 Pro; the op support is the same on every LiteRT GPU.
+        output shape from tf.shape at run time). Measured on macOS Metal (both
+        graphs) and an iPhone 17 Pro (the encoder, #921); the same graph check
+        runs on every LiteRT GPU backend.
       issue: https://github.com/DenisovAV/flutter_edge_ai/issues/923
   example:
   - inflect

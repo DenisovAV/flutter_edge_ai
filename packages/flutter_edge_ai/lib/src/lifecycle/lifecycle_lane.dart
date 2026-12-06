@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'zone_safe_tail.dart';
+
 /// Runs the steps that change what is installed or active one at a time:
 /// the lane of one `ServiceRegistry`, a FIFO in this isolate. The order holds
 /// within this app process: another running instance of the app (two
@@ -23,21 +25,9 @@ final class LifecycleLane {
   /// for a call from inside it once the step has ended.
   static final Object _stepZone = Object();
 
-  /// Ends when the last step queued has ended. Read only through [_after]:
-  /// see there.
-  Completer<void> _tail = Completer<void>()..complete();
+  /// The end of the last step queued, waited for from any zone.
+  final _tail = ZoneSafeTail();
   bool _retired = false;
-
-  /// What a call waits for before its step starts: the last queued step's
-  /// end, or, when that step has already ended, a future of the caller's own
-  /// zone. Dart runs the listeners of a completed future in the zone the
-  /// future was created in, so waiting on [_tail]'s future after it completed
-  /// in a zone that runs no more microtasks would never resume. Each
-  /// `testWidgets` body has such a zone: with the tail awaited directly, the
-  /// first widget test that activated a model left a tail in its zone, and
-  /// every later test's activation hung (2026-12-06).
-  Future<void> _after(Completer<void> previous) =>
-      previous.isCompleted ? Future<void>.value() : previous.future;
 
   /// Refuses every step that has not started.
   void retire() => _retired = true;
@@ -51,7 +41,7 @@ final class LifecycleLane {
 
   /// Completes once the running step, if any, and every step queued before
   /// this call have ended.
-  Future<void> get idle => _after(_tail);
+  Future<void> get idle => _tail.idle;
 
   /// Runs [step] once every step queued before it has ended, and completes
   /// with what [step] completes with.
@@ -68,10 +58,8 @@ final class LifecycleLane {
       );
     }
     if (_retired) return Future<T>.error(_retiredError());
-    final ended = Completer<void>();
-    final previous = _tail;
-    _tail = ended;
-    return _after(previous)
+    final (previous, ended) = _tail.push();
+    return previous
         .then((_) {
           if (_retired) throw _retiredError();
           return runZoned(

@@ -129,10 +129,15 @@ void main() {
   // built-in AI codelab, 2026-12-06).
   test('a step queued from another fake-async zone runs once the zone that '
       'ran the previous step is gone', () {
-    final lane = LifecycleLane();
+    late LifecycleLane lane;
     FakeAsync().run((async) {
-      expect(lane.run(() async => 1), completes);
+      // Built and used inside the zone, as core's lane is by the first
+      // widget test that activates a model.
+      lane = LifecycleLane();
+      int? first;
+      lane.run(() async => 1).then((value) => first = value);
       async.flushMicrotasks();
+      expect(first, 1);
     });
     // That zone is abandoned, as at the end of a testWidgets body.
     FakeAsync().run((async) {

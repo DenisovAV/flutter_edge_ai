@@ -522,6 +522,8 @@ type evq struct {
 	// sets timerClosed under it first, so it never wakes a freed queue.
 	timerMu     sync.Mutex
 	timer       *time.Timer // armed, not yet fired
+	timerDue    time.Time   // when timer fires
+	timerGen    uint64      // the armed timer's generation
 	timerClosed bool
 }
 
@@ -645,22 +647,37 @@ func (e *evq) close() {
 	dnssdLive.queues.Add(-1)
 }
 
-// wakeAfter makes next return a woken event after d, once, unless one is
-// already due.
+// wakeAfter makes next return a woken event after d, unless one is
+// already due by then: one timer, at the earliest time asked for. The
+// reader re-arms what it still needs after each wake.
 func (e *evq) wakeAfter(d time.Duration) {
 	e.timerMu.Lock()
 	defer e.timerMu.Unlock()
-	if e.timerClosed || e.timer != nil {
+	if e.timerClosed {
 		return
 	}
+	due := time.Now().Add(d)
+	if e.timer != nil {
+		if !e.timerDue.After(due) {
+			return
+		}
+		if !e.timer.Stop() {
+			return // firing now, sooner still
+		}
+	}
+	e.timerGen++
+	gen := e.timerGen
 	q, delay := e.q, evqWakeDelay
+	e.timerDue = due
 	e.timer = time.AfterFunc(d, func() {
 		if delay > 0 {
 			time.Sleep(delay)
 		}
 		e.timerMu.Lock()
 		defer e.timerMu.Unlock()
-		e.timer = nil
+		if e.timerGen == gen {
+			e.timer = nil
+		}
 		if !e.timerClosed {
 			C.any_dnssd_wake(q)
 		}
@@ -722,11 +739,23 @@ var startObserver func(kind int, domain string)
 // host holds at most dnssdMaxPerHost of them (dns_sd does not say which
 // address an answer came from, so the resolved host stands for it); a
 // sighting keeps at most dnssdMaxAddrs IPv4 addresses. Each refusal or
-// eviction counts in dnssdDropped.
+// eviction counts in dnssdDropped. dns_sd reports an instance (and an
+// address) once per browse (query), so what was refused would not come
+// back: while a Browse has refused or evicted anything it restarts its
+// browse every dnssdBrowseRestart (and the address query of a sighting
+// that refused an address), and drops the sightings the new browse does
+// not report again within dnssdRestartConfirm (their Remove may have come
+// between the two browses).
 const (
 	dnssdMaxSightings = 64
 	dnssdMaxPerHost   = 8
 	dnssdMaxAddrs     = 8
+)
+
+// Overridable in tests.
+var (
+	dnssdBrowseRestart  = 5 * time.Minute
+	dnssdRestartConfirm = 10 * time.Second
 )
 
 // dnssdDropped (sightings and addresses past the bounds) and
@@ -832,6 +861,9 @@ type sighting struct {
 	host      string
 	port      int
 	ips       map[string]bool // IPv4
+	// unconfirmed: not reported again by the browse since its restart;
+	// addrsDropped: an address was refused for the bound.
+	unconfirmed, addrsDropped bool
 }
 
 // Browse watches serviceType until ctx is done. Each instance seen is
@@ -863,13 +895,16 @@ func (d *dnssdDriver) Browse(ctx context.Context, serviceType string, found func
 
 // run reads q's events until ctx is done or the browse ends.
 func (b *browser) run(ctx context.Context, q *evq, browseId uint64, selfId func() string) error {
+	b.browseId = browseId
 	for {
 		ev, ok := q.next(ctx)
 		if !ok {
 			return nil
 		}
 		if ev.woken {
-			b.retry()
+			if err := b.onWake(); err != nil {
+				return err
+			}
 			continue
 		}
 		if n := q.droppedEvents(); n > 0 {
@@ -879,26 +914,38 @@ func (b *browser) run(ctx context.Context, q *evq, browseId uint64, selfId func(
 			noteDriverError(err)
 			return err
 		}
-		if ev.id != browseId {
+		if ev.id != b.browseId {
 			b.onRefEvent(ev)
 			continue
 		}
-		if ev.err != dnssdNoError {
-			err := newDnssdError(ev.err, "browse", b.typ)
-			noteDriverError(err)
-			return err
-		}
-		if ev.name == "" || ev.name == selfId() || strings.HasPrefix(ev.name, probeInstancePrefix) {
+		if ev.name != "" && ev.name == selfId() {
 			continue
 		}
-		k := peerKey{ev.name, ev.ifIndex}
-		if ev.flags&dnssdFlagAdd != 0 {
-			b.add(k)
-		} else {
-			b.drop(k)
-			b.report(k.name)
+		if err := b.onBrowseEvent(ev); err != nil {
+			return err
 		}
 	}
+}
+
+// onBrowseEvent handles one event of the browse ref: an error ends the
+// browse, an Add starts (or confirms) a sighting, a Remove drops it.
+func (b *browser) onBrowseEvent(ev dnssdEvent) error {
+	if ev.err != dnssdNoError {
+		err := newDnssdError(ev.err, "browse", b.typ)
+		noteDriverError(err)
+		return err
+	}
+	if ev.name == "" || strings.HasPrefix(ev.name, probeInstancePrefix) {
+		return nil
+	}
+	k := peerKey{ev.name, ev.ifIndex}
+	if ev.flags&dnssdFlagAdd != 0 {
+		b.add(k)
+	} else {
+		b.drop(k)
+		b.report(k.name)
+	}
+	return nil
 }
 
 // refStarter is what a browser needs of its event queue (*evq; tests
@@ -915,6 +962,8 @@ var dnssdStartRetry = time.Second
 
 type browser struct {
 	q         refStarter
+	browseId  uint64
+	now       func() time.Time // nil: time.Now (tests set it)
 	seq       uint64
 	typ       string
 	found     func(sdkp2p.DiscoveredPeer)
@@ -922,10 +971,91 @@ type browser struct {
 	sightings map[peerKey]*sighting
 	byRef     map[uint64]peerKey
 	reported  map[string]string // instance → the address list last reported
+	// restartAt: when the browse restarts, set by the first refusal or
+	// eviction since the last restart; confirmBy: when the sightings the
+	// restarted browse has not reported again are dropped.
+	restartAt, confirmBy time.Time
+}
+
+func (b *browser) clock() time.Time {
+	if b.now != nil {
+		return b.now()
+	}
+	return time.Now()
+}
+
+// noteDrop counts one refusal or eviction and schedules the restart that
+// brings it back.
+func (b *browser) noteDrop() {
+	dnssdDropped.Add(1)
+	if b.restartAt.IsZero() {
+		b.restartAt = b.clock().Add(dnssdBrowseRestart)
+		b.q.wakeAfter(dnssdBrowseRestart)
+	}
+}
+
+// onWake runs what a wakeAfter came for: the sightings left unconfirmed by
+// a restart, the restart, the queries that could not start; then asks for
+// the next wake still needed. An error (the new browse refused) ends the
+// browse.
+func (b *browser) onWake() error {
+	now := b.clock()
+	if !b.confirmBy.IsZero() && !now.Before(b.confirmBy) {
+		b.confirmBy = time.Time{}
+		for k, s := range b.sightings {
+			if s.unconfirmed {
+				b.drop(k)
+				b.report(k.name)
+			}
+		}
+	}
+	if !b.restartAt.IsZero() && !now.Before(b.restartAt) {
+		if err := b.restartBrowse(now); err != nil {
+			return err
+		}
+	}
+	b.retry()
+	for _, at := range []time.Time{b.restartAt, b.confirmBy} {
+		if !at.IsZero() {
+			b.q.wakeAfter(max(at.Sub(now), 0))
+		}
+	}
+	return nil
+}
+
+// restartBrowse replaces the browse ref with a new one, which reports
+// every instance present again, and restarts the address query of each
+// sighting that refused an address (retry starts it).
+func (b *browser) restartBrowse(now time.Time) error {
+	b.q.release(b.browseId)
+	id, code := b.q.start(evBrowse, "", b.typ, dnssdDomain, "", 0, 0)
+	if code != 0 {
+		b.browseId = 0
+		err := newDnssdError(code, "browse", b.typ)
+		noteDriverError(err)
+		return err
+	}
+	b.browseId = id
+	b.restartAt = time.Time{}
+	b.confirmBy = now.Add(dnssdRestartConfirm)
+	for _, s := range b.sightings {
+		s.unconfirmed = true
+		if s.addrsDropped {
+			s.addrsDropped = false
+			if s.addrId != 0 {
+				b.q.release(s.addrId)
+				delete(b.byRef, s.addrId)
+				s.addrId = 0
+			}
+			s.ips = map[string]bool{}
+		}
+	}
+	return nil
 }
 
 func (b *browser) add(k peerKey) {
-	if _, ok := b.sightings[k]; ok {
+	if s, ok := b.sightings[k]; ok {
+		s.unconfirmed = false
 		return
 	}
 	if len(b.sightings) >= dnssdMaxSightings {
@@ -1003,7 +1133,7 @@ func (b *browser) evict() {
 	if vs == nil {
 		return
 	}
-	dnssdDropped.Add(1)
+	b.noteDrop()
 	b.drop(victim)
 	b.report(victim.name)
 }
@@ -1063,7 +1193,7 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 			return
 		}
 		if ev.host != s.host && b.onHost(ev.host, k) >= dnssdMaxPerHost {
-			dnssdDropped.Add(1)
+			b.noteDrop()
 			b.drop(k)
 			b.report(k.name)
 			return
@@ -1090,7 +1220,8 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 		if ev.flags&dnssdFlagAdd != 0 {
 			ip := ev.ipv4.String()
 			if !s.ips[ip] && len(s.ips) >= dnssdMaxAddrs {
-				dnssdDropped.Add(1)
+				s.addrsDropped = true
+				b.noteDrop()
 				return
 			}
 			s.ips[ip] = true

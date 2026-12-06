@@ -685,6 +685,7 @@ type fakeRefs struct {
 	released map[uint64]bool
 	fail     map[int]bool
 	wakes    int
+	waits    []time.Duration // each wakeAfter's d
 	wake     func(time.Duration)
 	started  atomic.Int64 // read by another goroutine
 }
@@ -702,6 +703,7 @@ func (f *fakeRefs) release(id uint64) { f.released[id] = true }
 
 func (f *fakeRefs) wakeAfter(d time.Duration) {
 	f.wakes++
+	f.waits = append(f.waits, d)
 	if f.wake != nil {
 		f.wake(d)
 	}
@@ -970,5 +972,129 @@ func TestDnssdBrowserRestartsFailedQueries(t *testing.T) {
 	b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, flags: dnssdFlagAdd, ipv4: net.IPv4(10, 0, 6, 2).To4()})
 	if fmt.Sprint(*got) != "[found P 10.0.6.1:9 found P 10.0.6.1:9,10.0.6.2:9]" {
 		t.Fatalf("reports %v", *got)
+	}
+}
+
+// Past a bound, what was refused comes back: the browse restarts every
+// dnssdBrowseRestart while it has refused or evicted anything, the new
+// browse's Add brings an evicted instance back, a sighting it does not
+// report again within dnssdRestartConfirm is lost, and a sighting that
+// refused an address queries its addresses again. Nothing dropped, no
+// restart.
+func TestDnssdBrowserRestartsAfterDrops(t *testing.T) {
+	now := time.Unix(1000, 0)
+	refs := &fakeRefs{released: map[uint64]bool{}}
+	b, got := newTestBrowser(refs)
+	b.now = func() time.Time { return now }
+	b.browseId, refs.next = 1, 1
+	for i := 0; i < dnssdMaxSightings; i++ {
+		k := peerKey{fmt.Sprintf("R%02d", i), 4}
+		b.add(k)
+		resolveTo(b, k, fmt.Sprintf("h%02d.local.", i), net.IPv4(10, 0, 1, byte(i)).To4())
+	}
+	now = now.Add(time.Hour)
+	if err := b.onWake(); err != nil || refs.released[1] || len(refs.waits) != 0 {
+		t.Fatalf("nothing dropped: %v, released %v, waits %v", err, refs.released, refs.waits)
+	}
+	*got = nil
+	b.add(peerKey{"N", 4}) // evicts R00
+	if fmt.Sprint(*got) != "[lost R00]" || fmt.Sprint(refs.waits) != fmt.Sprint([]time.Duration{dnssdBrowseRestart}) {
+		t.Fatalf("eviction: reports %v, waits %v", *got, refs.waits)
+	}
+	b.onBrowseEvent(dnssdEvent{id: 1, kind: evBrowse, name: "R05", ifIndex: 4}) // R05 removed: room again
+	// Before the restart is due a wake changes nothing.
+	now = now.Add(dnssdBrowseRestart - time.Second)
+	if err := b.onWake(); err != nil || refs.released[1] {
+		t.Fatalf("early wake restarted: %v %v", err, refs.released)
+	}
+	if w := refs.waits[len(refs.waits)-1]; w != time.Second {
+		t.Fatalf("re-armed for %v, want 1s", w)
+	}
+	now = now.Add(time.Second)
+	if err := b.onWake(); err != nil || !refs.released[1] || b.browseId == 1 || b.browseId == 0 {
+		t.Fatalf("restart: %v, released %v, browse id %d", err, refs.released, b.browseId)
+	}
+	if w := refs.waits[len(refs.waits)-1]; w != dnssdRestartConfirm {
+		t.Fatalf("confirm wake %v", w)
+	}
+	// The new browse reports R00 again (and every other but R10).
+	*got = nil
+	for k := range b.sightings {
+		if k.name != "R10" {
+			b.onBrowseEvent(dnssdEvent{id: b.browseId, kind: evBrowse, flags: dnssdFlagAdd, name: k.name, ifIndex: 4})
+		}
+	}
+	b.onBrowseEvent(dnssdEvent{id: b.browseId, kind: evBrowse, flags: dnssdFlagAdd, name: "R00", ifIndex: 4})
+	resolveTo(b, peerKey{"R00", 4}, "h00.local.", net.IPv4(10, 0, 1, 0).To4())
+	if fmt.Sprint(*got) != "[found R00 10.0.1.0:9]" {
+		t.Fatalf("after the restart: %v", *got)
+	}
+	// An old browse's late event is not the new browse's.
+	b.onRefEvent(dnssdEvent{id: 1, kind: evBrowse, name: "R20", ifIndex: 4})
+	if _, ok := b.sightings[peerKey{"R20", 4}]; !ok {
+		t.Fatal("an old browse's Remove dropped R20")
+	}
+	*got = nil
+	now = now.Add(dnssdRestartConfirm)
+	if err := b.onWake(); err != nil || fmt.Sprint(*got) != "[lost R10]" {
+		t.Fatalf("unconfirmed: %v, reports %v", err, *got)
+	}
+	if !b.restartAt.IsZero() || !b.confirmBy.IsZero() {
+		t.Fatalf("still scheduled: restart %v, confirm %v", b.restartAt, b.confirmBy)
+	}
+
+	// An address refused: the restart queries the addresses again.
+	k := peerKey{"R30", 4}
+	s := b.sightings[k]
+	for i := 1; i <= dnssdMaxAddrs; i++ {
+		b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, flags: dnssdFlagAdd, ipv4: net.IPv4(10, 0, 7, byte(i)).To4()})
+	}
+	oldAddr := s.addrId
+	now = now.Add(dnssdBrowseRestart)
+	if err := b.onWake(); err != nil {
+		t.Fatal(err)
+	}
+	if !refs.released[oldAddr] || s.addrId == 0 || s.addrId == oldAddr || len(s.ips) != 0 {
+		t.Fatalf("address query not restarted: released %v, id %d (was %d), ips %v", refs.released[oldAddr], s.addrId, oldAddr, s.ips)
+	}
+
+	// A refused new browse ends the Browse.
+	for i := 0; b.restartAt.IsZero(); i++ { // until one evicts: a restart scheduled
+		b.add(peerKey{fmt.Sprintf("X%d", i), 4})
+	}
+	refs.fail = map[int]bool{evBrowse: true}
+	now = now.Add(dnssdBrowseRestart)
+	if err := b.onWake(); err == nil {
+		t.Fatal("a refused restart did not end the browse")
+	}
+}
+
+// One timer at the earliest time asked for: a later wakeAfter does not
+// delay an earlier one, an earlier one replaces a later one.
+func TestEvqWakeAfterEarliest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q, err := newEvq(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	q.wakeAfter(time.Hour)
+	q.wakeAfter(20 * time.Millisecond)
+	q.wakeAfter(time.Hour)
+	woke := make(chan bool, 1)
+	go func() {
+		ev, ok := q.next(ctx)
+		woke <- ok && ev.woken
+	}()
+	select {
+	case ok := <-woke:
+		if !ok {
+			t.Fatal("no wake")
+		}
+	case <-time.After(2 * time.Second):
+		cancel()
+		<-woke
+		t.Fatal("the earlier wake waited for the later one")
 	}
 }

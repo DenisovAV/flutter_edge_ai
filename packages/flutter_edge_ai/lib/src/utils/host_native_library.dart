@@ -13,21 +13,26 @@
 //
 //   1. The order is the build hooks': a local prebuilt
 //      (native/<x>/prebuilt/<host>/, walked up from the working directory)
-//      before the hook's download cache. The hooks whose caches this locator
-//      reads (flutter_edge_ai_sqlite, flutter_edge_ai_any) bundle the local
-//      prebuilt when there is one, so a host test (flutter test outside an
-//      app) has to load the same bytes. Up to core 2.8.0 this lookup put the cache first: a library
-//      rebuilt into prebuilt/ was registered by `flutter build` while
-//      `flutter test` loaded the older cached one, so the two ran different
-//      native code on one machine (litertlm_dart's copy of this file had the
-//      same order and the same failure, 2026-12-06). A stale local prebuilt
-//      now shadows the cache for host tests exactly as it does for the hooks'
-//      builds, which say so on stderr: delete it after a release.
+//      before the hook's download cache. flutter_edge_ai_sqlite's hook (whose
+//      vec0 this locator finds for that package's tests) bundles the local
+//      prebuilt when there is one, as flutter_edge_ai_any's does, so a host
+//      test (flutter test outside an app) has to load the same bytes. Up to
+//      core 2.8.0 this lookup put the cache first: a library rebuilt into
+//      prebuilt/ was registered by `flutter build` while `flutter test`
+//      loaded the older cached one, so the two ran different native code on
+//      one machine (litertlm_dart's copy of this file had the same order and
+//      the same failure, 2026-12-06). A stale local prebuilt now shadows the
+//      cache for host tests exactly as it does for the hooks' builds, which
+//      say so on stderr: delete it after a release.
 //
 //   2. Package-relative paths are walked UP from the working directory rather
 //      than assumed. Assuming cost nine red speech tests once: the error named
 //      a path and said "not found", so it read as "the library was never built"
 //      rather than "I looked in the wrong place", and nobody questioned it.
+//      The walk stops at the workspace root (a pubspec.yaml with a
+//      `workspace:` key): a hook reads its own package's prebuilt/ only, and
+//      above the root lies another checkout, as for a worktree nested inside
+//      the main one, whose prebuilt this checkout's builds never bundle.
 //
 // An explicit environment override stays ahead of both — it is an instruction
 // from whoever started the run, and an override that can be overridden is not
@@ -119,6 +124,9 @@ List<String> hostNativeLibraryCandidates({
       for (final rel in relativePaths) {
         out.add('${dir.path}/$rel');
       }
+      // The workspace root is as far as a hook's package can be: above it is
+      // another checkout, whose prebuilt this one's hooks never bundle.
+      if (_isWorkspaceRoot(dir)) break;
       final parent = dir.parent;
       if (parent.path == dir.path) break;
       dir = parent;
@@ -133,6 +141,19 @@ List<String> hostNativeLibraryCandidates({
     out.add('$base/$ns$host/$libFileName');
   }
   return out;
+}
+
+bool _isWorkspaceRoot(Directory dir) {
+  final pubspec = File('${dir.path}/pubspec.yaml');
+  try {
+    return pubspec.existsSync() &&
+        RegExp(
+          r'^workspace:',
+          multiLine: true,
+        ).hasMatch(pubspec.readAsStringSync());
+  } on FileSystemException {
+    return false;
+  }
 }
 
 /// First candidate that exists, as an absolute path, or null.

@@ -7,8 +7,9 @@ import 'package:flutter_edge_ai_sqlite/flutter_edge_ai_sqlite.dart';
 
 /// Points the published SQLite store at the vec0 loadable its own hook
 /// downloaded (`flutter test` bundles nothing, so the store cannot find it by
-/// its bundled name). `$VEC0_DYLIB` wins. Same lookup rule as core's
-/// `hostNativeLibraryCandidates`, which core 2.2.0 does not export.
+/// its bundled name). `$VEC0_DYLIB` wins, then the hook's download cache: a
+/// hosted package has no local prebuilt, so that is all its hook reads (core
+/// 2.2.0 exports no shared locator).
 void useHostVec0() {
   final path = vec0HostPath();
   if (!File(path).existsSync()) {

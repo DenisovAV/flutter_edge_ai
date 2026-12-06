@@ -140,9 +140,16 @@ void useHostVec0() {
   final path = firstExistingPath(candidates);
   if (path == null) {
     throw StateError(
-      'vec0 loadable not found; looked in ${candidates.join(', ')}. '
-      'Set VEC0_DYLIB.',
+      'vec0 loadable not found; looked in ${candidates.join(', ')} '
+      '(cwd: ${Directory.current.path}). Set VEC0_DYLIB.',
     );
+  }
+  final cache = hostNativeCacheBase();
+  final env = Platform.environment['VEC0_DYLIB'];
+  if ((env == null || env.isEmpty) &&
+      (cache == null || !path.startsWith(cache))) {
+    // As the hook says when it bundles one: the release pin is bypassed.
+    stderr.writeln('useHostVec0: using LOCAL prebuilt $path');
   }
   // ignore: invalid_use_of_visible_for_testing_member
   SqliteVectorStore.debugOverrideDylibPath = path;

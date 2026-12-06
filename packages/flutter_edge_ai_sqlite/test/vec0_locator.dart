@@ -45,8 +45,33 @@ List<String> get vec0Candidates {
   );
 }
 
-/// First candidate that exists, or null when none does.
-String? get vec0Path => firstExistingPath(vec0Candidates);
+/// First candidate that exists, or null when none does. A local prebuilt
+/// taken over the release cache is said once on stderr, as the hook says it
+/// when it bundles one: otherwise a leftover build_local.sh output would test
+/// green against old bytes with nothing in the output to say why.
+String? get vec0Path {
+  final path = firstExistingPath(vec0Candidates);
+  if (path != null && !_saidLocal && _isLocalPrebuilt(path)) {
+    _saidLocal = true;
+    stderr.writeln(
+      'vec0_locator: using LOCAL prebuilt $path; the release pin is '
+      'bypassed (delete it, or set \$VEC0_DYLIB, to choose)',
+    );
+  }
+  return path;
+}
+
+bool _saidLocal = false;
+
+/// Neither the env override nor the hook's download cache.
+bool _isLocalPrebuilt(String path) {
+  final env = Platform.environment['VEC0_DYLIB'];
+  if (env != null && env.isNotEmpty && File(env).absolute.path == path) {
+    return false;
+  }
+  final cache = hostNativeCacheBase();
+  return cache == null || !path.startsWith(cache);
+}
 
 /// Reason string for `skip:` when the extension is genuinely unavailable, or
 /// null when it is present. Names every path tried, and the working directory,

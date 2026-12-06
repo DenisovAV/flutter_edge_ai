@@ -29,6 +29,13 @@ const _sentences = [
   'Numbers like twenty seven, names like Berlin, and questions should all '
       'sound natural?',
   'Wow!',
+  // One clause of more than 512 token ids (no punctuation): the GPU speaks
+  // it in parts.
+  'the list we need includes apples bananas cherries dates elderberries figs '
+      'grapes honeydew kiwis lemons mangoes nectarines oranges papayas quinces '
+      'raspberries strawberries tangerines watermelons and a few more things '
+      'like bread butter cheese milk eggs flour sugar salt pepper rice beans '
+      'and pasta for the whole week ahead',
 ];
 
 const _profile = InflectProfile();
@@ -77,16 +84,23 @@ Future<({List<Int16List> pcm, List<int> ms})> _speak(
         final sw = Stopwatch()..start();
         final parts = <int>[];
         for (final clause in normalizer.splitClauses(sentence)) {
-          final ids = frontend.encode(clause);
-          if (ids.isEmpty) continue;
-          final bytes = core.synthesize(ids);
-          parts.addAll(
-            Int16List.view(
-              bytes.buffer,
-              bytes.offsetInBytes,
-              bytes.length ~/ 2,
-            ),
-          );
+          // As the worker does: on the GPU a clause longer than the encoder
+          // takes is spoken in parts.
+          for (final ids in inflectEncodeWithin(
+            clause,
+            frontend.encode,
+            limit: core.maxTokenIds,
+          )) {
+            if (ids.isEmpty) continue;
+            final bytes = core.synthesize(ids);
+            parts.addAll(
+              Int16List.view(
+                bytes.buffer,
+                bytes.offsetInBytes,
+                bytes.length ~/ 2,
+              ),
+            );
+          }
         }
         runs.add(sw.elapsedMilliseconds);
         out = Int16List.fromList(parts);
@@ -131,18 +145,22 @@ void main() {
     () async {
       final cpu = await _speak(paths!, PreferredBackend.cpu);
       final gpu = await _speak(paths, PreferredBackend.gpu);
+      // The last sentence is one clause of more than 512 token ids: the GPU
+      // speaks it in parts, the CPU whole, so its lengths differ and only its
+      // length is compared.
+      final whole = _sentences.length - 1;
       final corr = [
-        for (var i = 0; i < _sentences.length; i++)
-          _corr(gpu.pcm[i], cpu.pcm[i]),
+        for (var i = 0; i < whole; i++) _corr(gpu.pcm[i], cpu.pcm[i]),
       ];
       for (var i = 0; i < _sentences.length; i++) {
         // ignore: avoid_print
         print(
-          'inflect s$i samples=${cpu.pcm[i].length} cpu=${cpu.ms[i]}ms '
-          'gpu=${gpu.ms[i]}ms corr=${corr[i].toStringAsFixed(5)}',
+          'inflect s$i samples cpu=${cpu.pcm[i].length} '
+          'gpu=${gpu.pcm[i].length} cpu=${cpu.ms[i]}ms gpu=${gpu.ms[i]}ms'
+          '${i < whole ? ' corr=${corr[i].toStringAsFixed(5)}' : ''}',
         );
       }
-      for (var i = 0; i < _sentences.length; i++) {
+      for (var i = 0; i < whole; i++) {
         expect(gpu.pcm[i].length, greaterThan(2400), reason: 'sentence $i');
         // The two runs differ in their fp16 text encoders, not in the GPU:
         // each export alone is 0.9985-0.9997 to PyTorch end to end (same
@@ -151,6 +169,8 @@ void main() {
         // 2026-12-06).
         expect(corr[i], greaterThan(0.997), reason: 'sentence $i');
       }
+      final ratio = gpu.pcm[whole].length / cpu.pcm[whole].length;
+      expect(ratio, inInclusiveRange(0.9, 1.1), reason: 'the long clause');
     },
     skip: gpuSkip,
     timeout: const Timeout(Duration(minutes: 5)),

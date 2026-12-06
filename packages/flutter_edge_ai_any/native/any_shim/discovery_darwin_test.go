@@ -1451,3 +1451,43 @@ func TestDnssdRegisterClearsOnlyItsOwnError(t *testing.T) {
 	noteDriverError(own) // the same text again, from elsewhere: still its own
 	run("its own text", "")
 }
+
+// driverError is the most recent error since the last clean probe: a
+// probe that sees its instance on every type clears it, one that fails
+// overwrites it, and one that ends without a verdict of its own (its
+// context cancelled: unknown, no error) leaves it.
+func TestDnssdProbeCleanClearsDriverError(t *testing.T) {
+	orig := probeTypeHook
+	defer func() { probeTypeHook = orig }()
+	errorNow := func() string {
+		e, _ := platformDiscoveryInfo()["driverError"].(string)
+		return e
+	}
+	probe := func(r probeResult) {
+		probeTypeHook = func(context.Context, int, string) probeResult { return r }
+		dnssdProbe(context.Background(), 9)
+	}
+	noteDriverError(errors.New("dns_sd browse _t._tcp: error -65563"))
+	probe(probeResult{p: sdkp2p.PossibilityUnknown})
+	if e := errorNow(); e != "dns_sd browse _t._tcp: error -65563" {
+		t.Fatalf("a probe without a verdict changed driverError: %q", e)
+	}
+	probe(probeResult{p: sdkp2p.PossibilityPossible})
+	if e := errorNow(); e != "" {
+		t.Fatalf("a clean probe kept driverError %q", e)
+	}
+	unseen := errors.New("dns_sd probe _t._tcp: probe instance not seen within 3s")
+	probe(probeResult{p: sdkp2p.PossibilityRestricted, err: unseen})
+	if e := errorNow(); e != unseen.Error() {
+		t.Fatalf("a failing probe: driverError %q", e)
+	}
+	noteDriverError(errors.New("browse failed"))
+	probe(probeResult{p: sdkp2p.PossibilityRestricted, err: unseen})
+	if e := errorNow(); e != unseen.Error() {
+		t.Fatalf("the probe's error again after another one: driverError %q", e)
+	}
+	probe(probeResult{p: sdkp2p.PossibilityPossible})
+	if e := errorNow(); e != "" {
+		t.Fatalf("a clean probe after a failing one kept driverError %q", e)
+	}
+}

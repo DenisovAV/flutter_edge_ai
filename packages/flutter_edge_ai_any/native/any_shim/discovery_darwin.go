@@ -394,7 +394,10 @@ var dnssdState struct {
 	// service type: the possibility probe registers each of these types.
 	probeTypes map[string]int
 	verdict    string // the last probe's verdict
-	lastErr    string // the last dns_sd error; a registration clears its own
+	// lastErr: the most recent dns_sd error since the last probe that said
+	// possible (the SDK probes before every session); every error
+	// overwrites it, and a registration that succeeds clears its own.
+	lastErr string
 }
 
 // probeTypeOpening is discoveryAccountHook: it counts an account opening
@@ -439,9 +442,9 @@ func currentProbeTypes() []string {
 
 // platformDiscoveryInfo adds to info().p2p, each only once set, all
 // process-wide: "probe", the last possibility probe's verdict (possible,
-// restricted, nointerfaces, unknown), "driverError", the last error a
-// dns_sd call reported, cleared when it was a registration's and that
-// driver's registration later succeeds,
+// restricted, nointerfaces, unknown), "driverError", the most recent
+// dns_sd error since the last probe that said possible (also cleared when
+// it was a registration's and that driver's registration later succeeds),
 // "dropped", the sightings and addresses a browse refused or evicted for
 // its bounds, and "droppedEvents", the dns_sd events dropped because their
 // queue was full.
@@ -1413,7 +1416,9 @@ func (b *browser) report(name string) {
 // restricted (the Local Network alert not answered yet), or nointerfaces
 // without a usable IPv4 interface, either noted in driverError; unknown
 // when the interfaces cannot be listed. The verdict is possible only when every
-// type says so (combineProbe). The SDK runs it before every discovery
+// type says so (combineProbe), and then clears driverError; a probe with
+// an error overwrites it, one ended by its context (unknown, no error)
+// leaves it. The SDK runs it before every discovery
 // session and, while it says anything but possible, again after its 5 s
 // session retry delay, so an "Allow" in Settings after a "Don't Allow" is
 // picked up within about 8 s (the delay plus one probe).
@@ -1428,8 +1433,11 @@ func dnssdProbe(ctx context.Context, port int) sdkp2p.Possibility {
 	p, err := combineProbe(results)
 	dnssdState.mu.Lock()
 	dnssdState.verdict = p.String()
-	if err != nil {
+	switch {
+	case err != nil:
 		dnssdState.lastErr = err.Error()
+	case p == sdkp2p.PossibilityPossible:
+		dnssdState.lastErr = "" // a clean probe: what failed before is past
 	}
 	dnssdState.mu.Unlock()
 	return p

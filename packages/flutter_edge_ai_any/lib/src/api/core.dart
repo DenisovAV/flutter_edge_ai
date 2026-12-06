@@ -78,6 +78,15 @@ final class _LocationCore {
   /// error stays until a merge succeeds.
   bool _mergeFailed = false;
 
+  /// The last merge failed with an error no retry fixes (CONFLICT,
+  /// CORRUPT): the follower's pulls do not merge again until a peer sync
+  /// of the space ([onPeerSynced]) or an app's pull re-arms it.
+  bool _mergeParked = false;
+
+  /// The space's lastSyncedAt when the merge was parked: a sync status
+  /// event with another one is a peer sync since.
+  String? _parkedSyncedAt;
+
   /// The last resolve pass listed errors: kept until one succeeds.
   bool _resolveFailed = false;
 
@@ -104,6 +113,22 @@ final class _LocationCore {
       '${errors.any(_permanent) ? '. This does not go away by retrying: '
                 'delete the location with deleteLocation and open it '
                 'again' : ''}';
+
+  /// A sync status event of this core's space: a peer sync completed since
+  /// the merge was parked re-arms it.
+  void onPeerSynced(String? lastSyncedAt) {
+    if (_mergeParked && lastSyncedAt != _parkedSyncedAt) _mergeParked = false;
+  }
+
+  /// The space's lastSyncedAt now (space_status, local); null when it
+  /// cannot be read, so the next event with one re-arms the merge.
+  Future<String?> _syncedAt() async {
+    try {
+      return (await _sdk(spaceStatusJob(spaceId)))['lastSyncedAt'] as String?;
+    } on AnySyncException {
+      return null;
+    }
+  }
 
   void _clearError() {
     if (lastFollowerError == null ||
@@ -581,28 +606,39 @@ final class _LocationCore {
   /// The config with the registry's winners and the canonical manifest:
   /// a fork or duplicate manifests are merged first (any device may; a
   /// reader's merge writes nothing and changes nothing). A manifest that is
-  /// gone (deleteLocation elsewhere) leaves the id empty.
-  Future<LocConfig> _reconcile(LocConfig c) async {
+  /// gone (deleteLocation elsewhere) leaves the id empty. [follower]: a
+  /// pull the follower started, which skips a parked merge.
+  Future<LocConfig> _reconcile(LocConfig c, {bool follower = false}) async {
     var bundles = await _readBundles();
     if (!_installed(bundles)) return c;
     // A 0.1 manifest that appeared since (a 0.1 device of the account
     // opened the same name): refused here too.
     var mans = await _manifests();
-    if (_needsMerge(bundles, mans)) {
+    if (_needsMerge(bundles, mans) && follower && _mergeParked) {
+      // Parked: the same merge would fail the same way. Its error stays
+      // reported; the location follows the registry's winner as below.
+    } else if (_needsMerge(bundles, mans)) {
       final errors = _mine((await _merge()).errors);
       _mergeFailed = errors.isNotEmpty;
+      _mergeParked = errors.any(_permanent);
+      if (_mergeParked) _parkedSyncedAt = await _syncedAt();
       if (errors.isNotEmpty) {
         // Reported (locationStatus, followerEvents) and kept until a merge
         // succeeds. The location still follows the registry's winner:
         // other devices move documents there, and staying on the old roots
         // would drop them from this device's index. What failed to move
         // here is found once a merge succeeds.
-        _recordError(_mergeErrorText(errors));
+        _recordError(
+          '${_mergeErrorText(errors)}'
+          '${_mergeParked ? '; the follower merges again after a peer sync '
+                    'or an app pull' : ''}',
+        );
       }
       bundles = await _readBundles();
       mans = await _manifests();
     } else {
       _mergeFailed = false;
+      _mergeParked = false;
       // Nothing to fold (a peer may have resolved what waited here).
       pendingMoves = 0;
       _resolveFailed = false;
@@ -880,7 +916,7 @@ final class _LocationCore {
     if (_closed || !_following) return;
     final epoch = account._epoch;
     try {
-      await pull();
+      await pull(follower: true);
       _failures = 0;
       _retry?.cancel();
       _retry = null;
@@ -933,13 +969,14 @@ final class _LocationCore {
 
   /// One pull (design §3): follower pages until the feed is exhausted,
   /// rebuilding when the generation moved, then the supersede deletes that
-  /// became safe.
-  Future<AnySyncPull> pull() => _lock.run(() async {
+  /// became safe. [follower]: the follower started it (a parked merge is
+  /// skipped); an app's pull merges again.
+  Future<AnySyncPull> pull({bool follower = false}) => _lock.run(() async {
     final c0 = cfg;
     if (c0 == null || binding == null || _closed) return AnySyncPull._();
     var result = AnySyncPull._();
     // Fold a fork or a duplicate manifest first, and follow the winners.
-    final c = await _reconcile(c0);
+    final c = await _reconcile(c0, follower: follower);
     if (!_sameRoots(c, c0)) {
       await _idx(
         setStatesJob(handle, {

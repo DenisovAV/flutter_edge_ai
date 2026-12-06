@@ -85,6 +85,10 @@ func watchRxSilence(ctx context.Context) {
 	discoveryLog.Warn(multicastSilenceWarning, zap.Duration("after", rxSilenceAfter))
 }
 
+// mdnsLock is the process's Wi-Fi multicast lock, held while any browse
+// session runs (mcastlock.go).
+var mdnsLock = newMulticastLock(platformLockLayer, discoveryLogf)
+
 // mdnsSDKDriver adapts mdns.Driver to the SDK's Driver.
 type mdnsSDKDriver struct{ d *mdns.Driver }
 
@@ -103,6 +107,8 @@ func (m *mdnsSDKDriver) Announce(ctx context.Context, a sdkp2p.Announcement) err
 }
 
 func (m *mdnsSDKDriver) Browse(ctx context.Context, serviceType string, found func(sdkp2p.DiscoveredPeer), lost func(string)) error {
+	mdnsLock.begin()
+	defer mdnsLock.end()
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go watchRxSilence(sctx)
@@ -142,7 +148,7 @@ func installMDNSDiscovery() {
 
 // mdnsDiscoveryInfo is merged into info().p2p.
 func mdnsDiscoveryInfo() map[string]any {
-	m := map[string]any{"rxFromOthers": int(rxCount())}
+	m := map[string]any{"rxFromOthers": int(rxCount()), "multicastLock": mdnsLock.state()}
 	if w := multicastWarning(); w != "" {
 		m["multicastWarning"] = w
 	}

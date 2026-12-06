@@ -86,6 +86,9 @@ func TestRxSilenceWarning(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	watchRxSilence(ctx)
+	if l, ok := mdnsDiscoveryInfo()["multicastLock"].(string); !ok || l == "" {
+		t.Fatalf("info has no multicastLock: %v", mdnsDiscoveryInfo())
+	}
 	if w := mdnsDiscoveryInfo()["multicastWarning"]; w != multicastSilenceWarning {
 		t.Fatalf("no warning after a silent session: %v", mdnsDiscoveryInfo())
 	}

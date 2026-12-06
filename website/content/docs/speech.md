@@ -33,7 +33,8 @@ Add the core and the speech package. `flutter_edge_ai_speech` pulls in
 `litertlm_dart` (which owns the shared `libLiteRtLm` native bundle) and
 `flutter_edge_ai_litertlm` transitively. Add `flutter_edge_ai_litertlm`
 yourself only when you also run `.litertlm` inference, and never
-`litertlm_dart`: `flutter_edge_ai_litertlm` pins the version it needs.
+`litertlm_dart`: `flutter_edge_ai_litertlm` and `flutter_edge_ai_speech`
+constrain the version they need.
 
 ```
 dependencies:

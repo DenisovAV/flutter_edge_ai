@@ -18,12 +18,17 @@ UnsupportedError? sessionMediaRefusal(
   final audio = message.hasAudio && !supportAudio;
   if (!image && !audio) return null;
   final kinds = [if (image) 'image', if (audio) 'audio'].join(' and ');
-  final flags = [
+  final model = [
     if (image) 'supportImage: true',
     if (audio) 'supportAudio: true',
   ].join(' and ');
+  final session = [
+    if (image) 'enableVisionModality: true',
+    if (audio) 'enableAudioModality: true',
+  ].join(' and ');
   return UnsupportedError(
-    'This ${web ? 'web ' : ''}.litertlm model was loaded without $kinds '
-    'input: load it with $flags to send it.',
+    'This ${web ? 'web ' : ''}.litertlm session takes no $kinds input: load '
+    'the model with $model, and open a chat with $model or a session with '
+    '$session, to send it.',
   );
 }

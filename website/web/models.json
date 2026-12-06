@@ -551,9 +551,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
-        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "windows_x64": {
@@ -945,9 +945,9 @@
         "refused_by": "flutter_edge_ai_litertlm 1.23.1"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
-        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "windows_x64": {
@@ -4754,14 +4754,14 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
-        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
-        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "windows_x64": {
@@ -5734,9 +5734,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
-        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "windows_x64": {
@@ -5834,9 +5834,9 @@
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_macos_arm64_mac-mini-m5-pro.json",
-        "note": "Mac mini M5 Pro, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "windows_x64": {
@@ -5917,7 +5917,9 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        },
        "cpu": {
         "status": "stale",
@@ -9019,7 +9021,9 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        },
        "cpu": {
         "status": "stale",
@@ -9203,7 +9207,9 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        },
        "cpu": {
         "status": "stale",

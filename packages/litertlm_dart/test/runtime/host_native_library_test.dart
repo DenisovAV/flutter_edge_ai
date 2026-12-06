@@ -7,6 +7,8 @@
 @TestOn('mac-os || linux')
 library;
 
+import 'dart:io';
+
 import 'package:litertlm_dart/src/ffi/litert_bindings.dart';
 import 'package:litertlm_dart/src/runtime/host_native_library.dart';
 import 'package:test/test.dart';
@@ -43,4 +45,47 @@ void main() {
     expect(prebuilt, isNot(-1));
     expect(prebuilt, lessThan(cache));
   });
+
+  test(
+    'the walk stops at the workspace root, not in an enclosing checkout',
+    () {
+      // A worktree nested inside another checkout: the outer checkout's
+      // prebuilt is not what this one's hook bundles.
+      final tmp = Directory.systemTemp.createTempSync('host_lib_');
+      final cwd = Directory.current;
+      addTearDown(() {
+        Directory.current = cwd;
+        tmp.deleteSync(recursive: true);
+      });
+      final outer = Directory('${tmp.path}/outer')..createSync();
+      File(
+        '${outer.path}/pubspec.yaml',
+      ).writeAsStringSync('name: root\nworkspace:\n  - packages/p\n');
+      final wt = Directory('${outer.path}/wt')..createSync();
+      File(
+        '${wt.path}/pubspec.yaml',
+      ).writeAsStringSync('name: root\nworkspace:\n  - packages/p\n');
+      final pkg = Directory('${wt.path}/packages/p')
+        ..createSync(recursive: true);
+      File('${pkg.path}/pubspec.yaml').writeAsStringSync('name: p\n');
+      Directory.current = pkg;
+
+      final candidates = hostNativeLibraryCandidates(
+        libFileName: 'libX.so',
+        relativePaths: ['native/libX.so'],
+      );
+      final roots = [
+        for (final c in candidates)
+          if (c.endsWith('/native/libX.so'))
+            Directory(
+              c.substring(0, c.length - '/native/libX.so'.length),
+            ).resolveSymbolicLinksSync(),
+      ];
+      expect(roots, [
+        pkg.resolveSymbolicLinksSync(),
+        Directory('${wt.path}/packages').resolveSymbolicLinksSync(),
+        wt.resolveSymbolicLinksSync(),
+      ]);
+    },
+  );
 }

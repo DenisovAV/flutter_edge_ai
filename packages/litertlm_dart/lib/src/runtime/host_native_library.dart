@@ -29,6 +29,11 @@
 //      than assumed. Assuming cost nine red speech tests once: the error named
 //      a path and said "not found", so it read as "the library was never built"
 //      rather than "I looked in the wrong place", and nobody questioned it.
+//      The walk stops at the workspace root (a pubspec.yaml with a
+//      `workspace:` key): the hook reads its own package's prebuilt/ only,
+//      and above the root lies another checkout, as for a worktree nested
+//      inside the main one, whose prebuilt this checkout's builds never
+//      bundle (core's copy since #947).
 //
 // An explicit environment override stays ahead of both — it is an instruction
 // from whoever started the run, and an override that can be overridden is not
@@ -91,8 +96,9 @@ String hostNativeLibraryFileName(String baseName) {
 }
 
 /// Every path to try for a host-side native library, in order: [envOverride],
-/// then [relativePaths] at every level walked up from the working directory,
-/// then the hook's cache, the order in which hook/build.dart picks what it
+/// then [relativePaths] at every level walked up from the working directory
+/// up to the workspace root (the first directory whose pubspec.yaml has a
+/// `workspace:` key) or [walkUpLevels] levels, then the hook's cache, the order in which hook/build.dart picks what it
 /// bundles (a local prebuilt before its cache).
 ///
 /// [envOverride] is the value of a caller-specific environment variable, or
@@ -120,6 +126,9 @@ List<String> hostNativeLibraryCandidates({
       for (final rel in relativePaths) {
         out.add('${dir.path}/$rel');
       }
+      // The workspace root is as far as the hook's package can be: above it
+      // is another checkout, whose prebuilt this one's hook never bundles.
+      if (_isWorkspaceRoot(dir)) break;
       final parent = dir.parent;
       if (parent.path == dir.path) break;
       dir = parent;
@@ -134,6 +143,19 @@ List<String> hostNativeLibraryCandidates({
     out.add('$base/$ns$host/$libFileName');
   }
   return out;
+}
+
+bool _isWorkspaceRoot(Directory dir) {
+  final pubspec = File('${dir.path}/pubspec.yaml');
+  try {
+    return pubspec.existsSync() &&
+        RegExp(
+          r'^workspace:',
+          multiLine: true,
+        ).hasMatch(pubspec.readAsStringSync());
+  } on FileSystemException {
+    return false;
+  }
 }
 
 /// First candidate that exists, as an absolute path, or null.

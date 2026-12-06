@@ -1,0 +1,519 @@
+package mdns
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/miekg/dns"
+)
+
+const svcType = "_any._tcp"
+
+// watch collects a browser's found/lost reports.
+type watch struct {
+	mu     sync.Mutex
+	events []string // "found <peer> <addrs>" / "lost <peer>"
+}
+
+func (w *watch) found(peer string, addrs []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.events = append(w.events, "found "+peer+" "+strings.Join(addrs, ","))
+}
+
+func (w *watch) lost(peer string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.events = append(w.events, "lost "+peer)
+}
+
+func (w *watch) has(e string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Contains(w.events, e)
+}
+
+func (w *watch) all() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.events...)
+}
+
+func waitFor(t *testing.T, what string, within time.Duration, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// run starts f in a goroutine under a cancellable context; stop cancels it
+// and waits for it to return.
+func run(t *testing.T, f func(ctx context.Context) error) (stop func() error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- f(ctx) }()
+	var once sync.Once
+	var err error
+	stop = func() error {
+		once.Do(func() {
+			cancel()
+			select {
+			case err = <-done:
+			case <-time.After(5 * time.Second):
+				err = errors.New("did not stop")
+			}
+		})
+		return err
+	}
+	t.Cleanup(func() { _ = stop() })
+	return stop
+}
+
+func isResponse(s sent) bool { return s.msg.Response }
+
+func records(s sent) []dns.RR {
+	return append(append([]dns.RR(nil), s.msg.Answer...), s.msg.Extra...)
+}
+
+// ------------------------------------------------------------------ table
+
+func TestMergeTable(t *testing.T) {
+	rows := []Row{
+		{Name: "wlan0", Index: 16, Up: true, Multicast: true},                                 // AF_INET6 row
+		{Name: "wlan0", Index: 16, Up: true, Multicast: true, IPv4: net.ParseIP("10.0.2.16")}, // AF_INET row
+		{Name: "eth0", Index: 15, Up: true, Multicast: true, IPv4: net.ParseIP("10.0.2.15")},
+		{Name: "eth0", Index: 15, Up: true, Multicast: true, IPv4: net.ParseIP("10.0.2.15")}, // repeated
+		{Name: "eth0", Index: 15, Up: true, Multicast: true, IPv4: net.ParseIP("10.0.3.15")},
+		{Name: "lo", Index: 1, Up: true, Loopback: true, IPv4: net.ParseIP("127.0.0.1")},
+		{Name: "rmnet0", Index: 9, Up: true, Multicast: true, PointToPoint: true, IPv4: net.ParseIP("100.64.0.2")},
+		{Name: "dummy0", Index: 4, Multicast: true, IPv4: net.ParseIP("192.0.2.1")},         // down
+		{Name: "p2p0", Index: 0, Up: true, Multicast: true, IPv4: net.ParseIP("192.0.2.9")}, // no index
+		{Name: "v6only", Index: 7, Up: true, Multicast: true},
+	}
+	table := MergeTable(rows)
+	var got []string
+	for _, f := range table {
+		got = append(got, fmt.Sprintf("%s#%d %v usable=%v", f.Name, f.Index, f.IPv4, f.Usable()))
+	}
+	want := []string{
+		"wlan0#16 [10.0.2.16] usable=true",
+		"eth0#15 [10.0.2.15 10.0.3.15] usable=true",
+		"lo#1 [127.0.0.1] usable=false",
+		"rmnet0#9 [100.64.0.2] usable=false",
+		"dummy0#4 [192.0.2.1] usable=false",
+		"p2p0#0 [192.0.2.9] usable=false",
+		"v6only#7 [] usable=false",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("table:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if n := Usable(table); len(n) != 2 {
+		t.Fatalf("usable = %v", n)
+	}
+	// Order-independent fingerprint; an address change changes it.
+	rev := slices.Clone(table)
+	slices.Reverse(rev)
+	if Fingerprint(rev) != Fingerprint(table) {
+		t.Fatal("fingerprint depends on order")
+	}
+	changed := MergeTable(append(slices.Clone(rows[:5]), Row{Name: "wlan0", Index: 16, Up: true, Multicast: true, IPv4: net.ParseIP("10.0.2.17")}))
+	if Fingerprint(changed) == Fingerprint(table) {
+		t.Fatal("fingerprint misses an address change")
+	}
+	if ni := table[0].Net(); ni.Index != 16 || ni.Name != "wlan0" {
+		t.Fatalf("Net() = %+v", ni)
+	}
+}
+
+// --------------------------------------------------------------- responder
+
+// The responder announces three times, 1 then 2 gaps apart, with TTL 120,
+// an SRV whose target is exactly the A records' owner, an empty TXT, and
+// says goodbye (TTL 0) for every record when it stops.
+func TestAnnounceThreeTimesThenGoodbye(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	d := a.driver(nil)
+	stop := run(t, func(ctx context.Context) error { return d.Announce(ctx, "peerA", svcType, 4242) })
+	tm := fastTiming()
+	time.Sleep(tm.AnnounceGaps[0] + tm.AnnounceGaps[1] + 100*time.Millisecond)
+	ann := n.sentBy("A", isResponse)
+	if len(ann) != 3 {
+		t.Fatalf("%d announcements, want 3", len(ann))
+	}
+	for i, want := range tm.AnnounceGaps {
+		gap := ann[i+1].at.Sub(ann[i].at)
+		if gap < want-tm.Tick || gap > want+3*tm.Tick {
+			t.Fatalf("gap %d = %v, want ~%v", i, gap, want)
+		}
+	}
+	for _, s := range ann {
+		if !s.dst.IP.Equal(Group) || s.dst.Port != Port || s.msg.Id != 0 {
+			t.Fatalf("announcement to %v id %d", s.dst, s.msg.Id)
+		}
+		checkRecordSet(t, records(s), 120, "peerA", 4242, "192.168.1.10")
+	}
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	all := n.sentBy("A", isResponse)
+	bye := all[len(all)-1]
+	checkRecordSet(t, records(bye), 0, "peerA", 4242, "192.168.1.10")
+}
+
+func checkRecordSet(t *testing.T, rrs []dns.RR, ttl uint32, peer string, port int, ip string) {
+	t.Helper()
+	var ptr *dns.PTR
+	var srv *dns.SRV
+	var txt *dns.TXT
+	var as []*dns.A
+	for _, rr := range rrs {
+		if rr.Header().Ttl != ttl {
+			t.Fatalf("TTL %d on %v, want %d", rr.Header().Ttl, rr, ttl)
+		}
+		switch v := rr.(type) {
+		case *dns.PTR:
+			ptr = v
+		case *dns.SRV:
+			srv = v
+		case *dns.TXT:
+			txt = v
+		case *dns.A:
+			as = append(as, v)
+		}
+	}
+	if ptr == nil || srv == nil || txt == nil || len(as) == 0 {
+		t.Fatalf("incomplete set: %v", rrs)
+	}
+	inst := peer + "._any._tcp.local."
+	if ptr.Hdr.Name != "_any._tcp.local." || ptr.Ptr != inst || ptr.Hdr.Class != dns.ClassINET {
+		t.Fatalf("PTR %v", ptr)
+	}
+	if srv.Hdr.Name != inst || int(srv.Port) != port || srv.Hdr.Class != dns.ClassINET|cacheFlush {
+		t.Fatalf("SRV %v", srv)
+	}
+	if txt.Hdr.Name != inst || len(txt.Txt) != 1 || txt.Txt[0] != "" {
+		t.Fatalf("TXT %v", txt)
+	}
+	for _, a := range as {
+		if a.Hdr.Name != srv.Target {
+			t.Fatalf("A owner %q != SRV target %q", a.Hdr.Name, srv.Target)
+		}
+		if a.A.String() != ip {
+			t.Fatalf("A %v, want %s", a.A, ip)
+		}
+	}
+	if srv.Target != HostFQDN(peer) || !strings.HasPrefix(srv.Target, "any-") || !strings.HasSuffix(srv.Target, ".local.") {
+		t.Fatalf("SRV target %q", srv.Target)
+	}
+}
+
+// ----------------------------------------------------------------- browser
+
+// One device announces, another browses: found with the SRV port and the
+// A address, lost at the goodbye.
+func TestBrowseFindsThenLosesOnGoodbye(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	stopA := run(t, func(ctx context.Context) error { return a.driver(nil).Announce(ctx, "peerA", svcType, 4242) })
+	var w watch
+	stats := &Stats{}
+	run(t, func(ctx context.Context) error { return b.driver(stats).Browse(ctx, svcType, w.found, w.lost) })
+	waitFor(t, "found", 2*time.Second, func() bool { return w.has("found peerA 192.168.1.10:4242") })
+	if stats.RxFromOthers() == 0 {
+		t.Fatal("rxFromOthers stayed 0 with a peer on the link")
+	}
+	if err := stopA(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "lost", 2*time.Second, func() bool { return w.has("lost peerA") })
+	// Long after the goodbye nothing is found again.
+	time.Sleep(100 * time.Millisecond)
+	if got := w.all(); len(got) != 2 {
+		t.Fatalf("events %v", got)
+	}
+}
+
+// A peer that stops answering is lost when its records expire, and the
+// browser asks for each record once at 80% of its TTL first.
+func TestBrowseTTLExpiryAndRefresh(t *testing.T) {
+	n := newFakeNet()
+	c := n.host("C", wifi(2, "192.168.1.30"))
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	s := newService("peerC", svcType, 999)
+	ttl := uint32(20) // 200 ms at 10 ms per unit
+	pkt, err := response(s.all([]net.IP{net.ParseIP("192.168.1.30")}, ttl), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w watch
+	run(t, func(ctx context.Context) error { return b.driver(nil).Browse(ctx, svcType, w.found, w.lost) })
+	time.Sleep(10 * time.Millisecond)
+	raw := c.open(Port)
+	cIf, _ := c.iface(2)
+	start := time.Now()
+	if err := raw.WriteTo(pkt, cIf.Iface, GroupAddr()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "found", time.Second, func() bool { return w.has("found peerC 192.168.1.30:999") })
+	waitFor(t, "lost", time.Second, func() bool { return w.has("lost peerC") })
+	life := time.Since(start)
+	if life < 180*time.Millisecond || life > 400*time.Millisecond {
+		t.Fatalf("lost after %v, want ~200ms", life)
+	}
+	refresh := map[string]time.Duration{}
+	for _, q := range n.sentBy("B", func(s sent) bool { return !s.msg.Response }) {
+		qq := q.msg.Question[0]
+		k := dns.TypeToString[qq.Qtype] + " " + qq.Name
+		if qq.Qtype != dns.TypePTR && q.at.After(start) {
+			if _, seen := refresh[k]; !seen {
+				refresh[k] = q.at.Sub(start)
+			}
+		}
+	}
+	for _, k := range []string{"SRV peerC._any._tcp.local.", "A " + HostFQDN("peerC")} {
+		at, ok := refresh[k]
+		if !ok {
+			t.Fatalf("no refresh query for %s (queries %v)", k, refresh)
+		}
+		if at < 150*time.Millisecond || at > 200*time.Millisecond {
+			t.Fatalf("refresh for %s at %v, want ~160ms (80%% of 200ms)", k, at)
+		}
+	}
+}
+
+// PTR queries back off from QueryMin, doubling, to QueryMax.
+func TestBrowseQueryBackoff(t *testing.T) {
+	n := newFakeNet()
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	var w watch
+	stop := run(t, func(ctx context.Context) error { return b.driver(nil).Browse(ctx, svcType, w.found, w.lost) })
+	time.Sleep(700 * time.Millisecond)
+	_ = stop()
+	qs := n.sentBy("B", func(s sent) bool {
+		return !s.msg.Response && s.msg.Question[0].Qtype == dns.TypePTR
+	})
+	tm := fastTiming()
+	want := []time.Duration{20, 40, 80, 160, 160}
+	if len(qs) < len(want)+1 {
+		t.Fatalf("%d queries", len(qs))
+	}
+	for i, w := range want {
+		gap := qs[i+1].at.Sub(qs[i].at)
+		w *= time.Millisecond
+		if gap < w-tm.Tick || gap > w+3*tm.Tick {
+			t.Fatalf("gap %d = %v, want ~%v", i, gap, w)
+		}
+	}
+	for _, q := range qs {
+		if q.msg.Question[0].Qclass != dns.ClassINET || q.src.Port != Port || q.msg.Id == 0 {
+			t.Fatalf("PTR query %v from %v, want QM from 5353 with our id", q.msg.Question[0], q.src)
+		}
+	}
+}
+
+// One device announcing and browsing at once never reports itself, does not
+// answer its own queries, and counts none of its own packets.
+func TestOwnPacketsFiltered(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	stats := &Stats{}
+	d := a.driver(stats)
+	run(t, func(ctx context.Context) error { return d.Announce(ctx, "peerA", svcType, 4242) })
+	var w watch
+	run(t, func(ctx context.Context) error { return d.Browse(ctx, svcType, w.found, w.lost) })
+	time.Sleep(400 * time.Millisecond)
+	if got := w.all(); len(got) != 0 {
+		t.Fatalf("found itself: %v", got)
+	}
+	if got := len(n.sentBy("A", isResponse)); got != 3 {
+		t.Fatalf("%d responses, want the 3 announcements only (own queries answered?)", got)
+	}
+	if stats.RxFromOthers() != 0 {
+		t.Fatalf("rxFromOthers = %d from own packets", stats.RxFromOthers())
+	}
+	// Another app on the same device (same address, another peer) is found:
+	// own-packet filtering goes by our instance and query ids, not by
+	// source address alone.
+	other := New(Config{Table: a.table, Open: a.group(), Timing: fastTiming()})
+	run(t, func(ctx context.Context) error { return other.Announce(ctx, "peerA2", svcType, 5000) })
+	waitFor(t, "same-device peer", 2*time.Second, func() bool { return w.has("found peerA2 192.168.1.10:5000") })
+	if stats.RxFromOthers() != 0 {
+		t.Fatalf("rxFromOthers = %d from this device's address", stats.RxFromOthers())
+	}
+}
+
+// An address change says goodbye to the old A record and announces the
+// new one; the browser reports the new address. A new interface is
+// announced on and an interface that went away is left.
+func TestInterfaceChange(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	run(t, func(ctx context.Context) error { return a.driver(nil).Announce(ctx, "peerA", svcType, 4242) })
+	var w watch
+	run(t, func(ctx context.Context) error { return b.driver(nil).Browse(ctx, svcType, w.found, w.lost) })
+	waitFor(t, "found", 2*time.Second, func() bool { return w.has("found peerA 192.168.1.10:4242") })
+
+	changedAt := time.Now()
+	a.setIfaces(wifi(3, "192.168.1.11"))
+	waitFor(t, "new address", 2*time.Second, func() bool { return w.has("found peerA 192.168.1.11:4242") })
+	bye := false
+	for _, s := range n.sentBy("A", func(s sent) bool { return s.msg.Response && s.at.After(changedAt) }) {
+		for _, rr := range records(s) {
+			if a, ok := rr.(*dns.A); ok && a.A.String() == "192.168.1.10" && a.Hdr.Ttl == 0 {
+				bye = true
+			}
+		}
+	}
+	if !bye {
+		t.Fatal("no goodbye for the old address")
+	}
+
+	eth := fakeIface{Iface{Index: 7, Name: "eth0", Up: true, Multicast: true, IPv4: []net.IP{net.ParseIP("10.1.0.10").To4()}}, "wired"}
+	addedAt := time.Now()
+	a.setIfaces(wifi(3, "192.168.1.11"), eth)
+	waitFor(t, "announce on eth0", 2*time.Second, func() bool {
+		return len(n.sentBy("A", func(s sent) bool { return s.msg.Response && s.link == "wired" && s.at.After(addedAt) })) >= 3
+	})
+	for _, s := range n.sentBy("A", func(s sent) bool { return s.msg.Response && s.link == "wired" }) {
+		for _, rr := range records(s) {
+			if a, ok := rr.(*dns.A); ok && a.A.String() != "10.1.0.10" {
+				t.Fatalf("eth0 announced %v: A records are per interface", a.A)
+			}
+		}
+	}
+	b.setIfaces() // B's network goes away: nothing usable
+	time.Sleep(100 * time.Millisecond)
+	stoppedAt := time.Now()
+	time.Sleep(100 * time.Millisecond)
+	if q := n.sentBy("B", func(s sent) bool { return s.at.After(stoppedAt) }); len(q) != 0 {
+		t.Fatalf("B still sends on a gone interface: %d packets", len(q))
+	}
+}
+
+// With only the PTR heard, the browser resolves the SRV with a QU query
+// from an ephemeral socket; the responder answers such a query unicast to
+// that socket, and the browser completes the peer from the answer.
+func TestQUResolveFromEphemeral(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	// A's multicast answers lose everything but the PTR.
+	n.edit = func(from *fakeHost, dst *net.UDPAddr, p []byte) []byte {
+		if from != a || !dst.IP.Equal(Group) {
+			return p
+		}
+		m := &dns.Msg{}
+		if m.Unpack(p) != nil || !m.Response {
+			return p
+		}
+		var keep []dns.RR
+		for _, rr := range m.Answer {
+			if _, ok := rr.(*dns.PTR); ok {
+				keep = append(keep, rr)
+			}
+		}
+		m.Answer, m.Extra = keep, nil
+		out, _ := m.Pack()
+		return out
+	}
+	run(t, func(ctx context.Context) error { return a.driver(nil).Announce(ctx, "peerA", svcType, 4242) })
+	var w watch
+	run(t, func(ctx context.Context) error { return b.driver(nil).Browse(ctx, svcType, w.found, w.lost) })
+	waitFor(t, "found", 2*time.Second, func() bool { return w.has("found peerA 192.168.1.20:4242") || w.has("found peerA 192.168.1.10:4242") })
+	if !w.has("found peerA 192.168.1.10:4242") {
+		t.Fatalf("events %v", w.all())
+	}
+	qu := n.sentBy("B", func(s sent) bool {
+		return !s.msg.Response && s.msg.Question[0].Qclass&unicastQU != 0
+	})
+	if len(qu) == 0 {
+		t.Fatal("no QU query")
+	}
+	for _, q := range qu {
+		if q.src.Port == Port {
+			t.Fatalf("QU query from port %d: QU goes from an ephemeral socket only", q.src.Port)
+		}
+	}
+	for _, q := range n.sentBy("B", func(s sent) bool { return !s.msg.Response && s.src.Port == Port }) {
+		if q.msg.Question[0].Qclass&unicastQU != 0 {
+			t.Fatal("QU query from 5353")
+		}
+	}
+	uni := n.sentBy("A", func(s sent) bool { return s.msg.Response && !s.dst.IP.Equal(Group) })
+	if len(uni) == 0 || uni[0].dst.Port == Port {
+		t.Fatalf("no unicast answer to the ephemeral port: %v", uni)
+	}
+	if !slices.ContainsFunc(qu, func(q sent) bool { return q.msg.Id == uni[0].msg.Id }) {
+		t.Fatalf("legacy answer id %d matches no QU query", uni[0].msg.Id)
+	}
+	for _, rr := range records(uni[0]) {
+		if rr.Header().Ttl > legacyTTL {
+			t.Fatalf("legacy answer TTL %d", rr.Header().Ttl)
+		}
+	}
+}
+
+// ------------------------------------------------------------------- probe
+
+type errConn struct {
+	fakeConn
+	join, write error
+}
+
+func (e *errConn) JoinGroup(Iface) error                     { return e.join }
+func (e *errConn) WriteTo([]byte, Iface, *net.UDPAddr) error { return e.write }
+func (e *errConn) Close() error                              { return nil }
+
+func TestProbeVerdicts(t *testing.T) {
+	n := newFakeNet()
+	h := n.host("A", wifi(3, "192.168.1.10"))
+	none := n.host("N", fakeIface{Iface{Index: 1, Name: "lo", Up: true, Loopback: true, IPv4: []net.IP{net.IPv4(127, 0, 0, 1)}}, "lo"})
+	eperm := &net.OpError{Op: "write", Net: "udp", Err: os.NewSyscallError("sendto", syscall.EPERM)}
+	eacces := &net.OpError{Op: "listen", Net: "udp", Err: os.NewSyscallError("bind", syscall.EACCES)}
+	other := &net.OpError{Op: "write", Net: "udp", Err: os.NewSyscallError("sendto", syscall.ENETUNREACH)}
+	conn := func(join, write error) Opener {
+		return func() (PacketConn, error) { return &errConn{join: join, write: write}, nil }
+	}
+	failOpen := func(err error) Opener { return func() (PacketConn, error) { return nil, err } }
+	cases := []struct {
+		name  string
+		table func() ([]Iface, error)
+		open  Opener
+		want  Verdict
+	}{
+		{"usable, all ok", h.table, h.group(), Possible},
+		{"no usable interface", none.table, h.group(), NoInterfaces},
+		{"table error", func() ([]Iface, error) { return nil, errors.New("getifaddrs") }, h.group(), NoInterfaces},
+		{"bind EACCES", h.table, failOpen(eacces), Restricted},
+		{"bind EPERM", h.table, failOpen(&net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EPERM)}), Restricted},
+		{"join EPERM", h.table, conn(os.NewSyscallError("setsockopt", syscall.EPERM), nil), Restricted},
+		{"send EPERM (Android 17 local network protection)", h.table, conn(nil, eperm), Restricted},
+		{"send ENETUNREACH", h.table, conn(nil, other), Possible},
+		{"bind EADDRINUSE", h.table, failOpen(&net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)}), Possible},
+	}
+	for _, c := range cases {
+		got, _ := Probe(c.table, c.open)
+		if got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	if Restricted.String() != "restricted" || NoInterfaces.String() != "nointerfaces" || Possible.String() != "possible" {
+		t.Fatal("verdict names")
+	}
+}

@@ -1,0 +1,330 @@
+package mdns
+
+import (
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"net"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Timing holds the protocol's intervals; tests shrink them.
+type Timing struct {
+	// AnnounceGaps separate the announcements sent on start and on an
+	// interface change: {1 s, 2 s} sends three (RFC 6762 §8.3).
+	AnnounceGaps []time.Duration
+	// QueryMin and QueryMax bound the browser's PTR query backoff: 1 s,
+	// doubling to 60 s.
+	QueryMin, QueryMax time.Duration
+	// Poll is how often the interface table is re-read.
+	Poll time.Duration
+	// TTL of every record we announce, in TTL units.
+	TTL uint32
+	// TTLUnit is the length of one TTL unit: a second, except in tests.
+	TTLUnit time.Duration
+	// Tick paces the housekeeping (announcements, expiry, refresh, queries).
+	Tick time.Duration
+	// Resolve is the least gap between two QU queries for one incomplete
+	// instance.
+	Resolve time.Duration
+}
+
+// DefaultTiming is the production timing.
+func DefaultTiming() Timing {
+	return Timing{
+		AnnounceGaps: []time.Duration{time.Second, 2 * time.Second},
+		QueryMin:     time.Second,
+		QueryMax:     60 * time.Second,
+		Poll:         5 * time.Second,
+		TTL:          120,
+		TTLUnit:      time.Second,
+		Tick:         250 * time.Millisecond,
+		Resolve:      time.Second,
+	}
+}
+
+// Stats counts what reaches the browser.
+type Stats struct {
+	rxFromOthers atomic.Int64
+}
+
+// RxFromOthers is the number of mDNS packets the browsers received from a
+// source address that is not one of this device's.
+func (s *Stats) RxFromOthers() int64 { return s.rxFromOthers.Load() }
+
+// Config wires a Driver to its platform.
+type Config struct {
+	// Table reads the interface table (getifaddrs on Android).
+	Table func() ([]Iface, error)
+	// Open opens the group socket; OpenEphemeral the QU socket (may be
+	// nil: no QU queries then).
+	Open, OpenEphemeral Opener
+	Timing              Timing
+	// Stats, when set, receives the browsers' counters.
+	Stats *Stats
+	// Logf, when set, receives one line per notable event.
+	Logf func(format string, args ...any)
+}
+
+// Driver is one SDK instance's responder and browser. Announce and Browse
+// each own a socket and may run (and restart) independently.
+type Driver struct {
+	cfg Config
+
+	mu           sync.Mutex
+	ownInstances map[string]int       // lowercased instance FQDN → live Announce calls
+	ownQueries   map[uint16]time.Time // ids of our recent queries
+}
+
+// New returns a driver; zero Timing fields take the defaults.
+func New(cfg Config) *Driver {
+	def := DefaultTiming()
+	t := &cfg.Timing
+	if t.AnnounceGaps == nil {
+		t.AnnounceGaps = def.AnnounceGaps
+	}
+	if t.QueryMin == 0 {
+		t.QueryMin = def.QueryMin
+	}
+	if t.QueryMax == 0 {
+		t.QueryMax = def.QueryMax
+	}
+	if t.Poll == 0 {
+		t.Poll = def.Poll
+	}
+	if t.TTL == 0 {
+		t.TTL = def.TTL
+	}
+	if t.TTLUnit == 0 {
+		t.TTLUnit = def.TTLUnit
+	}
+	if t.Tick == 0 {
+		t.Tick = def.Tick
+	}
+	if t.Resolve == 0 {
+		t.Resolve = def.Resolve
+	}
+	if cfg.Stats == nil {
+		cfg.Stats = &Stats{}
+	}
+	return &Driver{cfg: cfg, ownInstances: map[string]int{}, ownQueries: map[uint16]time.Time{}}
+}
+
+func (d *Driver) logf(format string, args ...any) {
+	if d.cfg.Logf != nil {
+		d.cfg.Logf(format, args...)
+	}
+}
+
+func (d *Driver) addOwnInstance(name string) {
+	d.mu.Lock()
+	d.ownInstances[strings.ToLower(name)]++
+	d.mu.Unlock()
+}
+
+func (d *Driver) removeOwnInstance(name string) {
+	d.mu.Lock()
+	k := strings.ToLower(name)
+	if d.ownInstances[k]--; d.ownInstances[k] <= 0 {
+		delete(d.ownInstances, k)
+	}
+	d.mu.Unlock()
+}
+
+func (d *Driver) isOwnInstance(name string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ownInstances[strings.ToLower(name)] > 0
+}
+
+// newQueryID returns a random non-zero id and remembers it for a minute,
+// so this driver's responder can tell its own browser's queries.
+func (d *Driver) newQueryID() uint16 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := time.Now()
+	for id, at := range d.ownQueries {
+		if now.Sub(at) > time.Minute {
+			delete(d.ownQueries, id)
+		}
+	}
+	for {
+		id := uint16(rand.IntN(0xffff) + 1)
+		if _, used := d.ownQueries[id]; !used {
+			d.ownQueries[id] = now
+			return id
+		}
+	}
+}
+
+func (d *Driver) isOwnQuery(id uint16) bool {
+	if id == 0 {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, ok := d.ownQueries[id]
+	return ok
+}
+
+// packet is one datagram read by a reader goroutine.
+type packet struct {
+	b       []byte
+	ifIndex int
+	src     *net.UDPAddr
+	eph     bool // read on the ephemeral (QU) socket
+}
+
+// reader reads c until it is closed; stop closes it and waits.
+type reader struct {
+	c    PacketConn
+	done chan struct{}
+	err  chan error
+	wg   sync.WaitGroup
+}
+
+func startReader(c PacketConn, eph bool, out chan<- packet) *reader {
+	r := &reader{c: c, done: make(chan struct{}), err: make(chan error, 1)}
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		buf := make([]byte, 9000)
+		for {
+			n, idx, src, err := c.ReadFrom(buf)
+			if err != nil {
+				select {
+				case <-r.done:
+				default:
+					r.err <- err
+				}
+				return
+			}
+			p := packet{b: append([]byte(nil), buf[:n]...), ifIndex: idx, src: src, eph: eph}
+			select {
+			case out <- p:
+			case <-r.done:
+				return
+			}
+		}
+	}()
+	return r
+}
+
+func (r *reader) stop() {
+	close(r.done)
+	_ = r.c.Close()
+	r.wg.Wait()
+}
+
+// ifaceSet tracks the joined interfaces of one socket.
+type ifaceSet struct {
+	byIndex map[int]Iface
+	own     map[string]bool // every IPv4 of the last table
+}
+
+// update applies a new table: joins new interfaces, leaves gone ones, and
+// returns the interfaces whose addresses went away (removed or changed:
+// the old row) and the ones that are new or changed (the new row).
+func (s *ifaceSet) update(c PacketConn, table []Iface, logf func(string, ...any)) (gone, fresh []Iface, joinErr error) {
+	s.own = ownIPs(table)
+	next := map[int]Iface{}
+	for _, f := range Usable(table) {
+		next[f.Index] = f
+	}
+	for idx, old := range s.byIndex {
+		nf, ok := next[idx]
+		if !ok {
+			gone = append(gone, old)
+			if err := c.LeaveGroup(old); err != nil {
+				logf("mdns: leave %s: %v", old.Name, err)
+			}
+			delete(s.byIndex, idx)
+			continue
+		}
+		if nf.key() != old.key() {
+			gone = append(gone, old)
+			fresh = append(fresh, nf)
+			s.byIndex[idx] = nf
+		}
+	}
+	for idx, nf := range next {
+		if _, ok := s.byIndex[idx]; ok {
+			continue
+		}
+		if err := c.JoinGroup(nf); err != nil {
+			logf("mdns: join %s (#%d): %v", nf.Name, nf.Index, err)
+			if joinErr == nil {
+				joinErr = fmt.Errorf("join %s: %w", nf.Name, err)
+			}
+			continue
+		}
+		s.byIndex[idx] = nf
+		fresh = append(fresh, nf)
+	}
+	return gone, fresh, joinErr
+}
+
+func (s *ifaceSet) list() []Iface {
+	out := make([]Iface, 0, len(s.byIndex))
+	for _, f := range s.byIndex {
+		out = append(out, f)
+	}
+	return out
+}
+
+func (s *ifaceSet) isOwn(src *net.UDPAddr) bool {
+	return src != nil && s.own[src.IP.String()]
+}
+
+// open opens a group socket and joins every usable interface. It fails when
+// no interface could be joined.
+func (d *Driver) open() (PacketConn, *ifaceSet, error) {
+	table, err := d.cfg.Table()
+	if err != nil {
+		return nil, nil, fmt.Errorf("interface table: %w", err)
+	}
+	if len(Usable(table)) == 0 {
+		return nil, nil, ErrNoInterfaces
+	}
+	c, err := d.cfg.Open()
+	if err != nil {
+		return nil, nil, err
+	}
+	set := &ifaceSet{byIndex: map[int]Iface{}}
+	_, _, jerr := set.update(c, table, d.logf)
+	if len(set.byIndex) == 0 {
+		c.Close()
+		return nil, nil, jerr
+	}
+	return c, set, nil
+}
+
+// ErrNoInterfaces means the table has no usable interface.
+var ErrNoInterfaces = errors.New("no usable multicast interface with IPv4")
+
+// poll re-reads the table into set; it reports whether anything changed.
+func (d *Driver) poll(c PacketConn, set *ifaceSet) (gone, fresh []Iface) {
+	table, err := d.cfg.Table()
+	if err != nil {
+		d.logf("mdns: interface table: %v", err)
+		return nil, nil
+	}
+	gone, fresh, _ = set.update(c, table, d.logf)
+	return gone, fresh
+}
+
+func (d *Driver) send(c PacketConn, b []byte, ifaces []Iface, dst *net.UDPAddr) error {
+	var first error
+	for _, f := range ifaces {
+		if err := c.WriteTo(b, f, dst); err != nil {
+			d.logf("mdns: send on %s: %v", f.Name, err)
+			if first == nil {
+				first = err
+			}
+		}
+	}
+	return first
+}

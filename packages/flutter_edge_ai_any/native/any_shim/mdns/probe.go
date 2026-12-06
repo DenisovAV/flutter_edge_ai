@@ -11,13 +11,18 @@ import (
 type Verdict int
 
 const (
-	// Possible: a usable interface, and the socket binds, joins and sends.
+	// Possible: a usable interface, and a socket binds, joins and sends on
+	// it (on the ephemeral socket of browse-only mode while 5353 is held).
 	Possible Verdict = iota
 	// NoInterfaces: no usable interface in the table.
 	NoInterfaces
-	// Restricted: the OS refused the socket (EACCES/EPERM), as Android 17's
-	// local network protection does for an app without ACCESS_LOCAL_NETWORK.
+	// Restricted: the OS refused the table or the socket (EACCES/EPERM),
+	// as Android 17's local network protection does for an app without
+	// ACCESS_LOCAL_NETWORK.
 	Restricted
+	// Unknown: something else failed (the table, the socket, or every
+	// interface's join or send); the error says what.
+	Unknown
 )
 
 func (v Verdict) String() string {
@@ -26,6 +31,8 @@ func (v Verdict) String() string {
 		return "nointerfaces"
 	case Restricted:
 		return "restricted"
+	case Unknown:
+		return "unknown"
 	default:
 		return "possible"
 	}
@@ -36,51 +43,68 @@ func (v Verdict) String() string {
 const probeName = "any-shim-probe.local."
 
 // Probe decides whether discovery can run: the table must have a usable
-// interface, and a group socket must bind, join it and send one query.
-// EACCES or EPERM at any step is Restricted; any other error is reported
-// with Possible (the session's own error says it then).
-func Probe(table func() ([]Iface, error), open Opener) (Verdict, error) {
+// interface, and a group socket must bind, join and send one query on at
+// least one of them. While port 5353 is held by another responder
+// (EADDRINUSE) the ephemeral socket of browse-only mode (openEph) must
+// bind and send instead. EACCES or EPERM at any step is Restricted; any
+// other failure is Unknown, unless an interface passed: then Possible,
+// with the failures of the others as the error.
+func Probe(table func() ([]Iface, error), open, openEph Opener) (Verdict, error) {
 	t, err := table()
 	if err != nil {
-		return NoInterfaces, err
+		return verdictOf(err), err
 	}
 	usable := Usable(t)
 	if len(usable) == 0 {
 		return NoInterfaces, nil
 	}
 	c, err := open()
+	group := true
+	if errors.Is(err, syscall.EADDRINUSE) && openEph != nil {
+		c, err = openEph()
+		group = false
+	}
 	if err != nil {
 		return verdictOf(err), err
 	}
 	defer c.Close()
 	q, err := query(0, probeName, dns.TypeA)
 	if err != nil {
-		return Possible, err
+		return Unknown, err
 	}
-	var first error
+	var failed error
+	passed := 0
 	for _, f := range usable {
-		if err := c.JoinGroup(f); err != nil {
-			if denied(err) {
-				return Restricted, err
+		if group {
+			if err := c.JoinGroup(f); err != nil && !errors.Is(err, syscall.EADDRINUSE) {
+				if denied(err) {
+					return Restricted, err
+				}
+				failed = errors.Join(failed, err)
+				continue
 			}
-			first = errors.Join(first, err)
-			continue
 		}
 		if err := c.WriteTo(q, f, GroupAddr()); err != nil {
 			if denied(err) {
 				return Restricted, err
 			}
-			first = errors.Join(first, err)
+			failed = errors.Join(failed, err)
+			continue
 		}
+		passed++
 	}
-	return Possible, first
+	if passed == 0 {
+		return Unknown, failed
+	}
+	return Possible, failed
 }
 
+// verdictOf is Restricted for a refusal, Unknown for anything else.
 func verdictOf(err error) Verdict {
 	if denied(err) {
 		return Restricted
 	}
-	return Possible
+	return Unknown
 }
 
 // denied is the OS refusing the operation, not the network failing it.

@@ -131,11 +131,13 @@ func (m *mdnsSDKDriver) Browse(ctx context.Context, serviceType string, found fu
 }
 
 // mdnsProbe is the SDK's possibility probe: nointerfaces without a usable
-// interface, restricted when the OS refuses the mDNS socket (EACCES or
-// EPERM: Android 17's local network protection without
-// ACCESS_LOCAL_NETWORK), possible otherwise.
+// interface, restricted when the OS refuses the table or the mDNS socket
+// (EACCES or EPERM: Android 17's local network protection without
+// ACCESS_LOCAL_NETWORK), possible when a socket joins and sends on an
+// interface, unknown when anything else fails (the SDK then runs no
+// session and probes again after its backoff).
 func mdnsProbe(_ context.Context, _ int) sdkp2p.Possibility {
-	v, err := mdns.Probe(readIfTable, mdns.OpenGroup)
+	v, err := mdns.Probe(readIfTable, mdns.OpenGroup, mdns.OpenEphemeral)
 	if err != nil || v != mdns.Possible {
 		discoveryLog.Warn("mdns probe", zap.String("verdict", v.String()), zap.Error(err))
 	}
@@ -148,8 +150,10 @@ func possibilityOf(v mdns.Verdict) sdkp2p.Possibility {
 		return sdkp2p.PossibilityNoInterfaces
 	case mdns.Restricted:
 		return sdkp2p.PossibilityRestricted
-	default:
+	case mdns.Possible:
 		return sdkp2p.PossibilityPossible
+	default:
+		return sdkp2p.PossibilityUnknown
 	}
 }
 

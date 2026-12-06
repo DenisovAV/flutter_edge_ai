@@ -485,46 +485,75 @@ func TestResolveFromGroupSocket(t *testing.T) {
 type errConn struct {
 	fakeConn
 	join, write error
+	// failOn, when set, limits the join and write errors to one index.
+	failOn int
 }
 
-func (e *errConn) JoinGroup(Iface) error                     { return e.join }
-func (e *errConn) WriteTo([]byte, Iface, *net.UDPAddr) error { return e.write }
-func (e *errConn) Close() error                              { return nil }
+func (e *errConn) hit(ifi Iface) bool { return e.failOn == 0 || e.failOn == ifi.Index }
+
+func (e *errConn) JoinGroup(ifi Iface) error {
+	if e.hit(ifi) {
+		return e.join
+	}
+	return nil
+}
+
+func (e *errConn) WriteTo(_ []byte, ifi Iface, _ *net.UDPAddr) error {
+	if e.hit(ifi) {
+		return e.write
+	}
+	return nil
+}
+
+func (e *errConn) Close() error { return nil }
 
 func TestProbeVerdicts(t *testing.T) {
 	n := newFakeNet()
 	h := n.host("A", wifi(3, "192.168.1.10"))
+	two := n.host("T", wifi(3, "192.168.1.11"), fakeIface{iface(4, "eth0", "10.0.0.11"), "wired"})
 	none := n.host("N", fakeIface{Iface{Index: 1, Name: "lo", Up: true, Loopback: true, IPv4: []net.IP{net.IPv4(127, 0, 0, 1)}}, "lo"})
 	eperm := &net.OpError{Op: "write", Net: "udp", Err: os.NewSyscallError("sendto", syscall.EPERM)}
 	eacces := &net.OpError{Op: "listen", Net: "udp", Err: os.NewSyscallError("bind", syscall.EACCES)}
-	other := &net.OpError{Op: "write", Net: "udp", Err: os.NewSyscallError("sendto", syscall.ENETUNREACH)}
+	unreach := &net.OpError{Op: "write", Net: "udp", Err: os.NewSyscallError("sendto", syscall.ENETUNREACH)}
+	inUse := &net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)}
 	conn := func(join, write error) Opener {
 		return func() (PacketConn, error) { return &errConn{join: join, write: write}, nil }
 	}
 	failOpen := func(err error) Opener { return func() (PacketConn, error) { return nil, err } }
 	cases := []struct {
-		name  string
-		table func() ([]Iface, error)
-		open  Opener
-		want  Verdict
+		name      string
+		table     func() ([]Iface, error)
+		open, eph Opener
+		want      Verdict
 	}{
-		{"usable, all ok", h.table, h.group(), Possible},
-		{"no usable interface", none.table, h.group(), NoInterfaces},
-		{"table error", func() ([]Iface, error) { return nil, errors.New("getifaddrs") }, h.group(), NoInterfaces},
-		{"bind EACCES", h.table, failOpen(eacces), Restricted},
-		{"bind EPERM", h.table, failOpen(&net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EPERM)}), Restricted},
-		{"join EPERM", h.table, conn(os.NewSyscallError("setsockopt", syscall.EPERM), nil), Restricted},
-		{"send EPERM (Android 17 local network protection)", h.table, conn(nil, eperm), Restricted},
-		{"send ENETUNREACH", h.table, conn(nil, other), Possible},
-		{"bind EADDRINUSE", h.table, failOpen(&net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)}), Possible},
+		{"usable, all ok", h.table, h.group(), h.ephemeral(), Possible},
+		{"no usable interface", none.table, h.group(), h.ephemeral(), NoInterfaces},
+		{"table error", func() ([]Iface, error) { return nil, errors.New("getifaddrs: ENOBUFS") }, h.group(), h.ephemeral(), Unknown},
+		{"table EACCES", func() ([]Iface, error) { return nil, fmt.Errorf("getifaddrs: %w", syscall.EACCES) }, h.group(), h.ephemeral(), Restricted},
+		{"bind EACCES", h.table, failOpen(eacces), h.ephemeral(), Restricted},
+		{"bind EPERM", h.table, failOpen(&net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EPERM)}), h.ephemeral(), Restricted},
+		{"bind ENOBUFS", h.table, failOpen(os.NewSyscallError("socket", syscall.ENOBUFS)), h.ephemeral(), Unknown},
+		{"join EPERM", h.table, conn(os.NewSyscallError("setsockopt", syscall.EPERM), nil), nil, Restricted},
+		{"join ENODEV", h.table, conn(os.NewSyscallError("setsockopt", syscall.ENODEV), nil), nil, Unknown},
+		{"join EADDRINUSE (still a member)", h.table, conn(os.NewSyscallError("setsockopt", syscall.EADDRINUSE), nil), nil, Possible},
+		{"send EPERM (Android 17 local network protection)", h.table, conn(nil, eperm), nil, Restricted},
+		{"send ENETUNREACH", h.table, conn(nil, unreach), nil, Unknown},
+		{"send fails on one of two", two.table, func() (PacketConn, error) { return &errConn{write: unreach, failOn: 4}, nil }, nil, Possible},
+		{"5353 held: the ephemeral socket sends", h.table, failOpen(inUse), h.ephemeral(), Possible},
+		{"5353 held, no ephemeral opener", h.table, failOpen(inUse), nil, Unknown},
+		{"5353 held, ephemeral send EPERM", h.table, failOpen(inUse), conn(nil, eperm), Restricted},
+		{"5353 held, ephemeral bind EACCES", h.table, failOpen(inUse), failOpen(eacces), Restricted},
 	}
 	for _, c := range cases {
-		got, _ := Probe(c.table, c.open)
+		got, err := Probe(c.table, c.open, c.eph)
 		if got != c.want {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+			t.Errorf("%s: %v (%v), want %v", c.name, got, err, c.want)
+		}
+		if got != Possible && got != NoInterfaces && err == nil {
+			t.Errorf("%s: %v without an error", c.name, got)
 		}
 	}
-	if Restricted.String() != "restricted" || NoInterfaces.String() != "nointerfaces" || Possible.String() != "possible" {
+	if Restricted.String() != "restricted" || NoInterfaces.String() != "nointerfaces" || Possible.String() != "possible" || Unknown.String() != "unknown" {
 		t.Fatal("verdict names")
 	}
 }

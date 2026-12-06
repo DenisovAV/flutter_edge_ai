@@ -63,6 +63,7 @@ func TestMDNSProbeOnHost(t *testing.T) {
 		mdns.Possible:     sdkp2p.PossibilityPossible,
 		mdns.NoInterfaces: sdkp2p.PossibilityNoInterfaces,
 		mdns.Restricted:   sdkp2p.PossibilityRestricted,
+		mdns.Unknown:      sdkp2p.PossibilityUnknown,
 	} {
 		if possibilityOf(v) != p {
 			t.Fatalf("%v → %v", v, possibilityOf(v))

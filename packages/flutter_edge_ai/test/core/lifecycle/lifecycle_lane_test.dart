@@ -6,6 +6,7 @@
 
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -118,6 +119,33 @@ void main() {
       });
     });
     expect(await later.future, 1);
+  });
+
+  // Each testWidgets body runs in its own fake-async zone, and a finished
+  // test's zone never runs a microtask again. Dart schedules the listeners of
+  // a completed future in the future's own zone, so a lane whose tail was
+  // created in the previous test's zone never started the next test's step:
+  // every widget test after the first that activated a model hung (the
+  // built-in AI codelab, 2026-12-06).
+  test('a step queued from another fake-async zone runs once the zone that '
+      'ran the previous step is gone', () {
+    final lane = LifecycleLane();
+    FakeAsync().run((async) {
+      expect(lane.run(() async => 1), completes);
+      async.flushMicrotasks();
+    });
+    // That zone is abandoned, as at the end of a testWidgets body.
+    FakeAsync().run((async) {
+      var idle = false;
+      lane.idle.then((_) => idle = true);
+      async.flushMicrotasks();
+      expect(idle, isTrue, reason: 'idle after the other zone is gone');
+
+      int? result;
+      lane.run(() async => 2).then((value) => result = value);
+      async.flushMicrotasks();
+      expect(result, 2);
+    });
   });
 
   test('idle completes once the running step has ended', () async {

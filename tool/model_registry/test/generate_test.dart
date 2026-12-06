@@ -68,13 +68,17 @@ void main() {
         else
           e,
     ];
+    // Counted against the registry as it is: a real variant may already
+    // withhold the same backend (inflect-nano-v2 withholds gpu).
+    final cpu = RegExp(r'withheld: \{PreferredBackend\.cpu\},');
+    final gpu = RegExp(r'withheld: \{PreferredBackend\.gpu\},');
     expect(
-      RegExp(r'withheld: \{PreferredBackend\.cpu\},').allMatches(litert(list)),
-      hasLength(1),
+      cpu.allMatches(litert(list)),
+      hasLength(cpu.allMatches(litert(entries)).length + 1),
     );
     expect(
-      RegExp(r'withheld: \{PreferredBackend\.gpu\},').allMatches(speech(list)),
-      hasLength(1),
+      gpu.allMatches(speech(list)),
+      hasLength(gpu.allMatches(speech(entries)).length + 1),
     );
   });
 

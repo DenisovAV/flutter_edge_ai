@@ -1,3 +1,6 @@
+## Unreleased
+- `LiteRtSpeechModels.inflectNanoV2.bundle` no longer offers `gpu`: its export has dynamic shapes.
+
 ## 0.7.1
 - Requires `litertlm_dart` 0.20.1 (`native-v0.20.1`) and `flutter_edge_ai_litertlm` ^1.23.0.
 

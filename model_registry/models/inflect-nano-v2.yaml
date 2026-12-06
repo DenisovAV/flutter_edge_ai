@@ -49,5 +49,12 @@ variants:
     sha256: 7b87bfeaaa072be236e8491d771b0cb97cc92c3e5d83e3558fff8849868810f5
     size: 1904
     install_filename: g2p_meta.json
+  withhold_backends:
+    gpu:
+      reason: >-
+        The export has dynamic shapes: the text encoder puts 44 of its 492 ops
+        on the GPU, and the decoder's TRANSPOSE_CONV takes its output shape
+        from tf.shape at run time, so LiteRT's GPU delegate refuses both.
+      issue: https://github.com/DenisovAV/flutter_edge_ai/issues/923
   example:
   - inflect

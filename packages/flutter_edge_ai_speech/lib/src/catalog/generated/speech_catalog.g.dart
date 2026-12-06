@@ -1978,6 +1978,7 @@ const _inflectNanoV2$bundle = LiteRtTtsVariant._(
       installFilename: 'g2p_meta.json',
     ),
   ],
+  withheld: {PreferredBackend.gpu},
 );
 
 /// Matcha-TTS (`matcha-tts`), mit.

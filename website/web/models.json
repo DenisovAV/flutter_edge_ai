@@ -5345,7 +5345,9 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "note": "The export has dynamic shapes: the text encoder puts 44 of its 492 ops on the GPU, and the decoder's TRANSPOSE_CONV takes its output shape from tf.shape at run time, so LiteRT's GPU delegate refuses both.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/923"
        },
        "cpu": {
         "status": "stale",
@@ -5355,7 +5357,9 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "note": "The export has dynamic shapes: the text encoder puts 44 of its 492 ops on the GPU, and the decoder's TRANSPOSE_CONV takes its output shape from tf.shape at run time, so LiteRT's GPU delegate refuses both.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/923"
        },
        "cpu": {
         "status": "stale",
@@ -5365,7 +5369,9 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "note": "The export has dynamic shapes: the text encoder puts 44 of its 492 ops on the GPU, and the decoder's TRANSPOSE_CONV takes its output shape from tf.shape at run time, so LiteRT's GPU delegate refuses both.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/923"
        },
        "cpu": {
         "status": "stale",
@@ -5375,7 +5381,9 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "note": "The export has dynamic shapes: the text encoder puts 44 of its 492 ops on the GPU, and the decoder's TRANSPOSE_CONV takes its output shape from tf.shape at run time, so LiteRT's GPU delegate refuses both.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/923"
        },
        "cpu": {
         "status": "stale",
@@ -5385,7 +5393,9 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "note": "The export has dynamic shapes: the text encoder puts 44 of its 492 ops on the GPU, and the decoder's TRANSPOSE_CONV takes its output shape from tf.shape at run time, so LiteRT's GPU delegate refuses both.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/923"
        },
        "cpu": {
         "status": "stale",
@@ -5395,7 +5405,9 @@
       },
       "linux_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "note": "The export has dynamic shapes: the text encoder puts 44 of its 492 ops on the GPU, and the decoder's TRANSPOSE_CONV takes its output shape from tf.shape at run time, so LiteRT's GPU delegate refuses both.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/923"
        },
        "cpu": {
         "status": "untested"

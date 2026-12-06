@@ -822,14 +822,25 @@ litertlm_dart runs in Flutter apps (Android, iOS, macOS, Linux, Windows), in
 plain Dart programs (`dart run`, `dart test`, `dart build cli`) on macOS,
 Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
 
-- **Android:** the GPU and the NPU load vendor libraries Android hands out
-  only when the app's manifest declares them as `<uses-native-library
-  android:required="false">`: `libOpenCL.so`, `libOpenCL-car.so`,
-  `libOpenCL-pixel.so` and `libvndksupport.so` for the GPU, `libcdsprpc.so`
-  for the Qualcomm NPU, `libedgetpu_litert.so` and `libedgetpu_util.so` for
-  Google Tensor, and MediaTek's NeuroPilot libraries for MediaTek. For
-  `Backend.npu`, pass a `dispatchDir` holding one vendor's dispatch
-  libraries, copied out of the APK by the app.
+- **Android:** arm64-v8a only, API 30 and later (`minSdk = 30`); the x86_64
+  emulator has no build. The GPU and the NPU load vendor libraries Android
+  hands out only when the app's manifest declares them, inside
+  `<application>`, as `<uses-native-library android:required="false">`:
+  `libOpenCL.so`, `libOpenCL-car.so`, `libOpenCL-pixel.so` and
+  `libvndksupport.so` for the GPU, `libcdsprpc.so` for the Qualcomm NPU,
+  `libedgetpu_litert.so` and `libedgetpu_util.so` for Google Tensor, and
+  MediaTek's NeuroPilot libraries for MediaTek.
+- **Android NPU:** pass `Backend.npu(dispatchDir:)` with a directory holding
+  one vendor's libraries only, which the app copies with its own platform
+  code from `lib/arm64-v8a/` of its base APK or its ABI config split:
+  `libLiteRtDispatch_Qualcomm.so` and the QNN runtime (`libQnnHtp.so`,
+  `libQnnSystem.so` and the `libQnnHtpV73`/`V75`/`V79`/`V81` `Stub` and
+  `Skel` pairs) with `qualcomm_npu: true`;
+  `libLiteRtDispatch_GoogleTensor.so` with `google_tensor_npu: true`;
+  `libLiteRtDispatch_MediaTek.so` and `libmtk_litert_dispatch_legacy.so` with
+  `mediatek_npu: true`. The app's `nativeLibraryDir` holds them only with
+  `extractNativeLibs="true"`, and then holds every vendor the app ships: pass
+  it only when the build sets a single NPU option.
 - **Android GPU work-group limit:** on some Adreno GPUs a compiled GPU kernel
   allows fewer work items per work group than the device (Galaxy S25 Ultra
   at float32, Galaxy A05s). `Engine.create` then lowers an OpenCL
@@ -848,7 +859,13 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   keyed by a label of the native build, so the first GPU load of a model
   after an upgrade to a build with other pins or GPU code (such as 0.20.0 →
   0.20.1) rebuilds them once; later loads restore them.
-- **macOS and iOS:** nothing. The hook bundles `LiteRtLm` and
+- **iOS:** an app that loads an LLM declares the
+  `com.apple.developer.kernel.increased-memory-limit` and
+  `com.apple.developer.kernel.extended-virtual-addressing` entitlements
+  (macOS has neither). The iOS Simulator's Metal caps one allocation at
+  256 MB: a model that needs a larger one fails at create on
+  `Backend.gpu()` (Gemma 3 1B measured); use `Backend.cpu()` for it.
+- **macOS and iOS:** nothing else. The hook bundles `LiteRtLm` and
   `StreamProxy` (plus `LiteRtLmArtisan` with `gpu_artisan: true`), and that
   is all there is: the tool-call constraints are
   built into `libLiteRtLm` (LLGuidance) and so is the Metal accelerator. A
@@ -947,19 +964,19 @@ complete one), and its conversations share one native conversation by replay. `g
 and `gpu_artisan_ios_zip: <path>` build offline from local copies of the
 zips.
 
-Google's library ships in the app: its licence and the third-party notices
-it carries are in this package's `NOTICES` under "LiteRtLmArtisan
-(gpu_artisan only)", which Flutter puts on every app's licence page. On iOS
-its floor is iOS 15 (its device slice links Swift Concurrency strongly), the
-plugins' own floor. On Android `libLiteRtLmArtisan.so` adds 17.6 MB
-(uncompressed) to each arm64 APK. On Windows it is `LiteRtLmArtisan.dll` (Google names it
-`litert-lm.dll`) and uses the DirectX shader compiler this package's Windows
-archive bundles, Google's own copy. Measured on macOS (Metal), Windows (Arc
-B390, D3D12), the iOS simulator, an iPhone 17 Pro on iOS 26.5 beside
-MediaPipe GenAI, and Android (Galaxy S25 Ultra, Adreno 830, beside this
-package's own Gemma 4 E2B on the GPU in one process). Not run: Linux through
-this package, and iOS 27,
-where the framework takes another path (its device slice weak-links Core AI).
+Google's library ships in the app: its licence and the third-party notices it
+carries are in this package's `NOTICES` under "LiteRtLmArtisan (gpu_artisan
+only)", which Flutter puts on every app's licence page. On iOS its floor is iOS
+15 (its device slice links Swift Concurrency strongly), the plugins' own floor.
+On Android `libLiteRtLmArtisan.so` adds 17.6 MB (uncompressed) to each arm64
+APK. On Windows it is `LiteRtLmArtisan.dll` (Google names it `litert-lm.dll`)
+and uses the DirectX shader compiler this package's Windows archive bundles,
+Google's own copy. Measured on macOS (Metal), Windows (Arc B390, D3D12), the iOS
+simulator (Gemma 4 E2B and 26B A4B `-gpu` on its GPU), an iPhone 17 Pro on iOS
+26.5 beside MediaPipe GenAI, and Android (Galaxy S25 Ultra, Adreno 830, beside
+this package's own Gemma 4 E2B on the GPU in one process). Not run: Linux
+through this package, and iOS 27, where the framework takes another path (its
+device slice weak-links Core AI).
 
 On macOS a host `flutter test` (unit and widget tests, no `-d`) of an app with
 the define fails at the native-assets build: Flutter rewrites each library's
@@ -1003,30 +1020,29 @@ window.litertLmReady = (async () => {
 
 `EngineConfig.modelPath` is then a URL the page can fetch (`blob:`, `https:`),
 with `backend: Backend.gpu()`. For Gemma 4 E2B use its GPU export
-`gemma-4-E2B-it-gpu.litertlm` of 2026-11-11 (2.34 GB, so open it as a stream:
-a `blob:` URL of more than 2 GB fails in Chrome); the older
-`gemma-4-E2B-it-web.litertlm` of 2026-05-19 answers a tool result with an
+`gemma-4-E2B-it-gpu.litertlm` of 2026-11-11 (2.34 GB: pass an `https:` URL the
+page can fetch, since a `blob:` URL of more than 2 GB fails in Chrome); the
+older `gemma-4-E2B-it-web.litertlm` of 2026-05-19 answers a tool result with an
 empty reply on 0.19.0. Import exactly the version above: this release is
 measured on it, and another is said once with `print`, before the engine is
 created, when the page fetched it by a versioned URL (0.18.0 refuses the GPU
 export: "Unsupported backend: 2", and the create failure names the page's
-version). `window.litertLm = m;` hands over the whole module, once: each
-member this release calls is read from it when it is called (`Engine` when an
-engine is created, `EmbeddingEngine` when an embedding engine is, `Backend`
-for both), so all of them come from the one module the page loaded, and a
-later release that calls more of it needs no new line. The backend ids sent
-and read back are the module's own `Backend` (0.20.0 renumbered them). A page
-that does not set `window.litertLm` is refused with a `StateError` quoting the
-line to add (on a page that still sets `window.Engine` or
-`window.EmbeddingEngine`, the lines it replaces); a module without a member
-this release calls, or with a `Backend` it cannot read, is refused naming the
-member and the version above (an `EmbedderLoadException` for an embedding
-engine). A self-hosted or bundled runtime (`import * as m from
-'@litert-lm/core';` in the app's own module) is handed over with the same
-lines. Another library that loads its own copy of `@litert-lm/core` (from
-another URL) puts a second runtime in the page: this release reads only
-`window.litertLm`, but two runtimes sharing the GPU and the page's memory is
-not tested.
+version). `window.litertLm = m;` hands over the whole module, once: each member
+this release calls is read from it when it is called (`Engine` when an engine is
+created, `EmbeddingEngine` when an embedding engine is, `Backend` for both), so
+all of them come from the one module the page loaded, and a later release that
+calls more of it needs no new line. The backend ids sent and read back are the
+module's own `Backend` (0.20.0 renumbered them). A page that does not set
+`window.litertLm` is refused with a `StateError` quoting the line to add (on a
+page that still sets `window.Engine` or `window.EmbeddingEngine`, the lines it
+replaces); a module without a member this release calls, or with a `Backend` it
+cannot read, is refused naming the member and the version above (an
+`EmbedderLoadException` for an embedding engine). A self-hosted or bundled
+runtime (`import * as m from '@litert-lm/core';` in the app's own module) is
+handed over with the same lines. Another library that loads its own copy of
+`@litert-lm/core` (from another URL) puts a second runtime in the page: this
+release reads only `window.litertLm`, but two runtimes sharing the GPU and the
+page's memory is not tested.
 
 What differs on the web, measured with Gemma 4 E2B's GPU export on
 `@litert-lm/core` 0.20.0 in Chrome 158 (2026-11-25), and on 0.19.0 in
@@ -1133,6 +1149,16 @@ Chrome 157 before it (2026-11-23):
   export and embeds while a reply streams.
 
 Run the browser suites with `dart test -p chrome` (and `-c dart2wasm`).
+
+## Teach your AI assistant this package
+
+`litertlm_dart` ships agent skills that teach Claude Code, Codex, Cursor and
+other coding assistants this API: inference, function calling, embeddings,
+setup and the web. From your app's or program's root:
+
+```bash
+dart run skills@ get --all
+```
 
 ## Libraries
 

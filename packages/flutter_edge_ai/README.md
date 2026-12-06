@@ -423,7 +423,7 @@ builds a model the app owns and closes; see
 Sampling left unset comes from the model: the sampler a native `.litertlm` file
 ships, else the defaults its family publishes (`SamplingParams.forModelType`),
 else `topK: 40`. Pass `topK: 1` for greedy decoding. What each engine reads,
-and why `.litertlm` keeps the first session's values:
+and where an engine keeps the first session's values:
 [Sampling](https://flutteredge.ai/docs/getting-started#sampling).
 
 ### Saving a conversation

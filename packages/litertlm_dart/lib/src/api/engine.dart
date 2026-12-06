@@ -993,7 +993,9 @@ final class Engine {
   /// conversations were measured to work, it has its own. Elsewhere the
   /// engine's conversations share one native conversation and replay their
   /// messages when they take it over. Either way a stopped, refused or failed
-  /// turn is recovered before the next one (see [Conversation]).
+  /// turn is recovered before the next one (see [Conversation]). The engine's
+  /// conversations generate one at a time: a message waits while another
+  /// conversation of the same engine generates.
   ///
   /// [ConversationConfig.initialMessages] holding an image when the engine
   /// loaded no vision encoder ([visionBackend] null), or audio when it loaded

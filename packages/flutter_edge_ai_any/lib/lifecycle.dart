@@ -25,7 +25,9 @@ enum AnySyncLifecycleOperation { suspend, resume }
 /// A suspend or resume that fails is passed to [onFailure], every failure
 /// and retry included. Without one, it goes to [FlutterError.reportError]
 /// (so `FlutterError.onError` and crash reporting see it in every build
-/// mode), once per run of retries rather than once per retry. A resume that
+/// mode), but not every retry: a run of retries reports its first failure,
+/// a failure of another kind (a busy reason that changes), and the one
+/// that ends it without a retry. A resume that
 /// failed with a retryable [AnySyncException] (a previous owner still
 /// closing, say) is tried again while the app stays in the foreground,
 /// after 1 s, doubling to 60 s, until it succeeds; `paused` and [stop]
@@ -44,8 +46,8 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
   final Duration androidDelay;
 
   /// Called with the operation, the error and its stack of every failed
-  /// suspend or resume this observer started, retries included. Null: the
-  /// first failure of each run goes to [FlutterError.reportError]. An
+  /// suspend or resume this observer started, retries included. Null: they
+  /// go to [FlutterError.reportError] as the class comment says. An
   /// exception it throws is reported that way, with the failure it was
   /// handling, and does not stop the retries.
   @experimental
@@ -59,6 +61,10 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
   Timer? _pending;
   Timer? _retry;
   int _failures = 0;
+
+  /// What the default report last said in this run (the error's type and,
+  /// for a busy one, its reason): a run reports again when it changes.
+  String? _reportedKind;
   bool _foreground = false;
 
   /// Bumped by every lifecycle change and [stop]: a resume's result from an
@@ -114,6 +120,7 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
     _retry?.cancel();
     _retry = null;
     _failures = 0;
+    _reportedKind = null;
   }
 
   void _resume() {
@@ -122,15 +129,28 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
     // A no-op unless suspended.
     account.resume().then(
       (_) {
-        if (current()) _failures = 0;
+        if (current()) {
+          _failures = 0;
+          _reportedKind = null;
+        }
       },
       onError: (Object e, StackTrace st) {
         // The retry is scheduled before the app hears of the failure, so a
         // callback that throws cannot stop it.
-        final retrying = current() && e is AnySyncException && e.retryable;
-        // Without a callback only a run's first failure is reported: a
-        // resume retried every minute must not flood crash reporting.
-        final first = _failures == 0;
+        final live = current();
+        final retryable = e is AnySyncException && e.retryable;
+        final retrying = live && retryable;
+        // Without a callback a run reports its first failure, a failure of
+        // another kind than the one it last reported, and the failure that
+        // ends it (one not retried): a resume retried every minute for the
+        // same reason must not file a crash each time. A retryable failure
+        // of a run already abandoned (paused, stop, a new foreground
+        // period) is not reported.
+        final kind =
+            '${e.runtimeType}'
+            '${e is AnySyncBusyException ? ':${e.reason.name}' : ''}';
+        final quiet = retryable && (!live || kind == _reportedKind);
+        if (live && !quiet) _reportedKind = kind;
         if (retrying) {
           _failures++;
           final base =
@@ -142,13 +162,7 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
             if (current()) _resume();
           });
         }
-        // The run's last failure (one that is not retried) is reported too.
-        _report(
-          AnySyncLifecycleOperation.resume,
-          e,
-          st,
-          quiet: !first && retrying,
-        );
+        _report(AnySyncLifecycleOperation.resume, e, st, quiet: quiet);
       },
     );
   }
@@ -181,6 +195,7 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
           stack,
           'in onFailure for a failed ${op.name}',
           failure: e,
+          failureStack: st,
         );
       }
       return;
@@ -194,6 +209,7 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
     StackTrace? stack,
     String context, {
     Object? failure,
+    StackTrace? failureStack,
   }) {
     FlutterError.reportError(
       FlutterErrorDetails(
@@ -203,7 +219,11 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
         context: ErrorDescription(context),
         informationCollector: failure == null
             ? null
-            : () => [DiagnosticsProperty<Object>('the failure', failure)],
+            : () => [
+                DiagnosticsProperty<Object>('the failure', failure),
+                if (failureStack != null)
+                  DiagnosticsStackTrace('the failure\'s stack', failureStack),
+              ],
       ),
     );
   }

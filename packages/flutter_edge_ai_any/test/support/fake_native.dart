@@ -121,6 +121,10 @@ final class FakeDevice {
   String ownerToken;
   bool isOpen = true;
   bool closing = false;
+
+  /// What a busy open says ("another process" maps to
+  /// lockedByAnotherProcess).
+  String busyMessage = 'held by a previous owner';
   bool readOnly = false;
 
   /// The native close of a previous instance failed: opens are refused.
@@ -536,7 +540,7 @@ final class FakeSdk implements AnySdk {
       }
       if (existing.closing ||
           (existing.isOpen && existing.ownerToken != token)) {
-        throw _err(op, AnyShimStatus.busy, 'held by a previous owner');
+        throw _err(op, AnyShimStatus.busy, existing.busyMessage);
       }
       if (existing.isOpen) {
         throw _err(op, AnyShimStatus.refused, 'already open in this process');

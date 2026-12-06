@@ -2,6 +2,7 @@
 // onFailure; a retryable resume failure is retried while the app is in the
 // foreground (debugLifecycleRetryBase, doubling to 60 s), until paused or
 // stop(); previousInstanceFailed is reported and not retried.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
 import 'package:flutter_edge_ai_any/lifecycle.dart';
@@ -226,9 +227,10 @@ void main() {
     w.runtimeOf('a').sdkImpl.failClose = true;
     l.didChangeAppLifecycleState(AppLifecycleState.paused);
     await until(() => reported.isNotEmpty);
-    expect(seen, isNotNull);
-    final info = reported.single.informationCollector!().join('\n');
-    expect(info, contains('AnySyncException'));
+    expect(seen, isNot(StackTrace.empty));
+    final info = reported.single.informationCollector!();
+    expect(info.join('\n'), contains('AnySyncException'));
+    expect(info.whereType<DiagnosticsStackTrace>(), isNotEmpty);
   });
 
   test('without onFailure a run that ends in a failure not retried reports '
@@ -255,4 +257,57 @@ void main() {
       ),
     );
   });
+
+  test(
+    'without onFailure a failure from an abandoned run is not reported',
+    () async {
+      final (a, _) = await suspended();
+      final reported = <FlutterErrorDetails>[];
+      final old = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = old);
+      final l = AnySyncLifecycle(a, androidDelay: const Duration(hours: 1));
+      addTearDown(l.stop);
+      w.device('a').closing = true;
+      l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await until(() => reported.isNotEmpty);
+      // Wait for a retry to be in flight (its busy retries take ~250 ms),
+      // then leave the foreground under it.
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      l.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(reported, hasLength(1));
+      w.device('a').closing = false;
+    },
+  );
+
+  test(
+    'without onFailure a run reports again when the reason changes',
+    () async {
+      final (a, _) = await suspended();
+      final reported = <FlutterErrorDetails>[];
+      final old = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = old);
+      final l = AnySyncLifecycle(a, androidDelay: const Duration(hours: 1));
+      addTearDown(l.stop);
+      w.device('a').closing = true;
+      l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await until(() => reported.isNotEmpty);
+      w.device('a').busyMessage = 'locked by another process';
+      await until(() => reported.length >= 2);
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(reported, hasLength(2));
+      expect(
+        reported.last.exception,
+        isA<AnySyncBusyException>().having(
+          (e) => e.reason,
+          'reason',
+          AnySyncBusyReason.lockedByAnotherProcess,
+        ),
+      );
+      w.device('a').closing = false;
+      await until(() => w.device('a').isOpen);
+    },
+  );
 }

@@ -8,7 +8,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
+	"os"
+	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -73,19 +78,22 @@ func TestMDNSProbeOnHost(t *testing.T) {
 
 // A session that hears nothing from another device for rxSilenceAfter says
 // multicast does not reach this device; the warning goes once a packet
-// from another device arrives.
+// from another device arrives, when a session starts, and when the last
+// session ends.
 func TestRxSilenceWarning(t *testing.T) {
-	table, _ := readIfTable()
-	if len(mdns.Usable(table)) == 0 {
-		t.Skip("no usable interface on this host")
-	}
+	swapMDNSIO(t, usableTable, okOpener, okOpener)
+	var mu sync.Mutex
 	var rx int64
 	oldCount, oldAfter := rxCount, rxSilenceAfter
-	rxCount, rxSilenceAfter = func() int64 { return rx }, 30*time.Millisecond
+	rxCount = func() int64 { mu.Lock(); defer mu.Unlock(); return rx }
+	rxSilenceAfter = 30 * time.Millisecond
 	t.Cleanup(func() { rxCount, rxSilenceAfter = oldCount, oldAfter })
+	bump := func() { mu.Lock(); rx++; mu.Unlock() }
+	warned := func() bool { _, ok := mdnsDiscoveryInfo()["multicastWarning"]; return ok }
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	rxSessionBegin()
 	watchRxSilence(ctx)
 	if l, ok := mdnsDiscoveryInfo()["multicastLock"].(string); !ok || l == "" {
 		t.Fatalf("info has no multicastLock: %v", mdnsDiscoveryInfo())
@@ -93,15 +101,226 @@ func TestRxSilenceWarning(t *testing.T) {
 	if w := mdnsDiscoveryInfo()["multicastWarning"]; w != multicastSilenceWarning {
 		t.Fatalf("no warning after a silent session: %v", mdnsDiscoveryInfo())
 	}
-	rx++
-	if _, ok := mdnsDiscoveryInfo()["multicastWarning"]; ok {
+	bump()
+	if warned() {
 		t.Fatal("warning kept after a packet from another device")
 	}
 	// A session that hears something raises nothing.
-	rxSilence.raised = false
-	go func() { time.Sleep(5 * time.Millisecond); rx++ }()
+	rxSessionEnd()
+	rxSessionBegin()
+	go func() { time.Sleep(5 * time.Millisecond); bump() }()
 	watchRxSilence(ctx)
-	if _, ok := mdnsDiscoveryInfo()["multicastWarning"]; ok {
+	if warned() {
 		t.Fatal("warning raised although a packet arrived")
 	}
+	// Raised again; a new session (another account) starts afresh.
+	watchRxSilence(ctx)
+	if !warned() {
+		t.Fatal("no warning")
+	}
+	rxSessionBegin()
+	if warned() {
+		t.Fatal("warning kept into a new session")
+	}
+	watchRxSilence(ctx)
+	if !warned() {
+		t.Fatal("no warning")
+	}
+	// The last session ends: nothing runs, nothing to warn about.
+	rxSessionEnd()
+	if !warned() {
+		t.Fatal("warning dropped while a session still runs")
+	}
+	rxSessionEnd()
+	if warned() {
+		t.Fatal("warning kept after the last session ended")
+	}
+	// A watcher whose session has ended by the time its timer fires (the
+	// session's end and its context's cancel are not one step) raises
+	// nothing.
+	watchRxSilence(ctx)
+	if warned() {
+		t.Fatal("raised with no session running")
+	}
+}
+
+// okConn is a socket that accepts every option and send and reads nothing;
+// joinErr, when set, fails the join on one interface index.
+type okConn struct {
+	closed  chan struct{}
+	once    sync.Once
+	joinErr map[int]error
+}
+
+func newOKConn() *okConn { return &okConn{closed: make(chan struct{})} }
+
+func (c *okConn) ReadFrom([]byte) (int, int, *net.UDPAddr, error) {
+	<-c.closed
+	return 0, 0, nil, net.ErrClosed
+}
+func (c *okConn) WriteTo([]byte, mdns.Iface, *net.UDPAddr) error { return nil }
+func (c *okConn) JoinGroup(f mdns.Iface) error                   { return c.joinErr[f.Index] }
+func (c *okConn) LeaveGroup(mdns.Iface) error                    { return nil }
+func (c *okConn) Close() error                                   { c.once.Do(func() { close(c.closed) }); return nil }
+
+func okOpener() (mdns.PacketConn, error) { return newOKConn(), nil }
+
+func usableTable() ([]mdns.Iface, error) {
+	return mdns.MergeTable([]mdns.Row{
+		{Name: "wlan0", Index: 3, Up: true, Multicast: true, IPv4: net.ParseIP("192.168.1.10"), Mask: net.CIDRMask(24, 32)},
+		{Name: "eth0", Index: 4, Up: true, Multicast: true, IPv4: net.ParseIP("10.0.0.10"), Mask: net.CIDRMask(24, 32)},
+	}), nil
+}
+
+// swapMDNSIO points the driver and the probe at a fake table and sockets,
+// and clears the process-wide state before and after.
+func swapMDNSIO(t *testing.T, table func() ([]mdns.Iface, error), group, eph mdns.Opener) {
+	t.Helper()
+	old := mdnsIO
+	mdnsIO.table, mdnsIO.group, mdnsIO.ephemeral = table, group, eph
+	reset := func() {
+		mdnsState.Lock()
+		mdnsState.driverError, mdnsState.responder = "", ""
+		mdnsState.Unlock()
+	}
+	reset()
+	t.Cleanup(func() { mdnsIO = old; reset() })
+}
+
+func driverError() string {
+	e, _ := mdnsDiscoveryInfo()["driverError"].(string)
+	return e
+}
+
+func waitInfo(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s: %v", what, mdnsDiscoveryInfo())
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// info().p2p.driverError holds the last error of the probe or the session
+// it started, process-wide: a failed probe, a session that ends with an
+// error, a join that fails on one interface, a multicast lock that fails.
+// A probe without an error (the start of the next session) clears it.
+func TestMDNSDriverErrorInInfo(t *testing.T) {
+	tableErr := func() ([]mdns.Iface, error) { return nil, errors.New("getifaddrs: no buffer space") }
+	swapMDNSIO(t, tableErr, okOpener, okOpener)
+	if p := mdnsProbe(context.Background(), 0); p != sdkp2p.PossibilityUnknown {
+		t.Fatalf("probe %v", p)
+	}
+	if e := driverError(); !strings.Contains(e, "mdns probe (unknown): getifaddrs: no buffer space") {
+		t.Fatalf("driverError %q", e)
+	}
+	mdnsIO.table = usableTable
+	if p := mdnsProbe(context.Background(), 0); p != sdkp2p.PossibilityPossible {
+		t.Fatalf("probe %v", p)
+	}
+	if e := driverError(); e != "" {
+		t.Fatalf("driverError %q after a clean probe", e)
+	}
+
+	// A session that ends with an error.
+	mdnsIO.table = tableErr
+	d := newMDNSDriver()
+	if err := d.Browse(context.Background(), "_any._tcp", func(sdkp2p.DiscoveredPeer) {}, func(string) {}); err == nil {
+		t.Fatal("browse without a table")
+	}
+	if e := driverError(); !strings.HasPrefix(e, "mdns browse: interface table: getifaddrs") {
+		t.Fatalf("driverError %q", e)
+	}
+	clearMDNSError()
+	if err := d.Announce(context.Background(), sdkp2p.Announcement{PeerId: "p", ServiceType: "_any._tcp", Port: 1}); err == nil {
+		t.Fatal("announce without a table")
+	}
+	if e := driverError(); !strings.HasPrefix(e, "mdns announce: interface table") {
+		t.Fatalf("driverError %q", e)
+	}
+
+	// A join that fails on one of two interfaces: the session runs, the
+	// error is there.
+	clearMDNSError()
+	mdnsIO.table = usableTable
+	mdnsIO.group = func() (mdns.PacketConn, error) {
+		c := newOKConn()
+		c.joinErr = map[int]error{4: os.NewSyscallError("setsockopt", syscall.ENODEV)}
+		return c, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- newMDNSDriver().Browse(ctx, "_any._tcp", func(sdkp2p.DiscoveredPeer) {}, func(string) {})
+	}()
+	waitInfo(t, "the join error", func() bool { return strings.Contains(driverError(), "join eth0 (#4)") })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("browse ended with %v", err)
+	}
+
+	// The process's multicast lock failing to be taken.
+	clearMDNSError()
+	mdnsIO.group = okOpener
+	f := &fakeLockLayer{acquireErr: errors.New("acquire(): java.lang.SecurityException")}
+	mdnsLock.mu.Lock()
+	oldLayer := mdnsLock.layer
+	mdnsLock.layer = f
+	mdnsLock.mu.Unlock()
+	t.Cleanup(func() { mdnsLock.mu.Lock(); mdnsLock.layer = oldLayer; mdnsLock.mu.Unlock() })
+	ctx, cancel = context.WithCancel(context.Background())
+	go func() {
+		done <- newMDNSDriver().Browse(ctx, "_any._tcp", func(sdkp2p.DiscoveredPeer) {}, func(string) {})
+	}()
+	waitInfo(t, "the lock failure", func() bool {
+		return driverError() == "multicast lock acquire: acquire(): java.lang.SecurityException"
+	})
+	cancel()
+	<-done
+}
+
+// Port 5353 held by another responder: the session goes on browse-only,
+// info().p2p.responder says the responder is off and why, and a later
+// Announce that gets the port clears it.
+func TestMDNSResponderOffInInfo(t *testing.T) {
+	inUse := &net.OpError{Op: "listen", Net: "udp4", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)}
+	swapMDNSIO(t, usableTable, func() (mdns.PacketConn, error) { return nil, inUse }, okOpener)
+	if p := mdnsProbe(context.Background(), 0); p != sdkp2p.PossibilityPossible {
+		t.Fatalf("probe %v with 5353 held", p)
+	}
+	d := newMDNSDriver()
+	ctx, cancel := context.WithCancel(context.Background())
+	ann, br := make(chan error, 1), make(chan error, 1)
+	go func() {
+		ann <- d.Announce(ctx, sdkp2p.Announcement{PeerId: "p", ServiceType: "_any._tcp", Port: 1})
+	}()
+	go func() { br <- d.Browse(ctx, "_any._tcp", func(sdkp2p.DiscoveredPeer) {}, func(string) {}) }()
+	want := mdns.ErrPortHeld.Error() + "; browsing only"
+	waitInfo(t, "responder off", func() bool { return mdnsDiscoveryInfo()["responder"] == want })
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case err := <-ann:
+		t.Fatalf("announce ended: %v", err)
+	case err := <-br:
+		t.Fatalf("browse ended: %v", err)
+	default:
+	}
+	if e := driverError(); e != "" {
+		t.Fatalf("driverError %q", e)
+	}
+	cancel()
+	if err := <-ann; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-br; err != nil {
+		t.Fatal(err)
+	}
+	mdnsIO.group = okOpener
+	d = newMDNSDriver() // a driver reads mdnsIO when it is made
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	go func() { ann <- d.Announce(ctx, sdkp2p.Announcement{PeerId: "p", ServiceType: "_any._tcp", Port: 1}) }()
+	waitInfo(t, "responder back", func() bool { _, ok := mdnsDiscoveryInfo()["responder"]; return !ok })
 }

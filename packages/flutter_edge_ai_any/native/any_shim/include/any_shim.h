@@ -211,19 +211,36 @@ void any_shim_account_release(uintptr_t account);
  *                  "restricted" | "nointerfaces" | "disabled" | "unknown"
  *   discovery      "dns_sd" (iOS, macOS) | "android-mdns" (Android) |
  *                  "sdk" (Linux, Windows: the SDK's own mDNS)
- *   rxFromOthers   Android only: mDNS packets received from an address
- *                  that is not this device's; 0 after 30 s with a usable
- *                  interface means multicast does not reach this device
- *   multicastLock  Android only: "held" | "released" |
- *                  "unavailable: <reason>" | "failed: <reason>"
- *   multicastWarning  Android only, present while a browse session has
- *                  run 30 s on a usable interface without a packet from
- *                  another device: multicast does not reach this device
+ *   rxFromOthers   Android only, process-wide: mDNS packets the
+ *                  process's browse sessions received from an address
+ *                  that is not this device's (a packet two accounts'
+ *                  sessions both receive counts twice); 0 after 30 s with
+ *                  a usable interface means multicast does not reach this
+ *                  device
+ *   multicastLock  Android only, process-wide: "held" (a release that
+ *                  failed included: retried every 5 s) | "released" |
+ *                  "unavailable: <reason>" | "failed: <reason>" (an
+ *                  acquire that failed, retried every 5 s while a session
+ *                  runs)
+ *   multicastWarning  Android only, process-wide, present while a browse
+ *                  session has run 30 s on a usable interface without a
+ *                  packet from another device: multicast does not reach
+ *                  this device; reset when a session starts and when the
+ *                  last one ends
+ *   responder      Android only, process-wide, present while the
+ *                  responder is off because another mDNS responder holds
+ *                  port 5353 without sharing it: discovery then only
+ *                  browses (this device finds its peers and dials them;
+ *                  they do not find it)
  *   probe          iOS, macOS: the last local-network possibility probe
  *                  verdict, "possible" | "restricted" | "nointerfaces" |
  *                  "unknown"; process-wide
- *   driverError    iOS, macOS: the last dns_sd error, cleared by a
- *                  successful registration; process-wide
+ *   driverError    process-wide. iOS, macOS: the last dns_sd error,
+ *                  cleared by a successful registration. Android: the last
+ *                  error of the possibility probe or of the session it
+ *                  started (sockets, joins, sends, the interface table,
+ *                  the multicast lock), cleared by a probe without one
+ *                  (the SDK probes before every session)
  * A field a platform does not report, or an empty one, is absent. */
 any_shim_status any_shim_account_info(uint64_t account, char **out_json,
                                       char **out_error);

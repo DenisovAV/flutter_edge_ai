@@ -23,8 +23,57 @@ import (
 
 var discoveryLog = logger.NewNamed("any.discovery")
 
+// discoveryLogf writes one warning line: to the SDK's logger, and on
+// Android to logcat (discoveryPlatformLog), because the SDK's logger
+// writes to stderr at level error and an app's stderr is not logcat.
 func discoveryLogf(format string, args ...any) {
-	discoveryLog.Warn(fmt.Sprintf(format, args...))
+	discoveryWarn(fmt.Sprintf(format, args...))
+}
+
+// discoveryWarn is discoveryLogf for a line with structured fields for the
+// SDK's logger (logcat gets the line alone).
+func discoveryWarn(line string, fields ...zap.Field) {
+	discoveryLog.Warn(line, fields...)
+	discoveryPlatformLog("any.discovery: " + line)
+}
+
+// mdnsState is process-wide, as the accounts of a process share the
+// device's network, its port 5353 and the multicast lock.
+var mdnsState struct {
+	sync.Mutex
+	// driverError is the last error of the probe or of a session since a
+	// probe without one (the SDK probes before every session).
+	driverError string
+	// responder is set while an Announce runs without a responder.
+	responder string
+}
+
+func noteMDNSError(err error) {
+	mdnsState.Lock()
+	mdnsState.driverError = err.Error()
+	mdnsState.Unlock()
+}
+
+func clearMDNSError() {
+	mdnsState.Lock()
+	mdnsState.driverError = ""
+	mdnsState.Unlock()
+}
+
+// noteResponder records whether an Announce answers: off is
+// mdns.ErrPortHeld while port 5353 is held by another mDNS responder.
+func noteResponder(off error) {
+	mdnsState.Lock()
+	defer mdnsState.Unlock()
+	was := mdnsState.responder
+	mdnsState.responder = ""
+	if off != nil {
+		mdnsState.responder = off.Error() + "; browsing only"
+	}
+	if mdnsState.responder != was && off != nil {
+		// Logged once per change, outside the hot path.
+		go discoveryLogf("%s", off.Error()+"; browsing only")
+	}
 }
 
 // mdnsStats is the process's mDNS counters (every account's browser).
@@ -43,11 +92,32 @@ const multicastSilenceWarning = "multicast does not reach this device: client is
 var rxSilenceAfter = 30 * time.Second
 
 // rxSilence holds the warning: set with the rxFromOthers count it was
-// raised at, shown while the count has not moved.
+// raised at, shown while the count has not moved, reset when a browse
+// session starts and when the last one ends.
 var rxSilence struct {
 	sync.Mutex
-	raised bool
-	at     int64
+	sessions int
+	raised   bool
+	at       int64
+}
+
+// rxSessionBegin and rxSessionEnd bracket a browse session.
+func rxSessionBegin() {
+	rxSilence.Lock()
+	rxSilence.sessions++
+	rxSilence.raised = false
+	rxSilence.Unlock()
+}
+
+func rxSessionEnd() {
+	rxSilence.Lock()
+	if rxSilence.sessions > 0 {
+		rxSilence.sessions--
+	}
+	if rxSilence.sessions == 0 {
+		rxSilence.raised = false
+	}
+	rxSilence.Unlock()
 }
 
 func multicastWarning() string {
@@ -75,30 +145,44 @@ func watchRxSilence(ctx context.Context) {
 	if now != start {
 		return
 	}
-	table, err := readIfTable()
+	table, err := mdnsIO.table()
 	if err != nil || len(mdns.Usable(table)) == 0 {
 		return
 	}
 	rxSilence.Lock()
+	if ctx.Err() != nil || rxSilence.sessions == 0 {
+		rxSilence.Unlock()
+		return // the session ended meanwhile
+	}
 	rxSilence.raised, rxSilence.at = true, now
 	rxSilence.Unlock()
-	discoveryLog.Warn(multicastSilenceWarning, zap.Duration("after", rxSilenceAfter))
+	discoveryWarn(fmt.Sprintf("%s (nothing from another device in %v)", multicastSilenceWarning, rxSilenceAfter),
+		zap.Duration("after", rxSilenceAfter))
 }
 
 // mdnsLock is the process's Wi-Fi multicast lock, held while any browse
 // session runs (mcastlock.go).
-var mdnsLock = newMulticastLock(platformLockLayer, discoveryLogf, nil)
+var mdnsLock = newMulticastLock(platformLockLayer, discoveryLogf, noteMDNSError)
+
+// mdnsIO is where the driver and the probe read the table and open their
+// sockets (a test swaps it).
+var mdnsIO = struct {
+	table            func() ([]mdns.Iface, error)
+	group, ephemeral mdns.Opener
+}{readIfTable, mdns.OpenGroup, mdns.OpenEphemeral}
 
 // mdnsSDKDriver adapts mdns.Driver to the SDK's Driver.
 type mdnsSDKDriver struct{ d *mdns.Driver }
 
 func newMDNSDriver() sdkp2p.Driver {
 	d, err := mdns.New(mdns.Config{
-		Table:         readIfTable,
-		Open:          mdns.OpenGroup,
-		OpenEphemeral: mdns.OpenEphemeral,
+		Table:         mdnsIO.table,
+		Open:          mdnsIO.group,
+		OpenEphemeral: mdnsIO.ephemeral,
 		Stats:         &mdnsStats,
 		Logf:          discoveryLogf,
+		Error:         noteMDNSError,
+		Responder:     noteResponder,
 	})
 	if err != nil {
 		return failedDriver{err}
@@ -116,18 +200,31 @@ func (f failedDriver) Browse(context.Context, string, func(sdkp2p.DiscoveredPeer
 }
 
 func (m *mdnsSDKDriver) Announce(ctx context.Context, a sdkp2p.Announcement) error {
-	return m.d.Announce(ctx, a.PeerId, a.ServiceType, a.Port)
+	return sessionError(ctx, "announce", m.d.Announce(ctx, a.PeerId, a.ServiceType, a.Port))
 }
 
 func (m *mdnsSDKDriver) Browse(ctx context.Context, serviceType string, found func(sdkp2p.DiscoveredPeer), lost func(string)) error {
 	mdnsLock.begin()
 	defer mdnsLock.end()
+	rxSessionBegin()
+	defer rxSessionEnd()
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go watchRxSilence(sctx)
-	return m.d.Browse(sctx, serviceType, func(peerId string, addrs []string) {
+	return sessionError(ctx, "browse", m.d.Browse(sctx, serviceType, func(peerId string, addrs []string) {
 		found(sdkp2p.DiscoveredPeer{PeerId: peerId, Addrs: addrs})
-	}, lost)
+	}, lost))
+}
+
+// sessionError records and logs the error a session ends with (the SDK
+// logs it only at a level an app does not see) and passes it on.
+func sessionError(ctx context.Context, op string, err error) error {
+	if err != nil && ctx.Err() == nil {
+		err = fmt.Errorf("mdns %s: %w", op, err)
+		noteMDNSError(err)
+		discoveryLogf("%v", err)
+	}
+	return err
 }
 
 // mdnsProbe is the SDK's possibility probe: nointerfaces without a usable
@@ -137,9 +234,14 @@ func (m *mdnsSDKDriver) Browse(ctx context.Context, serviceType string, found fu
 // interface, unknown when anything else fails (the SDK then runs no
 // session and probes again after its backoff).
 func mdnsProbe(_ context.Context, _ int) sdkp2p.Possibility {
-	v, err := mdns.Probe(readIfTable, mdns.OpenGroup, mdns.OpenEphemeral)
+	v, err := mdns.Probe(mdnsIO.table, mdnsIO.group, mdnsIO.ephemeral)
+	if err != nil {
+		noteMDNSError(fmt.Errorf("mdns probe (%v): %w", v, err))
+	} else {
+		clearMDNSError()
+	}
 	if err != nil || v != mdns.Possible {
-		discoveryLog.Warn("mdns probe", zap.String("verdict", v.String()), zap.Error(err))
+		discoveryWarn(fmt.Sprintf("mdns probe: %v (%v)", v, err), zap.String("verdict", v.String()), zap.Error(err))
 	}
 	return possibilityOf(v)
 }
@@ -163,11 +265,19 @@ func installMDNSDiscovery() {
 	sdkp2p.SetPossibilityProbe(mdnsProbe)
 }
 
-// mdnsDiscoveryInfo is merged into info().p2p.
+// mdnsDiscoveryInfo is merged into info().p2p; every field is process-wide.
 func mdnsDiscoveryInfo() map[string]any {
 	m := map[string]any{"rxFromOthers": int(rxCount()), "multicastLock": mdnsLock.state()}
 	if w := multicastWarning(); w != "" {
 		m["multicastWarning"] = w
+	}
+	mdnsState.Lock()
+	defer mdnsState.Unlock()
+	if mdnsState.driverError != "" {
+		m["driverError"] = mdnsState.driverError
+	}
+	if mdnsState.responder != "" {
+		m["responder"] = mdnsState.responder
 	}
 	return m
 }

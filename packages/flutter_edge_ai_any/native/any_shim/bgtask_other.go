@@ -2,11 +2,7 @@
 
 package main
 
-import (
-	"fmt"
-	"os"
-	"time"
-)
+import "time"
 
 // bgTask: only iOS freezes a process right after it leaves the
 // foreground; elsewhere the background task is a no-op.
@@ -25,4 +21,4 @@ func observedRemaining() (time.Duration, bool) { return 0, false }
 
 func observeBackground() {}
 
-func platformLog(msg string) { fmt.Fprintln(os.Stderr, msg) }
+// platformLog: log_android.go, log_other.go.

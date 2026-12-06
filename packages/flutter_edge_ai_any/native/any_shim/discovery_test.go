@@ -10,7 +10,7 @@ func TestInfoNamesDiscoveryBackend(t *testing.T) {
 	a := openOffline(t)
 	defer a.closeNow()
 	p2p := a.info()["p2p"].(map[string]any)
-	want := map[string]string{"darwin": "dns_sd"}[runtime.GOOS] // each driver adds its target here
+	want := map[string]string{"darwin": "dns_sd", "android": "android-mdns"}[runtime.GOOS] // each driver adds its target here
 	if want == "" {
 		want = "sdk"
 	}

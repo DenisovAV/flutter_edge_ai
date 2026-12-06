@@ -1179,6 +1179,6 @@ dart run skills@ get --all
   compatibility promise; native only.
 - `package:litertlm_dart/internal.dart` (no `dart:io`, `dart:ffi` or
   `dart:js_interop`), `internal_io.dart` (native) and `internal_web.dart`
-  (web): internals for flutter_edge_ai_litertlm, not for apps. They promise
-  nothing to other users, but no 0.20.x release breaks what a published
-  flutter_edge_ai_litertlm uses from them.
+  (web): internals for the packages of this repository built on this one,
+  not for apps. They promise nothing to anyone else, but no 0.20.x release
+  breaks what a published package of this repository uses from them.

@@ -254,7 +254,11 @@ needs for it:
     another port: this device finds its peers and dials them, they do not
     find it, and `p2p.responder` says the responder is off. The port is
     tried again every 5 s, and the responder and the browser move back to
-    it once it is free.
+    it once it is free. The conflict may work the other way too: if that
+    `mdnsd` cannot bind the port while this package holds it, the
+    system's `NsdManager` may find nothing, for every app on such a phone,
+    while an account of this package browses. This follows from the
+    source and has not been verified on a device.
   - `p2p.discovery`, `p2p.multicastLock`, `p2p.rxFromOthers`,
     `p2p.multicastWarning`, `p2p.responder` and `p2p.driverError` (the last
     failure that stops discovery, of the possibility probe or of the

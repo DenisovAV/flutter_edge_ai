@@ -33,12 +33,19 @@ func (u *udpConn) OpenWarning() error { return u.warn }
 // kernel spread unicast datagrams over the sharing sockets. Multicast
 // loopback stays on (another app on this device is a peer too); the
 // browser and responder filter their own packets.
+//
+// The conflict with a responder that does not share the port works both
+// ways. If Android 12-13's legacy mdnsd (uid mdnsr) binds 0.0.0.0:5353
+// with SO_REUSEPORT only, it cannot bind while this socket holds the port
+// either, so while an app of ours browses, the system's NSD (NsdManager)
+// may find nothing for every app on such a phone. A hypothesis from the
+// source, not verified on a device.
 func OpenGroup() (PacketConn, error) {
 	return listen("224.0.0.251:5353", true)
 }
 
-// OpenEphemeral binds udp4 0.0.0.0:0: the source of QU queries, whose
-// answers come back unicast to it.
+// OpenEphemeral binds udp4 0.0.0.0:0: the socket of browse-only mode,
+// whose legacy queries are answered by unicast to it.
 func OpenEphemeral() (PacketConn, error) {
 	return listen("0.0.0.0:0", false)
 }

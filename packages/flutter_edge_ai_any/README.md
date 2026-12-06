@@ -213,23 +213,44 @@ Between two phones it has not been run. What an app needs for it:
   nothing. The lock needs Android 12 (API 31) or later; below that
   `p2p.multicastLock` reads `unavailable: …` and whether LAN discovery
   works depends on the device's Wi-Fi firmware. `held`, `released` and
-  `failed: <reason>` are the other values.
+  `failed: <reason>` (an acquire that failed, retried every 5 s while
+  discovery runs) are the other values; a release that fails is retried
+  too, and the lock reads `held` until it goes through.
+  - **Use `AnySyncLifecycle` on Android too.** The lock is held for as
+    long as the account's discovery runs, in the background as well, and
+    holding it costs battery; Android 13 to 15 keep counting the lock of
+    an app the system has cached. Suspending the account in the
+    background ends discovery and gives the lock back.
   - **targetSdk 37 (Android 17):** local network access needs the runtime
     permission `ACCESS_LOCAL_NETWORK`. Declare it and request it before
-    opening the account; without it the probe reports `restricted` and
-    nothing syncs. Reopen the account after the user grants it. **Do not
+    opening the account; without it `p2p.possibility` reads `restricted`
+    and nothing syncs. Reopen the account after the user grants it. **Do not
     declare it while targeting 36 or lower:** there the access is granted
     implicitly, and declaring the permission makes it a requested one,
     which takes the implicit grant away.
-  - **`p2p.rxFromOthers`** counts mDNS packets from other devices. If it is
-    still 0 after a browse session has run 30 s on a usable network,
-    `p2p.multicastWarning` says that multicast does not reach this device:
-    the network isolates its clients (guest Wi-Fi, some hotspots),
-    filters multicast, or the local-network permission was revoked.
-  - `p2p.discovery`, `p2p.multicastLock`, `p2p.rxFromOthers` and
-    `p2p.multicastWarning` are fields of the native library's account
-    info, which the Dart API does not expose yet; the lock's failures and
-    the warning are also logged.
+  - **`p2p.rxFromOthers`** counts mDNS packets from other devices (summed
+    over the process's browse sessions: a packet two open accounts both
+    receive counts twice). If nothing arrives in the first 30 s of a browse
+    session on a usable network, `p2p.multicastWarning` says that multicast
+    does not reach this device: the network isolates its clients (guest
+    Wi-Fi, some hotspots), filters multicast, or the local-network
+    permission was revoked. The warning goes when a packet arrives, when
+    a session starts, and when the last one ends.
+  - **Port 5353 held by another responder.** If another mDNS responder
+    holds port 5353 without sharing it (expected from the `mdnsd` of
+    Android 12 and 13 while an app uses `NsdManager`; not yet seen on a
+    device), discovery only browses, from
+    another port: this device finds its peers and dials them, they do not
+    find it, and `p2p.responder` says the responder is off. It comes back
+    once the port is free.
+  - `p2p.discovery`, `p2p.multicastLock`, `p2p.rxFromOthers`,
+    `p2p.multicastWarning`, `p2p.responder` and `p2p.driverError` (the last
+    error of the possibility probe or of the session it started, cleared
+    by a probe without one) are fields of the native library's account
+    info, which the Dart API does not expose yet. All of them are
+    process-wide: every open account reads the same values. The
+    discovery's failures and warnings also go to logcat under the tag
+    `flutter_edge_ai_any`.
   - Between two Android phones it has not been run yet.
 - **iOS and macOS:** discovery goes through the system's DNS-SD
   (mDNSResponder, the `dns_sd` API), so no multicast entitlement is needed

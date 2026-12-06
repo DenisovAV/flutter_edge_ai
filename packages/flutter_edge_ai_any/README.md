@@ -205,7 +205,12 @@ What works today is LAN p2p between devices of one account (mDNS + QUIC),
 with a nodeconf whose nodes are unreachable, as the tests do: two accounts
 in one process on macOS (local runs) and Linux x64 (CI, where it must
 find the peer).
-Between two phones it has not been run. What an app needs for it:
+Between two phones it has not been run. On every platform a custom
+`AnySyncP2p.lan(serviceName:)` must be a DNS-SD service type,
+`_<1-15 characters of a-z, 0-9, ->._tcp`, or `AnySyncAccount.open` throws
+`ArgumentError`: Apple's discovery accepts nothing else, so a device using
+another name could not find the account's iPhones and Macs. What an app
+needs for it:
 
 - **Android:** the `INTERNET` permission in the main manifest (Flutter's
   template has it only in debug and profile). Discovery is the shim's own
@@ -273,8 +278,7 @@ Between two phones it has not been run. What an app needs for it:
   </array>
   ```
 
-  A `serviceName` must be `_<1-15 characters of a-z, 0-9, ->._tcp`; the
-  account open refuses another as an invalid argument. Before each
+  Before each
   discovery session a probe registers and browses for itself; discovery
   runs only once it sees itself, which it does not while the user has not
   allowed Local Network access (or with the type missing from

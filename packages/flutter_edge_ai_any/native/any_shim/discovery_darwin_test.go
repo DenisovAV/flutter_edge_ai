@@ -435,3 +435,34 @@ func startDnsSd(t *testing.T, args ...string) (stop func()) {
 	t.Cleanup(stop)
 	return stop
 }
+
+// A context cancelled while its event queue closes: close must not free
+// the queue while the wake closure still runs (no mDNSResponder needed).
+func TestEvqCloseRacesCancel(t *testing.T) {
+	evqWakeDelay = 200 * time.Microsecond
+	defer func() { evqWakeDelay = 0 }()
+	before := dnssdLive.wakesAfterFree.Load()
+	for i := 0; i < 500; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		q, err := newEvq(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch i % 3 {
+		case 0: // cancelled first: the closure has started or is about to
+			cancel()
+		case 1: // cancelled concurrently
+			go cancel()
+		default: // cancelled after the close
+			defer cancel()
+		}
+		q.close()
+	}
+	time.Sleep(10 * time.Millisecond) // a closure left running ends
+	if n := dnssdLive.wakesAfterFree.Load() - before; n != 0 {
+		t.Fatalf("%d wake closures ran on a freed queue", n)
+	}
+	if dnssdLive.queues.Load() != 0 {
+		t.Fatalf("%d event queues left", dnssdLive.queues.Load())
+	}
+}

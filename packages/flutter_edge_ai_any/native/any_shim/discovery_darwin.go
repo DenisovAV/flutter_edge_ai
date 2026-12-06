@@ -429,6 +429,8 @@ type evq struct {
 	nextId uint64
 	refs   map[uint64]dnssdRef
 	stop   func() bool
+	woke   chan struct{} // closed once the wake closure is done with q
+	freed  atomic.Bool   // set by close, before the queue is freed
 }
 
 type dnssdRef struct {
@@ -456,7 +458,19 @@ func newEvq(ctx context.Context) (*evq, error) {
 	}
 	dnssdLive.queues.Add(1)
 	e := &evq{q: q, refs: map[uint64]dnssdRef{}}
-	e.stop = context.AfterFunc(ctx, func() { C.any_dnssd_wake(q) })
+	e.woke = make(chan struct{})
+	e.stop = context.AfterFunc(ctx, func() {
+		defer close(e.woke)
+		if evqWakeDelay > 0 {
+			time.Sleep(evqWakeDelay)
+		}
+		if e.freed.Load() {
+			// close freed the queue under us: what close's wait prevents.
+			dnssdLive.wakesAfterFree.Add(1)
+			return
+		}
+		C.any_dnssd_wake(q)
+	})
 	return e, nil
 }
 
@@ -508,11 +522,17 @@ func (e *evq) release(id uint64) {
 }
 
 // close deallocates every ref, then frees the queue.
+//
+// When the context is already done, the wake closure has started (or is
+// about to) and may still touch q: close waits for it before freeing.
 func (e *evq) close() {
-	e.stop()
+	if !e.stop() {
+		<-e.woke
+	}
 	for id := range e.refs {
 		e.release(id)
 	}
+	e.freed.Store(true)
 	C.any_dnssd_evq_free(e.q)
 	e.q = nil
 	dnssdLive.queues.Add(-1)
@@ -550,10 +570,16 @@ func (e *evq) next(ctx context.Context) (dnssdEvent, bool) {
 	}
 }
 
+// evqWakeDelay delays the wake closure (tests widen the race with it).
+var evqWakeDelay time.Duration
+
 // dnssdLive counts the refs and event queues not yet released, across
 // every driver call (tests check both return to zero after a cancel).
 var dnssdLive struct {
 	refs, queues atomic.Int64
+	// wakesAfterFree counts wake closures that found their queue freed
+	// (must stay zero; tests check it).
+	wakesAfterFree atomic.Int64
 }
 
 // dnssdDriver is one SDK instance's driver (the factory makes one per

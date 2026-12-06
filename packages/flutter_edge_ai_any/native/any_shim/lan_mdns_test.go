@@ -39,6 +39,9 @@ func TestTwoDevicesOverLANWithMDNSDriver(t *testing.T) {
 	if err != nil || len(mdns.Usable(table)) == 0 {
 		t.Skipf("no usable interface (%v)", err)
 	}
+	// The platform backend installs itself at the first account open (on
+	// darwin the dns_sd driver): install it now so it cannot replace ours.
+	installDiscovery()
 	var drivers, probes atomic.Int32
 	sdkp2p.SetDriverFactory(func() sdkp2p.Driver { drivers.Add(1); return newMDNSDriver() })
 	sdkp2p.SetPossibilityProbe(func(ctx context.Context, port int) sdkp2p.Possibility {
@@ -51,6 +54,7 @@ func TestTwoDevicesOverLANWithMDNSDriver(t *testing.T) {
 		sdkp2p.SetDriverFactory(nil)
 		sdkp2p.SetPossibilityProbe(nil)
 		sdkp2p.SetInterfaceProvider(nil)
+		platformInstallDiscovery() // back to this target's own backend
 	})
 	if _, err := sdkp2p.InterfaceProvider()(); err == nil {
 		t.Fatal("the SDK still enumerates interfaces")

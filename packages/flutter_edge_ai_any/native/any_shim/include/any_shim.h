@@ -243,18 +243,27 @@ void any_shim_account_release(uintptr_t account);
  *                  error, or why a probe did not see its own instance,
  *                  since the last probe that said possible (the SDK
  *                  probes before every session): every error overwrites
- *                  it. Android: the
- *                  most recent failure that stops discovery since the last
- *                  probe without an error, which clears it (the SDK
- *                  probes before every session): of the possibility probe,
+ *                  it. Android: the most recent failure that stops
+ *                  discovery since the last probe that said possible,
+ *                  which clears it (the SDK probes before every
+ *                  session): of the possibility probe (every verdict
+ *                  but possible has an error, nointerfaces included),
  *                  a session that ends with an error, sends failing on
  *                  every interface, no interface left joined, a packet
- *                  that cannot be built; each one overwrites it, and
- *                  only its logcat line is given once per text. Not the
- *                  multicast lock's failures (multicastLock and logcat
- *                  have them), nor a failure on one interface while
- *                  another works (p2p0, ap0): it goes to logcat once per
- *                  interface and error text. On every platform a probe
+ *                  that cannot be built; each one overwrites it. Its
+ *                  logcat line: the probe's once per verdict and text,
+ *                  the sends' and joins' once per interface and text, a
+ *                  session's error and a packet that cannot be built at
+ *                  each occurrence. A session that starts with no
+ *                  usable interface ends with that error and the next
+ *                  probe says nointerfaces with its own; a session
+ *                  whose interfaces all go away while it runs goes on
+ *                  and joins them when they return. Not the multicast
+ *                  lock's failures (multicastLock and logcat have
+ *                  them), nor a failure on one interface while another
+ *                  works (p2p0, ap0), in the probe or a session: it
+ *                  goes to logcat once per interface and error text
+ *                  (the probe's once per text). On every platform a probe
  *                  clears only what was written before it started: an
  *                  error written while it ran stays
  *   dropped        iOS, macOS, process-wide: the instances and addresses

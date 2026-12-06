@@ -268,8 +268,9 @@ needs for it:
   - `p2p.discovery`, `p2p.multicastLock`, `p2p.rxFromOthers`,
     `p2p.multicastWarning`, `p2p.responder` and `p2p.driverError` (the
     most recent failure that stops discovery, of the possibility probe or
-    of a session, since the last probe without one, which clears it before
-    every session; multicast lock failures are in `p2p.multicastLock`
+    of a session, since the last probe that said possible, which clears it
+    before every session; a probe that finds no usable interface is such a
+    failure; multicast lock failures are in `p2p.multicastLock`
     only, and a failure on one interface while another works, such as
     Wi-Fi Direct's `p2p0`, is only logged) are fields of the native library's account
     info, which the Dart API does not expose yet. All of them are

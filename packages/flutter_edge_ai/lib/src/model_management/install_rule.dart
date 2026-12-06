@@ -361,6 +361,16 @@ Future<bool> _isThere(repo.ModelInfo record) async {
       await _hasRecordedSize(record, location);
 }
 
+/// Whether [record]'s file is where this run reads it: one existence check,
+/// no copy made (Android's copy of a bundled resource is not renewed). On
+/// web a model is no file, and this is true.
+Future<bool> recordedFileExists(repo.ModelInfo record) async {
+  if (kIsWeb) return true;
+  final location = await _readLocation(record);
+  return location != null &&
+      await ServiceRegistry.instance.fileSystemService.fileExists(location);
+}
+
 /// Where [record]'s file is read from in this run, or null when that cannot
 /// be found out (an iOS bundle resource that is gone).
 Future<String?> _readLocation(repo.ModelInfo record) =>

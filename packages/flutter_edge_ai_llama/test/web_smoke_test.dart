@@ -93,8 +93,7 @@ void main() {
           modelType: edge.ModelType.general,
           fileType: edge.ModelFileType.gguf,
         );
-        final files = adapterInstalled ? spec.files : [spec.files.first];
-        for (final file in files) {
+        for (final file in spec.files) {
           await ServiceRegistry.instance.modelRepository.saveModel(
             repository.ModelInfo(
               id: file.filename,
@@ -107,6 +106,13 @@ void main() {
           );
         }
         await WebModelManager().activateInstalledModel(spec);
+        if (!adapterInstalled) {
+          // Uninstalled after the activation, which refuses a file with no
+          // record.
+          await ServiceRegistry.instance.modelRepository.deleteModel(
+            spec.files[1].filename,
+          );
+        }
         final restarted = WebModelManager();
         await restarted.ensureInitialized();
         final restored =

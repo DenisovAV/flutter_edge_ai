@@ -4,8 +4,16 @@ on:
   push:
     branches: [main]
     paths: ['codelabs/**', 'tool/**', '.github/workflows/codelabs.yml']
+  # A PR runs the steps against this checkout's packages
+  # (CODELAB_USE_LOCAL_PACKAGES), so a change under packages/ is what it must
+  # catch: #936 broke the built-in AI codelab's widget tests from packages/
+  # alone and this job never ran on it.
   pull_request:
-    paths: ['codelabs/**', 'tool/**', '.github/workflows/codelabs.yml']
+    paths:
+      - 'codelabs/**'
+      - 'packages/**'
+      - 'tool/**'
+      - '.github/workflows/codelabs.yml'
   # The step apps pin published packages, so they can break without anyone
   # touching this repo. A nightly run is what catches that.
   schedule:

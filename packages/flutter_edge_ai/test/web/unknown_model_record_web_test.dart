@@ -24,6 +24,8 @@ import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/installed_records.dart';
+
 void main() {
   const id = 'future-image.bin';
   final record = jsonEncode({
@@ -136,17 +138,17 @@ void main() {
       final manager =
           FlutterEdgeAiPlugin.instance.modelManager as WebModelManager;
       await manager.ensureInitialized();
-      await activateInstalledModel(
-        manager,
-        SttModelSpec(
-          name: 'future-stt',
-          modelSource: ModelSource.network('https://example.com/$id'),
-          tokenizerSource: ModelSource.network(
-            'https://example.com/stt_tokenizer.json',
-          ),
-          sttModelType: SttModelType.moonshine,
+      final spec = SttModelSpec(
+        name: 'future-stt',
+        modelSource: ModelSource.network('https://example.com/$id'),
+        tokenizerSource: ModelSource.network(
+          'https://example.com/stt_tokenizer.json',
         ),
+        sttModelType: SttModelType.moonshine,
       );
+      // The tokenizer's record; the model's is the newer version's.
+      await recordFilesOf(spec);
+      await activateInstalledModel(manager, spec);
 
       await expectLater(
         FlutterEdgeAi.getActiveStt(),

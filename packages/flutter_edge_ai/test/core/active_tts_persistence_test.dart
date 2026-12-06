@@ -5,6 +5,10 @@ import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
+
+import '../support/installed_records.dart';
+import '../support/temp_path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 TtsModelSpec _spec() => TtsModelSpec.fromManifest(
@@ -16,7 +20,15 @@ TtsModelSpec _spec() => TtsModelSpec.fromManifest(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() async {
+    await useTempPathProvider();
+    SharedPreferences.setMockInitialValues({});
+    ServiceRegistry.reset();
+    // FlutterEdgeAi.initialize() builds it: activation runs in its lane.
+    await ServiceRegistry.initialize();
+    await recordFilesOf(_spec());
+  });
+  tearDown(ServiceRegistry.reset);
 
   test('awaited TTS activation sets activeTtsModel in memory', () async {
     final m = MobileModelManager();

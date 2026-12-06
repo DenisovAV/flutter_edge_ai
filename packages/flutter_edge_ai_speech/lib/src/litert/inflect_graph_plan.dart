@@ -124,7 +124,8 @@ int inflectEncoderLength(Iterable<int> lengths, int tokens) {
 /// [ArgumentError] for a single word longer than [limit].
 ///
 /// The GPU text encoder takes at most 512 ids, while a clause (split only at
-/// punctuation) may be longer; the CPU's takes any number.
+/// punctuation) may be longer; the CPU's takes any number. Each part is
+/// normalized on its own, so a number and its unit split apart read apart.
 List<List<int>> inflectEncodeWithin(
   String clause,
   List<int> Function(String text) encode, {

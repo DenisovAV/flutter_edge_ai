@@ -157,6 +157,7 @@ void main() {
     test('refuses a length, context or output it cannot run', () {
       // An AssertionError where asserts run (tests, debug), a StateError
       // from every method where they do not.
+      // Not const: a const invalid FixedLength is a compile error.
       for (final make in <FixedLength Function()>[
         () => FixedLength(4, context: 2),
         () => FixedLength(4, context: -1),

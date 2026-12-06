@@ -105,6 +105,7 @@ class InflectTtsCore {
     this._staticEncoders = const {},
     required this._decoder,
     this._decoderLength,
+    this._maxTokenIds,
     this._g2p,
   });
 
@@ -121,6 +122,9 @@ class InflectTtsCore {
   /// The decoder's fixed length (the GPU's), or null when it takes any
   /// number of frames.
   final FixedLength? _decoderLength;
+
+  /// [InflectGpuGraphs.maxTokenIds] on the GPU, null on the CPU.
+  final int? _maxTokenIds;
   final _InflectG2p? _g2p;
 
   bool _disposed = false;
@@ -175,9 +179,7 @@ class InflectTtsCore {
 
   /// The most token ids one [synthesize] call takes: the largest
   /// fixed-length encoder's on the GPU, null (any number) on the CPU.
-  int? get maxTokenIds => _staticEncoders.isEmpty
-      ? null
-      : _staticEncoders.keys.reduce((a, b) => a > b ? a : b);
+  int? get maxTokenIds => _maxTokenIds;
 
   /// Compiles the Inflect graphs for [backend] ([planInflectGraphs]): on the
   /// CPU the text encoder and decoder that take any length, on the GPU the
@@ -314,6 +316,10 @@ class InflectTtsCore {
         staticEncoders: staticEncoders,
         decoder: decoder,
         decoderLength: decoderLength,
+        maxTokenIds: switch (plan) {
+          InflectGpuGraphs(:final maxTokenIds) => maxTokenIds,
+          InflectCpuGraphs() => null,
+        },
         g2p: g2p,
       );
     } catch (_) {

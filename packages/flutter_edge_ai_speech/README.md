@@ -126,10 +126,11 @@ window, steady state over repeated transcriptions
   runs.
 - Inflect-Nano-v2 runs on the GPU only from its fixed-length graphs (#923): a
   GPU delegate refuses the pair that takes any length. An install without
-  them is refused on the GPU, naming the files, and runs on the CPU as
-  before. On the GPU its neural G2P still runs on the CPU (its graph has INT64
-  ops no GPU delegate takes), and a clause longer than the GPU text encoder
-  takes is spoken in parts split at word boundaries.
+  them is refused on the GPU, naming the files; on the CPU it runs as before.
+  On the GPU its neural G2P still runs on the CPU (its graph has INT64 ops no
+  GPU delegate takes), and a clause longer than the GPU text encoder takes
+  (512 token ids, about 40 words without punctuation) is spoken in parts
+  split at word boundaries, each part normalized on its own.
 - On an Adreno 610 (Galaxy A05s) a GPU speech model, which loads through the
   LiteRT C API, is refused at load with a
   `StateError` (`LiteRtCreateCompiledModel … failed on the gpu`): its OpenCL

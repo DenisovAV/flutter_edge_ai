@@ -64,7 +64,8 @@ const int liteRtDelegatePrecisionFp32 = 2;
 /// Google's ASR sample (`litert-samples`, speech_recognition) forces fp32 on
 /// the GPU for every model it ships. For speech-to-text measured on Adreno 740
 /// only; for Inflect on macOS Metal, where fp16 compute drifted to corr 0.996
-/// against the CPU and this payload gave the CPU's audio (corr 1.00000).
+/// against the same graphs on the CPU and this payload gave the CPU's audio
+/// (corr 1.00000).
 /// WebGPU, Mali and the iPhone's Metal are not measured.
 ///
 /// No `enable_constant_tensors_sharing`: moonshine-tiny f32 aborted the process

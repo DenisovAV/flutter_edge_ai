@@ -287,8 +287,11 @@ func (m *mdnsSDKDriver) Browse(ctx context.Context, serviceType string, found fu
 	rxSessionBegin()
 	defer rxSessionEnd()
 	sctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go watchRxSilence(sctx)
+	// The silence watch ends with the session: Browse returns only after
+	// it has, so nothing of this session outlives it.
+	watched := make(chan struct{})
+	go func() { defer close(watched); watchRxSilence(sctx) }()
+	defer func() { cancel(); <-watched }()
 	return sessionError(ctx, "browse", m.d.Browse(sctx, serviceType, func(peerId string, addrs []string) {
 		found(sdkp2p.DiscoveredPeer{PeerId: peerId, Addrs: addrs})
 	}, lost))

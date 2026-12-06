@@ -244,13 +244,14 @@ needs for it:
     which takes the implicit grant away.
   - **`p2p.rxFromOthers`** counts mDNS packets from other devices (summed
     over the process's browse sessions: a packet two open accounts both
-    receive counts twice). If nothing arrives in the first 30 s of a browse
-    session on a usable network, `p2p.multicastWarning` says that multicast
+    receive counts twice). If nothing arrives in 30 s of a browse session
+    on a usable network, `p2p.multicastWarning` says that multicast
     does not reach this device: the network isolates its clients (guest
     Wi-Fi, some hotspots), filters multicast, or the local-network
     permission was revoked. The warning goes when a packet arrives, when
     a session starts, and when the last one ends. It is not given while
-    discovery only browses (next item), which hears no multicast.
+    discovery only browses (next item), which hears no multicast; the 30 s
+    start again once discovery is back on port 5353.
   - **Port 5353 held by another responder.** If another mDNS responder
     holds port 5353 without sharing it (expected from the `mdnsd` of
     Android 12 and 13 while an app uses `NsdManager`; not yet seen on a

@@ -173,28 +173,38 @@ func TestRxSilenceWarning(t *testing.T) {
 	}
 
 	// Browsing only (port 5353 held): the browser hears only the unicast
-	// answers to its own queries, so silence says nothing about multicast;
-	// no warning is raised, and one raised before is not shown.
+	// answers to its own queries, so silence says nothing about multicast,
+	// and what it hears says nothing either; no warning is raised. Back
+	// on port 5353, the watch starts a full window afresh.
 	only := int64(1)
-	oldOnly := browseOnlyCount
+	oldOnly, oldRecheck := browseOnlyCount, rxBrowseOnlyRecheck
 	browseOnlyCount = func() int64 { mu.Lock(); defer mu.Unlock(); return only }
-	t.Cleanup(func() { browseOnlyCount = oldOnly })
+	rxBrowseOnlyRecheck = 5 * time.Millisecond
+	t.Cleanup(func() { browseOnlyCount, rxBrowseOnlyRecheck = oldOnly, oldRecheck })
 	rxSessionBegin()
 	defer rxSessionEnd()
-	watchRxSilence(ctx)
+	watched := make(chan struct{})
+	go func() { watchRxSilence(ctx); close(watched) }()
+	time.Sleep(2 * rxSilenceAfter)
+	bump() // a unicast answer from another device
+	time.Sleep(2 * rxSilenceAfter)
 	if warned() {
 		t.Fatal("raised while browsing only")
+	}
+	select {
+	case <-watched:
+		t.Fatal("the watch ended while browsing only: nothing would watch the session back on port 5353")
+	default:
 	}
 	mu.Lock()
 	only = 0
 	mu.Unlock()
-	if warned() {
-		t.Fatal("a warning raised while browsing only shows afterwards")
+	back := time.Now()
+	waitInfo(t, "the warning after the move back to port 5353", warned)
+	if d := time.Since(back); d < rxSilenceAfter {
+		t.Fatalf("raised %v after the move back, before a full window of %v", d, rxSilenceAfter)
 	}
-	watchRxSilence(ctx)
-	if !warned() {
-		t.Fatal("no warning")
-	}
+	<-watched
 	mu.Lock()
 	only = 1
 	mu.Unlock()
@@ -478,4 +488,41 @@ func TestMDNSProbeKeepsLockFailure(t *testing.T) {
 	}
 	mdnsLock.end()
 	waitInfo(t, "the lock released", func() bool { return mdnsLock.state() == "released" })
+}
+
+// A browse-only spell inside a window (the browser went browse-only and
+// came back before the window ended): what it heard meanwhile does not
+// end the watch, and the warning waits for a full window after it.
+func TestRxSilenceWindowAfterBrowseOnlySpell(t *testing.T) {
+	swapMDNSIO(t, usableTable, okOpener, okOpener)
+	var mu sync.Mutex
+	var rx, only int64
+	oldCount, oldAfter, oldOnly, oldRecheck := rxCount, rxSilenceAfter, browseOnlyCount, rxBrowseOnlyRecheck
+	rxCount = func() int64 { mu.Lock(); defer mu.Unlock(); return rx }
+	browseOnlyCount = func() int64 { mu.Lock(); defer mu.Unlock(); return only }
+	rxSilenceAfter, rxBrowseOnlyRecheck = 200*time.Millisecond, 5*time.Millisecond
+	t.Cleanup(func() {
+		rxCount, rxSilenceAfter, browseOnlyCount, rxBrowseOnlyRecheck = oldCount, oldAfter, oldOnly, oldRecheck
+	})
+	set := func(v *int64, n int64) { mu.Lock(); *v = n; mu.Unlock() }
+	warned := func() bool { _, ok := mdnsDiscoveryInfo()["multicastWarning"]; return ok }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rxSessionBegin()
+	defer rxSessionEnd()
+	watched := make(chan struct{})
+	go func() { watchRxSilence(ctx); close(watched) }()
+	time.Sleep(40 * time.Millisecond)
+	set(&only, 1)
+	time.Sleep(40 * time.Millisecond)
+	set(&rx, 1) // a unicast answer to a legacy query
+	time.Sleep(40 * time.Millisecond)
+	set(&only, 0)
+	back := time.Now()
+	waitInfo(t, "the warning a full window after the spell", warned)
+	if d := time.Since(back); d < rxSilenceAfter {
+		t.Fatalf("raised %v after the spell, before a full window of %v", d, rxSilenceAfter)
+	}
+	<-watched
 }

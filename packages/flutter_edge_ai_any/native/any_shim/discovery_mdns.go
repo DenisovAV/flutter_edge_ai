@@ -164,35 +164,71 @@ func multicastWarning() string {
 	return ""
 }
 
+// rxBrowseOnlyRecheck is how often a watch looks whether a browser runs
+// browse-only (a test swaps it).
+var rxBrowseOnlyRecheck = time.Second
+
 // watchRxSilence raises the warning when nothing from another device
-// arrived in the first rxSilenceAfter of a session while an interface was
-// usable; it ends with the session.
+// arrived in rxSilenceAfter of a session while an interface was usable;
+// it ends with the session. While a browser runs browse-only its silence,
+// and what it hears, say nothing about multicast: a window in which one
+// is seen (checked every rxBrowseOnlyRecheck) does not count, and the
+// watch waits until none does (a browser moves back to port 5353 once it
+// is free), then watches a full window afresh.
 func watchRxSilence(ctx context.Context) {
-	start := rxCount()
-	t := time.NewTimer(rxSilenceAfter)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return
-	case <-t.C:
+	wait := func(d time.Duration) bool {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+			return true
+		}
 	}
-	now := rxCount()
-	if now != start {
-		return
+	// window waits rxSilenceAfter and says whether no browser ran
+	// browse-only meanwhile (false also when ctx ends).
+	window := func() bool {
+		end := time.Now().Add(rxSilenceAfter)
+		for left := rxSilenceAfter; left > 0; left = time.Until(end) {
+			if !wait(min(left, rxBrowseOnlyRecheck)) || browseOnlyCount() > 0 {
+				return false
+			}
+		}
+		return true
 	}
-	table, err := mdnsIO.table()
-	if err != nil || len(mdns.Usable(table)) == 0 || browseOnlyCount() > 0 {
-		return
-	}
-	rxSilence.Lock()
-	if ctx.Err() != nil || rxSilence.sessions == 0 {
+	for {
+		for browseOnlyCount() > 0 {
+			if !wait(rxBrowseOnlyRecheck) {
+				return
+			}
+		}
+		start := rxCount()
+		if !window() {
+			if ctx.Err() != nil {
+				return
+			}
+			continue
+		}
+		now := rxCount()
+		if now != start {
+			return
+		}
+		table, err := mdnsIO.table()
+		if err != nil || len(mdns.Usable(table)) == 0 {
+			return
+		}
+		rxSilence.Lock()
+		if ctx.Err() != nil || rxSilence.sessions == 0 {
+			rxSilence.Unlock()
+			return // the session ended meanwhile
+		}
+		rxSilence.raised, rxSilence.at = true, now
 		rxSilence.Unlock()
-		return // the session ended meanwhile
+		discoveryWarn(fmt.Sprintf("%s (nothing from another device in %v)", multicastSilenceWarning, rxSilenceAfter),
+			zap.Duration("after", rxSilenceAfter))
+		return
 	}
-	rxSilence.raised, rxSilence.at = true, now
-	rxSilence.Unlock()
-	discoveryWarn(fmt.Sprintf("%s (nothing from another device in %v)", multicastSilenceWarning, rxSilenceAfter),
-		zap.Duration("after", rxSilenceAfter))
 }
 
 // mdnsLock is the process's Wi-Fi multicast lock, held while any browse

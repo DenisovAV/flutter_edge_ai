@@ -227,7 +227,8 @@ void any_shim_account_release(uintptr_t account);
  *                  packet from another device: multicast does not reach
  *                  this device; reset when a session starts and when the
  *                  last one ends; never present while browsing only
- *                  (see responder), which hears no multicast
+ *                  (see responder), which hears no multicast: 30 s
+ *                  without browsing only are counted afresh after it
  *   responder      Android only, process-wide, present while an
  *                  account's responder is off because another mDNS
  *                  responder holds port 5353 without sharing it:

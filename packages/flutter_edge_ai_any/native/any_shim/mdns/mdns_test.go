@@ -757,3 +757,23 @@ func TestLegacyAnswerOnlyOnLink(t *testing.T) {
 		t.Fatalf("unicast answers to %v, want only the on-link asker", to)
 	}
 }
+
+// The Apple driver's possibility probe registers "any-probe-<hex>" under
+// the same service type for a few seconds: never reported as a peer.
+func TestBrowseIgnoresProbeInstances(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	run(t, func(ctx context.Context) error {
+		return a.driver(nil).Announce(ctx, "any-probe-1f2e3d4c", svcType, 4242)
+	})
+	run(t, func(ctx context.Context) error { return a.driver(nil).Announce(ctx, "Any-Probe-77", svcType, 4243) })
+	run(t, func(ctx context.Context) error { return a.driver(nil).Announce(ctx, "peerA", svcType, 4244) })
+	var w watch
+	run(t, func(ctx context.Context) error { return b.driver(nil).Browse(ctx, svcType, w.found, w.lost) })
+	waitFor(t, "real peer", 2*time.Second, func() bool { return w.has("found peerA 192.168.1.10:4244") })
+	time.Sleep(100 * time.Millisecond)
+	if got := w.all(); len(got) != 1 {
+		t.Fatalf("events %v: probe instances reported", got)
+	}
+}

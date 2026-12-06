@@ -170,7 +170,7 @@ func (d *Driver) take(st *browseState, p packet, now time.Time) bool {
 	for _, rr := range rrs {
 		v, ok := rr.(*dns.PTR)
 		if !ok || !isINET(rr) || !sameName(v.Hdr.Name, st.svc) || !st.childOfService(v.Ptr) ||
-			d.isOwnInstance(v.Ptr) || d.isOwnPeer(firstLabel(v.Ptr)) {
+			d.isOwnInstance(v.Ptr) || d.isOwnPeer(firstLabel(v.Ptr)) || isProbeInstance(v.Ptr) {
 			continue
 		}
 		inst := strings.ToLower(v.Ptr)
@@ -287,6 +287,14 @@ func (d *Driver) take(st *browseState, p packet, now time.Time) bool {
 func (st *browseState) childOfService(name string) bool {
 	return strings.HasSuffix(strings.ToLower(dns.Fqdn(name)), "."+strings.ToLower(st.svc)) &&
 		dns.CountLabel(name) == dns.CountLabel(st.svc)+1
+}
+
+// ProbePrefix starts the instance names a possibility probe registers for a
+// few seconds (the Apple dns_sd driver's self-check): never a peer.
+const ProbePrefix = "any-probe-"
+
+func isProbeInstance(name string) bool {
+	return strings.HasPrefix(strings.ToLower(firstLabel(name)), ProbePrefix)
 }
 
 // complete says whether an instance has its SRV and an A for its target.

@@ -228,8 +228,10 @@ needs for it:
   too, and the lock reads `held` until it goes through.
   - **Use `AnySyncLifecycle` on Android too.** The lock is held for as
     long as the account's discovery runs, in the background as well, and
-    holding it costs battery; Android 13 to 15 keep counting the lock of
-    an app the system has cached. Suspending the account in the
+    holding it costs battery; in the source of the Android 13 to 15
+    release branches, the lock of an app the system has cached keeps
+    counting (the Wi-Fi module is updated through Google Play system
+    updates, so a device's may differ). Suspending the account in the
     background ends discovery and gives the lock back.
   - **targetSdk 37 (Android 17):** local network access needs the runtime
     permission `ACCESS_LOCAL_NETWORK`. Declare it and request it before

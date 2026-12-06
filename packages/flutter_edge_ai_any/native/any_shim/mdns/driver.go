@@ -80,9 +80,11 @@ type Config struct {
 	// packet it could not build (each is logged through Logf too). The
 	// errors Browse and Announce end with are returned, not passed here.
 	Error func(err error)
-	// Responder, when set, is told by each Announce whether it answers:
-	// ErrPortHeld while port 5353 is held by another responder (the
-	// driver then only browses), nil once its socket is open.
+	// Responder, when set, is told by each Announce when it stops and
+	// starts answering, in pairs: ErrPortHeld once when port 5353 is found
+	// held by another responder (the driver then only browses), then nil
+	// when that Announce gets the port or returns. An Announce that
+	// answers from the start makes no call.
 	Responder func(off error)
 }
 

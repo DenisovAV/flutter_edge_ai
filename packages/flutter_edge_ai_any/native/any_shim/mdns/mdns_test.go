@@ -1051,3 +1051,68 @@ func TestBrowseOnlyWhenPortHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Config.Responder hears each Announce's responder go off and come back in
+// pairs: ErrPortHeld once when the port is found held (not on every
+// retry), nil when the Announce gets the port, and nil when it returns
+// while off, whether its context ended or a later open failed otherwise.
+func TestResponderOffEndsWithAnnounce(t *testing.T) {
+	n := newFakeNet()
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	inUse := &net.OpError{Op: "listen", Net: "udp4", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)}
+	var mu sync.Mutex
+	var calls []string
+	record := func(off error) {
+		mu.Lock()
+		defer mu.Unlock()
+		s := "on"
+		if off != nil {
+			s = "off"
+		}
+		calls = append(calls, s)
+	}
+	got := func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), calls...) }
+
+	// The context ends while the port is held.
+	b.setGroupErr(inUse)
+	d := newDriver(Config{Table: b.table, Open: b.group(), Timing: fastTiming(), Responder: record})
+	stop := run(t, func(ctx context.Context) error { return d.Announce(ctx, "peerB", svcType, 1) })
+	time.Sleep(5 * fastTiming().Poll) // several retries
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+	if c := got(); !slices.Equal(c, []string{"off", "on"}) {
+		t.Fatalf("calls %v, want [off on]", c)
+	}
+
+	// A later open fails with another error: Announce returns it, and the
+	// responder is no longer off.
+	calls = nil
+	opens := 0
+	open := func() (PacketConn, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if opens++; opens == 1 {
+			return nil, inUse
+		}
+		return nil, errors.New("socket: too many open files")
+	}
+	d = newDriver(Config{Table: b.table, Open: open, Timing: fastTiming(), Responder: record})
+	if err := d.Announce(context.Background(), "peerB", svcType, 1); err == nil || !strings.Contains(err.Error(), "too many open files") {
+		t.Fatalf("Announce: %v", err)
+	}
+	if c := got(); !slices.Equal(c, []string{"off", "on"}) {
+		t.Fatalf("calls %v, want [off on]", c)
+	}
+
+	// An Announce that answers from the start never reports.
+	calls = nil
+	b.setGroupErr(nil)
+	d = newDriver(Config{Table: b.table, Open: b.group(), Timing: fastTiming(), Responder: record})
+	stop = run(t, func(ctx context.Context) error { return d.Announce(ctx, "peerB", svcType, 1) })
+	time.Sleep(3 * fastTiming().Poll)
+	_ = stop()
+	if c := got(); len(c) != 0 {
+		t.Fatalf("calls %v for a responder that was never off", c)
+	}
+}

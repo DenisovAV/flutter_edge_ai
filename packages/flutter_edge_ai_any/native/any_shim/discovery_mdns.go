@@ -44,8 +44,10 @@ var mdnsState struct {
 	// driverError is the last error of the probe or of a session since a
 	// probe without one (the SDK probes before every session).
 	driverError string
-	// responder is set while an Announce runs without a responder.
+	// responder is set while an Announce runs without a responder;
+	// respOff counts those Announce calls (one per account).
 	responder string
+	respOff   int
 }
 
 func noteMDNSError(err error) {
@@ -60,19 +62,27 @@ func clearMDNSError() {
 	mdnsState.Unlock()
 }
 
-// noteResponder records whether an Announce answers: off is
-// mdns.ErrPortHeld while port 5353 is held by another mDNS responder.
+// noteResponder is Config.Responder: each Announce reports off
+// (mdns.ErrPortHeld) when it runs without a responder and nil when it
+// answers again or ends, in pairs, so the field is set while at least one
+// Announce of the process is off.
 func noteResponder(off error) {
 	mdnsState.Lock()
 	defer mdnsState.Unlock()
-	was := mdnsState.responder
-	mdnsState.responder = ""
 	if off != nil {
-		mdnsState.responder = off.Error() + "; browsing only"
+		mdnsState.respOff++
+		if mdnsState.respOff == 1 {
+			mdnsState.responder = off.Error() + "; browsing only"
+			// Logged once per change, outside the hot path.
+			go discoveryLogf("%s", mdnsState.responder)
+		}
+		return
 	}
-	if mdnsState.responder != was && off != nil {
-		// Logged once per change, outside the hot path.
-		go discoveryLogf("%s", off.Error()+"; browsing only")
+	if mdnsState.respOff > 0 {
+		mdnsState.respOff--
+	}
+	if mdnsState.respOff == 0 {
+		mdnsState.responder = ""
 	}
 }
 

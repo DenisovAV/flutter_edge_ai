@@ -40,9 +40,24 @@ const legacyTTL = 10
 // ctx is done, so the session (and its browse-only browser) goes on.
 func (d *Driver) Announce(ctx context.Context, peerId, serviceType string, port int) error {
 	s := newService(peerId, serviceType, port)
+	// off is whether this call told Config.Responder it is off; it is told
+	// on again before the call returns, whichever way it returns.
+	off := false
+	setOff := func(v bool) {
+		if v == off {
+			return
+		}
+		off = v
+		if v {
+			d.responder(ErrPortHeld)
+		} else {
+			d.responder(nil)
+		}
+	}
+	defer setOff(false)
 	c, set, err := d.open()
 	for errors.Is(err, syscall.EADDRINUSE) {
-		d.responder(ErrPortHeld)
+		setOff(true)
 		select {
 		case <-ctx.Done():
 			return nil
@@ -53,7 +68,7 @@ func (d *Driver) Announce(ctx context.Context, peerId, serviceType string, port 
 	if err != nil {
 		return err
 	}
-	d.responder(nil)
+	setOff(false)
 	d.addOwnInstance(s)
 	defer d.removeOwnInstance(s)
 	pkts := make(chan packet, 16)

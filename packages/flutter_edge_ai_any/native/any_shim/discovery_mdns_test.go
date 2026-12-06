@@ -209,7 +209,7 @@ func swapMDNSIO(t *testing.T, table func() ([]mdns.Iface, error), group, eph mdn
 	mdnsIO.table, mdnsIO.group, mdnsIO.ephemeral = table, group, eph
 	reset := func() {
 		mdnsState.Lock()
-		mdnsState.driverError, mdnsState.responder = "", ""
+		mdnsState.driverError, mdnsState.responder, mdnsState.respOff = "", "", 0
 		mdnsState.Unlock()
 	}
 	reset()
@@ -311,8 +311,9 @@ func TestMDNSDriverErrorInInfo(t *testing.T) {
 }
 
 // Port 5353 held by another responder: the session goes on browse-only,
-// info().p2p.responder says the responder is off and why, and a later
-// Announce that gets the port clears it.
+// info().p2p.responder says the responder is off and why while any
+// Announce runs without one, and is cleared when the last such Announce
+// ends or a later one gets the port.
 func TestMDNSResponderOffInInfo(t *testing.T) {
 	inUse := &net.OpError{Op: "listen", Net: "udp4", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)}
 	swapMDNSIO(t, usableTable, func() (mdns.PacketConn, error) { return nil, inUse }, okOpener)
@@ -339,12 +340,30 @@ func TestMDNSResponderOffInInfo(t *testing.T) {
 	if e := driverError(); e != "" {
 		t.Fatalf("driverError %q", e)
 	}
+	// A second account's Announce off too: the field stays while either
+	// runs, and goes when both have ended.
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	ann2 := make(chan error, 1)
+	go func() {
+		ann2 <- newMDNSDriver().Announce(ctx2, sdkp2p.Announcement{PeerId: "q", ServiceType: "_any._tcp", Port: 2})
+	}()
+	waitInfo(t, "second responder off", func() bool { mdnsState.Lock(); defer mdnsState.Unlock(); return mdnsState.respOff == 2 })
 	cancel()
 	if err := <-ann; err != nil {
 		t.Fatal(err)
 	}
 	if err := <-br; err != nil {
 		t.Fatal(err)
+	}
+	if r := mdnsDiscoveryInfo()["responder"]; r != want {
+		t.Fatalf("responder %v while the second Announce is still off", r)
+	}
+	cancel2()
+	if err := <-ann2; err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := mdnsDiscoveryInfo()["responder"]; ok {
+		t.Fatalf("responder %v after every Announce ended", r)
 	}
 	mdnsIO.group = okOpener
 	d = newMDNSDriver() // a driver reads mdnsIO when it is made

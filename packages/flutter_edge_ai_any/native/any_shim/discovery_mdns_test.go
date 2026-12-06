@@ -19,6 +19,7 @@ import (
 	"time"
 
 	sdkp2p "github.com/anyproto/any-sync-sdk/p2p"
+	"go.uber.org/zap"
 
 	"anyshim/mdns"
 )
@@ -250,6 +251,7 @@ func swapMDNSIO(t *testing.T, table func() ([]mdns.Iface, error), group, eph mdn
 	reset := func() {
 		mdnsState.Lock()
 		mdnsState.driverError, mdnsState.responder, mdnsState.respOff = "", "", 0
+		mdnsState.probeLogged = ""
 		mdnsState.Unlock()
 	}
 	reset()
@@ -301,6 +303,90 @@ func TestMDNSProbeNoInterfacesNoted(t *testing.T) {
 	}
 	if e := driverError(); e != "mdns probe (nointerfaces): "+mdns.ErrNoInterfaces.Error() {
 		t.Fatalf("driverError %q after a nointerfaces probe", e)
+	}
+}
+
+// probeLines records the probe's log lines for the test.
+func probeLines(t *testing.T) func() []string {
+	t.Helper()
+	var mu sync.Mutex
+	var lines []string
+	old := probeWarn
+	probeWarn = func(line string, _ ...zap.Field) {
+		mu.Lock()
+		lines = append(lines, line)
+		mu.Unlock()
+	}
+	t.Cleanup(func() { probeWarn = old })
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), lines...)
+	}
+}
+
+// A probe that passes on one interface and fails on another is possible:
+// discovery runs, so the failure is only logged (once per text) and the
+// probe is clean, clearing driverError.
+func TestMDNSProbeOneInterfaceFailingIsClean(t *testing.T) {
+	oneFails := func() (mdns.PacketConn, error) {
+		c := newOKConn()
+		c.joinErr = map[int]error{4: os.NewSyscallError("setsockopt", syscall.ENODEV)}
+		return c, nil
+	}
+	swapMDNSIO(t, usableTable, oneFails, okOpener)
+	lines := probeLines(t)
+	noteMDNSError(errors.New("mdns browse: before"))
+	for range 3 {
+		if p := mdnsProbe(context.Background(), 0); p != sdkp2p.PossibilityPossible {
+			t.Fatalf("probe %v", p)
+		}
+		if e := driverError(); e != "" {
+			t.Fatalf("driverError %q after a probe that passed on one interface", e)
+		}
+	}
+	want := "mdns probe: possible; failed on another interface: join eth0 (#4): setsockopt: " + syscall.ENODEV.Error()
+	if l := lines(); len(l) != 1 || l[0] != want {
+		t.Fatalf("log lines %q, want one %q", l, want)
+	}
+	mdnsIO.group = okOpener
+	mdnsProbe(context.Background(), 0)
+	mdnsIO.group = oneFails
+	mdnsProbe(context.Background(), 0)
+	if l := lines(); len(l) != 2 || l[1] != want {
+		t.Fatalf("log lines %q: the failure back after a clean probe is logged again", l)
+	}
+}
+
+// The probe's log line is written once per verdict and text: a probe the
+// SDK repeats while the same failure lasts logs it once, while driverError
+// is written by every one of them.
+func TestMDNSProbeLogDeduped(t *testing.T) {
+	tableErr := func() ([]mdns.Iface, error) { return nil, errors.New("getifaddrs: B") }
+	swapMDNSIO(t, tableErr, okOpener, okOpener)
+	lines := probeLines(t)
+	for range 3 {
+		mdnsProbe(context.Background(), 0)
+		if e := driverError(); e != "mdns probe (unknown): getifaddrs: B" {
+			t.Fatalf("driverError %q", e)
+		}
+		noteMDNSError(errors.New("mdns browse: between"))
+	}
+	if l := lines(); len(l) != 1 || l[0] != "mdns probe: unknown (getifaddrs: B)" {
+		t.Fatalf("log lines %q, want one", l)
+	}
+	mdnsIO.table = func() ([]mdns.Iface, error) { return nil, fmt.Errorf("getifaddrs: %w", syscall.EACCES) }
+	mdnsProbe(context.Background(), 0)
+	mdnsProbe(context.Background(), 0)
+	mdnsIO.table = tableErr
+	mdnsProbe(context.Background(), 0)
+	want := []string{
+		"mdns probe: unknown (getifaddrs: B)",
+		"mdns probe: restricted (getifaddrs: " + syscall.EACCES.Error() + ")",
+		"mdns probe: unknown (getifaddrs: B)",
+	}
+	if l := lines(); fmt.Sprint(l) != fmt.Sprint(want) {
+		t.Fatalf("log lines %q, want %q", l, want)
 	}
 }
 

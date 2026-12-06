@@ -2,6 +2,7 @@ package mdns
 
 import (
 	"errors"
+	"fmt"
 	"syscall"
 
 	"github.com/miekg/dns"
@@ -82,7 +83,7 @@ func Probe(table func() ([]Iface, error), open, openEph Opener) (Verdict, error)
 				if denied(err) {
 					return Restricted, err
 				}
-				failed = errors.Join(failed, err)
+				failed = errors.Join(failed, fmt.Errorf("join %s (#%d): %w", f.Name, f.Index, err))
 				continue
 			}
 		}
@@ -90,7 +91,7 @@ func Probe(table func() ([]Iface, error), open, openEph Opener) (Verdict, error)
 			if denied(err) {
 				return Restricted, err
 			}
-			failed = errors.Join(failed, err)
+			failed = errors.Join(failed, fmt.Errorf("send on %s (#%d): %w", f.Name, f.Index, err))
 			continue
 		}
 		passed++

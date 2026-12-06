@@ -51,6 +51,9 @@ var mdnsState struct {
 	// when none happened while it ran (an error another account's session
 	// noted meanwhile is newer than the probe's start).
 	errGen uint64
+	// probeLogged is the probe's last log line ("" after a probe with
+	// nothing to say): a probe logs only a line that differs from it.
+	probeLogged string
 	// responder is set while an Announce runs without a responder;
 	// respOff counts those Announce calls (one per account).
 	responder string
@@ -302,22 +305,41 @@ func sessionError(ctx context.Context, op string, err error) error {
 	return err
 }
 
+// probeWarn is discoveryWarn for the probe's line (tests replace it).
+var probeWarn = discoveryWarn
+
 // mdnsProbe is the SDK's possibility probe: nointerfaces without a usable
 // interface, restricted when the OS refuses the table or the mDNS socket
 // (EACCES or EPERM: Android 17's local network protection without
 // ACCESS_LOCAL_NETWORK), possible when a socket joins and sends on an
 // interface, unknown when anything else fails (the SDK then runs no
-// session and probes again after its backoff).
+// session and probes again after its backoff). Every verdict but possible
+// comes with an error, which overwrites driverError; possible clears it
+// (unless an error was written while the probe ran), even when another
+// interface failed: that failure does not stop discovery, so it is only
+// logged. The log line is written once per verdict and text: a probe the
+// SDK repeats while, say, the permission is missing logs it once.
 func mdnsProbe(_ context.Context, _ int) sdkp2p.Possibility {
 	gen := mdnsErrGen()
 	v, err := mdns.Probe(mdnsIO.table, mdnsIO.group, mdnsIO.ephemeral)
-	if err != nil {
-		noteMDNSError(fmt.Errorf("mdns probe (%v): %w", v, err))
-	} else {
+	if v == mdns.Possible {
 		clearMDNSErrorSince(gen)
+	} else {
+		noteMDNSError(fmt.Errorf("mdns probe (%v): %w", v, err))
 	}
-	if err != nil || v != mdns.Possible {
-		discoveryWarn(fmt.Sprintf("mdns probe: %v (%v)", v, err), zap.String("verdict", v.String()), zap.Error(err))
+	line := ""
+	switch {
+	case v == mdns.Possible && err != nil:
+		line = fmt.Sprintf("mdns probe: possible; failed on another interface: %v", err)
+	case err != nil:
+		line = fmt.Sprintf("mdns probe: %v (%v)", v, err)
+	}
+	mdnsState.Lock()
+	changed := line != mdnsState.probeLogged
+	mdnsState.probeLogged = line
+	mdnsState.Unlock()
+	if changed && line != "" {
+		probeWarn(line, zap.String("verdict", v.String()), zap.Error(err))
 	}
 	return possibilityOf(v)
 }

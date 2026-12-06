@@ -1,0 +1,29 @@
+// A manifest-only Android library: no code, no native build. libany_shim
+// comes from the Native Assets hook; this library exists so the manifest
+// merger adds CHANGE_WIFI_MULTICAST_STATE to every app that uses the
+// package (the shim takes a Wi-Fi multicast lock through JNI while it
+// browses for LAN peers, and Android refuses the lock without it).
+
+group = "dev.flutterberlin.flutter_edge_ai_any"
+version = "1.0"
+
+// No AGP classpath pin: inside a Flutter build the app's AGP resolves
+// com.android.library (as for flutter_edge_ai's own android/build.gradle).
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: "com.android.library"
+
+android {
+    namespace = "dev.flutterberlin.flutter_edge_ai_any"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 24
+    }
+}

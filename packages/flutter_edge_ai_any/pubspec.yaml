@@ -44,3 +44,14 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   lints: ^6.0.0
+
+# Android: a manifest-only library (android/), so the manifest merger adds
+# CHANGE_WIFI_MULTICAST_STATE to the app; ffiPlugin with no CMake build and
+# no plugin class, as libany_shim comes from the hook. The other platforms
+# need nothing from a plugin, and the top-level `platforms:` above keeps
+# all five declared.
+flutter:
+  plugin:
+    platforms:
+      android:
+        ffiPlugin: true

@@ -203,11 +203,34 @@ find the peer).
 Between two phones it has not been run. What an app needs for it:
 
 - **Android:** the `INTERNET` permission in the main manifest (Flutter's
-  template has it only in debug and profile). Discovery lists network
-  interfaces from Go, which Android 11+ may refuse an app, and many Wi-Fi
-  drivers drop multicast without a `WifiManager.MulticastLock`
-  (`CHANGE_WIFI_MULTICAST_STATE`), which this package does not take: LAN
-  sync between Android phones is unverified.
+  template has it only in debug and profile). Discovery is the shim's own
+  mDNS (`android-mdns`): it reads the network interfaces with `getifaddrs`
+  (Android 11+ refuses an app the netlink route that Go's own enumeration
+  uses), and holds a Wi-Fi multicast lock while it browses, because
+  without one Android filters the mDNS it needs.
+  The lock's permission, `CHANGE_WIFI_MULTICAST_STATE`, comes from this
+  package's Android library through the manifest merger: the app adds
+  nothing. The lock needs Android 12 (API 31) or later; below that
+  `p2p.multicastLock` reads `unavailable: …` and whether LAN discovery
+  works depends on the device's Wi-Fi firmware. `held`, `released` and
+  `failed: <reason>` are the other values.
+  - **targetSdk 37 (Android 17):** local network access needs the runtime
+    permission `ACCESS_LOCAL_NETWORK`. Declare it and request it before
+    opening the account; without it the probe reports `restricted` and
+    nothing syncs. Reopen the account after the user grants it. **Do not
+    declare it while targeting 36 or lower:** there the access is granted
+    implicitly, and declaring the permission makes it a requested one,
+    which takes the implicit grant away.
+  - **`p2p.rxFromOthers`** counts mDNS packets from other devices. If it is
+    still 0 after a browse session has run 30 s on a usable network,
+    `p2p.multicastWarning` says that multicast does not reach this device:
+    the network isolates its clients (guest Wi-Fi, some hotspots),
+    filters multicast, or the local-network permission was revoked.
+  - `p2p.discovery`, `p2p.multicastLock`, `p2p.rxFromOthers` and
+    `p2p.multicastWarning` are fields of the native library's account
+    info, which the Dart API does not expose yet; the lock's failures and
+    the warning are also logged.
+  - Between two Android phones it has not been run yet.
 - **iOS and macOS:** discovery goes through the system's DNS-SD
   (mDNSResponder, the `dns_sd` API), so no multicast entitlement is needed
   (Apple TN3179). The app's

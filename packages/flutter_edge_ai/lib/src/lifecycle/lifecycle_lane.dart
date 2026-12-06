@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'zone_safe_tail.dart';
+
 /// Runs the steps that change what is installed or active one at a time:
 /// the lane of one `ServiceRegistry`, a FIFO in this isolate. The order holds
 /// within this app process: another running instance of the app (two
@@ -23,7 +25,8 @@ final class LifecycleLane {
   /// for a call from inside it once the step has ended.
   static final Object _stepZone = Object();
 
-  Future<void> _tail = Future<void>.value();
+  /// The end of the last step queued, waited for from any zone.
+  final _tail = ZoneSafeTail();
   bool _retired = false;
 
   /// Refuses every step that has not started.
@@ -38,7 +41,7 @@ final class LifecycleLane {
 
   /// Completes once the running step, if any, and every step queued before
   /// this call have ended.
-  Future<void> get idle => _tail;
+  Future<void> get idle => _tail.idle;
 
   /// Runs [step] once every step queued before it has ended, and completes
   /// with what [step] completes with.
@@ -55,9 +58,7 @@ final class LifecycleLane {
       );
     }
     if (_retired) return Future<T>.error(_retiredError());
-    final ended = Completer<void>();
-    final previous = _tail;
-    _tail = ended.future;
+    final (previous, ended) = _tail.push();
     return previous
         .then((_) {
           if (_retired) throw _retiredError();

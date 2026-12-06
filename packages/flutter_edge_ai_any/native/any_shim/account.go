@@ -92,6 +92,10 @@ type account struct {
 
 	stopStatus func() // the account's own sync-status subscription
 
+	// releaseDiscovery ends the account's discoveryAccountHook entry once
+	// its SDK has closed (nil when there is none).
+	releaseDiscovery func()
+
 	opHandles map[uint64]struct{} // ops started on this account (a.mu)
 
 	closeOnce sync.Once
@@ -343,6 +347,9 @@ func (p *pendingAccount) open(opCtx context.Context) (_ *account, err error) {
 	// poisoned (never a second writer), not released.
 	openCalled, openReturned := false, false
 	var sdk *anysyncsdk.SDK
+	// The discovery entry of a failed open goes with its SDK; a poisoned
+	// directory keeps it, as its SDK may still run.
+	var releaseDiscovery func()
 	defer func() {
 		if opened {
 			return
@@ -359,6 +366,9 @@ func (p *pendingAccount) open(opCtx context.Context) (_ *account, err error) {
 					return
 				}
 			}
+		}
+		if releaseDiscovery != nil {
+			releaseDiscovery()
 		}
 		p.release()
 	}()
@@ -405,6 +415,9 @@ func (p *pendingAccount) open(opCtx context.Context) (_ *account, err error) {
 	// open only while it runs.
 	ctx, cancel := context.WithCancel(context.Background())
 	stop := context.AfterFunc(opCtx, cancel)
+	if discoveryAccountHook != nil && cfg.P2P.IsEnabled() {
+		releaseDiscovery = discoveryAccountHook(o.P2P.ServiceName)
+	}
 	openCalled = true
 	s, err := openSDKHook(ctx, cfg, prov)
 	openReturned = true
@@ -433,6 +446,8 @@ func (p *pendingAccount) open(opCtx context.Context) (_ *account, err error) {
 		loads:     map[string]*spaceLoad{},
 		opHandles: map[uint64]struct{}{},
 		closeDone: make(chan struct{}),
+
+		releaseDiscovery: releaseDiscovery,
 	}
 	// everPeerSynced is set without a caller: the first non-zero
 	// LastSyncedAt of a space, seen on the account-wide status feed.
@@ -448,6 +463,13 @@ func (p *pendingAccount) open(opCtx context.Context) (_ *account, err error) {
 // openSDKHook is anysyncsdk.Open; a test replaces it to make the open
 // panic.
 var openSDKHook = anysyncsdk.Open
+
+// discoveryAccountHook, set by a discovery backend that needs it (Apple),
+// is told the service type ("" = the default) of each account that opens
+// with p2p on. It is called before the SDK opens, because the SDK's first
+// possibility probe runs inside the open; the release it returns runs
+// once, when that open fails or after the account's SDK has closed.
+var discoveryAccountHook func(serviceName string) (release func())
 
 // openAccount prepares and opens on the calling goroutine (tests).
 func openAccount(optsJSON string) (*account, error) {
@@ -559,6 +581,11 @@ func (a *account) finishClose(ctx context.Context, waitLoads time.Duration) erro
 					sdkPanic = err
 				}
 				errs = append(errs, err)
+			}
+			// The SDK's discovery has stopped; a panicked close keeps the
+			// entry, as it keeps the directory.
+			if sdkPanic == nil && a.releaseDiscovery != nil {
+				a.releaseDiscovery()
 			}
 		}()
 		defer func() {

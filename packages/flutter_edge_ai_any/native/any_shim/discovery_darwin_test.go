@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand"
 	"net"
@@ -15,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	anysyncsdk "github.com/anyproto/any-sync-sdk"
+	"github.com/anyproto/any-sync-sdk/auth"
+	"github.com/anyproto/any-sync-sdk/config"
 	sdkp2p "github.com/anyproto/any-sync-sdk/p2p"
 )
 
@@ -35,14 +39,134 @@ func TestDnssdServiceNameRule(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
-	// The probe registers the last accepted type; empty is the default.
+	// A pure check: an accepted type is not a type the probe registers.
+	before := currentProbeTypes()
 	_ = platformCheckServiceName("_fea7._tcp")
-	if dnssdState.probeType != "_fea7._tcp" {
-		t.Fatalf("probe type %q", dnssdState.probeType)
+	if got := currentProbeTypes(); fmt.Sprint(got) != fmt.Sprint(before) {
+		t.Fatalf("the check changed the probe types: %v, was %v", got, before)
 	}
-	_ = platformCheckServiceName("")
-	if dnssdState.probeType != defaultServiceType {
-		t.Fatalf("probe type %q", dnssdState.probeType)
+}
+
+// probeTypesNow is the counted set (no default).
+func probeTypesNow() map[string]int {
+	dnssdState.mu.Lock()
+	defer dnssdState.mu.Unlock()
+	m := map[string]int{}
+	for k, v := range dnssdState.probeTypes {
+		m[k] = v
+	}
+	return m
+}
+
+// The probe types are counted per account open with p2p on: two accounts
+// of one type count twice, a release once only, empty is the default.
+func TestDnssdProbeTypesRefcount(t *testing.T) {
+	r1 := probeTypeOpening("_fea71._tcp")
+	r2 := probeTypeOpening("_fea71._tcp")
+	r3 := probeTypeOpening("")
+	if m := probeTypesNow(); m["_fea71._tcp"] != 2 || m[defaultServiceType] != 1 {
+		t.Fatalf("types %v", m)
+	}
+	if got := fmt.Sprint(currentProbeTypes()); got != "[_any._tcp _fea71._tcp]" {
+		t.Fatalf("probe types %s", got)
+	}
+	r1()
+	r1() // once only
+	if m := probeTypesNow(); m["_fea71._tcp"] != 1 {
+		t.Fatalf("after one release: %v", m)
+	}
+	r2()
+	r3()
+	if m := probeTypesNow(); len(m) != 0 {
+		t.Fatalf("after every release: %v", m)
+	}
+}
+
+// Two types, one refused (NoAuth: not in NSBonjourServices): the verdict
+// is restricted and driverError names the refused type, whichever order.
+func TestDnssdProbeTwoTypesOneFailing(t *testing.T) {
+	orig := probeTypeHook
+	defer func() { probeTypeHook = orig }()
+	for _, bad := range []string{"_fea81._tcp", "_fea82._tcp"} {
+		probeTypeHook = func(_ context.Context, _ int, typ string) probeResult {
+			if typ == bad {
+				return probeResult{p: sdkp2p.PossibilityRestricted, err: newDnssdError(dnssdNoAuth, "register", typ)}
+			}
+			return probeResult{p: sdkp2p.PossibilityPossible}
+		}
+		r1, r2 := probeTypeOpening("_fea81._tcp"), probeTypeOpening("_fea82._tcp")
+		p := dnssdProbe(context.Background(), 9)
+		r1()
+		r2()
+		e, _ := platformDiscoveryInfo()["driverError"].(string)
+		if p != sdkp2p.PossibilityRestricted || !strings.Contains(e, `"`+bad+`"`) {
+			t.Fatalf("bad %s: verdict %v, driverError %q", bad, p, e)
+		}
+	}
+	// An authorization error wins over another type's timeout or failure.
+	p, err := combineProbe([]probeResult{
+		{p: sdkp2p.PossibilityUnknown, err: newDnssdError(dnssdServiceNotRunning, "browse", "_a._tcp")},
+		{p: sdkp2p.PossibilityRestricted},
+		{p: sdkp2p.PossibilityRestricted, err: newDnssdError(dnssdPolicyDenied, "browse", "_c._tcp")},
+	})
+	if p != sdkp2p.PossibilityRestricted || err == nil || err.typ != "_c._tcp" {
+		t.Fatalf("combine: %v %v", p, err)
+	}
+	// Possible only when every type is.
+	if p, _ := combineProbe([]probeResult{{p: sdkp2p.PossibilityPossible}, {p: sdkp2p.PossibilityUnknown}}); p != sdkp2p.PossibilityUnknown {
+		t.Fatalf("possible + unknown = %v", p)
+	}
+	if p, err := combineProbe([]probeResult{{p: sdkp2p.PossibilityPossible}, {p: sdkp2p.PossibilityPossible}}); p != sdkp2p.PossibilityPossible || err != nil {
+		t.Fatalf("possible + possible = %v %v", p, err)
+	}
+}
+
+// The probe types follow the accounts: an open with p2p on counts its
+// type until the close, a failed open and a p2p-disabled open count none.
+func TestDnssdProbeTypesFollowAccounts(t *testing.T) {
+	typ := randomServiceType()
+	cfg := func(p2p bool) acctCfg {
+		return acctCfg{base: t.TempDir(), mnemonic: newMnemonic(t), nodeConf: deadNodeConf(t), service: typ, p2p: p2p}
+	}
+	a, err := openAccount(acctOpts(t, cfg(true)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := probeTypesNow()[typ]; n != 1 {
+		_ = a.closeNow()
+		t.Fatalf("open with p2p on: %s counted %d times", typ, n)
+	}
+	if err := a.closeNow(); err != nil {
+		t.Fatal(err)
+	}
+	if n, ok := probeTypesNow()[typ]; ok {
+		t.Fatalf("closed: %s still counted (%d)", typ, n)
+	}
+
+	off, err := openAccount(acctOpts(t, cfg(false)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, counted := probeTypesNow()[typ]
+	_ = off.closeNow()
+	if counted {
+		t.Fatalf("p2p off: %s counted %d times", typ, n)
+	}
+
+	orig := openSDKHook
+	openSDKHook = func(context.Context, config.Config, auth.Provider) (*anysyncsdk.SDK, error) {
+		if n := probeTypesNow()[typ]; n != 1 {
+			t.Errorf("inside the open (the SDK's first probe): %s counted %d times", typ, n)
+		}
+		return nil, errors.New("open failed")
+	}
+	_, err = openAccount(acctOpts(t, cfg(true)))
+	openSDKHook = orig
+	if err == nil {
+		t.Fatal("the open did not fail")
+	}
+	if n, ok := probeTypesNow()[typ]; ok {
+		t.Fatalf("failed open: %s still counted (%d)", typ, n)
 	}
 }
 
@@ -145,6 +269,8 @@ func requireDnssd(t *testing.T) string {
 	if err := platformCheckServiceName(typ); err != nil {
 		t.Fatal(err)
 	}
+	release := probeTypeOpening(typ)
+	t.Cleanup(release)
 	if p := dnssdProbe(context.Background(), 9); p != sdkp2p.PossibilityPossible {
 		msg := fmt.Sprintf("dns_sd probe says %v (%v): mDNSResponder does not serve this process", p, platformDiscoveryInfo())
 		if os.Getenv("CI") != "" && os.Getenv("ANY_REQUIRE_LAN") == "" {

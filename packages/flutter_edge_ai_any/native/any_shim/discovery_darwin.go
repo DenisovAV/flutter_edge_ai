@@ -325,31 +325,69 @@ func platformInstallDiscovery() {
 	sdkp2p.SetPossibilityProbe(dnssdProbe)
 }
 
+func init() { discoveryAccountHook = probeTypeOpening }
+
 var serviceTypeRe = regexp.MustCompile(`^_[a-z0-9-]{1,15}\._tcp$`)
 
 // platformCheckServiceName refuses a service type this backend cannot
 // serve (nor NSBonjourServices list): `_<1-15 of [a-z0-9-]>._tcp`. Empty
-// means the default, _any._tcp. An accepted type becomes the one the
-// possibility probe registers: the most recently opened account's.
+// means the default, _any._tcp.
 func platformCheckServiceName(name string) error {
-	if name == "" {
-		name = defaultServiceType
-	} else if !serviceTypeRe.MatchString(name) {
+	if name != "" && !serviceTypeRe.MatchString(name) {
 		return fmt.Errorf("%q is not a DNS-SD service type of the form _<1-15 characters of a-z, 0-9, ->._tcp", name)
 	}
-	dnssdState.mu.Lock()
-	dnssdState.probeType = name
-	dnssdState.mu.Unlock()
 	return nil
 }
 
 // dnssdState is process-wide: the accounts of a process share the app's
 // Local Network grant and its NSBonjourServices.
 var dnssdState struct {
-	mu        sync.Mutex
-	probeType string
-	verdict   string // the last probe's verdict
-	lastErr   string // the last dns_sd error; a registration clears it
+	mu sync.Mutex
+	// probeTypes counts the accounts open (or opening) with p2p on, per
+	// service type: the possibility probe registers each of these types.
+	probeTypes map[string]int
+	verdict    string // the last probe's verdict
+	lastErr    string // the last dns_sd error; a registration clears it
+}
+
+// probeTypeOpening is discoveryAccountHook: it counts an account opening
+// with p2p on under its service type until the release.
+func probeTypeOpening(name string) (release func()) {
+	if name == "" {
+		name = defaultServiceType
+	}
+	dnssdState.mu.Lock()
+	if dnssdState.probeTypes == nil {
+		dnssdState.probeTypes = map[string]int{}
+	}
+	dnssdState.probeTypes[name]++
+	dnssdState.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			dnssdState.mu.Lock()
+			if dnssdState.probeTypes[name]--; dnssdState.probeTypes[name] <= 0 {
+				delete(dnssdState.probeTypes, name)
+			}
+			dnssdState.mu.Unlock()
+		})
+	}
+}
+
+// currentProbeTypes is the sorted set the probe checks; the default type
+// when no account is counted (a probe outside an account: tests).
+func currentProbeTypes() []string {
+	dnssdState.mu.Lock()
+	defer dnssdState.mu.Unlock()
+	if len(dnssdState.probeTypes) == 0 {
+		return []string{defaultServiceType}
+	}
+	types := make([]string, 0, len(dnssdState.probeTypes))
+	for t := range dnssdState.probeTypes {
+		types = append(types, t)
+	}
+	sort.Strings(types)
+	return types
 }
 
 // platformDiscoveryInfo adds to info().p2p, each only once set, both
@@ -853,30 +891,74 @@ func (b *browser) report(name string) {
 	b.found(sdkp2p.DiscoveredPeer{PeerId: name, Addrs: addrs})
 }
 
-// dnssdProbe is the possibility probe: a probe instance of the service
-// type, registered on the QUIC port, browsed for. Seen = possible;
+// dnssdProbe is the possibility probe. It checks, at the same time, each
+// service type of the accounts open with p2p on (one process may serve
+// several, each needing its own NSBonjourServices entry): a probe instance
+// of the type, registered on the QUIC port, browsed for. Seen = possible;
 // PolicyDenied (Local Network denied) or NoAuth (the type missing from
 // NSBonjourServices) = restricted; not seen within dnssdProbeTimeout =
 // restricted (the Local Network alert not answered yet), or nointerfaces
-// without a usable IPv4 interface. The SDK runs it before every discovery
+// without a usable IPv4 interface. The verdict is possible only when every
+// type says so (combineProbe). The SDK runs it before every discovery
 // session and, while it says anything but possible, again after its 5 s
 // session retry delay, so an "Allow" in Settings after a "Don't Allow" is
-// picked up within about 5 s.
+// picked up within about 8 s (the delay plus one probe).
 func dnssdProbe(ctx context.Context, port int) sdkp2p.Possibility {
-	p := runProbe(ctx, port)
+	types := currentProbeTypes()
+	results := make([]probeResult, len(types))
+	var wg sync.WaitGroup
+	for i, typ := range types {
+		wg.Go(func() { results[i] = probeTypeHook(ctx, port, typ) })
+	}
+	wg.Wait()
+	p, err := combineProbe(results)
 	dnssdState.mu.Lock()
 	dnssdState.verdict = p.String()
+	if err != nil {
+		dnssdState.lastErr = err.Error()
+	}
 	dnssdState.mu.Unlock()
 	return p
 }
 
-func runProbe(ctx context.Context, port int) sdkp2p.Possibility {
-	dnssdState.mu.Lock()
-	typ := dnssdState.probeType
-	dnssdState.mu.Unlock()
-	if typ == "" {
-		typ = defaultServiceType
+// probeResult is one service type's probe: its verdict and the dns_sd
+// error behind it, if any.
+type probeResult struct {
+	p   sdkp2p.Possibility
+	err *dnssdError
+}
+
+// combineProbe is the verdict over every type, and the error to report:
+// an authorization error (NoAuth, PolicyDenied) on any type is restricted
+// with that error (an app configuration error must be loud); then the
+// first type, in order, whose verdict is restricted, nointerfaces or
+// unknown, in that order of precedence; possible only when all are.
+func combineProbe(results []probeResult) (sdkp2p.Possibility, *dnssdError) {
+	for _, r := range results {
+		if r.err != nil && (r.err.code == dnssdNoAuth || r.err.code == dnssdPolicyDenied) {
+			return sdkp2p.PossibilityRestricted, r.err
+		}
 	}
+	for _, want := range []sdkp2p.Possibility{sdkp2p.PossibilityRestricted, sdkp2p.PossibilityNoInterfaces, sdkp2p.PossibilityUnknown} {
+		for _, r := range results {
+			if r.p == want {
+				return want, r.err
+			}
+		}
+	}
+	for _, r := range results {
+		if r.p != sdkp2p.PossibilityPossible {
+			return r.p, r.err
+		}
+	}
+	return sdkp2p.PossibilityPossible, nil
+}
+
+// probeTypeHook is probeType; tests replace it.
+var probeTypeHook = probeType
+
+// probeType probes one service type.
+func probeType(ctx context.Context, port int, typ string) probeResult {
 	if port <= 0 || port > 65535 {
 		port = 9 // discard: nobody dials the probe instance
 	}
@@ -888,12 +970,11 @@ func runProbe(ctx context.Context, port int) sdkp2p.Possibility {
 	defer cancel()
 	q, err := newEvq(pctx)
 	if err != nil {
-		return sdkp2p.PossibilityUnknown
+		return probeResult{p: sdkp2p.PossibilityUnknown}
 	}
 	defer q.close()
-	fail := func(code int32, op string) sdkp2p.Possibility {
-		noteDriverError(newDnssdError(code, op, typ))
-		return possibilityFor(code)
+	fail := func(code int32, op string) probeResult {
+		return probeResult{p: possibilityFor(code), err: newDnssdError(code, op, typ)}
 	}
 	regId, code := q.start(evRegister, name, typ, "", "", port, 0)
 	if code != 0 {
@@ -915,16 +996,16 @@ func runProbe(ctx context.Context, port int) sdkp2p.Possibility {
 			return fail(ev.err, "browse")
 		}
 		if ev.id == browseId && ev.name == name && ev.flags&dnssdFlagAdd != 0 {
-			return sdkp2p.PossibilityPossible
+			return probeResult{p: sdkp2p.PossibilityPossible}
 		}
 	}
 	if ctx.Err() != nil {
-		return sdkp2p.PossibilityUnknown
+		return probeResult{p: sdkp2p.PossibilityUnknown}
 	}
 	if !hasUsableIPv4() {
-		return sdkp2p.PossibilityNoInterfaces
+		return probeResult{p: sdkp2p.PossibilityNoInterfaces}
 	}
-	return sdkp2p.PossibilityRestricted
+	return probeResult{p: sdkp2p.PossibilityRestricted}
 }
 
 // hasUsableIPv4: an up, multicast, non-loopback interface with an IPv4

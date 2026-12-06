@@ -1,0 +1,181 @@
+// Install storage v2: the v2 root per platform (design 4.6, 22).
+//
+// Run: flutter test test/core/storage/v2_root_test.dart
+
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+import 'package:flutter_edge_ai/flutter_edge_ai.dart'
+    show ModelStorageException;
+import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('flutter_gemma_bundled');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  late Directory temp;
+  late List<MethodCall> calls;
+  late Object? Function(MethodCall call) answer;
+
+  setUp(() async {
+    temp = await Directory.systemTemp.createTemp('fea_v2_root_');
+    PathProviderPlatform.instance = _Paths(temp.path);
+    calls = [];
+    answer = (_) => null;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return answer(call);
+    });
+  });
+
+  tearDown(() async {
+    debugDefaultTargetPlatformOverride = null;
+    messenger.setMockMethodCallHandler(channel, null);
+    await temp.delete(recursive: true);
+  });
+
+  group('Windows', () {
+    const local = r'C:\Users\me\AppData\Local';
+
+    test('the company and product path_provider derives, under a fixed '
+        'segment of Local AppData', () {
+      expect(
+        windowsV2Root(localAppData: local, appCacheDir: '$local\\Acme\\Notes'),
+        r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\Acme\Notes',
+      );
+    });
+
+    test('an executable with no company name gets `_`', () {
+      expect(
+        windowsV2Root(localAppData: local, appCacheDir: '$local\\Notes'),
+        r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\Notes',
+      );
+    });
+
+    test('a product named flutter_edge_ai stays apart from every app\'s '
+        'root', () {
+      expect(
+        windowsV2Root(
+          localAppData: local,
+          appCacheDir: '$local\\flutter_edge_ai',
+        ),
+        r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\flutter_edge_ai',
+      );
+    });
+
+    test('an app directory outside Local AppData is refused', () {
+      expect(
+        () => windowsV2Root(
+          localAppData: local,
+          appCacheDir: r'D:\elsewhere\Notes',
+        ),
+        throwsA(isA<ModelStorageException>()),
+      );
+    });
+  });
+
+  test(
+    'Android: no_backup/flutter_edge_ai, from the bundled channel',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final noBackup = p.join(temp.path, 'no_backup');
+      answer = (call) => call.method == 'getNoBackupFilesDir' ? noBackup : null;
+
+      final root = await openV2Root();
+
+      expect(root, p.join(noBackup, 'flutter_edge_ai'));
+      expect(Directory(root).existsSync(), isTrue);
+      expect([for (final c in calls) c.method], ['getNoBackupFilesDir']);
+    },
+  );
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+    test(
+      '${platform.name}: Application Support, excluded from backup',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+
+        final root = await openV2Root();
+
+        expect(root, p.join(temp.path, 'support', 'flutter_edge_ai'));
+        expect(Directory(root).existsSync(), isTrue);
+        expect(calls.single.method, 'setExcludedFromBackup');
+        expect(calls.single.arguments, {'path': root});
+      },
+    );
+  }
+
+  test('Linux: application support, no backup flag', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+
+    final root = await openV2Root();
+
+    expect(root, p.join(temp.path, 'support', 'flutter_edge_ai'));
+    expect(Directory(root).existsSync(), isTrue);
+    expect(calls, isEmpty);
+  });
+
+  test('a backup flag that fails is said apart from a directory that '
+      'fails', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    answer = (_) => throw PlatformException(code: 'BACKUP_FLAG_FAILED');
+
+    await expectLater(
+      openV2Root(),
+      throwsA(
+        isA<ModelStorageException>()
+            .having((e) => e.operation, 'operation', 'v2BackupFlag')
+            .having((e) => e.message, 'message', contains('backup')),
+      ),
+    );
+  });
+
+  test('a directory that cannot be created is said as such', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    // A file where the root's parent directory would be.
+    File(p.join(temp.path, 'support')).writeAsStringSync('');
+
+    await expectLater(
+      openV2Root(),
+      throwsA(
+        isA<ModelStorageException>().having(
+          (e) => e.operation,
+          'operation',
+          'v2Root',
+        ),
+      ),
+    );
+  });
+
+  test('excludeFromBackup flags a directory on Apple only', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await excludeFromBackup(temp.path);
+    expect(calls, isEmpty);
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    await excludeFromBackup(temp.path);
+    expect(calls.single.arguments, {'path': temp.path});
+  });
+}
+
+class _Paths extends PathProviderPlatform {
+  _Paths(this.base);
+
+  final String base;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => p.join(base, 'support');
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => p.join(base, 'docs');
+
+  @override
+  Future<String?> getTemporaryPath() async => base;
+}

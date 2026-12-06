@@ -26,6 +26,8 @@ dependencies:
   large_file_handler: ^0.5.0
   path: ^1.9.0
   path_provider: ^2.1.4
+  path_provider_platform_interface: ^2.1.0
+  path_provider_windows: ^2.3.0
   plugin_platform_interface: ^2.0.2
   shared_preferences: ^2.5.2
   background_downloader: ^9.5.6
@@ -49,7 +51,6 @@ dev_dependencies:
   # package:test's (>=1.31.2): the flutter_test of a current Flutter stable
   # forces that test, so a narrower range fails pub resolution.
   analyzer: '>=13.0.0 <15.0.0'
-  path_provider_platform_interface: ^2.1.0
   # The install-state store's contract suite fails plugin writes on purpose.
   shared_preferences_platform_interface: ^2.4.1
   # Its browser test runs over the real web plugin (localStorage).

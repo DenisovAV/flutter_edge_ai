@@ -65,6 +65,11 @@ class FlutterEdgeAiPlugin: FlutterPlugin {
             }
           }
         }
+        "getNoBackupFilesDir" -> {
+          // Install storage v2's root: never in a backup, cloud or
+          // device-to-device, whatever the app's backup rules say.
+          result.success(context.noBackupFilesDir.absolutePath)
+        }
         "getNativeLibraryDir" -> {
           try {
             result.success(extractNpuLibsIfNeeded(context))

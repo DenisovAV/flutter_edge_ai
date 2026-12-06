@@ -1,0 +1,125 @@
+/// The v2 root, which holds `installs/<16 hex>/` for every v2 installation
+/// (design 4.6, 22). Native only.
+library;
+
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
+    show ModelStorageException;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:path_provider_windows/path_provider_windows.dart';
+
+const MethodChannel _channel = MethodChannel('flutter_gemma_bundled');
+
+/// The v2 root, created if missing:
+/// - Android: `<noBackupFilesDir>/flutter_edge_ai`, never in a backup;
+/// - iOS and macOS: `<Application Support>/flutter_edge_ai`, flagged as
+///   excluded from backup;
+/// - Linux: `<application support>/flutter_edge_ai`;
+/// - Windows: `<Local AppData>\flutter_edge_ai.v2\<company|_>\<product>`.
+///
+/// Throws [ModelStorageException]: operation `v2Root` when the directory
+/// cannot be found or created, `v2BackupFlag` when it was created but could
+/// not be excluded from backup.
+Future<String> openV2Root() async {
+  final String root;
+  try {
+    root = switch (defaultTargetPlatform) {
+      TargetPlatform.android => p.join(
+        (await _channel.invokeMethod<String>('getNoBackupFilesDir'))!,
+        'flutter_edge_ai',
+      ),
+      TargetPlatform.windows => await _windowsRoot(),
+      _ => p.join(
+        (await getApplicationSupportDirectory()).path,
+        'flutter_edge_ai',
+      ),
+    };
+    await Directory(root).create(recursive: true);
+  } on Object catch (e) {
+    throw ModelStorageException(
+      'Cannot open the install storage directory: $e',
+      e,
+      'v2Root',
+    );
+  }
+  await excludeFromBackup(root);
+  return root;
+}
+
+/// Flags [directory] as excluded from backup on iOS and macOS (iCloud,
+/// Finder and Time Machine backups); file operations can reset the flag, so
+/// an installation's directory is flagged again once written. Elsewhere it
+/// does nothing: Android's no_backup is never backed up. Throws
+/// [ModelStorageException] with operation `v2BackupFlag`.
+Future<void> excludeFromBackup(String directory) async {
+  if (defaultTargetPlatform != TargetPlatform.iOS &&
+      defaultTargetPlatform != TargetPlatform.macOS) {
+    return;
+  }
+  try {
+    await _channel.invokeMethod<void>('setExcludedFromBackup', {
+      'path': directory,
+    });
+  } on Object catch (e) {
+    throw ModelStorageException(
+      'Cannot exclude $directory from backup: $e',
+      e,
+      'v2BackupFlag',
+    );
+  }
+}
+
+Future<String> _windowsRoot() async {
+  final provider = PathProviderPlatform.instance;
+  if (provider is! PathProviderWindows) {
+    throw StateError('path_provider is not the Windows implementation');
+  }
+  // FOLDERID_LocalAppData (WindowsKnownFolder.LocalAppData, which the
+  // package's non-ffi stub, read by the analyzer, does not declare).
+  // The ffi implementation returns String?; the stub the analyzer reads,
+  // String.
+  // ignore: unnecessary_nullable_for_final_variable_declarations
+  final String? local = await provider.getPath(
+    '{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}',
+  );
+  final cache = await provider.getApplicationCachePath();
+  if (local == null || cache == null) {
+    throw StateError('Local AppData is not available');
+  }
+  return windowsV2Root(localAppData: local, appCacheDir: cache);
+}
+
+/// The Windows v2 root under [localAppData] (Local AppData, from the shell's
+/// known folders), named after the per-app segments path_provider derives
+/// for [appCacheDir] (`<Local AppData>\<company>\<product>`, or
+/// `<Local AppData>\<product>` with no company name, which becomes `_`).
+@visibleForTesting
+String windowsV2Root({
+  required String localAppData,
+  required String appCacheDir,
+}) {
+  final windows = p.windows;
+  final segments = windows.isWithin(localAppData, appCacheDir)
+      ? windows.split(windows.relative(appCacheDir, from: localAppData))
+      : const <String>[];
+  if (segments.isEmpty || segments.length > 2) {
+    throw ModelStorageException(
+      'Cannot name the install storage directory: $appCacheDir is not an '
+          "app's directory under $localAppData",
+      null,
+      'v2Root',
+    );
+  }
+  final company = segments.length == 2 ? segments.first : '_';
+  return windows.join(
+    localAppData,
+    'flutter_edge_ai.v2',
+    company,
+    segments.last,
+  );
+}

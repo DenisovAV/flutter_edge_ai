@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"syscall"
 	"time"
 
@@ -29,7 +30,9 @@ const legacyTTL = 10
 // port on the host name HostFQDN(peerId), an empty TXT and the A records
 // of each interface, until ctx is done. It announces three times on start
 // and whenever the interfaces change, answers queries, and sends a goodbye
-// (TTL 0) for every record when it stops or an interface goes away.
+// (TTL 0) for every record when it stops or an interface goes away, and
+// for the A record of an address an interface lost (an interface whose
+// prefix alone changed keeps every record).
 //
 // When port 5353 is held by a responder that does not share it
 // (EADDRINUSE), Announce runs without a responder: it reports that through
@@ -61,24 +64,51 @@ func (d *Driver) Announce(ctx context.Context, peerId, serviceType string, port 
 	ttl := t.TTL
 	left := len(t.AnnounceGaps) + 1
 	next := time.Now()
+	// byes holds, per interface index, the addresses a changed row lost:
+	// their A goodbyes ride in the next announcement on that interface,
+	// so a browser drops the old address and takes the new one from one
+	// packet, never seeing the host without an address.
+	byes := map[int][]net.IP{}
 	announce := func() {
 		for _, f := range set.list() {
-			b, err := response(s.all(f.IPv4, ttl), nil)
+			var lost []net.IP // an address that came back is no goodbye
+			for _, ip := range byes[f.Index] {
+				if !slices.ContainsFunc(f.IPv4, ip.Equal) {
+					lost = append(lost, ip)
+				}
+			}
+			rrs := append(s.all(f.IPv4, ttl), s.a(lost, 0)...)
+			b, err := response(rrs, nil)
 			if err != nil {
 				d.fail(fmt.Errorf("announcement of %s on %s: %w", s.instance, f.Name, err))
 				continue
 			}
 			_ = d.send(c, b, []Iface{f}, GroupAddr())
 		}
+		clear(byes)
 	}
 	goodbye := func(ifaces []Iface) {
 		for _, f := range ifaces {
-			b, err := response(s.all(f.IPv4, 0), nil)
+			b, err := response(append(s.all(f.IPv4, 0), s.a(byes[f.Index], 0)...), nil)
+			delete(byes, f.Index)
 			if err != nil {
 				d.fail(fmt.Errorf("goodbye of %s on %s: %w", s.instance, f.Name, err))
 				continue
 			}
 			_ = d.send(c, b, []Iface{f}, GroupAddr())
+		}
+	}
+
+	// step sends the announcement due at now, if any: three on start and
+	// on every interface change, AnnounceGaps apart.
+	step := func(now time.Time) {
+		if left > 0 && !now.Before(next) {
+			announce()
+			gap := len(t.AnnounceGaps) + 1 - left
+			left--
+			if left > 0 {
+				next = now.Add(t.AnnounceGaps[gap])
+			}
 		}
 	}
 
@@ -97,22 +127,28 @@ func (d *Driver) Announce(ctx context.Context, peerId, serviceType string, port 
 		case p := <-pkts:
 			d.answer(c, set, s, p)
 		case now := <-tick.C:
-			if left > 0 && !now.Before(next) {
-				announce()
-				gap := len(t.AnnounceGaps) + 1 - left
-				left--
-				if left > 0 {
-					next = now.Add(t.AnnounceGaps[gap])
+			step(now)
+		case <-poll.C:
+			df := d.poll(c, set)
+			// Every record of a row really gone says goodbye; a changed
+			// row keeps its PTR, SRV and TXT, and only the A records of
+			// the addresses it lost say goodbye (with the re-announcement).
+			if len(df.removed) > 0 {
+				goodbye(df.removed)
+			}
+			for _, ch := range df.changed {
+				for _, ip := range ch.lostIPs() {
+					if !slices.ContainsFunc(byes[ch.new.Index], ip.Equal) {
+						byes[ch.new.Index] = append(byes[ch.new.Index], ip)
+					}
 				}
 			}
-		case <-poll.C:
-			gone, fresh := d.poll(c, set)
-			if len(gone) > 0 {
-				goodbye(gone)
-			}
-			if len(fresh) > 0 || len(gone) > 0 {
+			if df.any() {
+				// Announced at once, before any answer could carry the
+				// new addresses without the goodbyes of the old ones.
 				left = len(t.AnnounceGaps) + 1
 				next = time.Now()
+				step(next)
 			}
 		}
 	}

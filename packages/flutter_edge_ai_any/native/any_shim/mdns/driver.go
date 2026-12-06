@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -291,10 +292,27 @@ type ifaceSet struct {
 	own     map[string]bool // every IPv4 of the last table
 }
 
-// update applies a new table: joins new interfaces, leaves gone ones, and
-// returns the interfaces whose addresses went away (removed or changed:
-// the old row) and the ones that are new or changed (the new row).
-func (s *ifaceSet) update(c PacketConn, table []Iface, d *Driver) (gone, fresh []Iface, joinErr error) {
+// ifaceChange is a row whose addresses or prefixes changed: the row it
+// was and the row it is.
+type ifaceChange struct{ old, new Iface }
+
+// ifaceDiff is what a new table changed in a set: rows gone, rows changed
+// and rows new.
+type ifaceDiff struct {
+	removed []Iface
+	changed []ifaceChange
+	added   []Iface
+}
+
+func (df ifaceDiff) any() bool {
+	return len(df.removed)+len(df.changed)+len(df.added) > 0
+}
+
+// update applies a new table: joins new interfaces and leaves gone ones.
+// A row kept under its index with other addresses or prefixes is changed,
+// neither gone nor new: its records are still valid except the A records
+// of the addresses it lost.
+func (s *ifaceSet) update(c PacketConn, table []Iface, d *Driver) (df ifaceDiff, joinErr error) {
 	s.own = ownIPs(table)
 	next := map[int]Iface{}
 	for _, f := range Usable(table) {
@@ -303,7 +321,7 @@ func (s *ifaceSet) update(c PacketConn, table []Iface, d *Driver) (gone, fresh [
 	for idx, old := range s.byIndex {
 		nf, ok := next[idx]
 		if !ok {
-			gone = append(gone, old)
+			df.removed = append(df.removed, old)
 			if err := c.LeaveGroup(old); err != nil {
 				d.fail(fmt.Errorf("leave %s (#%d): %w", old.Name, old.Index, err))
 			}
@@ -311,8 +329,7 @@ func (s *ifaceSet) update(c PacketConn, table []Iface, d *Driver) (gone, fresh [
 			continue
 		}
 		if nf.key() != old.key() {
-			gone = append(gone, old)
-			fresh = append(fresh, nf)
+			df.changed = append(df.changed, ifaceChange{old, nf})
 			s.byIndex[idx] = nf
 		}
 	}
@@ -335,9 +352,21 @@ func (s *ifaceSet) update(c PacketConn, table []Iface, d *Driver) (gone, fresh [
 			}
 		}
 		s.byIndex[idx] = nf
-		fresh = append(fresh, nf)
+		df.added = append(df.added, nf)
 	}
-	return gone, fresh, joinErr
+	return df, joinErr
+}
+
+// lostIPs are the addresses of a changed row that its new row no longer
+// has.
+func (ch ifaceChange) lostIPs() []net.IP {
+	var out []net.IP
+	for _, ip := range ch.old.IPv4 {
+		if !slices.ContainsFunc(ch.new.IPv4, ip.Equal) {
+			out = append(out, ip)
+		}
+	}
+	return out
 }
 
 func (s *ifaceSet) list() []Iface {
@@ -370,7 +399,7 @@ func (d *Driver) open() (PacketConn, *ifaceSet, error) {
 		d.fail(w.OpenWarning())
 	}
 	set := &ifaceSet{byIndex: map[int]Iface{}}
-	_, _, jerr := set.update(c, table, d)
+	_, jerr := set.update(c, table, d)
 	if len(set.byIndex) == 0 {
 		c.Close()
 		return nil, nil, jerr
@@ -397,7 +426,7 @@ func (d *Driver) openLegacy() (PacketConn, *ifaceSet, error) {
 		d.fail(w.OpenWarning())
 	}
 	set := &ifaceSet{byIndex: map[int]Iface{}}
-	_, _, _ = set.update(noGroup{c}, table, d)
+	_, _ = set.update(noGroup{c}, table, d)
 	return c, set, nil
 }
 
@@ -411,15 +440,15 @@ func (noGroup) LeaveGroup(Iface) error { return nil }
 // ErrNoInterfaces means the table has no usable interface.
 var ErrNoInterfaces = errors.New("no usable multicast interface with IPv4")
 
-// poll re-reads the table into set; it reports whether anything changed.
-func (d *Driver) poll(c PacketConn, set *ifaceSet) (gone, fresh []Iface) {
+// poll re-reads the table into set and returns what changed.
+func (d *Driver) poll(c PacketConn, set *ifaceSet) ifaceDiff {
 	table, err := d.cfg.Table()
 	if err != nil {
 		d.fail(fmt.Errorf("interface table: %w", err))
-		return nil, nil
+		return ifaceDiff{}
 	}
-	gone, fresh, _ = set.update(c, table, d)
-	return gone, fresh
+	df, _ := set.update(c, table, d)
+	return df
 }
 
 func (d *Driver) send(c PacketConn, b []byte, ifaces []Iface, dst *net.UDPAddr) error {

@@ -138,8 +138,7 @@ func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peer
 				ask(q.name, q.qtype)
 			}
 		case <-poll.C:
-			gone, fresh := d.poll(jc, set)
-			if len(gone) > 0 || len(fresh) > 0 {
+			if d.poll(jc, set).any() {
 				// A new network: browse it from the start.
 				backoff = t.QueryMin
 				nextQuery = time.Now()

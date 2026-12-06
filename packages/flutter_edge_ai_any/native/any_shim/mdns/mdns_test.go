@@ -423,6 +423,58 @@ func TestInterfaceChange(t *testing.T) {
 	}
 }
 
+// An interface whose addresses stay and whose prefix changes (a DHCP
+// renew from a /24 to a /23) keeps every record valid: no goodbye goes
+// out, the responder re-announces, and a browser keeps the peer without a
+// lost. An address that changes gets a goodbye for its own A record only,
+// in the packet that announces the new one, so the peer moves without a
+// lost either; PTR and SRV goodbyes are for an interface really gone.
+func TestInterfaceChangeKeepsValidRecords(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	run(t, func(ctx context.Context) error { return a.driver(nil).Announce(ctx, "peerA", svcType, 4242) })
+	var w watch
+	run(t, func(ctx context.Context) error { return b.driver(nil).Browse(ctx, svcType, w.found, w.lost) })
+	waitFor(t, "found", 2*time.Second, func() bool { return w.has("found peerA 192.168.1.10:4242") })
+
+	wide := MergeTable([]Row{{Name: "wlan0", Index: 3, Up: true, Multicast: true, IPv4: net.ParseIP("192.168.1.10"), Mask: net.CIDRMask(23, 32)}})[0]
+	changedAt := time.Now()
+	a.setIfaces(fakeIface{wide, "lan"})
+	waitFor(t, "re-announcement", 2*time.Second, func() bool {
+		return len(n.sentBy("A", func(s sent) bool { return s.msg.Response && s.at.After(changedAt) })) >= 3
+	})
+	byes := func(since time.Time) (other, a []string) {
+		for _, s := range n.sentBy("A", func(s sent) bool { return s.msg.Response && s.at.After(since) }) {
+			for _, rr := range records(s) {
+				if rr.Header().Ttl != 0 {
+					continue
+				}
+				if v, ok := rr.(*dns.A); ok {
+					a = append(a, v.A.String())
+				} else {
+					other = append(other, dns.TypeToString[rr.Header().Rrtype])
+				}
+			}
+		}
+		return other, a
+	}
+	if other, as := byes(changedAt); len(other)+len(as) != 0 {
+		t.Fatalf("goodbyes %v %v for a prefix change", other, as)
+	}
+
+	movedAt := time.Now()
+	a.setIfaces(fakeIface{MergeTable([]Row{{Name: "wlan0", Index: 3, Up: true, Multicast: true, IPv4: net.ParseIP("192.168.1.11"), Mask: net.CIDRMask(23, 32)}})[0], "lan"})
+	waitFor(t, "new address", 2*time.Second, func() bool { return w.has("found peerA 192.168.1.11:4242") })
+	if other, as := byes(movedAt); len(other) != 0 || !slices.Equal(as, []string{"192.168.1.10"}) {
+		t.Fatalf("goodbyes %v, A %v for an address change; want A 192.168.1.10 only", other, as)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := w.all(); slices.Contains(got, "lost peerA") {
+		t.Fatalf("events %v: the peer was lost on an interface change", got)
+	}
+}
+
 // With only the PTR heard, the browser asks for the SRV from its group
 // socket (port 5353, QM): the answer comes back by multicast with the full
 // TTL, never a legacy unicast one capped at 10 s that would flap the peer

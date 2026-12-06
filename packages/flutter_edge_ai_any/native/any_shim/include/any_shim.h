@@ -246,7 +246,8 @@ void any_shim_account_release(uintptr_t account);
  *                  a session that ends with an error, sends failing on
  *                  every interface, no interface left joined, a packet
  *                  that cannot be built, the multicast lock (cleared when
- *                  a retry of the lock goes through). A failure on one
+ *                  a retry of the lock goes through; kept by a probe
+ *                  without an error while it is still retried). A failure on one
  *                  interface while another works (p2p0, ap0) is not one:
  *                  it goes to logcat once per interface and error text.
  *                  Cleared by a probe without an error (the SDK probes

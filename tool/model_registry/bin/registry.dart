@@ -420,7 +420,8 @@ Future<int> _releaseCheckRuntime(
     return 64;
   }
   final scratchPath = p.normalize(p.absolute(scratch));
-  if (p.isWithin(p.normalize(p.absolute(repoRoot)), scratchPath)) {
+  final root = p.normalize(p.absolute(repoRoot));
+  if (p.equals(root, scratchPath) || p.isWithin(root, scratchPath)) {
     stderr.writeln('--scratch must be outside the repository: $scratchPath');
     return 64;
   }

@@ -468,8 +468,8 @@ fi
 #     helper. A fused activation now goes after the RESHAPE (nodes run in the
 #     order they are created; before, on the float and runtime-weights paths,
 #     the activation was created after the RESHAPE that reads its output), and
-#     the weight type is read before AddInput(), which can reallocate the
-#     context's tensors. The IR model builder (convert_fully_connected.cc, off
+#     the weight type is read once, before the graph changes. The IR model
+#     builder (convert_fully_connected.cc, off
 #     unless use_ir_model) already had one tail for all kinds. LiteRT main
 #     42b31da7f (2026-12-06) has the same int8/int4 branches.
 #   - patches/litert_elementwise_constant_rank_reshape.patch (ours, section
@@ -481,11 +481,12 @@ fi
 #     ranks were reshaped (IsBroadcastNeeded). Now the same path, with one
 #     AddReshape() helper, also takes one runtime input and a constant when
 #     the input's shape differs from the output's, or when the constant is
-#     read as a BHWC tensor (rank 2 or 3, placed right-aligned) and the input's
-#     layout is not its right-aligned one ([4, 8] + const [4, 8] took the
-#     constant's first row for every row, and so did [4, 8] + [4, 1] and
-#     [2, 4, 8] + [2, 1, 8]; measured on Metal with one-op models, on
-#     native-v0.20.1 as well). Only when the input is not broadcast itself (as
+#     read as a BHWC tensor (rank 2 or 3, placed right-aligned) and on some
+#     axis its placed size is neither 1 nor the input's size there ([4, 8] +
+#     const [4, 8] took the constant's first row for every row, and so did
+#     [4, 8] + [4, 1] and [2, 4, 8] + [2, 1, 8]; measured on Metal with
+#     one-op models, on native-v0.20.1 as well; [A, B, C] + [B, C], already
+#     right, keeps the direct path). Only when the input is not broadcast itself (as
 #     many elements as the output) and the constant is read right-aligned (a
 #     scalar or float-convertible: ParseConstantInput(), split out of
 #     ParseInputsWithConstTensor()). Not fixed, and wrong on native-v0.20.1
@@ -1430,8 +1431,11 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # (LiteRtCompiledModelT::Create publishes it there); every failed attempt
 # restores the pointer, and the loop stops when an attempt consumed a scoped
 # weight source. A request that includes the NPU creates once (its path can
-# rewrite the model). The delegate's entry points are strong references, so
-# a library linked without the delegate fails to link; build_android.sh and
+# rewrite the model); a GPU request for a model that carries NPU dispatch ops
+# is not told apart (no such model loads through this path today). The
+# delegate's entry points are strong references, so a library linked without
+# the delegate fails to link (libLiteRtLm links with -Wl,--no-undefined,
+# LiteRT-LM c/BUILD); build_android.sh and
 # verify_tarball_manifest.sh require the retry's WARNING text in
 # libLiteRtLm.so.
 # Not covered, and loud rather than silent: ops that ignore the limit (a

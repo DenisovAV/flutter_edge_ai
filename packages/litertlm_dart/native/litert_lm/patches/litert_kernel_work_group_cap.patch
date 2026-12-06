@@ -1,5 +1,5 @@
 diff --git a/ml_drift_delegate/delegate/delegate_kernel.cc b/ml_drift_delegate/delegate/delegate_kernel.cc
-index 2d6bdfab..eef78e0b 100644
+index 98f5625f..81c3e999 100644
 --- a/ml_drift_delegate/delegate/delegate_kernel.cc
 +++ b/ml_drift_delegate/delegate/delegate_kernel.cc
 @@ -17,10 +17,13 @@

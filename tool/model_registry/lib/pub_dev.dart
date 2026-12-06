@@ -426,6 +426,29 @@ Future<List<String>> pubCheck(
         );
       }
       if (constraint != null) constraints[package] = constraint;
+      // An app with [package] resolves the adapter [package] allows: when
+      // that is not the pinned adapter, its litertlm_dart is another one.
+      final adapterDep =
+          ((latest['pubspec'] as Map?)?['dependencies']
+              as Map?)?[adapterPackage];
+      final pinnedAdapter = pin.packages[adapterPackage];
+      if (package != adapterPackage &&
+          adapterDep is String &&
+          pinnedAdapter != null) {
+        VersionConstraint? allowed;
+        try {
+          allowed = VersionConstraint.parse(adapterDep);
+        } on FormatException {
+          allowed = null;
+        }
+        if (allowed == null || !allowed.allows(Version.parse(pinnedAdapter))) {
+          out.add(
+            '$package ${latest['version']} on pub.dev allows $adapterPackage '
+            '$adapterDep, not the pinned $pinnedAdapter: an app with it '
+            'resolves another adapter and litertlm_dart',
+          );
+        }
+      }
     }
     if (!pin.packages.containsKey(adapterPackage)) {
       out.add('$pinFile names no $adapterPackage version');

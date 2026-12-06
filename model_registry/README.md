@@ -351,7 +351,8 @@ asks pub.dev (network; the weekly live workflow runs it): every pinned package
 must be its latest version, the newest `litertlm_dart` on pub.dev (not
 retracted) that the latest adapter allows must be the pinned one, an app with
 any other pinned package that depends on `litertlm_dart` must resolve the same
-one, and that version's published hook must name the pinned tag and archives.
+one, every pinned package that depends on the adapter must allow the pinned
+adapter, and that version's published hook must name the pinned tag and archives.
 
 ## Check
 

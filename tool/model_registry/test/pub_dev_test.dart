@@ -163,7 +163,13 @@ void main() {
       workspace(dep: '^0.9.0', speechDep: '>=0.9.0+2 <0.10.0');
       expect(
         () => movePin(_pin(), root.path, 'flutter_edge_ai_speech'),
-        throwsA(isA<StateError>()),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('flutter_edge_ai_speech 0.2.0 allows litertlm_dart'),
+          ),
+        ),
       );
       workspace(dep: '^0.9.0', speechDep: '>=0.9.0 <0.10.0');
       expect(movePin(pin, root.path, adapterPackage).litertlmDart, '0.9.0+2');
@@ -347,6 +353,19 @@ void main() {
       ]);
       speechPubspec = {
         'dependencies': {'litertlm_dart': '>=0.9.0 <0.10.0'},
+      };
+      expect(await pubCheck(_pin(), base: base()), isEmpty);
+    });
+
+    test('a pinned speech that holds an older adapter', () async {
+      speechPubspec = {
+        'dependencies': {adapterPackage: '>=1.0.0 <1.2.3'},
+      };
+      expect(await pubCheck(_pin(), base: base()), [
+        contains('allows $adapterPackage >=1.0.0 <1.2.3, not the pinned 1.2.3'),
+      ]);
+      speechPubspec = {
+        'dependencies': {adapterPackage: '^1.2.0'},
       };
       expect(await pubCheck(_pin(), base: base()), isEmpty);
     });

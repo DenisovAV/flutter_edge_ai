@@ -160,14 +160,17 @@ static uint64_t any_dnssd_evq_dropped(any_dnssd_evq *q) {
 	return n;
 }
 
-// Tests: queues an empty event of kind under id, as a callback would;
+// Tests: queues an event of kind with flags under id, as a callback would;
 // kind 0 is a callback whose event could not be allocated.
-static void any_dnssd_inject(any_dnssd_evq *q, uint64_t id, int kind) {
+static void any_dnssd_inject(any_dnssd_evq *q, uint64_t id, int kind, uint32_t flags) {
 	any_dnssd_ctx c = {q, id};
 	any_dnssd_ev *e = NULL;
 	if (kind != 0) {
 		e = calloc(1, sizeof(*e));
-		if (e != NULL) e->kind = kind;
+		if (e != NULL) {
+			e->kind = kind;
+			e->flags = flags;
+		}
 	}
 	any_dnssd_push(&c, e);
 }
@@ -391,7 +394,7 @@ var dnssdState struct {
 	// service type: the possibility probe registers each of these types.
 	probeTypes map[string]int
 	verdict    string // the last probe's verdict
-	lastErr    string // the last dns_sd error; a registration clears it
+	lastErr    string // the last dns_sd error; a registration clears its own
 }
 
 // probeTypeOpening is discoveryAccountHook: it counts an account opening
@@ -437,7 +440,8 @@ func currentProbeTypes() []string {
 // platformDiscoveryInfo adds to info().p2p, each only once set, all
 // process-wide: "probe", the last possibility probe's verdict (possible,
 // restricted, nointerfaces, unknown), "driverError", the last error a
-// dns_sd call reported, cleared when a registration later succeeds,
+// dns_sd call reported, cleared when it was a registration's and that
+// driver's registration later succeeds,
 // "dropped", the sightings and addresses a browse refused or evicted for
 // its bounds, and "droppedEvents", the dns_sd events dropped because their
 // queue was full.
@@ -469,9 +473,16 @@ func noteDriverError(err error) {
 	dnssdState.mu.Unlock()
 }
 
-func clearDriverError() {
+// clearDriverErrorIf clears driverError when it still is text (and only
+// then: an error noted since by the probe or a browse stays).
+func clearDriverErrorIf(text string) {
+	if text == "" {
+		return
+	}
 	dnssdState.mu.Lock()
-	dnssdState.lastErr = ""
+	if dnssdState.lastErr == text {
+		dnssdState.lastErr = ""
+	}
 	dnssdState.mu.Unlock()
 }
 
@@ -703,7 +714,12 @@ func (e *evq) dropError(op, typ string) error {
 }
 
 // inject queues an empty event of kind under id (tests).
-func (e *evq) inject(id uint64, kind int) { C.any_dnssd_inject(e.q, C.uint64_t(id), C.int(kind)) }
+func (e *evq) inject(id uint64, kind int) { e.injectFlags(id, kind, 0) }
+
+// injectFlags queues an event of kind with flags under id (tests).
+func (e *evq) injectFlags(id uint64, kind int, flags uint32) {
+	C.any_dnssd_inject(e.q, C.uint64_t(id), C.int(kind), C.uint32_t(flags))
+}
 
 // next blocks for the next event, or a wakeAfter (an event with woken
 // set); false once ctx is done.
@@ -793,7 +809,27 @@ var dnssdLive struct {
 type dnssdDriver struct {
 	mu        sync.Mutex
 	self      string
-	conflicts int // NameConflict answers so far
+	conflicts int    // NameConflict answers so far
+	regErr    string // the error its registration last noted, until one succeeds
+}
+
+// noteRegisterError notes a registration error in driverError, as this
+// driver's own.
+func (d *dnssdDriver) noteRegisterError(err error) {
+	noteDriverError(err)
+	d.mu.Lock()
+	d.regErr = err.Error()
+	d.mu.Unlock()
+}
+
+// registered: a registration succeeded. It clears driverError when that is
+// still what this driver's registration noted.
+func (d *dnssdDriver) registered() {
+	d.mu.Lock()
+	own := d.regErr
+	d.regErr = ""
+	d.mu.Unlock()
+	clearDriverErrorIf(own)
 }
 
 func (d *dnssdDriver) selfId() string {
@@ -816,11 +852,11 @@ func (d *dnssdDriver) Announce(ctx context.Context, a sdkp2p.Announcement) error
 	d.self = a.PeerId
 	d.mu.Unlock()
 	for {
-		err := registerOnce(ctx, a)
+		err := registerOnce(ctx, a, d.registered)
 		if err == nil {
 			return nil
 		}
-		noteDriverError(err)
+		d.noteRegisterError(err)
 		var de *dnssdError
 		if !errors.As(err, &de) || de.code != dnssdNameConflict {
 			return err
@@ -839,8 +875,8 @@ func (d *dnssdDriver) Announce(ctx context.Context, a sdkp2p.Announcement) error
 }
 
 // registerOnce holds one registration until ctx is done (nil) or dns_sd
-// reports an error.
-func registerOnce(ctx context.Context, a sdkp2p.Announcement) error {
+// reports an error; registered is called at each Add.
+func registerOnce(ctx context.Context, a sdkp2p.Announcement, registered func()) error {
 	q, err := newEvq(ctx)
 	if err != nil {
 		return err
@@ -849,13 +885,14 @@ func registerOnce(ctx context.Context, a sdkp2p.Announcement) error {
 	if _, code := q.start(evRegister, a.PeerId, a.ServiceType, dnssdDomain, "", a.Port, 0); code != 0 {
 		return newDnssdError(code, "register", a.ServiceType)
 	}
-	return readRegister(ctx, q, a.ServiceType)
+	return readRegister(ctx, q, a.ServiceType, registered)
 }
 
 // readRegister reads a registration's events until ctx is done (nil), an
 // error, or a dropped event (it may have been a NameConflict: the error
-// ends the registration and the SDK restarts the session).
-func readRegister(ctx context.Context, q *evq, typ string) error {
+// ends the registration and the SDK restarts the session); registered is
+// called at each Add.
+func readRegister(ctx context.Context, q *evq, typ string, registered func()) error {
 	for {
 		ev, ok := q.next(ctx)
 		if !ok {
@@ -868,7 +905,7 @@ func readRegister(ctx context.Context, q *evq, typ string) error {
 			return newDnssdError(ev.err, "register", typ)
 		}
 		if ev.flags&dnssdFlagAdd != 0 {
-			clearDriverError()
+			registered()
 		}
 	}
 }

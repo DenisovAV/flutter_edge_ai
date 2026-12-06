@@ -475,7 +475,7 @@ func TestDnssdSelfFilter(t *testing.T) {
 	})
 	waitFor(t, "a.self set", 5*time.Second, func() bool { return a.selfId() == "PeerSelf" })
 	runDriver(t, func(ctx context.Context) error {
-		return registerOnce(ctx, sdkp2p.Announcement{PeerId: probeInstancePrefix + "0011", Port: 41236, ServiceType: typ})
+		return registerOnce(ctx, sdkp2p.Announcement{PeerId: probeInstancePrefix + "0011", Port: 41236, ServiceType: typ}, func() {})
 	})
 	runDriver(t, func(ctx context.Context) error { return a.Browse(ctx, typ, log.found, log.lost) })
 	runDriver(t, func(ctx context.Context) error {
@@ -502,7 +502,7 @@ func TestDnssdNameConflictRetry(t *testing.T) {
 	defer func() { dnssdConflictRetry = old }()
 
 	stopOld := runDriver(t, func(ctx context.Context) error {
-		return registerOnce(ctx, sdkp2p.Announcement{PeerId: "PeerDup", Port: 41240, ServiceType: typ})
+		return registerOnce(ctx, sdkp2p.Announcement{PeerId: "PeerDup", Port: 41240, ServiceType: typ}, func() {})
 	})
 	log := newPeerLog()
 	runDriver(t, func(ctx context.Context) error { return (&dnssdDriver{}).Browse(ctx, typ, log.found, log.lost) })
@@ -655,7 +655,7 @@ func TestDnssdOnlyLocalDomain(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	typ := randomServiceType()
-	_ = registerOnce(ctx, sdkp2p.Announcement{PeerId: "PeerDom", Port: 41270, ServiceType: typ})
+	_ = registerOnce(ctx, sdkp2p.Announcement{PeerId: "PeerDom", Port: 41270, ServiceType: typ}, func() {})
 	_ = (&dnssdDriver{}).Browse(ctx, typ, func(sdkp2p.DiscoveredPeer) {}, func(string) {})
 	_ = probeType(ctx, 41270, typ)
 	q, err := newEvq(ctx)
@@ -1148,7 +1148,7 @@ func TestDnssdUnallocatedEventEndsEveryReader(t *testing.T) {
 		return fmt.Sprint(b.run(ctx, q, 1, func() string { return "" }))
 	})
 	read("register", func(ctx context.Context, q *evq) string {
-		return fmt.Sprint(readRegister(ctx, q, "_t._tcp"))
+		return fmt.Sprint(readRegister(ctx, q, "_t._tcp", func() {}))
 	})
 	read("probe", func(ctx context.Context, q *evq) string {
 		r := readProbe(ctx, ctx, q, 1, 2, probeInstancePrefix+"00", "_t._tcp")
@@ -1403,4 +1403,51 @@ func TestDnssdBrowserRetryBacksOff(t *testing.T) {
 	if fmt.Sprint(*got) != "[found P 10.0.5.1:9]" {
 		t.Fatalf("reports %v", *got)
 	}
+}
+
+// A registration that succeeds clears only the error a registration of
+// its driver noted: the probe's text, a browse's or another driver's stay.
+func TestDnssdRegisterClearsOnlyItsOwnError(t *testing.T) {
+	d := &dnssdDriver{}
+	other := &dnssdDriver{}
+	run := func(what, want string) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		q, err := newEvq(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer q.close()
+		seen := make(chan struct{}, 1)
+		done := make(chan error, 1)
+		go func() {
+			done <- readRegister(ctx, q, "_t._tcp", func() { d.registered(); seen <- struct{}{} })
+		}()
+		q.injectFlags(1, evRegister, dnssdFlagAdd)
+		select {
+		case <-seen:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s: the Add was not read", what)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if e := dnssdState.lastErr; e != want {
+			t.Fatalf("%s: driverError %q, want %q", what, e, want)
+		}
+	}
+	own := newDnssdError(dnssdNameConflict, "register", "_t._tcp")
+	d.noteRegisterError(own)
+	noteDriverError(errors.New("dns_sd probe _t._tcp: probe instance not seen within 3s"))
+	run("the probe's error", "dns_sd probe _t._tcp: probe instance not seen within 3s")
+	other.noteRegisterError(errors.New("dns_sd register _u._tcp: error -1"))
+	run("another driver's error", "dns_sd register _u._tcp: error -1")
+	d.noteRegisterError(own)
+	run("its own error", "")
+	d.noteRegisterError(own)
+	noteDriverError(errors.New("browse failed"))
+	noteDriverError(own) // the same text again, from elsewhere: still its own
+	run("its own text", "")
 }

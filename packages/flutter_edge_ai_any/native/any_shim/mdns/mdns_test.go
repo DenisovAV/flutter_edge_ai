@@ -1531,3 +1531,42 @@ func TestRepeatedFailuresLoggedOnce(t *testing.T) {
 		t.Fatalf("BrowseOnly %d", s)
 	}
 }
+
+// The "no interface joined" line is logged once per text while the
+// failure lasts, and again when it comes back after a poll without one:
+// a spell with no usable interface at all (no join failed) ends it, as a
+// joined interface does.
+func TestNoInterfaceLoggedAgainAfterCleanPoll(t *testing.T) {
+	enodev := os.NewSyscallError("setsockopt", syscall.ENODEV)
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	var lb logBook
+	d := newDriver(Config{
+		Table:  a.table,
+		Timing: fastTiming(),
+		Open: func() (PacketConn, error) {
+			return &joinConn{fakeConn: a.open(Port), joinErr: map[int]error{7: enodev}}, nil
+		},
+		Logf:  lb.logf,
+		Error: lb.err,
+	})
+	run(t, func(ctx context.Context) error {
+		return d.Browse(ctx, svcType, func(string, []string) {}, func(string) {})
+	})
+	time.Sleep(50 * time.Millisecond)
+	const line = "no interface joined: join eth1 (#7)"
+	eth1 := fakeIface{iface(7, "eth1", "10.0.0.10"), "wired"}
+	a.setIfaces(eth1)
+	waitFor(t, "the failure logged", time.Second, func() bool { nl, _ := lb.count(line); return nl == 1 })
+	a.setIfaces() // no usable interface: nothing fails to join
+	time.Sleep(4 * fastTiming().Poll)
+	if nl, _ := lb.count(line); nl != 1 {
+		t.Fatalf("%d log lines before the failure came back, want 1: %v", nl, lb.logs)
+	}
+	a.setIfaces(eth1)
+	waitFor(t, "the failure logged again", time.Second, func() bool { nl, _ := lb.count(line); return nl == 2 })
+	time.Sleep(4 * fastTiming().Poll)
+	if nl, _ := lb.count(line); nl != 2 {
+		t.Fatalf("%d log lines, want 2 (once per spell): %v", nl, lb.logs)
+	}
+}

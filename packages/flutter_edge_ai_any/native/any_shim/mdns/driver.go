@@ -318,7 +318,7 @@ type ifaceSet struct {
 	// tableErr is the table read error last logged.
 	tableErr string
 	// stopped is the failure last logged for leaving no interface joined,
-	// until one is joined again.
+	// until a poll without it.
 	stopped string
 	// opened is the socket option warning last logged by an open into
 	// this set (a set kept across tries of port 5353 logs it once).
@@ -510,7 +510,8 @@ var ErrNoInterfaces = errors.New("no usable multicast interface with IPv4")
 // text); a change that leaves no interface joined after a join failed
 // stops discovery: reported through Config.Error on every poll it lasts
 // (so the failure is not lost when the error is cleared meanwhile),
-// logged once per text until an interface is joined again.
+// logged once per text until a poll without it (an interface joined, or
+// none usable and so no join failed).
 func (d *Driver) poll(c PacketConn, set *ifaceSet) ifaceDiff {
 	table, err := d.cfg.Table()
 	if err != nil {
@@ -522,9 +523,9 @@ func (d *Driver) poll(c PacketConn, set *ifaceSet) ifaceDiff {
 	}
 	set.tableErr = ""
 	df, jerr := set.update(c, table, d)
-	if len(set.byIndex) > 0 {
+	if len(set.byIndex) > 0 || jerr == nil {
 		set.stopped = ""
-	} else if jerr != nil {
+	} else {
 		if jerr.Error() != set.stopped {
 			set.stopped = jerr.Error()
 			d.logf("mdns: no interface joined: %v", jerr)

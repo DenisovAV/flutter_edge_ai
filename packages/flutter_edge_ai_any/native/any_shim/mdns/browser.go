@@ -2,6 +2,7 @@ package mdns
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"slices"
 	"strconv"
@@ -95,9 +96,11 @@ func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peer
 			return
 		}
 		b, err := query(d.newQueryID(), name, qt, qu)
-		if err == nil {
-			_ = d.send(conn, b, set.list(), GroupAddr())
+		if err != nil {
+			d.fail(fmt.Errorf("query for %s: %w", name, err))
+			return
 		}
+		_ = d.send(conn, b, set.list(), GroupAddr())
 	}
 
 	tick := time.NewTicker(t.Tick)

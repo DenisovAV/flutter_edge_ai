@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -72,6 +73,11 @@ type Config struct {
 	Stats *Stats
 	// Logf, when set, receives one line per notable event.
 	Logf func(format string, args ...any)
+	// Error, when set, receives every failure the driver works around:
+	// the interface table, a socket option, a join or leave, a send, a
+	// packet it could not build (each is logged through Logf too). The
+	// errors Browse and Announce end with are returned, not passed here.
+	Error func(err error)
 }
 
 // Driver is one SDK instance's responder and browser. Announce and Browse
@@ -152,6 +158,14 @@ func (t Timing) check() error {
 func (d *Driver) logf(format string, args ...any) {
 	if d.cfg.Logf != nil {
 		d.cfg.Logf(format, args...)
+	}
+}
+
+// fail logs err and hands it to Config.Error.
+func (d *Driver) fail(err error) {
+	d.logf("mdns: %v", err)
+	if d.cfg.Error != nil {
+		d.cfg.Error(err)
 	}
 }
 
@@ -276,7 +290,7 @@ type ifaceSet struct {
 // update applies a new table: joins new interfaces, leaves gone ones, and
 // returns the interfaces whose addresses went away (removed or changed:
 // the old row) and the ones that are new or changed (the new row).
-func (s *ifaceSet) update(c PacketConn, table []Iface, logf func(string, ...any)) (gone, fresh []Iface, joinErr error) {
+func (s *ifaceSet) update(c PacketConn, table []Iface, d *Driver) (gone, fresh []Iface, joinErr error) {
 	s.own = ownIPs(table)
 	next := map[int]Iface{}
 	for _, f := range Usable(table) {
@@ -287,7 +301,7 @@ func (s *ifaceSet) update(c PacketConn, table []Iface, logf func(string, ...any)
 		if !ok {
 			gone = append(gone, old)
 			if err := c.LeaveGroup(old); err != nil {
-				logf("mdns: leave %s: %v", old.Name, err)
+				d.fail(fmt.Errorf("leave %s (#%d): %w", old.Name, old.Index, err))
 			}
 			delete(s.byIndex, idx)
 			continue
@@ -303,11 +317,18 @@ func (s *ifaceSet) update(c PacketConn, table []Iface, logf func(string, ...any)
 			continue
 		}
 		if err := c.JoinGroup(nf); err != nil {
-			logf("mdns: join %s (#%d): %v", nf.Name, nf.Index, err)
-			if joinErr == nil {
-				joinErr = fmt.Errorf("join %s: %w", nf.Name, err)
+			if errors.Is(err, syscall.EADDRINUSE) {
+				// The socket is still a member: a LeaveGroup that failed
+				// earlier, or an index that came back. Joined, then.
+				d.logf("mdns: join %s (#%d): already a member", nf.Name, nf.Index)
+			} else {
+				err = fmt.Errorf("join %s (#%d): %w", nf.Name, nf.Index, err)
+				d.fail(err)
+				if joinErr == nil {
+					joinErr = err
+				}
+				continue
 			}
-			continue
 		}
 		s.byIndex[idx] = nf
 		fresh = append(fresh, nf)
@@ -341,8 +362,11 @@ func (d *Driver) open() (PacketConn, *ifaceSet, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if w, ok := c.(interface{ OpenWarning() error }); ok && w.OpenWarning() != nil {
+		d.fail(w.OpenWarning())
+	}
 	set := &ifaceSet{byIndex: map[int]Iface{}}
-	_, _, jerr := set.update(c, table, d.logf)
+	_, _, jerr := set.update(c, table, d)
 	if len(set.byIndex) == 0 {
 		c.Close()
 		return nil, nil, jerr
@@ -357,10 +381,10 @@ var ErrNoInterfaces = errors.New("no usable multicast interface with IPv4")
 func (d *Driver) poll(c PacketConn, set *ifaceSet) (gone, fresh []Iface) {
 	table, err := d.cfg.Table()
 	if err != nil {
-		d.logf("mdns: interface table: %v", err)
+		d.fail(fmt.Errorf("interface table: %w", err))
 		return nil, nil
 	}
-	gone, fresh, _ = set.update(c, table, d.logf)
+	gone, fresh, _ = set.update(c, table, d)
 	return gone, fresh
 }
 
@@ -368,7 +392,7 @@ func (d *Driver) send(c PacketConn, b []byte, ifaces []Iface, dst *net.UDPAddr) 
 	var first error
 	for _, f := range ifaces {
 		if err := c.WriteTo(b, f, dst); err != nil {
-			d.logf("mdns: send on %s: %v", f.Name, err)
+			d.fail(fmt.Errorf("send on %s (#%d): %w", f.Name, f.Index, err))
 			if first == nil {
 				first = err
 			}

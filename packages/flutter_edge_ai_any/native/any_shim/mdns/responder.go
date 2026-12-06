@@ -2,6 +2,7 @@ package mdns
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"time"
 
@@ -36,17 +37,21 @@ func (d *Driver) Announce(ctx context.Context, peerId, serviceType string, port 
 	announce := func() {
 		for _, f := range set.list() {
 			b, err := response(s.all(f.IPv4, ttl), nil)
-			if err == nil {
-				_ = d.send(c, b, []Iface{f}, GroupAddr())
+			if err != nil {
+				d.fail(fmt.Errorf("announcement of %s on %s: %w", s.instance, f.Name, err))
+				continue
 			}
+			_ = d.send(c, b, []Iface{f}, GroupAddr())
 		}
 	}
 	goodbye := func(ifaces []Iface) {
 		for _, f := range ifaces {
 			b, err := response(s.all(f.IPv4, 0), nil)
-			if err == nil {
-				_ = d.send(c, b, []Iface{f}, GroupAddr())
+			if err != nil {
+				d.fail(fmt.Errorf("goodbye of %s on %s: %w", s.instance, f.Name, err))
+				continue
 			}
+			_ = d.send(c, b, []Iface{f}, GroupAddr())
 		}
 	}
 
@@ -129,6 +134,7 @@ func (d *Driver) answer(c PacketConn, set *ifaceSet, s service, p packet) {
 		}
 		b, err := out.Pack()
 		if err != nil {
+			d.fail(fmt.Errorf("answer for %s on %s: %w", s.instance, f.Name, err))
 			continue
 		}
 		_ = d.send(c, b, []Iface{f}, dst)

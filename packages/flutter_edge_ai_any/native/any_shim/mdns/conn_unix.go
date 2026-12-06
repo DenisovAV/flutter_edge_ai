@@ -4,6 +4,7 @@ package mdns
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"sync"
 	"syscall"
@@ -17,7 +18,14 @@ type udpConn struct {
 	c  net.PacketConn
 	p  *ipv4.PacketConn
 	mu sync.Mutex // SetMulticastInterface + WriteTo are one step
+	// warn is an option that failed without making the socket unusable.
+	warn error
 }
+
+// OpenWarning is the option that failed at open without failing it (the
+// multicast TTL: RFC 6762 §11 asks for 255, a socket left at 1 still
+// reaches the link), or nil.
+func (u *udpConn) OpenWarning() error { return u.warn }
 
 // OpenGroup binds udp4 224.0.0.251:5353 with SO_REUSEADDR only, so it
 // shares the port with the system's responder (Android's NsdService,
@@ -61,8 +69,11 @@ func listen(addr string, reuse bool) (PacketConn, error) {
 		c.Close()
 		return nil, err
 	}
-	_ = p.SetMulticastTTL(255)
-	return &udpConn{c: c, p: p}, nil
+	u := &udpConn{c: c, p: p}
+	if err := p.SetMulticastTTL(255); err != nil {
+		u.warn = fmt.Errorf("multicast TTL 255 on %s: %w", addr, err)
+	}
+	return u, nil
 }
 
 func (u *udpConn) ReadFrom(b []byte) (int, int, *net.UDPAddr, error) {

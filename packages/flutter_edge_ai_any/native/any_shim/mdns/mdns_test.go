@@ -826,3 +826,79 @@ func TestTimingRejected(t *testing.T) {
 		t.Fatalf("defaults %+v", d.cfg.Timing)
 	}
 }
+
+// joinConn is a fake socket whose joins fail per interface index, and
+// which may report an option that failed at open.
+type joinConn struct {
+	*fakeConn
+	joinErr map[int]error
+	warn    error
+}
+
+func (c *joinConn) JoinGroup(ifi Iface) error {
+	if err := c.joinErr[ifi.Index]; err != nil {
+		return err
+	}
+	return c.fakeConn.JoinGroup(ifi)
+}
+
+func (c *joinConn) OpenWarning() error { return c.warn }
+
+// A join refused with EADDRINUSE means the socket is still a member (a
+// LeaveGroup that failed): the interface counts as joined. Any other join
+// error, an option that failed at open and a packet that cannot be built
+// reach Config.Error as well as the log.
+func TestDriverReportsErrors(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"), fakeIface{iface(4, "eth0", "10.0.0.10"), "wired"})
+	var mu sync.Mutex
+	var errs []string
+	cfg := Config{
+		Table:  a.table,
+		Timing: fastTiming(),
+		Error: func(err error) {
+			mu.Lock()
+			errs = append(errs, err.Error())
+			mu.Unlock()
+		},
+	}
+	got := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), errs...)
+	}
+	inUse := os.NewSyscallError("setsockopt", syscall.EADDRINUSE)
+	cfg.Open = func() (PacketConn, error) {
+		return &joinConn{fakeConn: a.open(Port), joinErr: map[int]error{3: inUse}}, nil
+	}
+	d := newDriver(cfg)
+	_, set, err := d.open()
+	if err != nil {
+		t.Fatalf("open with an EADDRINUSE join: %v", err)
+	}
+	if _, ok := set.byIndex[3]; !ok || len(set.byIndex) != 2 {
+		t.Fatalf("joined %v, want both interfaces", set.byIndex)
+	}
+	if e := got(); len(e) != 0 {
+		t.Fatalf("errors %v for an EADDRINUSE join", e)
+	}
+
+	cfg.Open = func() (PacketConn, error) {
+		return &joinConn{fakeConn: a.open(Port), joinErr: map[int]error{4: os.NewSyscallError("setsockopt", syscall.ENODEV)},
+			warn: errors.New("multicast TTL 255: no")}, nil
+	}
+	d = newDriver(cfg)
+	if _, set, err = d.open(); err != nil || len(set.byIndex) != 1 {
+		t.Fatalf("open: %v %v", err, set)
+	}
+	e := strings.Join(got(), "\n")
+	if !strings.Contains(e, "join eth0 (#4)") || !strings.Contains(e, "multicast TTL 255") {
+		t.Fatalf("errors %q", e)
+	}
+
+	// A peer id longer than a DNS label: the announcement cannot be built.
+	d = newDriver(Config{Table: a.table, Open: a.group(), Timing: fastTiming(), Error: cfg.Error})
+	stop := run(t, func(ctx context.Context) error { return d.Announce(ctx, strings.Repeat("p", 70), svcType, 1) })
+	waitFor(t, "pack failure", time.Second, func() bool { return strings.Contains(strings.Join(got(), "\n"), "announcement of") })
+	_ = stop()
+}

@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_edge_ai/engine_io.dart';
 import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
 import 'package:flutter_edge_ai_sqlite/flutter_edge_ai_sqlite.dart';
 import 'package:path/path.dart' as p;
@@ -119,28 +120,32 @@ void writeManifest(String root) => manifestFile(root).writeAsStringSync(
   ).convert([for (final store in compatStores) manifestEntry(root, store)]),
 );
 
-/// Points the train's SQLite store at the vec0 loadable the hook downloaded.
-/// `$VEC0_DYLIB` wins. Same rule as core's `hostNativeLibraryCandidates`.
+/// Points the train's SQLite store at the vec0 loadable its hook registers:
+/// `$VEC0_DYLIB`, then this checkout's local
+/// `packages/flutter_edge_ai_sqlite/native/sqlite_vec/prebuilt/`, then the
+/// download cache, through core's `hostNativeLibraryCandidates` (the order
+/// flutter_edge_ai_sqlite's hook/build.dart takes them in).
 void useHostVec0() {
-  final override = Platform.environment['VEC0_DYLIB'];
-  final home = Platform.environment['HOME'] ?? '';
-  final path = (override != null && override.isNotEmpty)
-      ? override
-      : Platform.isMacOS
-      ? '$home/Library/Caches/flutter_gemma/native/sqlite_vec/macos_arm64/'
-            'libvec0.dylib'
-      : '$home/.cache/flutter_gemma/native/sqlite_vec/'
-            '${_linuxArch()}/libvec0.so';
-  if (!File(path).existsSync()) {
-    throw StateError('vec0 loadable not found at $path; set VEC0_DYLIB.');
+  final lib = hostNativeLibraryFileName('vec0');
+  final host = hostNativeDirName();
+  final candidates = hostNativeLibraryCandidates(
+    libFileName: lib,
+    envOverride: Platform.environment['VEC0_DYLIB'],
+    cacheNamespace: 'sqlite_vec',
+    relativePaths: [
+      if (host != null)
+        'packages/flutter_edge_ai_sqlite/native/sqlite_vec/prebuilt/$host/$lib',
+    ],
+  );
+  final path = firstExistingPath(candidates);
+  if (path == null) {
+    throw StateError(
+      'vec0 loadable not found; looked in ${candidates.join(', ')}. '
+      'Set VEC0_DYLIB.',
+    );
   }
   // ignore: invalid_use_of_visible_for_testing_member
   SqliteVectorStore.debugOverrideDylibPath = path;
-}
-
-String _linuxArch() {
-  final arch = Process.runSync('uname', ['-m']).stdout.toString().trim();
-  return arch == 'aarch64' || arch == 'arm64' ? 'linux_arm64' : 'linux_x86_64';
 }
 
 String requireEnv(String name) {

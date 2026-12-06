@@ -230,8 +230,8 @@ void noteOtherWebRuntimeVersion() {
   print(
     '[litertlm_dart] WARNING: the page loaded @litert-lm/core '
     '${others.join(', ')}; this release is measured on '
-    '$liteRtLmWebRuntimeVersion ($liteRtLmWebModuleUrl), each '
-    "conversation's own sampler among it. Shown once per page.",
+    '$liteRtLmWebRuntimeVersion ($liteRtLmWebModuleUrl), that each '
+    'conversation gets its own sampler included. Shown once per page.',
   );
 }
 

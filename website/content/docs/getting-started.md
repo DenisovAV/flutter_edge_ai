@@ -432,8 +432,9 @@ wins, field by field. Pass `topK: 1` or `temperature: 0` for greedy decoding.
   iOS, Linux arm64, Android PowerVR or a GPU_ARTISAN bundle (`gpu_artisan:
   true`)). Web `.litertlm` does too (`@litert-lm/core` 0.20.0, measured on
   WebGPU with Gemma 4 E2B's GPU export in Chrome 158 on macOS; the WebAssembly
-  backend and the older `-web` exports not measured). Up to 1.21.x a native engine kept the sampler of its
-  first generation for every later conversation ([LiteRT-LM
+  backend and the older `-web` exports not measured). Up to 1.21.x a native
+  engine kept the sampler of its first generation for every later
+  conversation ([LiteRT-LM
   #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)). MediaPipe
   web keeps the sampling of the first session that loads the model: to change
   it there, close the model and load it again.

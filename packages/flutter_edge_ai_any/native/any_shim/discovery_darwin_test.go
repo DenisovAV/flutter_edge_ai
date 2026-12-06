@@ -1473,6 +1473,26 @@ func TestDnssdProbeKeepsErrorNotedWhileItRan(t *testing.T) {
 	}
 }
 
+// A probe whose event queue cannot be allocated is unknown with that
+// error, which driverError records (unknown without an error is only a
+// probe its context ended).
+func TestDnssdProbeQueueFailureNoted(t *testing.T) {
+	orig := probeEvq
+	defer func() { probeEvq = orig }()
+	probeEvq = func(context.Context) (*evq, error) { return nil, errors.New("dns_sd: out of memory") }
+	r := probeType(context.Background(), 9, "_t._tcp")
+	if r.p != sdkp2p.PossibilityUnknown || r.err == nil || r.err.Error() != "dns_sd probe _t._tcp: dns_sd: out of memory" {
+		t.Fatalf("probe %v, %v", r.p, r.err)
+	}
+	noteDriverError(errors.New("before"))
+	if p := dnssdProbe(context.Background(), 9); p != sdkp2p.PossibilityUnknown {
+		t.Fatalf("verdict %v", p)
+	}
+	if e := dnssdState.lastErr; e != "dns_sd probe "+defaultServiceType+": dns_sd: out of memory" {
+		t.Fatalf("driverError %q", e)
+	}
+}
+
 // driverError is the most recent error since the last clean probe: a
 // probe that sees its instance on every type clears it, one that fails
 // overwrites it, and one that ends without a verdict of its own (its

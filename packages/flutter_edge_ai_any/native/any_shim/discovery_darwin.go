@@ -1378,12 +1378,14 @@ func (b *browser) report(name string) {
 // PolicyDenied (Local Network denied) or NoAuth (the type missing from
 // NSBonjourServices) = restricted; not seen within dnssdProbeTimeout =
 // restricted (the Local Network alert not answered yet), or nointerfaces
-// without a usable IPv4 interface, either noted in driverError; unknown
-// when the interfaces cannot be listed. The verdict is possible only when every
-// type says so (combineProbe), and then clears driverError unless an
-// error was noted while it ran; a probe with an error overwrites it, one
-// ended by its context (unknown, no error) leaves it. The SDK runs it before every discovery
-// session and, while it says anything but possible, again after its 5 s
+// without a usable IPv4 interface, either noted in driverError; unknown,
+// with the error noted too, when the interfaces cannot be listed, the
+// event queue cannot be allocated or an event was dropped. The verdict is
+// possible only when every type says so (combineProbe), and then clears
+// driverError unless an error was noted while it ran; a probe with an
+// error overwrites it. Unknown without an error means only that the
+// caller's context ended the probe: it leaves driverError as it was. The
+// SDK runs it before every discovery session and, while it says anything but possible, again after its 5 s
 // session retry delay, so an "Allow" in Settings after a "Don't Allow" is
 // picked up within about 8 s (the delay plus one probe).
 func dnssdProbe(ctx context.Context, port int) sdkp2p.Possibility {
@@ -1448,6 +1450,9 @@ func combineProbe(results []probeResult) (sdkp2p.Possibility, error) {
 // probeTypeHook is probeType; tests replace it.
 var probeTypeHook = probeType
 
+// probeEvq is newEvq for probeType; tests replace it.
+var probeEvq = newEvq
+
 // probeType probes one service type.
 func probeType(ctx context.Context, port int, typ string) probeResult {
 	if port <= 0 || port > 65535 {
@@ -1459,9 +1464,9 @@ func probeType(ctx context.Context, port int, typ string) probeResult {
 
 	pctx, cancel := context.WithTimeout(ctx, dnssdProbeTimeout)
 	defer cancel()
-	q, err := newEvq(pctx)
+	q, err := probeEvq(pctx)
 	if err != nil {
-		return probeResult{p: sdkp2p.PossibilityUnknown}
+		return probeResult{p: sdkp2p.PossibilityUnknown, err: fmt.Errorf("dns_sd probe %s: %w", typ, err)}
 	}
 	defer q.close()
 	fail := func(code int32, op string) probeResult {

@@ -1,15 +1,15 @@
 part of 'any_sync.dart';
 
+// The DNS-SD service type rule (RFC 6335 §5.1 length, the subset Apple's
+// dns_sd accepts and the shim checks on Apple).
+final _serviceType = RegExp(r'^_[a-z0-9-]{1,15}\._tcp$');
+
 /// One any-sync account on this device: its SDK instance, its local index
 /// files, and every location this process opened in it (design §1, §4).
 ///
 /// Runs on three isolates of its own (SDK, index, events); nothing here
 /// blocks the caller's isolate. Open it once per data directory per process.
 @experimental
-// The DNS-SD service type rule (RFC 6335 §5.1 length, the subset Apple's
-// dns_sd accepts and the shim checks on Apple).
-final _serviceType = RegExp(r'^_[a-z0-9-]{1,15}\._tcp$');
-
 final class AnySyncAccount {
   AnySyncAccount._(
     this._native,

@@ -84,9 +84,16 @@ jobs:
             exit 1
           fi
 
+      # The LAN tests run in the steps below, each once; on macOS so do the
+      # dns_sd driver's tests (the Apple dns_sd step).
       - name: Go tests
         if: matrix.test
-        run: go test -count=1 -skip '^(TestTwoDevicesOverLAN|TestForkOverLAN|TestTwoAccountsOverDnssd)$' ./...
+        run: |
+          skip='TestTwoDevicesOverLAN|TestForkOverLAN|TestTwoAccountsOverDnssd'
+          if [ "${{ matrix.target }}" = macos_arm64 ]; then
+            skip="$skip|TestDnssd.*|TestEvq.*|TestOpenRefusesBadServiceNameOnApple"
+          fi
+          go test -count=1 -skip "^($skip)\$" ./...
 
       # The two-device sync test on its own, verbose, so the log says whether
       # it ran or was skipped (and why). Linux x86_64 must run it for real.
@@ -136,9 +143,12 @@ jobs:
 
       # The Apple discovery backend (the dns_sd driver over mDNSResponder)
       # on the macOS runner: register, browse, resolve, the probe, the
-      # bounds, and two accounts syncing over it. ANY_REQUIRE_LAN makes
-      # every dns_sd test fail instead of skipping when mDNSResponder does
-      # not serve the runner.
+      # bounds, and two accounts syncing over it. ANY_REQUIRE_LAN makes a
+      # dns_sd test fail instead of skipping when mDNSResponder does not
+      # serve the runner. The interop tests against /usr/bin/dns-sd stay
+      # opt-in (ANY_DNSSD_INTEROP) and skip here: TestDnssdInteropWithDnsSdTool,
+      # and TestMDNSDriverInteropWithDnsSd, which also needs the anymdns tag
+      # and is not run in CI.
       - name: Apple dns_sd discovery driver
         if: matrix.target == 'macos_arm64'
         env:

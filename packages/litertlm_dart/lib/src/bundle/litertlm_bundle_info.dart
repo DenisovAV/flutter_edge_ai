@@ -16,9 +16,6 @@ import '../runtime/errors.dart';
 /// The SoC a `.litertlm` bundle's compiled sections target: the
 /// `LiteRtStamp` the AOT compiler writes into each section it compiles, with
 /// the vendor and SoC spelled as the compiler stamped them.
-///
-/// The Flutter adapter's public `LiteRtLmNpuTarget` is the core `NpuTarget`
-/// made from one of these (adapter/bundle_info.dart).
 final class NpuStamp {
   const NpuStamp({required this.vendor, required this.soc});
 

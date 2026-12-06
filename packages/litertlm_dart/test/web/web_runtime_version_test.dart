@@ -21,12 +21,20 @@ const _carriers = [
   '../flutter_edge_ai/example/web/index.html',
   '../genkit_flutter_edge_ai/example/web/index.html',
   '../flutter_edge_ai/skills/flutter-edge-ai-inference/references/platform-setup.md',
+  'skills/litertlm-dart-web/SKILL.md',
 ];
 
 /// Files that speak of the runtime without a module script: any version
 /// they name as the current one must be the pinned one (history is written
 /// without the `@litert-lm/core 0.x` form).
-const _prose = ['../flutter_edge_ai/skills/flutter-edge-ai-rag/SKILL.md'];
+const _prose = [
+  '../flutter_edge_ai/skills/flutter-edge-ai-rag/SKILL.md',
+  'skills/litertlm-dart-setup/SKILL.md',
+];
+
+/// The agent skill that teaches the module script: an agent copies it as
+/// written, so it must be this release's script character for character.
+const _shimCarrier = 'skills/litertlm-dart-web/SKILL.md';
 
 /// `@litert-lm/core` with a version, however it is written: a URL
 /// (`@litert-lm/core@0.18.0/+esm`), an `npm i @litert-lm/core@0.18.0`, a
@@ -50,6 +58,13 @@ void main() {
       expect(pins, everyElement(liteRtLmWebRuntimeVersion));
     });
   }
+
+  test('$_shimCarrier carries the module script verbatim', () {
+    expect(
+      File(_shimCarrier).readAsStringSync(),
+      contains(liteRtLmWebModuleShim),
+    );
+  });
 
   for (final path in _prose) {
     test('$path names no @litert-lm/core but $liteRtLmWebRuntimeVersion', () {

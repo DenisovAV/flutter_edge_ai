@@ -3,8 +3,8 @@
 // (lib/src/adapter/runtime_mapping.dart).
 
 /// What every exception litertlm_dart throws for a LiteRT-LM failure
-/// extends: one type to catch. Programming errors stay [ArgumentError] and
-/// [StateError].
+/// extends: one type to catch. Programming errors stay [ArgumentError],
+/// [StateError] and [UnsupportedError].
 abstract base class LiteRtLmException implements Exception {
   const LiteRtLmException(this.message);
 
@@ -24,7 +24,7 @@ final class LiteRtLmNativeException extends LiteRtLmException {
   String toString() => 'LiteRtLmNativeException: $message';
 }
 
-/// An option-scoring run was cancelled. Core: `DeciderCancelledException`.
+/// An option-scoring run was cancelled (`Engine.scoreTargets`).
 final class ScoringCancelledException extends LiteRtLmException {
   const ScoringCancelledException(super.message);
 
@@ -33,7 +33,8 @@ final class ScoringCancelledException extends LiteRtLmException {
 }
 
 /// LiteRT-LM refused a response constraint (a JSON schema LLGuidance cannot
-/// compile). Core: `ResponseFormatUnsupportedException`.
+/// compile), or constrained decoding is not available here: not qualified on
+/// this host and backend, on the web, or beside a thinking token budget.
 final class ConstraintUnsupportedException extends LiteRtLmException {
   const ConstraintUnsupportedException(super.message);
 

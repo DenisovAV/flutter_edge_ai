@@ -86,8 +86,8 @@ Object? turnFailureCause(TurnFailedException e) => e._cause;
 /// exchange put back. Thinking and template variables are the conversation's
 /// (a message that asks for others, or for a repetition penalty, a no-repeat
 /// n-gram, suppressed tokens or a thinking budget, ends with an
-/// [UnsupportedError]); there is no [ContextFullException] (the runtime's own
-/// error is a [TurnFailedException]).
+/// [UnsupportedError]). A message the runtime refuses for its size is a
+/// [ContextFullException], as natively, and is left out of the history.
 final class Conversation {
   Conversation._(
     this._handle, {

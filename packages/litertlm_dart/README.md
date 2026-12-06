@@ -55,8 +55,8 @@ This release runs:
 
 `dart pub add litertlm_dart` writes the same caret constraint. A later
 0.20.x may follow a newer LiteRT-LM patch release with a new native build;
-bound it at the next upstream patch (`'>=0.20.1+1 <0.20.2'`) to stay on this
-one.
+bound it at the next upstream patch (`'>=0.20.1+1 <0.20.2'`) to stay on
+LiteRT-LM 0.20.1 (later 0.20.1+N may still bring a rebuilt native build).
 
 The build hook downloads our patched LiteRT-LM build (the `native-v*`
 releases of this repository, SHA256-verified) for Android arm64, iOS, macOS

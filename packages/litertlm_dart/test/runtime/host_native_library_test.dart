@@ -20,7 +20,7 @@ void main() {
       envOverride: '/env/libX.dylib',
       cacheNamespace: 'native-v9',
       relativePaths: ['native/prebuilt/libX.dylib'],
-      walkUpLevels: 3,
+      walkUpLevels: 2,
     );
     final cacheBase = hostNativeCacheBase()!;
     expect(candidates.first, '/env/libX.dylib');
@@ -29,7 +29,8 @@ void main() {
       for (final (i, c) in candidates.indexed)
         if (c.endsWith('native/prebuilt/libX.dylib')) i,
     ];
-    expect(local, hasLength(3));
+    // Two levels from any working directory below the workspace root.
+    expect(local, hasLength(2));
     expect(cache, candidates.length - 1, reason: 'the cache comes last');
     expect(local.every((i) => i > 0 && i < cache), isTrue);
   });

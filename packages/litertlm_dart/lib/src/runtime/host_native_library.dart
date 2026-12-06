@@ -98,8 +98,9 @@ String hostNativeLibraryFileName(String baseName) {
 /// Every path to try for a host-side native library, in order: [envOverride],
 /// then [relativePaths] at every level walked up from the working directory
 /// up to the workspace root (the first directory whose pubspec.yaml has a
-/// `workspace:` key) or [walkUpLevels] levels, then the hook's cache, the order in which hook/build.dart picks what it
-/// bundles (a local prebuilt before its cache).
+/// `workspace:` key) or [walkUpLevels] levels, then the hook's cache: the
+/// order in which hook/build.dart picks what it bundles (a local prebuilt
+/// before its cache).
 ///
 /// [envOverride] is the value of a caller-specific environment variable, or
 /// null. [cacheNamespace] is the bundle's subdirectory under the cache root —

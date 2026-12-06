@@ -6,7 +6,7 @@ description: "LiteRT-LM in pure Dart for Flutter apps and plain Dart programs (C
 # build (native-v0.20.0 for 0.20.0) and the web runtime (@litert-lm/core
 # 0.20.0) each release carries are in the README. 0.20.x is one
 # compatibility line: no 0.20.x release breaks the Dart API or what a
-# published package built on the internal libraries uses from them, so a
+# published package of this repository uses from the internal libraries, so a
 # breaking change waits for 0.21.0. Up to 0.20.0, breaking changes rode an
 # upstream version change (and EmbeddingEngineConfig.cacheDir became String?
 # in 0.19.1+2).

@@ -113,18 +113,21 @@ window, steady state over repeated transcriptions
   with the request over two runs, ~4.7 s without it in one run on an
   experimental build. Measured on Adreno 740 only, not on Mali, Metal or
   WebGPU.
-- The int8 (`_i8`) files run on the GPU from `litertlm_dart` 0.20.1+1
-  (`native-v0.20.1-a`); before it they failed to compile there (LiteRT
-  status 3). Measured on Metal (moonshine, whisper and parakeet int8
-  transcribe word for word as on the CPU) and on Adreno 610, Adreno 830 and
-  Mali-G715 phones: moonshine int8 gives the f32 model's transcript, whisper
-  tiny int8 one split word and one substitution away from the CPU's.
-  Parakeet int8 on the GPU was killed by Android's low-memory killer on a
-  Galaxy A05s (4 GB) and a Galaxy S23 (8 GB): on a phone run it on the CPU.
+- The int8 (`_i8`) files compile on the GPU from `litertlm_dart` 0.20.1+1
+  (`native-v0.20.1-a`, which `flutter_edge_ai_litertlm` 1.23.1 allows:
+  `flutter pub upgrade`); before it they failed there (LiteRT status 3).
+  Measured on macOS Metal (an M-series Mac): moonshine, whisper and parakeet
+  int8 transcribe word for word as on the CPU. On a Galaxy A05s (Adreno 610),
+  a Galaxy S25 Ultra (Adreno 830) and a Pixel 8a (Mali-G715), with this
+  package's next release: moonshine int8 gives the f32 model's transcript,
+  whisper tiny int8 is one split word and one substitution away from the
+  CPU's. Parakeet int8 on the GPU was killed by Android's low-memory killer
+  on a Galaxy A05s (4 GB) and a Galaxy S23 (8 GB): on a phone run it on the
+  CPU. Not run on an iPhone.
 - Matcha TTS on the GPU needs `flutter_edge_ai_speech` 0.7.2 with
-  `litertlm_dart` 0.20.1+1. Before them its neural G2P graph
-  (`dp_g2p_matcha_fp16.tflite`, the fallback for words missing from its
-  dictionary) failed to compile on Adreno 740 (LiteRT status 504), and its
+  `litertlm_dart` 0.20.1+1: its neural G2P graph (`dp_g2p_matcha_fp16.tflite`,
+  the fallback for words missing from its dictionary) fails to compile on the
+  GPU of an Adreno 740 (LiteRT status 504), and up to `native-v0.20.1` its
   decoder gave wrong values on the GPU. With an older version run Matcha on
   the CPU: 6.9–8.0 s for a sentence of 3.4 s over three runs.
 - On an Adreno 610 (Galaxy A05s) a GPU speech model loads from
@@ -162,7 +165,7 @@ for plain 5 s chunks. Those streams were used to tune the merge; on the
 next minute of each chapter (80 streams, 85 min), held out from it: 2.52%
 and 2.31%. Those numbers are the Mac CPU with the int8 build. On the Mac's
 Metal GPU the f32 build streams the example's 8.8 s clip in 0.66 s (int8
-does not load on the GPU, as on phones). `lowLatency` does four times the
+did not load on the GPU before `litertlm_dart` 0.20.1+1). `lowLatency` does four times the
 work of a batch transcription and `balanced` twice. On phone CPUs (int8,
 `example/integration_test/stt_streaming_realtime_test.dart`: 45 s fed at
 microphone pace) one 5 s window took 235 ms on a Galaxy S24 (SM8650) and

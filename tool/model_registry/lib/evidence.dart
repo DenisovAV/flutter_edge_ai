@@ -64,6 +64,31 @@ String? nativeKey(String repoRoot, String host, Map<String, String> versions) {
   return hookArchives(hook.readAsStringSync())[host];
 }
 
+/// The local prebuilt directory litertlm_dart's hook would bundle on [host]
+/// instead of the release archive, when it holds any file; else null. Such a
+/// run did not run the archive [nativeKey] names, and the directory is
+/// gitignored, so no uncommitted-code check sees it.
+String? localPrebuiltFor(String repoRoot, String host) {
+  final archive = hostArchives[host];
+  if (archive == null) return null;
+  final dirName = archive
+      .replaceFirst('litertlm-', '')
+      .replaceFirst('.tar.gz', '');
+  final dir = Directory(
+    p.join(
+      repoRoot,
+      'packages',
+      'litertlm_dart',
+      'native',
+      'litert_lm',
+      'prebuilt',
+      dirName,
+    ),
+  );
+  if (!dir.existsSync()) return null;
+  return dir.listSync().whereType<File>().isEmpty ? null : dir.path;
+}
+
 /// One evidence file: a run on one host.
 final class EvidenceRun {
   EvidenceRun({

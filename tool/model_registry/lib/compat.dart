@@ -43,8 +43,12 @@ Future<ProcessResult> runWithTimeout(
   final out = StringBuffer();
   final err = StringBuffer();
   final reading = [
-    process.stdout.transform(utf8.decoder).forEach(out.write),
-    process.stderr.transform(utf8.decoder).forEach(err.write),
+    process.stdout
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .forEach(out.write),
+    process.stderr
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .forEach(err.write),
   ];
   int code;
   try {
@@ -79,8 +83,16 @@ Future<void> killProcessTree(
     await Process.run('taskkill', ['/T', '/F', '/PID', '$pid']);
     return;
   }
+  // pgrep missing or refused: the tree cannot be listed, so at least [pid]
+  // goes, and the caller hears why.
   Future<List<int>> descendants(int of) async {
-    final r = await Process.run('pgrep', ['-P', '$of']);
+    final ProcessResult r;
+    try {
+      r = await Process.run('pgrep', ['-P', '$of']);
+    } on ProcessException catch (e) {
+      stderr.writeln('pgrep could not run (${e.message}): only $pid killed');
+      return const [];
+    }
     final children = [
       for (final line in '${r.stdout}'.split('\n'))
         if (int.tryParse(line.trim()) case final c?) c,
@@ -90,28 +102,35 @@ Future<void> killProcessTree(
     ];
   }
 
-  final tree = [...await descendants(pid), pid];
-  Future<bool> gone(Duration within) async {
+  Future<List<int>> alive(Iterable<int> pids) async => [
+    for (final pid in pids)
+      if ((await Process.run('kill', ['-0', '$pid'])).exitCode == 0) pid,
+  ];
+
+  Future<bool> gone(List<int> tree, Duration within) async {
     final deadline = DateTime.now().add(within);
     while (true) {
-      final alive = [
-        for (final p in tree)
-          if ((await Process.run('kill', ['-0', '$p'])).exitCode == 0) p,
-      ];
-      if (alive.isEmpty) return true;
+      if ((await alive(tree)).isEmpty) return true;
       if (!DateTime.now().isBefore(deadline)) return false;
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
   }
 
-  for (final p in tree) {
-    Process.killPid(p, ProcessSignal.sigterm);
+  final tree = [...await descendants(pid), pid];
+  for (final each in tree) {
+    Process.killPid(each, ProcessSignal.sigterm);
   }
-  if (await gone(grace)) return;
-  for (final p in tree) {
-    Process.killPid(p, ProcessSignal.sigkill);
+  if (await gone(tree, grace)) return;
+  // Listed again: children started after the first listing (a test runner's
+  // workers, a browser's renderers) get the SIGKILL too; only those alive.
+  final again = {
+    ...tree,
+    for (final each in await alive(tree)) ...await descendants(each),
+  };
+  for (final each in await alive(again)) {
+    Process.killPid(each, ProcessSignal.sigkill);
   }
-  await gone(const Duration(seconds: 5));
+  await gone([...again], const Duration(seconds: 5));
 }
 
 /// A published package that depends on litertlm_dart, and the packages of
@@ -183,6 +202,13 @@ Future<CompatResult> publishedConsumerCompat({
       );
     } on Object catch (e) {
       problems.add('pub.dev could not be read for ${consumer.package}: $e');
+      continue;
+    }
+    if (json['versions'] is! List) {
+      problems.add(
+        'pub.dev\'s data for ${consumer.package} has no versions list: '
+        'nothing of it could be checked',
+      );
       continue;
     }
     final allowing = versionsAllowing(json, runtime);
@@ -367,7 +393,12 @@ Future<CompatResult> publishedConsumerCompat({
     }
     return (checked: checked, problems: problems);
   } finally {
-    work.deleteSync(recursive: true);
+    try {
+      work.deleteSync(recursive: true);
+    } on FileSystemException catch (e) {
+      // A process that outlived its step can still be writing there.
+      stderr.writeln('could not delete ${work.path}: ${e.message}');
+    }
   }
 }
 
@@ -462,8 +493,8 @@ Future<bool> _step(
   final ProcessResult result;
   try {
     result = await run(executable, arguments, workingDirectory);
-  } on ProcessException catch (e) {
-    problems.add('$what could not run: ${e.message}');
+  } on Object catch (e) {
+    problems.add('$what could not run: $e');
     return false;
   }
   if (result.exitCode == 0) return true;

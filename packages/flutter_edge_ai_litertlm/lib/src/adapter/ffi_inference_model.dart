@@ -974,8 +974,8 @@ class FfiInferenceModelSession extends InferenceModelSession
 
   /// Stages [message] for the next turn. Throws [UnsupportedError] for an
   /// image without [supportImage] or audio without [supportAudio], before
-  /// anything is staged, so the refused message leaves the next turn
-  /// unchanged (as the web session does).
+  /// anything is staged, so the refused message leaves the session's next
+  /// turn unchanged (as the web session does).
   @override
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();

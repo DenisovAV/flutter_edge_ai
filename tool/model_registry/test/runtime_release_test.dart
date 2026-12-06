@@ -137,6 +137,26 @@ void main() {
     });
   });
 
+  group('localPrebuiltFor', () {
+    test('a local prebuilt for the run\'s host is reported', () {
+      final root = Directory.systemTemp.createTempSync('prebuilt_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final dir = Directory(
+        p.join(root.path, 'packages/litertlm_dart/native/litert_lm/prebuilt'),
+      );
+      expect(localPrebuiltFor(root.path, 'macos_arm64'), isNull);
+      Directory(p.join(dir.path, 'macos_arm64')).createSync(recursive: true);
+      expect(localPrebuiltFor(root.path, 'macos_arm64'), isNull);
+      File(p.join(dir.path, 'macos_arm64', 'libLiteRtLm.dylib')).createSync();
+      expect(localPrebuiltFor(root.path, 'macos_arm64'), isNotNull);
+      expect(localPrebuiltFor(root.path, 'linux_x64'), isNull);
+      File(
+        p.join(dir.path, 'linux_x86_64', 'libLiteRtLm.so'),
+      ).createSync(recursive: true);
+      expect(localPrebuiltFor(root.path, 'linux_x64'), isNotNull);
+    });
+  });
+
   group('runWithTimeout', () {
     test('past the deadline the process and its children are killed', () async {
       if (Platform.isWindows) return;
@@ -528,6 +548,22 @@ void main() {
         (await check(expected: {adapterPackage: '9.9.9'})).problems,
         isEmpty,
       );
+    });
+
+    test('pub.dev data without a versions list is a problem', () async {
+      final saved = versions;
+      server.close(force: true);
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      port = server.port;
+      server.listen((req) {
+        req.response
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({'name': adapterPackage, 'versions': null}))
+          ..close();
+      });
+      final result = await check();
+      expect(result.problems.single, contains('no versions list'));
+      versions = saved;
     });
 
     test('pub.dev that cannot be read is a problem', () async {

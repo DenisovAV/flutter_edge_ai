@@ -1,5 +1,5 @@
 ## 0.20.1+1
-- `native-v0.20.1-a`: int8 speech models and Matcha's decoder run on the GPU; speech GPU loads on Adreno 610.
+- `native-v0.20.1-a`: int8 speech models compile on the GPU, Matcha's decoder computes right there; Adreno 610 speech GPU loads.
 - A conversation refuses an image or audio its engine loaded no encoder for, before sending (`UnsupportedError`).
 - Web: no sampler warning; each conversation gets its own sampler on `@litert-lm/core` 0.20.0.
 - Agent skills in `skills/` (inference, function calling, embeddings, setup, web).

@@ -70,10 +70,11 @@ Future<void> _main(List<String> args) async {
       'usage: dart run bin/registry.dart check|generate|live [--registry <dir>]\n'
       '       dart run bin/registry.dart freeze|release-check|pin <package>\n'
       '       dart run bin/registry.dart release-check litertlm_dart '
-      '[--scratch <dir>] [--accept-evidence-from <version> --reason <why>]\n'
+      '--scratch <dir> [--accept-evidence-from <version> --reason <why>]\n'
       '       dart run bin/registry.dart pub-check\n'
       '       dart run bin/registry.dart evidence --device <device> '
-      '[--log-url <url>] [--date <yyyy-mm-dd>] [--allow-dirty] <log>...',
+      '[--log-url <url>] [--date <yyyy-mm-dd>] [--allow-dirty] '
+      '[--allow-local-prebuilt] <log>...',
     );
     exit(64);
   }
@@ -321,6 +322,18 @@ int _evidence(
       option('--date') ??
       DateTime.now().toUtc().toIso8601String().substring(0, 10);
   final host = lines.isEmpty ? 'none' : lines.first.host;
+  // The hook bundles a local prebuilt ahead of the release archive, and
+  // nativeKey records the archive: a run on a local build would be recorded
+  // as the release's.
+  if (localPrebuiltFor(repoRoot, host) case final local?
+      when !args.contains('--allow-local-prebuilt')) {
+    stderr.writeln(
+      'a local prebuilt is in $local: the hook bundled it instead of the '
+      'release archive the evidence would name. Remove it and run again, or '
+      'pass --allow-local-prebuilt if it is byte for byte that archive',
+    );
+    return 1;
+  }
   final slug = device
       .toLowerCase()
       .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
@@ -396,6 +409,21 @@ Future<int> _releaseCheckRuntime(
     stderr.writeln('--accept-evidence-from needs --reason "<why>"');
     return 64;
   }
+  // The compat run unpacks, resolves, builds and tests whole packages: a
+  // disk with room, chosen on purpose, and outside this checkout (inside it
+  // their host tests would walk up to this checkout's prebuilt).
+  if (scratch == null) {
+    stderr.writeln(
+      'release-check litertlm_dart needs --scratch <dir> on a disk with room '
+      '(the compat run builds and tests whole packages there)',
+    );
+    return 64;
+  }
+  final scratchPath = p.normalize(p.absolute(scratch));
+  if (p.isWithin(p.normalize(p.absolute(repoRoot)), scratchPath)) {
+    stderr.writeln('--scratch must be outside the repository: $scratchPath');
+    return 64;
+  }
   final ws = workspaceLitertlmDart(repoRoot);
   if (ws == null) {
     stderr.writeln('the workspace has no packages/$runtimePackage');
@@ -414,6 +442,12 @@ Future<int> _releaseCheckRuntime(
   // An explicit, recorded waiver: the cells with no run on this
   // litertlm_dart stand on runs of [acceptEvidenceFrom] from the same native
   // build family, each one listed.
+  if (acceptEvidenceFrom != null && ws.tag == null) {
+    stdout.writeln(
+      '--accept-evidence-from ignored: the workspace litertlm_dart names no '
+      'native release, so no native family to accept evidence from',
+    );
+  }
   final waiver = acceptEvidenceFrom == null || ws.tag == null
       ? (waived: <RuntimeWaiver>[], problems: <String>[], left: unverified)
       : waiveRuntimeCells(
@@ -471,9 +505,7 @@ Future<int> _releaseCheckRuntime(
         if (_workspaceAllows(repoRoot, c.package, pinned, version))
           c.package: pinned,
   };
-  final scratchDir = scratch == null
-      ? Directory.systemTemp
-      : (Directory(scratch)..createSync(recursive: true));
+  final scratchDir = Directory(scratchPath)..createSync(recursive: true);
   final compat = await publishedConsumerCompat(
     repoRoot: repoRoot,
     runtimeVersion: version,

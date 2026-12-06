@@ -670,8 +670,9 @@ class LiteRtLmWebSession extends InferenceModelSession
   }
 
   /// Stages [message] for the next generation. Throws [UnsupportedError] for
-  /// a message with an image or audio, before anything is staged, so the
-  /// rejected message leaves the next turn unchanged.
+  /// an image without [supportImage] or audio without [supportAudio], before
+  /// anything is staged, so the refused message leaves the session's next turn
+  /// unchanged.
   @override
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();

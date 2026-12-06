@@ -370,7 +370,11 @@ suites under `--platform chrome` with and without `--wasm`. A pinned version
 that pub.dev lists and whose constraint allows the new `litertlm_dart` must be
 among those checked. Any failure, and any step that cannot run or runs past
 30 minutes, is a reason not to publish. The unpacked trees and builds go under
-`--scratch` (default the system temp directory): give it a disk with room.
+`--scratch`, which is required and must lie outside the repository: give it
+a disk with room. `evidence` refuses a run while a local
+`packages/litertlm_dart/native/litert_lm/prebuilt/<host>/` holds a file (the
+hook would have bundled it instead of the release archive the run is recorded
+against) unless `--allow-local-prebuilt` says it is that archive's content.
 
 When the maintainer decides that runs on an earlier `litertlm_dart` stand for
 this one, the waiver is explicit and recorded:

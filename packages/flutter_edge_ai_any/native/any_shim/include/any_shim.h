@@ -221,7 +221,7 @@ void any_shim_account_release(uintptr_t account);
  *                  failed included: retried every 5 s) | "released" |
  *                  "unavailable: <reason>" | "failed: <reason>" (an
  *                  acquire that failed, retried every 5 s while a session
- *                  runs)
+ *                  runs); its failures are never in driverError
  *   multicastWarning  Android only, process-wide, present while a browse
  *                  session has run 30 s on a usable interface without a
  *                  packet from another device: multicast does not reach
@@ -244,17 +244,18 @@ void any_shim_account_release(uintptr_t account);
  *                  since the last probe that said possible (the SDK
  *                  probes before every session): every error overwrites
  *                  it, and a registration that succeeds clears its own
- *                  error. Android: the last
- *                  failure that stops discovery: of the possibility probe,
+ *                  error. Android: the
+ *                  most recent failure that stops discovery since the last
+ *                  probe without an error, which clears it (the SDK
+ *                  probes before every session): of the possibility probe,
  *                  a session that ends with an error, sends failing on
  *                  every interface, no interface left joined, a packet
- *                  that cannot be built, the multicast lock (cleared when
- *                  a retry of the lock goes through; kept by a probe
- *                  without an error while it is still retried). A failure on one
- *                  interface while another works (p2p0, ap0) is not one:
- *                  it goes to logcat once per interface and error text.
- *                  Cleared by a probe without an error (the SDK probes
- *                  before every session)
+ *                  that cannot be built; each one overwrites it, and
+ *                  only its logcat line is given once per text. Not the
+ *                  multicast lock's failures (multicastLock and logcat
+ *                  have them), nor a failure on one interface while
+ *                  another works (p2p0, ap0): it goes to logcat once per
+ *                  interface and error text
  *   dropped        iOS, macOS, process-wide: the instances and addresses
  *                  a browse refused or evicted for its bounds (64
  *                  instances, 8 per host, 8 addresses each)

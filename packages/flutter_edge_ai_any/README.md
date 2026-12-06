@@ -266,12 +266,12 @@ needs for it:
     while an account of this package browses. This follows from the
     source and has not been verified on a device.
   - `p2p.discovery`, `p2p.multicastLock`, `p2p.rxFromOthers`,
-    `p2p.multicastWarning`, `p2p.responder` and `p2p.driverError` (the last
-    failure that stops discovery, of the possibility probe or of the
-    session it started, cleared by a probe without one, except a
-    multicast lock failure still being retried; a failure on one
-    interface while another works, such as Wi-Fi Direct's `p2p0`, is only
-    logged) are fields of the native library's account
+    `p2p.multicastWarning`, `p2p.responder` and `p2p.driverError` (the
+    most recent failure that stops discovery, of the possibility probe or
+    of a session, since the last probe without one, which clears it before
+    every session; multicast lock failures are in `p2p.multicastLock`
+    only, and a failure on one interface while another works, such as
+    Wi-Fi Direct's `p2p0`, is only logged) are fields of the native library's account
     info, which the Dart API does not expose yet. All of them are
     process-wide: every open account reads the same values. The
     discovery's failures and warnings also go to logcat under the tag

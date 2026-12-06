@@ -41,9 +41,11 @@ func discoveryWarn(line string, fields ...zap.Field) {
 // device's network, its port 5353 and the multicast lock.
 var mdnsState struct {
 	sync.Mutex
-	// driverError is the last error of the probe or of a session since a
-	// probe without one (the SDK probes before every session); such a
-	// probe keeps a multicast lock failure that is still being retried.
+	// driverError is the most recent discovery error since the last probe
+	// without one (the SDK probes before every session, and such a probe
+	// clears it). Every error overwrites it; only the log lines are
+	// deduplicated. The multicast lock's failures are not in it
+	// (multicastLock, mcastlock.go).
 	driverError string
 	// responder is set while an Announce runs without a responder;
 	// respOff counts those Announce calls (one per account).
@@ -57,27 +59,9 @@ func noteMDNSError(err error) {
 	mdnsState.Unlock()
 }
 
-// clearMDNSErrorIf clears driverError only while it still holds text: a
-// failure that went away, unless something failed since.
-func clearMDNSErrorIf(text string) {
-	mdnsState.Lock()
-	if mdnsState.driverError == text {
-		mdnsState.driverError = ""
-	}
-	mdnsState.Unlock()
-}
-
 func clearMDNSError() {
 	mdnsState.Lock()
 	mdnsState.driverError = ""
-	mdnsState.Unlock()
-}
-
-// clearMDNSErrorKeeping is the probe's clear: driverError is set to keep,
-// a failure still being retried (the multicast lock's), or cleared.
-func clearMDNSErrorKeeping(keep string) {
-	mdnsState.Lock()
-	mdnsState.driverError = keep
 	mdnsState.Unlock()
 }
 
@@ -233,7 +217,7 @@ func watchRxSilence(ctx context.Context) {
 
 // mdnsLock is the process's Wi-Fi multicast lock, held while any browse
 // session runs (mcastlock.go).
-var mdnsLock = newMulticastLock(platformLockLayer, discoveryLogf, noteMDNSError, clearMDNSErrorIf)
+var mdnsLock = newMulticastLock(platformLockLayer, discoveryLogf)
 
 // mdnsIO is where the driver and the probe read the table and open their
 // sockets (a test swaps it).
@@ -312,7 +296,7 @@ func mdnsProbe(_ context.Context, _ int) sdkp2p.Possibility {
 	if err != nil {
 		noteMDNSError(fmt.Errorf("mdns probe (%v): %w", v, err))
 	} else {
-		clearMDNSErrorKeeping(mdnsLock.failure())
+		clearMDNSError()
 	}
 	if err != nil || v != mdns.Possible {
 		discoveryWarn(fmt.Sprintf("mdns probe: %v (%v)", v, err), zap.String("verdict", v.String()), zap.Error(err))

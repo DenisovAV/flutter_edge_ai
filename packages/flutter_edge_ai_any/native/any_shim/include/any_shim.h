@@ -239,9 +239,12 @@ void any_shim_account_release(uintptr_t account);
  *   probe          iOS, macOS: the last local-network possibility probe
  *                  verdict, "possible" | "restricted" | "nointerfaces" |
  *                  "unknown"; process-wide
- *   driverError    process-wide. iOS, macOS: the last dns_sd error, or
- *                  why the last probe did not see its own instance,
- *                  cleared by a successful registration. Android: the last
+ *   driverError    process-wide. iOS, macOS: the most recent dns_sd
+ *                  error, or why a probe did not see its own instance,
+ *                  since the last probe that said possible (the SDK
+ *                  probes before every session): every error overwrites
+ *                  it, and a registration that succeeds clears its own
+ *                  error. Android: the last
  *                  failure that stops discovery: of the possibility probe,
  *                  a session that ends with an error, sends failing on
  *                  every interface, no interface left joined, a packet

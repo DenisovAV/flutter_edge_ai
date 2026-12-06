@@ -298,7 +298,8 @@ needs for it:
   runs only once it sees itself, which it does not while the user has not
   allowed Local Network access (or with the type missing from
   `NSBonjourServices`, an error the native account info,
-  `any_shim_account_info`, names in `p2p.driverError`). Until then the
+  `any_shim_account_info`, names in `p2p.driverError`, which holds the
+  most recent DNS-SD error since the last probe that saw itself). Until then the
   probe runs again 5 s after each attempt, and one probe takes up to 3 s,
   so allowing access later in Settings starts discovery within about 8 s,
   without a restart. With several accounts open, the probe checks the

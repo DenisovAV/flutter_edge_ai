@@ -214,7 +214,12 @@ void any_shim_account_release(uintptr_t account);
  *                  interface means multicast does not reach this device
  *   multicastLock  Android only: "held" | "released" |
  *                  "unavailable: <reason>" | "failed: <reason>"
- * A field a platform does not report is absent. */
+ *   probe          iOS, macOS: the last local-network possibility probe
+ *                  verdict, "possible" | "restricted" | "nointerfaces" |
+ *                  "unknown"; process-wide
+ *   driverError    iOS, macOS: the last dns_sd error, cleared by a
+ *                  successful registration; process-wide
+ * A field a platform does not report, or an empty one, is absent. */
 any_shim_status any_shim_account_info(uint64_t account, char **out_json,
                                       char **out_error);
 

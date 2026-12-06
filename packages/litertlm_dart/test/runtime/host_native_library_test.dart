@@ -53,11 +53,7 @@ void main() {
       // A worktree nested inside another checkout: the outer checkout's
       // prebuilt is not what this one's hook bundles.
       final tmp = Directory.systemTemp.createTempSync('host_lib_');
-      final cwd = Directory.current;
-      addTearDown(() {
-        Directory.current = cwd;
-        tmp.deleteSync(recursive: true);
-      });
+      addTearDown(() => tmp.deleteSync(recursive: true));
       final outer = Directory('${tmp.path}/outer')..createSync();
       File(
         '${outer.path}/pubspec.yaml',
@@ -69,11 +65,12 @@ void main() {
       final pkg = Directory('${wt.path}/packages/p')
         ..createSync(recursive: true);
       File('${pkg.path}/pubspec.yaml').writeAsStringSync('name: p\n');
-      Directory.current = pkg;
-
+      // Not Directory.current: it is process-wide, and dart test runs other
+      // files' tests, which read relative paths, at the same time.
       final candidates = hostNativeLibraryCandidates(
         libFileName: 'libX.so',
         relativePaths: ['native/libX.so'],
+        from: pkg,
       );
       final roots = [
         for (final c in candidates)

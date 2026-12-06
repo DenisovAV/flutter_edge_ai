@@ -102,6 +102,9 @@ String hostNativeLibraryFileName(String baseName) {
 /// order in which hook/build.dart picks what it bundles (a local prebuilt
 /// before its cache).
 ///
+/// [from] is where the walk starts (the working directory when null; tests
+/// pass one instead of changing the process-wide working directory).
+///
 /// [envOverride] is the value of a caller-specific environment variable, or
 /// null. [cacheNamespace] is the bundle's subdirectory under the cache root —
 /// null for the flat layout LiteRT uses. [relativePaths] are package-relative,
@@ -117,12 +120,13 @@ List<String> hostNativeLibraryCandidates({
   String? cacheNamespace,
   List<String> relativePaths = const [],
   int walkUpLevels = 8,
+  Directory? from,
 }) {
   final out = <String>[];
   if (envOverride != null && envOverride.isNotEmpty) out.add(envOverride);
 
   if (relativePaths.isNotEmpty) {
-    var dir = Directory.current.absolute;
+    var dir = (from ?? Directory.current).absolute;
     for (var hop = 0; hop < walkUpLevels; hop++) {
       for (final rel in relativePaths) {
         out.add('${dir.path}/$rel');

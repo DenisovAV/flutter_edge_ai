@@ -1534,7 +1534,7 @@ else
   echo "  ERROR: $WG_RETRY_PATCH does not apply to this LiteRT-LM revision" >&2
   exit 1
 fi
-if ! grep -q 'flutter_edge_ai_kernel_work_group_cap()' "$DIR/c/engine.cc"; then
+if ! grep -q 'flutter_edge_ai_kernel_work_group_caps_text()' "$DIR/c/engine.cc"; then
   echo "  ERROR: section 34: litert_lm_engine_create has no work-group retry" >&2
   exit 1
 fi

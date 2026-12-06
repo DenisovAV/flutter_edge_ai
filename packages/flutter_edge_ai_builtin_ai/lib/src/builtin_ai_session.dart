@@ -13,7 +13,8 @@ import 'package:flutter_edge_ai/engine.dart'
         SessionMetrics,
         TurnEnd;
 import 'package:flutter/services.dart' show PlatformException;
-import 'package:flutter_local_ai/flutter_local_ai.dart' show LocalAiSession;
+import 'package:flutter_local_ai/flutter_local_ai.dart'
+    show LocalAiSession, LocalAiContextOverflowEvent;
 import 'package:meta/meta.dart' show experimental, internal;
 
 import 'structured_output.dart' show builtInWireSchema;
@@ -32,7 +33,20 @@ class BuiltInAiSession extends InferenceModelSession {
     required this.supportImage,
     required this._onClose,
     this.maxNumImages,
-  });
+  }) {
+    // Subscribe before any generation, including through the escape hatch.
+    _overflowSubscription = _session.contextOverflows.listen((_) {
+      _hasContextOverflowed = true;
+    });
+  }
+
+  late final StreamSubscription<LocalAiContextOverflowEvent>
+  _overflowSubscription;
+  bool _hasContextOverflowed = false;
+
+  /// Whether this session has lost context; only a new session resets it.
+  @internal
+  bool get hasContextOverflowed => _hasContextOverflowed;
 
   final LocalAiSession _session;
   final ModelType modelType;
@@ -120,6 +134,7 @@ class BuiltInAiSession extends InferenceModelSession {
     // Only once the native session is gone: a failed close leaves it open and
     // owned by the model, so it can be retried.
     await _session.close();
+    await _overflowSubscription.cancel();
     _onClose();
   }
 }

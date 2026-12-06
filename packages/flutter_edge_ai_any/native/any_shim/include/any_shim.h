@@ -243,8 +243,7 @@ void any_shim_account_release(uintptr_t account);
  *                  error, or why a probe did not see its own instance,
  *                  since the last probe that said possible (the SDK
  *                  probes before every session): every error overwrites
- *                  it, and a registration that succeeds clears its own
- *                  error. Android: the
+ *                  it. Android: the
  *                  most recent failure that stops discovery since the last
  *                  probe without an error, which clears it (the SDK
  *                  probes before every session): of the possibility probe,

@@ -396,7 +396,7 @@ var dnssdState struct {
 	verdict    string // the last probe's verdict
 	// lastErr: the most recent dns_sd error since the last probe that said
 	// possible (the SDK probes before every session); every error
-	// overwrites it, and a registration that succeeds clears its own.
+	// overwrites it.
 	lastErr string
 }
 
@@ -443,9 +443,7 @@ func currentProbeTypes() []string {
 // platformDiscoveryInfo adds to info().p2p, each only once set, all
 // process-wide: "probe", the last possibility probe's verdict (possible,
 // restricted, nointerfaces, unknown), "driverError", the most recent
-// dns_sd error since the last probe that said possible (also cleared when
-// it was a registration's and that driver's registration later succeeds),
-// "dropped", the sightings and addresses a browse refused or evicted for
+// dns_sd error since the last probe that said possible, "dropped", the sightings and addresses a browse refused or evicted for
 // its bounds, and "droppedEvents", the dns_sd events dropped because their
 // queue was full.
 func platformDiscoveryInfo() map[string]any {
@@ -473,19 +471,6 @@ func platformDiscoveryInfo() map[string]any {
 func noteDriverError(err error) {
 	dnssdState.mu.Lock()
 	dnssdState.lastErr = err.Error()
-	dnssdState.mu.Unlock()
-}
-
-// clearDriverErrorIf clears driverError when it still is text (and only
-// then: an error noted since by the probe or a browse stays).
-func clearDriverErrorIf(text string) {
-	if text == "" {
-		return
-	}
-	dnssdState.mu.Lock()
-	if dnssdState.lastErr == text {
-		dnssdState.lastErr = ""
-	}
 	dnssdState.mu.Unlock()
 }
 
@@ -812,27 +797,7 @@ var dnssdLive struct {
 type dnssdDriver struct {
 	mu        sync.Mutex
 	self      string
-	conflicts int    // NameConflict answers so far
-	regErr    string // the error its registration last noted, until one succeeds
-}
-
-// noteRegisterError notes a registration error in driverError, as this
-// driver's own.
-func (d *dnssdDriver) noteRegisterError(err error) {
-	noteDriverError(err)
-	d.mu.Lock()
-	d.regErr = err.Error()
-	d.mu.Unlock()
-}
-
-// registered: a registration succeeded. It clears driverError when that is
-// still what this driver's registration noted.
-func (d *dnssdDriver) registered() {
-	d.mu.Lock()
-	own := d.regErr
-	d.regErr = ""
-	d.mu.Unlock()
-	clearDriverErrorIf(own)
+	conflicts int // NameConflict answers so far
 }
 
 func (d *dnssdDriver) selfId() string {
@@ -855,11 +820,13 @@ func (d *dnssdDriver) Announce(ctx context.Context, a sdkp2p.Announcement) error
 	d.self = a.PeerId
 	d.mu.Unlock()
 	for {
-		err := registerOnce(ctx, a, d.registered)
+		err := registerOnce(ctx, a)
 		if err == nil {
 			return nil
 		}
-		d.noteRegisterError(err)
+		// driverError until the next clean probe: a registration that
+		// succeeds later does not clear it.
+		noteDriverError(err)
 		var de *dnssdError
 		if !errors.As(err, &de) || de.code != dnssdNameConflict {
 			return err
@@ -878,8 +845,8 @@ func (d *dnssdDriver) Announce(ctx context.Context, a sdkp2p.Announcement) error
 }
 
 // registerOnce holds one registration until ctx is done (nil) or dns_sd
-// reports an error; registered is called at each Add.
-func registerOnce(ctx context.Context, a sdkp2p.Announcement, registered func()) error {
+// reports an error.
+func registerOnce(ctx context.Context, a sdkp2p.Announcement) error {
 	q, err := newEvq(ctx)
 	if err != nil {
 		return err
@@ -888,14 +855,15 @@ func registerOnce(ctx context.Context, a sdkp2p.Announcement, registered func())
 	if _, code := q.start(evRegister, a.PeerId, a.ServiceType, dnssdDomain, "", a.Port, 0); code != 0 {
 		return newDnssdError(code, "register", a.ServiceType)
 	}
-	return readRegister(ctx, q, a.ServiceType, registered)
+	return readRegister(ctx, q, a.ServiceType)
 }
 
 // readRegister reads a registration's events until ctx is done (nil), an
 // error, or a dropped event (it may have been a NameConflict: the error
-// ends the registration and the SDK restarts the session); registered is
-// called at each Add.
-func readRegister(ctx context.Context, q *evq, typ string, registered func()) error {
+// ends the registration and the SDK restarts the session). An Add (the
+// registration done) changes nothing: driverError is cleared only by a
+// clean probe.
+func readRegister(ctx context.Context, q *evq, typ string) error {
 	for {
 		ev, ok := q.next(ctx)
 		if !ok {
@@ -906,9 +874,6 @@ func readRegister(ctx context.Context, q *evq, typ string, registered func()) er
 		}
 		if ev.err != dnssdNoError {
 			return newDnssdError(ev.err, "register", typ)
-		}
-		if ev.flags&dnssdFlagAdd != 0 {
-			registered()
 		}
 	}
 }

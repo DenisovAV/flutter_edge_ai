@@ -207,6 +207,8 @@ void any_shim_account_release(uintptr_t account);
 /* {"accountId","peerId","techSpaceId","p2p":{…}}. p2p:
  *   enabled, listening, port, state, localDiscovery, peers:[{"peerId",
  *   "connected","spaceIds"}]  the SDK's p2p status
+ *   possibility    the SDK's LAN discovery verdict: "possible" |
+ *                  "restricted" | "nointerfaces" | "disabled" | "unknown"
  *   discovery      "dns_sd" (iOS, macOS) | "android-mdns" (Android) |
  *                  "sdk" (Linux, Windows: the SDK's own mDNS)
  *   rxFromOthers   Android only: mDNS packets received from an address
@@ -214,6 +216,9 @@ void any_shim_account_release(uintptr_t account);
  *                  interface means multicast does not reach this device
  *   multicastLock  Android only: "held" | "released" |
  *                  "unavailable: <reason>" | "failed: <reason>"
+ *   multicastWarning  Android only, present while a browse session has
+ *                  run 30 s on a usable interface without a packet from
+ *                  another device: multicast does not reach this device
  *   probe          iOS, macOS: the last local-network possibility probe
  *                  verdict, "possible" | "restricted" | "nointerfaces" |
  *                  "unknown"; process-wide

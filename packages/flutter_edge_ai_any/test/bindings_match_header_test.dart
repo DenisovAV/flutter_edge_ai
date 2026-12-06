@@ -114,4 +114,27 @@ void main() {
     expect(() => AnyShim.verifyAbi(4), throwsA(isA<AnyShimAbiException>()));
     AnyShim.verifyAbi(5);
   });
+
+  test('AnyShimStatus is the header status codes, by name and value', () {
+    final src = File('native/any_shim/include/any_shim.h').readAsStringSync();
+    String camel(String c) {
+      final w = c.toLowerCase().split('_');
+      return w.first +
+          w.skip(1).map((x) => x[0].toUpperCase() + x.substring(1)).join();
+    }
+
+    final header = {
+      for (final m in RegExp(
+        r'^#define ANY_SHIM_(?:ERR_)?(\w+) (\d+)$',
+        multiLine: true,
+      ).allMatches(src))
+        if (m.group(1) != 'ABI_VERSION')
+          camel(m.group(1)!): int.parse(m.group(2)!),
+    };
+    expect(header, isNotEmpty);
+    expect({for (final s in AnyShimStatus.values) s.name: s.code}, header);
+    for (final s in AnyShimStatus.values) {
+      expect(AnyShimStatus.of(s.code), s, reason: 'of(${s.code})');
+    }
+  });
 }

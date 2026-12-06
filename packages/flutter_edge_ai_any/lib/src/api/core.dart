@@ -615,14 +615,28 @@ final class _LocationCore {
     // A 0.1 manifest that appeared since (a 0.1 device of the account
     // opened the same name): refused here too.
     var mans = await _manifests();
+    // A parked merge re-arms when a peer sync has happened since: its
+    // lastSyncedAt is read here on each follower pull, because the SDK
+    // sends no status event when only lastSyncedAt moves (any-sync-sdk
+    // 0.8.3 internal/syncstatus rollupsEqual), and a peer's change to an
+    // existing object is exactly that case.
+    if (_needsMerge(bundles, mans) && follower && _mergeParked) {
+      final now = await _syncedAt();
+      if (now != null && now != _parkedSyncedAt) _mergeParked = false;
+    }
     if (_needsMerge(bundles, mans) && follower && _mergeParked) {
       // Parked: the same merge would fail the same way. Its error stays
       // reported; the location follows the registry's winner as below.
     } else if (_needsMerge(bundles, mans)) {
+      // The baseline is read before the merge: a peer sync that lands
+      // while it runs counts as one after it.
+      final before = await _syncedAt();
       final errors = _mine((await _merge()).errors);
       _mergeFailed = errors.isNotEmpty;
+      // One permanent error parks the whole merge, transient ones with it;
+      // the next peer sync or app pull runs all of them again.
       _mergeParked = errors.any(_permanent);
-      if (_mergeParked) _parkedSyncedAt = await _syncedAt();
+      if (_mergeParked) _parkedSyncedAt = before;
       if (errors.isNotEmpty) {
         // Reported (locationStatus, followerEvents) and kept until a merge
         // succeeds. The location still follows the registry's winner:

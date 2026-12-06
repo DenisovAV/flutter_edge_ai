@@ -792,6 +792,9 @@ final class FakeSdk implements AnySdk {
   /// Calls of ragMerge, for tests.
   int mergeCalls = 0;
 
+  /// Runs inside each ragMerge call (a peer sync landing mid-merge).
+  void Function()? onMerge;
+
   @override
   Map<String, Object?> ragManifests(String spaceId, String indexName) {
     manifestsCalls++;
@@ -870,6 +873,7 @@ final class FakeSdk implements AnySdk {
   @override
   Map<String, Object?> ragMerge(String spaceId, Map<String, Object?> request) {
     mergeCalls++;
+    onMerge?.call();
     final d = _d;
     final s = d.space(spaceId);
     final maxMoves = (request['maxMoves'] as int?) ?? 50;

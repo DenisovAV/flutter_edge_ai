@@ -117,6 +117,36 @@ void main() {
     },
   );
 
+  test('a peer sync the SDK reports without a sync status event re-arms it '
+      'on the next change', () async {
+    // any-sync-sdk 0.8.3 dedups status events with lastSyncedAt excluded
+    // (internal/syncstatus/service.go rollupsEqual): a peer's change to an
+    // existing object moves lastSyncedAt and emits only a change event.
+    final (a, loc, s, sdk) = await forked(AnyShimStatus.conflict.code);
+    await a.pull(loc);
+    final m0 = sdk.mergeCalls;
+    await backgroundPull(s, sdk);
+    expect(sdk.mergeCalls, m0);
+    s.lastSyncedAt = DateTime.now().add(const Duration(seconds: 1));
+    await backgroundPull(s, sdk);
+    expect(sdk.mergeCalls, greaterThan(m0));
+    final m1 = sdk.mergeCalls;
+    await backgroundPull(s, sdk);
+    expect(sdk.mergeCalls, m1, reason: 'parked again until the next sync');
+  });
+
+  test('a peer sync during the failing merge counts after it', () async {
+    final (a, loc, s, sdk) = await forked(AnyShimStatus.conflict.code);
+    // The sync lands while the merge runs: the baseline is read before.
+    sdk.onMerge = () =>
+        s.lastSyncedAt = DateTime.now().add(const Duration(seconds: 2));
+    await a.pull(loc);
+    sdk.onMerge = null;
+    final m0 = sdk.mergeCalls;
+    await backgroundPull(s, sdk);
+    expect(sdk.mergeCalls, greaterThan(m0));
+  });
+
   test('a retryable merge error is merged again on every pull', () async {
     final (a, loc, s, sdk) = await forked(AnyShimStatus.internal.code);
     await a.pull(loc);

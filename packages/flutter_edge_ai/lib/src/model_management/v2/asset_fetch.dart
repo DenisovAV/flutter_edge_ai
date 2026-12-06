@@ -1,0 +1,69 @@
+/// An asset's bytes into an install storage v2 part (native only).
+library;
+
+import 'dart:io';
+
+import 'package:flutter/services.dart' show MissingPluginException;
+import 'package:flutter_edge_ai/src/domain/model_source.dart';
+import 'package:flutter_edge_ai/src/handlers/fetched_file.dart';
+import 'package:flutter_edge_ai/src/handlers/source_handler.dart'
+    show assertInstalledFilePresent;
+import 'package:flutter_edge_ai/src/infrastructure/flutter_asset_loader.dart';
+import 'package:flutter_edge_ai/src/services/asset_loader.dart';
+import 'package:flutter_edge_ai/src/services/file_system_service.dart';
+import 'package:path/path.dart' as path;
+
+/// Writes [source]'s bytes to [targetPath] and records nothing.
+///
+/// A large asset is streamed by the native copy, which writes only under the
+/// app's documents directory: it is copied to a temporary name there, then
+/// moved to [targetPath]. Without the native side the asset is read through
+/// the Flutter bundle. [onProgress] gets percentages, 100 last.
+Future<FetchedFile> fetchAssetTo(
+  AssetSource source,
+  String targetPath, {
+  required AssetLoader assetLoader,
+  required FileSystemService fileSystem,
+  void Function(int percent)? onProgress,
+}) async {
+  var written = false;
+  if (assetLoader case final FlutterAssetLoader loader
+      when loader.copiesIntoModelDirectory) {
+    // Unique per installation file: the installation directory's digest and
+    // the part's name.
+    final temporary =
+        '.fea_v2_${path.basename(path.dirname(targetPath))}_'
+        '${path.basename(targetPath)}';
+    try {
+      await for (final progress in loader.copyAssetToFileWithProgress(
+        source.pathForLookupKey,
+        temporary,
+      )) {
+        onProgress?.call(progress);
+      }
+      await _move(await fileSystem.getWriteTargetPath(temporary), targetPath);
+      written = true;
+    } on MissingPluginException {
+      // No native side: read through the Flutter bundle below.
+    }
+  }
+  if (!written) {
+    final bytes = await assetLoader.loadAsset(source.normalizedPath);
+    await fileSystem.writeFile(targetPath, bytes);
+    onProgress?.call(100);
+  }
+  final sizeBytes = await fileSystem.getFileSize(targetPath);
+  assertInstalledFilePresent(sizeBytes, targetPath);
+  return FetchedFile(sizeBytes);
+}
+
+/// A rename, or a copy and a delete across volumes.
+Future<void> _move(String from, String to) async {
+  final file = File(from);
+  try {
+    await file.rename(to);
+  } on FileSystemException {
+    await file.copy(to);
+    await file.delete();
+  }
+}

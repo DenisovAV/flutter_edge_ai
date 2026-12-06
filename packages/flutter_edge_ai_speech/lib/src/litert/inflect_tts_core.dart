@@ -185,8 +185,8 @@ class InflectTtsCore {
   /// CPU the text encoder and decoder that take any length, on the GPU the
   /// fixed-length set with the fp32 GPU options, refused when the bundle does
   /// not have it. The neural G2P runs on the CPU either way: its graph has
-  /// INT64 ops no LiteRT GPU delegate takes. Heavy — call once, from a
-  /// background isolate. [artifactPaths] is filename -> on-disk path for the
+  /// INT64 ops the Metal and Adreno GPU delegates refuse. Heavy — call once,
+  /// from a background isolate. [artifactPaths] is filename -> on-disk path for the
   /// bundle (from `RuntimeConfig`).
   static Future<InflectTtsCore> load({
     required TtsModelProfile profile,

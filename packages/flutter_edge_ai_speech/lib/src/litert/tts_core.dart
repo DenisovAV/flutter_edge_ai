@@ -151,6 +151,8 @@ class TtsCore {
     required this._g2pEnd,
     required this._g2pMaxT,
     required this._g2pNPhonemes,
+    required this._accelerator,
+    required this._profile,
   });
 
   final LiteRtBindings _bindings;
@@ -181,12 +183,17 @@ class TtsCore {
   final int _g2pMaxT;
   final int _g2pNPhonemes;
 
+  /// The accelerator the text encoder, decoder and vocoder run on, and the
+  /// profile naming their files: both name a non-finite output.
+  final int _accelerator;
+  final MatchaProfile _profile;
+
   bool _disposed = false;
 
   /// Loads `config.json` + `g2p_meta.json` and compiles the 4 Matcha graphs:
   /// the text encoder, decoder and vocoder for [backend] (with the fp32 GPU
-  /// options on the GPU), the neural G2P (dp_g2p) on the CPU always. Heavy — call
-  /// once, from a background isolate. [artifactPaths] is filename ->
+  /// options on the GPU), the neural G2P (dp_g2p) on the CPU always. Heavy —
+  /// call once, from a background isolate. [artifactPaths] is filename ->
   /// on-disk-path for the model bundle (from `RuntimeConfig.artifactPaths`).
   static Future<TtsCore> load({
     required TtsModelProfile profile,
@@ -265,9 +272,9 @@ class TtsCore {
       );
       loadedGraphs.add(vocoder);
 
-      // The neural G2P always runs on the CPU: its graph has INT64 ops no
-      // LiteRT GPU delegate takes (status 504), and it runs only for words
-      // missing from the dictionary.
+      // The neural G2P always runs on the CPU: the Metal and Adreno GPU
+      // delegates refuse its INT64 ops (status 504), and it runs only for
+      // words missing from the dictionary.
       final dpG2p = loadLiteRtGraph(
         bindings,
         environment,
@@ -292,7 +299,10 @@ class TtsCore {
       final g2pMaxT = (g2pMeta['MAXT'] as num).toInt();
       final g2pNPhonemes = (g2pMeta['n_phonemes'] as num).toInt();
 
-      edgeAiLog('[TtsCore] loaded: backend=$backend, 4 graphs compiled');
+      edgeAiLog(
+        '[TtsCore] loaded: backend=$backend, 4 graphs compiled (the neural '
+        'G2P on the cpu)',
+      );
 
       return TtsCore._(
         bindings: bindings,
@@ -318,6 +328,8 @@ class TtsCore {
         g2pEnd: g2pEnd,
         g2pMaxT: g2pMaxT,
         g2pNPhonemes: g2pNPhonemes,
+        accelerator: accelerator,
+        profile: profile,
       );
     } catch (_) {
       destroyGraphs(bindings, loadedGraphs);
@@ -422,6 +434,16 @@ class TtsCore {
     );
     final mu = teOut[0]; // feat-major [nFeats*maxText]: mu[f*maxText+pos]
     final logw = teOut[1]; // [maxText]
+    // A NaN or infinite log-duration would pass the window planning as a
+    // full window of noise; the real slots (mask 1) must be finite.
+    checkFiniteOutput(
+      [
+        for (var t = 0; t < _maxText; t++)
+          if (input.textMask[t] != 0.0) logw[t],
+      ],
+      graph: _profile.textEncoderFile,
+      accelerator: _accelerator,
+    );
 
     // --- duration + Glow-TTS-style length regulator ---
     // w = ceil(exp(logw) * textMask) * lengthScale (verbatim).
@@ -548,6 +570,11 @@ class TtsCore {
         ],
       );
       final v = decOut[0];
+      checkFiniteOutput(
+        v,
+        graph: _profile.decoderFile,
+        accelerator: _accelerator,
+      );
       for (var i = 0; i < x.length; i++) {
         x[i] += v[i] / _nTimesteps;
       }
@@ -575,6 +602,12 @@ class TtsCore {
     );
     final wav = vocOut[0];
     final numSamples = winFrames * _hop;
+    checkFiniteOutput(
+      wav,
+      graph: _profile.vocoderFile,
+      accelerator: _accelerator,
+      count: numSamples,
+    );
     final pcm = Uint8List(numSamples * 2);
     final pcmView = ByteData.sublistView(pcm);
     for (var i = 0; i < numSamples; i++) {

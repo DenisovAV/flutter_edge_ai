@@ -10,7 +10,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai_speech/src/litert/litert_graph.dart'
-    show F32Input, GraphInput, I32Input;
+    show F32Input, GraphInput, I32Input, checkFiniteOutput;
+import 'package:litertlm_dart/litert_bindings.dart'
+    show kLiteRtHwAcceleratorCpu, kLiteRtHwAcceleratorGpu;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -44,6 +46,69 @@ void main() {
         [1, 4],
         [1, 1],
       ]);
+    });
+  });
+
+  group('checkFiniteOutput', () {
+    test('passes finite values', () {
+      checkFiniteOutput(
+        Float32List.fromList([0, -1.5, 3e38]),
+        graph: 'decoder.tflite',
+        accelerator: kLiteRtHwAcceleratorGpu,
+      );
+    });
+
+    test('names the graph and the GPU, and points to the CPU', () {
+      for (final bad in [
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
+      ]) {
+        expect(
+          () => checkFiniteOutput(
+            Float32List.fromList([1, bad]),
+            graph: 'matcha_decoder_fp16.tflite',
+            accelerator: kLiteRtHwAcceleratorGpu,
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('matcha_decoder_fp16.tflite'),
+                contains('gpu'),
+                contains('PreferredBackend.cpu'),
+              ),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('on the CPU it names the CPU without pointing to it', () {
+      expect(
+        () => checkFiniteOutput(
+          Float32List.fromList([double.nan]),
+          graph: 'g',
+          accelerator: kLiteRtHwAcceleratorCpu,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('cpu'), isNot(contains('PreferredBackend.cpu'))),
+          ),
+        ),
+      );
+    });
+
+    test('checks only the first count values', () {
+      checkFiniteOutput(
+        Float32List.fromList([1, double.nan]),
+        graph: 'g',
+        accelerator: kLiteRtHwAcceleratorGpu,
+        count: 1,
+      );
     });
   });
 }

@@ -122,7 +122,7 @@ void main() {
       1,
     );
     // Inflect's neural G2P runs on the CPU when the rest runs on the GPU: its
-    // graph has INT64 ops no LiteRT GPU delegate takes (status 504).
+    // graph has INT64 ops the Metal and Adreno GPU delegates refuse (504).
     expect(
       _count(
         sources['lib/src/litert/inflect_tts_core.dart']!,
@@ -144,7 +144,7 @@ void main() {
     // Matcha: its text encoder, decoder and vocoder take the fp32 GPU options
     // (at fp16 the decoder gave NaN and the vocoder drifted, macOS Metal), and
     // its neural G2P always compiles on the CPU (INT64 ops, status 504 on
-    // every GPU delegate).
+    // Metal and Adreno).
     final matcha = sources['lib/src/litert/tts_core.dart']!;
     for (final file in ['textEncoderFile', 'decoderFile', 'vocoderFile']) {
       expect(
@@ -165,6 +165,20 @@ void main() {
       1,
     );
     expect(_count(matcha, r'loadLiteRtGraph\('), 4);
+    expect(_count(matcha, r'checkFiniteOutput\('), 3);
+    // Each GPU graph's output is checked for NaN and infinities before it is
+    // used, naming the graph and the backend.
+    for (final file in ['textEncoderFile', 'decoderFile', 'vocoderFile']) {
+      expect(
+        _count(
+          matcha,
+          'graph: _profile\\.$file,\\s*'
+          'accelerator: _accelerator,',
+        ),
+        1,
+        reason: file,
+      );
+    }
     expect(
       _count(
         sources['lib/src/litert/inflect_tts_core.dart']!,

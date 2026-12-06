@@ -152,6 +152,30 @@ String acceleratorName(int accelerator) => switch (accelerator) {
   _ => 'accelerator $accelerator',
 };
 
+/// Throws [StateError] when one of the first [count] of [values] (all of them
+/// when null) is a NaN or an infinity: [graph]'s output on [accelerator] is
+/// not usable, and on the GPU the message points to the CPU. A wrong GPU
+/// precision or kernel shows up this way (#747: NaN logits at fp16 on Adreno
+/// 740), and turned into audio it would fail later with an error that names
+/// neither.
+void checkFiniteOutput(
+  List<double> values, {
+  required String graph,
+  required int accelerator,
+  int? count,
+}) {
+  final n = count ?? values.length;
+  for (var i = 0; i < n; i++) {
+    if (!values[i].isFinite) {
+      throw StateError(
+        '$graph returned ${values[i]} at $i on the '
+        '${acceleratorName(accelerator)}, so its output is not usable'
+        '${accelerator == kLiteRtHwAcceleratorGpu ? '; use PreferredBackend.cpu' : ''}',
+      );
+    }
+  }
+}
+
 /// The error of a failed `LiteRtCreateCompiledModel`: the file at [path], the
 /// accelerator it was compiled for and LiteRT's status.
 String compiledModelFailureMessage(String path, int accelerator, int status) =>
@@ -193,7 +217,8 @@ LiteRtCompiledModel takeCompiledModel(
 /// GPU, the speech-to-text GPU options ([sttGpuOptionsToml]). Every speech core
 /// compiles through this: speech-to-text, Matcha's three GPU graphs and
 /// Inflect's fixed-length graphs pass true; Qwen3's graphs and the VAD pass
-/// false, which leaves them at LiteRT's defaults, as before #747. [context] names the graph in an error.
+/// false, which leaves them at LiteRT's defaults, as before #747. [context]
+/// names the graph in an error.
 void configureSpeechAccelerator(
   LiteRtBindings bindings,
   LiteRtOptions options,

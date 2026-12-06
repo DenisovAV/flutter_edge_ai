@@ -111,25 +111,28 @@ window, steady state over repeated transcriptions
   transcribes the same text as on the CPU, about three times faster. Whisper
   tiny gave the same text in both modes, with no NaN: 4.6–5.0 s per 30 s window
   with the request over two runs, ~4.7 s without it in one run on an
-  experimental build. Measured on Adreno 740 only, not on Mali, Metal or
-  WebGPU.
+  experimental build. For speech-to-text measured on Adreno 740 only, not on
+  Mali, Metal or WebGPU.
 - On Adreno 740 the int8 (`_i8`) files did not compile on the GPU without
   constant tensor sharing, which speech leaves off: set together with four
   other GPU options, it made moonshine f32 abort inside LiteRT
   ([LiteRT-LM#3685](https://github.com/google-ai-edge/LiteRT-LM/issues/3685)).
   Their GPU load fails with an error naming the file; run them on the CPU.
-- Matcha TTS on the GPU: its text encoder, decoder and vocoder run there with
+- Matcha TTS on the GPU runs its text encoder, decoder and vocoder there with
   the fp32 request, and its neural G2P (`dp_g2p_matcha_fp16.tflite`, the
-  fallback for words missing from its dictionary) always runs on the CPU: its
-  graph has INT64 ops no GPU delegate takes (LiteRT status 504, which failed
-  every GPU load of Matcha before). At LiteRT's default (fp16) the decoder
-  gave NaN and the vocoder drifted (macOS Metal). On the phone above Matcha ran
-  on the CPU: 6.9–8.0 s for a sentence of 3.4 s over three runs.
+  fallback for words missing from its dictionary) always on the CPU: the Metal
+  and Adreno 740 GPU delegates refuse that graph's INT64 ops (LiteRT status
+  504, which failed every GPU load of Matcha before). It needs litertlm_dart
+  0.20.1+1 (native-v0.20.1-a): on earlier builds the decoder computes wrong
+  audio on the GPU without an error. Measured on macOS Metal only, on
+  native-v0.20.1-a: the same audio as the CPU (corr 1.00000), five sentences
+  in 0.17–0.34 s against 1.9–3.8 s; at LiteRT's default (fp16) the decoder
+  gave NaN there. On the phone above
+  Matcha ran on the CPU: 6.9–8.0 s for a sentence of 3.4 s over three runs.
 - Inflect-Nano-v2 runs on the GPU only from its fixed-length graphs (#923): a
   GPU delegate refuses the pair that takes any length. An install without
   them is refused on the GPU, naming the files; on the CPU it runs as before.
-  On the GPU its neural G2P still runs on the CPU (its graph has INT64 ops no
-  GPU delegate takes), and a clause longer than the GPU text encoder takes
+  On the GPU its neural G2P (Matcha's) still runs on the CPU, and a clause longer than the GPU text encoder takes
   (512 token ids, about 40 words without punctuation) is spoken in parts
   split at word boundaries, each part normalized on its own.
 - On an Adreno 610 (Galaxy A05s) a GPU speech model, which loads through the

@@ -889,6 +889,11 @@ type sighting struct {
 	// unconfirmed: not reported again by the browse since its restart;
 	// addrsDropped: an address was refused for the bound.
 	unconfirmed, addrsDropped bool
+	// refreshing: the address query restarted with the browse, whose
+	// answers (fresh) replace ips when the restart's confirmation window
+	// ends; until then ips, as last reported, stands.
+	refreshing bool
+	fresh      map[string]bool
 }
 
 // Browse watches serviceType until ctx is done. Each instance seen is
@@ -1032,6 +1037,11 @@ func (b *browser) onWake() error {
 				b.report(k.name)
 			}
 		}
+		for k, s := range b.sightings {
+			if s.refreshing {
+				b.endRefresh(k, s)
+			}
+		}
 	}
 	if !b.restartAt.IsZero() && !now.Before(b.restartAt) {
 		if err := b.restartBrowse(now); err != nil {
@@ -1049,7 +1059,8 @@ func (b *browser) onWake() error {
 
 // restartBrowse replaces the browse ref with a new one, which reports
 // every instance present again, and restarts the address query of each
-// sighting that refused an address (retry starts it).
+// sighting that refused an address (retry starts it), keeping its
+// addresses until the confirmation window ends (endRefresh).
 func (b *browser) restartBrowse(now time.Time) error {
 	b.q.release(b.browseId)
 	id, code := b.q.start(evBrowse, "", b.typ, dnssdDomain, "", 0, 0)
@@ -1071,10 +1082,22 @@ func (b *browser) restartBrowse(now time.Time) error {
 				delete(b.byRef, s.addrId)
 				s.addrId = 0
 			}
-			s.ips = map[string]bool{}
+			s.refreshing, s.fresh = true, map[string]bool{}
 		}
 	}
 	return nil
+}
+
+// endRefresh replaces s's addresses with what its restarted address query
+// answered, reporting the instance when that differs (lost when it
+// answered nothing). A query that is not running (it could not start, or
+// failed) has answered for nothing: the addresses stay.
+func (b *browser) endRefresh(k peerKey, s *sighting) {
+	if s.addrId != 0 {
+		s.ips = s.fresh
+	}
+	s.refreshing, s.fresh = false, nil
+	b.report(k.name)
 }
 
 func (b *browser) add(k peerKey) {
@@ -1232,6 +1255,7 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 			}
 			s.host = ev.host
 			s.ips = map[string]bool{}
+			s.refreshing, s.fresh = false, nil
 			if !b.startAddr(k, s) {
 				b.q.wakeAfter(dnssdStartRetry)
 			}
@@ -1241,18 +1265,22 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 		if ev.ipv4 == nil {
 			return
 		}
+		ips := s.ips
+		if s.refreshing {
+			ips = s.fresh // reported at the window's end
+		}
 		if ev.flags&dnssdFlagAdd != 0 {
 			ip := ev.ipv4.String()
-			if !s.ips[ip] && len(s.ips) >= dnssdMaxAddrs {
+			if !ips[ip] && len(ips) >= dnssdMaxAddrs {
 				s.addrsDropped = true
 				b.noteDrop()
 				return
 			}
-			s.ips[ip] = true
+			ips[ip] = true
 		} else {
-			delete(s.ips, ev.ipv4.String())
+			delete(ips, ev.ipv4.String())
 		}
-		b.report(k.name)
+		b.report(k.name) // no change while refreshing: ips stands
 	}
 }
 

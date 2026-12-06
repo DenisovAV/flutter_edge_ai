@@ -1055,7 +1055,7 @@ func TestDnssdBrowserRestartsAfterDrops(t *testing.T) {
 	if err := b.onWake(); err != nil {
 		t.Fatal(err)
 	}
-	if !refs.released[oldAddr] || s.addrId == 0 || s.addrId == oldAddr || len(s.ips) != 0 {
+	if !refs.released[oldAddr] || s.addrId == 0 || s.addrId == oldAddr || len(s.ips) != dnssdMaxAddrs {
 		t.Fatalf("address query not restarted: released %v, id %d (was %d), ips %v", refs.released[oldAddr], s.addrId, oldAddr, s.ips)
 	}
 
@@ -1190,5 +1190,120 @@ func TestDnssdProbeTimeoutNoted(t *testing.T) {
 		if e, _ := platformDiscoveryInfo()["driverError"].(string); !strings.Contains(e, c.msg) {
 			t.Fatalf("%v: driverError %q", c.want, e)
 		}
+	}
+}
+
+// A restarted address query keeps the sighting's addresses until the
+// restarted browse's confirmation window ends: in between, the sighting
+// still counts as resolved (an eviction takes an unresolved one instead)
+// and nothing is reported. The query's answers then replace the old ones,
+// reported only when they differ; no answer at all loses the instance.
+func TestDnssdBrowserAddressRestartKeepsAddresses(t *testing.T) {
+	now := time.Unix(1000, 0)
+	refs := &fakeRefs{released: map[uint64]bool{}}
+	b, all := newTestBrowser(refs)
+	b.now = func() time.Time { return now }
+	b.browseId, refs.next = 1, 1
+	k := peerKey{"A", 4}
+	b.add(k)
+	resolveTo(b, k, "a.local.", net.IPv4(10, 0, 9, 1).To4())
+	s := b.sightings[k]
+	addr := func(flags uint32, last ...int) {
+		for _, i := range last {
+			b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, flags: flags, ipv4: net.IPv4(10, 0, 9, byte(i)).To4()})
+		}
+	}
+	addr(dnssdFlagAdd, 2, 3, 4, 5, 6, 7, 8, 9) // the ninth is refused
+	if !s.addrsDropped {
+		t.Fatal("no address refused")
+	}
+	for i := 0; len(b.sightings) < dnssdMaxSightings-1; i++ {
+		k := peerKey{fmt.Sprintf("R%02d", i), 4}
+		b.add(k)
+		resolveTo(b, k, fmt.Sprintf("h%02d.local.", i), net.IPv4(10, 0, 1, byte(i)).To4())
+	}
+	reportsOfA := func() []string {
+		var r []string
+		for _, g := range *all {
+			if strings.HasPrefix(g, "found A ") || g == "lost A" {
+				r = append(r, g)
+			}
+		}
+		*all = nil
+		return r
+	}
+	restart := func() {
+		t.Helper()
+		now = now.Add(dnssdBrowseRestart)
+		if err := b.onWake(); err != nil {
+			t.Fatal(err)
+		}
+		b.onBrowseEvent(dnssdEvent{id: b.browseId, kind: evBrowse, flags: dnssdFlagAdd, name: "A", ifIndex: 4})
+	}
+	confirm := func() {
+		t.Helper()
+		now = now.Add(dnssdRestartConfirm)
+		if err := b.onWake(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reportsOfA()
+
+	// The same answer: nothing reported, before or after the window.
+	restart()
+	if len(s.ips) != dnssdMaxAddrs || s.addrId == 0 {
+		t.Fatalf("restart: ips %v, address query %d", s.ips, s.addrId)
+	}
+	b.add(peerKey{"U", 4}) // unresolved, the newest
+	b.add(peerKey{"N", 4}) // full: evicts U, not A (the oldest)
+	if _, ok := b.sightings[k]; !ok {
+		t.Fatal("a sighting whose address query restarted was evicted")
+	}
+	if _, ok := b.sightings[peerKey{"U", 4}]; ok {
+		t.Fatal("U kept")
+	}
+	addr(dnssdFlagAdd, 1, 2, 3, 4, 5, 6, 7, 8, 9) // the ninth refused again
+	if r := reportsOfA(); len(r) != 0 {
+		t.Fatalf("during the window: %v", r)
+	}
+	confirm()
+	if r := reportsOfA(); len(r) != 0 || len(s.ips) != dnssdMaxAddrs {
+		t.Fatalf("an unchanged answer: %v, ips %v", r, s.ips)
+	}
+
+	// A different answer: reported once, at the end of the window.
+	addr(0, 1) // a Remove outside the window applies at once
+	if r := reportsOfA(); len(r) != 1 {
+		t.Fatalf("a Remove: %v", r)
+	}
+	restart()
+	addr(dnssdFlagAdd, 9, 2, 3, 4, 5, 6, 7)
+	if r := reportsOfA(); len(r) != 0 {
+		t.Fatalf("during the window: %v", r)
+	}
+	confirm()
+	want := "found A 10.0.9.2:9,10.0.9.3:9,10.0.9.4:9,10.0.9.5:9,10.0.9.6:9,10.0.9.7:9,10.0.9.9:9"
+	if r := reportsOfA(); fmt.Sprint(r) != "["+want+"]" {
+		t.Fatalf("a changed answer: %v", r)
+	}
+
+	// A query that failed in the window answered for nothing: the
+	// addresses stay.
+	s.addrsDropped = true
+	b.noteDrop()
+	restart()
+	b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, err: dnssdServiceNotRunning})
+	confirm()
+	if r := reportsOfA(); len(r) != 0 || len(s.ips) != 7 {
+		t.Fatalf("a failed query: %v, ips %v", r, s.ips)
+	}
+
+	// No answer: the instance has no address left.
+	s.addrsDropped = true
+	b.noteDrop()
+	restart()
+	confirm()
+	if r := reportsOfA(); fmt.Sprint(r) != "[lost A]" {
+		t.Fatalf("no answer: %v", r)
 	}
 }

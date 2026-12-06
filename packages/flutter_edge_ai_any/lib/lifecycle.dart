@@ -22,9 +22,10 @@ enum AnySyncLifecycleOperation { suspend, resume }
 /// short trip to another app does not close the SDK. Best effort: the OS may
 /// end the process first.
 ///
-/// A suspend or resume that fails is passed to [onFailure], or, without
-/// one, to [FlutterError.reportError] (so `FlutterError.onError` and crash
-/// reporting see it in every build mode). A resume that
+/// A suspend or resume that fails is passed to [onFailure], every failure
+/// and retry included. Without one, it goes to [FlutterError.reportError]
+/// (so `FlutterError.onError` and crash reporting see it in every build
+/// mode), once per run of retries rather than once per retry. A resume that
 /// failed with a retryable [AnySyncException] (a previous owner still
 /// closing, say) is tried again while the app stays in the foreground,
 /// after 1 s, doubling to 60 s, until it succeeds; `paused` and [stop]
@@ -42,12 +43,17 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
   final AnySyncAccount account;
   final Duration androidDelay;
 
-  /// Called with the operation and the error of every failed suspend or
-  /// resume this observer started, retries included. Null: each failure
-  /// goes to [FlutterError.reportError]. An exception it throws is reported
-  /// the same way and does not stop the retries.
+  /// Called with the operation, the error and its stack of every failed
+  /// suspend or resume this observer started, retries included. Null: the
+  /// first failure of each run goes to [FlutterError.reportError]. An
+  /// exception it throws is reported that way, with the failure it was
+  /// handling, and does not stop the retries.
   @experimental
-  final void Function(AnySyncLifecycleOperation operation, Object error)?
+  final void Function(
+    AnySyncLifecycleOperation operation,
+    Object error,
+    StackTrace stack,
+  )?
   onFailure;
 
   Timer? _pending;
@@ -118,10 +124,14 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
       (_) {
         if (current()) _failures = 0;
       },
-      onError: (Object e) {
+      onError: (Object e, StackTrace st) {
         // The retry is scheduled before the app hears of the failure, so a
         // callback that throws cannot stop it.
-        if (current() && e is AnySyncException && e.retryable) {
+        final retrying = current() && e is AnySyncException && e.retryable;
+        // Without a callback only a run's first failure is reported: a
+        // resume retried every minute must not flood crash reporting.
+        final first = _failures == 0;
+        if (retrying) {
           _failures++;
           final base =
               debugLifecycleRetryBase * (1 << (_failures - 1).clamp(0, 6));
@@ -132,7 +142,13 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
             if (current()) _resume();
           });
         }
-        _report(AnySyncLifecycleOperation.resume, e);
+        // The run's last failure (one that is not retried) is reported too.
+        _report(
+          AnySyncLifecycleOperation.resume,
+          e,
+          st,
+          quiet: !first && retrying,
+        );
       },
     );
   }
@@ -144,31 +160,50 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
     // A no-op unless open.
     account.suspend().then<void>(
       (_) {},
-      onError: (Object e) => _report(AnySyncLifecycleOperation.suspend, e),
+      onError: (Object e, StackTrace st) =>
+          _report(AnySyncLifecycleOperation.suspend, e, st),
     );
   }
 
-  void _report(AnySyncLifecycleOperation op, Object e) {
+  void _report(
+    AnySyncLifecycleOperation op,
+    Object e,
+    StackTrace st, {
+    bool quiet = false,
+  }) {
     final f = onFailure;
     if (f != null) {
       try {
-        f(op, e);
-        return;
+        f(op, e, st);
       } catch (thrown, stack) {
-        _reportError(thrown, stack, 'in onFailure for a failed ${op.name}');
-        return;
+        _reportError(
+          thrown,
+          stack,
+          'in onFailure for a failed ${op.name}',
+          failure: e,
+        );
       }
+      return;
     }
-    _reportError(e, null, 'while trying to ${op.name} the any-sync account');
+    if (quiet) return;
+    _reportError(e, st, 'while trying to ${op.name} the any-sync account');
   }
 
-  static void _reportError(Object e, StackTrace? stack, String context) {
+  static void _reportError(
+    Object e,
+    StackTrace? stack,
+    String context, {
+    Object? failure,
+  }) {
     FlutterError.reportError(
       FlutterErrorDetails(
         exception: e,
         stack: stack,
         library: 'flutter_edge_ai_any',
         context: ErrorDescription(context),
+        informationCollector: failure == null
+            ? null
+            : () => [DiagnosticsProperty<Object>('the failure', failure)],
       ),
     );
   }

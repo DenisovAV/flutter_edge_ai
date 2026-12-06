@@ -131,7 +131,12 @@ reports it as corrupt). Locations written by 0.1 are refused with an
   off unless you need `any` to show your documents.
 - **Mobile lifecycle.** `package:flutter_edge_ai_any/lifecycle.dart` has
   `AnySyncLifecycle`, which suspends the account when the app goes to the
-  background (iOS at once, Android after 5 s) and resumes it after. On iOS,
+  background (iOS at once, Android after 5 s) and resumes it after. A
+  failed suspend or resume goes to its `onFailure` callback (operation,
+  error, stack), every retry included; without one, to
+  `FlutterError.reportError`, once per run of retries. A resume that failed
+  with a retryable error is tried again while the app stays in the
+  foreground, 1 s doubling to 60 s. On iOS,
   keep the data and index directories out of an App Group container: a
   process suspended holding a lock there is killed (`0xdead10cc`). Searches
   keep working while suspended; anything that needs the SDK fails with

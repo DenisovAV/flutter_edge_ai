@@ -45,7 +45,7 @@ void main() {
     final l = AnySyncLifecycle(
       a,
       androidDelay: const Duration(hours: 1),
-      onFailure: (op, e) {
+      onFailure: (op, e, st) {
         failures.add((op, e));
         at.add(DateTime.now());
       },
@@ -126,7 +126,7 @@ void main() {
     final l = AnySyncLifecycle(
       a,
       androidDelay: Duration.zero,
-      onFailure: (op, e) {
+      onFailure: (op, e, st) {
         failures.add((op, e));
         at.add(DateTime.now());
       },
@@ -155,7 +155,7 @@ void main() {
     final l = AnySyncLifecycle(
       a,
       androidDelay: const Duration(hours: 1),
-      onFailure: (op, e) {
+      onFailure: (op, e, st) {
         calls++;
         throw StateError('app callback broke');
       },
@@ -183,5 +183,76 @@ void main() {
     await until(() => reported.isNotEmpty);
     expect(reported.single.exception, isA<AnySyncException>());
     expect(reported.single.library, 'flutter_edge_ai_any');
+  });
+
+  test(
+    'without onFailure a retry run is reported once, with its stack',
+    () async {
+      final (a, _) = await suspended();
+      final reported = <FlutterErrorDetails>[];
+      final old = FlutterError.onError;
+      FlutterError.onError = reported.add;
+      addTearDown(() => FlutterError.onError = old);
+      final l = AnySyncLifecycle(a, androidDelay: const Duration(hours: 1));
+      addTearDown(l.stop);
+      w.device('a').closing = true;
+      l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      // Several retries run (100, 200, 400 ms ...), one report.
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(reported, hasLength(1));
+      expect(reported.single.stack, isNotNull);
+      w.device('a').closing = false;
+      await until(() => w.device('a').isOpen);
+    },
+  );
+
+  test('onFailure gets the stack; a throwing one is reported with the '
+      'original failure', () async {
+    final a = await w.open('a');
+    final reported = <FlutterErrorDetails>[];
+    final old = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = old);
+    StackTrace? seen;
+    final l = AnySyncLifecycle(
+      a,
+      androidDelay: Duration.zero,
+      onFailure: (op, e, st) {
+        seen = st;
+        throw StateError('app callback broke');
+      },
+    );
+    addTearDown(l.stop);
+    w.runtimeOf('a').sdkImpl.failClose = true;
+    l.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await until(() => reported.isNotEmpty);
+    expect(seen, isNotNull);
+    final info = reported.single.informationCollector!().join('\n');
+    expect(info, contains('AnySyncException'));
+  });
+
+  test('without onFailure a run that ends in a failure not retried reports '
+      'that one too', () async {
+    final (a, _) = await suspended();
+    final reported = <FlutterErrorDetails>[];
+    final old = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = old);
+    final l = AnySyncLifecycle(a, androidDelay: const Duration(hours: 1));
+    addTearDown(l.stop);
+    w.device('a').closing = true;
+    l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    w.device('a').closing = false;
+    w.device('a').poisoned = true; // the next attempt: not retryable
+    await until(() => reported.length >= 2, ms: 8000);
+    expect(
+      reported.last.exception,
+      isA<AnySyncBusyException>().having(
+        (e) => e.reason,
+        'reason',
+        AnySyncBusyReason.previousInstanceFailed,
+      ),
+    );
   });
 }

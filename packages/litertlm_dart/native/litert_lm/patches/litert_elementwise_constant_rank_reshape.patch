@@ -170,7 +170,7 @@ index d0fe355..6787d4b 100644
  
      // Create output value for the node.
      ::ml_drift::Value* output_value = graph->NewValue();
-@@ -2834,6 +2879,75 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2834,6 +2879,80 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
      return IsFloat32Convertible(tfl_tensor->type) && tfl_tensor->dims->size < 5;
    }
  
@@ -221,6 +221,11 @@ index d0fe355..6787d4b 100644
 +  static bool IsRuntimeInputReshapeNeeded(const TfLiteTensor* runtime,
 +                                          const TfLiteTensor* constant,
 +                                          const TfLiteTensor* output) {
++    // Float32 only: AddOpWithBroadcastReshape() types its output like the
++    // TFLite output.
++    if (runtime->type != kTfLiteFloat32 || output->type != kTfLiteFloat32) {
++      return false;
++    }
 +    if (runtime->dims->size > 4 || output->dims->size > 4) return false;
 +    if (tflite::NumElements(runtime) != tflite::NumElements(output)) {
 +      return false;
@@ -246,7 +251,7 @@ index d0fe355..6787d4b 100644
    static bool CanParseInputsWithConstTensor(const TfLiteContext* context,
                                              const TfLiteNode* tflite_node) {
      TfLiteTensor* input0 = context->tensors + tflite_node->inputs->data[0];
-@@ -2879,13 +2993,7 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2879,13 +2998,7 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
  
      const TfLiteIntArray* constant_dims = constant_tensor->dims;
      const bool convertible_to_f32 =
@@ -261,7 +266,7 @@ index d0fe355..6787d4b 100644
      if (tflite::NumElements(constant_dims) == 1) {
        if (convertible_to_f32) {
          if (IsScalarFloat32Convertible(constant_tensor)) return true;
-@@ -2979,30 +3087,26 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2979,30 +3092,26 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
        return;
      }
  

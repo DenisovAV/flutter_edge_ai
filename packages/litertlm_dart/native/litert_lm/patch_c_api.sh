@@ -486,7 +486,9 @@ fi
 #     const [4, 8] took the constant's first row for every row, and so did
 #     [4, 8] + [4, 1] and [2, 4, 8] + [2, 1, 8]; measured on Metal with
 #     one-op models, on native-v0.20.1 as well; [A, B, C] + [B, C], already
-#     right, keeps the direct path). Only when the input is not broadcast itself (as
+#     right, keeps the direct path). Only when the input and the output are
+#     float32 (the reshape path types the op's output like the TFLite output,
+#     int8 for a quantized one), the input is not broadcast itself (as
 #     many elements as the output) and the constant is read right-aligned (a
 #     scalar or float-convertible: ParseConstantInput(), split out of
 #     ParseInputsWithConstTensor()). Not fixed, and wrong on native-v0.20.1

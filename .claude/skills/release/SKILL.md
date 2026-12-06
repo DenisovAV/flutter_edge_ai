@@ -248,7 +248,7 @@ and verify each prerequisite on pub.dev before its dependants; workspace
 resolution and dry-run do not prove the declared hosted floor exists.
 
 The same holds for LiteRT-LM: publish `litertlm_dart` → `flutter_edge_ai_litertlm`
-(pins it exactly) → `flutter_edge_ai_speech` (depends on both), each verified on
+(`litertlm_dart: ^0.20.1` from 1.23.1) → `flutter_edge_ai_speech` (depends on both), each verified on
 pub.dev before the next.
 
 If yes → bump pub plugin version, publish to pub.dev. Always true for a release.
@@ -447,7 +447,7 @@ later ones on it, not the native build):
 | File | Field |
 |------|-------|
 | `packages/litertlm_dart/pubspec.yaml` | the build number (`0.20.0` → `0.20.0+1` → `0.20.0+2`; a new upstream LiteRT-LM version starts bare: `0.20.1`). |
-| `packages/flutter_edge_ai_litertlm/pubspec.yaml` | the exact `litertlm_dart` pin, to that version: the adapter imports litertlm_dart's internal libraries (`internal.dart`, `internal_web.dart`), which carry no compatibility promise, so an adapter never publishes against an older litertlm_dart (one built on `0.19.1+2` does not compile against `0.19.1+1`, which has no `internal_web.dart`). |
+| `packages/flutter_edge_ai_litertlm/pubspec.yaml` | the `litertlm_dart` constraint: `^0.20.1` from adapter 1.23.1 (exact pins up to 1.23.0). The adapter imports litertlm_dart's internal libraries (`internal.dart`, `internal_io.dart`, `internal_web.dart`), so every litertlm_dart 0.20.x release must keep them, and the public API the adapter calls, compatible with the published adapter; a litertlm_dart-only release (`0.20.1+N`) then needs no adapter release. Raise the floor when the adapter starts using something a newer litertlm_dart adds (one built on `0.19.1+2` did not compile against `0.19.1+1`, which had no `internal_web.dart`), and move the constraint to the next minor (`^0.21.0`) with a new upstream minor. Before publishing litertlm_dart, build the published adapter against it (a scratch app with a `dependency_overrides` path to the new litertlm_dart). |
 | `packages/litertlm_dart/README.md` | the `>=` version in its install line. |
 
 Publish order: `litertlm_dart` → `flutter_edge_ai_litertlm` → `flutter_edge_ai`

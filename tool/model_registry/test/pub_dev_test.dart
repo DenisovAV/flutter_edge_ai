@@ -140,15 +140,43 @@ void main() {
       expect(moved.archives, _archives);
     });
 
-    test('pin refuses a range or a litertlm_dart the workspace lacks', () {
+    test('pin takes a range that allows the workspace litertlm_dart', () {
       workspace(dep: '^0.9.0');
+      final moved = movePin(_pin(), root.path, adapterPackage);
+      expect(moved.packages[adapterPackage], '1.3.0');
+      expect(moved.litertlmDart, '0.9.0+2');
+      expect(moved.nativeRelease, 'native-v0.9.0-b');
+    });
+
+    test('pin refuses a constraint the workspace litertlm_dart is not in', () {
+      for (final (dep, lt) in [
+        ('0.9.0+2', '0.9.0+3'),
+        ('^0.8.0', '0.9.0+2'),
+        ('git', '0.9.0+2'),
+      ]) {
+        workspace(dep: dep, lt: lt);
+        expect(
+          () => movePin(_pin(), root.path, adapterPackage),
+          throwsA(isA<StateError>()),
+          reason: '$dep with $lt',
+        );
+      }
+    });
+
+    test('pin moves litertlm_dart alone, within the adapter range', () {
+      workspace(dep: '^0.9.0');
+      final moved = movePin(_pin(), root.path, 'litertlm_dart');
+      expect(moved.packages, _pin().packages);
+      expect(moved.litertlmDart, '0.9.0+2');
+      expect(moved.nativeRelease, 'native-v0.9.0-b');
+      expect(moved.archives, {'macos_arm64': 'c' * 64, 'linux_x64': 'd' * 64});
+      workspace(dep: '0.9.0+1');
       expect(
-        () => movePin(_pin(), root.path, adapterPackage),
+        () => movePin(_pin(), root.path, 'litertlm_dart'),
         throwsA(isA<StateError>()),
       );
-      workspace(lt: '0.9.0+3');
       expect(
-        () => movePin(_pin(), root.path, adapterPackage),
+        () => movePin(null, root.path, 'litertlm_dart'),
         throwsA(isA<StateError>()),
       );
     });
@@ -158,7 +186,13 @@ void main() {
     late HttpServer server;
     late Map<String, Object?> adapterLatest;
     late List<int> archive;
+    late List<Map<String, Object?>> runtimeVersions;
     setUp(() async {
+      runtimeVersions = [
+        {'version': '0.9.0'},
+        {'version': '0.9.0+1'},
+        {'version': '0.10.0'},
+      ];
       adapterLatest = {
         'version': '1.2.3',
         'pubspec': {
@@ -183,6 +217,8 @@ void main() {
           json({
             'latest': {'version': '0.1.0', 'pubspec': <String, Object?>{}},
           });
+        } else if (path == '/api/packages/litertlm_dart') {
+          json({'versions': runtimeVersions});
         } else if (path == '/api/packages/litertlm_dart/versions/0.9.0+1') {
           json({
             'archive_url':
@@ -213,11 +249,34 @@ void main() {
           'dependencies': {'litertlm_dart': '0.9.0+2'},
         },
       };
+      runtimeVersions.add({'version': '0.9.0+2'});
       expect(await pubCheck(_pin(), base: base()), [
         contains('pinned 1.2.3, pub.dev has 1.3.0'),
-        contains('pins litertlm_dart 0.9.0+2'),
+        contains('newest on pub.dev is 0.9.0+2; the pin says 0.9.0+1'),
       ]);
     });
+
+    test(
+      'a range: the newest litertlm_dart it allows is the pinned one',
+      () async {
+        adapterLatest = {
+          'version': '1.2.3',
+          'pubspec': {
+            'dependencies': {'litertlm_dart': '^0.9.0'},
+          },
+        };
+        expect(await pubCheck(_pin(), base: base()), isEmpty);
+        runtimeVersions.add({'version': '0.9.0+2'});
+        expect(await pubCheck(_pin(), base: base()), [
+          contains(
+            'allows litertlm_dart ^0.9.0, whose newest on pub.dev is '
+            '0.9.0+2',
+          ),
+        ]);
+        runtimeVersions.last['retracted'] = true;
+        expect(await pubCheck(_pin(), base: base()), isEmpty);
+      },
+    );
 
     test('archives that differ from the published hook', () async {
       expect(

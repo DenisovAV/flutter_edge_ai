@@ -298,9 +298,11 @@ not run there.
 ## What pub.dev ships
 
 The site describes what an app gets when it resolves the catalog packages from
-pub.dev, not the workspace. `flutter_edge_ai_litertlm` pins `litertlm_dart`
-to one version, and that version's hook names one native release and one
-archive per host, so the published adapter decides the native build.
+pub.dev, not the workspace. An app resolves the newest `litertlm_dart` the
+published `flutter_edge_ai_litertlm` allows (one version up to 1.23.0,
+`^0.20.1` from 1.23.1), and that version's hook names one native release and
+one archive per host, so the published adapter and the newest `litertlm_dart`
+it allows decide the native build.
 `pub_dev.yaml` records it:
 
 ```yaml
@@ -327,11 +329,13 @@ The pin moves in the release commit of the package, never by hand:
 ```sh
 dart run bin/registry.dart pin flutter_edge_ai_litertlm   # also litertlm_dart and its native build
 dart run bin/registry.dart pin flutter_edge_ai_speech     # its version only
+dart run bin/registry.dart pin litertlm_dart              # litertlm_dart released alone
 dart run bin/registry.dart generate
 ```
 
-`pin flutter_edge_ai_litertlm` refuses an adapter that does not pin
-`litertlm_dart` to one version, or pins one the workspace is not at.
+`pin flutter_edge_ai_litertlm` and `pin litertlm_dart` take the workspace's
+`litertlm_dart` and refuse when the workspace adapter's `litertlm_dart`
+constraint does not allow it.
 `release-check` refuses until the pin names the version being published.
 
 ```sh
@@ -339,9 +343,9 @@ dart run bin/registry.dart pub-check
 ```
 
 asks pub.dev (network; the weekly live workflow runs it): every pinned package
-must be its latest version, the latest adapter must pin the pinned
-`litertlm_dart`, and that version's published hook must name the pinned tag
-and archives.
+must be its latest version, the newest `litertlm_dart` on pub.dev (not
+retracted) that the latest adapter allows must be the pinned one, and that
+version's published hook must name the pinned tag and archives.
 
 ## Check
 

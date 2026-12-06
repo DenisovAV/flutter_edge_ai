@@ -1,6 +1,6 @@
 name: flutter_edge_ai_litertlm
 description: "LiteRT-LM (.litertlm) engine for flutter_edge_ai: dart:ffi on 5 native platforms plus web, CPU/GPU/NPU, and the LiteRT embedding backend."
-version: 1.23.0
+version: 1.23.1
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_litertlm
 topics: [gemma, llm, litert, on-device, ffi]
@@ -50,9 +50,14 @@ dependencies:
   # members, with default bodies, to classes this adapter does not implement.
   flutter_edge_ai: '>=2.7.0 <2.9.0'
   # The LiteRT-LM runtime and its build hook (libLiteRtLm and the NPU
-  # stacks). Pinned exactly: this adapter reads litertlm_dart's internal
-  # libraries, which carry no compatibility promise between releases.
-  litertlm_dart: 0.20.1
+  # stacks). Any 0.20.x from 0.20.1 (0.20.1+N, 0.20.2, ...; not 0.21.0), so
+  # an app takes a litertlm_dart fix without a new adapter. This adapter reads
+  # litertlm_dart's internal libraries (internal.dart, internal_io.dart,
+  # internal_web.dart), so the rule is: every litertlm_dart 0.20.x release
+  # keeps them, and the public API this adapter calls, compatible with the
+  # published adapter. A release that cannot keep that needs a new adapter
+  # with a raised floor first.
+  litertlm_dart: ^0.20.1
   ffi: ^2.1.0
   mutex: ^3.1.0
   crypto: ^3.0.6

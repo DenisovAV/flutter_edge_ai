@@ -34,7 +34,7 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: '>=0.20.1 <0.20.2'
+  litertlm_dart: '>=0.20.1+1 <0.20.2'
 ```
 
 The version is the upstream LiteRT-LM version this package is built from:
@@ -980,12 +980,19 @@ through this package, and iOS 27, where the framework takes another path (its
 device slice weak-links Core AI).
 
 On macOS a host `flutter test` (unit and widget tests, no `-d`) of an app with
-the define fails at the native-assets build: Flutter rewrites each library's
-install name to its absolute path, and Google's library has 64 bytes free in
-its header ("install_name_tool: … larger updated load commands do not fit").
-`flutter run`, `flutter build macos`, `flutter test integration_test/… -d
-macos` and plain Dart programs are not affected; run host tests without the
-define.
+the define fails at the native-assets build when the app's directory path is
+longer than 36 characters: Flutter rewrites each library's install name to its
+absolute path, `<app>/build/native_assets/macos/libLiteRtLmArtisan.dylib`, and
+Google's library has 64 bytes free in its header, which an install name longer
+than 87 characters does not fit ("install_name_tool: … larger updated load
+commands do not fit"). Flutter's fix, flutter/flutter#194802, keeps the install
+name when the new one does not fit; it is on Flutter's master since
+2026-11-16 and in no stable or beta release yet (stable 3.50.2, beta
+3.51.0-0.3.pre). Until it ships: keep the app's path short, run the tests with
+`dart test` where they need no Flutter, run them on Linux, or run them without
+the define (`gpu_artisan: false`). `flutter run`, `flutter build macos`,
+`flutter test integration_test/… -d macos` and plain Dart programs are not
+affected.
 
 `macos_companions`, read up to litertlm_dart 0.19.1+4, is obsolete and
 ignored, with a warning. A define under the old key, which 0.19.x still read

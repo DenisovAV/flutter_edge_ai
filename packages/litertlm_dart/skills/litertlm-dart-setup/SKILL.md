@@ -8,7 +8,7 @@ description: Use when adding litertlm_dart to a Flutter app or a plain Dart prog
 ## Rules
 
 1. Import `package:litertlm_dart/litertlm_dart.dart` only.
-2. Pin the upstream patch: `litertlm_dart: '>=0.20.1 <0.20.2'`. `dart pub add` writes `^0.20.1`, which for a 0.x version also takes later 0.20.x releases; those follow newer LiteRT-LM releases and may change the Dart API.
+2. Pin the upstream patch: `litertlm_dart: '>=0.20.1+1 <0.20.2'`. `dart pub add` writes `^0.20.1`, which for a 0.x version also takes later 0.20.x releases; those follow newer LiteRT-LM releases and may change the Dart API.
 3. The build hook downloads and bundles the native libraries for the target: nothing to install by hand on any platform, and no define for the CPU and the GPU except GPU_ARTISAN bundles (`*-gpu.litertlm`, `gpu_artisan: true`).
 4. Build options go under `hooks: user_defines: litertlm_dart:` in the pubspec of the app or program you build — the workspace root's if it is a workspace member.
 5. One `libLiteRtLm` per app: another package that bundles its own through a build hook leaves which build runs undefined.
@@ -18,7 +18,7 @@ description: Use when adding litertlm_dart to a Flutter app or a plain Dart prog
 
 ```yaml
 dependencies:
-  litertlm_dart: '>=0.20.1 <0.20.2'
+  litertlm_dart: '>=0.20.1+1 <0.20.2'
 ```
 
 | Release | Runs |

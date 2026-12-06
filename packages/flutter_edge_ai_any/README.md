@@ -269,11 +269,12 @@ needs for it:
     `p2p.multicastWarning`, `p2p.responder` and `p2p.driverError` (the
     most recent failure that stops discovery, of the possibility probe or
     of a session, since the last probe that said possible, which clears it
-    before every session, but not a failure written while it ran; a probe that finds no usable interface is such a
-    failure; multicast lock failures are in `p2p.multicastLock`
-    only, and a failure on one interface while another works, such as
-    Wi-Fi Direct's `p2p0`, is only logged) are fields of the native library's account
-    info, which the Dart API does not expose yet. All of them are
+    before every session, but not a failure written while it ran; a probe
+    that finds no usable interface is such a failure; multicast lock
+    failures are in `p2p.multicastLock` only, and a failure on one
+    interface while another works, such as Wi-Fi Direct's `p2p0`, is only
+    logged) are fields of the native library's account info, which the
+    Dart API does not expose yet. All of them are
     process-wide: every open account reads the same values. The
     discovery's failures and warnings also go to logcat under the tag
     `flutter_edge_ai_any`.

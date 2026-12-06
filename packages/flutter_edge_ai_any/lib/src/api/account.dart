@@ -629,7 +629,8 @@ final class AnySyncAccount {
     } on AnyShimException catch (s) {
       if (s.status != AnyShimStatus.notSynced) return null;
       unknown = true;
-    } catch (_) {
+    } on StateError {
+      // The runtime stopped (account closed or suspended in between).
       return null;
     }
     return AnySyncNotReadyException._(

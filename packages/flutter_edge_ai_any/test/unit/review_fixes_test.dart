@@ -473,6 +473,13 @@ void main() {
           ),
         );
       }
+      // A programming error in the lookup is not turned into a retryable
+      // NOT_SYNCED: it reaches the caller.
+      sdk.failSpaceStatus = () => TypeError();
+      await expectLater(
+        i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X'),
+        throwsA(isA<TypeError>()),
+      );
       sdk.failSpaceStatus = null;
     });
 

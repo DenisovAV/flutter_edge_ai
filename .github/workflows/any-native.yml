@@ -86,7 +86,7 @@ jobs:
 
       - name: Go tests
         if: matrix.test
-        run: go test -count=1 -skip '^(TestTwoDevicesOverLAN|TestForkOverLAN)$' ./...
+        run: go test -count=1 -skip '^(TestTwoDevicesOverLAN|TestForkOverLAN|TestTwoAccountsOverDnssd)$' ./...
 
       # The two-device sync test on its own, verbose, so the log says whether
       # it ran or was skipped (and why). Linux x86_64 must run it for real.
@@ -132,6 +132,22 @@ jobs:
           status=0
           go test -count=1 -v -tags anymdns -run '^(TestReadIfTableOnHost|TestMDNSProbeOnHost|TestRxSilenceWarning|TestMDNSDriverErrorInInfo|TestMDNSResponderOffInInfo|TestTwoDevicesOverLANWithMDNSDriver)$' . > "$RUNNER_TEMP/mdns_test.log" 2>&1 || status=$?
           grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(discovery_mdns|lan_mdns)_test\.go:' "$RUNNER_TEMP/mdns_test.log"
+          exit $status
+
+      # The Apple discovery backend (the dns_sd driver over mDNSResponder)
+      # on the macOS runner: register, browse, resolve, the probe, the
+      # bounds, and two accounts syncing over it. ANY_REQUIRE_LAN makes
+      # every dns_sd test fail instead of skipping when mDNSResponder does
+      # not serve the runner.
+      - name: Apple dns_sd discovery driver
+        if: matrix.target == 'macos_arm64'
+        env:
+          ANY_REQUIRE_LAN: '1'
+        run: |
+          set +o pipefail
+          status=0
+          go test -count=1 -v -run '^(TestDnssd.*|TestEvq.*|TestTwoAccountsOverDnssd|TestOpenRefusesBadServiceNameOnApple)$' . > "$RUNNER_TEMP/dnssd_test.log" 2>&1 || status=$?
+          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|discovery_darwin(_lan)?_test\.go:' "$RUNNER_TEMP/dnssd_test.log"
           exit $status
 
       - name: Build ${{ matrix.target }}

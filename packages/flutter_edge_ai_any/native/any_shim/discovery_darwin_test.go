@@ -261,14 +261,22 @@ func TestDnssdBrowserReports(t *testing.T) {
 	}
 }
 
-// requireDnssd skips with -short and checks mDNSResponder answers at all
-// (a probe of a random type): on CI, where a runner may block it, a
-// failure is a skip (as requireLANPeer), anywhere else a failure.
+// requireDnssd checks mDNSResponder answers at all (a probe of a random
+// type) and returns the type. What it does when the test cannot run is
+// dnssdTestGate's: with ANY_REQUIRE_LAN set (CI's macOS job), every
+// dns_sd test runs and fails rather than skips.
 func requireDnssd(t *testing.T) string {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("mDNSResponder")
+	required, ci := os.Getenv("ANY_REQUIRE_LAN") != "", os.Getenv("CI") != ""
+	gate := func(msg string, possible bool) {
+		switch dnssdTestGate(testing.Short(), ci, required, possible) {
+		case "skip":
+			t.Skip(msg)
+		case "fail":
+			t.Fatal(msg + " (ANY_REQUIRE_LAN is set: the dns_sd tests must run)")
+		}
 	}
+	gate("mDNSResponder (-short)", !testing.Short())
 	typ := randomServiceType()
 	if err := platformCheckServiceName(typ); err != nil {
 		t.Fatal(err)
@@ -276,14 +284,48 @@ func requireDnssd(t *testing.T) string {
 	release := probeTypeOpening(typ)
 	t.Cleanup(release)
 	if p := dnssdProbe(context.Background(), 9); p != sdkp2p.PossibilityPossible {
-		msg := fmt.Sprintf("dns_sd probe says %v (%v): mDNSResponder does not serve this process", p, platformDiscoveryInfo())
-		if os.Getenv("CI") != "" && os.Getenv("ANY_REQUIRE_LAN") == "" {
-			t.Skip(msg + "; skipped on CI")
-		}
-		t.Fatal(msg)
+		gate(fmt.Sprintf("dns_sd probe says %v (%v): mDNSResponder does not serve this process", p, platformDiscoveryInfo()), false)
 	}
 	t.Cleanup(func() { requireNoLiveRefs(t) })
 	return typ
+}
+
+// dnssdTestGate: "run", "skip" or "fail" for a dns_sd test. ANY_REQUIRE_LAN
+// (required) turns every skip into a failure; otherwise -short skips, and
+// a probe that is not possible skips on CI (a runner may block
+// mDNSResponder) and fails anywhere else.
+func dnssdTestGate(short, ci, required, possible bool) string {
+	switch {
+	case !short && possible:
+		return "run"
+	case required:
+		return "fail"
+	case short || ci:
+		return "skip"
+	}
+	return "fail"
+}
+
+func TestDnssdTestGate(t *testing.T) {
+	cases := []struct {
+		short, ci, required, possible bool
+		want                          string
+	}{
+		{false, false, false, true, "run"},
+		{false, true, true, true, "run"},
+		{true, false, false, true, "skip"},
+		{true, true, false, false, "skip"},
+		{true, true, true, true, "fail"},
+		{true, false, true, false, "fail"},
+		{false, true, false, false, "skip"},
+		{false, true, true, false, "fail"},
+		{false, false, false, false, "fail"},
+	}
+	for _, c := range cases {
+		if got := dnssdTestGate(c.short, c.ci, c.required, c.possible); got != c.want {
+			t.Errorf("gate(short %v, ci %v, required %v, possible %v) = %s, want %s", c.short, c.ci, c.required, c.possible, got, c.want)
+		}
+	}
 }
 
 func randomServiceType() string { return fmt.Sprintf("_fea%x._tcp", rand.Int31()) }

@@ -920,17 +920,23 @@ func (c *joinConn) JoinGroup(ifi Iface) error {
 func (c *joinConn) OpenWarning() error { return c.warn }
 
 // A join refused with EADDRINUSE means the socket is still a member (a
-// LeaveGroup that failed): the interface counts as joined. Any other join
-// error, an option that failed at open and a packet that cannot be built
-// reach Config.Error as well as the log.
+// LeaveGroup that failed): the interface counts as joined. Another join
+// error while an interface joined, and an option that failed at open, are
+// logged and do not reach Config.Error (discovery runs); a packet that
+// cannot be built reaches Config.Error as well as the log.
 func TestDriverReportsErrors(t *testing.T) {
 	n := newFakeNet()
 	a := n.host("A", wifi(3, "192.168.1.10"), fakeIface{iface(4, "eth0", "10.0.0.10"), "wired"})
 	var mu sync.Mutex
-	var errs []string
+	var errs, logs []string
 	cfg := Config{
 		Table:  a.table,
 		Timing: fastTiming(),
+		Logf: func(format string, args ...any) {
+			mu.Lock()
+			logs = append(logs, fmt.Sprintf(format, args...))
+			mu.Unlock()
+		},
 		Error: func(err error) {
 			mu.Lock()
 			errs = append(errs, err.Error())
@@ -966,9 +972,14 @@ func TestDriverReportsErrors(t *testing.T) {
 	if _, set, err = d.open(); err != nil || len(set.byIndex) != 1 {
 		t.Fatalf("open: %v %v", err, set)
 	}
-	e := strings.Join(got(), "\n")
-	if !strings.Contains(e, "join eth0 (#4)") || !strings.Contains(e, "multicast TTL 255") {
-		t.Fatalf("errors %q", e)
+	if e := got(); len(e) != 0 {
+		t.Fatalf("errors %v while wlan0 runs", e)
+	}
+	mu.Lock()
+	l := strings.Join(logs, "\n")
+	mu.Unlock()
+	if !strings.Contains(l, "join eth0 (#4)") || !strings.Contains(l, "multicast TTL 255") {
+		t.Fatalf("log %q", l)
 	}
 
 	// A peer id longer than a DNS label: the announcement cannot be built.
@@ -1238,4 +1249,148 @@ func TestBrowseBackoffResetsOnLost(t *testing.T) {
 	if len(qs) < 2 || qs[1].at.Sub(qs[0].at) > tm.QueryMin+2*tm.Tick {
 		t.Fatalf("PTR queries after the lost %v: backoff not reset", len(qs))
 	}
+}
+
+// sendConn is a fake socket whose sends fail on the interface indexes in
+// failOn (changeable while it runs).
+type sendConn struct {
+	*fakeConn
+	mu     sync.Mutex
+	failOn map[int]bool
+}
+
+func (c *sendConn) WriteTo(b []byte, ifi Iface, dst *net.UDPAddr) error {
+	c.mu.Lock()
+	fail := c.failOn[ifi.Index]
+	c.mu.Unlock()
+	if fail {
+		return os.NewSyscallError("sendmsg", syscall.ENETUNREACH)
+	}
+	return c.fakeConn.WriteTo(b, ifi, dst)
+}
+
+func (c *sendConn) fail(idx ...int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.failOn = map[int]bool{}
+	for _, i := range idx {
+		c.failOn[i] = true
+	}
+}
+
+// One interface (p2p0) failing every send while another works does not
+// stop discovery: it is logged once for that interface and error, not
+// reported through Config.Error (driverError). Sends failing on every
+// interface stop it, and are reported.
+func TestOneInterfaceFailingIsLoggedOnce(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"), fakeIface{iface(9, "p2p0", "192.168.49.1"), "direct"})
+	var mu sync.Mutex
+	var logs, errs []string
+	var conns []*sendConn
+	cfg := Config{
+		Table:  a.table,
+		Timing: fastTiming(),
+		Open: func() (PacketConn, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			c := &sendConn{fakeConn: a.open(Port), failOn: map[int]bool{9: true}}
+			conns = append(conns, c)
+			return c, nil
+		},
+		Logf: func(format string, args ...any) {
+			mu.Lock()
+			logs = append(logs, fmt.Sprintf(format, args...))
+			mu.Unlock()
+		},
+		Error: func(err error) {
+			mu.Lock()
+			errs = append(errs, err.Error())
+			mu.Unlock()
+		},
+	}
+	count := func(sub string) (nl, ne int) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, l := range logs {
+			if strings.Contains(l, sub) {
+				nl++
+			}
+		}
+		for _, e := range errs {
+			if strings.Contains(e, sub) {
+				ne++
+			}
+		}
+		return nl, ne
+	}
+	d := newDriver(cfg)
+	run(t, func(ctx context.Context) error { return d.Announce(ctx, "peerA", svcType, 4242) })
+	var w watch
+	run(t, func(ctx context.Context) error { return d.Browse(ctx, svcType, w.found, w.lost) })
+	time.Sleep(400 * time.Millisecond) // announcements, queries, answers on both
+	if nl, ne := count("p2p0"); nl != 2 || ne != 0 {
+		// One line per socket (the responder's and the browser's).
+		t.Fatalf("p2p0 failing: %d log lines, %d errors; want 2 and 0: %v %v", nl, ne, logs, errs)
+	}
+	if len(n.sentBy("A", func(s sent) bool { return s.link == "lan" })) == 0 {
+		t.Fatal("nothing sent on wlan0")
+	}
+
+	// Every interface fails (the browser's queries go on): discovery is
+	// stopped, and that is reported, still logged once per socket.
+	mu.Lock()
+	for _, c := range conns {
+		c.fail(3, 9)
+	}
+	mu.Unlock()
+	waitFor(t, "the failure reported", time.Second, func() bool { _, ne := count("wlan0"); return ne > 0 })
+	time.Sleep(200 * time.Millisecond)
+	nl, _ := count("wlan0")
+	if nl < 1 || nl > 2 {
+		t.Fatalf("wlan0: %d log lines for one error text on two sockets", nl)
+	}
+
+	// wlan0 works again, then fails again: logged again (a success ends
+	// the failure), and reported only once it fails with p2p0 again.
+	mu.Lock()
+	for _, c := range conns {
+		c.fail(9)
+	}
+	mu.Unlock()
+	time.Sleep(300 * time.Millisecond)
+	_, ne := count("wlan0")
+	mu.Lock()
+	for _, c := range conns {
+		c.fail(3, 9)
+	}
+	mu.Unlock()
+	waitFor(t, "logged again", time.Second, func() bool { n, _ := count("wlan0"); return n > nl })
+	waitFor(t, "reported again", time.Second, func() bool { _, e := count("wlan0"); return e > ne })
+}
+
+// A change that leaves a socket no interface joined (the only one went,
+// the new one refuses the join) stops discovery: reported.
+func TestNoInterfaceLeftIsReported(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	var mu sync.Mutex
+	var errs []string
+	d := newDriver(Config{
+		Table:  a.table,
+		Timing: fastTiming(),
+		Open: func() (PacketConn, error) {
+			return &joinConn{fakeConn: a.open(Port), joinErr: map[int]error{7: os.NewSyscallError("setsockopt", syscall.ENODEV)}}, nil
+		},
+		Error: func(err error) { mu.Lock(); errs = append(errs, err.Error()); mu.Unlock() },
+	})
+	var w watch
+	run(t, func(ctx context.Context) error { return d.Browse(ctx, svcType, w.found, w.lost) })
+	time.Sleep(50 * time.Millisecond)
+	a.setIfaces(fakeIface{iface(7, "eth1", "10.0.0.10"), "wired"})
+	waitFor(t, "the failure reported", time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.ContainsFunc(errs, func(e string) bool { return strings.Contains(e, "join eth1 (#7)") })
+	})
 }

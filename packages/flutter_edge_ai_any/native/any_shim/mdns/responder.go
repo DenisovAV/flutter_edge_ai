@@ -98,7 +98,7 @@ func (d *Driver) Announce(ctx context.Context, peerId, serviceType string, port 
 				d.fail(fmt.Errorf("announcement of %s on %s: %w", s.instance, f.Name, err))
 				continue
 			}
-			_ = d.send(c, b, []Iface{f}, GroupAddr())
+			_ = d.send(c, set, b, []Iface{f}, GroupAddr())
 		}
 		clear(byes)
 	}
@@ -110,7 +110,7 @@ func (d *Driver) Announce(ctx context.Context, peerId, serviceType string, port 
 				d.fail(fmt.Errorf("goodbye of %s on %s: %w", s.instance, f.Name, err))
 				continue
 			}
-			_ = d.send(c, b, []Iface{f}, GroupAddr())
+			_ = d.send(c, set, b, []Iface{f}, GroupAddr())
 		}
 	}
 
@@ -215,7 +215,7 @@ func (d *Driver) answer(c PacketConn, set *ifaceSet, s service, p packet) {
 			d.fail(fmt.Errorf("answer for %s on %s: %w", s.instance, f.Name, err))
 			continue
 		}
-		_ = d.send(c, b, []Iface{f}, dst)
+		_ = d.send(c, set, b, []Iface{f}, dst)
 	}
 }
 

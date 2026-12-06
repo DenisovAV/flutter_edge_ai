@@ -81,9 +81,13 @@ type Config struct {
 	Stats *Stats
 	// Logf, when set, receives one line per notable event.
 	Logf func(format string, args ...any)
-	// Error, when set, receives every failure the driver works around:
-	// the interface table, a socket option, a join or leave, a send, a
-	// packet it could not build (each is logged through Logf too). The
+	// Error, when set, receives the failures that stop discovery while
+	// Browse and Announce run: a send that fails on every interface of
+	// its socket, a packet it cannot build, no interface of a socket left
+	// joined after a change (each is logged through Logf too). A failure
+	// on one interface while another works (a send, a join, a leave), a
+	// socket option and a re-read of the interface table are logged only,
+	// once per interface and error text (again after a success). The
 	// errors Browse and Announce end with are returned, not passed here.
 	Error func(err error)
 	// Responder, when set, is told by each Announce when it stops and
@@ -298,6 +302,34 @@ func (r *reader) stop() {
 type ifaceSet struct {
 	byIndex map[int]Iface
 	own     map[string]bool // every IPv4 of the last table
+	// warned is the error last logged for an interface index (a send, a
+	// join or a leave that failed), until a send or a join there works;
+	// a joined interface listed here is failing its sends.
+	warned map[int]string
+	// tableErr is the table read error last logged.
+	tableErr string
+}
+
+func newIfaceSet() *ifaceSet {
+	return &ifaceSet{byIndex: map[int]Iface{}, warned: map[int]string{}}
+}
+
+// warn logs a failure on one interface once per error text.
+func (s *ifaceSet) warn(d *Driver, idx int, err error) {
+	if s.warned[idx] != err.Error() {
+		s.warned[idx] = err.Error()
+		d.logf("mdns: %v", err)
+	}
+}
+
+// allFailing says whether every joined interface's last send failed.
+func (s *ifaceSet) allFailing() bool {
+	for idx := range s.byIndex {
+		if _, bad := s.warned[idx]; !bad {
+			return false
+		}
+	}
+	return len(s.byIndex) > 0
 }
 
 // ifaceChange is a row whose addresses or prefixes changed: the row it
@@ -331,7 +363,9 @@ func (s *ifaceSet) update(c PacketConn, table []Iface, d *Driver) (df ifaceDiff,
 		if !ok {
 			df.removed = append(df.removed, old)
 			if err := c.LeaveGroup(old); err != nil {
-				d.fail(fmt.Errorf("leave %s (#%d): %w", old.Name, old.Index, err))
+				s.warn(d, idx, fmt.Errorf("leave %s (#%d): %w", old.Name, old.Index, err))
+			} else {
+				delete(s.warned, idx)
 			}
 			delete(s.byIndex, idx)
 			continue
@@ -351,14 +385,17 @@ func (s *ifaceSet) update(c PacketConn, table []Iface, d *Driver) (df ifaceDiff,
 				// earlier, or an index that came back. Joined, then.
 				d.logf("mdns: join %s (#%d): already a member", nf.Name, nf.Index)
 			} else {
+				// Logged; it stops discovery only when no interface is
+				// left joined, which the caller decides.
 				err = fmt.Errorf("join %s (#%d): %w", nf.Name, nf.Index, err)
-				d.fail(err)
+				s.warn(d, idx, err)
 				if joinErr == nil {
 					joinErr = err
 				}
 				continue
 			}
 		}
+		delete(s.warned, idx)
 		s.byIndex[idx] = nf
 		df.added = append(df.added, nf)
 	}
@@ -404,9 +441,9 @@ func (d *Driver) open() (PacketConn, *ifaceSet, error) {
 		return nil, nil, err
 	}
 	if w, ok := c.(interface{ OpenWarning() error }); ok && w.OpenWarning() != nil {
-		d.fail(w.OpenWarning())
+		d.logf("mdns: %v", w.OpenWarning()) // an option: discovery runs without it
 	}
-	set := &ifaceSet{byIndex: map[int]Iface{}}
+	set := newIfaceSet()
 	_, jerr := set.update(c, table, d)
 	if len(set.byIndex) == 0 {
 		c.Close()
@@ -431,9 +468,9 @@ func (d *Driver) openLegacy() (PacketConn, *ifaceSet, error) {
 		return nil, nil, err
 	}
 	if w, ok := c.(interface{ OpenWarning() error }); ok && w.OpenWarning() != nil {
-		d.fail(w.OpenWarning())
+		d.logf("mdns: %v", w.OpenWarning())
 	}
-	set := &ifaceSet{byIndex: map[int]Iface{}}
+	set := newIfaceSet()
 	_, _ = set.update(noGroup{c}, table, d)
 	return c, set, nil
 }
@@ -448,25 +485,45 @@ func (noGroup) LeaveGroup(Iface) error { return nil }
 // ErrNoInterfaces means the table has no usable interface.
 var ErrNoInterfaces = errors.New("no usable multicast interface with IPv4")
 
-// poll re-reads the table into set and returns what changed.
+// poll re-reads the table into set and returns what changed. A table that
+// cannot be read keeps the interfaces as they were (logged once per
+// text); a change that leaves no interface joined after a join failed
+// stops discovery and is reported.
 func (d *Driver) poll(c PacketConn, set *ifaceSet) ifaceDiff {
 	table, err := d.cfg.Table()
 	if err != nil {
-		d.fail(fmt.Errorf("interface table: %w", err))
+		if err.Error() != set.tableErr {
+			set.tableErr = err.Error()
+			d.logf("mdns: interface table: %v", err)
+		}
 		return ifaceDiff{}
 	}
-	df, _ := set.update(c, table, d)
+	set.tableErr = ""
+	df, jerr := set.update(c, table, d)
+	if jerr != nil && len(set.byIndex) == 0 {
+		d.fail(jerr)
+	}
 	return df
 }
 
-func (d *Driver) send(c PacketConn, b []byte, ifaces []Iface, dst *net.UDPAddr) error {
+// send writes b out of each interface. A failure is logged once per
+// interface and error text; it is reported through Config.Error only when
+// every interface of the socket is failing its sends (discovery stopped).
+func (d *Driver) send(c PacketConn, set *ifaceSet, b []byte, ifaces []Iface, dst *net.UDPAddr) error {
 	var first error
 	for _, f := range ifaces {
-		if err := c.WriteTo(b, f, dst); err != nil {
-			d.fail(fmt.Errorf("send on %s (#%d): %w", f.Name, f.Index, err))
-			if first == nil {
-				first = err
-			}
+		err := c.WriteTo(b, f, dst)
+		if err == nil {
+			delete(set.warned, f.Index)
+			continue
+		}
+		err = fmt.Errorf("send on %s (#%d): %w", f.Name, f.Index, err)
+		set.warn(d, f.Index, err)
+		if set.allFailing() && d.cfg.Error != nil {
+			d.cfg.Error(err)
+		}
+		if first == nil {
+			first = err
 		}
 	}
 	return first

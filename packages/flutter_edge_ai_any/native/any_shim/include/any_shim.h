@@ -241,10 +241,15 @@ void any_shim_account_release(uintptr_t account);
  *   driverError    process-wide. iOS, macOS: the last dns_sd error, or
  *                  why the last probe did not see its own instance,
  *                  cleared by a successful registration. Android: the last
- *                  error of the possibility probe or of the session it
- *                  started (sockets, joins, sends, the interface table,
- *                  the multicast lock), cleared by a probe without one
- *                  (the SDK probes before every session)
+ *                  failure that stops discovery: of the possibility probe,
+ *                  a session that ends with an error, sends failing on
+ *                  every interface, no interface left joined, a packet
+ *                  that cannot be built, the multicast lock (cleared when
+ *                  a retry of the lock goes through). A failure on one
+ *                  interface while another works (p2p0, ap0) is not one:
+ *                  it goes to logcat once per interface and error text.
+ *                  Cleared by a probe without an error (the SDK probes
+ *                  before every session)
  *   dropped        iOS, macOS, process-wide: the instances and addresses
  *                  a browse refused or evicted for its bounds (64
  *                  instances, 8 per host, 8 addresses each)

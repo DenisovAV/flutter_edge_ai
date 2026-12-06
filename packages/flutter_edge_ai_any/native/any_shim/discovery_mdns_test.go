@@ -263,8 +263,9 @@ func waitInfo(t *testing.T, what string, ok func() bool) {
 }
 
 // info().p2p.driverError holds the last error of the probe or the session
-// it started, process-wide: a failed probe, a session that ends with an
-// error, a join that fails on one interface, a multicast lock that fails.
+// it started that stops discovery, process-wide: a failed probe, a session
+// that ends with an error, a multicast lock that fails; not a join that
+// fails on one interface while another runs.
 // A probe without an error (the start of the next session) clears it.
 func TestMDNSDriverErrorInInfo(t *testing.T) {
 	tableErr := func() ([]mdns.Iface, error) { return nil, errors.New("getifaddrs: no buffer space") }
@@ -300,8 +301,9 @@ func TestMDNSDriverErrorInInfo(t *testing.T) {
 		t.Fatalf("driverError %q", e)
 	}
 
-	// A join that fails on one of two interfaces: the session runs, the
-	// error is there.
+	// A join that fails on one of two interfaces: the session runs on the
+	// other, so it is only logged; driverError is for what stops
+	// discovery.
 	clearMDNSError()
 	mdnsIO.table = usableTable
 	mdnsIO.group = func() (mdns.PacketConn, error) {
@@ -314,7 +316,10 @@ func TestMDNSDriverErrorInInfo(t *testing.T) {
 	go func() {
 		done <- newMDNSDriver().Browse(ctx, "_any._tcp", func(sdkp2p.DiscoveredPeer) {}, func(string) {})
 	}()
-	waitInfo(t, "the join error", func() bool { return strings.Contains(driverError(), "join eth0 (#4)") })
+	time.Sleep(50 * time.Millisecond)
+	if e := driverError(); e != "" {
+		t.Fatalf("driverError %q for one interface's join while another runs", e)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("browse ended with %v", err)

@@ -257,8 +257,10 @@ needs for it:
     it once it is free.
   - `p2p.discovery`, `p2p.multicastLock`, `p2p.rxFromOthers`,
     `p2p.multicastWarning`, `p2p.responder` and `p2p.driverError` (the last
-    error of the possibility probe or of the session it started, cleared
-    by a probe without one) are fields of the native library's account
+    failure that stops discovery, of the possibility probe or of the
+    session it started, cleared by a probe without one; a failure on one
+    interface while another works, such as Wi-Fi Direct's `p2p0`, is only
+    logged) are fields of the native library's account
     info, which the Dart API does not expose yet. All of them are
     process-wide: every open account reads the same values. The
     discovery's failures and warnings also go to logcat under the tag

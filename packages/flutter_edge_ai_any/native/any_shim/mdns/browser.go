@@ -118,7 +118,7 @@ func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peer
 			d.fail(fmt.Errorf("query for %s: %w", name, err))
 			return
 		}
-		_ = d.send(c, b, set.list(), GroupAddr())
+		_ = d.send(c, set, b, set.list(), GroupAddr())
 	}
 	// restart looks for peers from the start: a new network, a peer lost,
 	// or the group socket back.

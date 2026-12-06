@@ -55,7 +55,7 @@ func (d *Driver) Announce(ctx context.Context, peerId, serviceType string, port 
 		}
 	}
 	defer setOff(false)
-	c, set, err := d.open()
+	c, set, err := d.open(nil)
 	for errors.Is(err, syscall.EADDRINUSE) {
 		setOff(true)
 		select {
@@ -63,7 +63,7 @@ func (d *Driver) Announce(ctx context.Context, peerId, serviceType string, port 
 			return nil
 		case <-time.After(d.cfg.Timing.Poll):
 		}
-		c, set, err = d.open()
+		c, set, err = d.open(nil)
 	}
 	if err != nil {
 		return err

@@ -84,11 +84,13 @@ type Config struct {
 	// Error, when set, receives the failures that stop discovery while
 	// Browse and Announce run: a send that fails on every interface of
 	// its socket, a packet it cannot build, no interface of a socket left
-	// joined after a change (each is logged through Logf too). A failure
-	// on one interface while another works (a send, a join, a leave), a
-	// socket option and a re-read of the interface table are logged only,
-	// once per interface and error text (again after a success). The
-	// errors Browse and Announce end with are returned, not passed here.
+	// joined after a change (each is logged through Logf too). One that
+	// lasts is passed here each time it is met (every Poll for the last)
+	// and logged once per text. A failure on one interface while another
+	// works (a send, a join, a leave), a socket option and a re-read of
+	// the interface table are logged only, once per interface and error
+	// text (again after a success). The errors Browse and Announce end
+	// with are returned, not passed here.
 	Error func(err error)
 	// Responder, when set, is told by each Announce when it stops and
 	// starts answering, in pairs: ErrPortHeld once when port 5353 is found
@@ -315,6 +317,12 @@ type ifaceSet struct {
 	warned map[int]string
 	// tableErr is the table read error last logged.
 	tableErr string
+	// stopped is the failure last logged for leaving no interface joined,
+	// until one is joined again.
+	stopped string
+	// opened is the socket option warning last logged by an open into
+	// this set (a set kept across tries of port 5353 logs it once).
+	opened string
 }
 
 func newIfaceSet() *ifaceSet {
@@ -434,8 +442,10 @@ func (s *ifaceSet) isOwn(src *net.UDPAddr) bool {
 }
 
 // open opens a group socket and joins every usable interface. It fails when
-// no interface could be joined.
-func (d *Driver) open() (PacketConn, *ifaceSet, error) {
+// no interface could be joined. set is the set to join into, nil for a
+// new one: one kept across failed tries (the browser trying port 5353
+// again every Poll) logs each join failure and option warning once.
+func (d *Driver) open(set *ifaceSet) (PacketConn, *ifaceSet, error) {
 	table, err := d.cfg.Table()
 	if err != nil {
 		return nil, nil, fmt.Errorf("interface table: %w", err)
@@ -447,10 +457,13 @@ func (d *Driver) open() (PacketConn, *ifaceSet, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if w, ok := c.(interface{ OpenWarning() error }); ok && w.OpenWarning() != nil {
+	if set == nil {
+		set = newIfaceSet()
+	}
+	if w, ok := c.(interface{ OpenWarning() error }); ok && w.OpenWarning() != nil && w.OpenWarning().Error() != set.opened {
+		set.opened = w.OpenWarning().Error()
 		d.logf("mdns: %v", w.OpenWarning()) // an option: discovery runs without it
 	}
-	set := newIfaceSet()
 	_, jerr := set.update(c, table, d)
 	if len(set.byIndex) == 0 {
 		c.Close()
@@ -495,7 +508,9 @@ var ErrNoInterfaces = errors.New("no usable multicast interface with IPv4")
 // poll re-reads the table into set and returns what changed. A table that
 // cannot be read keeps the interfaces as they were (logged once per
 // text); a change that leaves no interface joined after a join failed
-// stops discovery and is reported.
+// stops discovery: reported through Config.Error on every poll it lasts
+// (so the failure is not lost when the error is cleared meanwhile),
+// logged once per text until an interface is joined again.
 func (d *Driver) poll(c PacketConn, set *ifaceSet) ifaceDiff {
 	table, err := d.cfg.Table()
 	if err != nil {
@@ -507,8 +522,16 @@ func (d *Driver) poll(c PacketConn, set *ifaceSet) ifaceDiff {
 	}
 	set.tableErr = ""
 	df, jerr := set.update(c, table, d)
-	if jerr != nil && len(set.byIndex) == 0 {
-		d.fail(jerr)
+	if len(set.byIndex) > 0 {
+		set.stopped = ""
+	} else if jerr != nil {
+		if jerr.Error() != set.stopped {
+			set.stopped = jerr.Error()
+			d.logf("mdns: no interface joined: %v", jerr)
+		}
+		if d.cfg.Error != nil {
+			d.cfg.Error(jerr)
+		}
 	}
 	return df
 }

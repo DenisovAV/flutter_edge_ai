@@ -971,7 +971,7 @@ func TestDriverReportsErrors(t *testing.T) {
 		return &joinConn{fakeConn: a.open(Port), joinErr: map[int]error{3: inUse}}, nil
 	}
 	d := newDriver(cfg)
-	_, set, err := d.open()
+	_, set, err := d.open(nil)
 	if err != nil {
 		t.Fatalf("open with an EADDRINUSE join: %v", err)
 	}
@@ -987,7 +987,7 @@ func TestDriverReportsErrors(t *testing.T) {
 			warn: errors.New("multicast TTL 255: no")}, nil
 	}
 	d = newDriver(cfg)
-	if _, set, err = d.open(); err != nil || len(set.byIndex) != 1 {
+	if _, set, err = d.open(nil); err != nil || len(set.byIndex) != 1 {
 		t.Fatalf("open: %v %v", err, set)
 	}
 	if e := got(); len(e) != 0 {
@@ -1411,4 +1411,123 @@ func TestNoInterfaceLeftIsReported(t *testing.T) {
 		defer mu.Unlock()
 		return slices.ContainsFunc(errs, func(e string) bool { return strings.Contains(e, "join eth1 (#7)") })
 	})
+}
+
+// logBook collects a driver's log lines and reported errors.
+type logBook struct {
+	mu         sync.Mutex
+	logs, errs []string
+}
+
+func (b *logBook) logf(format string, args ...any) {
+	b.mu.Lock()
+	b.logs = append(b.logs, fmt.Sprintf(format, args...))
+	b.mu.Unlock()
+}
+
+func (b *logBook) err(err error) {
+	b.mu.Lock()
+	b.errs = append(b.errs, err.Error())
+	b.mu.Unlock()
+}
+
+// count is the number of log lines and of errors that contain sub.
+func (b *logBook) count(sub string) (nl, ne int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, l := range b.logs {
+		if strings.Contains(l, sub) {
+			nl++
+		}
+	}
+	for _, e := range b.errs {
+		if strings.Contains(e, sub) {
+			ne++
+		}
+	}
+	return nl, ne
+}
+
+// A failure that repeats on every Poll is logged once per text, not once
+// per Poll: no interface left joined (still reported through Config.Error
+// on every Poll, so driverError comes back after a clear), and, while
+// browsing only, port 5353 tried again with a socket that joins nothing
+// and carries an option warning. Announce waiting for the held port logs
+// nothing per retry.
+func TestRepeatedFailuresLoggedOnce(t *testing.T) {
+	const polls = 12
+	enodev := os.NewSyscallError("setsockopt", syscall.ENODEV)
+
+	// No interface left joined: the only one went, the new one refuses.
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	var la logBook
+	d := newDriver(Config{
+		Table:  a.table,
+		Timing: fastTiming(),
+		Open: func() (PacketConn, error) {
+			return &joinConn{fakeConn: a.open(Port), joinErr: map[int]error{7: enodev}}, nil
+		},
+		Logf:  la.logf,
+		Error: la.err,
+	})
+	run(t, func(ctx context.Context) error {
+		return d.Browse(ctx, svcType, func(string, []string) {}, func(string) {})
+	})
+	time.Sleep(50 * time.Millisecond)
+	a.setIfaces(fakeIface{iface(7, "eth1", "10.0.0.10"), "wired"})
+	time.Sleep(polls * fastTiming().Poll)
+	if nl, ne := la.count("join eth1 (#7)"); nl > 2 || ne < 2 {
+		t.Fatalf("no interface left over %d polls: %d log lines (want at most 2), %d errors (want one per poll): %v",
+			polls, nl, ne, la.logs)
+	}
+
+	// Browsing only; port 5353 then opens, but its socket joins nothing.
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	inUse := &net.OpError{Op: "listen", Net: "udp4", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)}
+	var mu sync.Mutex
+	held := true
+	var lb logBook
+	d = newDriver(Config{
+		Table:         b.table,
+		Timing:        fastTiming(),
+		OpenEphemeral: b.ephemeral(),
+		Open: func() (PacketConn, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if held {
+				return nil, inUse
+			}
+			return &joinConn{fakeConn: b.open(Port), joinErr: map[int]error{5: enodev}, warn: errors.New("multicast TTL 255: no")}, nil
+		},
+		Logf:  lb.logf,
+		Error: lb.err,
+	})
+	stopAnn := run(t, func(ctx context.Context) error { return d.Announce(ctx, "peerB", svcType, 1) })
+	run(t, func(ctx context.Context) error {
+		return d.Browse(ctx, svcType, func(string, []string) {}, func(string) {})
+	})
+	time.Sleep(polls * fastTiming().Poll)
+	lb.mu.Lock()
+	heldLogs := append([]string(nil), lb.logs...)
+	lb.mu.Unlock()
+	if len(heldLogs) != 1 || !strings.Contains(heldLogs[0], "browsing from an ephemeral port") {
+		t.Fatalf("port held over %d polls: log %v, want the one browse-only line", polls, heldLogs)
+	}
+	if err := stopAnn(); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	held = false
+	mu.Unlock()
+	time.Sleep(polls * fastTiming().Poll)
+	// Each once: the try that failed, the interface's join, the option.
+	for _, sub := range []string{"port 5353 again: join wlan0 (#5)", "mdns: join wlan0 (#5)", "multicast TTL 255"} {
+		if nl, _ := lb.count(sub); nl != 1 {
+			t.Fatalf("%q: %d log lines over %d polls, want 1: %v", sub, nl, polls, lb.logs)
+		}
+	}
+	if s := d.cfg.Stats.BrowseOnly(); s != 1 {
+		t.Fatalf("BrowseOnly %d", s)
+	}
 }

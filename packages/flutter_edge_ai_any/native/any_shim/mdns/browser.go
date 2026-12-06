@@ -78,7 +78,7 @@ type browseState struct {
 // found so dial this device, and the far side learns its address from the
 // connection, so one-way discovery still pairs the two.
 func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peerId string, addrs []string), lost func(peerId string)) error {
-	c, set, err := d.open()
+	c, set, err := d.open(nil)
 	jc := c // the socket whose memberships follow the table
 	legacy := false
 	if errors.Is(err, syscall.EADDRINUSE) && d.cfg.OpenEphemeral != nil {
@@ -127,15 +127,25 @@ func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peer
 		nextQuery = time.Now()
 	}
 	// regroup tries port 5353 again while browsing only, and moves back to
-	// the group socket once it is free, keeping what is held.
+	// the group socket once it is free, keeping what is held. A failure
+	// that repeats every Poll is logged once per text: the tries share
+	// one set (pend), which logs its join failures and option warning
+	// once, and regroupErr is the failure last logged.
+	var pend *ifaceSet
+	regroupErr := ""
 	regroup := func() {
-		gc, gset, err := d.open()
+		if pend == nil {
+			pend = newIfaceSet()
+		}
+		gc, gset, err := d.open(pend)
 		if err != nil {
-			if !errors.Is(err, syscall.EADDRINUSE) {
+			if !errors.Is(err, syscall.EADDRINUSE) && err.Error() != regroupErr {
+				regroupErr = err.Error()
 				d.logf("mdns: port 5353 again: %v; still browsing from an ephemeral port", err)
 			}
 			return
 		}
+		pend = nil
 		d.logf("mdns: port 5353 is free again: browsing from it")
 		r.stop()
 		c, set, jc, legacy = gc, gset, gc, false

@@ -27,6 +27,7 @@ import 'package:mutex/mutex.dart';
 
 import '../reported_engine_turn.dart';
 import 'core_hints.dart';
+import 'session_media.dart';
 import 'turn_errors.dart';
 import 'user_message.dart';
 
@@ -668,30 +669,20 @@ class LiteRtLmWebSession extends InferenceModelSession
     if (_isClosed) throw StateError('Session is closed');
   }
 
-  /// The error for an image or audio message a session cannot send: its
-  /// engine loaded no such encoder. Dropping the bytes instead would let the
-  /// model answer about media it never received.
-  static UnsupportedError _unsupportedMedia(Message message) {
-    final kinds = [
-      if (message.hasImage) 'image',
-      if (message.hasAudio) 'audio',
-    ].join(' and ');
-    return UnsupportedError(
-      'This web .litertlm model was loaded without $kinds input: load it with '
-      '${[if (message.hasImage) 'supportImage: true', if (message.hasAudio) 'supportAudio: true'].join(' and ')} '
-      'to send it.',
-    );
-  }
-
   /// Stages [message] for the next generation. Throws [UnsupportedError] for
   /// a message with an image or audio, before anything is staged, so the
   /// rejected message leaves the next turn unchanged.
   @override
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
-    if ((message.hasImage && !supportImage) ||
-        (message.hasAudio && !supportAudio)) {
-      throw _unsupportedMedia(message);
+    if (sessionMediaRefusal(
+          message,
+          supportImage: supportImage,
+          supportAudio: supportAudio,
+          web: true,
+        )
+        case final refusal?) {
+      throw refusal;
     }
     final prompt = message.transformToChatPrompt(
       type: modelType,

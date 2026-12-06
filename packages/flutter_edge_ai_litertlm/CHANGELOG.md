@@ -1,6 +1,7 @@
 ## 1.23.1
 - Takes any `litertlm_dart` 0.20.x from 0.20.1+1 (`^0.20.1+1`) instead of exactly 0.20.1.
 - Native: a session asking for images or audio the model loaded no encoder for is refused before sending.
+- Native: an image or audio on a session without `supportImage`/`supportAudio` throws, as on web.
 - Web: no sampler warning; each session gets its own sampler on `@litert-lm/core` 0.20.0.
 
 ## 1.23.0

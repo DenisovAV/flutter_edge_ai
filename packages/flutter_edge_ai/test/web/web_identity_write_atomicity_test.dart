@@ -327,6 +327,7 @@ void main() {
   test(
     'delayed older web persistence cannot overwrite a rapid switch',
     () async {
+      await ServiceRegistry.initialize();
       final persistence = _DelayedEmbeddingIdentityPersistence();
       final firstManager = WebModelManager(
         activeEmbeddingIdentityPersistence: persistence,
@@ -355,6 +356,7 @@ void main() {
   test(
     'throwing atomic write reloads cache and poisons every web manager',
     () async {
+      await ServiceRegistry.initialize();
       final backing = _EmbeddingIdentityPersistenceBacking();
       final persistence = _ScriptedEmbeddingIdentityPersistence(
         backing,
@@ -405,6 +407,7 @@ void main() {
   for (final failureMode in _EmbeddingIdentityWriteFailure.values) {
     test('superseded durable A plus ${failureMode.name} B fails closed on web '
         'and a fresh coordinator restores only A', () async {
+      await ServiceRegistry.initialize();
       final backing = _EmbeddingIdentityPersistenceBacking();
       final persistence = _ScriptedEmbeddingIdentityPersistence(
         backing,
@@ -445,6 +448,8 @@ void main() {
         throwsA(isA<ActiveEmbeddingIdentityPersistenceException>()),
       );
 
+      // A page reload: a registry of its own.
+      ServiceRegistry.reset();
       await ServiceRegistry.initialize(
         modelRepository: _AlwaysInstalledModelRepository(),
       );
@@ -582,6 +587,7 @@ void main() {
   test(
     'a delayed old web manager cannot resurrect identity after clear',
     () async {
+      await ServiceRegistry.initialize();
       final persistence = _DelayedEmbeddingIdentityPersistence();
       final oldManager = WebModelManager(
         activeEmbeddingIdentityPersistence: persistence,
@@ -630,6 +636,7 @@ void main() {
   test(
     'committed web activation invalidates another manager stale spec',
     () async {
+      await ServiceRegistry.initialize();
       final persistence = _MemoryEmbeddingIdentityPersistence();
       final firstManager = WebModelManager(
         activeEmbeddingIdentityPersistence: persistence,
@@ -649,6 +656,7 @@ void main() {
   );
 
   test('a rejected web atomic write does not activate the embedder', () async {
+    await ServiceRegistry.initialize();
     final persistence = _RejectedEmbeddingIdentityPersistence();
     final manager = WebModelManager(
       activeEmbeddingIdentityPersistence: persistence,
@@ -670,6 +678,7 @@ void main() {
   test(
     'web reload failure poisons shared persistence and fails closed',
     () async {
+      await ServiceRegistry.initialize();
       final persistence = _RejectedEmbeddingIdentityPersistence(
         reloadFails: true,
       );

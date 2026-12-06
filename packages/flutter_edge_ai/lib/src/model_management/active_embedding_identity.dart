@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/no_active_model_error.dart';
+import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
@@ -514,7 +516,9 @@ final class SharedPreferencesActiveEmbeddingIdentityPersistence
   }
 }
 
-/// Serializes active-identity replacement so a slower old write cannot win.
+/// Serializes active-identity replacement so a slower old write cannot win:
+/// each write is a step of the registry's lifecycle lane, or part of the
+/// step it is enqueued from (an activation, an uninstall).
 final class ActiveEmbeddingIdentityCoordinator {
   ActiveEmbeddingIdentityCoordinator(this._persistence);
 
@@ -539,7 +543,8 @@ final class ActiveEmbeddingIdentityCoordinator {
   _sharedByPersistence = Map.identity();
 
   final ActiveEmbeddingIdentityPersistence _persistence;
-  Future<void> _writeTail = Future<void>.value();
+
+  static LifecycleLane get _lane => ServiceRegistry.instance.lifecycleLane;
   int _generation = 0;
   ActiveEmbeddingIdentityPersistenceException? _poisonedBy;
   final List<WeakReference<ActiveEmbeddingIdentityObserver>> _observers = [];
@@ -598,12 +603,11 @@ final class ActiveEmbeddingIdentityCoordinator {
   }
 
   Future<ActiveEmbeddingIdentityReadLease> readLease() async {
-    try {
-      await _writeTail;
-    } catch (_) {
-      // The structured failure is rethrown below from coordinator poison so
-      // no manager in this isolate can trust a possibly mutated cache.
-    }
+    // After every write enqueued before; from inside a step, the writes it
+    // enqueued have run as part of it. A failed write is rethrown below from
+    // coordinator poison so no manager in this isolate can trust a possibly
+    // mutated cache.
+    if (!LifecycleLane.inStep) await _lane.idle;
     if (_poisonedBy != null) _throwPoisoned();
     final generation = _generation;
     final encodedRecord = await _persistence.read();
@@ -629,13 +633,7 @@ final class ActiveEmbeddingIdentityCoordinator {
     _rejectedActiveEmbeddingIdentity = null;
     final generation = ++_generation;
     _notifyEnqueued(generation);
-    final previous = _writeTail;
-    final operation = () async {
-      try {
-        await previous;
-      } catch (_) {
-        // A failed older write must not poison later replacements.
-      }
+    final operation = _lane.runOrJoin(() async {
       if (_poisonedBy != null) _throwPoisoned();
       if (generation != _generation) return false;
       late final bool stored;
@@ -650,11 +648,7 @@ final class ActiveEmbeddingIdentityCoordinator {
       if (generation != _generation) return false;
       _notifyCommitted(record, generation);
       return true;
-    }();
-    _writeTail = operation.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
+    });
     return ActiveEmbeddingIdentityMutation(
       generation: generation,
       committed: operation,

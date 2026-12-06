@@ -1,3 +1,4 @@
+import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/activation_step.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
@@ -37,7 +38,10 @@ import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 /// - Platform-agnostic (same pattern as MobileModelManager)
 /// - Easier to maintain and test
 class WebModelManager extends ModelFileManager
-    implements InstalledModelActivation, ActiveEmbeddingIdentityObserver {
+    implements
+        InstalledModelActivation,
+        ActiveEmbeddingIdentityObserver,
+        ForgetsInitialization {
   WebModelManager({
     ActiveEmbeddingIdentityPersistence? activeEmbeddingIdentityPersistence,
   }) : _activeEmbeddingIdentityCoordinator =
@@ -58,6 +62,9 @@ class WebModelManager extends ModelFileManager
 
   /// Initializes the web model manager. Idempotent and concurrency-safe.
   Future<void> initialize() => _initFuture ??= _doInit();
+
+  @override
+  void forgetInitialization() => _initFuture = null;
 
   @override
   Future<void> ensureInitialized() => initialize();

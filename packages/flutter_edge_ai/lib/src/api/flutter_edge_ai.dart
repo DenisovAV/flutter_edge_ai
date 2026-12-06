@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
         TargetPlatform,
         visibleForTesting;
 import 'package:path/path.dart' as path;
+import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/lifecycle/zone_safe_tail.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
@@ -2262,6 +2263,12 @@ class FlutterEdgeAi {
       // beside the next initialize's.
       await ServiceRegistry.retireLifecycleLane();
       _resetCoreState();
+      // The next initialize restores the active models again, in its own
+      // zone and against its registry.
+      if (FlutterEdgeAiPlugin.instance.modelManager
+          case final ForgetsInitialization manager) {
+        manager.forgetInitialization();
+      }
     } finally {
       _disposesPending--;
       endTurn();

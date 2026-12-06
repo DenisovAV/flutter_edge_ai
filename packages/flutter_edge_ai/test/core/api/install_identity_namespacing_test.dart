@@ -238,6 +238,7 @@ void main() {
     test(
       'delayed older persistence cannot overwrite a rapid model switch',
       () async {
+        await ServiceRegistry.initialize();
         final persistence = _DelayedEmbeddingIdentityPersistence();
         final firstManager = MobileModelManager(
           activeEmbeddingIdentityPersistence: persistence,
@@ -282,6 +283,7 @@ void main() {
     test(
       'throwing atomic write reloads cache and poisons every mobile manager',
       () async {
+        await ServiceRegistry.initialize();
         final backing = _EmbeddingIdentityPersistenceBacking();
         final persistence = _ScriptedEmbeddingIdentityPersistence(
           backing,
@@ -338,6 +340,7 @@ void main() {
     for (final failureMode in _EmbeddingIdentityWriteFailure.values) {
       test('superseded durable A plus ${failureMode.name} B fails closed on '
           'mobile and a fresh coordinator restores only A', () async {
+        await ServiceRegistry.initialize();
         final backing = _EmbeddingIdentityPersistenceBacking();
         final persistence = _ScriptedEmbeddingIdentityPersistence(
           backing,
@@ -378,6 +381,8 @@ void main() {
           throwsA(isA<ActiveEmbeddingIdentityPersistenceException>()),
         );
 
+        // A restart: a registry of its own.
+        ServiceRegistry.reset();
         await ServiceRegistry.initialize(
           fileSystemService: _AlwaysExistingFileSystemService(),
         );
@@ -464,6 +469,7 @@ void main() {
     test(
       'a delayed old manager cannot resurrect identity after another clears',
       () async {
+        await ServiceRegistry.initialize();
         final persistence = _DelayedEmbeddingIdentityPersistence();
         final oldManager = MobileModelManager(
           activeEmbeddingIdentityPersistence: persistence,
@@ -590,6 +596,7 @@ void main() {
     test(
       'committed activation invalidates another manager stale spec',
       () async {
+        await ServiceRegistry.initialize();
         final persistence = _MemoryEmbeddingIdentityPersistence();
         final firstManager = MobileModelManager(
           activeEmbeddingIdentityPersistence: persistence,
@@ -661,6 +668,7 @@ void main() {
     test(
       'reload failure poisons shared persistence and fails closed',
       () async {
+        await ServiceRegistry.initialize();
         final persistence = _RejectedEmbeddingIdentityPersistence(
           reloadFails: true,
         );
@@ -703,6 +711,7 @@ void main() {
     test(
       'awaitable activation reports embedding persistence failure',
       () async {
+        await ServiceRegistry.initialize();
         final manager = MobileModelManager(
           activeEmbeddingIdentityPersistence:
               _RejectedEmbeddingIdentityPersistence(),

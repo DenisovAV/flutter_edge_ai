@@ -568,15 +568,11 @@ final class CopyRelease {
 Future<void> releasePendingCopies() => _inJournalLane(_releaseJournaled);
 
 /// The journal is read, worked on and written back by one operation at a
-/// time: a release that took a while would otherwise write back a journal
-/// without the copy an install recorded meanwhile, and lose it.
-Future<void> _journalLane = Future<void>.value();
-
-Future<T> _inJournalLane<T>(Future<T> Function() operation) {
-  final done = _journalLane.then((_) => operation());
-  _journalLane = done.then<void>((_) {}, onError: (Object _) {});
-  return done;
-}
+/// time, in the registry's lifecycle lane: a release that took a while would
+/// otherwise write back a journal without the copy an install recorded
+/// meanwhile, and lose it.
+Future<T> _inJournalLane<T>(Future<T> Function() operation) =>
+    ServiceRegistry.instance.lifecycleLane.runOrJoin(operation);
 
 Future<void> _releaseJournaled({
   Set<String>? names,

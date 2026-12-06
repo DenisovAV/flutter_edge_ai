@@ -2,7 +2,10 @@ part of '../../mobile/flutter_edge_ai_mobile.dart';
 
 /// Main unified model manager that orchestrates all model operations
 class MobileModelManager extends ModelFileManager
-    implements InstalledModelActivation, ActiveEmbeddingIdentityObserver {
+    implements
+        InstalledModelActivation,
+        ActiveEmbeddingIdentityObserver,
+        ForgetsInitialization {
   MobileModelManager({
     ActiveEmbeddingIdentityPersistence? activeEmbeddingIdentityPersistence,
   }) : _activeEmbeddingIdentityCoordinator =
@@ -24,6 +27,9 @@ class MobileModelManager extends ModelFileManager
 
   /// Initializes the unified model manager. Idempotent and concurrency-safe.
   Future<void> initialize() => _initFuture ??= _doInit();
+
+  @override
+  void forgetInitialization() => _initFuture = null;
 
   @override
   Future<void> ensureInitialized() => initialize();

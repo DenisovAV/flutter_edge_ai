@@ -57,7 +57,10 @@ void main() {
     // The default FlutterEdgeAiPlugin instance (and its model manager) is a
     // process-wide singleton that outlives each test — clear any active STT
     // identity a previous test left behind so tests stay independent.
+    // The clear runs in the registry's lane; each test initializes its own.
+    await ServiceRegistry.initialize();
     await FlutterEdgeAiPlugin.instance.modelManager.clearActiveSttIdentity();
+    ServiceRegistry.reset();
   });
 
   tearDown(() async {
@@ -74,6 +77,7 @@ void main() {
     test(
       'installStt().ofType().install() sets active spec; getActiveStt() dispatches to the registered backend',
       () async {
+        await ServiceRegistry.initialize();
         final fakeBackend = _FakeSttBackend();
         await FlutterEdgeAi.initialize(sttBackends: [fakeBackend]);
 
@@ -102,6 +106,7 @@ void main() {
     );
 
     test('installStt().install() without ofType() throws StateError', () async {
+      await ServiceRegistry.initialize();
       await FlutterEdgeAi.initialize(sttBackends: [_FakeSttBackend()]);
 
       final modelFile = File(path.join(sourceDir.path, 'model.tflite'));
@@ -119,6 +124,7 @@ void main() {
     });
 
     test('getActiveStt() throws when no active STT model is set', () async {
+      await ServiceRegistry.initialize();
       await FlutterEdgeAi.initialize(sttBackends: [_FakeSttBackend()]);
       expect(FlutterEdgeAi.hasActiveStt(), isFalse);
       expect(() => FlutterEdgeAi.getActiveStt(), throwsStateError);

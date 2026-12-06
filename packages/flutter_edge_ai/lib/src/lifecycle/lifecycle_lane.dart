@@ -70,6 +70,13 @@ final class LifecycleLane {
         .whenComplete(ended.complete);
   }
 
+  /// Runs [step] as part of the step that is running when called from one,
+  /// else as a step of its own ([run]): for short metadata writes (the copy
+  /// journal, the active embedder's identity) that the lane orders both
+  /// against installs and uninstalls and inside them.
+  Future<T> runOrJoin<T>(Future<T> Function() step) =>
+      inStep ? Future<T>.sync(step) : run(step);
+
   static StateError _retiredError() => StateError(
     'FlutterEdgeAi was reset or disposed while this operation ran; call '
     'FlutterEdgeAi.initialize(), then call it again.',

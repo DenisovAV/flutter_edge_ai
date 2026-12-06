@@ -429,6 +429,44 @@ void main() {
   });
 
   group('D15 error mapping', () {
+    test('a failed reason lookup keeps the NOT_SYNCED error, never '
+        'replaces or guesses it', () async {
+      final a = await w.open('a');
+      final s = await a.createSpace('s');
+      final i = await openVectors(
+        a,
+        AnySyncLocation(spaceId: s.id, indexName: 'n'),
+      );
+      final sdk = w.runtimeOf('a').sdkImpl;
+      sdk.failPatch = (t, ops) => t['create'] != null;
+      sdk.failPatchStatus = AnyShimStatus.notSynced;
+      sdk.failPatchMessage = 'not here yet';
+      for (final failure in <Object Function()>[
+        () => StateError('flutter_edge_ai_any: runtime stopped'),
+        () => AnyShimException('any_shim_space_status', 4, 'closed'),
+      ]) {
+        sdk.failSpaceStatus = failure;
+        await expectLater(
+          i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X'),
+          throwsA(
+            isA<AnySyncException>()
+                .having(
+                  (e) => e,
+                  'not a guessed reason',
+                  isNot(isA<AnySyncNotReadyException>()),
+                )
+                .having((e) => e.retryable, 'retryable', isTrue)
+                .having(
+                  (e) => (e.cause as AnyShimException).status,
+                  'cause',
+                  AnyShimStatus.notSynced,
+                ),
+          ),
+        );
+      }
+      sdk.failSpaceStatus = null;
+    });
+
     test('NOT_SYNCED from object_patch is definitionsNotSynced', () async {
       final a = await w.open('a');
       final s = await a.createSpace('s');

@@ -667,6 +667,7 @@ final class FakeSdk implements AnySdk {
 
   @override
   Map<String, Object?> spaceStatus(String spaceId) {
+    if (failSpaceStatus case final f?) throw f();
     final d = _d;
     final s = d.space(spaceId);
     final online = network.peersOf(d).isNotEmpty;
@@ -1198,6 +1199,9 @@ final class FakeSdk implements AnySdk {
   bool failBodies = false;
 
   AnyShimStatus failPatchStatus = AnyShimStatus.internal;
+
+  /// When set, space_status throws what this returns (a lookup that fails).
+  Object Function()? failSpaceStatus;
   String failPatchMessage = 'injected';
 
   /// Refuses a patch the test names.

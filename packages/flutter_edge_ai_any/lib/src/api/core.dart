@@ -125,7 +125,8 @@ final class _LocationCore {
   Future<String?> _syncedAt() async {
     try {
       return (await _sdk(spaceStatusJob(spaceId)))['lastSyncedAt'] as String?;
-    } on AnySyncException {
+    } catch (_) {
+      // A baseline only: unknown is null, which the next status re-reads.
       return null;
     }
   }

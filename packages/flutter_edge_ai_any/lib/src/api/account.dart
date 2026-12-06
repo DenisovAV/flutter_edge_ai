@@ -614,11 +614,19 @@ final class AnySyncAccount {
     if (c is! AnyShimException || c.status != AnyShimStatus.notSynced) {
       return null;
     }
-    var unknown = false;
+    // The reason comes from a second, local call: an answer names the
+    // definitions, NOT_SYNCED the space. Any other outcome (closed,
+    // suspended, a stopped runtime) says nothing about the reason, so the
+    // original retryable error stands rather than a guess or a stranger.
+    bool unknown;
     try {
       await _rt.sdk(spaceStatusJob(spaceId));
+      unknown = false;
     } on AnyShimException catch (s) {
-      unknown = s.status == AnyShimStatus.notSynced;
+      if (s.status != AnyShimStatus.notSynced) return null;
+      unknown = true;
+    } catch (_) {
+      return null;
     }
     return AnySyncNotReadyException._(
       spaceId,

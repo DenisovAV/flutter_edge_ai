@@ -381,6 +381,10 @@ func (p *pendingAccount) open(opCtx context.Context) (_ *account, err error) {
 	if err != nil {
 		return nil, invalid("account: %v", err)
 	}
+	if err := platformCheckServiceName(o.P2P.ServiceName); err != nil {
+		return nil, invalid("p2p.serviceName: %v", err)
+	}
+	installDiscovery()
 	off := false
 	cfg := config.Config{
 		Storage: config.Storage{DataDir: p.dataDir, Topology: config.StorageShared},
@@ -721,18 +725,22 @@ func (a *account) info() map[string]any {
 	for _, p := range st.Peers {
 		peers = append(peers, map[string]any{"peerId": p.PeerId, "connected": p.Connected, "spaceIds": nonNil(p.SpaceIds)})
 	}
+	p2p := map[string]any{
+		"enabled":        st.Enabled,
+		"listening":      st.ListenerStarted,
+		"port":           st.Port,
+		"state":          st.State.String(),
+		"localDiscovery": st.LocalDiscovery,
+		"peers":          peers,
+	}
+	for k, v := range discoveryInfo() {
+		p2p[k] = v
+	}
 	return map[string]any{
 		"accountId":   a.sdk.Account().Id(),
 		"peerId":      a.sdk.PeerId(),
 		"techSpaceId": a.sdk.TechSpaceId(),
-		"p2p": map[string]any{
-			"enabled":        st.Enabled,
-			"listening":      st.ListenerStarted,
-			"port":           st.Port,
-			"state":          st.State.String(),
-			"localDiscovery": st.LocalDiscovery,
-			"peers":          peers,
-		},
+		"p2p":         p2p,
 	}
 }
 

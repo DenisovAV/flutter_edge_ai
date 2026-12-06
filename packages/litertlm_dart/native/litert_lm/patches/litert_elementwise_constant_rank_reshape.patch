@@ -170,7 +170,7 @@ index d0fe355..6787d4b 100644
  
      // Create output value for the node.
      ::ml_drift::Value* output_value = graph->NewValue();
-@@ -2834,6 +2879,80 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2834,6 +2879,81 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
      return IsFloat32Convertible(tfl_tensor->type) && tfl_tensor->dims->size < 5;
    }
  
@@ -234,13 +234,14 @@ index d0fe355..6787d4b 100644
 +    if (!scalar_constant && !IsFloat32ConvertibleConstant(constant)) {
 +      return false;
 +    }
-+    if (ExtractTensorShape(runtime) != ExtractTensorShape(output)) return true;
-+    if (scalar_constant || IsLinearConvertible(constant->dims) ||
-+        constant->dims->size > 4) {
-+      return false;
++    const ::ml_drift::BHWC input = ExtractTensorShape(runtime);
++    if (input != ExtractTensorShape(output)) return true;
++    if (scalar_constant || constant->dims->size > 4) return false;
++    if (IsLinearConvertible(constant->dims)) {
++      // A linear constant is read along C ([n] is BHWC(n, 1, 1, 1)).
++      return input.c != constant->dims->data[constant->dims->size - 1];
 +    }
 +    const ::ml_drift::BHWC placed = PlacedConstantShape(constant);
-+    const ::ml_drift::BHWC input = ExtractTensorShape(runtime);
 +    const auto disagrees = [](int constant_size, int input_size) {
 +      return constant_size != 1 && constant_size != input_size;
 +    };
@@ -251,7 +252,7 @@ index d0fe355..6787d4b 100644
    static bool CanParseInputsWithConstTensor(const TfLiteContext* context,
                                              const TfLiteNode* tflite_node) {
      TfLiteTensor* input0 = context->tensors + tflite_node->inputs->data[0];
-@@ -2879,13 +2998,7 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2879,13 +2999,7 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
  
      const TfLiteIntArray* constant_dims = constant_tensor->dims;
      const bool convertible_to_f32 =
@@ -266,7 +267,7 @@ index d0fe355..6787d4b 100644
      if (tflite::NumElements(constant_dims) == 1) {
        if (convertible_to_f32) {
          if (IsScalarFloat32Convertible(constant_tensor)) return true;
-@@ -2979,30 +3092,26 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2979,30 +3093,26 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
        return;
      }
  

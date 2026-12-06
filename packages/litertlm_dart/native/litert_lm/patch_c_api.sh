@@ -482,7 +482,9 @@ fi
 #     AddReshape() helper, also takes one runtime input and a constant when
 #     the input's shape differs from the output's, or when the constant is
 #     read as a BHWC tensor (rank 2 or 3, placed right-aligned) and on some
-#     axis its placed size is neither 1 nor the input's size there ([4, 8] +
+#     axis its placed size is neither 1 nor the input's size there, or when
+#     a linear constant's size is not the input's C ([8] + const [8]: the
+#     input is BHWC(8, 1, 1, 1); 0.07 off on Metal before) ([4, 8] +
 #     const [4, 8] took the constant's first row for every row, and so did
 #     [4, 8] + [4, 1] and [2, 4, 8] + [2, 1, 8]; measured on Metal with
 #     one-op models, on native-v0.20.1 as well; [A, B, C] + [B, C], already

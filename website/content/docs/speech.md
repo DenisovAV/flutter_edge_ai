@@ -183,13 +183,14 @@ window, steady state over repeated transcriptions
   a Galaxy S25 Ultra (Adreno 830) and a Pixel 8a (Mali-G715), with this
   package's next release: moonshine int8 gives the f32 model's transcript,
   whisper tiny int8 is one split word and one substitution away from the
-  CPU's. Parakeet int8 on the GPU was killed by Android's low-memory killer
-  on a Galaxy A05s (4 GB) and a Galaxy S23 (8 GB): on a phone run it on the
-  CPU. Not run on an iPhone.
+  CPU's; parakeet int8 matched the CPU on the S25 Ultra and the Pixel 8a. On
+  an earlier build of `native-v0.20.1-a` Android's low-memory killer stopped
+  parakeet int8 on a Galaxy A05s (4 GB) and on the GPU of a Galaxy S23
+  (8 GB): on such a phone run it on the CPU. Not run on an iPhone.
 - Matcha TTS on the GPU needs `flutter_edge_ai_speech` 0.7.2 with
   `litertlm_dart` 0.20.1+1: its neural G2P graph (`dp_g2p_matcha_fp16.tflite`,
   the fallback for words missing from its dictionary) fails to compile on the
-  GPU of an Adreno 740 (LiteRT status 504), and up to `native-v0.20.1` its
+  GPU (LiteRT status 504; Metal, Adreno 740), and up to `native-v0.20.1` its
   decoder gave wrong values on the GPU. With an older version run Matcha on
   the CPU: 6.9–8.0 s for a sentence of 3.4 s over three runs.
 - On an Adreno 610 (Galaxy A05s) a GPU speech model loads from

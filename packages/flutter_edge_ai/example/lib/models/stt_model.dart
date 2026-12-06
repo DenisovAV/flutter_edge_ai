@@ -63,8 +63,8 @@ enum SttModel {
     // Same transcript as the f32 file on a Galaxy S23, ~1.5 s per 5 s window on
     // the CPU and a third of its memory (#747). CPU only on phones: up to
     // native-v0.20.1 the int8 files did not compile on the GPU (status 3), and
-    // from native-v0.20.1-a parakeet int8 on the GPU was killed by the
-    // low-memory killer on a Galaxy A05s (4 GB) and a Galaxy S23 (8 GB).
+    // on an earlier build of native-v0.20.1-a the low-memory killer stopped
+    // parakeet int8 on a Galaxy A05s (4 GB) and on a Galaxy S23's GPU (8 GB).
     isSupported: true,
   ),
 

@@ -156,7 +156,8 @@ String compiledModelFailureMessage(String path, int accelerator, int status) =>
 
 /// Throws a [StateError] ([compiledModelFailureMessage]) unless [status] is
 /// LiteRT's `kLiteRtStatusOk` (0). On Adreno 740's GPU (#747) an int8 file
-/// failed with 3 up to native-v0.20.1, and Matcha's G2P graph with 504.
+/// failed with 3 up to native-v0.20.1, and Matcha's G2P graph with 504 (it
+/// fails on Metal too).
 void checkCompiledModelStatus(
   int status, {
   required String path,

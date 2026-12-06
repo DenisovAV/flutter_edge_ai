@@ -63,6 +63,7 @@ void main() {
               contains('inflect_decoder_static_c256x32_fp16.tflite'),
               contains('PreferredBackend.cpu'),
               contains('#923'),
+              contains('LiteRtSpeechModels.inflectNanoV2.bundle'),
               isNot(contains('again')),
             ),
           ),

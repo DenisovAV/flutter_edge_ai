@@ -1479,9 +1479,9 @@ func TestDnssdProbeKeepsErrorNotedWhileItRan(t *testing.T) {
 // error, which driverError records (unknown without an error is only a
 // probe its context ended).
 func TestDnssdProbeQueueFailureNoted(t *testing.T) {
-	orig := probeEvq
-	defer func() { probeEvq = orig }()
-	probeEvq = func(context.Context) (*evq, error) { return nil, errors.New("dns_sd: out of memory") }
+	orig := evqHook
+	defer func() { evqHook = orig }()
+	evqHook = func(context.Context) (*evq, error) { return nil, errors.New("dns_sd: out of memory") }
 	r := probeType(context.Background(), 9, "_t._tcp")
 	if r.p != sdkp2p.PossibilityUnknown || r.err == nil || r.err.Error() != "dns_sd probe _t._tcp: dns_sd: out of memory" {
 		t.Fatalf("probe %v, %v", r.p, r.err)
@@ -1492,6 +1492,36 @@ func TestDnssdProbeQueueFailureNoted(t *testing.T) {
 	}
 	if e := dnssdState.lastErr; e != "dns_sd probe "+defaultServiceType+": dns_sd: out of memory" {
 		t.Fatalf("driverError %q", e)
+	}
+}
+
+// A browse whose event queue cannot be allocated ends its session with
+// that error in driverError, as a registration's and a probe's do.
+func TestDnssdBrowseQueueFailureNoted(t *testing.T) {
+	orig := evqHook
+	defer func() { evqHook = orig }()
+	evqHook = func(context.Context) (*evq, error) { return nil, errors.New("dns_sd: out of memory") }
+	noteDriverError(errors.New("before"))
+	err := (&dnssdDriver{}).Browse(context.Background(), "_t._tcp", func(sdkp2p.DiscoveredPeer) {}, func(string) {})
+	if err == nil || err.Error() != "dns_sd: out of memory" {
+		t.Fatalf("browse %v", err)
+	}
+	if e := dnssdState.lastErr; e != "dns_sd: out of memory" {
+		t.Fatalf("driverError %q", e)
+	}
+}
+
+// Within the verdict combineProbe picks, a type with an error wins over
+// one without: a type its context ended (unknown, no error) must not hide
+// another type's unknown with an error.
+func TestCombineProbePrefersAnError(t *testing.T) {
+	own := errors.New("dns_sd probe _b._tcp: dns_sd: out of memory")
+	p, err := combineProbe([]probeResult{
+		{p: sdkp2p.PossibilityUnknown},
+		{p: sdkp2p.PossibilityUnknown, err: own},
+	})
+	if p != sdkp2p.PossibilityUnknown || err != own {
+		t.Fatalf("combined %v, %v", p, err)
 	}
 }
 

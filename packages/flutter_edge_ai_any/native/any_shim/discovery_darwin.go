@@ -474,9 +474,16 @@ func platformDiscoveryInfo() map[string]any {
 
 func noteDriverError(err error) {
 	dnssdState.mu.Lock()
+	setDriverErrorLocked(err)
+	dnssdState.mu.Unlock()
+}
+
+// setDriverErrorLocked is the one write of driverError: it overwrites the
+// field and counts the write, so a probe running meanwhile does not clear
+// it. dnssdState.mu is held.
+func setDriverErrorLocked(err error) {
 	dnssdState.lastErr = err.Error()
 	dnssdState.errGen++
-	dnssdState.mu.Unlock()
 }
 
 // dnssdError is a dns_sd failure: op names the call, typ the service type.
@@ -852,7 +859,7 @@ func (d *dnssdDriver) Announce(ctx context.Context, a sdkp2p.Announcement) error
 // registerOnce holds one registration until ctx is done (nil) or dns_sd
 // reports an error.
 func registerOnce(ctx context.Context, a sdkp2p.Announcement) error {
-	q, err := newEvq(ctx)
+	q, err := evqHook(ctx)
 	if err != nil {
 		return err
 	}
@@ -922,8 +929,9 @@ type sighting struct {
 // started again after dnssdStartRetry, doubling to dnssdRetryMax while it
 // keeps failing.
 func (d *dnssdDriver) Browse(ctx context.Context, serviceType string, found func(sdkp2p.DiscoveredPeer), lost func(peerId string)) error {
-	q, err := newEvq(ctx)
+	q, err := evqHook(ctx)
 	if err != nil {
+		noteDriverError(err)
 		return err
 	}
 	defer q.close()
@@ -1404,8 +1412,7 @@ func dnssdProbe(ctx context.Context, port int) sdkp2p.Possibility {
 	dnssdState.verdict = p.String()
 	switch {
 	case err != nil:
-		dnssdState.lastErr = err.Error()
-		dnssdState.errGen++
+		setDriverErrorLocked(err)
 	case p == sdkp2p.PossibilityPossible && dnssdState.errGen == gen:
 		dnssdState.lastErr = "" // a clean probe: what failed before is past
 	}
@@ -1424,7 +1431,9 @@ type probeResult struct {
 // an authorization error (NoAuth, PolicyDenied) on any type is restricted
 // with that error (an app configuration error must be loud); then the
 // first type, in order, whose verdict is restricted, nointerfaces or
-// unknown, in that order of precedence; possible only when all are.
+// unknown, in that order of precedence, preferring within that verdict a
+// type with an error (unknown without one is only a probe its context
+// ended); possible only when all are.
 func combineProbe(results []probeResult) (sdkp2p.Possibility, error) {
 	for _, r := range results {
 		var de *dnssdError
@@ -1433,10 +1442,18 @@ func combineProbe(results []probeResult) (sdkp2p.Possibility, error) {
 		}
 	}
 	for _, want := range []sdkp2p.Possibility{sdkp2p.PossibilityRestricted, sdkp2p.PossibilityNoInterfaces, sdkp2p.PossibilityUnknown} {
+		found := false
 		for _, r := range results {
-			if r.p == want {
+			if r.p != want {
+				continue
+			}
+			if r.err != nil {
 				return want, r.err
 			}
+			found = true
+		}
+		if found {
+			return want, nil
 		}
 	}
 	for _, r := range results {
@@ -1450,8 +1467,9 @@ func combineProbe(results []probeResult) (sdkp2p.Possibility, error) {
 // probeTypeHook is probeType; tests replace it.
 var probeTypeHook = probeType
 
-// probeEvq is newEvq for probeType; tests replace it.
-var probeEvq = newEvq
+// evqHook is newEvq for the registration, the browse and the probe;
+// tests replace it.
+var evqHook = newEvq
 
 // probeType probes one service type.
 func probeType(ctx context.Context, port int, typ string) probeResult {
@@ -1464,7 +1482,7 @@ func probeType(ctx context.Context, port int, typ string) probeResult {
 
 	pctx, cancel := context.WithTimeout(ctx, dnssdProbeTimeout)
 	defer cancel()
-	q, err := probeEvq(pctx)
+	q, err := evqHook(pctx)
 	if err != nil {
 		return probeResult{p: sdkp2p.PossibilityUnknown, err: fmt.Errorf("dns_sd probe %s: %w", typ, err)}
 	}

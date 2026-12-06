@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
 import 'package:flutter_edge_ai_any/lifecycle.dart';
+import 'package:flutter_edge_ai_any/src/native/any_status.dart';
 import 'package:flutter_edge_ai_any/src/native/any_native.dart'
     show debugLifecycleRetryBase;
 import 'package:flutter_test/flutter_test.dart';
@@ -271,10 +272,13 @@ void main() {
       w.device('a').closing = true;
       l.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await until(() => reported.isNotEmpty);
-      // Wait for a retry to be in flight (its busy retries take ~250 ms),
-      // then leave the foreground under it.
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      // Leave the foreground while a retry is in flight: its open has
+      // started (openStarts moved) and is still busy-waiting.
+      final starts = w.net.openStarts;
+      await until(() => w.net.openStarts > starts);
       l.didChangeAppLifecycleState(AppLifecycleState.paused);
+      // That attempt is still closing-busy, so it fails after the pause:
+      // a failure of an abandoned run that already reported, not reported.
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       expect(reported, hasLength(1));
       w.device('a').closing = false;
@@ -310,4 +314,42 @@ void main() {
       await until(() => w.device('a').isOpen);
     },
   );
+
+  test('without onFailure an abandoned run that reported nothing reports '
+      'its first failure', () async {
+    final (a, _) = await suspended();
+    final reported = <FlutterErrorDetails>[];
+    final old = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = old);
+    final l = AnySyncLifecycle(a, androidDelay: const Duration(hours: 1));
+    addTearDown(l.stop);
+    w.device('a').closing = true;
+    final starts = w.net.openStarts;
+    l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    // Paused while the run's very first attempt is still in flight.
+    await until(() => w.net.openStarts > starts);
+    l.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await until(() => reported.isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(reported, hasLength(1));
+    w.device('a').closing = false;
+  });
+
+  test('a change of cause behind the same exception type is a new kind', () {
+    String kindOf(Object e) => AnySyncLifecycle.debugKindOf(e);
+    AnySyncException shim(int status, String op) => AnySyncException(
+      'x',
+      retryable: true,
+      cause: AnyShimException(op, status, 'm'),
+    );
+    expect(
+      kindOf(shim(AnyShimStatus.io.code, 'a')),
+      isNot(kindOf(shim(AnyShimStatus.timeout.code, 'a'))),
+    );
+    expect(
+      kindOf(shim(AnyShimStatus.io.code, 'a')),
+      kindOf(shim(AnyShimStatus.io.code, 'b')),
+    );
+  });
 }

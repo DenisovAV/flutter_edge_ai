@@ -11,6 +11,7 @@ import 'package:meta/meta.dart';
 
 import 'flutter_edge_ai_any.dart';
 import 'src/native/any_native.dart' show debugLifecycleRetryBase;
+import 'src/native/any_status.dart' show AnyShimException;
 
 /// What [AnySyncLifecycle] was doing when it failed.
 @experimental
@@ -26,8 +27,10 @@ enum AnySyncLifecycleOperation { suspend, resume }
 /// and retry included. Without one, it goes to [FlutterError.reportError]
 /// (so `FlutterError.onError` and crash reporting see it in every build
 /// mode), but not every retry: a run of retries reports its first failure,
-/// a failure of another kind (a busy reason that changes), and the one
-/// that ends it without a retry. A resume that
+/// a failure of another kind (another cause: a busy or not-ready reason, a
+/// native status), and one that is not retried. A retryable failure that
+/// arrives after the run was abandoned (the app left the foreground, or
+/// [stop]) is reported only if that run reported nothing. A resume that
 /// failed with a retryable [AnySyncException] (a previous owner still
 /// closing, say) is tried again while the app stays in the foreground,
 /// after 1 s, doubling to 60 s, until it succeeds; `paused` and [stop]
@@ -65,6 +68,10 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
   /// What the default report last said in this run (the error's type and,
   /// for a busy one, its reason): a run reports again when it changes.
   String? _reportedKind;
+
+  /// The run (generation) the default report last reported a failure of:
+  /// an abandoned run that reported nothing still reports its first one.
+  int? _reportedGeneration;
   bool _foreground = false;
 
   /// Bumped by every lifecycle change and [stop]: a resume's result from an
@@ -145,12 +152,15 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
         // ends it (one not retried): a resume retried every minute for the
         // same reason must not file a crash each time. A retryable failure
         // of a run already abandoned (paused, stop, a new foreground
-        // period) is not reported.
-        final kind =
-            '${e.runtimeType}'
-            '${e is AnySyncBusyException ? ':${e.reason.name}' : ''}';
-        final quiet = retryable && (!live || kind == _reportedKind);
-        if (live && !quiet) _reportedKind = kind;
+        // period) is reported only if that run reported nothing.
+        final kind = debugKindOf(e);
+        final quiet =
+            retryable &&
+            (live ? kind == _reportedKind : _reportedGeneration == generation);
+        if (!quiet) {
+          _reportedGeneration = generation;
+          if (live) _reportedKind = kind;
+        }
         if (retrying) {
           _failures++;
           final base =
@@ -168,6 +178,21 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
   }
 
   static const _maxRetry = Duration(seconds: 60);
+
+  /// What makes two failures "of another kind" for the default report: the
+  /// exception type and its cause (a busy or not-ready reason, a local
+  /// index error kind, or the native status behind it).
+  @visibleForTesting
+  static String debugKindOf(Object e) {
+    final cause = switch (e) {
+      AnySyncBusyException(:final reason) => reason.name,
+      AnySyncNotReadyException(:final reason) => reason.name,
+      AnySyncLocalIndexException(:final kind) => kind.name,
+      AnySyncException(cause: final AnyShimException c) => c.status.name,
+      _ => '',
+    };
+    return '${e.runtimeType}:$cause';
+  }
 
   void _suspend() {
     _pending = null;

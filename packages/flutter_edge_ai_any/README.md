@@ -135,8 +135,9 @@ reports it as corrupt). Locations written by 0.1 are refused with an
   failed suspend or resume goes to its `onFailure` callback (operation,
   error, stack), every retry included; without one, to
   `FlutterError.reportError`, not every retry: a run reports its first
-  failure, a failure of another kind, and the one that ends it without a
-  retry. A resume that failed
+  failure, a failure with another cause, and one that is not retried; a
+  run abandoned when the app leaves the foreground reports a late failure
+  only if it reported nothing. A resume that failed
   with a retryable error is tried again while the app stays in the
   foreground, 1 s doubling to 60 s. On iOS,
   keep the data and index directories out of an App Group container: a

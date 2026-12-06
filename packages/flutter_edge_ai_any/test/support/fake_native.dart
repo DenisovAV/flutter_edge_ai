@@ -32,6 +32,9 @@ Future<T> _roundTrip<T>(T value) async {
 /// index "file system".
 final class FakeNetwork {
   final devices = <String, FakeDevice>{};
+
+  /// Account opens started (each resume attempt is one), for tests.
+  int openStarts = 0;
   final _links = <(String, String)>{};
   final files = <String, FakeIndexFile>{};
   var _objectCounter = 0;
@@ -527,6 +530,7 @@ final class FakeSdk implements AnySdk {
   @override
   int openAccountStart(Map<String, Object?> options) {
     const op = 'any_shim_account_open_start';
+    network.openStarts++;
     final dir = options['dataDir']! as String;
     final token = options['ownerToken']! as String;
     final existing = network.devices[dir];

@@ -81,6 +81,7 @@ type Driver struct {
 
 	mu           sync.Mutex
 	ownInstances map[string]int       // lowercased instance FQDN → live Announce calls
+	ownPeers     map[string]int       // lowercased peer id → live Announce calls
 	ownQueries   map[uint16]time.Time // ids of our recent queries
 }
 
@@ -115,7 +116,7 @@ func New(cfg Config) *Driver {
 	if cfg.Stats == nil {
 		cfg.Stats = &Stats{}
 	}
-	return &Driver{cfg: cfg, ownInstances: map[string]int{}, ownQueries: map[uint16]time.Time{}}
+	return &Driver{cfg: cfg, ownInstances: map[string]int{}, ownPeers: map[string]int{}, ownQueries: map[uint16]time.Time{}}
 }
 
 func (d *Driver) logf(format string, args ...any) {
@@ -124,19 +125,31 @@ func (d *Driver) logf(format string, args ...any) {
 	}
 }
 
-func (d *Driver) addOwnInstance(name string) {
+func (d *Driver) addOwnInstance(s service) {
 	d.mu.Lock()
-	d.ownInstances[strings.ToLower(name)]++
+	d.ownInstances[strings.ToLower(s.instance)]++
+	d.ownPeers[strings.ToLower(s.peerId)]++
 	d.mu.Unlock()
 }
 
-func (d *Driver) removeOwnInstance(name string) {
+func (d *Driver) removeOwnInstance(s service) {
 	d.mu.Lock()
-	k := strings.ToLower(name)
-	if d.ownInstances[k]--; d.ownInstances[k] <= 0 {
-		delete(d.ownInstances, k)
+	dec := func(m map[string]int, k string) {
+		if m[k]--; m[k] <= 0 {
+			delete(m, k)
+		}
 	}
+	dec(d.ownInstances, strings.ToLower(s.instance))
+	dec(d.ownPeers, strings.ToLower(s.peerId))
 	d.mu.Unlock()
+}
+
+// isOwnPeer says whether an instance's first label is one of the peer ids
+// this driver announces (under any service type).
+func (d *Driver) isOwnPeer(label string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ownPeers[strings.ToLower(label)] > 0
 }
 
 func (d *Driver) isOwnInstance(name string) bool {

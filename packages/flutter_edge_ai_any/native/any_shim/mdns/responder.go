@@ -23,8 +23,8 @@ func (d *Driver) Announce(ctx context.Context, peerId, serviceType string, port 
 	if err != nil {
 		return err
 	}
-	d.addOwnInstance(s.instance)
-	defer d.removeOwnInstance(s.instance)
+	d.addOwnInstance(s)
+	defer d.removeOwnInstance(s)
 	pkts := make(chan packet, 16)
 	r := startReader(c, false, pkts)
 	defer r.stop()

@@ -533,11 +533,113 @@ func newState() *browseState {
 
 func pkt(t *testing.T, rrs ...dns.RR) packet {
 	t.Helper()
+	return pktFrom(t, net.IPv4(192, 168, 1, 99), rrs...)
+}
+
+func pktFrom(t *testing.T, src net.IP, rrs ...dns.RR) packet {
+	t.Helper()
 	b, err := response(rrs, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return packet{b: b, src: &net.UDPAddr{IP: net.IPv4(192, 168, 1, 99), Port: Port}}
+	return packet{b: b, src: &net.UDPAddr{IP: src, Port: Port}}
+}
+
+func resolvedPeer(t *testing.T, d *Driver, st *browseState, now time.Time, src net.IP, peer string, ttl uint32) {
+	t.Helper()
+	s := newService(peer, svcType, 7)
+	d.take(st, pktFrom(t, src, append([]dns.RR{s.ptr(ttl), s.srv(ttl)}, s.a([]net.IP{src}, ttl)...)...), now)
+	if !st.complete(strings.ToLower(s.instance)) {
+		t.Fatalf("%s not resolved", peer)
+	}
+}
+
+// One sender cannot take every slot, and a full cache makes room for a
+// newcomer instead of refusing it: an instance that never resolved goes
+// first, else the one closest to expiry.
+func TestBrowseCapEvictsAndQuotas(t *testing.T) {
+	d := New(Config{Timing: fastTiming()})
+	gap := fastTiming().Resolve
+	now := time.Now()
+
+	// Per-source quota.
+	st := newState()
+	one := net.IPv4(10, 0, 0, 1)
+	for i := 0; i < 20; i++ {
+		d.take(st, pktFrom(t, one, newService(fmt.Sprintf("s%d", i), svcType, 1).ptr(120)), now)
+	}
+	if st.fromSource(one.String()) != MaxPerSource || len(st.ptrs) != MaxPerSource {
+		t.Fatalf("one source holds %d instances, quota %d", len(st.ptrs), MaxPerSource)
+	}
+	resolvedPeer(t, d, st, now, net.IPv4(10, 0, 0, 2), "real", 120)
+
+	// Full of resolved peers plus unresolved ones: the newcomer evicts an
+	// unresolved instance older than the resolve gap.
+	st = newState()
+	for i := 0; i < MaxInstances-1; i++ {
+		resolvedPeer(t, d, st, now, net.IPv4(10, 1, byte(i), 1), fmt.Sprintf("p%d", i), 120)
+	}
+	stale := newService("stale", svcType, 1)
+	d.take(st, pktFrom(t, net.IPv4(10, 2, 0, 1), stale.ptr(120)), now)
+	later := now.Add(gap)
+	d.take(st, pktFrom(t, net.IPv4(10, 2, 0, 2), newService("newcomer", svcType, 1).ptr(120)), later)
+	if _, ok := st.ptrs[strings.ToLower(stale.instance)]; ok || len(st.ptrs) != MaxInstances {
+		t.Fatalf("unresolved instance kept (held %d)", len(st.ptrs))
+	}
+	if _, ok := st.ptrs[strings.ToLower(instanceFQDN("newcomer", svcType))]; !ok {
+		t.Fatal("newcomer refused")
+	}
+
+	// Full of resolved peers only: the one closest to expiry goes.
+	st = newState()
+	for i := 0; i < MaxInstances; i++ {
+		ttl := uint32(120)
+		if i == 17 {
+			ttl = 30
+		}
+		resolvedPeer(t, d, st, now, net.IPv4(10, 3, byte(i), 1), fmt.Sprintf("q%d", i), ttl)
+	}
+	resolvedPeer(t, d, st, now, net.IPv4(10, 4, 0, 1), "late", 120)
+	if _, ok := st.ptrs[strings.ToLower(instanceFQDN("q17", svcType))]; ok || len(st.ptrs) != MaxInstances {
+		t.Fatal("eviction did not take the instance closest to expiry")
+	}
+}
+
+// A PTR is taken only when it points one label under the browsed service,
+// and never for an instance named by one of our own peer ids.
+func TestBrowsePTRSpoofing(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	d := a.driver(nil)
+	run(t, func(ctx context.Context) error { return d.Announce(ctx, "me", svcType, 1) })
+	waitFor(t, "own instance registered", time.Second, func() bool { return d.isOwnPeer("me") })
+	st := newState()
+	now := time.Now()
+	svc := serviceFQDN(svcType)
+	for _, target := range []string{
+		"x.y." + svc,                // two labels under the service
+		"x._other._tcp.local.",      // another service
+		svc,                         // the service itself
+		"me." + svc,                 // our own instance
+		"ME." + svc,                 // our own, other case
+		"me._other-svc._tcp.local.", // our peer id under another type is not a child either
+	} {
+		d.take(st, pkt(t, &dns.PTR{Hdr: hdr(svc, dns.TypePTR, false, 120), Ptr: target}), now)
+	}
+	if len(st.ptrs) != 0 {
+		t.Fatalf("took spoofed PTRs: %v", st.ptrs)
+	}
+	d2 := New(Config{Timing: fastTiming()})
+	d2.addOwnInstance(newService("me", "_two._tcp", 1)) // our id announced under another type
+	d2.take(st, pkt(t, &dns.PTR{Hdr: hdr(svc, dns.TypePTR, false, 120), Ptr: "me." + svc}), now)
+	d2.take(st, pkt(t, &dns.PTR{Hdr: hdr(svc, dns.TypePTR, false, 120), Ptr: "ME." + svc}), now)
+	if len(st.ptrs) != 0 {
+		t.Fatal("took an instance named by our own peer id")
+	}
+	d2.take(st, pkt(t, &dns.PTR{Hdr: hdr(svc, dns.TypePTR, false, 120), Ptr: "peer." + svc}), now)
+	if len(st.ptrs) != 1 {
+		t.Fatal("a real instance was refused")
+	}
 }
 
 // What the LAN sends cannot grow the browser's cache without bound: A
@@ -588,17 +690,22 @@ func TestBrowseCacheBounded(t *testing.T) {
 		t.Fatalf("dropped %d addresses", got)
 	}
 
-	// Instances are capped.
+	// Instances are capped: a flood from many sources keeps the count at
+	// MaxInstances by evicting, never more.
 	before = d.cfg.Stats.Dropped()
 	for i := 0; i < 100; i++ {
 		s := newService(fmt.Sprintf("flood%d", i), svcType, 3)
-		d.take(st, pkt(t, s.ptr(120)), now)
+		d.take(st, pktFrom(t, net.IPv4(10, 9, byte(i/8), byte(i%8+1)), s.ptr(120)), now)
 	}
 	if len(st.ptrs) != MaxInstances {
 		t.Fatalf("%d instances held, cap %d", len(st.ptrs), MaxInstances)
 	}
 	if got := d.cfg.Stats.Dropped() - before; got != int64(100+1-MaxInstances) {
 		t.Fatalf("dropped %d instances", got)
+	}
+	// The flood never resolved, so the one complete peer survives it.
+	if !st.complete(strings.ToLower(big.instance)) {
+		t.Fatal("a resolved peer was evicted by unresolved newcomers")
 	}
 
 	// A goodbye of an instance drops its SRV and its host's addresses.

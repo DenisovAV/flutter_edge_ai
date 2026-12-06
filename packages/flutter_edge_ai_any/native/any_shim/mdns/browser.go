@@ -18,6 +18,9 @@ type cached struct {
 	expires   time.Time
 	refreshAt time.Time
 	refreshed bool
+	// PTR only: the source address that first sent it, and when.
+	from  string
+	since time.Time
 }
 
 type srvRec struct {
@@ -27,13 +30,17 @@ type srvRec struct {
 }
 
 // Bounds on what a browser holds, whatever the LAN sends: a received TTL
-// is cut to MaxTTL (RFC 6762's longest recommended, 75 min), at most
-// MaxInstances instances and MaxAddrsPerHost addresses per host are held,
-// and the excess is counted in Stats.Dropped.
+// is cut to MaxTTL (RFC 6762's longest recommended, 75 min); at most
+// MaxInstances instances are held, a newcomer past it evicting an instance
+// that never resolved, else the one closest to expiry; one source address
+// holds at most MaxPerSource of them; a host keeps MaxAddrsPerHost
+// addresses. What is refused or evicted is counted in Stats.Dropped.
 const (
 	MaxTTL          = 4500
 	MaxInstances    = 64
 	MaxAddrsPerHost = 8
+	// MaxPerSource is how many instances one source address may hold.
+	MaxPerSource = 8
 )
 
 type browseState struct {
@@ -162,7 +169,8 @@ func (d *Driver) take(st *browseState, p packet, now time.Time) bool {
 	// for, and the caps below bound what a flood of instances can.
 	for _, rr := range rrs {
 		v, ok := rr.(*dns.PTR)
-		if !ok || !isINET(rr) || !sameName(v.Hdr.Name, st.svc) || d.isOwnInstance(v.Ptr) {
+		if !ok || !isINET(rr) || !sameName(v.Hdr.Name, st.svc) || !st.childOfService(v.Ptr) ||
+			d.isOwnInstance(v.Ptr) || d.isOwnPeer(firstLabel(v.Ptr)) {
 			continue
 		}
 		inst := strings.ToLower(v.Ptr)
@@ -175,11 +183,19 @@ func (d *Driver) take(st *browseState, p packet, now time.Time) bool {
 		}
 		c := st.ptrs[inst]
 		if c == nil {
-			if len(st.ptrs) >= MaxInstances {
-				d.cfg.Stats.dropped.Add(1)
+			from := ""
+			if p.src != nil {
+				from = p.src.IP.String()
+			}
+			if st.fromSource(from) >= MaxPerSource {
+				d.cfg.Stats.dropped.Add(1) // one sender cannot take every slot
 				continue
 			}
-			c = &cached{}
+			if len(st.ptrs) >= MaxInstances {
+				st.evict(now, d.cfg.Timing.Resolve)
+				d.cfg.Stats.dropped.Add(1)
+			}
+			c = &cached{from: from, since: now}
 			st.ptrs[inst] = c
 			changed = true
 		}
@@ -191,7 +207,7 @@ func (d *Driver) take(st *browseState, p packet, now time.Time) bool {
 			continue
 		}
 		name := strings.ToLower(v.Hdr.Name)
-		if _, held := st.ptrs[name]; !held {
+		if _, held := st.ptrs[name]; !held || d.isOwnInstance(v.Hdr.Name) {
 			continue
 		}
 		if v.Hdr.Ttl == 0 {
@@ -263,6 +279,52 @@ func (d *Driver) take(st *browseState, p packet, now time.Time) bool {
 		changed = true
 	}
 	return changed
+}
+
+// childOfService says whether name is exactly one label under the browsed
+// service, "<instance>.<service>.local.": anything else is not an
+// instance of it.
+func (st *browseState) childOfService(name string) bool {
+	return strings.HasSuffix(strings.ToLower(dns.Fqdn(name)), "."+strings.ToLower(st.svc)) &&
+		dns.CountLabel(name) == dns.CountLabel(st.svc)+1
+}
+
+// complete says whether an instance has its SRV and an A for its target.
+func (st *browseState) complete(inst string) bool {
+	s := st.srvs[inst]
+	return s != nil && len(st.as[s.target]) > 0
+}
+
+// fromSource counts the instances first heard from one address.
+func (st *browseState) fromSource(from string) int {
+	n := 0
+	for _, c := range st.ptrs {
+		if c.from == from {
+			n++
+		}
+	}
+	return n
+}
+
+// evict makes room for one instance, never by refusing the newcomer: an
+// instance still without SRV or A after the resolve gap goes first (the
+// oldest), else the one closest to expiry.
+func (st *browseState) evict(now time.Time, gap time.Duration) {
+	victim := ""
+	var at time.Time
+	for inst, c := range st.ptrs {
+		if !st.complete(inst) && now.Sub(c.since) >= gap && (victim == "" || c.since.Before(at)) {
+			victim, at = inst, c.since
+		}
+	}
+	if victim == "" {
+		for inst, c := range st.ptrs {
+			if victim == "" || c.expires.Before(at) {
+				victim, at = inst, c.expires
+			}
+		}
+	}
+	delete(st.ptrs, victim)
 }
 
 func isINET(rr dns.RR) bool { return rr.Header().Class&^cacheFlush == dns.ClassINET }

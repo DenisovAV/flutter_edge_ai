@@ -133,6 +133,14 @@ func (l *multicastLock) run() {
 			return
 		}
 		l.dirty = false
+		// The wake token of the changes just taken in goes with them
+		// (both are set under mu): left in the channel, it would end the
+		// wait after this sync at once, and a failed call would be retried
+		// back to back. A change after this point sends a token anew.
+		select {
+		case <-l.wake:
+		default:
+		}
 		every := l.every
 		l.mu.Unlock()
 		if l.sync() {

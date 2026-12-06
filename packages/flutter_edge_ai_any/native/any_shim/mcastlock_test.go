@@ -18,13 +18,15 @@ type fakeLockLayer struct {
 	acquireErr, releaseErr error
 	held                   bool
 	gate                   chan struct{}
-	entered                int // calls that reached the layer, gated or not
+	entered                int         // calls that reached the layer, gated or not
+	at                     []time.Time // when each call reached the layer
 }
 
 func (f *fakeLockLayer) wait() {
 	f.mu.Lock()
 	g := f.gate
 	f.entered++
+	f.at = append(f.at, time.Now())
 	f.mu.Unlock()
 	if g != nil {
 		<-g
@@ -435,6 +437,35 @@ func TestMulticastLockFirstSessionLogsAgain(t *testing.T) {
 	}
 	f.set(nil, nil)
 	waitUntil(t, "held", func() bool { return l.state() == "held" })
+	l.end()
+	idle(t, l)
+}
+
+// The session change that started the worker is not taken for a later
+// one: the first retry of a failed acquire waits the retry interval
+// instead of following the failed call at once (two binder calls back to
+// back). A later session change still retries at once.
+func TestMulticastLockFirstRetryWaits(t *testing.T) {
+	f := &fakeLockLayer{acquireErr: errors.New("acquire(): X")}
+	l := newMulticastLock(f, func(string, ...any) {}, nil, nil)
+	l.every = 200 * time.Millisecond
+	l.begin()
+	waitUntil(t, "two calls", func() bool { return f.calls() >= 2 })
+	f.mu.Lock()
+	gap := f.at[1].Sub(f.at[0])
+	f.mu.Unlock()
+	if gap < l.every/2 {
+		t.Fatalf("first retry %v after the failed call, want about %v", gap, l.every)
+	}
+	// A second session while the worker waits: retried at once.
+	n := f.calls()
+	start := time.Now()
+	l.begin()
+	waitUntil(t, "the retry", func() bool { return f.calls() > n })
+	if d := time.Since(start); d >= l.every/2 {
+		t.Fatalf("a session change retried after %v", d)
+	}
+	l.end()
 	l.end()
 	idle(t, l)
 }

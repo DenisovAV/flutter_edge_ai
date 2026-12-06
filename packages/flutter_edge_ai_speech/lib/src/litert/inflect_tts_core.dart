@@ -173,6 +173,12 @@ class InflectTtsCore {
   /// Output sample rate.
   int get sampleRate => inflectSampleRate;
 
+  /// The most token ids one [synthesize] call takes: the largest
+  /// fixed-length encoder's on the GPU, null (any number) on the CPU.
+  int? get maxTokenIds => _staticEncoders.isEmpty
+      ? null
+      : _staticEncoders.keys.reduce((a, b) => a > b ? a : b);
+
   /// Compiles the Inflect graphs for [backend] ([planInflectGraphs]): on the
   /// CPU the text encoder and decoder that take any length, on the GPU the
   /// fixed-length set with the fp32 GPU options, refused when the bundle does
@@ -196,6 +202,7 @@ class InflectTtsCore {
       artifactPaths.keys.toSet(),
       gpu: accelerator == kLiteRtHwAcceleratorGpu,
     );
+    final gpu = plan is InflectGpuGraphs;
     final bindings = LiteRtBindings.open();
 
     // Track handles as they're created so a partial failure frees everything
@@ -217,21 +224,42 @@ class InflectTtsCore {
           environment!,
           _artifactPath(artifactPaths, file),
           accelerator,
-          fp32OnGpu: plan.gpu,
+          fp32OnGpu: gpu,
         );
         loaded.add(graph);
         return graph;
       }
 
-      final dynamicEncoder = plan.dynamicEncoder;
-      final textEncoder = dynamicEncoder == null
-          ? null
-          : compile(dynamicEncoder);
-      final staticEncoders = {
-        for (final MapEntry(:key, :value) in plan.staticEncoders.entries)
-          key: compile(value),
-      };
-      final decoder = compile(plan.decoder);
+      LoadedGraph? textEncoder;
+      final staticEncoders = <int, LoadedGraph>{};
+      FixedLength? decoderLength;
+      final LoadedGraph decoder;
+      switch (plan) {
+        case InflectCpuGraphs(:final encoder, decoder: final decoderFile):
+          textEncoder = compile(encoder);
+          decoder = compile(decoderFile);
+        case InflectGpuGraphs(
+          :final encoders,
+          decoder: final decoderFile,
+          decoderLength: final length,
+        ):
+          // The fixed-length graphs are fed by position: their inputs must
+          // have the shapes the profile says, in this order.
+          for (final MapEntry(:key, :value) in encoders.entries) {
+            final graph = compile(value);
+            checkInputShapes(bindings, graph.compiledModel, value, [
+              [1, key],
+              [1],
+            ]);
+            staticEncoders[key] = graph;
+          }
+          decoder = compile(decoderFile);
+          checkInputShapes(bindings, decoder.compiledModel, decoderFile, [
+            [1, length.length, 128],
+            [1, length.length, 1],
+          ]);
+          decoderLength = length;
+      }
 
       // Optional neural OOV G2P — only when the bundle carries dp_g2p + its
       // meta (Matcha's shared G2P). Absent (e.g. the enc+dec-only verification
@@ -248,7 +276,7 @@ class InflectTtsCore {
           bindings,
           environment,
           _artifactPath(artifactPaths, g2pFile),
-          plan.gpu ? kLiteRtHwAcceleratorCpu : accelerator,
+          gpu ? kLiteRtHwAcceleratorCpu : accelerator,
         );
         loaded.add(dpG2p);
         final meta =
@@ -276,8 +304,8 @@ class InflectTtsCore {
 
       edgeAiLog(
         '[InflectTtsCore] loaded: backend=$backend, ${loaded.length} graphs '
-        'compiled (${plan.gpu ? 'fixed-length set' : 'any-length pair'}, '
-        'neuralG2p=${g2p != null}${plan.gpu && g2p != null ? ' on the cpu' : ''})',
+        'compiled (${gpu ? 'fixed-length set' : 'any-length pair'}, '
+        'neuralG2p=${g2p != null}${gpu && g2p != null ? ' on the cpu' : ''})',
       );
       return InflectTtsCore._(
         bindings: bindings,
@@ -285,7 +313,7 @@ class InflectTtsCore {
         textEncoder: textEncoder,
         staticEncoders: staticEncoders,
         decoder: decoder,
-        decoderLength: plan.decoderLength,
+        decoderLength: decoderLength,
         g2p: g2p,
       );
     } catch (_) {

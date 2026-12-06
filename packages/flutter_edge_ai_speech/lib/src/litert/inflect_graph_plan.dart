@@ -11,48 +11,67 @@
 import '../model/tts_model_profile.dart';
 import 'fixed_length.dart';
 
-/// The graphs one Inflect load compiles.
-final class InflectGraphPlan {
-  const InflectGraphPlan._({
-    required this.gpu,
-    this.dynamicEncoder,
-    this.staticEncoders = const {},
-    required this.decoder,
-    this.decoderLength,
-  });
-
-  /// Whether the graphs run on the GPU: the static set, compiled with the
-  /// fp32 GPU options, and the neural G2P on the CPU.
-  final bool gpu;
-
-  /// The encoder that takes any token count (CPU); null on the GPU.
-  final String? dynamicEncoder;
-
-  /// The fixed-length encoders by their token length (GPU); empty on the CPU.
-  final Map<int, String> staticEncoders;
+/// The graphs one Inflect load compiles: [InflectCpuGraphs] or
+/// [InflectGpuGraphs].
+sealed class InflectGraphPlan {
+  const InflectGraphPlan();
 
   /// The decoder file.
+  String get decoder;
+}
+
+/// The pair that takes any length, on the CPU (or the NPU a caller asked
+/// for, as before #923).
+final class InflectCpuGraphs extends InflectGraphPlan {
+  const InflectCpuGraphs({required this.encoder, required this.decoder});
+
+  /// The text encoder file.
+  final String encoder;
+
+  @override
+  final String decoder;
+}
+
+/// The fixed-length set, on the GPU with the fp32 GPU options; the neural
+/// G2P on the CPU.
+final class InflectGpuGraphs extends InflectGraphPlan {
+  InflectGpuGraphs({
+    required this.encoders,
+    required this.decoder,
+    required this.decoderLength,
+  }) {
+    if (encoders.isEmpty) {
+      throw StateError('a GPU Inflect plan needs at least one text encoder');
+    }
+  }
+
+  /// The text encoder files by the token count each takes.
+  final Map<int, String> encoders;
+
+  @override
   final String decoder;
 
-  /// The decoder's fixed length (GPU), or null for the decoder that takes any
-  /// number of frames (CPU).
-  final FixedLength? decoderLength;
+  /// The decoder's fixed length.
+  final FixedLength decoderLength;
+
+  /// The most token ids one encoder run takes.
+  int get maxTokenIds => encoders.keys.reduce((a, b) => a > b ? a : b);
 }
 
 /// The graphs an Inflect load compiles for [gpu] with the bundle files
-/// [staged] (the `artifactPaths` keys).
+/// [staged] (the `artifactPaths` keys). The CPU plan does not check [staged]:
+/// a missing file fails at its load, named.
 ///
 /// Throws [UnsupportedError] for [gpu] when the bundle lacks any file of the
-/// static set: [inflectGpuNeedsStaticFiles].
+/// fixed-length set: [inflectGpuNeedsStaticFiles].
 InflectGraphPlan planInflectGraphs(
   InflectProfile profile,
   Set<String> staged, {
   required bool gpu,
 }) {
   if (!gpu) {
-    return InflectGraphPlan._(
-      gpu: false,
-      dynamicEncoder: profile.textEncoderFile,
+    return InflectCpuGraphs(
+      encoder: profile.textEncoderFile,
       decoder: profile.decoderFile,
     );
   }
@@ -66,38 +85,65 @@ InflectGraphPlan planInflectGraphs(
   if (missing.isNotEmpty) {
     throw UnsupportedError(inflectGpuNeedsStaticFiles(missing));
   }
-  return InflectGraphPlan._(
-    gpu: true,
-    staticEncoders: profile.staticTextEncoderFiles,
+  return InflectGpuGraphs(
+    encoders: profile.staticTextEncoderFiles,
     decoder: profile.staticDecoderFile,
     decoderLength: profile.staticDecoderLength,
   );
 }
 
-/// The refusal of a GPU load whose bundle lacks the static files [missing].
+/// The refusal of a GPU load whose bundle lacks the fixed-length files
+/// [missing].
 String inflectGpuNeedsStaticFiles(List<String> missing) =>
     'Inflect-Nano-v2 runs on the GPU only from its fixed-length graphs, and '
     'this install does not have ${missing.join(', ')}: the GPU delegate '
-    'refuses the graphs that take any length (#923). Install the bundle '
-    'again to get them, or use PreferredBackend.cpu.';
+    'refuses the graphs that take any length (#923). Use '
+    'PreferredBackend.cpu.';
 
 /// The smallest of [lengths] that holds [tokens] token ids. Throws
-/// [ArgumentError] when none does: a clause longer than the largest
-/// fixed-length encoder.
+/// [ArgumentError] when none does.
 int inflectEncoderLength(Iterable<int> lengths, int tokens) {
   final fitting = [
     for (final l in lengths)
       if (l >= tokens) l,
   ]..sort();
   if (fitting.isEmpty) {
-    final largest = lengths.reduce((a, b) => a > b ? a : b);
     throw ArgumentError.value(
       tokens,
       'tokens',
-      'a clause of $tokens phoneme ids is longer than the GPU text encoder '
-          'takes ($largest); split the text into shorter clauses, or use '
-          'PreferredBackend.cpu',
+      'more token ids than the GPU text encoder takes '
+          '(${lengths.isEmpty ? 0 : lengths.reduce((a, b) => a > b ? a : b)})',
     );
   }
   return fitting.first;
+}
+
+/// [clause]'s token ids ([encode]) in parts of at most [limit] ids: the whole
+/// clause when it fits (or [limit] is null), else the clause split at the
+/// word boundary nearest its middle, each half again until it fits. Throws
+/// [ArgumentError] for a single word longer than [limit].
+///
+/// The GPU text encoder takes at most 512 ids, while a clause (split only at
+/// punctuation) may be longer; the CPU's takes any number.
+List<List<int>> inflectEncodeWithin(
+  String clause,
+  List<int> Function(String text) encode, {
+  required int? limit,
+}) {
+  final ids = encode(clause);
+  if (limit == null || ids.length <= limit) return [ids];
+  final words = clause.trim().split(RegExp(r'\s+'));
+  if (words.length < 2) {
+    throw ArgumentError.value(
+      clause,
+      'clause',
+      'one word of ${ids.length} token ids, more than the GPU text encoder '
+          'takes ($limit); use PreferredBackend.cpu',
+    );
+  }
+  final half = words.length ~/ 2;
+  return [
+    ...inflectEncodeWithin(words.take(half).join(' '), encode, limit: limit),
+    ...inflectEncodeWithin(words.skip(half).join(' '), encode, limit: limit),
+  ];
 }

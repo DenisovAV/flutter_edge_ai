@@ -214,7 +214,8 @@ final class InflectProfile extends TtsModelProfile {
 
   /// [staticDecoderFile]'s length: 256 new frames a run with 32 frames of
   /// context on each side, 256 samples per frame. With 32 the chunked audio
-  /// equals one full-length decode (corr 1.000000 to PyTorch; 16 gave 0.99).
+  /// equals one full-length decode of the same graph (corr 1.000000; 16 gave
+  /// 0.99).
   final FixedLength staticDecoderLength = const FixedLength(
     320,
     context: 32,

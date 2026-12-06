@@ -105,8 +105,8 @@ window, steady state over repeated transcriptions
   app during `getActiveStt`, before the first transcription. Use the int8 file
   from the same repository, `parakeet_ctc_0.6b_5s_i8.tflite`, on the CPU: it
   transcribed the same text as the f32 file.
-- On the GPU, speech-to-text asks LiteRT for fp32; text-to-speech keeps
-  LiteRT's defaults. At LiteRT's default (fp16), moonshine f32 returned NaN
+- On the GPU, speech-to-text and Inflect ask LiteRT for fp32; the other
+  text-to-speech models keep LiteRT's defaults. At LiteRT's default (fp16), moonshine f32 returned NaN
   logits at its first decode step on Adreno 740; with the fp32 request it
   transcribes the same text as on the CPU, about three times faster. Whisper
   tiny gave the same text in both modes, with no NaN: 4.6–5.0 s per 30 s window
@@ -124,6 +124,12 @@ window, steady state over repeated transcriptions
   (LiteRT status 504), as it did before #747, so the load fails whatever the
   text. Run Matcha on the CPU: 6.9–8.0 s for a sentence of 3.4 s over three
   runs.
+- Inflect-Nano-v2 runs on the GPU only from its fixed-length graphs (#923): a
+  GPU delegate refuses the pair that takes any length. An install without
+  them is refused on the GPU, naming the files, and runs on the CPU as
+  before. On the GPU its neural G2P still runs on the CPU (its graph has INT64
+  ops no GPU delegate takes), and a clause longer than the GPU text encoder
+  takes is spoken in parts split at word boundaries.
 - On an Adreno 610 (Galaxy A05s) a GPU speech model, which loads through the
   LiteRT C API, is refused at load with a
   `StateError` (`LiteRtCreateCompiledModel … failed on the gpu`): its OpenCL

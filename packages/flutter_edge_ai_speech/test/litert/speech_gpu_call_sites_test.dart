@@ -126,7 +126,7 @@ void main() {
     expect(
       _count(
         sources['lib/src/litert/inflect_tts_core.dart']!,
-        r'plan\.gpu \? kLiteRtHwAcceleratorCpu : accelerator,',
+        r'gpu \? kLiteRtHwAcceleratorCpu : accelerator,',
       ),
       1,
     );
@@ -138,7 +138,7 @@ void main() {
     expect(
       _count(
         sources['lib/src/litert/inflect_tts_core.dart']!,
-        r'loadLiteRtGraph\([^;]*fp32OnGpu: plan\.gpu,',
+        r'loadLiteRtGraph\([^;]*fp32OnGpu: gpu,',
       ),
       1,
     );

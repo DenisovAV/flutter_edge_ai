@@ -50,7 +50,7 @@ void main() {
     );
 
     // Bundled 16 kHz mono 16-bit PCM WAV (2.9 s -- well under whisper's
-    // 30 s window; zero-padded by SttCore.padOrTrimToWindow).
+    // 30 s window; zero-padded by SttCore through FixedLength).
     final wav = await rootBundle.load('assets/test/test_audio.wav');
     final pcm = Uint8List.sublistView(
       wav.buffer.asUint8List(),

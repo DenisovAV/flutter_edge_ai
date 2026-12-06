@@ -8,6 +8,11 @@
 // as context on each side whose outputs are dropped. A graph exported with a
 // dynamic length takes its input as is and has no [FixedLength].
 //
+// One exception runs its own chunks: Qwen3's codec decode
+// (qwen3_tts_core.dart) carries left context only, from the codes already
+// decoded, and lays its buffer out codebook-major, neither of which this type
+// models.
+//
 // Pure Dart (no FFI): the text frontends use it too.
 
 import 'dart:typed_data';
@@ -24,7 +29,10 @@ final class FixedLength {
     this.context = 0,
     this.outputPerStep = 1,
     this.padValue = 0.0,
-  });
+  }) : assert(length > 0),
+       assert(context >= 0),
+       assert(outputPerStep > 0),
+       assert(length > 2 * context);
 
   /// Steps the graph takes on its sequence axis, [context] included.
   final int length;
@@ -41,19 +49,31 @@ final class FixedLength {
 
   /// Steps of new input each [runChunked] run reports.
   int get chunk {
-    final c = length - 2 * context;
-    if (c <= 0) {
+    _validate();
+    return length - 2 * context;
+  }
+
+  /// Throws [StateError] unless [length] > 0, [context] >= 0,
+  /// [outputPerStep] > 0 and a chunk keeps at least one step: the asserts
+  /// check a const instance at compile time, this one in release builds too.
+  void _validate() {
+    if (length <= 0 ||
+        context < 0 ||
+        outputPerStep <= 0 ||
+        length - 2 * context <= 0) {
       throw StateError(
-        'FixedLength($length, context: $context) leaves no step per chunk',
+        'FixedLength($length, context: $context, outputPerStep: '
+        '$outputPerStep) is not a usable fixed length',
       );
     }
-    return c;
   }
 
   /// [data] (`[steps, width]` row-major) padded with [padValue] to [length]
-  /// steps. [data] itself when it already has [length] steps. A longer
-  /// sequence throws, unless [trim] keeps its first [length] steps.
+  /// steps. A longer sequence throws, unless [trim] keeps its first [length]
+  /// steps. When [data] already has [length] steps it is returned itself, not
+  /// a copy: a caller that writes into the result writes into [data].
   Float32List pad(Float32List data, {int width = 1, bool trim = false}) {
+    _validate();
     final steps = _steps(data.length, width);
     if (steps == length) return data;
     if (steps > length && !trim) {
@@ -70,9 +90,15 @@ final class FixedLength {
     return out;
   }
 
-  /// Integer [data] (`[steps, width]` row-major) padded with [padValue] to
-  /// [length] steps; a longer sequence throws.
-  Int32List padInts(List<int> data, {int width = 1, int padValue = 0}) {
+  /// Integer [data] (`[steps, width]` row-major) padded with [padValue]
+  /// (which must be a whole number) to [length] steps; a longer sequence
+  /// throws.
+  Int32List padInts(List<int> data, {int width = 1}) {
+    _validate();
+    final fill = padValue.toInt();
+    if (fill != padValue) {
+      throw StateError('padValue $padValue is not a whole number');
+    }
     final steps = _steps(data.length, width);
     if (steps > length) {
       throw ArgumentError.value(
@@ -82,13 +108,14 @@ final class FixedLength {
       );
     }
     final out = Int32List(length * width)..setRange(0, data.length, data);
-    if (padValue != 0) out.fillRange(data.length, out.length, padValue);
+    if (fill != 0) out.fillRange(data.length, out.length, fill);
     return out;
   }
 
   /// The `[length]` mask of a sequence of [validSteps] steps: 1.0 for each
   /// step of input, 0.0 for each step of padding.
   Float32List mask(int validSteps) {
+    _validate();
     if (validSteps < 0 || validSteps > length) {
       throw ArgumentError.value(
         validSteps,

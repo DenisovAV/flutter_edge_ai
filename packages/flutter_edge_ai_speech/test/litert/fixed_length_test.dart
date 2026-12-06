@@ -31,7 +31,17 @@ void main() {
     test('pads ints', () {
       const g = FixedLength(5);
       expect(g.padInts([7, 8, 9]), [7, 8, 9, 0, 0]);
-      expect(g.padInts([7, 8], padValue: 3), [7, 8, 3, 3, 3]);
+      expect(const FixedLength(5, padValue: 3).padInts([7, 8]), [
+        7,
+        8,
+        3,
+        3,
+        3,
+      ]);
+      expect(
+        () => const FixedLength(5, padValue: 0.5).padInts([7]),
+        throwsA(isA<StateError>()),
+      );
       expect(() => g.padInts(List.filled(6, 1)), throwsA(isA<ArgumentError>()));
     });
   });
@@ -144,11 +154,53 @@ void main() {
       expect(calls, 0);
     });
 
-    test('refuses a context that leaves no chunk', () {
-      expect(
-        () => FixedLength(4, context: 2).chunk,
-        throwsA(isA<StateError>()),
+    test('refuses a length, context or output it cannot run', () {
+      // An AssertionError where asserts run (tests, debug), a StateError
+      // from every method where they do not.
+      for (final make in <FixedLength Function()>[
+        () => FixedLength(4, context: 2),
+        () => FixedLength(4, context: -1),
+        () => FixedLength(0),
+        () => FixedLength(4, outputPerStep: 0),
+      ]) {
+        expect(() => make().chunk, throwsA(isA<Error>()));
+      }
+    });
+
+    test('fills steps outside the sequence with the pad value', () {
+      const g = FixedLength(4, context: 1, padValue: -1);
+      final seen = <List<double>>[];
+      g.runChunked(
+        Float32List.fromList([1, 2]),
+        width: 1,
+        run: (chunk, mask) {
+          seen.add(chunk.toList());
+          return Float32List(4);
+        },
       );
+      expect(seen, [
+        [-1, 1, 2, -1],
+      ]);
+    });
+
+    test('copies every value of a row', () {
+      const g = FixedLength(3, context: 1, outputPerStep: 2);
+      final data = Float32List.fromList([1, 2, 3, 4, 5, 6]); // 3 rows of 2
+      final seen = <List<double>>[];
+      final out = g.runChunked(
+        data,
+        width: 2,
+        run: (chunk, mask) {
+          seen.add(chunk.toList());
+          return Float32List.fromList(chunk); // a step's output: its two values
+        },
+      );
+      expect(seen, [
+        [0, 0, 1, 2, 3, 4],
+        [1, 2, 3, 4, 5, 6],
+        [3, 4, 5, 6, 0, 0],
+      ]);
+      expect(out, [1, 2, 3, 4, 5, 6]);
     });
   });
 }

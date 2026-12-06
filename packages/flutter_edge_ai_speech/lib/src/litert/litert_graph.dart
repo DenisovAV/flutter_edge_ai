@@ -47,7 +47,8 @@ int acceleratorFor(PreferredBackend? backend) => switch (backend) {
 const int liteRtDelegatePrecisionFp32 = 2;
 
 /// The `gpu_options` payload every speech-to-text graph is compiled with on
-/// the GPU. Text-to-speech graphs get none ([configureSpeechAccelerator]).
+/// the GPU, and Inflect's fixed-length graphs; the other text-to-speech
+/// graphs get none ([configureSpeechAccelerator]).
 ///
 /// fp32. With no options (the accelerator's default, fp16) moonshine-tiny f32
 /// returned NaN logits at its first decode step on a Galaxy S23 (Adreno 740);
@@ -61,8 +62,10 @@ const int liteRtDelegatePrecisionFp32 = 2;
 /// system during its load at the default and at fp32; with fp16, madvise and
 /// GPU weight conversion it loaded and returned NaN at its first frame.
 /// Google's ASR sample (`litert-samples`, speech_recognition) forces fp32 on
-/// the GPU for every model it ships. Measured on Adreno 740 only; Metal,
-/// WebGPU and Mali are not.
+/// the GPU for every model it ships. For speech-to-text measured on Adreno 740
+/// only; for Inflect on macOS Metal, where fp16 compute drifted to corr 0.996
+/// against the CPU and this payload gave the CPU's audio (corr 1.00000).
+/// WebGPU, Mali and the iPhone's Metal are not measured.
 ///
 /// No `enable_constant_tensors_sharing`: moonshine-tiny f32 aborted the process
 /// inside the accelerator (`EMBEDDING_LOOKUP: Unsupported external weights
@@ -187,9 +190,9 @@ LiteRtCompiledModel takeCompiledModel(
 
 /// Sets [accelerator] on [options] and, when [fp32OnGpu] is true and it is the
 /// GPU, the speech-to-text GPU options ([sttGpuOptionsToml]). Every speech core
-/// compiles through this: speech-to-text passes true, text-to-speech false,
-/// which leaves its graphs at LiteRT's defaults, as before #747. [context]
-/// names the graph in an error.
+/// compiles through this: speech-to-text and Inflect's fixed-length graphs
+/// pass true; the other text-to-speech graphs pass false, which leaves them at
+/// LiteRT's defaults, as before #747. [context] names the graph in an error.
 void configureSpeechAccelerator(
   LiteRtBindings bindings,
   LiteRtOptions options,
@@ -231,6 +234,56 @@ void configureSpeechAcceleratorWith(
       add: add,
       destroy: destroy,
     );
+  }
+}
+
+/// Reads one input tensor's full shape via the index-based
+/// `getInputTensorLayout` accessor — the only per-tensor introspection the
+/// bound LiteRT C API offers (see `TalkerLayout`'s file header for the same
+/// caveat re: no name-based or bulk-input accessor). Shared by the speech
+/// cores (Qwen3's talker/MTP/codec, Inflect's fixed-length graphs).
+List<int> readInputShape(
+  LiteRtBindings bindings,
+  LiteRtCompiledModel graph,
+  int signatureIndex,
+  int inputIndex,
+  String label,
+) {
+  final layout = LiteRtLayoutView.calloc();
+  try {
+    bindings
+        .getInputTensorLayout(graph, signatureIndex, inputIndex, layout.pointer)
+        .check(
+          'LiteRtGetCompiledModelInputTensorLayout($label, '
+          'sig=$signatureIndex, in=$inputIndex)',
+        );
+    return [for (var i = 0; i < layout.rank; i++) layout.dimension(i)];
+  } finally {
+    layout.free();
+  }
+}
+
+/// Throws [StateError] unless [graph]'s inputs `0..n-1` of signature 0 have
+/// the shapes [expected], in order: a fixed-length graph is fed by position,
+/// so a file exported with other lengths or another input order would
+/// otherwise fail at its first run or compute on swapped inputs. [path] names
+/// the file.
+void checkInputShapes(
+  LiteRtBindings bindings,
+  LiteRtCompiledModel graph,
+  String path,
+  List<List<int>> expected,
+) {
+  for (var i = 0; i < expected.length; i++) {
+    final actual = readInputShape(bindings, graph, 0, i, path);
+    if (actual.length != expected[i].length ||
+        [
+          for (var d = 0; d < actual.length; d++) actual[d] == expected[i][d],
+        ].contains(false)) {
+      throw StateError(
+        '$path: input $i has shape $actual, expected ${expected[i]}',
+      );
+    }
   }
 }
 

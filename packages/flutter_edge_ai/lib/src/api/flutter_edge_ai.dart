@@ -1,5 +1,3 @@
-import 'dart:async' show Completer;
-
 import 'package:flutter/foundation.dart'
     show
         kIsWeb,
@@ -10,6 +8,7 @@ import 'package:flutter/foundation.dart'
         visibleForTesting;
 import 'package:path/path.dart' as path;
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
+import 'package:flutter_edge_ai/src/lifecycle/zone_safe_tail.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
     show FileIdentity, appFileLocator, compareFiles, filesUnder;
@@ -2272,7 +2271,7 @@ class FlutterEdgeAi {
   /// The end of the last [initialize] or [dispose] called: each runs once
   /// every one called before it has ended, so overlapping calls leave the
   /// state the last one asks for.
-  static Future<void> _transitions = Future<void>.value();
+  static final _transitions = ZoneSafeTail();
 
   /// The [dispose] calls that have not ended.
   static int _disposesPending = 0;
@@ -2280,9 +2279,7 @@ class FlutterEdgeAi {
   /// Waits for every [initialize] and [dispose] called before, and returns
   /// what ends this one's turn.
   static Future<void Function()> _takeTurn() async {
-    final previous = _transitions;
-    final ended = Completer<void>();
-    _transitions = ended.future;
+    final (previous, ended) = _transitions.push();
     await previous;
     return ended.complete;
   }

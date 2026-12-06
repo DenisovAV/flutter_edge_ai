@@ -1,5 +1,6 @@
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_edge_ai/src/lifecycle/zone_safe_tail.dart';
 
 /// [InstallStateStore] over SharedPreferences, on every platform but web
 /// `none` mode (design Q16).
@@ -27,7 +28,7 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
   /// The last write queued by any instance: writes run one at a time, so
   /// the reload after a failed one cannot replace the shared cache while
   /// another write is in it.
-  static Future<void> _writes = Future<void>.value();
+  static final _writes = ZoneSafeTail();
 
   Future<SharedPreferences> get _store async =>
       _prefs ??= await SharedPreferences.getInstance();
@@ -74,8 +75,9 @@ final class SharedPreferencesInstallStateStore implements InstallStateStore {
   });
 
   static Future<void> _serial(Future<void> Function() write) {
-    final done = _writes.then((_) => write());
-    _writes = done.then<void>((_) {}, onError: (_) {});
+    final (previous, ended) = _writes.push();
+    final done = previous.then((_) => write());
+    done.then<void>((_) => ended.complete(), onError: (_) => ended.complete());
     return done;
   }
 

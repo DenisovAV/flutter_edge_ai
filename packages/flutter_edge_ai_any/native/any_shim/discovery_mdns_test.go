@@ -442,3 +442,40 @@ func TestFailedDriverReportsError(t *testing.T) {
 		t.Fatalf("driverError %q", e)
 	}
 }
+
+// The probe a second account runs while the first one's session cannot
+// take the multicast lock clears driverError except that failure, which
+// is still current; once the lock is taken a clean probe clears all.
+func TestMDNSProbeKeepsLockFailure(t *testing.T) {
+	swapMDNSIO(t, usableTable, okOpener, okOpener)
+	f := &fakeLockLayer{acquireErr: errors.New("acquire(): java.lang.SecurityException")}
+	mdnsLock.mu.Lock()
+	oldLayer, oldEvery := mdnsLock.layer, mdnsLock.every
+	mdnsLock.layer, mdnsLock.every = f, time.Hour // no retry clears or re-notes it meanwhile
+	mdnsLock.mu.Unlock()
+	t.Cleanup(func() {
+		mdnsLock.mu.Lock()
+		mdnsLock.layer, mdnsLock.every = oldLayer, oldEvery
+		mdnsLock.mu.Unlock()
+	})
+	const text = "multicast lock acquire: acquire(): java.lang.SecurityException"
+	mdnsLock.begin()
+	waitInfo(t, "the lock failure", func() bool { return driverError() == text })
+	noteMDNSError(errors.New("mdns browse: something else"))
+	if p := mdnsProbe(context.Background(), 0); p != sdkp2p.PossibilityPossible {
+		t.Fatalf("probe %v", p)
+	}
+	if e := driverError(); e != text {
+		t.Fatalf("driverError %q after a clean probe while the lock still fails", e)
+	}
+	f.set(nil, nil)
+	mdnsLock.end()
+	mdnsLock.begin() // wakes the worker
+	waitInfo(t, "the lock held", func() bool { return mdnsLock.state() == "held" })
+	mdnsProbe(context.Background(), 0)
+	if e := driverError(); e != "" {
+		t.Fatalf("driverError %q after a clean probe", e)
+	}
+	mdnsLock.end()
+	waitInfo(t, "the lock released", func() bool { return mdnsLock.state() == "released" })
+}

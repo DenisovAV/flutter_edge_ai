@@ -18,11 +18,13 @@ type fakeLockLayer struct {
 	acquireErr, releaseErr error
 	held                   bool
 	gate                   chan struct{}
+	entered                int // calls that reached the layer, gated or not
 }
 
 func (f *fakeLockLayer) wait() {
 	f.mu.Lock()
 	g := f.gate
+	f.entered++
 	f.mu.Unlock()
 	if g != nil {
 		<-g
@@ -88,6 +90,15 @@ func (r *lockRecorder) err(i int) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.errs[i]
+}
+
+func (r *lockRecorder) last() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.errs) == 0 {
+		return ""
+	}
+	return r.errs[len(r.errs)-1]
 }
 
 func (r *lockRecorder) logf(f string, a ...any) {
@@ -226,12 +237,9 @@ func TestMulticastLockRetries(t *testing.T) {
 
 	f.set(nil, errors.New("release(): boom"))
 	l.end()
-	waitUntil(t, "the release failure reported", func() bool { _, errs := r.counts(); return errs == 2 })
+	waitUntil(t, "the release failure reported", func() bool { return r.last() == "multicast lock release: release(): boom" })
 	if l.state() != "held" || !f.isHeld() {
 		t.Fatalf("after a failed release: %q held=%v", l.state(), f.isHeld())
-	}
-	if last := r.err(1); last != "multicast lock release: release(): boom" {
-		t.Fatalf("release failure reported as %q", last)
 	}
 	f.set(nil, nil)
 	waitUntil(t, "the release retried without a session", func() bool { return l.state() == "released" && !f.isHeld() })
@@ -290,10 +298,10 @@ func TestMulticastLockDoesNotWait(t *testing.T) {
 	}
 }
 
-// A failure is logged and reported once per text, not on every retry, and
-// again when its text changes; a call that goes through afterwards reports
-// the recovery with the text last reported (driverError is cleared when it
-// still holds it). The callbacks run without the lock's mutex: one that
+// A failure is logged once per text, not on every retry, and again when
+// its text changes; it is reported (driverError) on every failed call; a
+// call that goes through afterwards reports the recovery with the text of
+// the last failure (driverError is cleared when it still holds it). The callbacks run without the lock's mutex: one that
 // reads state() does not deadlock.
 func TestMulticastLockReporting(t *testing.T) {
 	var r lockRecorder
@@ -306,13 +314,13 @@ func TestMulticastLockReporting(t *testing.T) {
 	l.every = 5 * time.Millisecond
 	l.begin()
 	waitUntil(t, "retries", func() bool { return f.calls() >= 6 })
-	if logs, errs := r.counts(); logs != 1 || errs != 1 {
-		t.Fatalf("%d retries: %d log lines, %d reports; want 1 and 1", f.calls(), logs, errs)
+	if logs, errs := r.counts(); logs != 1 || errs < 6 {
+		t.Fatalf("%d retries: %d log lines, %d reports; want 1 and one per call", f.calls(), logs, errs)
 	}
 	f.set(errors.New("acquire(): other"), nil)
 	n := f.calls()
 	waitUntil(t, "retries", func() bool { return f.calls() >= n+4 })
-	if logs, errs := r.counts(); logs != 2 || errs != 2 || r.err(1) != "multicast lock acquire: acquire(): other" {
+	if logs, errs := r.counts(); logs != 2 || r.err(errs-1) != "multicast lock acquire: acquire(): other" {
 		t.Fatalf("after a new text: %d log lines, %v", logs, r.errs)
 	}
 	f.set(nil, nil)
@@ -326,4 +334,107 @@ func TestMulticastLockReporting(t *testing.T) {
 	if len(r.recov) != 1 {
 		t.Fatalf("recoveries %v for a release that never failed", r.recov)
 	}
+}
+
+// fakeDriverError stands for info().p2p.driverError: the lock's failure
+// callback sets it, its recovery callback clears it while it holds that
+// text, and clear() is the probe's clear before every session.
+type fakeDriverError struct {
+	mu   sync.Mutex
+	text string
+}
+
+func (e *fakeDriverError) note(err error) { e.mu.Lock(); e.text = err.Error(); e.mu.Unlock() }
+func (e *fakeDriverError) clearIf(text string) {
+	e.mu.Lock()
+	if e.text == text {
+		e.text = ""
+	}
+	e.mu.Unlock()
+}
+func (e *fakeDriverError) clear()      { e.mu.Lock(); e.text = ""; e.mu.Unlock() }
+func (e *fakeDriverError) get() string { e.mu.Lock(); defer e.mu.Unlock(); return e.text }
+
+// A lock failure is not hidden by the dedupe of its log line: after the
+// failing acquire stops being wanted (its session ended) and driverError
+// is cleared, the next session's failure with the same text is logged
+// again and reaches driverError; a clear in the middle of a session (a
+// second account's probe) is undone by the next retry that fails the same
+// way, which is not logged again.
+func TestMulticastLockFailureNotLostAfterClear(t *testing.T) {
+	var r lockRecorder
+	var de fakeDriverError
+	f := &fakeLockLayer{acquireErr: errors.New("acquire(): X")}
+	l := newMulticastLock(f, r.logf, de.note, de.clearIf)
+	l.every = 5 * time.Millisecond
+	const text = "multicast lock acquire: acquire(): X"
+
+	l.begin()
+	waitUntil(t, "the failure", func() bool { return de.get() == text })
+	l.end()
+	idle(t, l)
+	if l.failure() != "" {
+		t.Fatalf("failure %q with no session", l.failure())
+	}
+	de.clear() // the next session's probe
+	logs, _ := r.counts()
+	l.begin()
+	waitUntil(t, "the failure noted again", func() bool { return de.get() == text })
+	if n, _ := r.counts(); n != logs+1 {
+		t.Fatalf("%d new log lines for the new session's failure, want 1: %v", n-logs, r.logs)
+	}
+	if l.failure() != text {
+		t.Fatalf("failure %q", l.failure())
+	}
+
+	// Cleared mid-session: the next retry, failing the same way, notes it
+	// again without a new log line.
+	logs, _ = r.counts()
+	de.clear()
+	n := f.calls()
+	waitUntil(t, "a retry", func() bool { return f.calls() >= n+2 })
+	if de.get() != text {
+		t.Fatalf("driverError %q after a retry failing with %q", de.get(), text)
+	}
+	if n, _ := r.counts(); n != logs {
+		t.Fatalf("%d log lines for a retry failing the same way", n-logs)
+	}
+	f.set(nil, nil)
+	waitUntil(t, "held", func() bool { return l.state() == "held" && de.get() == "" })
+	l.end()
+	idle(t, l)
+}
+
+// A session that ends and a new one that starts while the worker is still
+// in a failing call (it never sees the lock unwanted): the new session's
+// failure is logged although its text is the one the last session logged.
+func TestMulticastLockFirstSessionLogsAgain(t *testing.T) {
+	var r lockRecorder
+	var de fakeDriverError
+	f := &fakeLockLayer{acquireErr: errors.New("acquire(): X")}
+	l := newMulticastLock(f, r.logf, de.note, de.clearIf)
+	l.every = 5 * time.Millisecond
+	l.begin()
+	waitUntil(t, "the failure", func() bool { return de.get() != "" })
+	gate := make(chan struct{})
+	f.mu.Lock()
+	f.gate = gate
+	in := f.entered
+	f.mu.Unlock()
+	waitUntil(t, "a retry inside the layer", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.entered > in })
+	logs, _ := r.counts()
+	l.end()
+	l.begin()
+	f.mu.Lock()
+	f.gate = nil
+	f.mu.Unlock()
+	close(gate)
+	waitUntil(t, "two more retries", func() bool { return f.calls() >= in+3 })
+	if n, _ := r.counts(); n != logs+1 {
+		t.Fatalf("%d log lines after a new first session, want 1: %v", n-logs, r.logs)
+	}
+	f.set(nil, nil)
+	waitUntil(t, "held", func() bool { return l.state() == "held" })
+	l.end()
+	idle(t, l)
 }

@@ -42,7 +42,8 @@ func discoveryWarn(line string, fields ...zap.Field) {
 var mdnsState struct {
 	sync.Mutex
 	// driverError is the last error of the probe or of a session since a
-	// probe without one (the SDK probes before every session).
+	// probe without one (the SDK probes before every session); such a
+	// probe keeps a multicast lock failure that is still being retried.
 	driverError string
 	// responder is set while an Announce runs without a responder;
 	// respOff counts those Announce calls (one per account).
@@ -69,6 +70,14 @@ func clearMDNSErrorIf(text string) {
 func clearMDNSError() {
 	mdnsState.Lock()
 	mdnsState.driverError = ""
+	mdnsState.Unlock()
+}
+
+// clearMDNSErrorKeeping is the probe's clear: driverError is set to keep,
+// a failure still being retried (the multicast lock's), or cleared.
+func clearMDNSErrorKeeping(keep string) {
+	mdnsState.Lock()
+	mdnsState.driverError = keep
 	mdnsState.Unlock()
 }
 
@@ -267,7 +276,7 @@ func mdnsProbe(_ context.Context, _ int) sdkp2p.Possibility {
 	if err != nil {
 		noteMDNSError(fmt.Errorf("mdns probe (%v): %w", v, err))
 	} else {
-		clearMDNSError()
+		clearMDNSErrorKeeping(mdnsLock.failure())
 	}
 	if err != nil || v != mdns.Possible {
 		discoveryWarn(fmt.Sprintf("mdns probe: %v (%v)", v, err), zap.String("verdict", v.String()), zap.Error(err))

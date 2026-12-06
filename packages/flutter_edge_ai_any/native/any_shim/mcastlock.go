@@ -17,9 +17,12 @@ import (
 //
 // "held" whenever the platform lock is held, after a release that failed
 // too (the release is then retried until it goes through); "failed" is an
-// acquire that failed, retried while a session runs. Both failures also
-// go to driverError and the log, once per failure text, and a call that
-// goes through afterwards clears driverError if it still holds that text.
+// acquire that failed, retried while a session runs. Every failed call
+// goes to driverError (so a failure still current comes back after the
+// probe clears it), and to the log once per failure text, again after a
+// call goes through, after the failing call stops being wanted, and when
+// a first session starts. A call that goes through afterwards clears
+// driverError if it still holds the failure's text.
 //
 // The JNI part is mcastlock_android.go; elsewhere the layer says
 // "unavailable: not Android".
@@ -60,13 +63,13 @@ type multicastLock struct {
 	layer     lockLayer
 	every     time.Duration // the retry interval
 	logf      func(string, ...any)
-	failed    func(error)  // a failed acquire or release, once per text
-	recovered func(string) // a call went through after the failure reported with this text
+	failed    func(error)  // a failed acquire or release, on every failed call
+	recovered func(string) // a call went through after a failure with this text
 	sessions  int
 	held      bool
 	status    string
-	lastFail  bool   // the last layer call failed (not "unavailable")
-	reported  string // the failure last reported, until a call goes through
+	failText  string // the last layer call's failure while it is retried (not "unavailable")
+	reported  string // the failure text last logged; "" lets the next one be logged
 	running   bool   // the worker runs
 	dirty     bool   // the sessions changed since the worker last looked
 	wake      chan struct{}
@@ -81,6 +84,11 @@ func newMulticastLock(layer lockLayer, logf func(string, ...any), failed func(er
 // unless it is held. It does not wait for the platform call.
 func (l *multicastLock) begin() {
 	l.mu.Lock()
+	if l.sessions == 0 {
+		// A first session: its failures are news, even with the text the
+		// last session's was logged with.
+		l.reported = ""
+	}
 	l.sessions++
 	l.kickLocked()
 	l.mu.Unlock()
@@ -119,7 +127,7 @@ func (l *multicastLock) kickLocked() {
 func (l *multicastLock) run() {
 	for {
 		l.mu.Lock()
-		if !l.dirty && !l.lastFail {
+		if !l.dirty && l.failText == "" {
 			l.running = false
 			l.mu.Unlock()
 			return
@@ -159,10 +167,11 @@ func (l *multicastLock) sync() (retry bool) {
 	l.mu.Lock()
 	want, held, layer := l.sessions > 0, l.held, l.layer
 	if want == held {
-		if l.lastFail {
+		if l.failText != "" {
 			// What failed is no longer wanted: an acquire whose sessions
-			// all ended.
-			l.lastFail = false
+			// all ended, or a release a new session no longer wants. The
+			// next failure is logged afresh.
+			l.failText, l.reported = "", ""
 			l.status = lockReleased
 			if held {
 				l.status = lockHeld
@@ -180,7 +189,8 @@ func (l *multicastLock) sync() (retry bool) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.lastFail = false
+	failed := l.failText
+	l.failText = ""
 	var un errLockUnavailable
 	switch {
 	case err == nil:
@@ -189,12 +199,13 @@ func (l *multicastLock) sync() (retry bool) {
 		if want {
 			l.status = lockHeld
 		}
-		if l.reported != "" {
+		if failed != "" {
 			logs = append(logs, "multicast lock "+l.status+" after a failure")
-			cleared, l.reported = l.reported, ""
+			cleared, l.reported = failed, ""
 		}
 		return false
 	case errors.As(err, &un):
+		l.reported = ""
 		l.status = "unavailable: " + un.reason
 		logs = append(logs, "multicast lock "+l.status)
 		return false
@@ -212,14 +223,22 @@ func (l *multicastLock) sync() (retry bool) {
 			logs = append(logs, fmt.Sprintf("multicast lock release failed, still held (retried every %v): %v", l.every, err))
 		}
 	}
-	l.lastFail = true
-	if err.Error() != l.reported {
-		// Reported once, and again only when the failure's text changes:
-		// a retry that fails the same way every 5 s says nothing new.
-		l.reported = err.Error()
-		report = err
-	}
+	l.failText = err.Error()
+	// Noted on every failure (driverError holds it again after the probe
+	// cleared it), logged once per text: a retry that fails the same way
+	// every 5 s says nothing new.
+	l.reported = err.Error()
+	report = err
 	return true
+}
+
+// failure is the failure being retried ("multicast lock acquire: …" or
+// "… release: …"), or "": the probe keeps it in driverError when it
+// clears the rest.
+func (l *multicastLock) failure() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.failText
 }
 
 // state is info().p2p.multicastLock.

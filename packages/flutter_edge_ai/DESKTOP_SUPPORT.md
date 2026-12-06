@@ -391,41 +391,30 @@ CPU it costs roughly 1–5 ms per token, small next to the forward pass.
 - **macOS** — LiteRT-LM's samplers are linked into `libLiteRtLm` (from
   `native-v0.19.0-a`).
 
-### `randomSeed` / `temperature` / `topK` / `topP` — only the first session's values apply
+### `randomSeed` / `temperature` / `topK` / `topP` — each session's own
 
-**Only the first generation on an engine sets the sampler.** Every later session
-on that same engine keeps those values, whatever it asks for. This is an
-upstream defect ([LiteRT-LM #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080),
-open) and it reproduces on every version we have measured — v0.14.0, v0.15.0 and
-v0.16.0 on CPU as well as GPU, v0.17.0 (checked on CPU) and v0.18.0 (macOS).
+From `flutter_edge_ai_litertlm` 1.22.0 (LiteRT-LM 0.20, `native-v0.20.0`) every
+session on one engine gets its own sampler on the CPU and the GPU: [LiteRT-LM
+#2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080) no longer
+reproduces natively. Measured with one engine and sessions greedy → `topK: 40,
+randomSeed: 7` → the same → greedy, the seeded pair equal to each other and not
+to greedy, on macOS arm64 CPU and Metal, Linux x64 CPU and a Tesla T4, and
+Windows x64 CPU and an Arc B390 (D3D12); each conversation's own sampler was
+also measured on Android Adreno 830 and Mali-G715 (GPU and CPU). Not measured on
+iOS, Linux arm64, Android PowerVR or a GPU_ARTISAN bundle (`gpu_artisan: true`).
+On the NPU the executor decodes greedily whatever is sent, and an explicit
+sampler prints a warning.
 
-So the common shape is: an app loads a model, runs one generation with the
-defaults (the model's own sampler, else its family's), and from then on the
-engine keeps them — a later `temperature: 1.5` changes nothing, and a later
-`topK: 1` will not give you argmax. Since `flutter_edge_ai_litertlm` 1.12.0 a
-warning is printed, once per loaded model, when a later session's values
-differ and either set was chosen by the caller.
+Up to `flutter_edge_ai_litertlm` 1.21.x (LiteRT-LM 0.19 and earlier) the first
+generation on an engine set the sampler, random state included, for every later
+session: closing and reloading the model was the way to change it, and from
+1.12.0 a warning said so once per loaded model when a later session asked for
+other values and either set was the caller's. Web `.litertlm` still keeps the
+sampler of the first generation and warns the same way (`@litert-lm/core` 0.20.0
+not re-measured).
 
-The seed is not re-applied either. The sampler keeps its RNG state across
-sessions, so two byte-identical requests on one engine produce different text.
-
-**Workaround:** close and recreate the engine when you need different sampler
-settings. `model.close()` followed by `FlutterEdgeAi.getActiveModel(...)` gives a
-fresh engine that honors its first session, at the cost of a model reload. If
-your app uses one fixed configuration throughout — as most chat apps do — this
-never surfaces, because the first session already set the values you wanted.
-
-> Before litertlm 1.2.0 we carried a build-time patch
-> (`native/litert_lm/patch_c_api.sh`, offered upstream as
-> [PR #2081](https://github.com/google-ai-edge/LiteRT-LM/pull/2081)) that fixed
-> this downstream. v0.14.0 added a native session-config sampler API, so the
-> patch was dropped — but the underlying baking was not fixed, although this
-> section claimed otherwise for a while from 2026-07-23. The repros live in
-> `example/integration_test/sampler_baking_2080_test.dart` and
-> `sampler_reverse_probe_test.dart`.
-
-Reproducer: `flutter test integration_test/regression_bugs_test.dart` on any
-platform — `randomSeed=42` vs `randomSeed=99` at `temperature=1.0`.
+The retest is `example/integration_test/sampler_baking_2080_test.dart`
+(`--dart-define=LATCH_BACKEND=gpu` for the GPU).
 
 ### Audio modality requires LiteRT-LM or llama.cpp models
 

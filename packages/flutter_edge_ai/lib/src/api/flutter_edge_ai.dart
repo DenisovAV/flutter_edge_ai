@@ -701,9 +701,9 @@ class FlutterEdgeAi {
   /// (`LiteRtLmEngine` does); otherwise this throws [UnsupportedError] before
   /// anything is loaded. Open models share the engine cache directory
   /// [getActiveModel] uses, the native libraries the process loaded and the
-  /// engine's process-wide settings (LiteRT-LM's log level). A model's sampler
-  /// is fixed by its first generation (LiteRT-LM#2080), so sessions sharing
-  /// one model should use the same sampling.
+  /// engine's process-wide settings (LiteRT-LM's log level). Each session on
+  /// a `.litertlm` model takes its own sampling on the CPU and the GPU; on the
+  /// NPU decoding is greedy whatever is passed.
   ///
   /// The parameters mean what they mean on [getActiveModel], with the same
   /// precedence over [defaults].

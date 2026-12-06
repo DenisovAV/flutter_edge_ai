@@ -613,6 +613,24 @@ func TestProbeVerdicts(t *testing.T) {
 	}
 }
 
+// A probe's per-interface failures are one line (driverError and logcat
+// show it), joined with "; ", and each cause is still found by errors.Is.
+func TestProbeFailuresOneLine(t *testing.T) {
+	n := newFakeNet()
+	two := n.host("T", wifi(3, "192.168.1.11"), fakeIface{iface(4, "eth0", "10.0.0.11"), "wired"})
+	unreach := &net.OpError{Op: "write", Net: "udp", Err: os.NewSyscallError("sendto", syscall.ENETUNREACH)}
+	got, err := Probe(two.table, func() (PacketConn, error) { return &errConn{write: unreach}, nil }, nil)
+	if got != Unknown || err == nil {
+		t.Fatalf("%v, %v", got, err)
+	}
+	if strings.Contains(err.Error(), "\n") || strings.Count(err.Error(), "; ") != 1 {
+		t.Fatalf("error text %q, want two failures on one line", err.Error())
+	}
+	if !errors.Is(err, syscall.ENETUNREACH) {
+		t.Fatalf("%v does not wrap ENETUNREACH", err)
+	}
+}
+
 // --------------------------------------------------------------- hardening
 
 func newState() *browseState {

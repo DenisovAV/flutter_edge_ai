@@ -3,6 +3,7 @@ package mdns
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"syscall"
 
 	"github.com/miekg/dns"
@@ -75,7 +76,7 @@ func Probe(table func() ([]Iface, error), open, openEph Opener) (Verdict, error)
 	if err != nil {
 		return Unknown, err
 	}
-	var failed error
+	var failed lineErrors
 	passed := 0
 	for _, f := range usable {
 		if group {
@@ -83,7 +84,7 @@ func Probe(table func() ([]Iface, error), open, openEph Opener) (Verdict, error)
 				if denied(err) {
 					return Restricted, err
 				}
-				failed = errors.Join(failed, fmt.Errorf("join %s (#%d): %w", f.Name, f.Index, err))
+				failed = append(failed, fmt.Errorf("join %s (#%d): %w", f.Name, f.Index, err))
 				continue
 			}
 		}
@@ -91,16 +92,38 @@ func Probe(table func() ([]Iface, error), open, openEph Opener) (Verdict, error)
 			if denied(err) {
 				return Restricted, err
 			}
-			failed = errors.Join(failed, fmt.Errorf("send on %s (#%d): %w", f.Name, f.Index, err))
+			failed = append(failed, fmt.Errorf("send on %s (#%d): %w", f.Name, f.Index, err))
 			continue
 		}
 		passed++
 	}
 	if passed == 0 {
-		return Unknown, failed
+		return Unknown, failed.err()
 	}
-	return Possible, failed
+	return Possible, failed.err()
 }
+
+// lineErrors are a probe's per-interface failures: one line joined with
+// "; " (errors.Join's newlines would split driverError and a logcat
+// line), and errors.Is and errors.As still reach each cause.
+type lineErrors []error
+
+func (l lineErrors) err() error {
+	if len(l) == 0 {
+		return nil
+	}
+	return l
+}
+
+func (l lineErrors) Error() string {
+	s := make([]string, len(l))
+	for i, e := range l {
+		s[i] = e.Error()
+	}
+	return strings.Join(s, "; ")
+}
+
+func (l lineErrors) Unwrap() []error { return l }
 
 // verdictOf is Restricted for a refusal, Unknown for anything else.
 func verdictOf(err error) Verdict {

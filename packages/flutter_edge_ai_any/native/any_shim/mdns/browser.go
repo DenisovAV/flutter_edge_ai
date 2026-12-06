@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"slices"
 	"strconv"
@@ -14,13 +15,18 @@ import (
 	"github.com/miekg/dns"
 )
 
-// cached is one record the browser holds, with its expiry and the time of
-// its refresh query (80% of the TTL).
+// cached is one record the browser holds, with its expiry and its
+// refresh queries.
 type cached struct {
-	name      string // owner name as received
-	expires   time.Time
-	refreshAt time.Time
-	refreshed bool
+	name    string // owner name as received
+	expires time.Time
+	// held is when the record was last received, life its TTL then, and
+	// jitter this hold's 0-2% of life added to each refresh time; asked
+	// counts the refresh queries sent since (refreshAt).
+	held   time.Time
+	life   time.Duration
+	jitter time.Duration
+	asked  int
 	// PTR only: the source address that first sent it, and when.
 	from  string
 	since time.Time
@@ -58,32 +64,42 @@ type browseState struct {
 // Browse watches for instances of serviceType until ctx is done. found gets
 // a peer once its PTR, SRV and A records are all held, and again when its
 // addresses change; lost gets it on a goodbye or when a record expires.
-// The browser queries with backoff (1 s doubling to 60 s), refreshes each
-// record at 80% of its TTL, and asks for the SRV or A an incomplete
-// instance lacks. Every query goes from the group socket (port 5353), so
+// The browser queries with backoff (1 s doubling to 60 s, from 1 s again
+// when a peer is lost), asks for each record again at 80, 85, 90 and 95%
+// of its TTL, and asks for the SRV or A an incomplete instance lacks. Every query goes from the group socket (port 5353), so
 // the answers come back by multicast with their full TTL.
 //
 // When port 5353 is held by a responder that does not share it
 // (EADDRINUSE: Android 12-13's mdnsd binds it with SO_REUSEPORT only), the
 // browser runs browse-only from an ephemeral socket (Config.OpenEphemeral):
 // its queries are legacy ones (RFC 6762 §6.7), answered by unicast to that
-// socket with TTLs of at most 10 s, which the 80% refresh renews. Peers
+// socket with TTLs of at most 10 s, which the refreshes renew. It tries
+// port 5353 again every Poll and moves back to it once it is free. Peers
 // found so dial this device, and the far side learns its address from the
 // connection, so one-way discovery still pairs the two.
 func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peerId string, addrs []string), lost func(peerId string)) error {
 	c, set, err := d.open()
 	jc := c // the socket whose memberships follow the table
+	legacy := false
 	if errors.Is(err, syscall.EADDRINUSE) && d.cfg.OpenEphemeral != nil {
 		d.logf("mdns: port 5353 is held by another mDNS responder: browsing from an ephemeral port")
 		c, set, err = d.openLegacy()
-		jc = noGroup{c}
+		jc, legacy = noGroup{c}, err == nil
 	}
 	if err != nil {
 		return err
 	}
+	if legacy {
+		d.cfg.Stats.browseOnly.Add(1)
+	}
+	defer func() {
+		if legacy {
+			d.cfg.Stats.browseOnly.Add(-1)
+		}
+	}()
 	pkts := make(chan packet, 32)
 	r := startReader(c, pkts)
-	defer r.stop()
+	defer func() { r.stop() }()
 
 	t := d.cfg.Timing
 	st := &browseState{
@@ -104,6 +120,29 @@ func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peer
 		}
 		_ = d.send(c, b, set.list(), GroupAddr())
 	}
+	// restart looks for peers from the start: a new network, a peer lost,
+	// or the group socket back.
+	restart := func() {
+		backoff = t.QueryMin
+		nextQuery = time.Now()
+	}
+	// regroup tries port 5353 again while browsing only, and moves back to
+	// the group socket once it is free, keeping what is held.
+	regroup := func() {
+		gc, gset, err := d.open()
+		if err != nil {
+			if !errors.Is(err, syscall.EADDRINUSE) {
+				d.logf("mdns: port 5353 again: %v; still browsing from an ephemeral port", err)
+			}
+			return
+		}
+		d.logf("mdns: port 5353 is free again: browsing from it")
+		r.stop()
+		c, set, jc, legacy = gc, gset, gc, false
+		d.cfg.Stats.browseOnly.Add(-1)
+		r = startReader(c, pkts)
+		restart()
+	}
 
 	tick := time.NewTicker(t.Tick)
 	defer tick.Stop()
@@ -119,12 +158,12 @@ func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peer
 			if !set.isOwn(p.src) {
 				d.cfg.Stats.rxFromOthers.Add(1)
 			}
-			if d.take(st, p, time.Now()) {
-				d.reconcile(st, found, lost)
+			if d.take(st, p, time.Now()) && d.reconcile(st, found, lost) {
+				restart()
 			}
 		case now := <-tick.C:
-			if st.expire(now) {
-				d.reconcile(st, found, lost)
+			if st.expire(now) && d.reconcile(st, found, lost) {
+				restart()
 			}
 			if !now.Before(nextQuery) {
 				ask(st.svc, dns.TypePTR)
@@ -139,9 +178,10 @@ func (d *Driver) Browse(ctx context.Context, serviceType string, found func(peer
 			}
 		case <-poll.C:
 			if d.poll(jc, set).any() {
-				// A new network: browse it from the start.
-				backoff = t.QueryMin
-				nextQuery = time.Now()
+				restart() // a new network: browse it from the start
+			}
+			if legacy {
+				regroup()
 			}
 		}
 	}
@@ -158,8 +198,8 @@ func (d *Driver) take(st *browseState, p packet, now time.Time) bool {
 		life := time.Duration(min(ttl, MaxTTL)) * unit
 		c.name = name
 		c.expires = now.Add(life)
-		c.refreshAt = now.Add(life * 8 / 10)
-		c.refreshed = false
+		c.held, c.life, c.asked = now, life, 0
+		c.jitter = time.Duration(rand.Int64N(int64(life)/50 + 1))
 	}
 	changed := false
 	flushed := map[string]bool{}
@@ -410,16 +450,29 @@ type question struct {
 	qtype uint16
 }
 
-// refreshes returns the records due for their 80% refresh query, once each.
+// refreshAt are the fractions of a record's life, in percent, at which
+// the browser asks for it again (RFC 6762 §5.2): with legacy answers of
+// at most 10 s, one lost query or answer must not lose a peer.
+var refreshAt = [...]time.Duration{80, 85, 90, 95}
+
+// due says whether a refresh query for c is due at now, and counts it:
+// one query however many refresh times a late tick has passed.
+func (c *cached) due(now time.Time) bool {
+	n := c.asked
+	for n < len(refreshAt) && !now.Before(c.held.Add(c.life*refreshAt[n]/100+c.jitter)) {
+		n++
+	}
+	if n == c.asked {
+		return false
+	}
+	c.asked = n
+	return true
+}
+
+// refreshes returns the records due for a refresh query.
 func (st *browseState) refreshes(now time.Time) []question {
 	var out []question
-	due := func(c *cached) bool {
-		if c.refreshed || now.Before(c.refreshAt) {
-			return false
-		}
-		c.refreshed = true
-		return true
-	}
+	due := func(c *cached) bool { return c.due(now) }
 	ptrDue := false
 	for _, c := range st.ptrs {
 		ptrDue = due(c) || ptrDue
@@ -474,8 +527,8 @@ func (st *browseState) incomplete(now time.Time, gap time.Duration) []question {
 }
 
 // reconcile reports peers that became complete or changed, and peers that
-// are no longer complete.
-func (d *Driver) reconcile(st *browseState, found func(string, []string), lost func(string)) {
+// are no longer complete; it says whether it reported one lost.
+func (d *Driver) reconcile(st *browseState, found func(string, []string), lost func(string)) (lostAny bool) {
 	complete := map[string][]string{}
 	for inst, p := range st.ptrs {
 		s := st.srvs[inst]
@@ -504,6 +557,8 @@ func (d *Driver) reconcile(st *browseState, found func(string, []string), lost f
 		if _, ok := complete[peer]; !ok {
 			delete(st.reported, peer)
 			lost(peer)
+			lostAny = true
 		}
 	}
+	return lostAny
 }

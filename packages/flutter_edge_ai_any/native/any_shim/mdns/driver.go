@@ -52,7 +52,13 @@ func DefaultTiming() Timing {
 type Stats struct {
 	rxFromOthers atomic.Int64
 	dropped      atomic.Int64
+	browseOnly   atomic.Int64
 }
+
+// BrowseOnly is the number of browsers running browse-only, from an
+// ephemeral port, because port 5353 is held: they hear only the unicast
+// answers to their own queries, never multicast.
+func (s *Stats) BrowseOnly() int64 { return s.browseOnly.Load() }
 
 // Dropped is the number of records the browsers refused for their caps
 // (MaxInstances, MaxAddrsPerHost).

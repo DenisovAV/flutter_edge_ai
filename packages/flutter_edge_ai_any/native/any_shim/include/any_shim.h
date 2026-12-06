@@ -226,12 +226,15 @@ void any_shim_account_release(uintptr_t account);
  *                  session has run 30 s on a usable interface without a
  *                  packet from another device: multicast does not reach
  *                  this device; reset when a session starts and when the
- *                  last one ends
- *   responder      Android only, process-wide, present while the
- *                  responder is off because another mDNS responder holds
- *                  port 5353 without sharing it: discovery then only
- *                  browses (this device finds its peers and dials them;
- *                  they do not find it)
+ *                  last one ends; never present while browsing only
+ *                  (see responder), which hears no multicast
+ *   responder      Android only, process-wide, present while an
+ *                  account's responder is off because another mDNS
+ *                  responder holds port 5353 without sharing it:
+ *                  discovery then only browses (this device finds its
+ *                  peers and dials them; they do not find it); port 5353
+ *                  is tried again every 5 s; absent once no account's
+ *                  responder is off
  *   probe          iOS, macOS: the last local-network possibility probe
  *                  verdict, "possible" | "restricted" | "nointerfaces" |
  *                  "unknown"; process-wide

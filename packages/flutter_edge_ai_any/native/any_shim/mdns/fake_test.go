@@ -251,6 +251,20 @@ func fastTiming() Timing {
 	}
 }
 
+// scaledTiming is DefaultTiming with a second shrunk to unit: the same
+// ratios between query backoff, polls and TTLs as on a device.
+func scaledTiming(unit time.Duration) Timing {
+	t := DefaultTiming()
+	scale := func(d time.Duration) time.Duration { return d * unit / time.Second }
+	for i, g := range t.AnnounceGaps {
+		t.AnnounceGaps[i] = scale(g)
+	}
+	t.QueryMin, t.QueryMax, t.Poll = scale(t.QueryMin), scale(t.QueryMax), scale(t.Poll)
+	t.Tick, t.Resolve = scale(t.Tick), scale(t.Resolve)
+	t.TTLUnit = unit
+	return t
+}
+
 func (h *fakeHost) driver(stats *Stats) *Driver {
 	return newDriver(Config{Table: h.table, Open: h.group(), OpenEphemeral: h.ephemeral(), Timing: fastTiming(), Stats: stats})
 }

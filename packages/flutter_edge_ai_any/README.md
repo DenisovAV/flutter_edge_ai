@@ -245,14 +245,16 @@ needs for it:
     does not reach this device: the network isolates its clients (guest
     Wi-Fi, some hotspots), filters multicast, or the local-network
     permission was revoked. The warning goes when a packet arrives, when
-    a session starts, and when the last one ends.
+    a session starts, and when the last one ends. It is not given while
+    discovery only browses (next item), which hears no multicast.
   - **Port 5353 held by another responder.** If another mDNS responder
     holds port 5353 without sharing it (expected from the `mdnsd` of
     Android 12 and 13 while an app uses `NsdManager`; not yet seen on a
     device), discovery only browses, from
     another port: this device finds its peers and dials them, they do not
-    find it, and `p2p.responder` says the responder is off. It comes back
-    once the port is free.
+    find it, and `p2p.responder` says the responder is off. The port is
+    tried again every 5 s, and the responder and the browser move back to
+    it once it is free.
   - `p2p.discovery`, `p2p.multicastLock`, `p2p.rxFromOthers`,
     `p2p.multicastWarning`, `p2p.responder` and `p2p.driverError` (the last
     error of the possibility probe or of the session it started, cleared

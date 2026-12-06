@@ -171,6 +171,36 @@ func TestRxSilenceWarning(t *testing.T) {
 	if warned() {
 		t.Fatal("raised with no session running")
 	}
+
+	// Browsing only (port 5353 held): the browser hears only the unicast
+	// answers to its own queries, so silence says nothing about multicast;
+	// no warning is raised, and one raised before is not shown.
+	only := int64(1)
+	oldOnly := browseOnlyCount
+	browseOnlyCount = func() int64 { mu.Lock(); defer mu.Unlock(); return only }
+	t.Cleanup(func() { browseOnlyCount = oldOnly })
+	rxSessionBegin()
+	defer rxSessionEnd()
+	watchRxSilence(ctx)
+	if warned() {
+		t.Fatal("raised while browsing only")
+	}
+	mu.Lock()
+	only = 0
+	mu.Unlock()
+	if warned() {
+		t.Fatal("a warning raised while browsing only shows afterwards")
+	}
+	watchRxSilence(ctx)
+	if !warned() {
+		t.Fatal("no warning")
+	}
+	mu.Lock()
+	only = 1
+	mu.Unlock()
+	if warned() {
+		t.Fatal("warning shown while browsing only")
+	}
 }
 
 // okConn is a socket that accepts every option and send and reads nothing;

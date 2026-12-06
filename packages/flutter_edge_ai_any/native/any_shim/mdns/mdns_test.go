@@ -1043,10 +1043,31 @@ func TestBrowseOnlyWhenPortHeld(t *testing.T) {
 		t.Fatalf("B answered %d times without a responder", len(r))
 	}
 
-	// The port is free again: the responder comes back within a poll.
+	if bd.cfg.Stats.BrowseOnly() != 1 {
+		t.Fatalf("BrowseOnly %d while browsing only", bd.cfg.Stats.BrowseOnly())
+	}
+
+	// The port is free again: the responder comes back within a poll, and
+	// the browser moves back to the group socket, keeping the peer.
+	freedAt := time.Now()
 	b.setGroupErr(nil)
 	waitFor(t, "responder back", time.Second, func() bool { g := last(); return len(g) == 2 && g[1] == "on" })
 	waitFor(t, "B announces", time.Second, func() bool { return len(n.sentBy("B", isResponse)) > 0 })
+	waitFor(t, "B queries from 5353", time.Second, func() bool {
+		return len(n.sentBy("B", func(s sent) bool { return !s.msg.Response && s.src.Port == Port && s.at.After(freedAt) })) > 0
+	})
+	time.Sleep(300 * time.Millisecond)
+	switched := time.Now()
+	time.Sleep(300 * time.Millisecond)
+	if q := n.sentBy("B", func(s sent) bool { return !s.msg.Response && s.src.Port != Port && s.at.After(switched) }); len(q) != 0 {
+		t.Fatalf("%d queries from the ephemeral port after the switch back", len(q))
+	}
+	if got := w.all(); len(got) != 1 {
+		t.Fatalf("events %v across the switch back", got)
+	}
+	if bd.cfg.Stats.BrowseOnly() != 0 {
+		t.Fatalf("BrowseOnly %d after the switch back", bd.cfg.Stats.BrowseOnly())
+	}
 	if err := stopAnn(); err != nil {
 		t.Fatal(err)
 	}
@@ -1114,5 +1135,107 @@ func TestResponderOffEndsWithAnnounce(t *testing.T) {
 	_ = stop()
 	if c := got(); len(c) != 0 {
 		t.Fatalf("calls %v for a responder that was never off", c)
+	}
+}
+
+// Browse-only on a lossy network, on the production timing with a second
+// shrunk to 20 ms (so the PTR query backoff reaches 60 units,
+// far past a legacy TTL, as it does on a phone): legacy answers carry TTLs
+// of at most 10, so each record is asked for again at 80, 85, 90 and 95%
+// of its life (RFC 6762 §5.2), and one lost query or answer never loses
+// the peer.
+func TestBrowseOnlyLossy(t *testing.T) {
+	n := newFakeNet()
+	a := n.host("A", wifi(3, "192.168.1.10"))
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	b.setGroupErr(&net.OpError{Op: "listen", Net: "udp4", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)})
+	var mu sync.Mutex
+	count, dropped := 0, 0
+	n.edit = func(_ *fakeHost, _ *net.UDPAddr, p []byte) []byte {
+		mu.Lock()
+		defer mu.Unlock()
+		if count++; count%20 == 0 {
+			dropped++
+			return nil
+		}
+		return p
+	}
+	tm := scaledTiming(20 * time.Millisecond) // a legacy TTL of 10 lives 200 ms
+	// Three peers, for three times the refreshes (and the drops).
+	peers := map[string]*fakeHost{"peerA": a, "peerC": n.host("C", wifi(2, "192.168.1.30")), "peerD": n.host("D", wifi(4, "192.168.1.40"))}
+	for id, h := range peers {
+		d := newDriver(Config{Table: h.table, Open: h.group(), Timing: tm})
+		run(t, func(ctx context.Context) error { return d.Announce(ctx, id, svcType, 4242) })
+	}
+	bd := newDriver(Config{Table: b.table, Open: b.group(), OpenEphemeral: b.ephemeral(), Timing: tm})
+	var w watch
+	run(t, func(ctx context.Context) error { return bd.Browse(ctx, svcType, w.found, w.lost) })
+	waitFor(t, "found", 3*time.Second, func() bool {
+		return w.has("found peerA 192.168.1.10:4242") && w.has("found peerC 192.168.1.30:4242") && w.has("found peerD 192.168.1.40:4242")
+	})
+	time.Sleep(4 * time.Second) // twenty legacy lifetimes
+	mu.Lock()
+	d, all := dropped, count
+	mu.Unlock()
+	if d < 10 {
+		t.Fatalf("only %d packets dropped", d)
+	}
+	lost := 0
+	for _, e := range w.all() {
+		if strings.HasPrefix(e, "lost ") {
+			lost++
+		}
+	}
+	if lost != 0 {
+		t.Fatalf("lost %d times with %d of %d packets dropped: %v", lost, d, all, w.all())
+	}
+}
+
+// A peer lost by expiry is looked for again at once: the PTR query
+// backoff starts over from QueryMin.
+func TestBrowseBackoffResetsOnLost(t *testing.T) {
+	n := newFakeNet()
+	c := n.host("C", wifi(2, "192.168.1.30"))
+	b := n.host("B", wifi(5, "192.168.1.20"))
+	s := newService("peerC", svcType, 999)
+	pkt, err := response(s.all([]net.IP{net.ParseIP("192.168.1.30")}, 30), nil) // 300 ms
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var lostAt time.Time
+	var w watch
+	run(t, func(ctx context.Context) error {
+		return b.driver(nil).Browse(ctx, svcType, w.found, func(p string) {
+			mu.Lock()
+			lostAt = time.Now()
+			mu.Unlock()
+			w.lost(p)
+		})
+	})
+	time.Sleep(10 * time.Millisecond)
+	raw := c.open(Port)
+	cIf, _ := c.iface(2)
+	if err := raw.WriteTo(pkt, cIf.Iface, GroupAddr()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "lost", 2*time.Second, func() bool { return w.has("lost peerC") })
+	mu.Lock()
+	at := lostAt
+	mu.Unlock()
+	time.Sleep(200 * time.Millisecond)
+	qs := n.sentBy("B", func(s sent) bool {
+		return !s.msg.Response && s.msg.Question[0].Qtype == dns.TypePTR && s.at.After(at)
+	})
+	tm := fastTiming()
+	if len(qs) == 0 || qs[0].at.Sub(at) > 2*tm.Tick {
+		var gap time.Duration
+		if len(qs) > 0 {
+			gap = qs[0].at.Sub(at)
+		}
+		t.Fatalf("first PTR query %v after the lost (%d queries), want within %v", gap, len(qs), 2*tm.Tick)
+	}
+	if len(qs) < 2 || qs[1].at.Sub(qs[0].at) > tm.QueryMin+2*tm.Tick {
+		t.Fatalf("PTR queries after the lost %v: backoff not reset", len(qs))
 	}
 }

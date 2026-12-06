@@ -92,6 +92,12 @@ var mdnsStats mdns.Stats
 // rxCount reads rxFromOthers (a test swaps it).
 var rxCount = mdnsStats.RxFromOthers
 
+// browseOnlyCount reads how many browsers run browse-only (a test swaps
+// it): they hear only unicast answers to their own queries, so their
+// silence says nothing about multicast, and the warning is not raised or
+// shown while one runs (info().p2p.responder says why).
+var browseOnlyCount = mdnsStats.BrowseOnly
+
 // multicastSilenceWarning is info().p2p.multicastWarning and the log line
 // when a browse session with a usable interface has received nothing from
 // another device for rxSilenceAfter.
@@ -133,7 +139,7 @@ func rxSessionEnd() {
 func multicastWarning() string {
 	rxSilence.Lock()
 	defer rxSilence.Unlock()
-	if rxSilence.raised && rxCount() == rxSilence.at {
+	if rxSilence.raised && rxCount() == rxSilence.at && browseOnlyCount() == 0 {
 		return multicastSilenceWarning
 	}
 	return ""
@@ -156,7 +162,7 @@ func watchRxSilence(ctx context.Context) {
 		return
 	}
 	table, err := mdnsIO.table()
-	if err != nil || len(mdns.Usable(table)) == 0 {
+	if err != nil || len(mdns.Usable(table)) == 0 || browseOnlyCount() > 0 {
 		return
 	}
 	rxSilence.Lock()

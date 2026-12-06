@@ -8,17 +8,12 @@
 // packages/flutter_edge_ai, nobody saw either.
 //
 // The artifact is fetched by hook/build.dart into the shared download cache
-// (`<cache>/sqlite_vec/<plat>/`), so that is the first place to look; a local
-// `native/sqlite_vec/prebuilt/<plat>/` from build_local.sh comes next.
-// $VEC0_DYLIB still wins, for pointing at a different build.
-//
-// NOTE this is the opposite of the hook's order, which prefers the local
-// prebuilt (see `_resolveLibDir`). Core's shared helper puts the cache first
-// deliberately — `host_native_library.dart` records that a stale local copy
-// silently shadowing a refreshed download cost an incident. So on a machine
-// holding both, `flutter test` exercises the checksum-verified release bytes
-// while `flutter build` registers the local ones. The hook now says so on
-// stderr when it takes the local path; do not read the two orders as agreeing.
+// (`<cache>/sqlite_vec/<plat>/`); a local `native/sqlite_vec/prebuilt/<plat>/`
+// from build_local.sh comes first, as it does in the hook (`_resolveLibDir`),
+// so `flutter test` loads the bytes `flutter build` registers. $VEC0_DYLIB
+// still wins, for pointing at a different build. Up to core 2.8.0 core's
+// shared helper put the cache first, and the two orders disagreed on a
+// machine holding both.
 //
 // Naming the cache is not optional decoration: `flutter test` gets no Native
 // Assets bundling, so this list IS how the suites find the library. When the
@@ -50,8 +45,33 @@ List<String> get vec0Candidates {
   );
 }
 
-/// First candidate that exists, or null when none does.
-String? get vec0Path => firstExistingPath(vec0Candidates);
+/// First candidate that exists, or null when none does. A local prebuilt
+/// taken over the release cache is said once on stderr, as the hook says it
+/// when it bundles one: otherwise a leftover build_local.sh output would test
+/// green against old bytes with nothing in the output to say why.
+String? get vec0Path {
+  final path = firstExistingPath(vec0Candidates);
+  if (path != null && !_saidLocal && _isLocalPrebuilt(path)) {
+    _saidLocal = true;
+    stderr.writeln(
+      'vec0_locator: using LOCAL prebuilt $path; the release pin is '
+      'bypassed (delete it, or set \$VEC0_DYLIB, to choose)',
+    );
+  }
+  return path;
+}
+
+bool _saidLocal = false;
+
+/// Neither the env override nor the hook's download cache.
+bool _isLocalPrebuilt(String path) {
+  final env = Platform.environment['VEC0_DYLIB'];
+  if (env != null && env.isNotEmpty && File(env).absolute.path == path) {
+    return false;
+  }
+  final cache = hostNativeCacheBase();
+  return cache == null || !path.startsWith(cache);
+}
 
 /// Reason string for `skip:` when the extension is genuinely unavailable, or
 /// null when it is present. Names every path tried, and the working directory,

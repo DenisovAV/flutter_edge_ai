@@ -894,6 +894,10 @@ type sighting struct {
 	// ends; until then ips, as last reported, stands.
 	refreshing bool
 	fresh      map[string]bool
+	// retryAt: when retry starts again the queries that failed; backoff:
+	// the delay after the next failure (0: dnssdStartRetry).
+	retryAt time.Time
+	backoff time.Duration
 }
 
 // Browse watches serviceType until ctx is done. Each instance seen is
@@ -905,7 +909,8 @@ type sighting struct {
 // interface. The driver's own instance and probe instances are ignored.
 // A browse error ends it (ServiceNotRunning, Defunct, PolicyDenied,
 // NoAuth, …); a resolve or address error releases that query, which is
-// started again after dnssdStartRetry.
+// started again after dnssdStartRetry, doubling to dnssdRetryMax while it
+// keeps failing.
 func (d *dnssdDriver) Browse(ctx context.Context, serviceType string, found func(sdkp2p.DiscoveredPeer), lost func(peerId string)) error {
 	q, err := newEvq(ctx)
 	if err != nil {
@@ -986,8 +991,13 @@ type refStarter interface {
 }
 
 // dnssdStartRetry: a sighting whose resolve or address query could not
-// start is tried again this long after (overridable in tests).
-var dnssdStartRetry = time.Second
+// start, or failed, is tried again this long after, the delay doubling at
+// each failure up to dnssdRetryMax and reset by an answer (overridable in
+// tests).
+var (
+	dnssdStartRetry = time.Second
+	dnssdRetryMax   = time.Minute
+)
 
 type browser struct {
 	q         refStarter
@@ -1000,6 +1010,7 @@ type browser struct {
 	sightings map[peerKey]*sighting
 	byRef     map[uint64]peerKey
 	reported  map[string]string // instance → the address list last reported
+	noted     map[string]bool   // resolve and address error texts noted
 	// restartAt: when the browse restarts, set by the first refusal or
 	// eviction since the last restart; confirmBy: when the sightings the
 	// restarted browse has not reported again are dropped.
@@ -1011,6 +1022,30 @@ func (b *browser) clock() time.Time {
 		return b.now()
 	}
 	return time.Now()
+}
+
+// noteQueryError notes a resolve or address query error in driverError,
+// once per text: a retry failing the same way again leaves driverError as
+// it is.
+func (b *browser) noteQueryError(err error) {
+	if b.noted == nil {
+		b.noted = map[string]bool{}
+	}
+	if t := err.Error(); !b.noted[t] {
+		b.noted[t] = true
+		noteDriverError(err)
+	}
+}
+
+// failed schedules s's retry after its backoff, and doubles the backoff.
+func (b *browser) failed(s *sighting) {
+	d := s.backoff
+	if d <= 0 {
+		d = dnssdStartRetry
+	}
+	s.retryAt = b.clock().Add(d)
+	s.backoff = min(2*d, dnssdRetryMax)
+	b.q.wakeAfter(d)
 }
 
 // noteDrop counts one refusal or eviction and schedules the restart that
@@ -1112,16 +1147,16 @@ func (b *browser) add(k peerKey) {
 	s := &sighting{seq: b.seq, ips: map[string]bool{}}
 	b.sightings[k] = s
 	if !b.startResolve(k, s) {
-		b.q.wakeAfter(dnssdStartRetry)
+		b.failed(s)
 	}
 }
 
 // startResolve starts k's resolve; false when dns_sd refused (the error
-// noted; retry tries again).
+// noted; the caller schedules the retry).
 func (b *browser) startResolve(k peerKey, s *sighting) bool {
 	id, code := b.q.start(evResolve, k.name, b.typ, dnssdDomain, "", 0, k.ifIndex)
 	if code != 0 {
-		noteDriverError(newDnssdError(code, "resolve", b.typ))
+		b.noteQueryError(newDnssdError(code, "resolve", b.typ))
 		return false
 	}
 	s.resolveId = id
@@ -1133,7 +1168,7 @@ func (b *browser) startResolve(k peerKey, s *sighting) bool {
 func (b *browser) startAddr(k peerKey, s *sighting) bool {
 	id, code := b.q.start(evAddr, "", "", "", s.host, 0, k.ifIndex)
 	if code != 0 {
-		noteDriverError(newDnssdError(code, "getaddrinfo", b.typ))
+		b.noteQueryError(newDnssdError(code, "getaddrinfo", b.typ))
 		return false
 	}
 	s.addrId = id
@@ -1142,20 +1177,28 @@ func (b *browser) startAddr(k peerKey, s *sighting) bool {
 }
 
 // retry starts again each resolve and address query that could not
-// start, and comes back after dnssdStartRetry while any still cannot: a
-// sighting never waits for an event that will not come.
+// start or failed, once its sighting's retry is due, and comes back when
+// the next one is: a sighting never waits for an event that will not
+// come.
 func (b *browser) retry() {
-	pending := false
+	now := b.clock()
+	var next time.Duration
 	for k, s := range b.sightings {
-		if s.resolveId == 0 && !b.startResolve(k, s) {
-			pending = true
+		if s.resolveId != 0 && (s.host == "" || s.addrId != 0) {
+			continue
 		}
-		if s.host != "" && s.addrId == 0 && !b.startAddr(k, s) {
-			pending = true
+		if now.Before(s.retryAt) {
+			if d := s.retryAt.Sub(now); next == 0 || d < next {
+				next = d
+			}
+			continue
+		}
+		if (s.resolveId == 0 && !b.startResolve(k, s)) || (s.host != "" && s.addrId == 0 && !b.startAddr(k, s)) {
+			b.failed(s)
 		}
 	}
-	if pending {
-		b.q.wakeAfter(dnssdStartRetry)
+	if next > 0 {
+		b.q.wakeAfter(next)
 	}
 }
 
@@ -1221,9 +1264,10 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 		if ev.kind == evAddr {
 			op = "getaddrinfo"
 		}
-		noteDriverError(newDnssdError(ev.err, op, b.typ))
+		b.noteQueryError(newDnssdError(ev.err, op, b.typ))
 		// The ref is dead, not the instance: release it and start it
-		// again after dnssdStartRetry (retry), keeping what it reported.
+		// again after the sighting's backoff (retry), keeping what it
+		// reported.
 		b.q.release(ev.id)
 		delete(b.byRef, ev.id)
 		if ev.id == s.resolveId {
@@ -1231,7 +1275,7 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 		} else if ev.id == s.addrId {
 			s.addrId = 0
 		}
-		b.q.wakeAfter(dnssdStartRetry)
+		b.failed(s)
 		return
 	}
 	switch ev.kind {
@@ -1246,6 +1290,7 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 			return
 		}
 		s.port = ev.port
+		s.backoff = 0 // an answer
 		if ev.host != s.host {
 			// A new host: follow its addresses instead.
 			if s.addrId != 0 {
@@ -1257,7 +1302,7 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 			s.ips = map[string]bool{}
 			s.refreshing, s.fresh = false, nil
 			if !b.startAddr(k, s) {
-				b.q.wakeAfter(dnssdStartRetry)
+				b.failed(s)
 			}
 		}
 		b.report(k.name)
@@ -1277,6 +1322,7 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 				return
 			}
 			ips[ip] = true
+			s.backoff = 0
 		} else {
 			delete(ips, ev.ipv4.String())
 		}

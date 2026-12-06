@@ -858,17 +858,22 @@ func TestDnssdEventQueueBound(t *testing.T) {
 func TestDnssdBrowserRetriesFailedStarts(t *testing.T) {
 	refs := &fakeRefs{released: map[uint64]bool{}, fail: map[int]bool{evResolve: true}}
 	b, got := newTestBrowser(refs)
+	now := time.Unix(1000, 0)
+	b.now = func() time.Time { return now }
+	due := func() { now = now.Add(dnssdRetryMax) }
 	k := peerKey{"P", 4}
 	b.add(k)
 	s := b.sightings[k]
 	if s.resolveId != 0 || refs.wakes != 1 {
 		t.Fatalf("refused resolve: id %d, %d wakes", s.resolveId, refs.wakes)
 	}
+	due()
 	b.retry() // still refused: asks again
 	if s.resolveId != 0 || refs.wakes != 2 {
 		t.Fatalf("refused again: id %d, %d wakes", s.resolveId, refs.wakes)
 	}
 	refs.fail = map[int]bool{evAddr: true}
+	due()
 	b.retry()
 	if s.resolveId == 0 || refs.wakes != 2 {
 		t.Fatalf("resolve not retried: id %d, %d wakes", s.resolveId, refs.wakes)
@@ -878,6 +883,7 @@ func TestDnssdBrowserRetriesFailedStarts(t *testing.T) {
 		t.Fatalf("refused address query: id %d, %d wakes", s.addrId, refs.wakes)
 	}
 	refs.fail = nil
+	due()
 	b.retry()
 	if s.addrId == 0 {
 		t.Fatal("address query not retried")
@@ -892,6 +898,9 @@ func TestDnssdBrowserRetriesFailedStarts(t *testing.T) {
 // at the browse's Add is started a dnssdStartRetry later, with no other
 // event in between.
 func TestDnssdBrowseLoopRetriesOnWake(t *testing.T) {
+	old := dnssdStartRetry
+	dnssdStartRetry = 20 * time.Millisecond
+	defer func() { dnssdStartRetry = old }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	q, err := newEvq(ctx)
@@ -953,6 +962,8 @@ func TestEvqWakeAfterClose(t *testing.T) {
 func TestDnssdBrowserRestartsFailedQueries(t *testing.T) {
 	refs := &fakeRefs{released: map[uint64]bool{}}
 	b, got := newTestBrowser(refs)
+	now := time.Unix(1000, 0)
+	b.now = func() time.Time { return now }
 	k := peerKey{"P", 4}
 	b.add(k)
 	resolveTo(b, k, "p.local.", net.IPv4(10, 0, 6, 1).To4())
@@ -966,6 +977,7 @@ func TestDnssdBrowserRestartsFailedQueries(t *testing.T) {
 	if b.sightings[k] != s || s.addrId != 0 || !refs.released[addrId] || refs.wakes != 2 {
 		t.Fatalf("address error: sighting %v, addrId %d, released %v, %d wakes", b.sightings[k], s.addrId, refs.released, refs.wakes)
 	}
+	now = now.Add(dnssdRetryMax)
 	b.retry()
 	if s.resolveId == 0 || s.addrId == 0 || s.resolveId == resolveId || s.addrId == addrId {
 		t.Fatalf("not restarted: resolve %d (was %d), address %d (was %d)", s.resolveId, resolveId, s.addrId, addrId)
@@ -1305,5 +1317,90 @@ func TestDnssdBrowserAddressRestartKeepsAddresses(t *testing.T) {
 	confirm()
 	if r := reportsOfA(); fmt.Sprint(r) != "[lost A]" {
 		t.Fatalf("no answer: %v", r)
+	}
+}
+
+// A sighting whose resolve or address query keeps failing is retried
+// after 1 s, doubling to at most dnssdRetryMax, and the error is noted in
+// driverError once per text, not at each retry; an answer resets the
+// delay.
+func TestDnssdBrowserRetryBacksOff(t *testing.T) {
+	now := time.Unix(1000, 0)
+	refs := &fakeRefs{released: map[uint64]bool{}, fail: map[int]bool{evResolve: true}}
+	b, got := newTestBrowser(refs)
+	b.now = func() time.Time { return now }
+	k := peerKey{"P", 4}
+	b.add(k)
+	s := b.sightings[k]
+	if e, _ := platformDiscoveryInfo()["driverError"].(string); !strings.Contains(e, "dns_sd resolve") {
+		t.Fatalf("driverError %q", e)
+	}
+	noteDriverError(errors.New("something else"))
+	var waits []time.Duration
+	for i := 0; i < 9; i++ {
+		d := refs.waits[len(refs.waits)-1]
+		waits = append(waits, d)
+		// A wake before the retry is due starts nothing and re-arms.
+		started := refs.started.Load()
+		now = now.Add(d / 2)
+		if err := b.onWake(); err != nil || refs.started.Load() != started {
+			t.Fatalf("early wake: %v, %d starts", err, refs.started.Load()-started)
+		}
+		if w := refs.waits[len(refs.waits)-1]; w != d-d/2 {
+			t.Fatalf("early wake re-armed for %v, want %v", w, d-d/2)
+		}
+		now = now.Add(d - d/2)
+		if err := b.onWake(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []time.Duration{1, 2, 4, 8, 16, 32, 60, 60, 60}
+	for i := range want {
+		want[i] *= time.Second
+	}
+	if fmt.Sprint(waits) != fmt.Sprint(want) {
+		t.Fatalf("retry delays %v, want %v", waits, want)
+	}
+	if e, _ := platformDiscoveryInfo()["driverError"].(string); e != "something else" {
+		t.Fatalf("a retry noted its error again: %q", e)
+	}
+
+	// Started, then failing on an event: the delay keeps growing; an
+	// answer resets it.
+	refs.fail = nil
+	now = now.Add(time.Minute)
+	if err := b.onWake(); err != nil || s.resolveId == 0 {
+		t.Fatalf("not retried: %v, id %d", err, s.resolveId)
+	}
+	b.onRefEvent(dnssdEvent{id: s.resolveId, kind: evResolve, err: dnssdServiceNotRunning})
+	if w := refs.waits[len(refs.waits)-1]; w != time.Minute {
+		t.Fatalf("an error event after the backoff waits %v", w)
+	}
+	now = now.Add(time.Minute)
+	_ = b.onWake()
+	b.onRefEvent(dnssdEvent{id: s.resolveId, kind: evResolve, host: "p.local.", port: 9})
+	b.onRefEvent(dnssdEvent{id: s.resolveId, kind: evResolve, err: dnssdServiceNotRunning})
+	if w := refs.waits[len(refs.waits)-1]; w != time.Second {
+		t.Fatalf("after an answer the retry waits %v, want 1s", w)
+	}
+	if e, _ := platformDiscoveryInfo()["driverError"].(string); e != "something else" {
+		t.Fatalf("the same error text noted again: %q", e)
+	}
+	b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, err: dnssdDefunct})
+	if e, _ := platformDiscoveryInfo()["driverError"].(string); !strings.Contains(e, "getaddrinfo") {
+		t.Fatalf("a new error text not noted: %q", e)
+	}
+	if w := refs.waits[len(refs.waits)-1]; w != 2*time.Second {
+		t.Fatalf("a second failure waits %v, want 2s", w)
+	}
+	now = now.Add(time.Minute)
+	_ = b.onWake()
+	b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, flags: dnssdFlagAdd, ipv4: net.IPv4(10, 0, 5, 1).To4()})
+	b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, err: dnssdDefunct})
+	if w := refs.waits[len(refs.waits)-1]; w != time.Second {
+		t.Fatalf("after an address the retry waits %v, want 1s", w)
+	}
+	if fmt.Sprint(*got) != "[found P 10.0.5.1:9]" {
+		t.Fatalf("reports %v", *got)
 	}
 }

@@ -47,8 +47,8 @@ int acceleratorFor(PreferredBackend? backend) => switch (backend) {
 const int liteRtDelegatePrecisionFp32 = 2;
 
 /// The `gpu_options` payload every speech-to-text graph is compiled with on
-/// the GPU, and Inflect's fixed-length graphs; the other text-to-speech
-/// graphs get none ([configureSpeechAccelerator]).
+/// the GPU, and Matcha's text encoder, decoder and vocoder and Inflect's
+/// fixed-length graphs; Qwen3's graphs get none ([configureSpeechAccelerator]).
 ///
 /// fp32. With no options (the accelerator's default, fp16) moonshine-tiny f32
 /// returned NaN logits at its first decode step on a Galaxy S23 (Adreno 740);
@@ -191,9 +191,9 @@ LiteRtCompiledModel takeCompiledModel(
 
 /// Sets [accelerator] on [options] and, when [fp32OnGpu] is true and it is the
 /// GPU, the speech-to-text GPU options ([sttGpuOptionsToml]). Every speech core
-/// compiles through this: speech-to-text and Inflect's fixed-length graphs
-/// pass true; the other text-to-speech graphs pass false, which leaves them at
-/// LiteRT's defaults, as before #747. [context] names the graph in an error.
+/// compiles through this: speech-to-text, Matcha's three GPU graphs and
+/// Inflect's fixed-length graphs pass true; Qwen3's graphs and the VAD pass
+/// false, which leaves them at LiteRT's defaults, as before #747. [context] names the graph in an error.
 void configureSpeechAccelerator(
   LiteRtBindings bindings,
   LiteRtOptions options,

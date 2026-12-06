@@ -105,8 +105,8 @@ window, steady state over repeated transcriptions
   app during `getActiveStt`, before the first transcription. Use the int8 file
   from the same repository, `parakeet_ctc_0.6b_5s_i8.tflite`, on the CPU: it
   transcribed the same text as the f32 file.
-- On the GPU, speech-to-text and Inflect ask LiteRT for fp32; the other
-  text-to-speech models keep LiteRT's defaults. At LiteRT's default (fp16), moonshine f32 returned NaN
+- On the GPU, speech-to-text, Matcha and Inflect ask LiteRT for fp32; Qwen3
+  keeps LiteRT's defaults. At LiteRT's default (fp16), moonshine f32 returned NaN
   logits at its first decode step on Adreno 740; with the fp32 request it
   transcribes the same text as on the CPU, about three times faster. Whisper
   tiny gave the same text in both modes, with no NaN: 4.6–5.0 s per 30 s window
@@ -118,12 +118,13 @@ window, steady state over repeated transcriptions
   other GPU options, it made moonshine f32 abort inside LiteRT
   ([LiteRT-LM#3685](https://github.com/google-ai-edge/LiteRT-LM/issues/3685)).
   Their GPU load fails with an error naming the file; run them on the CPU.
-- Matcha TTS does not load on the GPU of that phone: its neural G2P graph
-  (`dp_g2p_matcha_fp16.tflite`, the fallback for words missing from its
-  dictionary) is compiled when the voice loads and fails to compile there
-  (LiteRT status 504), as it did before #747, so the load fails whatever the
-  text. Run Matcha on the CPU: 6.9–8.0 s for a sentence of 3.4 s over three
-  runs.
+- Matcha TTS on the GPU: its text encoder, decoder and vocoder run there with
+  the fp32 request, and its neural G2P (`dp_g2p_matcha_fp16.tflite`, the
+  fallback for words missing from its dictionary) always runs on the CPU: its
+  graph has INT64 ops no GPU delegate takes (LiteRT status 504, which failed
+  every GPU load of Matcha before). At LiteRT's default (fp16) the decoder
+  gave NaN and the vocoder drifted (macOS Metal). On the phone above Matcha ran
+  on the CPU: 6.9–8.0 s for a sentence of 3.4 s over three runs.
 - Inflect-Nano-v2 runs on the GPU only from its fixed-length graphs (#923): a
   GPU delegate refuses the pair that takes any length. An install without
   them is refused on the GPU, naming the files; on the CPU it runs as before.

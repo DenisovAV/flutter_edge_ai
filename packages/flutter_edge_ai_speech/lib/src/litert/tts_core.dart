@@ -183,8 +183,9 @@ class TtsCore {
 
   bool _disposed = false;
 
-  /// Loads `config.json` + `g2p_meta.json` and compiles the 4 Matcha graphs
-  /// (text-encoder, decoder, vocoder, dp_g2p) for [backend]. Heavy — call
+  /// Loads `config.json` + `g2p_meta.json` and compiles the 4 Matcha graphs:
+  /// the text encoder, decoder and vocoder for [backend] (with the fp32 GPU
+  /// options on the GPU), the neural G2P (dp_g2p) on the CPU always. Heavy — call
   /// once, from a background isolate. [artifactPaths] is filename ->
   /// on-disk-path for the model bundle (from `RuntimeConfig.artifactPaths`).
   static Future<TtsCore> load({
@@ -233,11 +234,16 @@ class TtsCore {
       environment = envPtr.value;
       calloc.free(envPtr);
 
+      // On the GPU the text encoder, decoder and vocoder take the fp32 GPU
+      // options: at LiteRT's fp16 default the decoder gave NaN (GroupNorm
+      // overflow) and the vocoder drifted to cos 0.996 (macOS Metal); at fp32
+      // they gave the CPU's output.
       final textEncoder = loadLiteRtGraph(
         bindings,
         environment,
         _artifactPath(artifactPaths, profile.textEncoderFile),
         accelerator,
+        fp32OnGpu: true,
       );
       loadedGraphs.add(textEncoder);
 
@@ -246,6 +252,7 @@ class TtsCore {
         environment,
         _artifactPath(artifactPaths, profile.decoderFile),
         accelerator,
+        fp32OnGpu: true,
       );
       loadedGraphs.add(decoder);
 
@@ -254,14 +261,18 @@ class TtsCore {
         environment,
         _artifactPath(artifactPaths, profile.vocoderFile),
         accelerator,
+        fp32OnGpu: true,
       );
       loadedGraphs.add(vocoder);
 
+      // The neural G2P always runs on the CPU: its graph has INT64 ops no
+      // LiteRT GPU delegate takes (status 504), and it runs only for words
+      // missing from the dictionary.
       final dpG2p = loadLiteRtGraph(
         bindings,
         environment,
         _artifactPath(artifactPaths, profile.g2pFile),
-        accelerator,
+        kLiteRtHwAcceleratorCpu,
       );
       loadedGraphs.add(dpG2p);
 

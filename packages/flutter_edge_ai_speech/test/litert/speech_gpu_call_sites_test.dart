@@ -134,7 +134,37 @@ void main() {
       for (final MapEntry(:key, :value) in sources.entries)
         if (_count(value, r'loadLiteRtGraph\([^;]*fp32OnGpu:') > 0) key,
     };
-    expect(callers, ['lib/src/litert/inflect_tts_core.dart']);
+    expect(
+      callers,
+      unorderedEquals([
+        'lib/src/litert/inflect_tts_core.dart',
+        'lib/src/litert/tts_core.dart',
+      ]),
+    );
+    // Matcha: its text encoder, decoder and vocoder take the fp32 GPU options
+    // (at fp16 the decoder gave NaN and the vocoder drifted, macOS Metal), and
+    // its neural G2P always compiles on the CPU (INT64 ops, status 504 on
+    // every GPU delegate).
+    final matcha = sources['lib/src/litert/tts_core.dart']!;
+    for (final file in ['textEncoderFile', 'decoderFile', 'vocoderFile']) {
+      expect(
+        _count(
+          matcha,
+          'loadLiteRtGraph\\([^;]*profile\\.$file\\),\\s*accelerator,\\s*'
+          'fp32OnGpu: true,',
+        ),
+        1,
+        reason: file,
+      );
+    }
+    expect(
+      _count(
+        matcha,
+        r'loadLiteRtGraph\([^;]*profile\.g2pFile\),\s*kLiteRtHwAcceleratorCpu,',
+      ),
+      1,
+    );
+    expect(_count(matcha, r'loadLiteRtGraph\('), 4);
     expect(
       _count(
         sources['lib/src/litert/inflect_tts_core.dart']!,

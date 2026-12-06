@@ -842,7 +842,8 @@ type sighting struct {
 // whenever it changes, lost once the instance has gone from every
 // interface. The driver's own instance and probe instances are ignored.
 // A browse error ends it (ServiceNotRunning, Defunct, PolicyDenied,
-// NoAuth, …); a resolve or address error drops that one sighting.
+// NoAuth, …); a resolve or address error releases that query, which is
+// started again after dnssdStartRetry.
 func (d *dnssdDriver) Browse(ctx context.Context, serviceType string, found func(sdkp2p.DiscoveredPeer), lost func(peerId string)) error {
 	q, err := newEvq(ctx)
 	if err != nil {
@@ -1044,8 +1045,16 @@ func (b *browser) onRefEvent(ev dnssdEvent) {
 			op = "getaddrinfo"
 		}
 		noteDriverError(newDnssdError(ev.err, op, b.typ))
-		b.drop(k)
-		b.report(k.name)
+		// The ref is dead, not the instance: release it and start it
+		// again after dnssdStartRetry (retry), keeping what it reported.
+		b.q.release(ev.id)
+		delete(b.byRef, ev.id)
+		if ev.id == s.resolveId {
+			s.resolveId = 0
+		} else if ev.id == s.addrId {
+			s.addrId = 0
+		}
+		b.q.wakeAfter(dnssdStartRetry)
 		return
 	}
 	switch ev.kind {

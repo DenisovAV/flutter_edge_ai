@@ -944,3 +944,31 @@ func TestEvqWakeAfterClose(t *testing.T) {
 		t.Fatalf("%d wakes after free, %d queues left", n, dnssdLive.queues.Load())
 	}
 }
+
+// An error event on an open resolve or address query keeps the sighting:
+// the query is released, started again by the retry, and nothing is lost.
+func TestDnssdBrowserRestartsFailedQueries(t *testing.T) {
+	refs := &fakeRefs{released: map[uint64]bool{}}
+	b, got := newTestBrowser(refs)
+	k := peerKey{"P", 4}
+	b.add(k)
+	resolveTo(b, k, "p.local.", net.IPv4(10, 0, 6, 1).To4())
+	s := b.sightings[k]
+	resolveId, addrId := s.resolveId, s.addrId
+	b.onRefEvent(dnssdEvent{id: resolveId, kind: evResolve, err: dnssdServiceNotRunning})
+	if b.sightings[k] != s || s.resolveId != 0 || !refs.released[resolveId] || refs.wakes != 1 {
+		t.Fatalf("resolve error: sighting %v, resolveId %d, released %v, %d wakes", b.sightings[k], s.resolveId, refs.released, refs.wakes)
+	}
+	b.onRefEvent(dnssdEvent{id: addrId, kind: evAddr, err: dnssdServiceNotRunning})
+	if b.sightings[k] != s || s.addrId != 0 || !refs.released[addrId] || refs.wakes != 2 {
+		t.Fatalf("address error: sighting %v, addrId %d, released %v, %d wakes", b.sightings[k], s.addrId, refs.released, refs.wakes)
+	}
+	b.retry()
+	if s.resolveId == 0 || s.addrId == 0 || s.resolveId == resolveId || s.addrId == addrId {
+		t.Fatalf("not restarted: resolve %d (was %d), address %d (was %d)", s.resolveId, resolveId, s.addrId, addrId)
+	}
+	b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, flags: dnssdFlagAdd, ipv4: net.IPv4(10, 0, 6, 2).To4()})
+	if fmt.Sprint(*got) != "[found P 10.0.6.1:9 found P 10.0.6.1:9,10.0.6.2:9]" {
+		t.Fatalf("reports %v", *got)
+	}
+}

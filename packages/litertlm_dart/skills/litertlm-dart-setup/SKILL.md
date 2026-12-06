@@ -23,7 +23,7 @@ dependencies:
 
 | Release | Runs |
 |---|---|
-| Native | LiteRT-LM 0.20.1, the package's own build `native-v0.20.1` |
+| Native | LiteRT-LM 0.20.1, the package's own build `native-v0.20.1-a` |
 | Web | `@litert-lm/core` 0.20.0 (see litertlm-dart-web) |
 
 The package version is the upstream LiteRT-LM version it is built from: `0.20.1`, then `0.20.1+1`, `0.20.1+2`. Across the whole 0.20.x line the Dart API stays compatible.

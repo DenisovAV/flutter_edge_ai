@@ -50,7 +50,7 @@ This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.1, our build `native-v0.20.1` |
+| Native | LiteRT-LM 0.20.1, our build `native-v0.20.1-a` |
 | Web | `@litert-lm/core` 0.20.0 |
 
 `dart pub add litertlm_dart` writes the same caret constraint. A later

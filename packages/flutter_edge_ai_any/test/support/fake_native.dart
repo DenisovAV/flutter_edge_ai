@@ -33,7 +33,8 @@ Future<T> _roundTrip<T>(T value) async {
 final class FakeNetwork {
   final devices = <String, FakeDevice>{};
 
-  /// Account opens started (each resume attempt is one), for tests.
+  /// Account opens started, busy re-polls included (a resume attempt that
+  /// waits for a previous owner counts more than one), for tests.
   int openStarts = 0;
   final _links = <(String, String)>{};
   final files = <String, FakeIndexFile>{};

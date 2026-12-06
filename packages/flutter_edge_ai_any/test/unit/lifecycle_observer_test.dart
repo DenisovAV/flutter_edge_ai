@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
 import 'package:flutter_edge_ai_any/lifecycle.dart';
+import 'package:flutter_edge_ai_any/src/lifecycle_report.dart';
 import 'package:flutter_edge_ai_any/src/native/any_status.dart';
 import 'package:flutter_edge_ai_any/src/native/any_native.dart'
     show debugLifecycleRetryBase;
@@ -319,8 +320,13 @@ void main() {
       'its first failure', () async {
     final (a, _) = await suspended();
     final reported = <FlutterErrorDetails>[];
+    var paused = false;
+    var reportedAfterPause = false;
     final old = FlutterError.onError;
-    FlutterError.onError = reported.add;
+    FlutterError.onError = (d) {
+      reportedAfterPause = paused;
+      reported.add(d);
+    };
     addTearDown(() => FlutterError.onError = old);
     final l = AnySyncLifecycle(a, androidDelay: const Duration(hours: 1));
     addTearDown(l.stop);
@@ -330,14 +336,16 @@ void main() {
     // Paused while the run's very first attempt is still in flight.
     await until(() => w.net.openStarts > starts);
     l.didChangeAppLifecycleState(AppLifecycleState.paused);
+    paused = true;
     await until(() => reported.isNotEmpty);
+    expect(reportedAfterPause, isTrue, reason: 'the abandoned path ran');
     await Future<void>.delayed(const Duration(milliseconds: 600));
     expect(reported, hasLength(1));
     w.device('a').closing = false;
   });
 
   test('a change of cause behind the same exception type is a new kind', () {
-    String kindOf(Object e) => AnySyncLifecycle.debugKindOf(e);
+    String kindOf(Object e) => lifecycleFailureKind(e);
     AnySyncException shim(int status, String op) => AnySyncException(
       'x',
       retryable: true,
@@ -351,5 +359,28 @@ void main() {
       kindOf(shim(AnyShimStatus.io.code, 'a')),
       kindOf(shim(AnyShimStatus.io.code, 'b')),
     );
+  });
+
+  test('without onFailure a new run reports its first failure even of the '
+      'kind the previous run reported', () async {
+    final (a, _) = await suspended();
+    final reported = <FlutterErrorDetails>[];
+    final old = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = old);
+    final l = AnySyncLifecycle(a, androidDelay: const Duration(hours: 1));
+    addTearDown(l.stop);
+    w.device('a').closing = true;
+    l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await until(() => reported.isNotEmpty);
+    l.didChangeAppLifecycleState(AppLifecycleState.paused);
+    // Let any attempt still in flight from the first run end.
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(reported, hasLength(1));
+    l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await until(() => reported.length >= 2);
+    expect(reported, hasLength(2));
+    w.device('a').closing = false;
+    await until(() => w.device('a').isOpen);
   });
 }

@@ -5,7 +5,10 @@ part of 'any_sync.dart';
 final class AnySyncP2p {
   /// LAN p2p: mDNS discovery and QUIC between devices on one network.
   /// [serviceName] overrides the mDNS service type (tests use a random one,
-  /// so nothing else on the network pairs with them).
+  /// so nothing else on the network pairs with them). It must be a DNS-SD
+  /// service type, `_` + 1-15 of `a-z`, `0-9`, `-` + `._tcp`;
+  /// [AnySyncAccount.open] throws [ArgumentError] for any other. On iOS and
+  /// macOS it must also be listed in `NSBonjourServices`.
   const AnySyncP2p.lan({this.serviceName}) : enabled = true;
 
   /// No p2p at all: the account syncs only through its nodes.

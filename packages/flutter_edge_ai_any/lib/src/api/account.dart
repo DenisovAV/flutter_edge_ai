@@ -6,6 +6,10 @@ part of 'any_sync.dart';
 /// Runs on three isolates of its own (SDK, index, events); nothing here
 /// blocks the caller's isolate. Open it once per data directory per process.
 @experimental
+// The DNS-SD service type rule (RFC 6335 §5.1 length, the subset Apple's
+// dns_sd accepts and the shim checks on Apple).
+final _serviceType = RegExp(r'^_[a-z0-9-]{1,15}\._tcp$');
+
 final class AnySyncAccount {
   AnySyncAccount._(
     this._native,
@@ -88,6 +92,16 @@ final class AnySyncAccount {
       throw UnsupportedError(
         'flutter_edge_ai_any has no web implementation: any-sync needs '
         'native transports and storage.',
+      );
+    }
+    final service = p2p.serviceName;
+    if (service != null && !_serviceType.hasMatch(service)) {
+      throw ArgumentError.value(
+        service,
+        'serviceName',
+        'must be a DNS-SD service type: "_" + 1-15 of a-z, 0-9, "-" + '
+            '"._tcp" (Apple refuses any other, so such a device could not '
+            "see the account's iPhones and Macs)",
       );
     }
     if (localEncryptionKey != null && localEncryptionKey.length != 32) {

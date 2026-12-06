@@ -39,6 +39,7 @@ final class World {
     Duration spaceOpenWait = const Duration(milliseconds: 300),
     Uint8List? localEncryptionKey,
     bool writeDisplayBody = false,
+    AnySyncP2p p2p = const AnySyncP2p.lan(),
   }) async {
     debugAnyNativeOverride = net.native();
     final a = await AnySyncAccount.open(
@@ -51,6 +52,7 @@ final class World {
       spaceOpenWait: spaceOpenWait,
       localEncryptionKey: localEncryptionKey,
       writeDisplayBody: writeDisplayBody,
+      p2p: p2p,
     );
     _accounts.add(a);
     return a;

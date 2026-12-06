@@ -447,9 +447,9 @@ func currentProbeTypes() []string {
 // platformDiscoveryInfo adds to info().p2p, each only once set, all
 // process-wide: "probe", the last possibility probe's verdict (possible,
 // restricted, nointerfaces, unknown), "driverError", the most recent
-// dns_sd error since the last probe that said possible, "dropped", the sightings and addresses a browse refused or evicted for
-// its bounds, and "droppedEvents", the dns_sd events dropped because their
-// queue was full.
+// dns_sd error since the last probe that said possible, "dropped", the
+// sightings and addresses a browse refused or evicted for its bounds, and
+// "droppedEvents", the dns_sd events dropped because their queue was full.
 func platformDiscoveryInfo() map[string]any {
 	dnssdState.mu.Lock()
 	defer dnssdState.mu.Unlock()

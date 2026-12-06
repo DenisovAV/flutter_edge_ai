@@ -269,7 +269,7 @@ needs for it:
     `p2p.multicastWarning`, `p2p.responder` and `p2p.driverError` (the
     most recent failure that stops discovery, of the possibility probe or
     of a session, since the last probe that said possible, which clears it
-    before every session; a probe that finds no usable interface is such a
+    before every session, but not a failure written while it ran; a probe that finds no usable interface is such a
     failure; multicast lock failures are in `p2p.multicastLock`
     only, and a failure on one interface while another works, such as
     Wi-Fi Direct's `p2p0`, is only logged) are fields of the native library's account
@@ -300,7 +300,8 @@ needs for it:
   allowed Local Network access (or with the type missing from
   `NSBonjourServices`, an error the native account info,
   `any_shim_account_info`, names in `p2p.driverError`, which holds the
-  most recent DNS-SD error since the last probe that saw itself). Until then the
+  most recent DNS-SD error since the last probe that saw itself, except one
+  written while that probe ran). Until then the
   probe runs again 5 s after each attempt, and one probe takes up to 3 s,
   so allowing access later in Settings starts discovery within about 8 s,
   without a restart. With several accounts open, the probe checks the

@@ -275,8 +275,13 @@ Between two phones it has not been run. What an app needs for it:
   allowed Local Network access (or with the type missing from
   `NSBonjourServices`, an error the native account info,
   `any_shim_account_info`, names in `p2p.driverError`). Until then the
-  probe runs again every 5 s, so allowing access later in Settings starts
-  discovery within seconds, without a restart. LAN sync
+  probe runs again 5 s after each attempt, and one probe takes up to 3 s,
+  so allowing access later in Settings starts discovery within about 8 s,
+  without a restart. With several accounts open, the probe checks the
+  type of each one that has p2p on, so every one of them must be in
+  `NSBonjourServices`. `p2p.dropped` and `p2p.droppedEvents` in the same
+  account info count what a browse refused for its bounds (64 instances,
+  8 per host, 8 addresses each) and the events it lost. LAN sync
   needs `AnySyncLifecycle`: a suspend closes the SDK, and the resume
   restarts discovery. Unverified between two iPhones.
 - **macOS:** in the app sandbox, `com.apple.security.network.client` and

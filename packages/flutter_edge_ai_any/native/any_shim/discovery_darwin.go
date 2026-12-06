@@ -351,7 +351,10 @@ var (
 )
 
 // probeInstancePrefix names the probe's short-lived registration. No peer
-// id starts with it (base58 has no '-'); Browse ignores it.
+// id starts with it (base58 has no '-'); Browse ignores it, and so does our
+// mdns driver. A Linux or Windows peer on the SDK's own driver does see it,
+// for about a second, and dials it: a dial to an id that is not a peer
+// fails fast and is forgotten.
 const probeInstancePrefix = "any-probe-"
 
 func platformDiscoveryName() string { return "dns_sd" }

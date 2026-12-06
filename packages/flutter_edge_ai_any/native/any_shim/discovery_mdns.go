@@ -42,9 +42,9 @@ func discoveryWarn(line string, fields ...zap.Field) {
 var mdnsState struct {
 	sync.Mutex
 	// driverError is the most recent discovery error since the last probe
-	// without one (the SDK probes before every session, and such a probe
-	// clears it). Every error overwrites it; only the log lines are
-	// deduplicated. The multicast lock's failures are not in it
+	// that said possible (the SDK probes before every session); such a
+	// probe clears only what was written before it started. Every error
+	// overwrites it; only the log lines are deduplicated. The multicast lock's failures are not in it
 	// (multicastLock, mcastlock.go).
 	driverError string
 	// errGen counts the writes of driverError: a probe clears it only
@@ -179,6 +179,9 @@ var rxBrowseOnlyRecheck = time.Second
 // is seen (checked every rxBrowseOnlyRecheck) does not count, and the
 // watch waits until none does (a browser moves back to port 5353 once it
 // is free), then watches a full window afresh.
+// rxWatchHook is watchRxSilence for Browse; tests replace it.
+var rxWatchHook = watchRxSilence
+
 func watchRxSilence(ctx context.Context) {
 	wait := func(d time.Duration) bool {
 		t := time.NewTimer(d)
@@ -290,7 +293,7 @@ func (m *mdnsSDKDriver) Browse(ctx context.Context, serviceType string, found fu
 	// The silence watch ends with the session: Browse returns only after
 	// it has, so nothing of this session outlives it.
 	watched := make(chan struct{})
-	go func() { defer close(watched); watchRxSilence(sctx) }()
+	go func() { defer close(watched); rxWatchHook(sctx) }()
 	defer func() { cancel(); <-watched }()
 	return sessionError(ctx, "browse", m.d.Browse(sctx, serviceType, func(peerId string, addrs []string) {
 		found(sdkp2p.DiscoveredPeer{PeerId: peerId, Addrs: addrs})

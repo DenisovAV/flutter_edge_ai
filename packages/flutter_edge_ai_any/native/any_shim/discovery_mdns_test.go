@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -407,10 +408,10 @@ func waitInfo(t *testing.T, what string, ok func() bool) {
 }
 
 // info().p2p.driverError holds the most recent discovery error that stops
-// discovery since the last probe without one, process-wide: a failed
-// probe, a session that ends with an error; not a join that fails on one
-// interface while another runs. A probe without an error (the SDK probes
-// before every session) clears it.
+// discovery since the last probe that said possible, process-wide: a
+// failed probe, a session that ends with an error; not a join that fails
+// on one interface while another runs. A probe that says possible (the
+// SDK probes before every session) clears it.
 func TestMDNSDriverErrorInInfo(t *testing.T) {
 	tableErr := func() ([]mdns.Iface, error) { return nil, errors.New("getifaddrs: no buffer space") }
 	swapMDNSIO(t, tableErr, okOpener, okOpener)
@@ -555,7 +556,7 @@ func TestFailedDriverReportsError(t *testing.T) {
 
 // The model of driverError: every error overwrites it, whatever it held
 // (a recurring error after another one shows again: no dedupe of the
-// field), and a probe without an error clears it, whatever it held.
+// field), and a probe that says possible clears it, whatever it held.
 func TestMDNSDriverErrorModel(t *testing.T) {
 	swapMDNSIO(t, usableTable, okOpener, okOpener)
 	a := failedDriver{errors.New("A")}
@@ -664,4 +665,29 @@ func TestRxSilenceWindowAfterBrowseOnlySpell(t *testing.T) {
 		t.Fatalf("raised %v after the spell, before a full window of %v", d, rxSilenceAfter)
 	}
 	<-watched
+}
+
+// Browse returns only after its silence watch has ended, so nothing of a
+// session outlives it (a watch left running would raise a warning, or
+// read the counters, after its session).
+func TestBrowseWaitsForSilenceWatch(t *testing.T) {
+	swapMDNSIO(t, usableTable, okOpener, okOpener)
+	old := rxWatchHook
+	t.Cleanup(func() { rxWatchHook = old })
+	var ended atomic.Bool
+	rxWatchHook = func(ctx context.Context) {
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond)
+		ended.Store(true)
+	}
+	d := newMDNSDriver()
+	if _, failed := d.(failedDriver); failed {
+		t.Fatalf("driver %v", d)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_ = d.Browse(ctx, defaultServiceType, func(sdkp2p.DiscoveredPeer) {}, func(string) {})
+	if !ended.Load() {
+		t.Fatal("Browse returned while its silence watch still ran")
+	}
 }

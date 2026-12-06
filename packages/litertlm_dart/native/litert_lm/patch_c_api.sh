@@ -1471,7 +1471,9 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # entry), and the check below proves its tree carries none of section 34.
 if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" != "1" ]; then
   wg_left=""
-  grep -q 'work_group' "$WORKSPACE_FILE" && wg_left="WORKSPACE"
+  # The three archive entries section 34 queues, by their exact labels.
+  grep -qE 'flutter_gemma_(ml_drift_kernel_work_group_limit|litert_kernel_work_group_cap|litert_compiled_model_work_group_retry)\.patch' \
+    "$WORKSPACE_FILE" && wg_left="WORKSPACE"
   grep -q 'flutter_edge_ai_kernel_work_group' "$DIR/c/engine.cc" && wg_left="$wg_left c/engine.cc"
   if [ -n "$wg_left" ]; then
     echo "  ERROR: section 34 is off (not an Android build), but $wg_left already carry it;" \

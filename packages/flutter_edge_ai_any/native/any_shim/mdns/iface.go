@@ -40,7 +40,8 @@ type Iface struct {
 	Loopback     bool
 	PointToPoint bool
 	IPv4         []net.IP
-	// Subnets are the IPv4 networks of the interface, one per address.
+	// Subnets are the IPv4 networks of the interface: Subnets[i] is the
+	// network of IPv4[i] (MergeTable keeps the two in step).
 	Subnets []*net.IPNet
 }
 
@@ -99,12 +100,17 @@ func Usable(table []Iface) []Iface {
 	return out
 }
 
-// key identifies an interface and its addresses; a change of either is an
-// interface change.
+// key identifies an interface, its addresses and their prefixes; a change
+// of any is an interface change (a new prefix changes which legacy askers
+// are on-link). Subnets[i] is the network of IPv4[i].
 func (f Iface) key() string {
 	ips := make([]string, len(f.IPv4))
 	for i, ip := range f.IPv4 {
 		ips[i] = ip.String()
+		if i < len(f.Subnets) {
+			ones, _ := f.Subnets[i].Mask.Size()
+			ips[i] += "/" + strconv.Itoa(ones)
+		}
 	}
 	slices.Sort(ips)
 	return f.Name + "#" + strconv.Itoa(f.Index) + "=" + strings.Join(ips, ",")

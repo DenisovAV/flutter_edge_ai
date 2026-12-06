@@ -85,8 +85,9 @@ type Driver struct {
 	ownQueries   map[uint16]time.Time // ids of our recent queries
 }
 
-// New returns a driver; zero Timing fields take the defaults.
-func New(cfg Config) *Driver {
+// New returns a driver; zero Timing fields take the defaults. A negative
+// interval, or QueryMin above QueryMax, is refused.
+func New(cfg Config) (*Driver, error) {
 	def := DefaultTiming()
 	t := &cfg.Timing
 	if t.AnnounceGaps == nil {
@@ -113,10 +114,39 @@ func New(cfg Config) *Driver {
 	if t.Resolve == 0 {
 		t.Resolve = def.Resolve
 	}
+	if err := t.check(); err != nil {
+		return nil, err
+	}
 	if cfg.Stats == nil {
 		cfg.Stats = &Stats{}
 	}
-	return &Driver{cfg: cfg, ownInstances: map[string]int{}, ownPeers: map[string]int{}, ownQueries: map[uint16]time.Time{}}
+	return &Driver{cfg: cfg, ownInstances: map[string]int{}, ownPeers: map[string]int{}, ownQueries: map[uint16]time.Time{}}, nil
+}
+
+// check refuses a timing the loops cannot run on: a negative interval (a
+// ticker panics on one, a negative TTL unit or gap makes records expire
+// before they are held), or a query backoff whose floor is above its cap.
+func (t Timing) check() error {
+	for _, v := range []struct {
+		name string
+		d    time.Duration
+	}{
+		{"QueryMin", t.QueryMin}, {"QueryMax", t.QueryMax}, {"Poll", t.Poll},
+		{"TTLUnit", t.TTLUnit}, {"Tick", t.Tick}, {"Resolve", t.Resolve},
+	} {
+		if v.d < 0 {
+			return fmt.Errorf("mdns: Timing.%s is negative (%v)", v.name, v.d)
+		}
+	}
+	for i, g := range t.AnnounceGaps {
+		if g < 0 {
+			return fmt.Errorf("mdns: Timing.AnnounceGaps[%d] is negative (%v)", i, g)
+		}
+	}
+	if t.QueryMin > t.QueryMax {
+		return fmt.Errorf("mdns: Timing.QueryMin %v is above QueryMax %v", t.QueryMin, t.QueryMax)
+	}
+	return nil
 }
 
 func (d *Driver) logf(format string, args ...any) {

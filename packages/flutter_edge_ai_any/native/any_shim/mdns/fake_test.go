@@ -234,5 +234,14 @@ func fastTiming() Timing {
 }
 
 func (h *fakeHost) driver(stats *Stats) *Driver {
-	return New(Config{Table: h.table, Open: h.group(), OpenEphemeral: h.ephemeral(), Timing: fastTiming(), Stats: stats})
+	return newDriver(Config{Table: h.table, Open: h.group(), OpenEphemeral: h.ephemeral(), Timing: fastTiming(), Stats: stats})
+}
+
+// newDriver is New for a configuration a test knows is valid.
+func newDriver(cfg Config) *Driver {
+	d, err := New(cfg)
+	if err != nil {
+		panic(err)
+	}
+	return d
 }

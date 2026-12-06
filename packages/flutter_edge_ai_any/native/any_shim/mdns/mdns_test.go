@@ -133,6 +133,23 @@ func TestMergeTable(t *testing.T) {
 	if Fingerprint(changed) == Fingerprint(table) {
 		t.Fatal("fingerprint misses an address change")
 	}
+	// The same address with another prefix is a change too: it moves
+	// which legacy askers are on-link.
+	wider := slices.Clone(rows)
+	wider[1].Mask = net.CIDRMask(16, 32)
+	if Fingerprint(MergeTable(wider)) == Fingerprint(table) {
+		t.Fatal("fingerprint misses a prefix change")
+	}
+	for _, f := range table {
+		if len(f.Subnets) != len(f.IPv4) {
+			t.Fatalf("%s: %d subnets for %d addresses", f.Name, len(f.Subnets), len(f.IPv4))
+		}
+		for i, n := range f.Subnets {
+			if !n.Contains(f.IPv4[i]) {
+				t.Fatalf("%s: subnet %v does not hold %v", f.Name, n, f.IPv4[i])
+			}
+		}
+	}
 	if ni := table[0].Net(); ni.Index != 16 || ni.Name != "wlan0" {
 		t.Fatalf("Net() = %+v", ni)
 	}
@@ -349,7 +366,7 @@ func TestOwnPacketsFiltered(t *testing.T) {
 	// Another app on the same device (same address, another peer) is found:
 	// own-packet filtering goes by our instance and query ids, not by
 	// source address alone.
-	other := New(Config{Table: a.table, Open: a.group(), Timing: fastTiming()})
+	other := newDriver(Config{Table: a.table, Open: a.group(), Timing: fastTiming()})
 	run(t, func(ctx context.Context) error { return other.Announce(ctx, "peerA2", svcType, 5000) })
 	waitFor(t, "same-device peer", 2*time.Second, func() bool { return w.has("found peerA2 192.168.1.10:5000") })
 	if stats.RxFromOthers() != 0 {
@@ -558,7 +575,7 @@ func resolvedPeer(t *testing.T, d *Driver, st *browseState, now time.Time, src n
 // newcomer instead of refusing it: an instance that never resolved goes
 // first, else the one closest to expiry.
 func TestBrowseCapEvictsAndQuotas(t *testing.T) {
-	d := New(Config{Timing: fastTiming()})
+	d := newDriver(Config{Timing: fastTiming()})
 	gap := fastTiming().Resolve
 	now := time.Now()
 
@@ -629,7 +646,7 @@ func TestBrowsePTRSpoofing(t *testing.T) {
 	if len(st.ptrs) != 0 {
 		t.Fatalf("took spoofed PTRs: %v", st.ptrs)
 	}
-	d2 := New(Config{Timing: fastTiming()})
+	d2 := newDriver(Config{Timing: fastTiming()})
 	d2.addOwnInstance(newService("me", "_two._tcp", 1)) // our id announced under another type
 	d2.take(st, pkt(t, &dns.PTR{Hdr: hdr(svc, dns.TypePTR, false, 120), Ptr: "me." + svc}), now)
 	d2.take(st, pkt(t, &dns.PTR{Hdr: hdr(svc, dns.TypePTR, false, 120), Ptr: "ME." + svc}), now)
@@ -646,7 +663,7 @@ func TestBrowsePTRSpoofing(t *testing.T) {
 // records only for hosts a held SRV targets, SRV only for held instances,
 // TTLs cut to MaxTTL, instances and addresses per host capped (counted).
 func TestBrowseCacheBounded(t *testing.T) {
-	d := New(Config{Timing: fastTiming()})
+	d := newDriver(Config{Timing: fastTiming()})
 	st := newState()
 	now := time.Now()
 	unit := fastTiming().TTLUnit
@@ -775,5 +792,37 @@ func TestBrowseIgnoresProbeInstances(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if got := w.all(); len(got) != 1 {
 		t.Fatalf("events %v: probe instances reported", got)
+	}
+}
+
+// A timing the loops cannot run on is refused at New: a negative interval
+// (a ticker panics on it) or a backoff floor above its cap. Zero fields
+// take the defaults.
+func TestTimingRejected(t *testing.T) {
+	bad := map[string]func(*Timing){
+		"negative Tick":       func(t *Timing) { t.Tick = -time.Millisecond },
+		"negative Poll":       func(t *Timing) { t.Poll = -time.Second },
+		"negative QueryMin":   func(t *Timing) { t.QueryMin = -time.Second },
+		"negative Resolve":    func(t *Timing) { t.Resolve = -1 },
+		"negative TTLUnit":    func(t *Timing) { t.TTLUnit = -1 },
+		"negative gap":        func(t *Timing) { t.AnnounceGaps = []time.Duration{time.Second, -time.Second} },
+		"QueryMin > QueryMax": func(t *Timing) { t.QueryMin, t.QueryMax = 2*time.Second, time.Second },
+		"QueryMin > default QueryMax": func(t *Timing) {
+			t.QueryMin, t.QueryMax = 2*time.Minute, 0
+		},
+	}
+	for name, edit := range bad {
+		tm := fastTiming()
+		edit(&tm)
+		if _, err := New(Config{Timing: tm}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	d, err := New(Config{})
+	if err != nil {
+		t.Fatalf("zero timing: %v", err)
+	}
+	if d.cfg.Timing.Tick <= 0 || d.cfg.Timing.Poll <= 0 || d.cfg.Timing.QueryMin > d.cfg.Timing.QueryMax {
+		t.Fatalf("defaults %+v", d.cfg.Timing)
 	}
 }

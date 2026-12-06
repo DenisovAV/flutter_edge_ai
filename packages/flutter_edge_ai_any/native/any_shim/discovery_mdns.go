@@ -93,13 +93,26 @@ var mdnsLock = newMulticastLock(platformLockLayer, discoveryLogf)
 type mdnsSDKDriver struct{ d *mdns.Driver }
 
 func newMDNSDriver() sdkp2p.Driver {
-	return &mdnsSDKDriver{d: mdns.New(mdns.Config{
+	d, err := mdns.New(mdns.Config{
 		Table:         readIfTable,
 		Open:          mdns.OpenGroup,
 		OpenEphemeral: mdns.OpenEphemeral,
 		Stats:         &mdnsStats,
 		Logf:          discoveryLogf,
-	})}
+	})
+	if err != nil {
+		return failedDriver{err}
+	}
+	return &mdnsSDKDriver{d: d}
+}
+
+// failedDriver is a driver New refused: every session ends with its error.
+type failedDriver struct{ err error }
+
+func (f failedDriver) Announce(context.Context, sdkp2p.Announcement) error { return f.err }
+
+func (f failedDriver) Browse(context.Context, string, func(sdkp2p.DiscoveredPeer), func(string)) error {
+	return f.err
 }
 
 func (m *mdnsSDKDriver) Announce(ctx context.Context, a sdkp2p.Announcement) error {

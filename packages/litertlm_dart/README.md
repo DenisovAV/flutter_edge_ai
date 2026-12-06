@@ -373,7 +373,10 @@ final reply = await conversation.sendMessage(
 PNG, …); `Content.audioBytes` and `Content.audioFile` take encoded audio
 (WAV, MP3, FLAC, …). `EngineConfig.maxNumImages` is how many images one
 message may carry (1 when unset). The Gemma 4 and Gemma 3n audio encoders
-declare the CPU.
+declare the CPU. An engine created without a `visionBackend` (or
+`audioBackend`) loads no such encoder, and a message or initial message with
+an image (or audio) is then refused with an `UnsupportedError` before it is
+sent.
 
 **Visual token budget.** Gemma 4 looks at an image with 70, 140, 280, 560 or
 1120 tokens, as many of them as its vision encoder has signatures for (Gemma

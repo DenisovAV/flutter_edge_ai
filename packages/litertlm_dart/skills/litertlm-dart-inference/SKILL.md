@@ -169,6 +169,7 @@ final reply = await chat.sendMessage(
 
 - `Content.imageBytes` and `Content.imageFile` take encoded images (JPEG, PNG, …); `Content.audioBytes` and `Content.audioFile` take encoded audio (WAV, MP3, FLAC, …).
 - `EngineConfig.maxNumImages` is how many images one message may carry (1 when unset).
+- An engine created without a `visionBackend` (or `audioBackend`) loads no such encoder: a message or initial message with an image (or audio) is then an `UnsupportedError` ("This engine loaded no vision encoder") before it is sent.
 - `EngineConfig.visualTokenBudget` is the most tokens per image the engine prepares (unset: the bundle's largest); `ConversationConfig.visualTokenBudget` is what each image of that conversation takes. Each needs a `visionBackend` and must be one of the bundle's vision budgets (Gemma 4 E2B: 70, 140, 280); a conversation's may not exceed the engine's. LiteRT-LM applies it to Gemma 4 only; on other models it has no effect.
 
 ## Several conversations, state, sessions

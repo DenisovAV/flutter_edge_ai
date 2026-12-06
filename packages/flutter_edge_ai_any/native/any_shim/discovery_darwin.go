@@ -2,12 +2,925 @@
 
 package main
 
-// Placeholder until the darwin driver lands: the SDK's own driver.
+// The Apple discovery backend (design r2 §2): DNS-SD through the system's
+// dns_sd C API (mDNSResponder), on iOS and macOS. With the service types
+// listed in NSBonjourServices it needs no multicast entitlement (TN3179);
+// the SDK's own driver sends raw multicast, which iOS refuses without it.
+//
+// Threading: every DNSServiceRef call runs on one serial dispatch queue
+// (DNSServiceSetDispatchQueue), each DNSServiceRefDeallocate included, so
+// no callback of a ref runs after its deallocation has returned. The
+// callbacks only append an event to a C queue owned by the Go call that
+// started the ref (Announce, Browse or the probe), which drains it on its
+// own goroutine. The callbacks cannot call into Go: the library exports
+// nothing but its C API (check_exports.py), and a //export would be one
+// more exported symbol on macOS. Every ref is deallocated, and its event
+// queue freed, before the Go call returns, also when its context ends.
 
-func platformInstallDiscovery() {}
+/*
+#include <dns_sd.h>
+#include <dispatch/dispatch.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
-func platformDiscoveryName() string { return "sdk" }
+enum {
+	ANY_EV_REGISTER = 1,
+	ANY_EV_BROWSE = 2,
+	ANY_EV_RESOLVE = 3,
+	ANY_EV_ADDR = 4,
+};
 
-func platformDiscoveryInfo() map[string]any { return nil }
+typedef struct any_dnssd_ev {
+	struct any_dnssd_ev *next;
+	uint64_t id;      // the ref this event belongs to
+	int kind;         // ANY_EV_*
+	uint32_t flags;
+	uint32_t ifindex;
+	int32_t err;
+	char *name;       // browse: instance name
+	char *host;       // resolve: host target
+	uint16_t port;    // resolve: port, host byte order
+	int is_v4;        // addr: ipv4 is set
+	uint8_t ipv4[4];  // addr
+} any_dnssd_ev;
 
-func platformCheckServiceName(string) error { return nil }
+// One per Go call: the events of every ref it started, in arrival order.
+typedef struct {
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	any_dnssd_ev *head, *tail;
+	int woken;
+} any_dnssd_evq;
+
+// A ref's callback context: its queue and id. Freed after the ref.
+typedef struct {
+	any_dnssd_evq *q;
+	uint64_t id;
+} any_dnssd_ctx;
+
+static dispatch_queue_t any_dnssd_q;
+static dispatch_once_t any_dnssd_q_once;
+
+static void any_dnssd_q_init(void *unused) {
+	(void)unused;
+	any_dnssd_q = dispatch_queue_create("flutter_edge_ai_any.dns_sd", DISPATCH_QUEUE_SERIAL);
+}
+
+static dispatch_queue_t any_dnssd_queue(void) {
+	dispatch_once_f(&any_dnssd_q_once, NULL, any_dnssd_q_init);
+	return any_dnssd_q;
+}
+
+static any_dnssd_evq *any_dnssd_evq_new(void) {
+	any_dnssd_evq *q = calloc(1, sizeof(*q));
+	if (q == NULL) return NULL;
+	pthread_mutex_init(&q->mu, NULL);
+	pthread_cond_init(&q->cv, NULL);
+	return q;
+}
+
+static void any_dnssd_ev_free(any_dnssd_ev *e) {
+	if (e == NULL) return;
+	free(e->name);
+	free(e->host);
+	free(e);
+}
+
+// Only after every ref of q has been deallocated.
+static void any_dnssd_evq_free(any_dnssd_evq *q) {
+	if (q == NULL) return;
+	any_dnssd_ev *e = q->head;
+	while (e != NULL) {
+		any_dnssd_ev *n = e->next;
+		any_dnssd_ev_free(e);
+		e = n;
+	}
+	pthread_cond_destroy(&q->cv);
+	pthread_mutex_destroy(&q->mu);
+	free(q);
+}
+
+// An event that cannot be allocated is dropped: the next one of the same
+// ref, or the session's restart, brings the state back.
+static void any_dnssd_push(any_dnssd_ctx *c, any_dnssd_ev *e) {
+	if (e == NULL) return;
+	e->id = c->id;
+	any_dnssd_evq *q = c->q;
+	pthread_mutex_lock(&q->mu);
+	if (q->tail == NULL) q->head = e; else q->tail->next = e;
+	q->tail = e;
+	pthread_cond_signal(&q->cv);
+	pthread_mutex_unlock(&q->mu);
+}
+
+// Blocks until an event (1, *out set; free it with any_dnssd_ev_free) or
+// a wake with nothing queued (0).
+static int any_dnssd_next(any_dnssd_evq *q, any_dnssd_ev **out) {
+	pthread_mutex_lock(&q->mu);
+	while (q->head == NULL && !q->woken) pthread_cond_wait(&q->cv, &q->mu);
+	int r = 0;
+	if (q->head != NULL) {
+		*out = q->head;
+		q->head = q->head->next;
+		if (q->head == NULL) q->tail = NULL;
+		(*out)->next = NULL;
+		r = 1;
+	} else {
+		q->woken = 0;
+	}
+	pthread_mutex_unlock(&q->mu);
+	return r;
+}
+
+static void any_dnssd_wake(any_dnssd_evq *q) {
+	pthread_mutex_lock(&q->mu);
+	q->woken = 1;
+	pthread_cond_signal(&q->cv);
+	pthread_mutex_unlock(&q->mu);
+}
+
+static any_dnssd_ev *any_dnssd_ev_new(int kind, DNSServiceFlags flags, uint32_t ifindex, DNSServiceErrorType err) {
+	any_dnssd_ev *e = calloc(1, sizeof(*e));
+	if (e == NULL) return NULL;
+	e->kind = kind;
+	e->flags = flags;
+	e->ifindex = ifindex;
+	e->err = err;
+	return e;
+}
+
+static void DNSSD_API any_dnssd_register_cb(DNSServiceRef ref, DNSServiceFlags flags,
+		DNSServiceErrorType err, const char *name, const char *type, const char *domain, void *ctx) {
+	(void)ref; (void)name; (void)type; (void)domain;
+	any_dnssd_push(ctx, any_dnssd_ev_new(ANY_EV_REGISTER, flags, 0, err));
+}
+
+static void DNSSD_API any_dnssd_browse_cb(DNSServiceRef ref, DNSServiceFlags flags, uint32_t ifindex,
+		DNSServiceErrorType err, const char *name, const char *type, const char *domain, void *ctx) {
+	(void)ref; (void)type; (void)domain;
+	any_dnssd_ev *e = any_dnssd_ev_new(ANY_EV_BROWSE, flags, ifindex, err);
+	if (e != NULL && name != NULL && (e->name = strdup(name)) == NULL) {
+		any_dnssd_ev_free(e);
+		return;
+	}
+	any_dnssd_push(ctx, e);
+}
+
+static void DNSSD_API any_dnssd_resolve_cb(DNSServiceRef ref, DNSServiceFlags flags, uint32_t ifindex,
+		DNSServiceErrorType err, const char *fullname, const char *host, uint16_t port,
+		uint16_t txtlen, const unsigned char *txt, void *ctx) {
+	(void)ref; (void)fullname; (void)txtlen; (void)txt;
+	any_dnssd_ev *e = any_dnssd_ev_new(ANY_EV_RESOLVE, flags, ifindex, err);
+	if (e != NULL && host != NULL && (e->host = strdup(host)) == NULL) {
+		any_dnssd_ev_free(e);
+		return;
+	}
+	if (e != NULL) e->port = ntohs(port);
+	any_dnssd_push(ctx, e);
+}
+
+static void DNSSD_API any_dnssd_addr_cb(DNSServiceRef ref, DNSServiceFlags flags, uint32_t ifindex,
+		DNSServiceErrorType err, const char *host, const struct sockaddr *addr, uint32_t ttl, void *ctx) {
+	(void)ref; (void)host; (void)ttl;
+	any_dnssd_ev *e = any_dnssd_ev_new(ANY_EV_ADDR, flags, ifindex, err);
+	if (e != NULL && err == kDNSServiceErr_NoError && addr != NULL && addr->sa_family == AF_INET) {
+		const struct sockaddr_in *in = (const struct sockaddr_in *)addr;
+		memcpy(e->ipv4, &in->sin_addr.s_addr, 4);
+		e->is_v4 = 1;
+	}
+	any_dnssd_push(ctx, e);
+}
+
+typedef struct {
+	int kind;
+	any_dnssd_ctx *c;
+	const char *name, *type, *domain, *host;
+	uint16_t port;
+	uint32_t ifindex;
+	DNSServiceRef ref;
+	DNSServiceErrorType err;
+} any_dnssd_op;
+
+// On the queue: creates the ref and schedules it on the queue.
+static void any_dnssd_op_run(void *p) {
+	any_dnssd_op *o = p;
+	switch (o->kind) {
+	case ANY_EV_REGISTER:
+		// Interface 0 (every interface), no P2P, empty TXT, and never a
+		// renamed instance: the instance is the peer id.
+		o->err = DNSServiceRegister(&o->ref, kDNSServiceFlagsNoAutoRename, 0, o->name, o->type,
+			NULL, NULL, htons(o->port), 0, NULL, any_dnssd_register_cb, o->c);
+		break;
+	case ANY_EV_BROWSE:
+		o->err = DNSServiceBrowse(&o->ref, 0, 0, o->type, NULL, any_dnssd_browse_cb, o->c);
+		break;
+	case ANY_EV_RESOLVE:
+		o->err = DNSServiceResolve(&o->ref, 0, o->ifindex, o->name, o->type, o->domain,
+			any_dnssd_resolve_cb, o->c);
+		break;
+	case ANY_EV_ADDR:
+		o->err = DNSServiceGetAddrInfo(&o->ref, 0, o->ifindex, kDNSServiceProtocol_IPv4, o->host,
+			any_dnssd_addr_cb, o->c);
+		break;
+	default:
+		o->err = kDNSServiceErr_BadParam;
+	}
+	if (o->err != kDNSServiceErr_NoError) {
+		o->ref = NULL;
+		return;
+	}
+	o->err = DNSServiceSetDispatchQueue(o->ref, any_dnssd_q);
+	if (o->err != kDNSServiceErr_NoError) {
+		DNSServiceRefDeallocate(o->ref);
+		o->ref = NULL;
+	}
+}
+
+// Starts one ref whose events go to q under id. On success *out_ref and
+// *out_ctx are set; release them with any_dnssd_stop.
+static DNSServiceErrorType any_dnssd_start(int kind, any_dnssd_evq *q, uint64_t id,
+		const char *name, const char *type, const char *domain, const char *host,
+		uint16_t port, uint32_t ifindex, DNSServiceRef *out_ref, any_dnssd_ctx **out_ctx) {
+	any_dnssd_ctx *c = malloc(sizeof(*c));
+	if (c == NULL) return kDNSServiceErr_NoMemory;
+	c->q = q;
+	c->id = id;
+	any_dnssd_op o = {kind, c, name, type, domain, host, port, ifindex, NULL, 0};
+	dispatch_sync_f(any_dnssd_queue(), &o, any_dnssd_op_run);
+	if (o.err != kDNSServiceErr_NoError) {
+		free(c);
+		return o.err;
+	}
+	*out_ref = o.ref;
+	*out_ctx = c;
+	return kDNSServiceErr_NoError;
+}
+
+static void any_dnssd_dealloc_run(void *p) { DNSServiceRefDeallocate((DNSServiceRef)p); }
+
+// Deallocates the ref on the queue: no callback of it runs afterwards.
+static void any_dnssd_stop(DNSServiceRef ref, any_dnssd_ctx *c) {
+	if (ref != NULL) dispatch_sync_f(any_dnssd_queue(), ref, any_dnssd_dealloc_run);
+	free(c);
+}
+*/
+import "C"
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	sdkp2p "github.com/anyproto/any-sync-sdk/p2p"
+)
+
+const defaultServiceType = "_any._tcp"
+
+// dns_sd error codes this driver tells apart (dns_sd.h).
+const (
+	dnssdNoError           = 0
+	dnssdNameConflict      = -65548
+	dnssdNoAuth            = -65555
+	dnssdServiceNotRunning = -65563
+	dnssdDefunct           = -65569 // kDNSServiceErr_DefunctConnection
+	dnssdPolicyDenied      = -65570
+
+	dnssdFlagAdd = 0x2 // kDNSServiceFlagsAdd
+)
+
+// Timing knobs, overridable in tests.
+var (
+	// dnssdConflictRetry: after a NameConflict (an older registration of
+	// this peer still alive, typically the app's previous instance) the
+	// next attempt waits this long. Never a renamed instance.
+	dnssdConflictRetry = 5 * time.Second
+	// dnssdProbeTimeout bounds one possibility probe.
+	dnssdProbeTimeout = 3 * time.Second
+)
+
+// probeInstancePrefix names the probe's short-lived registration. No peer
+// id starts with it (base58 has no '-'); Browse ignores it.
+const probeInstancePrefix = "any-probe-"
+
+func platformDiscoveryName() string { return "dns_sd" }
+
+func platformInstallDiscovery() {
+	sdkp2p.SetDriverFactory(func() sdkp2p.Driver { return &dnssdDriver{} })
+	sdkp2p.SetPossibilityProbe(dnssdProbe)
+}
+
+var serviceTypeRe = regexp.MustCompile(`^_[a-z0-9-]{1,15}\._tcp$`)
+
+// platformCheckServiceName refuses a service type this backend cannot
+// serve (nor NSBonjourServices list): `_<1-15 of [a-z0-9-]>._tcp`. Empty
+// means the default, _any._tcp. An accepted type becomes the one the
+// possibility probe registers: the most recently opened account's.
+func platformCheckServiceName(name string) error {
+	if name == "" {
+		name = defaultServiceType
+	} else if !serviceTypeRe.MatchString(name) {
+		return fmt.Errorf("%q is not a DNS-SD service type of the form _<1-15 characters of a-z, 0-9, ->._tcp", name)
+	}
+	dnssdState.mu.Lock()
+	dnssdState.probeType = name
+	dnssdState.mu.Unlock()
+	return nil
+}
+
+// dnssdState is process-wide: the accounts of a process share the app's
+// Local Network grant and its NSBonjourServices.
+var dnssdState struct {
+	mu        sync.Mutex
+	probeType string
+	verdict   string // the last probe's verdict
+	lastErr   string // the last dns_sd error; a registration clears it
+}
+
+// platformDiscoveryInfo adds to info().p2p, each only once set, both
+// process-wide: "probe", the last possibility probe's verdict (possible,
+// restricted, nointerfaces, unknown), and "driverError", the last error a
+// dns_sd call reported, cleared when a registration later succeeds.
+func platformDiscoveryInfo() map[string]any {
+	dnssdState.mu.Lock()
+	defer dnssdState.mu.Unlock()
+	m := map[string]any{}
+	if dnssdState.verdict != "" {
+		m["probe"] = dnssdState.verdict
+	}
+	if dnssdState.lastErr != "" {
+		m["driverError"] = dnssdState.lastErr
+	}
+	if len(m) == 0 {
+		return nil
+	}
+	return m
+}
+
+func noteDriverError(err error) {
+	dnssdState.mu.Lock()
+	dnssdState.lastErr = err.Error()
+	dnssdState.mu.Unlock()
+}
+
+func clearDriverError() {
+	dnssdState.mu.Lock()
+	dnssdState.lastErr = ""
+	dnssdState.mu.Unlock()
+}
+
+// dnssdError is a dns_sd failure: op names the call, typ the service type.
+type dnssdError struct {
+	code int32
+	op   string
+	typ  string
+}
+
+func (e *dnssdError) Error() string {
+	switch e.code {
+	case dnssdNoAuth:
+		return fmt.Sprintf("dns_sd %s %s: not authorized (NoAuth): add %q to NSBonjourServices in the app's Info.plist", e.op, e.typ, e.typ)
+	case dnssdPolicyDenied:
+		return fmt.Sprintf("dns_sd %s %s: local network access denied (PolicyDenied): the user can allow it in Settings, Privacy & Security, Local Network", e.op, e.typ)
+	case dnssdServiceNotRunning:
+		return fmt.Sprintf("dns_sd %s %s: mDNSResponder is not running (ServiceNotRunning)", e.op, e.typ)
+	case dnssdDefunct:
+		return fmt.Sprintf("dns_sd %s %s: the connection to mDNSResponder is defunct", e.op, e.typ)
+	case dnssdNameConflict:
+		return fmt.Sprintf("dns_sd %s %s: the instance name is registered elsewhere (NameConflict)", e.op, e.typ)
+	}
+	return fmt.Sprintf("dns_sd %s %s: error %d", e.op, e.typ, e.code)
+}
+
+func newDnssdError(code int32, op, typ string) *dnssdError {
+	return &dnssdError{code: code, op: op, typ: typ}
+}
+
+// possibilityFor is the probe's verdict on a dns_sd error code.
+func possibilityFor(code int32) sdkp2p.Possibility {
+	switch code {
+	case dnssdNoError:
+		return sdkp2p.PossibilityPossible
+	case dnssdPolicyDenied, dnssdNoAuth:
+		return sdkp2p.PossibilityRestricted
+	}
+	return sdkp2p.PossibilityUnknown
+}
+
+// evq is one Go call's C event queue and the refs started on it. Used by
+// one goroutine.
+type evq struct {
+	q      *C.any_dnssd_evq
+	nextId uint64
+	refs   map[uint64]dnssdRef
+	stop   func() bool
+}
+
+type dnssdRef struct {
+	ref C.DNSServiceRef
+	ctx *C.any_dnssd_ctx
+}
+
+// dnssdEvent is a C event copied into Go.
+type dnssdEvent struct {
+	id      uint64
+	kind    int
+	flags   uint32
+	ifIndex uint32
+	err     int32
+	name    string
+	host    string
+	port    int
+	ipv4    net.IP
+}
+
+func newEvq(ctx context.Context) (*evq, error) {
+	q := C.any_dnssd_evq_new()
+	if q == nil {
+		return nil, errors.New("dns_sd: out of memory")
+	}
+	dnssdLive.queues.Add(1)
+	e := &evq{q: q, refs: map[uint64]dnssdRef{}}
+	e.stop = context.AfterFunc(ctx, func() { C.any_dnssd_wake(q) })
+	return e, nil
+}
+
+const (
+	evRegister = int(C.ANY_EV_REGISTER)
+	evBrowse   = int(C.ANY_EV_BROWSE)
+	evResolve  = int(C.ANY_EV_RESOLVE)
+	evAddr     = int(C.ANY_EV_ADDR)
+)
+
+// start begins one ref; its events carry the returned id. A non-zero code
+// is dns_sd's error and no ref was made.
+func (e *evq) start(kind int, name, typ, domain, host string, port int, ifIndex uint32) (uint64, int32) {
+	var cs []*C.char
+	str := func(s string) *C.char {
+		if s == "" {
+			return nil
+		}
+		p := C.CString(s)
+		cs = append(cs, p)
+		return p
+	}
+	defer func() {
+		for _, p := range cs {
+			C.free(unsafe.Pointer(p))
+		}
+	}()
+	e.nextId++
+	id := e.nextId
+	var r dnssdRef
+	code := C.any_dnssd_start(C.int(kind), e.q, C.uint64_t(id), str(name), str(typ), str(domain), str(host),
+		C.uint16_t(port), C.uint32_t(ifIndex), &r.ref, &r.ctx)
+	if code != 0 {
+		return 0, int32(code)
+	}
+	e.refs[id] = r
+	dnssdLive.refs.Add(1)
+	return id, 0
+}
+
+// release deallocates one ref on the dispatch queue. Events it queued
+// before may still be read: callers ignore ids they no longer know.
+func (e *evq) release(id uint64) {
+	if r, ok := e.refs[id]; ok {
+		delete(e.refs, id)
+		C.any_dnssd_stop(r.ref, r.ctx)
+		dnssdLive.refs.Add(-1)
+	}
+}
+
+// close deallocates every ref, then frees the queue.
+func (e *evq) close() {
+	e.stop()
+	for id := range e.refs {
+		e.release(id)
+	}
+	C.any_dnssd_evq_free(e.q)
+	e.q = nil
+	dnssdLive.queues.Add(-1)
+}
+
+// next blocks for the next event; false once ctx is done.
+func (e *evq) next(ctx context.Context) (dnssdEvent, bool) {
+	for {
+		if ctx.Err() != nil {
+			return dnssdEvent{}, false
+		}
+		var ce *C.any_dnssd_ev
+		if C.any_dnssd_next(e.q, &ce) == 0 {
+			continue // woken: re-check ctx
+		}
+		ev := dnssdEvent{
+			id:      uint64(ce.id),
+			kind:    int(ce.kind),
+			flags:   uint32(ce.flags),
+			ifIndex: uint32(ce.ifindex),
+			err:     int32(ce.err),
+			port:    int(ce.port),
+		}
+		if ce.name != nil {
+			ev.name = C.GoString(ce.name)
+		}
+		if ce.host != nil {
+			ev.host = C.GoString(ce.host)
+		}
+		if ce.is_v4 != 0 {
+			ev.ipv4 = net.IPv4(byte(ce.ipv4[0]), byte(ce.ipv4[1]), byte(ce.ipv4[2]), byte(ce.ipv4[3])).To4()
+		}
+		C.any_dnssd_ev_free(ce)
+		return ev, true
+	}
+}
+
+// dnssdLive counts the refs and event queues not yet released, across
+// every driver call (tests check both return to zero after a cancel).
+var dnssdLive struct {
+	refs, queues atomic.Int64
+}
+
+// dnssdDriver is one SDK instance's driver (the factory makes one per
+// instance). self, the peer id its Announce registers, is ignored by its
+// Browse.
+type dnssdDriver struct {
+	mu        sync.Mutex
+	self      string
+	conflicts int // NameConflict answers so far
+}
+
+func (d *dnssdDriver) selfId() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.self
+}
+
+func (d *dnssdDriver) conflictCount() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.conflicts
+}
+
+// Announce registers the peer until ctx is done. A NameConflict is
+// retried after dnssdConflictRetry under the same name; ServiceNotRunning,
+// Defunct and any other error end it, and the SDK restarts the session.
+func (d *dnssdDriver) Announce(ctx context.Context, a sdkp2p.Announcement) error {
+	d.mu.Lock()
+	d.self = a.PeerId
+	d.mu.Unlock()
+	for {
+		err := registerOnce(ctx, a)
+		if err == nil {
+			return nil
+		}
+		noteDriverError(err)
+		var de *dnssdError
+		if !errors.As(err, &de) || de.code != dnssdNameConflict {
+			return err
+		}
+		d.mu.Lock()
+		d.conflicts++
+		d.mu.Unlock()
+		t := time.NewTimer(dnssdConflictRetry)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil
+		case <-t.C:
+		}
+	}
+}
+
+// registerOnce holds one registration until ctx is done (nil) or dns_sd
+// reports an error.
+func registerOnce(ctx context.Context, a sdkp2p.Announcement) error {
+	q, err := newEvq(ctx)
+	if err != nil {
+		return err
+	}
+	defer q.close()
+	if _, code := q.start(evRegister, a.PeerId, a.ServiceType, "", "", a.Port, 0); code != 0 {
+		return newDnssdError(code, "register", a.ServiceType)
+	}
+	for {
+		ev, ok := q.next(ctx)
+		if !ok {
+			return nil
+		}
+		if ev.err != dnssdNoError {
+			return newDnssdError(ev.err, "register", a.ServiceType)
+		}
+		if ev.flags&dnssdFlagAdd != 0 {
+			clearDriverError()
+		}
+	}
+}
+
+// peerKey is one sighting: an instance on one interface.
+type peerKey struct {
+	name    string
+	ifIndex uint32
+}
+
+type sighting struct {
+	resolveId uint64 // the resolve, kept for the sighting's life
+	addrId    uint64 // the host's IPv4 addresses, once resolved
+	host      string
+	port      int
+	ips       map[string]bool // IPv4
+}
+
+// Browse watches serviceType until ctx is done. Each instance seen is
+// resolved (host, port) on the interface it was seen on, and its host's
+// IPv4 addresses are followed; the resolve stays open, so a peer that
+// comes back under its name on another port (mDNSResponder may report no
+// Remove and Add in between for a registration on this host) is followed; found reports the instance's ip:port list
+// whenever it changes, lost once the instance has gone from every
+// interface. The driver's own instance and probe instances are ignored.
+// A browse error ends it (ServiceNotRunning, Defunct, PolicyDenied,
+// NoAuth, …); a resolve or address error drops that one sighting.
+func (d *dnssdDriver) Browse(ctx context.Context, serviceType string, found func(sdkp2p.DiscoveredPeer), lost func(peerId string)) error {
+	q, err := newEvq(ctx)
+	if err != nil {
+		return err
+	}
+	defer q.close()
+	browseId, code := q.start(evBrowse, "", serviceType, "", "", 0, 0)
+	if code != 0 {
+		err := newDnssdError(code, "browse", serviceType)
+		noteDriverError(err)
+		return err
+	}
+	b := &browser{q: q, typ: serviceType, found: found, lost: lost,
+		sightings: map[peerKey]*sighting{}, byRef: map[uint64]peerKey{}, reported: map[string]string{}}
+	for {
+		ev, ok := q.next(ctx)
+		if !ok {
+			return nil
+		}
+		if ev.id != browseId {
+			b.onRefEvent(ev)
+			continue
+		}
+		if ev.err != dnssdNoError {
+			err := newDnssdError(ev.err, "browse", serviceType)
+			noteDriverError(err)
+			return err
+		}
+		if ev.name == "" || ev.name == d.selfId() || strings.HasPrefix(ev.name, probeInstancePrefix) {
+			continue
+		}
+		k := peerKey{ev.name, ev.ifIndex}
+		if ev.flags&dnssdFlagAdd != 0 {
+			b.add(k)
+		} else {
+			b.drop(k)
+			b.report(k.name)
+		}
+	}
+}
+
+type browser struct {
+	q         *evq
+	typ       string
+	found     func(sdkp2p.DiscoveredPeer)
+	lost      func(string)
+	sightings map[peerKey]*sighting
+	byRef     map[uint64]peerKey
+	reported  map[string]string // instance → the address list last reported
+}
+
+func (b *browser) add(k peerKey) {
+	if _, ok := b.sightings[k]; ok {
+		return
+	}
+	s := &sighting{ips: map[string]bool{}}
+	b.sightings[k] = s
+	id, code := b.q.start(evResolve, k.name, b.typ, "local.", "", 0, k.ifIndex)
+	if code != 0 {
+		noteDriverError(newDnssdError(code, "resolve", b.typ))
+		return
+	}
+	s.resolveId = id
+	b.byRef[id] = k
+}
+
+func (b *browser) drop(k peerKey) {
+	s, ok := b.sightings[k]
+	if !ok {
+		return
+	}
+	for _, id := range []uint64{s.resolveId, s.addrId} {
+		if id != 0 {
+			b.q.release(id)
+			delete(b.byRef, id)
+		}
+	}
+	delete(b.sightings, k)
+}
+
+func (b *browser) onRefEvent(ev dnssdEvent) {
+	k, ok := b.byRef[ev.id]
+	if !ok {
+		return // a released ref's late event
+	}
+	s := b.sightings[k]
+	if ev.err != dnssdNoError {
+		op := "resolve"
+		if ev.kind == evAddr {
+			op = "getaddrinfo"
+		}
+		noteDriverError(newDnssdError(ev.err, op, b.typ))
+		b.drop(k)
+		b.report(k.name)
+		return
+	}
+	switch ev.kind {
+	case evResolve:
+		if ev.host == "" {
+			return
+		}
+		s.port = ev.port
+		if ev.host != s.host {
+			// A new host: follow its addresses instead.
+			if s.addrId != 0 {
+				b.q.release(s.addrId)
+				delete(b.byRef, s.addrId)
+				s.addrId = 0
+			}
+			s.host = ev.host
+			s.ips = map[string]bool{}
+			id, code := b.q.start(evAddr, "", "", "", ev.host, 0, k.ifIndex)
+			if code != 0 {
+				noteDriverError(newDnssdError(code, "getaddrinfo", b.typ))
+			} else {
+				s.addrId = id
+				b.byRef[id] = k
+			}
+		}
+		b.report(k.name)
+	case evAddr:
+		if ev.ipv4 == nil {
+			return
+		}
+		if ev.flags&dnssdFlagAdd != 0 {
+			s.ips[ev.ipv4.String()] = true
+		} else {
+			delete(s.ips, ev.ipv4.String())
+		}
+		b.report(k.name)
+	}
+}
+
+// report tells the SDK what changed for one instance: found with its
+// sorted address list when that changed and is not empty, lost when no
+// sighting is left of an instance reported before.
+func (b *browser) report(name string) {
+	seen := false
+	set := map[string]bool{}
+	for k, s := range b.sightings {
+		if k.name != name {
+			continue
+		}
+		seen = true
+		for ip := range s.ips {
+			set[net.JoinHostPort(ip, strconv.Itoa(s.port))] = true
+		}
+	}
+	prev, wasReported := b.reported[name]
+	if !seen {
+		if wasReported {
+			delete(b.reported, name)
+			b.lost(name)
+		}
+		return
+	}
+	if len(set) == 0 {
+		return
+	}
+	addrs := make([]string, 0, len(set))
+	for a := range set {
+		addrs = append(addrs, a)
+	}
+	sort.Strings(addrs)
+	key := strings.Join(addrs, ",")
+	if wasReported && prev == key {
+		return
+	}
+	b.reported[name] = key
+	b.found(sdkp2p.DiscoveredPeer{PeerId: name, Addrs: addrs})
+}
+
+// dnssdProbe is the possibility probe: a probe instance of the service
+// type, registered on the QUIC port, browsed for. Seen = possible;
+// PolicyDenied (Local Network denied) or NoAuth (the type missing from
+// NSBonjourServices) = restricted; not seen within dnssdProbeTimeout =
+// restricted (the Local Network alert not answered yet), or nointerfaces
+// without a usable IPv4 interface. The SDK runs it before every discovery
+// session and, while it says anything but possible, again after its 5 s
+// session retry delay, so an "Allow" in Settings after a "Don't Allow" is
+// picked up within about 5 s.
+func dnssdProbe(ctx context.Context, port int) sdkp2p.Possibility {
+	p := runProbe(ctx, port)
+	dnssdState.mu.Lock()
+	dnssdState.verdict = p.String()
+	dnssdState.mu.Unlock()
+	return p
+}
+
+func runProbe(ctx context.Context, port int) sdkp2p.Possibility {
+	dnssdState.mu.Lock()
+	typ := dnssdState.probeType
+	dnssdState.mu.Unlock()
+	if typ == "" {
+		typ = defaultServiceType
+	}
+	if port <= 0 || port > 65535 {
+		port = 9 // discard: nobody dials the probe instance
+	}
+	var rnd [6]byte
+	_, _ = rand.Read(rnd[:])
+	name := probeInstancePrefix + hex.EncodeToString(rnd[:])
+
+	pctx, cancel := context.WithTimeout(ctx, dnssdProbeTimeout)
+	defer cancel()
+	q, err := newEvq(pctx)
+	if err != nil {
+		return sdkp2p.PossibilityUnknown
+	}
+	defer q.close()
+	fail := func(code int32, op string) sdkp2p.Possibility {
+		noteDriverError(newDnssdError(code, op, typ))
+		return possibilityFor(code)
+	}
+	regId, code := q.start(evRegister, name, typ, "", "", port, 0)
+	if code != 0 {
+		return fail(code, "register")
+	}
+	browseId, code := q.start(evBrowse, "", typ, "", "", 0, 0)
+	if code != 0 {
+		return fail(code, "browse")
+	}
+	for {
+		ev, ok := q.next(pctx)
+		if !ok {
+			break
+		}
+		if ev.err != dnssdNoError {
+			if ev.id == regId {
+				return fail(ev.err, "register")
+			}
+			return fail(ev.err, "browse")
+		}
+		if ev.id == browseId && ev.name == name && ev.flags&dnssdFlagAdd != 0 {
+			return sdkp2p.PossibilityPossible
+		}
+	}
+	if ctx.Err() != nil {
+		return sdkp2p.PossibilityUnknown
+	}
+	if !hasUsableIPv4() {
+		return sdkp2p.PossibilityNoInterfaces
+	}
+	return sdkp2p.PossibilityRestricted
+}
+
+// hasUsableIPv4: an up, multicast, non-loopback interface with an IPv4
+// address (net.Interfaces works on Apple platforms).
+func hasUsableIPv4() bool {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	for _, i := range ifs {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagMulticast == 0 || i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := i.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil {
+				return true
+			}
+		}
+	}
+	return false
+}

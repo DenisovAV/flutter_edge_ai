@@ -1,0 +1,437 @@
+//go:build darwin
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"math/rand"
+	"net"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	sdkp2p "github.com/anyproto/any-sync-sdk/p2p"
+)
+
+// The dns_sd driver against this Mac's mDNSResponder. The tests that talk
+// to it are skipped with -short, like the other network tests; each uses
+// a random service type. Outside the command sandbox only: the sandbox
+// blocks the mDNSResponder socket.
+
+func TestDnssdServiceNameRule(t *testing.T) {
+	for _, ok := range []string{"", "_any._tcp", "_a._tcp", "_fea1a2b3c4d._tcp", "_abcdefghijklmno._tcp", "_a-b-9._tcp"} {
+		if err := platformCheckServiceName(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"any._tcp", "_any._udp", "_any", "_._tcp", "_abcdefghijklmnop._tcp", "_Any._tcp",
+		"_an y._tcp", "_any._tcp.", "_any._tcp.local.", "_a_b._tcp", "x_any._tcp"} {
+		if err := platformCheckServiceName(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	// The probe registers the last accepted type; empty is the default.
+	_ = platformCheckServiceName("_fea7._tcp")
+	if dnssdState.probeType != "_fea7._tcp" {
+		t.Fatalf("probe type %q", dnssdState.probeType)
+	}
+	_ = platformCheckServiceName("")
+	if dnssdState.probeType != defaultServiceType {
+		t.Fatalf("probe type %q", dnssdState.probeType)
+	}
+}
+
+// An account open with a service type dns_sd cannot serve is
+// INVALID_ARGUMENT naming the option.
+func TestOpenRefusesBadServiceNameOnApple(t *testing.T) {
+	_, err := openAccount(acctOpts(t, acctCfg{base: t.TempDir(), mnemonic: newMnemonic(t), nodeConf: deadNodeConf(t),
+		service: "_Not_Valid._tcp", p2p: true}))
+	if codeOf(err) != codeInvalidArgument || !strings.Contains(err.Error(), "p2p.serviceName") {
+		t.Fatalf("open: %v (code %d), want INVALID_ARGUMENT on p2p.serviceName", err, codeOf(err))
+	}
+}
+
+func TestDnssdErrorVerdicts(t *testing.T) {
+	cases := []struct {
+		code int32
+		want sdkp2p.Possibility
+	}{
+		{dnssdNoError, sdkp2p.PossibilityPossible},
+		{dnssdPolicyDenied, sdkp2p.PossibilityRestricted},
+		{dnssdNoAuth, sdkp2p.PossibilityRestricted},
+		{dnssdServiceNotRunning, sdkp2p.PossibilityUnknown},
+		{dnssdDefunct, sdkp2p.PossibilityUnknown},
+		{-65537, sdkp2p.PossibilityUnknown},
+	}
+	for _, c := range cases {
+		if got := possibilityFor(c.code); got != c.want {
+			t.Errorf("possibilityFor(%d) = %v, want %v", c.code, got, c.want)
+		}
+	}
+	msg := newDnssdError(dnssdNoAuth, "browse", "_fea9._tcp").Error()
+	if !strings.Contains(msg, "NSBonjourServices") || !strings.Contains(msg, `"_fea9._tcp"`) {
+		t.Fatalf("NoAuth message names neither the plist key nor the type: %s", msg)
+	}
+	if msg := newDnssdError(dnssdPolicyDenied, "browse", "_x._tcp").Error(); !strings.Contains(msg, "Local Network") {
+		t.Fatalf("PolicyDenied message: %s", msg)
+	}
+}
+
+// The browser's bookkeeping without mDNSResponder: one found per address
+// change, the union over interfaces, lost only when the last interface's
+// sighting goes.
+func TestDnssdBrowserReports(t *testing.T) {
+	var got []string
+	b := &browser{
+		found:     func(p sdkp2p.DiscoveredPeer) { got = append(got, "found "+p.PeerId+" "+strings.Join(p.Addrs, ",")) },
+		lost:      func(id string) { got = append(got, "lost "+id) },
+		sightings: map[peerKey]*sighting{}, byRef: map[uint64]peerKey{}, reported: map[string]string{},
+	}
+	k1, k2 := peerKey{"P", 4}, peerKey{"P", 7}
+	b.sightings[k1] = &sighting{port: 5, ips: map[string]bool{}}
+	b.report("P") // seen, no address yet: nothing
+	b.sightings[k1].ips["10.0.0.2"] = true
+	b.report("P")
+	b.report("P") // unchanged: nothing
+	b.sightings[k2] = &sighting{port: 5, ips: map[string]bool{"10.0.1.2": true}}
+	b.report("P")
+	b.sightings[k1].port = 6 // re-registered on another port
+	b.report("P")
+	b.drop(k1)
+	b.report("P")
+	b.sightings[k2].ips = map[string]bool{} // addresses gone, instance still seen: no lost
+	b.report("P")
+	b.sightings[k2].ips["10.0.1.2"] = true
+	b.report("P")
+	b.drop(k2)
+	b.report("P")
+	b.report("P") // already lost: nothing
+	want := []string{"found P 10.0.0.2:5", "found P 10.0.0.2:5,10.0.1.2:5", "found P 10.0.0.2:6,10.0.1.2:5", "found P 10.0.1.2:5", "lost P"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("reports %q\nwant    %q", got, want)
+	}
+
+	// Resolve and address events of a live sighting: a new port on the same
+	// host is followed (no new address query), an address removed is gone.
+	got = nil
+	k := peerKey{"Q", 4}
+	b.sightings[k] = &sighting{resolveId: 1, addrId: 2, host: "q.local.", port: 7, ips: map[string]bool{"10.0.0.9": true}}
+	b.byRef[1], b.byRef[2] = k, k
+	b.report("Q")
+	b.onRefEvent(dnssdEvent{id: 1, kind: evResolve, host: "q.local.", port: 8})
+	b.onRefEvent(dnssdEvent{id: 2, kind: evAddr, flags: dnssdFlagAdd, ipv4: net.IPv4(10, 0, 0, 10).To4()})
+	b.onRefEvent(dnssdEvent{id: 2, kind: evAddr, ipv4: net.IPv4(10, 0, 0, 9).To4()})
+	b.onRefEvent(dnssdEvent{id: 99, kind: evAddr, flags: dnssdFlagAdd, ipv4: net.IPv4(10, 0, 0, 11).To4()}) // released ref
+	want = []string{"found Q 10.0.0.9:7", "found Q 10.0.0.9:8", "found Q 10.0.0.10:8,10.0.0.9:8", "found Q 10.0.0.10:8"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("reports %q\nwant    %q", got, want)
+	}
+}
+
+// requireDnssd skips with -short and checks mDNSResponder answers at all
+// (a probe of a random type): on CI, where a runner may block it, a
+// failure is a skip (as requireLANPeer), anywhere else a failure.
+func requireDnssd(t *testing.T) string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("mDNSResponder")
+	}
+	typ := randomServiceType()
+	if err := platformCheckServiceName(typ); err != nil {
+		t.Fatal(err)
+	}
+	if p := dnssdProbe(context.Background(), 9); p != sdkp2p.PossibilityPossible {
+		msg := fmt.Sprintf("dns_sd probe says %v (%v): mDNSResponder does not serve this process", p, platformDiscoveryInfo())
+		if os.Getenv("CI") != "" && os.Getenv("ANY_REQUIRE_LAN") == "" {
+			t.Skip(msg + "; skipped on CI")
+		}
+		t.Fatal(msg)
+	}
+	t.Cleanup(func() { requireNoLiveRefs(t) })
+	return typ
+}
+
+func randomServiceType() string { return fmt.Sprintf("_fea%x._tcp", rand.Int31()) }
+
+// requireNoLiveRefs: every ref and event queue of the test's driver calls
+// is released once they have returned.
+func requireNoLiveRefs(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for dnssdLive.refs.Load() != 0 || dnssdLive.queues.Load() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("leaked: %d refs, %d event queues", dnssdLive.refs.Load(), dnssdLive.queues.Load())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// peerLog records a Browse's callbacks.
+type peerLog struct {
+	mu     sync.Mutex
+	events []string
+	addrs  map[string][]string
+}
+
+func newPeerLog() *peerLog { return &peerLog{addrs: map[string][]string{}} }
+
+func (l *peerLog) found(p sdkp2p.DiscoveredPeer) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.events = append(l.events, "found "+p.PeerId)
+	l.addrs[p.PeerId] = p.Addrs
+}
+
+func (l *peerLog) lost(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.events = append(l.events, "lost "+id)
+	delete(l.addrs, id)
+}
+
+func (l *peerLog) has(ev string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, e := range l.events {
+		if e == ev {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *peerLog) addrsOf(id string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.addrs[id]
+}
+
+func waitFor(t *testing.T, what string, max time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(max)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out after %v waiting for %s", max, what)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// runDriver starts f on a goroutine and returns a stop that cancels it and
+// waits for it to return.
+func runDriver(t *testing.T, f func(ctx context.Context) error) (stop func() error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- f(ctx) }()
+	var once sync.Once
+	var err error
+	stop = func() error {
+		once.Do(func() {
+			cancel()
+			select {
+			case err = <-done:
+			case <-time.After(5 * time.Second):
+				t.Errorf("driver call did not return 5 s after its cancel")
+			}
+		})
+		return err
+	}
+	t.Cleanup(func() { stop() })
+	return stop
+}
+
+func ipv4AddrsOnPort(addrs []string, port int) bool {
+	if len(addrs) == 0 {
+		return false
+	}
+	for _, a := range addrs {
+		host, p, err := splitHostPort(a)
+		if err != nil || p != strconv.Itoa(port) || strings.Contains(host, ":") || strings.Count(host, ".") != 3 {
+			return false
+		}
+	}
+	return true
+}
+
+func splitHostPort(a string) (string, string, error) {
+	i := strings.LastIndex(a, ":")
+	if i < 0 {
+		return "", "", fmt.Errorf("no port in %q", a)
+	}
+	return a[:i], a[i+1:], nil
+}
+
+// Register, browse, resolve: one driver announces, another finds it with
+// its IPv4 addresses on the announced port, and loses it when the
+// announcement ends.
+func TestDnssdAnnounceBrowseResolve(t *testing.T) {
+	typ := requireDnssd(t)
+	const port = 41234
+	a, b := &dnssdDriver{}, &dnssdDriver{}
+	log := newPeerLog()
+	stopB := runDriver(t, func(ctx context.Context) error { return b.Browse(ctx, typ, log.found, log.lost) })
+	stopA := runDriver(t, func(ctx context.Context) error {
+		return a.Announce(ctx, sdkp2p.Announcement{PeerId: "PeerA", Port: port, ServiceType: typ})
+	})
+	waitFor(t, "B finds A", 10*time.Second, func() bool { return log.has("found PeerA") })
+	if addrs := log.addrsOf("PeerA"); !ipv4AddrsOnPort(addrs, port) {
+		t.Fatalf("PeerA addresses %v, want IPv4 ip:%d", addrs, port)
+	}
+	if err := stopA(); err != nil {
+		t.Fatalf("Announce: %v", err)
+	}
+	waitFor(t, "B loses A", 10*time.Second, func() bool { return log.has("lost PeerA") })
+	if err := stopB(); err != nil {
+		t.Fatalf("Browse: %v", err)
+	}
+}
+
+// A driver's Browse ignores its own Announce and probe instances, and
+// still finds another peer.
+func TestDnssdSelfFilter(t *testing.T) {
+	typ := requireDnssd(t)
+	a, other := &dnssdDriver{}, &dnssdDriver{}
+	log := newPeerLog()
+	runDriver(t, func(ctx context.Context) error {
+		return a.Announce(ctx, sdkp2p.Announcement{PeerId: "PeerSelf", Port: 41235, ServiceType: typ})
+	})
+	waitFor(t, "a.self set", 5*time.Second, func() bool { return a.selfId() == "PeerSelf" })
+	runDriver(t, func(ctx context.Context) error {
+		return registerOnce(ctx, sdkp2p.Announcement{PeerId: probeInstancePrefix + "0011", Port: 41236, ServiceType: typ})
+	})
+	runDriver(t, func(ctx context.Context) error { return a.Browse(ctx, typ, log.found, log.lost) })
+	runDriver(t, func(ctx context.Context) error {
+		return other.Announce(ctx, sdkp2p.Announcement{PeerId: "PeerOther", Port: 41237, ServiceType: typ})
+	})
+	waitFor(t, "a finds PeerOther", 10*time.Second, func() bool { return log.has("found PeerOther") })
+	time.Sleep(time.Second) // what would come, has come
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	for _, e := range log.events {
+		if e != "found PeerOther" {
+			t.Fatalf("a's browse reported %v, want only PeerOther", log.events)
+		}
+	}
+}
+
+// NameConflict: an older registration of the same peer (another port) is
+// still alive. Announce never renames; it retries the same name and
+// registers once the old one is gone.
+func TestDnssdNameConflictRetry(t *testing.T) {
+	typ := requireDnssd(t)
+	old := dnssdConflictRetry
+	dnssdConflictRetry = 300 * time.Millisecond
+	defer func() { dnssdConflictRetry = old }()
+
+	stopOld := runDriver(t, func(ctx context.Context) error {
+		return registerOnce(ctx, sdkp2p.Announcement{PeerId: "PeerDup", Port: 41240, ServiceType: typ})
+	})
+	log := newPeerLog()
+	runDriver(t, func(ctx context.Context) error { return (&dnssdDriver{}).Browse(ctx, typ, log.found, log.lost) })
+	waitFor(t, "the old registration", 10*time.Second, func() bool { return ipv4AddrsOnPort(log.addrsOf("PeerDup"), 41240) })
+
+	d := &dnssdDriver{}
+	runDriver(t, func(ctx context.Context) error {
+		return d.Announce(ctx, sdkp2p.Announcement{PeerId: "PeerDup", Port: 41241, ServiceType: typ})
+	})
+	waitFor(t, "a NameConflict", 10*time.Second, func() bool { return d.conflictCount() > 0 })
+	if e, _ := platformDiscoveryInfo()["driverError"].(string); !strings.Contains(e, "NameConflict") {
+		t.Fatalf("driverError %q", e)
+	}
+	stopOld()
+	waitFor(t, "PeerDup on the new port", 15*time.Second, func() bool { return ipv4AddrsOnPort(log.addrsOf("PeerDup"), 41241) })
+	if _, ok := platformDiscoveryInfo()["driverError"]; ok {
+		t.Fatalf("driverError not cleared by the registration: %v", platformDiscoveryInfo())
+	}
+}
+
+// The probe sees itself, says possible, and records it in info.
+func TestDnssdProbePossible(t *testing.T) {
+	requireDnssd(t)
+	start := time.Now()
+	if p := dnssdProbe(context.Background(), 41250); p != sdkp2p.PossibilityPossible {
+		t.Fatalf("probe %v", p)
+	}
+	if took := time.Since(start); took > dnssdProbeTimeout {
+		t.Fatalf("probe took %v", took)
+	}
+	if platformDiscoveryInfo()["probe"] != "possible" {
+		t.Fatalf("info %v", platformDiscoveryInfo())
+	}
+	// A probe that does not see itself in time says restricted (the
+	// Local Network alert not answered), with an IPv4 interface up.
+	old := dnssdProbeTimeout
+	dnssdProbeTimeout = time.Millisecond
+	p := dnssdProbe(context.Background(), 41250)
+	dnssdProbeTimeout = old
+	want := sdkp2p.PossibilityRestricted
+	if !hasUsableIPv4() {
+		want = sdkp2p.PossibilityNoInterfaces
+	}
+	if p != want || platformDiscoveryInfo()["probe"] != want.String() {
+		t.Fatalf("unanswered probe %v (info %v), want %v", p, platformDiscoveryInfo(), want)
+	}
+	// A cancelled probe returns at once and says unknown.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if p := dnssdProbe(ctx, 41250); p != sdkp2p.PossibilityUnknown {
+		t.Fatalf("cancelled probe %v", p)
+	}
+}
+
+// Interop with Apple's own dns-sd tool: `dns-sd -B` sees our instance,
+// and our Browse sees an instance `dns-sd -R` registers. Opt-in
+// (ANY_DNSSD_INTEROP=1): it runs a system tool.
+func TestDnssdInteropWithDnsSdTool(t *testing.T) {
+	if os.Getenv("ANY_DNSSD_INTEROP") == "" {
+		t.Skip("set ANY_DNSSD_INTEROP=1 to run against /usr/bin/dns-sd")
+	}
+	typ := requireDnssd(t)
+	runDriver(t, func(ctx context.Context) error {
+		return (&dnssdDriver{}).Announce(ctx, sdkp2p.Announcement{PeerId: "PeerOurs", Port: 41260, ServiceType: typ})
+	})
+	out := runDnsSd(t, 4*time.Second, "-B", typ, "local.")
+	if !strings.Contains(out, "PeerOurs") {
+		t.Fatalf("dns-sd -B %s did not see PeerOurs:\n%s", typ, out)
+	}
+
+	log := newPeerLog()
+	runDriver(t, func(ctx context.Context) error { return (&dnssdDriver{}).Browse(ctx, typ, log.found, log.lost) })
+	stopTool := startDnsSd(t, "-R", "PeerTheirs", typ, "local.", "41261")
+	waitFor(t, "our Browse finds PeerTheirs", 10*time.Second, func() bool { return ipv4AddrsOnPort(log.addrsOf("PeerTheirs"), 41261) })
+	stopTool()
+	waitFor(t, "our Browse loses PeerTheirs", 10*time.Second, func() bool { return log.has("lost PeerTheirs") })
+}
+
+// runDnsSd runs dns-sd for d (it never exits by itself) and returns its
+// output.
+func runDnsSd(t *testing.T, d time.Duration, args ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "/usr/bin/dns-sd", args...).CombinedOutput()
+	return string(out)
+}
+
+// startDnsSd starts dns-sd in the background; stop kills it and waits.
+func startDnsSd(t *testing.T, args ...string) (stop func()) {
+	t.Helper()
+	cmd := exec.Command("/usr/bin/dns-sd", args...)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		})
+	}
+	t.Cleanup(stop)
+	return stop
+}

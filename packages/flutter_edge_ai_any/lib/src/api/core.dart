@@ -79,12 +79,14 @@ final class _LocationCore {
   bool _mergeFailed = false;
 
   /// The last merge failed with an error no retry fixes (CONFLICT,
-  /// CORRUPT): the follower's pulls do not merge again until a peer sync
+  /// CORRUPT): the follower's pulls do not merge again until the space's
+  /// next sync round with a peer (its lastSyncedAt moves: a peer's change,
+  /// or the periodic head sync, about every 30 s while one is connected)
   /// of the space ([onPeerSynced]) or an app's pull re-arms it.
   bool _mergeParked = false;
 
   /// The space's lastSyncedAt when the merge was parked: a sync status
-  /// event with another one is a peer sync since.
+  /// event or follower pull that reads another one is a sync round since.
   String? _parkedSyncedAt;
 
   /// The last resolve pass listed errors: kept until one succeeds.
@@ -617,7 +619,7 @@ final class _LocationCore {
     // A 0.1 manifest that appeared since (a 0.1 device of the account
     // opened the same name): refused here too.
     var mans = await _manifests();
-    // A parked merge re-arms when a peer sync has happened since: its
+    // A parked merge re-arms after a sync round with a peer since: its
     // lastSyncedAt is read here on each follower pull, because the SDK
     // sends no status event when only lastSyncedAt moves (any-sync-sdk
     // 0.8.3 internal/syncstatus rollupsEqual), and a peer's change to an
@@ -630,13 +632,13 @@ final class _LocationCore {
       // Parked: the same merge would fail the same way. Its error stays
       // reported; the location follows the registry's winner as below.
     } else if (_needsMerge(bundles, mans)) {
-      // The baseline is read before the merge: a peer sync that lands
+      // The baseline is read before the merge: a sync round that lands
       // while it runs counts as one after it.
       final before = await _syncedAt();
       final errors = _mine((await _merge()).errors);
       _mergeFailed = errors.isNotEmpty;
       // One permanent error parks the whole merge, transient ones with it;
-      // the next peer sync or app pull runs all of them again.
+      // the next sync round or app pull runs all of them again.
       _mergeParked = errors.any(_permanent);
       if (_mergeParked) _parkedSyncedAt = before;
       if (errors.isNotEmpty) {
@@ -647,7 +649,8 @@ final class _LocationCore {
         // here is found once a merge succeeds.
         _recordError(
           '${_mergeErrorText(errors)}'
-          '${_mergeParked ? '; the follower merges again after a peer sync '
+          '${_mergeParked ? '; the follower merges again after the next sync '
+                    'round with a peer '
                     'or an app pull' : ''}',
         );
       }

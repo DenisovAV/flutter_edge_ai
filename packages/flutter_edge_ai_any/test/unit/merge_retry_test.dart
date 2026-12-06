@@ -72,7 +72,10 @@ void main() {
     expect(sdk.mergeCalls, m0);
     final st = await a.locationStatus(loc);
     expect(st.lastFollowerError, contains('leaf profiles.p1 differs'));
-    expect(st.lastFollowerError, contains('a peer sync or an app pull'));
+    expect(
+      st.lastFollowerError,
+      contains('the next sync round with a peer or an app pull'),
+    );
 
     // A peer sync of the space re-arms it once.
     peerSynced(s, sdk);

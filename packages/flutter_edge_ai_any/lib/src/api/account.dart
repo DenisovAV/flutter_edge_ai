@@ -455,7 +455,7 @@ final class AnySyncAccount {
         }
         // A completed sync can carry changes the feed already announced
         // while the space was loading; let the followers look. A new
-        // lastSyncedAt is a peer sync: it re-arms a parked merge.
+        // lastSyncedAt is a sync round with a peer: it re-arms a parked merge.
         for (final core in _cores.values) {
           if (core.location.spaceId == e['spaceId']) {
             core.onPeerSynced(e['lastSyncedAt'] as String?);

@@ -591,7 +591,11 @@ final class AnySyncAccount {
       case AnyShimStatus.notSynced:
         // Not on this device yet; the call sites that know what was
         // missing map it to AnySyncNotReadyException.
-        return AnySyncException(e.message, retryable: true, cause: e);
+        return AnySyncException(
+          '${e.operation}: ${e.message}',
+          retryable: true,
+          cause: e,
+        );
       default:
         return AnySyncException(
           '${e.operation}: ${e.message}',

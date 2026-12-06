@@ -386,6 +386,13 @@ void main() {
                     (e) => (e.cause as AnyShimException?)?.status,
                     'status',
                     AnyShimStatus.notSynced,
+                  )
+                  .having(
+                    (e) => e.message.startsWith(
+                      '${(e.cause! as AnyShimException).operation}: ',
+                    ),
+                    'message names the call',
+                    isTrue,
                   ),
             ),
           );

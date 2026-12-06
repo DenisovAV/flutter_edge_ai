@@ -1321,9 +1321,9 @@ func TestDnssdBrowserAddressRestartKeepsAddresses(t *testing.T) {
 }
 
 // A sighting whose resolve or address query keeps failing is retried
-// after 1 s, doubling to at most dnssdRetryMax, and the error is noted in
-// driverError once per text, not at each retry; an answer resets the
-// delay.
+// after 1 s, doubling to at most dnssdRetryMax, and every failure writes
+// driverError, so an error that comes back after another one shows again;
+// an answer resets the delay.
 func TestDnssdBrowserRetryBacksOff(t *testing.T) {
 	now := time.Unix(1000, 0)
 	refs := &fakeRefs{released: map[uint64]bool{}, fail: map[int]bool{evResolve: true}}
@@ -1361,8 +1361,8 @@ func TestDnssdBrowserRetryBacksOff(t *testing.T) {
 	if fmt.Sprint(waits) != fmt.Sprint(want) {
 		t.Fatalf("retry delays %v, want %v", waits, want)
 	}
-	if e, _ := platformDiscoveryInfo()["driverError"].(string); e != "something else" {
-		t.Fatalf("a retry noted its error again: %q", e)
+	if e, _ := platformDiscoveryInfo()["driverError"].(string); !strings.Contains(e, "dns_sd resolve") {
+		t.Fatalf("a retry failing again after another error: driverError %q", e)
 	}
 
 	// Started, then failing on an event: the delay keeps growing; an
@@ -1372,19 +1372,24 @@ func TestDnssdBrowserRetryBacksOff(t *testing.T) {
 	if err := b.onWake(); err != nil || s.resolveId == 0 {
 		t.Fatalf("not retried: %v, id %d", err, s.resolveId)
 	}
+	noteDriverError(errors.New("something else"))
 	b.onRefEvent(dnssdEvent{id: s.resolveId, kind: evResolve, err: dnssdServiceNotRunning})
+	if e, _ := platformDiscoveryInfo()["driverError"].(string); !strings.Contains(e, "dns_sd resolve") {
+		t.Fatalf("an error event after another error: driverError %q", e)
+	}
 	if w := refs.waits[len(refs.waits)-1]; w != time.Minute {
 		t.Fatalf("an error event after the backoff waits %v", w)
 	}
 	now = now.Add(time.Minute)
 	_ = b.onWake()
+	noteDriverError(errors.New("something else"))
 	b.onRefEvent(dnssdEvent{id: s.resolveId, kind: evResolve, host: "p.local.", port: 9})
 	b.onRefEvent(dnssdEvent{id: s.resolveId, kind: evResolve, err: dnssdServiceNotRunning})
 	if w := refs.waits[len(refs.waits)-1]; w != time.Second {
 		t.Fatalf("after an answer the retry waits %v, want 1s", w)
 	}
-	if e, _ := platformDiscoveryInfo()["driverError"].(string); e != "something else" {
-		t.Fatalf("the same error text noted again: %q", e)
+	if e, _ := platformDiscoveryInfo()["driverError"].(string); !strings.Contains(e, "dns_sd resolve") {
+		t.Fatalf("the same error text after an answer: driverError %q", e)
 	}
 	b.onRefEvent(dnssdEvent{id: s.addrId, kind: evAddr, err: dnssdDefunct})
 	if e, _ := platformDiscoveryInfo()["driverError"].(string); !strings.Contains(e, "getaddrinfo") {

@@ -1050,7 +1050,6 @@ type browser struct {
 	sightings map[peerKey]*sighting
 	byRef     map[uint64]peerKey
 	reported  map[string]string // instance → the address list last reported
-	noted     map[string]bool   // resolve and address error texts noted
 	// restartAt: when the browse restarts, set by the first refusal or
 	// eviction since the last restart; confirmBy: when the sightings the
 	// restarted browse has not reported again are dropped.
@@ -1065,16 +1064,11 @@ func (b *browser) clock() time.Time {
 }
 
 // noteQueryError notes a resolve or address query error in driverError,
-// once per text: a retry failing the same way again leaves driverError as
-// it is.
+// at every failure: a retry failing the same way after another error
+// shows it again. (Apple writes no discovery log line, so there is no
+// line to keep to once per text.)
 func (b *browser) noteQueryError(err error) {
-	if b.noted == nil {
-		b.noted = map[string]bool{}
-	}
-	if t := err.Error(); !b.noted[t] {
-		b.noted[t] = true
-		noteDriverError(err)
-	}
+	noteDriverError(err)
 }
 
 // failed schedules s's retry after its backoff, and doubles the backoff.

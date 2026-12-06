@@ -66,7 +66,7 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
   int _failures = 0;
 
   /// The current run (a foreground period's resume and its retries),
-  /// replaced by every lifecycle change and [stop]: an attempt keeps the
+  /// replaced on paused, on resumed and by [stop]: an attempt keeps the
   /// run it started in, and one whose run is no longer current schedules
   /// nothing.
   _Run _run = _Run();

@@ -320,8 +320,11 @@ void main() {
   test('a failure of an abandoned run schedules nothing: the new run backs '
       'off from its own first failure', () async {
     debugLifecycleRetryBase = const Duration(milliseconds: 800);
-    // Each attempt fails 300 ms after it starts, long after the pause.
-    final (_, l) = await suspended(wait: const Duration(milliseconds: 300));
+    // Each attempt fails at the first busy poll past the 300 ms wait, about
+    // 500 ms after it starts (the polls are 250 ms apart): long after the
+    // pause.
+    const wait = Duration(milliseconds: 300);
+    final (_, l) = await suspended(wait: wait);
     w.device('a').closing = true;
     final starts = w.net.openStarts;
     l.didChangeAppLifecycleState(AppLifecycleState.resumed);
@@ -331,10 +334,12 @@ void main() {
     // The abandoned attempt, the new run's first, and its first retry.
     await until(() => at.length >= 3);
     w.device('a').closing = false;
-    // Its retry waits the base (800 ms) and fails 300 ms later; had the
-    // abandoned failure counted, it would wait twice the base.
+    // Its retry waits the base (800 ms) and fails about 500 ms later, a
+    // gap of about 1.3 s; had the abandoned failure counted, it would wait
+    // twice the base, and an attempt never fails before its wait: at least
+    // 2 x 800 + 300 ms.
     final gap = at[2].difference(at[1]);
-    expect(gap, lessThan(const Duration(milliseconds: 1500)));
+    expect(gap, lessThan(debugLifecycleRetryBase * 2 + wait));
   });
 
   test('without onFailure an abandoned run that reported nothing reports '

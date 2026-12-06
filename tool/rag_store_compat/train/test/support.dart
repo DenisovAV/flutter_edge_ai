@@ -146,8 +146,9 @@ void useHostVec0() {
   }
   final cache = hostNativeCacheBase();
   final env = Platform.environment['VEC0_DYLIB'];
-  if ((env == null || env.isEmpty) &&
-      (cache == null || !path.startsWith(cache))) {
+  final fromEnv =
+      env != null && env.isNotEmpty && File(env).absolute.path == path;
+  if (!fromEnv && (cache == null || !path.startsWith(cache))) {
     // As the hook says when it bundles one: the release pin is bypassed.
     stderr.writeln('useHostVec0: using LOCAL prebuilt $path');
   }

@@ -95,7 +95,9 @@ String hostNativeLibraryFileName(String baseName) {
 }
 
 /// Every path to try for a host-side native library, in order: [envOverride],
-/// then [relativePaths] at every level walked up from the working directory,
+/// then [relativePaths] at every level walked up from the working directory
+/// up to the workspace root (the first directory whose pubspec.yaml has a
+/// `workspace:` key) or [walkUpLevels] levels,
 /// then the hook's cache — the order in which the build hooks pick what they
 /// bundle (a local prebuilt before their cache).
 ///

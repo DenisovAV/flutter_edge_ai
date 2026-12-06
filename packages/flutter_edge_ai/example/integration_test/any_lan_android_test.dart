@@ -2,7 +2,10 @@
 // account with LAN p2p on, over the app's own libany_shim. The account
 // info must name the shim's own mDNS driver, find discovery possible, and
 // show the Wi-Fi multicast lock held while the driver browses (the lock's
-// permission comes from the package's Android library). Android only.
+// permission comes from the package's Android library), and released once
+// the account is closed. Android only, on API 31 (Android 12) or later:
+// below it the lock reads `unavailable: …` (no JNI_GetCreatedJavaVMs) and
+// this test fails.
 //
 // The account info is not part of the package's public API, so this test
 // opens the account through the package's FFI wrapper.
@@ -141,10 +144,37 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 15));
     expect(p2p()['multicastLock'], 'held');
 
-    // Closing the account ends the session: the lock goes back.
+    // Closing the account ends the session: the lock goes back. The lock
+    // and its state are process-wide, so a second account with LAN off
+    // (no session of its own) reads them after the first one is closed.
     final info = account.info()['p2p'];
     await close();
     // ignore: avoid_print
     print('any_lan_android: closed (was $info)');
+    final off = AnyShimAccount.fromOpenResult(
+      _waitOp(
+        AnyShimAccount.openStart({
+          'dataDir': '${root.path}/sdk_off',
+          'indexDir': '${root.path}/index_off',
+          'ownerToken': 'any-lan-android-off',
+          'mnemonic': AnyShim.newMnemonic(),
+          'deviceKeyHex': AnyShim.newDeviceKey(),
+          'nodeConfYaml': _deadNodeConf,
+          'p2p': {'enabled': false},
+        }),
+        const Duration(seconds: 60),
+      ),
+    );
+    addTearDown(() => _waitOp(off.closeStart(), const Duration(seconds: 30)));
+    Map<String, Object?> offP2p() =>
+        (off.info()['p2p']! as Map).cast<String, Object?>();
+    final released = DateTime.now().add(const Duration(seconds: 10));
+    while (offP2p()['multicastLock'] != 'released' &&
+        DateTime.now().isBefore(released)) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    // ignore: avoid_print
+    print('any_lan_android: after close: ${offP2p()}');
+    expect(offP2p()['multicastLock'], 'released');
   }, skip: !Platform.isAndroid);
 }

@@ -79,6 +79,27 @@ void main() {
     });
   });
 
+  group('runWithTimeout', () {
+    test('past the deadline the process and its children are killed', () async {
+      if (Platform.isWindows) return;
+      final dir = Directory.systemTemp.createTempSync('kill_tree');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final pidFile = p.join(dir.path, 'child.pid');
+      final sw = Stopwatch()..start();
+      final result = await runWithTimeout(
+        'sh',
+        ['-c', 'sleep 600 & echo \$! > $pidFile; wait'],
+        dir.path,
+        timeout: const Duration(seconds: 2),
+      );
+      expect(result.exitCode, 124);
+      expect(sw.elapsed, lessThan(const Duration(seconds: 60)));
+      final child = int.parse(File(pidFile).readAsStringSync().trim());
+      final alive = await Process.run('kill', ['-0', '$child']);
+      expect(alive.exitCode, isNot(0), reason: 'the child sleep survived');
+    });
+  });
+
   group('versionsAllowing', () {
     test('takes the non-retracted versions whose constraint allows it', () {
       Map<String, Object?> v(String version, Object? dep, {bool r = false}) => {

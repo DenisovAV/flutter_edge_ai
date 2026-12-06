@@ -50,14 +50,62 @@ Future<ProcessResult> runWithTimeout(
   try {
     code = await process.exitCode.timeout(timeout);
   } on TimeoutException {
-    process.kill();
+    // The runner, not only the wrapper: flutter test's workers and Chrome
+    // outlive a killed `flutter` and keep their memory.
+    await killProcessTree(process.pid);
+    await process.exitCode.timeout(
+      const Duration(seconds: 30),
+      onTimeout: () => -1,
+    );
     code = 124;
-    err.write('\ntimed out after $timeout: $executable killed');
+    err.write(
+      '\ntimed out after $timeout: $executable and its children killed',
+    );
   }
   await Future.wait(
     reading,
   ).timeout(const Duration(seconds: 10), onTimeout: () => const []);
   return ProcessResult(process.pid, code, '$out', '$err');
+}
+
+/// Terminates [pid] and every process below it: SIGTERM to the children
+/// first (deepest first), then [pid]; SIGKILL to whatever is still there
+/// after [grace]. On Windows `taskkill /T /F`.
+Future<void> killProcessTree(
+  int pid, {
+  Duration grace = const Duration(seconds: 10),
+}) async {
+  if (Platform.isWindows) {
+    await Process.run('taskkill', ['/T', '/F', '/PID', '$pid']);
+    return;
+  }
+  Future<List<int>> descendants(int of) async {
+    final r = await Process.run('pgrep', ['-P', '$of']);
+    final children = [
+      for (final line in '${r.stdout}'.split('\n'))
+        if (int.tryParse(line.trim()) case final c?) c,
+    ];
+    return [
+      for (final c in children) ...[...await descendants(c), c],
+    ];
+  }
+
+  final tree = [...await descendants(pid), pid];
+  for (final p in tree) {
+    Process.killPid(p, ProcessSignal.sigterm);
+  }
+  final deadline = DateTime.now().add(grace);
+  while (DateTime.now().isBefore(deadline)) {
+    final alive = [
+      for (final p in tree)
+        if ((await Process.run('kill', ['-0', '$p'])).exitCode == 0) p,
+    ];
+    if (alive.isEmpty) return;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+  for (final p in tree) {
+    Process.killPid(p, ProcessSignal.sigkill);
+  }
 }
 
 /// A published package that depends on litertlm_dart, and the packages of

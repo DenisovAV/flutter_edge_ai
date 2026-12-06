@@ -543,7 +543,7 @@ func TestDnssdProbePossible(t *testing.T) {
 	p := dnssdProbe(context.Background(), 41250)
 	dnssdProbeTimeout = old
 	want := sdkp2p.PossibilityRestricted
-	if !hasUsableIPv4() {
+	if usable, _ := hasUsableIPv4(); !usable {
 		want = sdkp2p.PossibilityNoInterfaces
 	}
 	if p != want || platformDiscoveryInfo()["probe"] != want.String() {
@@ -1147,5 +1147,48 @@ func TestDnssdUnallocatedEventEndsEveryReader(t *testing.T) {
 	})
 	if n := dnssdDroppedEvents.Load() - before; n != 3 {
 		t.Fatalf("droppedEvents grew by %d, want 3", n)
+	}
+}
+
+// A probe that does not see its instance in time says why in driverError:
+// restricted with an IPv4 interface up, nointerfaces without one, unknown
+// (with the error) when the interfaces cannot be listed.
+func TestDnssdProbeTimeoutNoted(t *testing.T) {
+	origIfs, origAddrs := netInterfaces, ifaceAddrs
+	defer func() { netInterfaces, ifaceAddrs = origIfs, origAddrs }()
+	up := net.Interface{Index: 4, Name: "en9", Flags: net.FlagUp | net.FlagMulticast}
+	ifaceAddrs = func(net.Interface) ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.IPv4(10, 0, 8, 1), Mask: net.CIDRMask(24, 32)}}, nil
+	}
+	cases := []struct {
+		ifs  func() ([]net.Interface, error)
+		want sdkp2p.Possibility
+		msg  string
+	}{
+		{func() ([]net.Interface, error) { return []net.Interface{up}, nil }, sdkp2p.PossibilityRestricted, "probe instance not seen within"},
+		{func() ([]net.Interface, error) { return nil, nil }, sdkp2p.PossibilityNoInterfaces, "no usable IPv4 interface"},
+		{func() ([]net.Interface, error) { return nil, errors.New("route socket refused") }, sdkp2p.PossibilityUnknown, "route socket refused"},
+	}
+	for _, c := range cases {
+		netInterfaces = c.ifs
+		ctx := context.Background()
+		pctx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+		q, err := newEvq(pctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := readProbe(ctx, pctx, q, 1, 2, probeInstancePrefix+"00", "_t._tcp")
+		q.close()
+		cancel()
+		if r.p != c.want || r.err == nil || !strings.Contains(r.err.Error(), c.msg) {
+			t.Fatalf("%v: verdict %v, error %v", c.want, r.p, r.err)
+		}
+		orig := probeTypeHook
+		probeTypeHook = func(context.Context, int, string) probeResult { return r }
+		dnssdProbe(ctx, 9)
+		probeTypeHook = orig
+		if e, _ := platformDiscoveryInfo()["driverError"].(string); !strings.Contains(e, c.msg) {
+			t.Fatalf("%v: driverError %q", c.want, e)
+		}
 	}
 }

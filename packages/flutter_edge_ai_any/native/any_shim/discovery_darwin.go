@@ -1300,7 +1300,8 @@ func (b *browser) report(name string) {
 // PolicyDenied (Local Network denied) or NoAuth (the type missing from
 // NSBonjourServices) = restricted; not seen within dnssdProbeTimeout =
 // restricted (the Local Network alert not answered yet), or nointerfaces
-// without a usable IPv4 interface. The verdict is possible only when every
+// without a usable IPv4 interface, either noted in driverError; unknown
+// when the interfaces cannot be listed. The verdict is possible only when every
 // type says so (combineProbe). The SDK runs it before every discovery
 // session and, while it says anything but possible, again after its 5 s
 // session retry delay, so an "Allow" in Settings after a "Don't Allow" is
@@ -1418,32 +1419,44 @@ func readProbe(ctx, pctx context.Context, q *evq, regId, browseId uint64, name, 
 	if ctx.Err() != nil {
 		return probeResult{p: sdkp2p.PossibilityUnknown}
 	}
-	if !hasUsableIPv4() {
-		return probeResult{p: sdkp2p.PossibilityNoInterfaces}
+	unseen := fmt.Errorf("dns_sd probe %s: probe instance not seen within %v", typ, dnssdProbeTimeout)
+	usable, err := hasUsableIPv4()
+	if err != nil {
+		return probeResult{p: sdkp2p.PossibilityUnknown, err: fmt.Errorf("%w; listing the network interfaces failed: %v", unseen, err)}
 	}
-	return probeResult{p: sdkp2p.PossibilityRestricted}
+	if !usable {
+		return probeResult{p: sdkp2p.PossibilityNoInterfaces, err: fmt.Errorf("%w; no usable IPv4 interface", unseen)}
+	}
+	return probeResult{p: sdkp2p.PossibilityRestricted, err: unseen}
 }
 
+// Tests replace them.
+var (
+	netInterfaces = net.Interfaces
+	ifaceAddrs    = func(i net.Interface) ([]net.Addr, error) { return i.Addrs() }
+)
+
 // hasUsableIPv4: an up, multicast, non-loopback interface with an IPv4
-// address (net.Interfaces works on Apple platforms).
-func hasUsableIPv4() bool {
-	ifs, err := net.Interfaces()
+// address (net.Interfaces works on Apple platforms); an error when the
+// interfaces cannot be listed.
+func hasUsableIPv4() (bool, error) {
+	ifs, err := netInterfaces()
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, i := range ifs {
 		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagMulticast == 0 || i.Flags&net.FlagLoopback != 0 {
 			continue
 		}
-		addrs, err := i.Addrs()
+		addrs, err := ifaceAddrs(i)
 		if err != nil {
 			continue
 		}
 		for _, a := range addrs {
 			if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }

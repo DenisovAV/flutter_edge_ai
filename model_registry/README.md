@@ -343,6 +343,28 @@ runs are judged by the adapter and `litertlm_dart` versions together
 `litertlm_dart`.
 `release-check` refuses until the pin names the version being published.
 
+A `litertlm_dart` released alone reaches every app on a published adapter
+that allows it, without an adapter release, so it has its own check:
+
+```sh
+dart run bin/registry.dart pin litertlm_dart
+dart run bin/registry.dart generate
+dart run bin/registry.dart release-check litertlm_dart   # needs the network
+```
+
+It refuses while anything under `model_registry/`, `tool/model_registry/` or
+`packages/litertlm_dart/` is uncommitted, a generated file is stale, the pin
+does not name the workspace `litertlm_dart` and its native build, or a
+critical cell (the adapter's and speech's) has no run recorded on that
+`litertlm_dart` (a run on the previous one does not count, even on the same
+native build). It then takes every adapter on pub.dev whose constraint allows
+the new `litertlm_dart`: `dart pub unpack`, the workspace `litertlm_dart` as an
+override, `flutter analyze lib` with pub.dev's other dependencies; then its
+tests from its publish commit (the oldest first-parent commit whose pubspec
+has that version), in that commit's adapter, core and `model_registry`, with
+the workspace `litertlm_dart` beside them, `flutter test`. Any failure, and
+any step that cannot run, is a reason not to publish.
+
 ```sh
 dart run bin/registry.dart pub-check
 ```

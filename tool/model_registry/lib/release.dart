@@ -10,6 +10,8 @@ import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import 'check.dart';
+import 'evidence.dart';
+import 'pub_dev.dart';
 import 'site.dart';
 
 typedef CriticalCell = ({
@@ -250,5 +252,35 @@ List<String> uncommittedPackageCode(String repoRoot, {String git = 'git'}) {
   return [
     for (final line in '${status.stdout}'.split('\n'))
       if (line.trim().isNotEmpty) line.substring(3),
+  ];
+}
+
+/// The [critical] cells with no passing run on litertlm_dart [version]: a run
+/// counts when it recorded that litertlm_dart, ran the native build pub.dev
+/// bundles for its host ([SiteInputs.natives]) and its package at the minor
+/// version pub.dev ships ([natives] and [shipped] as in [SiteInputs]). A
+/// litertlm_dart released alone reaches every app
+/// on a published adapter, so the adapter's cells verified on the previous
+/// litertlm_dart do not stand for it, even on the same native build.
+List<CriticalCell> runtimeUnverified({
+  required List<EvidenceRun> evidence,
+  required Map<String, String> natives,
+  required Map<String, String> shipped,
+  required List<CriticalCell> critical,
+  required String version,
+}) {
+  String? minor(String? v) => v?.split('.').take(2).join('.');
+  bool ran(CriticalCell c) => evidence.any(
+    (run) =>
+        run.host == c.host &&
+        (run.cells[c.variant]?.containsKey(c.backend) ?? false) &&
+        run.packages[runtimePackage] == version &&
+        natives[c.host] != null &&
+        run.native == natives[c.host] &&
+        minor(run.packages[c.package]) == minor(shipped[c.package]),
+  );
+  return [
+    for (final c in critical)
+      if (!ran(c)) c,
   ];
 }

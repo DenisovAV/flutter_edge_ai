@@ -16,7 +16,8 @@
 // `live` asks Hugging Face for every pinned file (HF_TOKEN for gated ones)
 // and exits 1 when one is missing or differs. `freeze` writes the frozen
 // fields a release of <package> ships (published/<package>/<version>.json);
-// `release-check` says whether <package> may be published: the registry and
+// `release-check` says whether <package> may be published (`release-check
+// litertlm_dart`: see _releaseCheckRuntime): the registry and
 // every generated file are current, the frozen fields are written, and its
 // cells in release_critical.yaml are verified. `pin` records in
 // model_registry/pub_dev.yaml that <package> ships at its workspace version
@@ -31,6 +32,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:model_registry/check.dart';
+import 'package:model_registry/compat.dart';
 import 'package:model_registry/evidence.dart';
 import 'package:model_registry/generate.dart';
 import 'package:model_registry/live.dart';
@@ -137,6 +139,11 @@ Future<void> _main(List<String> args) async {
     result,
     write: command == 'generate',
   );
+  if (command == 'release-check' &&
+      args.length > 1 &&
+      args[1] == runtimePackage) {
+    exit(await _releaseCheckRuntime(registry, repoRoot, site, critical, stale));
+  }
   if (command == 'freeze' || command == 'release-check') {
     final package = args.length > 1 && !args[1].startsWith('--')
         ? args[1]
@@ -345,6 +352,81 @@ int _evidence(
   );
   return 0;
 }
+
+/// `release-check litertlm_dart`: whether litertlm_dart may be published
+/// alone. It reaches every app on a published adapter without an adapter
+/// release, so: nothing uncommitted, the generated files current, the pin
+/// naming the workspace litertlm_dart and its native build (`pin
+/// litertlm_dart`), every critical cell run on that litertlm_dart, and every
+/// published adapter that allows it resolving, analyzing and passing its
+/// tests against it (network). Exit code.
+Future<int> _releaseCheckRuntime(
+  Directory registry,
+  String repoRoot,
+  SiteInputs site,
+  List<CriticalCell> critical,
+  int stale,
+) async {
+  final ws = workspaceLitertlmDart(repoRoot);
+  if (ws == null) {
+    stderr.writeln('the workspace has no packages/$runtimePackage');
+    return 64;
+  }
+  final version = ws.version;
+  final pin = site.pin;
+  final reasons = <String>[
+    for (final path in uncommittedUnder(repoRoot, [
+      'model_registry',
+      'tool/model_registry',
+      'packages/$runtimePackage',
+    ]))
+      '$path is not committed: the check would not stand for HEAD',
+    if (stale > 0) '$stale generated file(s) not current',
+    if (pin == null)
+      'no model_registry/$pinFile'
+    else if (pin.litertlmDart != version ||
+        pin.nativeRelease != ws.tag ||
+        !_sameArchives(pin.archives, ws.archives))
+      'model_registry/$pinFile names $runtimePackage ${pin.litertlmDart} '
+          '(${pin.nativeRelease}), not $version (${ws.tag}): run `dart run '
+          'bin/registry.dart pin $runtimePackage`, then generate',
+    for (final c in runtimeUnverified(
+      evidence: site.evidence,
+      natives: site.natives,
+      shipped: site.shipped,
+      critical: critical,
+      version: version,
+    ))
+      '${c.variant} on ${c.host} ${c.backend} (${c.package}) has no run on '
+          '$runtimePackage $version and the native build pub.dev bundles '
+          '(${c.what})',
+  ];
+  final compat = await publishedAdapterCompat(
+    repoRoot: repoRoot,
+    runtimeVersion: version,
+    scratch: Directory.systemTemp,
+  );
+  reasons.addAll(compat.problems);
+  stdout.writeln(
+    compat.checked.isEmpty && compat.problems.isEmpty
+        ? 'no published $adapterPackage allows $runtimePackage $version: '
+              'only the workspace adapter will use it'
+        : 'published $adapterPackage checked against $runtimePackage '
+              '$version: ${compat.checked.join(', ')}',
+  );
+  if (reasons.isEmpty) {
+    stdout.writeln('$runtimePackage $version: ready to publish');
+    return 0;
+  }
+  reasons.forEach(stdout.writeln);
+  stdout.writeln(
+    '$runtimePackage $version: ${reasons.length} reason(s) not to publish',
+  );
+  return 1;
+}
+
+bool _sameArchives(Map<String, String> a, Map<String, String> b) =>
+    a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
 
 /// `pin`: [pinFile] moved to [package]'s workspace version. Exit code.
 int _pin(Directory registry, String repoRoot, String package) {

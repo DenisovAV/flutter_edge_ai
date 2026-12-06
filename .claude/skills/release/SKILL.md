@@ -152,8 +152,14 @@ silently do the other thing.
         reaches every app on a published adapter without an adapter release):
         the adapter's release_critical runs on that litertlm_dart and its
         native build, then `pin litertlm_dart` (refused unless the workspace
-        adapter is the pinned one) and `generate`. `release-check` does not
-        take litertlm_dart yet, so nothing enforces this step
+        adapter is the pinned one) and `generate`, then
+        `dart run bin/registry.dart release-check litertlm_dart` must print
+        "litertlm_dart <version>: ready to publish": nothing uncommitted, the
+        pin on the workspace litertlm_dart and native build, every critical
+        cell (adapter and speech) run ON THAT litertlm_dart, and every
+        published adapter that allows it resolving and analyzing its lib with
+        pub.dev's dependencies and passing its tests (from its publish commit,
+        with that commit's core) against it. Needs the network
 [ ] 10a  litertlm or speech published? → `(cd tool/model_registry && dart run
         bin/registry.dart pub-check)` must say pub_dev.yaml matches pub.dev
 [ ] 10b  after publishing: pub.dev actually SERVES the new versions (its API

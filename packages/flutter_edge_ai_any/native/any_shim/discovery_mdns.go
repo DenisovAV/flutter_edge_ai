@@ -56,6 +56,16 @@ func noteMDNSError(err error) {
 	mdnsState.Unlock()
 }
 
+// clearMDNSErrorIf clears driverError only while it still holds text: a
+// failure that went away, unless something failed since.
+func clearMDNSErrorIf(text string) {
+	mdnsState.Lock()
+	if mdnsState.driverError == text {
+		mdnsState.driverError = ""
+	}
+	mdnsState.Unlock()
+}
+
 func clearMDNSError() {
 	mdnsState.Lock()
 	mdnsState.driverError = ""
@@ -178,7 +188,7 @@ func watchRxSilence(ctx context.Context) {
 
 // mdnsLock is the process's Wi-Fi multicast lock, held while any browse
 // session runs (mcastlock.go).
-var mdnsLock = newMulticastLock(platformLockLayer, discoveryLogf, noteMDNSError)
+var mdnsLock = newMulticastLock(platformLockLayer, discoveryLogf, noteMDNSError, clearMDNSErrorIf)
 
 // mdnsIO is where the driver and the probe read the table and open their
 // sockets (a test swaps it).

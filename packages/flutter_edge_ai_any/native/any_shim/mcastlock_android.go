@@ -134,8 +134,8 @@ func (jniLockLayer) release() error { return jniLockOp(0) }
 func jniLockOp(op int) error {
 	// JNI only on a locked OS thread, attached for the call and detached
 	// (when attached here) before the thread is unlocked. multicastLock
-	// runs one call at a time (its opMu), so any_vm and any_lock are
-	// never written by two threads at once.
+	// runs one call at a time (its one worker goroutine), so any_vm and
+	// any_lock are never written by two threads at once.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	buf := make([]byte, 512)

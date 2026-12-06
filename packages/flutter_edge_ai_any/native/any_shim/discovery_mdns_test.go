@@ -325,10 +325,14 @@ func TestMDNSDriverErrorInInfo(t *testing.T) {
 	mdnsIO.group = okOpener
 	f := &fakeLockLayer{acquireErr: errors.New("acquire(): java.lang.SecurityException")}
 	mdnsLock.mu.Lock()
-	oldLayer := mdnsLock.layer
-	mdnsLock.layer = f
+	oldLayer, oldEvery := mdnsLock.layer, mdnsLock.every
+	mdnsLock.layer, mdnsLock.every = f, 10*time.Millisecond
 	mdnsLock.mu.Unlock()
-	t.Cleanup(func() { mdnsLock.mu.Lock(); mdnsLock.layer = oldLayer; mdnsLock.mu.Unlock() })
+	t.Cleanup(func() {
+		mdnsLock.mu.Lock()
+		mdnsLock.layer, mdnsLock.every = oldLayer, oldEvery
+		mdnsLock.mu.Unlock()
+	})
 	ctx, cancel = context.WithCancel(context.Background())
 	go func() {
 		done <- newMDNSDriver().Browse(ctx, "_any._tcp", func(sdkp2p.DiscoveredPeer) {}, func(string) {})
@@ -336,8 +340,19 @@ func TestMDNSDriverErrorInInfo(t *testing.T) {
 	waitInfo(t, "the lock failure", func() bool {
 		return driverError() == "multicast lock acquire: acquire(): java.lang.SecurityException"
 	})
+	// The retry that goes through clears it.
+	f.set(nil, nil)
+	waitInfo(t, "the lock failure cleared", func() bool { return driverError() == "" && mdnsLock.state() == "held" })
 	cancel()
 	<-done
+	waitInfo(t, "the lock released", func() bool { return mdnsLock.state() == "released" })
+
+	// Not when driverError has moved on to another failure meanwhile.
+	noteMDNSError(errors.New("mdns browse: something else"))
+	clearMDNSErrorIf("multicast lock acquire: acquire(): java.lang.SecurityException")
+	if e := driverError(); e != "mdns browse: something else" {
+		t.Fatalf("driverError %q", e)
+	}
 }
 
 // Port 5353 held by another responder: the session goes on browse-only,

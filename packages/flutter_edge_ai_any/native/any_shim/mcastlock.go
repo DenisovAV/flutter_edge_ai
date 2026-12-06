@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -17,7 +18,8 @@ import (
 // "held" whenever the platform lock is held, after a release that failed
 // too (the release is then retried until it goes through); "failed" is an
 // acquire that failed, retried while a session runs. Both failures also
-// go to driverError.
+// go to driverError and the log, once per failure text, and a call that
+// goes through afterwards clears driverError if it still holds that text.
 //
 // The JNI part is mcastlock_android.go; elsewhere the layer says
 // "unavailable: not Android".
@@ -47,54 +49,113 @@ const lockRetryEvery = 5 * time.Second
 // multicastLock counts the browse sessions of the process (one per open
 // account with discovery on) and holds the lock while there is one.
 //
-// The platform calls (JNI, then a WifiManager binder call) run one at a
-// time under opMu and never under mu, so state() (info()) reads the last
-// outcome without waiting for a slow WifiManager.
+// begin and end only count; one worker goroutine makes the platform calls
+// (JNI, then a WifiManager binder call), one at a time, and retries a
+// failed one. So a binder call that hangs holds up neither a session nor
+// state() (info()), which reads the last outcome under mu. The worker
+// logs and reports outside mu: the callbacks take other locks
+// (driverError's), and mu is never held while they run.
 type multicastLock struct {
-	opMu sync.Mutex // serialises the layer's calls
-
-	mu       sync.Mutex // guards everything below
-	layer    lockLayer
-	every    time.Duration // the retry interval
-	logf     func(string, ...any)
-	failed   func(error) // a failed acquire or release
-	sessions int
-	held     bool
-	status   string
-	lastFail bool // the last layer call failed (not "unavailable")
-	retrying bool // a retry loop runs
+	mu        sync.Mutex // guards everything below
+	layer     lockLayer
+	every     time.Duration // the retry interval
+	logf      func(string, ...any)
+	failed    func(error)  // a failed acquire or release, once per text
+	recovered func(string) // a call went through after the failure reported with this text
+	sessions  int
+	held      bool
+	status    string
+	lastFail  bool   // the last layer call failed (not "unavailable")
+	reported  string // the failure last reported, until a call goes through
+	running   bool   // the worker runs
+	dirty     bool   // the sessions changed since the worker last looked
+	wake      chan struct{}
 }
 
-func newMulticastLock(layer lockLayer, logf func(string, ...any), failed func(error)) *multicastLock {
-	return &multicastLock{layer: layer, every: lockRetryEvery, logf: logf, failed: failed, status: lockReleased}
+func newMulticastLock(layer lockLayer, logf func(string, ...any), failed func(error), recovered func(string)) *multicastLock {
+	return &multicastLock{layer: layer, every: lockRetryEvery, logf: logf, failed: failed, recovered: recovered,
+		status: lockReleased, wake: make(chan struct{}, 1)}
 }
 
 // begin is called when a browse session starts: the lock is acquired
-// unless it is held.
+// unless it is held. It does not wait for the platform call.
 func (l *multicastLock) begin() {
 	l.mu.Lock()
 	l.sessions++
+	l.kickLocked()
 	l.mu.Unlock()
-	l.sync()
 }
 
-// end is called when a browse session ends: the last one releases.
+// end is called when a browse session ends: the last one releases. It
+// does not wait for the platform call.
 func (l *multicastLock) end() {
 	l.mu.Lock()
 	if l.sessions > 0 {
 		l.sessions--
 	}
+	l.kickLocked()
 	l.mu.Unlock()
-	l.sync()
+}
+
+// kickLocked has the worker look at the sessions again, starting it when
+// it does not run. Called with mu held.
+func (l *multicastLock) kickLocked() {
+	l.dirty = true
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
+	if !l.running {
+		l.running = true
+		go l.run()
+	}
+}
+
+// run is the worker: it syncs while the sessions change and, after a
+// failure, every l.every (or at once when the sessions change), and exits
+// when the platform lock is where the sessions want it. The exit is
+// decided under mu, where kickLocked decides whether to start one, so a
+// change is never left without a worker.
+func (l *multicastLock) run() {
+	for {
+		l.mu.Lock()
+		if !l.dirty && !l.lastFail {
+			l.running = false
+			l.mu.Unlock()
+			return
+		}
+		l.dirty = false
+		every := l.every
+		l.mu.Unlock()
+		if l.sync() {
+			select {
+			case <-l.wake:
+			case <-time.After(every):
+			}
+		}
+	}
 }
 
 // sync makes at most one layer call to bring the platform lock to what the
-// sessions want (held while there is one). A failure starts the retry
-// loop; "unavailable" is not retried (nothing changes until the next
+// sessions want (held while there is one), then logs and reports what
+// changed, outside mu. It says whether the call failed and is to be
+// retried; "unavailable" is not retried (nothing changes until the next
 // session).
-func (l *multicastLock) sync() {
-	l.opMu.Lock()
-	defer l.opMu.Unlock()
+func (l *multicastLock) sync() (retry bool) {
+	var logs []string
+	var report error
+	var cleared string
+	defer func() {
+		for _, line := range logs {
+			l.logf("%s", line)
+		}
+		if report != nil && l.failed != nil {
+			l.failed(report)
+		}
+		if cleared != "" && l.recovered != nil {
+			l.recovered(cleared)
+		}
+	}()
 	l.mu.Lock()
 	want, held, layer := l.sessions > 0, l.held, l.layer
 	if want == held {
@@ -108,7 +169,7 @@ func (l *multicastLock) sync() {
 			}
 		}
 		l.mu.Unlock()
-		return
+		return false
 	}
 	l.mu.Unlock()
 	var err error
@@ -128,49 +189,37 @@ func (l *multicastLock) sync() {
 		if want {
 			l.status = lockHeld
 		}
-		return
+		if l.reported != "" {
+			logs = append(logs, "multicast lock "+l.status+" after a failure")
+			cleared, l.reported = l.reported, ""
+		}
+		return false
 	case errors.As(err, &un):
 		l.status = "unavailable: " + un.reason
-		l.logf("multicast lock %s", l.status)
-		return
+		logs = append(logs, "multicast lock "+l.status)
+		return false
 	case want:
 		l.status = "failed: " + err.Error()
-		l.logf("multicast lock %s (retried every %v)", l.status, l.every)
 		err = errors.New("multicast lock acquire: " + err.Error())
+		if err.Error() != l.reported {
+			logs = append(logs, fmt.Sprintf("multicast lock %s (retried every %v)", l.status, l.every))
+		}
 	default:
 		// The platform lock is still held, and the status says so.
 		l.status = lockHeld
-		l.logf("multicast lock release failed, still held (retried every %v): %v", l.every, err)
 		err = errors.New("multicast lock release: " + err.Error())
+		if err.Error() != l.reported {
+			logs = append(logs, fmt.Sprintf("multicast lock release failed, still held (retried every %v): %v", l.every, err))
+		}
 	}
 	l.lastFail = true
-	if l.failed != nil {
-		l.failed(err)
+	if err.Error() != l.reported {
+		// Reported once, and again only when the failure's text changes:
+		// a retry that fails the same way every 5 s says nothing new.
+		l.reported = err.Error()
+		report = err
 	}
-	if !l.retrying {
-		l.retrying = true
-		go l.retry()
-	}
-}
-
-// retry calls sync every lockRetryEvery until a call no longer fails. The
-// exit is decided under mu, where a failure decides whether to start a
-// loop, so a failure is never left without one.
-func (l *multicastLock) retry() {
-	l.mu.Lock()
-	every := l.every
-	l.mu.Unlock()
-	for {
-		time.Sleep(every)
-		l.sync()
-		l.mu.Lock()
-		if !l.lastFail {
-			l.retrying = false
-			l.mu.Unlock()
-			return
-		}
-		l.mu.Unlock()
-	}
+	return true
 }
 
 // state is info().p2p.multicastLock.

@@ -37,13 +37,18 @@ VersionConstraint? litertlmDartConstraint(Map<Object?, Object?> pubspec) =>
     dependencyConstraint((pubspec['dependencies'] as Map?)?[runtimePackage]);
 
 /// The version constraint of one pubspec dependency: its string, or the
-/// `version` of a hosted map (`{hosted: ..., version: ...}`). Null for any
-/// other form (path, git, a hosted map without a version) or one that does
-/// not parse.
+/// `version` of a hosted map (`{hosted: ..., version: ...}` or a bare
+/// `{version: ...}`). Null for any other form (a git, path or sdk map, even
+/// with a `version`; a map without one) or one that does not parse.
 VersionConstraint? dependencyConstraint(Object? dep) {
   final text = switch (dep) {
     final String s => s,
-    final Map m when m['version'] is String => m['version'] as String,
+    final Map m
+        when m['version'] is String &&
+            !m.containsKey('git') &&
+            !m.containsKey('path') &&
+            !m.containsKey('sdk') =>
+      m['version'] as String,
     _ => null,
   };
   if (text == null) return null;

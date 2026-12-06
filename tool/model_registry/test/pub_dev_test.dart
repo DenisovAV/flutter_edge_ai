@@ -383,7 +383,10 @@ void main() {
       expect(await pubCheck(_pin(), base: base()), isEmpty);
       speechPubspec = {
         'dependencies': {
-          adapterPackage: {'git': 'https://example.com/a.git'},
+          adapterPackage: {
+            'git': 'https://example.com/a.git',
+            'version': '^1.2.0',
+          },
         },
       };
       expect(await pubCheck(_pin(), base: base()), [

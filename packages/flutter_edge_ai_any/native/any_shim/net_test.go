@@ -124,16 +124,8 @@ func TestTwoDevicesOverLAN(t *testing.T) {
 	requireLANPeer(t, A, B)
 	t0 := time.Now()
 	// The space list first: B learns S from the tech space.
-	for {
-		known, _ := B.knows(sid)
-		if known {
-			break
-		}
-		h := B.startOp(func(ctx context.Context) (any, error) { return B.spaceListSync(ctx, 5*time.Second) })
-		waitOpDone(t, h, 10*time.Second)
-		if time.Since(t0) > 3*time.Minute {
-			t.Fatal("B never learned the space")
-		}
+	if !learnSpace(t, B, sid, t0.Add(3*time.Minute)) {
+		t.Fatal("B never learned the space")
 	}
 	t.Logf("B knows the space after %v", time.Since(t0))
 	h := B.startOp(func(ctx context.Context) (any, error) { return B.resolve(ctx, sid) })

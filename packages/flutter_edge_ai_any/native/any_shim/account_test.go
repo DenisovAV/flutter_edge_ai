@@ -1045,3 +1045,50 @@ func TestEventsCarryLastSyncedAt(t *testing.T) {
 		t.Fatalf("lastSyncedAt = %v", ev["lastSyncedAt"])
 	}
 }
+
+// lanRetryPause is the pause before attempt n (0-based) of a space-list
+// sync that has not found the space yet: 0, then 1 s doubling to 10 s.
+// Without it a loop against a refused node spins: SyncSpaceList returns
+// at once on "connection refused", and a 6-minute run wrote 2.6 GB of
+// dial logs (phone run 2026-12-06).
+func lanRetryPause(n int) time.Duration {
+	if n <= 0 {
+		return 0
+	}
+	d := time.Second << (n - 1)
+	if d > 10*time.Second || d <= 0 {
+		return 10 * time.Second
+	}
+	return d
+}
+
+// learnSpace syncs a's space list until it knows sid or the deadline
+// passes, pausing between attempts (lanRetryPause). Reports whether sid
+// was learned.
+func learnSpace(t *testing.T, a *account, sid string, deadline time.Time) bool {
+	t.Helper()
+	for n := 0; ; n++ {
+		if known, _ := a.knows(sid); known {
+			return true
+		}
+		p := lanRetryPause(n)
+		if time.Now().Add(p).After(deadline) {
+			return false
+		}
+		time.Sleep(p)
+		h := a.startOp(func(ctx context.Context) (any, error) { return a.spaceListSync(ctx, 5*time.Second) })
+		waitOpDone(t, h, 10*time.Second)
+	}
+}
+
+func TestLanRetryPause(t *testing.T) {
+	want := []time.Duration{0, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 10 * time.Second, 10 * time.Second}
+	for n, w := range want {
+		if got := lanRetryPause(n); got != w {
+			t.Errorf("lanRetryPause(%d) = %v, want %v", n, got, w)
+		}
+	}
+	if got := lanRetryPause(100); got != 10*time.Second {
+		t.Errorf("lanRetryPause(100) = %v, want 10s (no overflow)", got)
+	}
+}

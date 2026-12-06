@@ -585,17 +585,8 @@ func mustRB(t *testing.T, a *account, sid string) map[string]any {
 
 func waitResolved(t *testing.T, a *account, sid string) {
 	t.Helper()
-	t0 := time.Now()
-	for {
-		known, _ := a.knows(sid)
-		if known {
-			break
-		}
-		h := a.startOp(func(ctx context.Context) (any, error) { return a.spaceListSync(ctx, 5*time.Second) })
-		waitOpDone(t, h, 10*time.Second)
-		if time.Since(t0) > 3*time.Minute {
-			t.Fatal("never learned the space")
-		}
+	if !learnSpace(t, a, sid, time.Now().Add(3*time.Minute)) {
+		t.Fatal("never learned the space")
 	}
 	h := a.startOp(func(ctx context.Context) (any, error) { return a.resolve(ctx, sid) })
 	if _, err := waitOpDone(t, h, 4*time.Minute); err != nil {

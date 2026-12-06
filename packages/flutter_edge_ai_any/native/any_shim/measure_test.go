@@ -148,12 +148,8 @@ func TestExpLan(t *testing.T) {
 		B := openAt(t, acctCfg{base: filepath.Join(base, "B"), mnemonic: m, nodeConf: deadNodeConf(t), service: svc, p2p: true, token: "B"})
 		requireLANPeer(t, A, B)
 		t0 := time.Now()
-		for {
-			if known, _ := B.knows(sid); known {
-				break
-			}
-			h := B.startOp(func(ctx context.Context) (any, error) { return B.spaceListSync(ctx, 5*time.Second) })
-			waitOpDone(t, h, 10*time.Second)
+		if !learnSpace(t, B, sid, time.Now().Add(4*time.Minute)) {
+			t.Fatal("B never learned the space")
 		}
 		h := B.startOp(func(ctx context.Context) (any, error) { return B.resolve(ctx, sid) })
 		if _, err := waitOpDone(t, h, 4*time.Minute); err != nil {
@@ -229,12 +225,8 @@ func TestExpJoiner(t *testing.T) {
 	}
 	B := openAt(t, cfgB)
 	requireLANPeer(t, A, B)
-	for {
-		if known, _ := B.knows(sid); known {
-			break
-		}
-		h := B.startOp(func(ctx context.Context) (any, error) { return B.spaceListSync(ctx, 5*time.Second) })
-		waitOpDone(t, h, 10*time.Second)
+	if !learnSpace(t, B, sid, time.Now().Add(4*time.Minute)) {
+		t.Fatal("B never learned the space")
 	}
 	h := B.startOp(func(ctx context.Context) (any, error) { return B.resolve(ctx, sid) })
 	if _, err := waitOpDone(t, h, 4*time.Minute); err != nil {
@@ -405,12 +397,10 @@ func TestExpLanDevice(t *testing.T) {
 	b := open(sh.Mnemonic, sh.Service)
 	defer b.closeNow()
 	t0 := time.Now()
-	for {
-		if known, _ := b.knows(sh.Space); known {
-			break
-		}
-		h := b.startOp(func(ctx context.Context) (any, error) { return b.spaceListSync(ctx, 5*time.Second) })
-		waitOpDone(t, h, 10*time.Second)
+	if !learnSpace(t, b, sh.Space, time.Now().Add(4*time.Minute)) {
+		event("space_not_learned", "afterMs", time.Since(t0).Milliseconds())
+		_ = os.WriteFile(filepath.Join(dir, "B.done"), nil, 0o644)
+		t.Fatal("B never learned the space")
 	}
 	event("space_learned", "afterMs", time.Since(t0).Milliseconds())
 	t1 := time.Now()

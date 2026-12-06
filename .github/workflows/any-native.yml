@@ -137,7 +137,7 @@ jobs:
         run: |
           set +o pipefail
           status=0
-          go test -count=1 -v -tags anymdns -run '^(TestReadIfTableOnHost|TestMDNSProbeOnHost|TestRxSilenceWarning|TestMDNSDriverErrorInInfo|TestMDNSResponderOffInInfo|TestTwoDevicesOverLANWithMDNSDriver)$' . > "$RUNNER_TEMP/mdns_test.log" 2>&1 || status=$?
+          go test -count=1 -v -tags anymdns -run '^(TestReadIfTableOnHost|TestMDNSProbeOnHost|TestRxSilenceWarning|TestMDNSDriverErrorInInfo|TestMDNSResponderOffInInfo|TestFailedDriverReportsError|TestMDNSProbeKeepsLockFailure|TestRxSilenceWindowAfterBrowseOnlySpell|TestTwoDevicesOverLANWithMDNSDriver)$' . > "$RUNNER_TEMP/mdns_test.log" 2>&1 || status=$?
           grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(discovery_mdns|lan_mdns)_test\.go:' "$RUNNER_TEMP/mdns_test.log"
           exit $status
 

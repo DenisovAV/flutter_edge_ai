@@ -28,7 +28,8 @@
 # 39. ML Drift delegate: a FULLY_CONNECTED with int8 or int4 weights reshapes its
 #     output like the float one (one helper for every weight kind; #922)
 # 40. ML Drift delegate: a binary op of a runtime input and a constant runs in
-#     right-aligned shapes when the input's rank differs from the output's (#923)
+#     right-aligned shapes when the input's layout differs from the constant's
+#     or the output's (#923)
 #
 # native-v0.20.1-a: sections 39 and 40 (two LiteRT patches queued by section
 # 10b on every platform; both change generated GPU graphs, so section 38's
@@ -464,9 +465,13 @@ fi
 #     AddFullyConnectedOutputs(), that attaches the output (and the RESHAPE
 #     when needed) for every weight kind; each branch of Parse only picks the
 #     operation and its attributes, and the CONV_2D-as-FC parser uses the same
-#     helper. The IR model builder (convert_fully_connected.cc, off unless
-#     use_ir_model) already had one tail for all kinds. Same code at LiteRT
-#     HEAD 1106b4e (2026-12-04).
+#     helper. A fused activation now goes after the RESHAPE (nodes run in the
+#     order they are created; before, on the float and runtime-weights paths,
+#     the activation was created after the RESHAPE that reads its output), and
+#     the weight type is read before AddInput(), which can reallocate the
+#     context's tensors. The IR model builder (convert_fully_connected.cc, off
+#     unless use_ir_model) already had one tail for all kinds. LiteRT main
+#     42b31da7f (2026-12-06) has the same int8/int4 branches.
 #   - patches/litert_elementwise_constant_rank_reshape.patch (ours, section
 #     40, every platform): a binary op of a runtime input and a constant
 #     ([512, 1024] * [1, 1, 1024] -> [1, 512, 1024], Matcha's decoder) mapped
@@ -475,11 +480,18 @@ fi
 #     0.87 to the CPU in float32; #923). Only two runtime inputs of different
 #     ranks were reshaped (IsBroadcastNeeded). Now the same path, with one
 #     AddReshape() helper, also takes one runtime input and a constant when
-#     the input's shape differs from the output's, the input is not broadcast
-#     itself (as many elements as the output) and the constant is read
-#     right-aligned (a scalar or float-convertible: ParseConstantInput(),
-#     split out of ParseInputsWithConstTensor()); otherwise nothing changes.
-#     The IR builder's IsBroadcastNeeded has the same gap (not used here).
+#     the input's shape differs from the output's, or when the constant is
+#     read as a BHWC tensor (rank 2 or 3, placed right-aligned) and the input's
+#     layout is not its right-aligned one ([4, 8] + const [4, 8] took the
+#     constant's first row for every row, and so did [4, 8] + [4, 1] and
+#     [2, 4, 8] + [2, 1, 8]; measured on Metal with one-op models, on
+#     native-v0.20.1 as well). Only when the input is not broadcast itself (as
+#     many elements as the output) and the constant is read right-aligned (a
+#     scalar or float-convertible: ParseConstantInput(), split out of
+#     ParseInputsWithConstTensor()). Not fixed, and wrong on native-v0.20.1
+#     too: a runtime input that is broadcast itself ([1, 8] + [4, 1],
+#     [4, 1] * [1, 1, 8] on Metal). The IR builder's IsBroadcastNeeded has the
+#     same gap (not used here).
 # v0.20.1 (LiteRT 28e1e805 = v2.4.1) contains aa9e40cd5 (WebGPU prefill_8,
 # LiteRT-LM #4460), 435efa884 (Adreno 8xx FP32 watchdog) and 4be73079f
 # (Exynos OpenCL AHWB import, LiteRT-LM #4423), whose backports this list
@@ -1415,10 +1427,13 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # one-attempt create (LiteRtCreateCompiledModelOnce, hidden): the engine path
 # is unchanged and its own retry rebuilds the whole engine. A failed attempt
 # can leave the caller's options holding the failed model's weight loader
-# (LiteRtCompiledModelT::Create publishes it there); the retry restores the
-# pointer, and stops when the attempt consumed a scoped weight source. The
-# delegate's entry points are weak references there: a library linked
-# without the delegate creates once.
+# (LiteRtCompiledModelT::Create publishes it there); every failed attempt
+# restores the pointer, and the loop stops when an attempt consumed a scoped
+# weight source. A request that includes the NPU creates once (its path can
+# rewrite the model). The delegate's entry points are strong references, so
+# a library linked without the delegate fails to link; build_android.sh and
+# verify_tarball_manifest.sh require the retry's WARNING text in
+# libLiteRtLm.so.
 # Not covered, and loud rather than silent: ops that ignore the limit (a
 # retry regenerates the same kernel and the error stands); GPU vision and
 # audio encoders LiteRT-LM loads lazily after the engine create, which get no
@@ -1435,7 +1450,7 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # entry), and the check below proves its tree carries none of section 34.
 if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" != "1" ]; then
   wg_left=""
-  grep -q 'kernel_work_group' "$WORKSPACE_FILE" && wg_left="WORKSPACE"
+  grep -q 'work_group' "$WORKSPACE_FILE" && wg_left="WORKSPACE"
   grep -q 'flutter_edge_ai_kernel_work_group' "$DIR/c/engine.cc" && wg_left="$wg_left c/engine.cc"
   if [ -n "$wg_left" ]; then
     echo "  ERROR: section 34 is off (not an Android build), but $wg_left already carry it;" \
@@ -1462,7 +1477,8 @@ for name, want in pins.items():
     if m.group(1) != want:
         fail(f"{name} is {m.group(1)}, the patches are written for {want}; "
              "re-create patches/ml_drift_kernel_work_group_limit.patch and "
-             "patches/litert_kernel_work_group_cap.patch against the new pin")
+             "patches/litert_kernel_work_group_cap.patch and "
+             "patches/litert_compiled_model_work_group_retry.patch against the new pin")
 def block(name):
     anchor = '    name = "' + name + '",\n'
     if c.count(anchor) != 1:

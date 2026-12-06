@@ -1,8 +1,8 @@
 diff --git a/ml_drift_delegate/tflite/model_builder.cc b/ml_drift_delegate/tflite/model_builder.cc
-index 7ac7e490d..990326719 100644
+index 0c41539..a106f4c 100644
 --- a/ml_drift_delegate/tflite/model_builder.cc
 +++ b/ml_drift_delegate/tflite/model_builder.cc
-@@ -2564,6 +2564,19 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2570,6 +2570,19 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
          return absl::InvalidArgumentError(
              "Can't parse inputs with const tensors.");
        }
@@ -22,7 +22,7 @@ index 7ac7e490d..990326719 100644
      } else {
        return absl::InvalidArgumentError("Incorrect operation type passed");
      }
-@@ -2682,11 +2695,30 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2688,11 +2701,30 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
      }
    }
  
@@ -56,7 +56,7 @@ index 7ac7e490d..990326719 100644
               ->VerifyInputsConstsOutputs(tflite_node,
                                           /*runtime_inputs=*/2,
                                           /*const_inputs=*/0,
-@@ -2710,59 +2742,72 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2716,59 +2748,72 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
      return true;
    }
  
@@ -170,7 +170,7 @@ index 7ac7e490d..990326719 100644
  
      // Create output value for the node.
      ::ml_drift::Value* output_value = graph->NewValue();
-@@ -2828,6 +2873,42 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2834,6 +2879,54 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
      return IsFloat32Convertible(tfl_tensor->type) && tfl_tensor->dims->size < 5;
    }
  
@@ -187,15 +187,22 @@ index 7ac7e490d..990326719 100644
 +  }
 +
 +  // One runtime input and one constant: whether the runtime input has to be
-+  // reshaped into its right-aligned shape (AddOpWithBroadcastReshape()).
-+  // That is the case when the delegate's shape of the runtime input differs
-+  // from the output's (a runtime input of lower rank than the output, e.g.
-+  // [512, 1024] * [1, 1, 1024] -> [1, 512, 1024]: the input is BHWC(512, 1,
-+  // 1, 1024) and the output BHWC(1, 1, 512, 1024), and the operation would
-+  // read the input in the output's layout). Only when the runtime input is
-+  // not broadcast itself (as many elements as the output) and the constant
-+  // is read right-aligned (a scalar or a float-convertible tensor:
-+  // ParseConstantInput()).
++  // reshaped into its right-aligned shape (AddOpWithBroadcastReshape()), the
++  // frame the constant is read in (ParseConstantInput(): a scalar, a Linear
++  // tensor, or a BHWC tensor of rank 2 or 3 placed right-aligned). Two cases:
++  //   - the delegate's shape of the runtime input differs from the output's
++  //     (a runtime input of lower rank than the output, e.g. [512, 1024] *
++  //     [1, 1, 1024] -> [1, 512, 1024]: the input is BHWC(512, 1, 1, 1024)
++  //     and the output BHWC(1, 1, 512, 1024), and the operation would read
++  //     the input in the output's layout);
++  //   - the constant is read as a BHWC tensor and the input's delegate shape
++  //     is not its right-aligned one (e.g. [4, 8] + [4, 8]: the input is
++  //     BHWC(4, 1, 1, 8) and the constant BHWC(1, 1, 4, 8), so every row
++  //     would get the constant's first row; [4, 8] + [4, 1] and
++  //     [2, 4, 8] + [2, 1, 8] the same, with the constant broadcast).
++  // Only when the runtime input is not broadcast itself (as many elements as
++  // the output) and the constant is read right-aligned (a scalar or a
++  // float-convertible tensor); other constants are CONSTANT graph inputs.
 +  static bool IsRuntimeInputReshapeNeeded(const TfLiteTensor* runtime,
 +                                          const TfLiteTensor* constant,
 +                                          const TfLiteTensor* output) {
@@ -203,17 +210,22 @@ index 7ac7e490d..990326719 100644
 +    if (tflite::NumElements(runtime) != tflite::NumElements(output)) {
 +      return false;
 +    }
-+    if (tflite::NumElements(constant) != 1 &&
-+        !IsFloat32ConvertibleConstant(constant)) {
++    const bool scalar_constant = tflite::NumElements(constant) == 1;
++    if (!scalar_constant && !IsFloat32ConvertibleConstant(constant)) {
 +      return false;
 +    }
-+    return ExtractTensorShape(runtime) != ExtractTensorShape(output);
++    if (ExtractTensorShape(runtime) != ExtractTensorShape(output)) return true;
++    const bool bhwc_constant = !scalar_constant &&
++                               !IsLinearConvertible(constant->dims) &&
++                               constant->dims->size < 5;
++    return bhwc_constant && ExtractTensorShape(runtime) !=
++                                ExtractTensorShapeWithTfLiteBroadcast(runtime);
 +  }
 +
    static bool CanParseInputsWithConstTensor(const TfLiteContext* context,
                                              const TfLiteNode* tflite_node) {
      TfLiteTensor* input0 = context->tensors + tflite_node->inputs->data[0];
-@@ -2873,13 +2954,7 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2879,13 +2972,7 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
  
      const TfLiteIntArray* constant_dims = constant_tensor->dims;
      const bool convertible_to_f32 =
@@ -228,7 +240,7 @@ index 7ac7e490d..990326719 100644
      if (tflite::NumElements(constant_dims) == 1) {
        if (convertible_to_f32) {
          if (IsScalarFloat32Convertible(constant_tensor)) return true;
-@@ -2973,30 +3048,26 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+@@ -2979,30 +3066,26 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
        return;
      }
  

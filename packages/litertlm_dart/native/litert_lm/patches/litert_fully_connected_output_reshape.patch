@@ -1,36 +1,56 @@
 diff --git a/ml_drift_delegate/tflite/model_builder.cc b/ml_drift_delegate/tflite/model_builder.cc
-index 7584d7199..7ac7e490d 100644
+index 7584d71..0c41539 100644
 --- a/ml_drift_delegate/tflite/model_builder.cc
 +++ b/ml_drift_delegate/tflite/model_builder.cc
-@@ -332,6 +332,27 @@ void ReshapeFullyConnectedOutput(const TfLiteTensor* src_tensor,
-   reader->AddOutputs(node_reshape);
+@@ -310,10 +310,10 @@ bool IsFullyConnectedOutputReshapeNeeded(const TfLiteTensor* src_tensor,
+   return output_shape != expected_output_shape;
  }
  
+-void ReshapeFullyConnectedOutput(const TfLiteTensor* src_tensor,
+-                                 const TfLiteTensor* weights_tensor,
+-                                 ::ml_drift::GraphFloat32* graph,
+-                                 ObjectReader* reader, ::ml_drift::Node* node) {
++::ml_drift::Node* ReshapeFullyConnectedOutput(
++    const TfLiteTensor* src_tensor, const TfLiteTensor* weights_tensor,
++    ::ml_drift::GraphFloat32* graph, ObjectReader* reader,
++    ::ml_drift::Node* node) {
+   ::ml_drift::BHWC output_shape;
+   ::ml_drift::BHWC expected_output_shape;
+   SetFullyConnectedOutputShape(src_tensor, weights_tensor, reader, output_shape,
+@@ -330,6 +330,32 @@ void ReshapeFullyConnectedOutput(const TfLiteTensor* src_tensor,
+   graph->SetProducer(node->id, copy_value->id);
+   graph->AddConsumer(node_reshape->id, copy_value->id);
+   reader->AddOutputs(node_reshape);
++  return node_reshape;
++}
++
 +// Attaches the outputs of a node that computes a FULLY_CONNECTED (any weights:
 +// float, int8, int4, runtime or shared). The node produces the input's shape
 +// with the channels replaced by the output features; when the TFLite output
 +// has another shape (keep_num_dims = false folding the leading dimensions, as
 +// in a rank-2 output of a rank-3 input), the node writes an intermediate value
-+// and a RESHAPE to the TFLite output follows. The tensors are read again here:
-+// an earlier AddOutputs() may have invalidated pointers taken before it.
-+void AddFullyConnectedOutputs(int src_index, int weights_index,
-+                              ::ml_drift::GraphFloat32* graph,
-+                              ObjectReader* reader, ::ml_drift::Node* node) {
++// and a RESHAPE to the TFLite output follows. Returns the node that writes the
++// TFLite output (the RESHAPE, or `node`): a fused activation goes after it,
++// since nodes run in the order they are created and the RESHAPE already
++// exists. The tensors are read here, not taken from the caller: reading other
++// inputs may have reallocated the context's tensors.
++::ml_drift::Node* AddFullyConnectedOutputs(int src_index, int weights_index,
++                                           ::ml_drift::GraphFloat32* graph,
++                                           ObjectReader* reader,
++                                           ::ml_drift::Node* node) {
 +  const TfLiteTensor* src_tensor = reader->GetInputTensor(src_index);
 +  const TfLiteTensor* weights_tensor = reader->GetInputTensor(weights_index);
 +  if (IsFullyConnectedOutputReshapeNeeded(src_tensor, weights_tensor,
 +                                          reader)) {
-+    ReshapeFullyConnectedOutput(src_tensor, weights_tensor, graph, reader,
-+                                node);
-+  } else {
-+    reader->AddOutputs(node);
++    return ReshapeFullyConnectedOutput(src_tensor, weights_tensor, graph,
++                                       reader, node);
 +  }
-+}
-+
++  reader->AddOutputs(node);
++  return node;
+ }
+ 
  void ConfigSharedWeightFullyConnectedNode(
-     const int tflite_weights_tensor_index,
-     const TfLiteTensor* const weights_tensor, ObjectReader* reader,
-@@ -1687,14 +1708,8 @@ class Conv2DOperationParser : public TFLiteOperationParser {
+@@ -1687,15 +1713,10 @@ class Conv2DOperationParser : public TFLiteOperationParser {
                                  /*dequant_forced=*/false,
                                  ::ml_drift::Layout::kLinear);
        }
@@ -42,21 +62,28 @@ index 7584d7199..7ac7e490d 100644
 -      } else {
 -        reader->AddOutputs(node);
 -      }
-+      AddFullyConnectedOutputs(kInputSrcId, kInputWeightsId, graph, reader,
-+                               node);
-       HandleFusedActivation(params->activation, graph, node);
+-      HandleFusedActivation(params->activation, graph, node);
++      HandleFusedActivation(params->activation, graph,
++                            AddFullyConnectedOutputs(kInputSrcId,
++                                                     kInputWeightsId, graph,
++                                                     reader, node));
        return;
      }
-@@ -3647,15 +3662,20 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
+ 
+@@ -3647,15 +3668,24 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
          reader->GetSharingInfoByNodeInputIndex(kInputWeightsId);
      const ObjectReader::ConstantInputSharingInfo bias_share =
          reader->GetSharingInfoByNodeInputIndex(kInputBiasId);
 -    const TfLiteTensor* src_tensor = reader->GetInputTensor(kInputSrcId);
      const TfLiteTensor* weights_tensor =
          reader->GetInputTensor(kInputWeightsId);
++    // Read before AddInput(), which can reallocate the context's tensors.
++    const TfLiteQuantizationType weights_quantization =
++        weights_tensor->quantization.type;
++    const TfLiteType weights_type = weights_tensor->type;
 +    const bool quantized_weights =
-+        weights_tensor->quantization.type == kTfLiteAffineQuantization ||
-+        weights_tensor->quantization.type == kTfLiteBlockwiseQuantization;
++        weights_quantization == kTfLiteAffineQuantization ||
++        weights_quantization == kTfLiteBlockwiseQuantization;
 +
 +    // Each branch picks the operation and its attributes; the output (with a
 +    // RESHAPE when the TFLite output has another shape) and the fused
@@ -74,7 +101,7 @@ index 7584d7199..7ac7e490d 100644
          ConfigSharedWeightFullyConnectedNode(
              tflite_node->inputs->data[kInputWeightsId], weights_tensor, reader,
              graph, node);
-@@ -3663,6 +3683,7 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
+@@ -3663,6 +3693,7 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
          node->operation.type =
              ToString(::ml_drift::OperationType::kFullyConnected);
          reader->AddInput(node, 1);
@@ -82,7 +109,7 @@ index 7584d7199..7ac7e490d 100644
        }
  
        ConfigSharedBiasFullyConnectedNode(bias_share.IsShared(),
-@@ -3681,102 +3702,58 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
+@@ -3681,102 +3712,57 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
                                    ::ml_drift::Layout::kLinear);
          }
        }
@@ -92,12 +119,10 @@ index 7584d7199..7ac7e490d 100644
 -                                    node);
 -      } else {
 -        reader->AddOutputs(node);
-+    } else if (weights_tensor->quantization.type ==
-+               kTfLiteAffineQuantization) {
-+      if (weights_tensor->type != kTfLiteInt8 &&
++    } else if (weights_quantization == kTfLiteAffineQuantization) {
++      if (weights_type != kTfLiteInt8 &&
 +          (options_.enable_raw_weights_propagation ||
-+           (weights_tensor->type != kTfLiteInt4 &&
-+            weights_tensor->type != kTfLiteInt2))) {
++           (weights_type != kTfLiteInt4 && weights_type != kTfLiteInt2))) {
 +        ABSL_LOG(FATAL) << absl::UnimplementedError(
 +            "FULLY_CONNECTED with affine quantization.");
        }
@@ -119,9 +144,8 @@ index 7584d7199..7ac7e490d 100644
 +      // TODO: b/378522761 - add support for int2/int4 quantized weights.
 +      node->operation.type =
 +          ToString(::ml_drift::OperationType::kFullyConnectedInt8);
-+    } else if (weights_tensor->quantization.type ==
-+               kTfLiteBlockwiseQuantization) {
-+      if (weights_tensor->type != kTfLiteInt4) {
++    } else if (weights_quantization == kTfLiteBlockwiseQuantization) {
++      if (weights_type != kTfLiteInt4) {
 +        ABSL_LOG(FATAL) << absl::UnimplementedError(
 +            "FULLY_CONNECTED with blockwise quantization.");
        }
@@ -189,7 +213,7 @@ index 7584d7199..7ac7e490d 100644
        }
 -      ABSL_LOG(FATAL) << absl::UnimplementedError(
 -          "FULLY_CONNECTED with blockwise quantization.");
-     }
+-    }
 -
 -    // This branch builds floating point attributes
 -    ::ml_drift::Node* node = graph->NewNode();
@@ -224,10 +248,12 @@ index 7584d7199..7ac7e490d 100644
 -                                  node);
 -    } else {
 -      reader->AddOutputs(node);
--    }
+     }
 -    HandleFusedActivation(params->activation, graph, conv);
-+    AddFullyConnectedOutputs(kInputSrcId, kInputWeightsId, graph, reader, node);
-+    HandleFusedActivation(params->activation, graph, node);
++    HandleFusedActivation(params->activation, graph,
++                          AddFullyConnectedOutputs(kInputSrcId,
++                                                   kInputWeightsId, graph,
++                                                   reader, node));
    }
  
   private:

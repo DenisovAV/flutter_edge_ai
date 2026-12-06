@@ -11,17 +11,18 @@ index fe0e54597..1b132b5a4 100644
          "//litert/runtime:compiled_model",
      ],
 diff --git a/litert/c/internal/litert_runtime_api_export.cc b/litert/c/internal/litert_runtime_api_export.cc
-index b3e06aa27..a086b6d6d 100644
+index b3e06aa27..0ca77e1ac 100644
 --- a/litert/c/internal/litert_runtime_api_export.cc
 +++ b/litert/c/internal/litert_runtime_api_export.cc
-@@ -29,6 +29,15 @@
+@@ -29,6 +29,16 @@
  #include "litert/c/litert_tensor_buffer.h"
  #include "litert/c/litert_tensor_buffer_requirements.h"
  
 +// flutter_edge_ai (native-v0.20.1-a, patch_c_api.sh section 34): upstream's
 +// one-attempt create (litert_compiled_model.cc). The exported
 +// LiteRtCreateCompiledModel retries on Android when the ML Drift delegate
-+// lowered the OpenCL work-group limit; the runtime's in-process C++ callers
++// lowered the OpenCL work-group limit or refused a program-cache entry whose
++// kernels do not fit; the runtime's in-process C++ callers
 +// (LiteRT-LM, whose engine create retries the whole engine) keep one attempt.
 +extern "C" LiteRtStatus LiteRtCreateCompiledModelOnce(
 +    LiteRtEnvironment environment, LiteRtModel model,
@@ -30,7 +31,7 @@ index b3e06aa27..a086b6d6d 100644
  extern "C" LITERT_CAPI_EXPORT const LiteRtRuntimeCApiStruct
      kLiteRtRuntimeBuiltin = {
          // LINT.IfChange(method_table)
-@@ -89,7 +98,7 @@ extern "C" LITERT_CAPI_EXPORT const LiteRtRuntimeCApiStruct
+@@ -89,7 +99,7 @@ extern "C" LITERT_CAPI_EXPORT const LiteRtRuntimeCApiStruct
          .litert_serialize_model_with_signatures =
              LiteRtSerializeModelWithSignatures,
          .litert_serialize_model = LiteRtSerializeModel,
@@ -40,10 +41,10 @@ index b3e06aa27..a086b6d6d 100644
              LiteRtGetCompiledModelInputBufferRequirements,
          .litert_get_compiled_model_output_buffer_requirements =
 diff --git a/litert/c/litert_compiled_model.cc b/litert/c/litert_compiled_model.cc
-index 6eaa964ab..433dd88e4 100644
+index 6eaa964ab..5f92c9161 100644
 --- a/litert/c/litert_compiled_model.cc
 +++ b/litert/c/litert_compiled_model.cc
-@@ -35,33 +35,153 @@
+@@ -35,33 +35,155 @@
  #include "litert/cc/litert_common.h"
  #include "litert/cc/litert_macros.h"
  #include "litert/core/util/perfetto_profiling.h"
@@ -55,15 +56,12 @@ index 6eaa964ab..433dd88e4 100644
 +#if defined(__ANDROID__)
 +// flutter_edge_ai (native-v0.20.1-a, patch_c_api.sh section 34): defined in
 +// the ML Drift delegate (litert_kernel_work_group_cap.patch), linked into
-+// libLiteRtLm on Android, hidden. Weak, so a library linked without the
-+// delegate gets null and creates once.
-+extern "C" __attribute__((weak)) void
-+flutter_edge_ai_kernel_work_group_begin_create();
-+extern "C" __attribute__((weak)) void
-+flutter_edge_ai_kernel_work_group_begin_attempt();
-+extern "C" __attribute__((weak)) int
-+flutter_edge_ai_kernel_work_group_recorded();
-+extern "C" __attribute__((weak)) int flutter_edge_ai_kernel_work_group_cap();
++// libLiteRtLm on Android, hidden. Strong references: a library linked without
++// the delegate fails to link instead of silently creating once.
++extern "C" void flutter_edge_ai_kernel_work_group_begin_create();
++extern "C" void flutter_edge_ai_kernel_work_group_begin_attempt();
++extern "C" int flutter_edge_ai_kernel_work_group_recorded();
++extern "C" int flutter_edge_ai_kernel_work_group_cap();
  #endif
  
 -LiteRtStatus LiteRtCreateCompiledModel(LiteRtEnvironment environment,
@@ -137,18 +135,20 @@ index 6eaa964ab..433dd88e4 100644
 +//
 +// A failed attempt can leave the options pointing at the failed compiled
 +// model's weight loader (LiteRtCompiledModelT::Create publishes it to the
-+// delegates through them): the pointer is restored before the next attempt,
-+// and a scoped weight source the attempt consumed ends the loop, since a
-+// second attempt would read the model's weights another way.
++// delegates through them): the pointer is restored after every failed
++// attempt, the last one included, and a scoped weight source the attempt
++// consumed ends the loop, since a second attempt would read the model's
++// weights another way. A request that includes the NPU creates once: the NPU
++// path can rewrite the model (compiler plugins, external weights bound to the
++// failed attempt's memory), and the work-group check is the GPU's.
 +LiteRtStatus LiteRtCreateCompiledModel(LiteRtEnvironment environment,
 +                                       LiteRtModel model,
 +                                       LiteRtOptions jit_compilation_options,
 +                                       LiteRtCompiledModel* compiled_model) {
 +#if defined(__ANDROID__)
-+  if (!flutter_edge_ai_kernel_work_group_begin_create ||
-+      !flutter_edge_ai_kernel_work_group_begin_attempt ||
-+      !flutter_edge_ai_kernel_work_group_recorded ||
-+      !flutter_edge_ai_kernel_work_group_cap) {
++  if (jit_compilation_options &&
++      (jit_compilation_options->hardware_accelerators &
++       kLiteRtHwAcceleratorNpu) != 0) {
 +    return LiteRtCreateCompiledModelOnce(environment, model,
 +                                         jit_compilation_options,
 +                                         compiled_model);
@@ -173,10 +173,13 @@ index 6eaa964ab..433dd88e4 100644
 +    flutter_edge_ai_kernel_work_group_begin_attempt();
 +    const LiteRtStatus status = CreateCompiledModelLocked(
 +        environment, model, jit_compilation_options, compiled_model);
-+    const int reason = flutter_edge_ai_kernel_work_group_recorded();
-+    if (status == kLiteRtStatusOk || reason == 0) return status;
++    if (status == kLiteRtStatusOk) return status;
 +    if (jit_compilation_options) {
 +      jit_compilation_options->weight_loader = weight_loader;
++    }
++    const int reason = flutter_edge_ai_kernel_work_group_recorded();
++    if (reason == 0) return status;
++    if (jit_compilation_options) {
 +      if (had_weight_source &&
 +          jit_compilation_options->scoped_weight_source == nullptr) {
 +        LITERT_LOG(LITERT_WARNING,

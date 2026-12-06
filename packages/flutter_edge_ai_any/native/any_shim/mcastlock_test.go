@@ -315,13 +315,17 @@ func TestMulticastLockReporting(t *testing.T) {
 		func(text string) { _ = l.state(); r.recovered(text) })
 	l.every = 5 * time.Millisecond
 	l.begin()
-	waitUntil(t, "retries", func() bool { return f.calls() >= 6 })
+	// A report is delivered after its call returns: wait for the reports,
+	// not only for the calls (under -race the last one can lag).
+	waitUntil(t, "retries", func() bool { _, errs := r.counts(); return f.calls() >= 6 && errs >= 6 })
 	if logs, errs := r.counts(); logs != 1 || errs < 6 {
 		t.Fatalf("%d retries: %d log lines, %d reports; want 1 and one per call", f.calls(), logs, errs)
 	}
 	f.set(errors.New("acquire(): other"), nil)
 	n := f.calls()
-	waitUntil(t, "retries", func() bool { return f.calls() >= n+4 })
+	waitUntil(t, "retries", func() bool {
+		return f.calls() >= n+4 && r.last() == "multicast lock acquire: acquire(): other"
+	})
 	if logs, errs := r.counts(); logs != 2 || r.err(errs-1) != "multicast lock acquire: acquire(): other" {
 		t.Fatalf("after a new text: %d log lines, %v", logs, r.errs)
 	}

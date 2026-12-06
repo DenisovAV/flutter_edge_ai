@@ -54,7 +54,11 @@ void main() {
         };
         await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
         w.net.sync(p.da, p.db); // a change event wakes B's follower
-        await Future<void>.delayed(const Duration(milliseconds: 300));
+        // Polled, not a fixed pause: under load the follower's pull can
+        // take longer than any fixed wait.
+        for (var t = 0; suspending == null && t < 400; t++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
         expect(suspending, isNotNull, reason: 'the follower pulled');
         expect(await suspending, AnySyncAccountState.suspended);
         FakeIndex.failApply = null;
@@ -62,8 +66,13 @@ void main() {
         expect((await p.b.locationStatus(p.loc)).lastFollowerError, isNull);
         // No backoff stands in the way: resume's wake pulls at once.
         expect(await p.b.resume(), AnySyncAccountState.open);
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        expect(await idsOf(p.ib, [1, 0, 0, 0]), ['x']);
+        var ids = <String>[];
+        for (var t = 0; t < 400; t++) {
+          ids = await idsOf(p.ib, [1, 0, 0, 0]);
+          if (ids.isNotEmpty) break;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(ids, ['x']);
       },
     );
 

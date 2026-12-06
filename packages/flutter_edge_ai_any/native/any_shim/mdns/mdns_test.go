@@ -871,8 +871,8 @@ func TestBrowseIgnoresProbeInstances(t *testing.T) {
 }
 
 // A timing the loops cannot run on is refused at New: a negative interval
-// (a ticker panics on it) or a backoff floor above its cap. Zero fields
-// take the defaults.
+// (a ticker panics on it) or a backoff floor above its cap, both set by
+// the caller. Zero fields take the defaults.
 func TestTimingRejected(t *testing.T) {
 	bad := map[string]func(*Timing){
 		"negative Tick":       func(t *Timing) { t.Tick = -time.Millisecond },
@@ -882,9 +882,6 @@ func TestTimingRejected(t *testing.T) {
 		"negative TTLUnit":    func(t *Timing) { t.TTLUnit = -1 },
 		"negative gap":        func(t *Timing) { t.AnnounceGaps = []time.Duration{time.Second, -time.Second} },
 		"QueryMin > QueryMax": func(t *Timing) { t.QueryMin, t.QueryMax = 2*time.Second, time.Second },
-		"QueryMin > default QueryMax": func(t *Timing) {
-			t.QueryMin, t.QueryMax = 2*time.Minute, 0
-		},
 	}
 	for name, edit := range bad {
 		tm := fastTiming()
@@ -893,7 +890,28 @@ func TestTimingRejected(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	d, err := New(Config{})
+	// The caller's fields are checked, not the defaults that fill the
+	// others: a floor above the default cap raises the cap to it, a cap
+	// below the default floor lowers the floor, and an error never names a
+	// value the caller did not set.
+	d, err := New(Config{Timing: Timing{QueryMin: 2 * time.Minute}})
+	if err != nil {
+		t.Fatalf("QueryMin above the default QueryMax: %v", err)
+	}
+	if tm := d.cfg.Timing; tm.QueryMin != 2*time.Minute || tm.QueryMax != 2*time.Minute {
+		t.Fatalf("QueryMin above the default QueryMax: %v..%v", tm.QueryMin, tm.QueryMax)
+	}
+	d, err = New(Config{Timing: Timing{QueryMax: 500 * time.Millisecond}})
+	if err != nil {
+		t.Fatalf("QueryMax below the default QueryMin: %v", err)
+	}
+	if tm := d.cfg.Timing; tm.QueryMin != 500*time.Millisecond || tm.QueryMax != 500*time.Millisecond {
+		t.Fatalf("QueryMax below the default QueryMin: %v..%v", tm.QueryMin, tm.QueryMax)
+	}
+	if _, err := New(Config{Timing: Timing{QueryMin: -time.Second}}); err == nil || strings.Contains(err.Error(), "QueryMax") {
+		t.Fatalf("negative QueryMin: %v", err)
+	}
+	d, err = New(Config{})
 	if err != nil {
 		t.Fatalf("zero timing: %v", err)
 	}

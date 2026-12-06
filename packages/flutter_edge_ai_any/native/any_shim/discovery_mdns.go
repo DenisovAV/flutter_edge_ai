@@ -216,13 +216,16 @@ func newMDNSDriver() sdkp2p.Driver {
 	return &mdnsSDKDriver{d: d}
 }
 
-// failedDriver is a driver New refused: every session ends with its error.
+// failedDriver is a driver New refused: every session ends with its error,
+// recorded in driverError and logged as any session's.
 type failedDriver struct{ err error }
 
-func (f failedDriver) Announce(context.Context, sdkp2p.Announcement) error { return f.err }
+func (f failedDriver) Announce(ctx context.Context, _ sdkp2p.Announcement) error {
+	return sessionError(ctx, "announce", f.err)
+}
 
-func (f failedDriver) Browse(context.Context, string, func(sdkp2p.DiscoveredPeer), func(string)) error {
-	return f.err
+func (f failedDriver) Browse(ctx context.Context, _ string, _ func(sdkp2p.DiscoveredPeer), _ func(string)) error {
+	return sessionError(ctx, "browse", f.err)
 }
 
 func (m *mdnsSDKDriver) Announce(ctx context.Context, a sdkp2p.Announcement) error {

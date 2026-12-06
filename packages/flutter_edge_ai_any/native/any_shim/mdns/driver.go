@@ -110,18 +110,26 @@ type Driver struct {
 }
 
 // New returns a driver; zero Timing fields take the defaults. A negative
-// interval, or QueryMin above QueryMax, is refused.
+// interval, or QueryMin above QueryMax (both set), is refused. The fields
+// the caller set are checked before the defaults fill the others, and a
+// default yields to them: a QueryMin above the default QueryMax raises the
+// cap to it, a QueryMax below the default QueryMin lowers the floor.
 func New(cfg Config) (*Driver, error) {
-	def := DefaultTiming()
 	t := &cfg.Timing
+	if err := t.check(); err != nil {
+		return nil, err
+	}
+	def := DefaultTiming()
+	switch {
+	case t.QueryMin == 0 && t.QueryMax == 0:
+		t.QueryMin, t.QueryMax = def.QueryMin, def.QueryMax
+	case t.QueryMax == 0:
+		t.QueryMax = max(def.QueryMax, t.QueryMin)
+	case t.QueryMin == 0:
+		t.QueryMin = min(def.QueryMin, t.QueryMax)
+	}
 	if t.AnnounceGaps == nil {
 		t.AnnounceGaps = def.AnnounceGaps
-	}
-	if t.QueryMin == 0 {
-		t.QueryMin = def.QueryMin
-	}
-	if t.QueryMax == 0 {
-		t.QueryMax = def.QueryMax
 	}
 	if t.Poll == 0 {
 		t.Poll = def.Poll
@@ -138,18 +146,17 @@ func New(cfg Config) (*Driver, error) {
 	if t.Resolve == 0 {
 		t.Resolve = def.Resolve
 	}
-	if err := t.check(); err != nil {
-		return nil, err
-	}
 	if cfg.Stats == nil {
 		cfg.Stats = &Stats{}
 	}
 	return &Driver{cfg: cfg, ownInstances: map[string]int{}, ownPeers: map[string]int{}, ownQueries: map[uint16]time.Time{}}, nil
 }
 
-// check refuses a timing the loops cannot run on: a negative interval (a
-// ticker panics on one, a negative TTL unit or gap makes records expire
-// before they are held), or a query backoff whose floor is above its cap.
+// check refuses a timing the loops cannot run on, from the fields the
+// caller set (zero ones are not checked: they take a default): a negative
+// interval (a ticker panics on one, a negative TTL unit or gap makes
+// records expire before they are held), or a query backoff whose floor is
+// above its cap.
 func (t Timing) check() error {
 	for _, v := range []struct {
 		name string
@@ -167,7 +174,7 @@ func (t Timing) check() error {
 			return fmt.Errorf("mdns: Timing.AnnounceGaps[%d] is negative (%v)", i, g)
 		}
 	}
-	if t.QueryMin > t.QueryMax {
+	if t.QueryMin != 0 && t.QueryMax != 0 && t.QueryMin > t.QueryMax {
 		return fmt.Errorf("mdns: Timing.QueryMin %v is above QueryMax %v", t.QueryMin, t.QueryMax)
 	}
 	return nil

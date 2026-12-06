@@ -422,3 +422,23 @@ func TestMDNSResponderOffInInfo(t *testing.T) {
 	go func() { ann <- d.Announce(ctx, sdkp2p.Announcement{PeerId: "p", ServiceType: "_any._tcp", Port: 1}) }()
 	waitInfo(t, "responder back", func() bool { _, ok := mdnsDiscoveryInfo()["responder"]; return !ok })
 }
+
+// A driver mdns.New refused ends every session with its error, recorded
+// in driverError and logged as any session's.
+func TestFailedDriverReportsError(t *testing.T) {
+	swapMDNSIO(t, usableTable, okOpener, okOpener)
+	f := failedDriver{errors.New("mdns: Timing.Tick is negative (-1ns)")}
+	if err := f.Browse(context.Background(), "_any._tcp", func(sdkp2p.DiscoveredPeer) {}, func(string) {}); err == nil {
+		t.Fatal("browse")
+	}
+	if e := driverError(); e != "mdns browse: mdns: Timing.Tick is negative (-1ns)" {
+		t.Fatalf("driverError %q", e)
+	}
+	clearMDNSError()
+	if err := f.Announce(context.Background(), sdkp2p.Announcement{PeerId: "p", ServiceType: "_any._tcp", Port: 1}); err == nil {
+		t.Fatal("announce")
+	}
+	if e := driverError(); e != "mdns announce: mdns: Timing.Tick is negative (-1ns)" {
+		t.Fatalf("driverError %q", e)
+	}
+}

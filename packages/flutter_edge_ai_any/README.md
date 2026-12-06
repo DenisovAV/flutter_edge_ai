@@ -208,13 +208,37 @@ Between two phones it has not been run. What an app needs for it:
   drivers drop multicast without a `WifiManager.MulticastLock`
   (`CHANGE_WIFI_MULTICAST_STATE`), which this package does not take: LAN
   sync between Android phones is unverified.
-- **iOS:** mDNS runs on plain sockets, so iOS 14+ needs Apple's multicast
-  entitlement (`com.apple.developer.networking.multicast`, granted on
-  request), `NSLocalNetworkUsageDescription` and `NSBonjourServices` with
-  `_any._tcp`. Unverified between two iPhones.
+- **iOS and macOS:** discovery goes through the system's DNS-SD
+  (mDNSResponder, the `dns_sd` API), so no multicast entitlement is needed
+  (Apple TN3179). The app's
+  `Info.plist` declares `NSLocalNetworkUsageDescription` (the text of the
+  Local Network alert) and `NSBonjourServices` with `_any._tcp`, plus the
+  custom `serviceName` if `AnySyncP2p.lan(serviceName:)` sets one:
+
+  ```xml
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Syncs your documents with your other devices on this network.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_any._tcp</string>
+  </array>
+  ```
+
+  A `serviceName` must be `_<1-15 characters of a-z, 0-9, ->._tcp`; the
+  account open refuses another as an invalid argument. Before each
+  discovery session a probe registers and browses for itself; discovery
+  runs only once it sees itself, which it does not while the user has not
+  allowed Local Network access (or with the type missing from
+  `NSBonjourServices`, an error the native account info,
+  `any_shim_account_info`, names in `p2p.driverError`). Until then the
+  probe runs again every 5 s, so allowing access later in Settings starts
+  discovery within seconds, without a restart. LAN sync
+  needs `AnySyncLifecycle`: a suspend closes the SDK, and the resume
+  restarts discovery. Unverified between two iPhones.
 - **macOS:** in the app sandbox, `com.apple.security.network.client` and
   `com.apple.security.network.server` (the listener) in the Release
-  entitlements too; the library needs macOS 13.0.
+  entitlements too; macOS 15 and later show the Local Network alert as iOS
+  does. The library needs macOS 13.0.
 
 Without them an account opens and searches, and nothing syncs. Sharing a
 space with another account (invites, members) needs a reachable network:

@@ -27,8 +27,6 @@ import (
 	"time"
 
 	sdkp2p "github.com/anyproto/any-sync-sdk/p2p"
-
-	"anyshim/mdns"
 )
 
 func TestTwoDevicesOverLANWithMDNSDriver(t *testing.T) {
@@ -36,9 +34,7 @@ func TestTwoDevicesOverLANWithMDNSDriver(t *testing.T) {
 		t.Skip("network")
 	}
 	table, err := readIfTable()
-	if err != nil || len(mdns.Usable(table)) == 0 {
-		t.Skipf("no usable interface (%v)", err)
-	}
+	usableOnHost(t, table, err)
 	// The platform backend installs itself at the first account open (on
 	// darwin the dns_sd driver): install it now so it cannot replace ours.
 	installDiscovery()

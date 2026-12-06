@@ -118,9 +118,11 @@ jobs:
 
       # The Android discovery backend (our mDNS driver over the getifaddrs
       # table) on the host, with the SDK's interface enumeration failing as
-      # in an Android app: the table, the probe, the silence warning, and
-      # two devices syncing with empty OwnAddresses (design §6.2). A failure
-      # (not a skip) on Linux x86_64. Not on Windows: getifaddrs is POSIX.
+      # in an Android app: the table, the probe, the silence warning, the
+      # info fields (driverError, responder), and two devices syncing with
+      # empty OwnAddresses (design §6.2). On Linux x86_64 a table error or
+      # no usable interface fails these tests instead of skipping them
+      # (ANY_REQUIRE_LAN). Not on Windows: getifaddrs is POSIX.
       - name: Android discovery driver on the host
         if: matrix.test && runner.os != 'Windows'
         env:
@@ -128,7 +130,7 @@ jobs:
         run: |
           set +o pipefail
           status=0
-          go test -count=1 -v -tags anymdns -run '^(TestReadIfTableOnHost|TestMDNSProbeOnHost|TestRxSilenceWarning|TestTwoDevicesOverLANWithMDNSDriver)$' . > "$RUNNER_TEMP/mdns_test.log" 2>&1 || status=$?
+          go test -count=1 -v -tags anymdns -run '^(TestReadIfTableOnHost|TestMDNSProbeOnHost|TestRxSilenceWarning|TestMDNSDriverErrorInInfo|TestMDNSResponderOffInInfo|TestTwoDevicesOverLANWithMDNSDriver)$' . > "$RUNNER_TEMP/mdns_test.log" 2>&1 || status=$?
           grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(discovery_mdns|lan_mdns)_test\.go:' "$RUNNER_TEMP/mdns_test.log"
           exit $status
 

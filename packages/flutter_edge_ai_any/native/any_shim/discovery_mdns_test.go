@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"strings"
@@ -21,6 +22,31 @@ import (
 
 	"anyshim/mdns"
 )
+
+// requireLAN: ANY_REQUIRE_LAN=1 (CI, on the targets where LAN must work)
+// turns a host without a usable interface into a failure.
+func requireLAN() bool { return os.Getenv("ANY_REQUIRE_LAN") != "" }
+
+// usableOnHost returns the usable interfaces of this host's table, and
+// skips the test without one (or on a table error), or fails it when
+// requireLAN.
+func usableOnHost(t *testing.T, table []mdns.Iface, err error) []mdns.Iface {
+	t.Helper()
+	var msg string
+	switch {
+	case err != nil:
+		msg = fmt.Sprintf("interface table: %v", err)
+	case len(mdns.Usable(table)) == 0:
+		msg = "no usable interface on this host"
+	default:
+		return mdns.Usable(table)
+	}
+	if requireLAN() {
+		t.Fatal(msg + " (ANY_REQUIRE_LAN is set)")
+	}
+	t.Skip(msg)
+	return nil
+}
 
 func TestReadIfTableOnHost(t *testing.T) {
 	table, err := readIfTable()
@@ -43,10 +69,7 @@ func TestReadIfTableOnHost(t *testing.T) {
 	if !lo {
 		t.Fatalf("no loopback in %+v", table)
 	}
-	usable := mdns.Usable(table)
-	if len(usable) == 0 {
-		t.Skip("no usable interface on this host")
-	}
+	usable := usableOnHost(t, table, nil)
 	for _, f := range usable {
 		if len(f.Subnets) != len(f.IPv4) {
 			t.Fatalf("subnets %+v", f)
@@ -56,9 +79,15 @@ func TestReadIfTableOnHost(t *testing.T) {
 }
 
 func TestMDNSProbeOnHost(t *testing.T) {
-	table, _ := readIfTable()
+	table, err := readIfTable()
+	if err != nil {
+		t.Fatalf("interface table: %v", err)
+	}
 	want := sdkp2p.PossibilityPossible
 	if len(mdns.Usable(table)) == 0 {
+		if requireLAN() {
+			t.Fatal("no usable interface on this host (ANY_REQUIRE_LAN is set)")
+		}
 		want = sdkp2p.PossibilityNoInterfaces
 	}
 	if got := mdnsProbe(context.Background(), 0); got != want {

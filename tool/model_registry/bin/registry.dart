@@ -429,8 +429,9 @@ Future<int> _releaseCheckRuntime(
   if (waiver.waived.isNotEmpty) {
     stdout.writeln(
       'Waived on $runtimePackage $acceptEvidenceFrom evidence '
-      '(--accept-evidence-from, ${nativeFamily(ws.tag!)} family): '
-      '$acceptReason',
+      '(--accept-evidence-from, ${nativeFamily(ws.tag!)} family; this '
+      'release ships ${ws.tag}, and a run on another tag of the family ran '
+      'other native bytes): $acceptReason',
     );
   }
   for (final w in waiver.waived) {

@@ -113,22 +113,25 @@ window, steady state over repeated transcriptions
   with the request over two runs, ~4.7 s without it in one run on an
   experimental build. Measured on Adreno 740 only, not on Mali, Metal or
   WebGPU.
-- On Adreno 740 the int8 (`_i8`) files did not compile on the GPU without
-  constant tensor sharing, which speech leaves off: set together with four
-  other GPU options, it made moonshine f32 abort inside LiteRT
-  ([LiteRT-LM#3685](https://github.com/google-ai-edge/LiteRT-LM/issues/3685)).
-  Their GPU load fails with an error naming the file; run them on the CPU.
-- Matcha TTS does not load on the GPU of that phone: its neural G2P graph
+- The int8 (`_i8`) files run on the GPU from `litertlm_dart` 0.20.1+1
+  (`native-v0.20.1-a`); before it they failed to compile there (LiteRT
+  status 3). Measured on Metal (moonshine, whisper and parakeet int8
+  transcribe word for word as on the CPU) and on Adreno 610, Adreno 830 and
+  Mali-G715 phones: moonshine int8 gives the f32 model's transcript, whisper
+  tiny int8 one split word and one substitution away from the CPU's.
+  Parakeet int8 on the GPU was killed by Android's low-memory killer on a
+  Galaxy A05s (4 GB) and a Galaxy S23 (8 GB): on a phone run it on the CPU.
+- Matcha TTS on the GPU needs `flutter_edge_ai_speech` 0.7.2 with
+  `litertlm_dart` 0.20.1+1. Before them its neural G2P graph
   (`dp_g2p_matcha_fp16.tflite`, the fallback for words missing from its
-  dictionary) is compiled when the voice loads and fails to compile there
-  (LiteRT status 504), as it did before #747, so the load fails whatever the
-  text. Run Matcha on the CPU: 6.9–8.0 s for a sentence of 3.4 s over three
-  runs.
-- On an Adreno 610 (Galaxy A05s) a GPU speech model, which loads through the
-  LiteRT C API, is refused at load with a
-  `StateError` (`LiteRtCreateCompiledModel … failed on the gpu`): its OpenCL
-  work-group check has no retry there yet. Use the CPU; the retry comes with
-  `native-v0.20.1-a`.
+  dictionary) failed to compile on Adreno 740 (LiteRT status 504), and its
+  decoder gave wrong values on the GPU. With an older version run Matcha on
+  the CPU: 6.9–8.0 s for a sentence of 3.4 s over three runs.
+- On an Adreno 610 (Galaxy A05s) a GPU speech model loads from
+  `litertlm_dart` 0.20.1+1 after one retry with a lower OpenCL work-group
+  limit (its `flash_sdpa` kernel at 32 work items), with one WARNING in the
+  native log. Before it the load failed with a `StateError`
+  (`LiteRtCreateCompiledModel … failed on the gpu`).
 
 ### Streaming speech-to-text (Parakeet)
 

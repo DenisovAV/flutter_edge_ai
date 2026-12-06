@@ -53,10 +53,11 @@ Only `arm64-v8a` is shipped for `.litertlm`. The OpenCL manifest entries the GPU
 backend needs are merged in by the plugin; nothing to add.
 
 On an Adreno 610 (Galaxy A05s) a GPU speech model, loaded through the LiteRT
-C API, is refused at load with a `StateError`: the `.litertlm` engine
-creates itself again with a lower OpenCL work-group limit, these loads do not
-yet. Use the CPU
-there; the fix is planned for `native-v0.20.1-a`.
+C API, loads from `litertlm_dart` 0.20.1+1 (`native-v0.20.1-a`) after one
+retry with a lower OpenCL work-group limit (its `flash_sdpa` kernel at 32
+work items), as the `.litertlm` engine creates itself again; with an older
+`litertlm_dart` it is refused at load with a `StateError`, so use the CPU
+there.
 
 `PreferredBackend.npu` on Snapdragon is opt-in (`flutter_edge_ai_litertlm`
 1.10.0+; the `user_defines` key below is `litertlm_dart:` from 1.21.0, and

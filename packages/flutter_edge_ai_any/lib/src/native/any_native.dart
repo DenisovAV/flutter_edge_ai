@@ -317,6 +317,10 @@ final Map<String, int> debugAccountClockSkewMs = {};
 /// Not exported from the barrel.
 AnyNative? debugAnyNativeOverride;
 
+/// Test seam: the first delay before AnySyncLifecycle retries a failed
+/// resume (doubling to 60 s). Not exported.
+Duration debugLifecycleRetryBase = const Duration(seconds: 1);
+
 /// Test seam: how long a space waits before its merge's resolve gate runs
 /// again after an attempt that left work (default 60 s).
 Duration debugAnyResolveRetry = const Duration(seconds: 60);

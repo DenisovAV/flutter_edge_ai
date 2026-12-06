@@ -1,0 +1,140 @@
+// AnySyncLifecycle: a failed suspend or resume is reported through
+// onFailure; a retryable resume failure is retried while the app is in the
+// foreground (debugLifecycleRetryBase, doubling to 60 s), until paused or
+// stop(); previousInstanceFailed is reported and not retried.
+import 'package:flutter/widgets.dart';
+import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
+import 'package:flutter_edge_ai_any/lifecycle.dart';
+import 'package:flutter_edge_ai_any/src/native/any_native.dart'
+    show debugLifecycleRetryBase;
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/harness.dart';
+
+Future<void> until(bool Function() f, {int ms = 8000}) async {
+  final end = DateTime.now().add(Duration(milliseconds: ms));
+  while (!f()) {
+    if (DateTime.now().isAfter(end)) fail('timed out');
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late World w;
+  final failures = <(String, Object)>[];
+  final at = <DateTime>[];
+  setUp(() {
+    w = World();
+    failures.clear();
+    at.clear();
+    debugLifecycleRetryBase = const Duration(milliseconds: 100);
+  });
+  tearDown(() async {
+    debugLifecycleRetryBase = const Duration(seconds: 1);
+    await w.dispose();
+  });
+
+  /// A suspended account and an observer that never suspends on its own.
+  Future<(AnySyncAccount, AnySyncLifecycle)> suspended() async {
+    final a = await w.open(
+      'a',
+      previousInstanceWait: const Duration(milliseconds: 20),
+    );
+    await a.suspend();
+    final l = AnySyncLifecycle(
+      a,
+      androidDelay: const Duration(hours: 1),
+      onFailure: (op, e) {
+        failures.add((op, e));
+        at.add(DateTime.now());
+      },
+    );
+    addTearDown(l.stop);
+    return (a, l);
+  }
+
+  test('a retryable resume failure is retried in the foreground until it '
+      'succeeds, each failure reported', () async {
+    final (_, l) = await suspended();
+    w.device('a').closing = true; // BUSY: a previous owner still closing
+    l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await until(() => failures.length >= 4);
+    // The delay doubles: 100, 200, 400 ms, plus each attempt's own time
+    // (its busy retries, about 250 ms here).
+    final first = at[1].difference(at[0]), third = at[3].difference(at[2]);
+    expect(third, greaterThan(first * 1.4));
+    expect(failures.every((f) => f.$1 == 'resume'), isTrue);
+    expect(
+      failures.first.$2,
+      isA<AnySyncBusyException>().having((e) => e.retryable, 'retryable', true),
+    );
+    w.device('a').closing = false;
+    await until(() => w.device('a').isOpen);
+  });
+
+  test('paused cancels the retry', () async {
+    final (_, l) = await suspended();
+    w.device('a').closing = true;
+    l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await until(() => failures.isNotEmpty);
+    l.didChangeAppLifecycleState(AppLifecycleState.paused);
+    final n = failures.length;
+    w.device('a').closing = false;
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    // At most the attempt already running when paused arrived.
+    expect(failures.length, lessThanOrEqualTo(n + 1));
+    expect(w.device('a').isOpen, isFalse);
+  });
+
+  test('stop() cancels the retry', () async {
+    final (_, l) = await suspended();
+    w.device('a').closing = true;
+    l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await until(() => failures.isNotEmpty);
+    l.stop();
+    final n = failures.length;
+    w.device('a').closing = false;
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    expect(failures.length, lessThanOrEqualTo(n + 1));
+    expect(w.device('a').isOpen, isFalse);
+  });
+
+  test('previousInstanceFailed is reported once, not retried', () async {
+    final (_, l) = await suspended();
+    w.device('a').poisoned = true;
+    l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await until(() => failures.isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    expect(failures, hasLength(1));
+    expect(
+      failures.single.$2,
+      isA<AnySyncBusyException>().having(
+        (e) => e.reason,
+        'reason',
+        AnySyncBusyReason.previousInstanceFailed,
+      ),
+    );
+    expect(w.device('a').isOpen, isFalse);
+  });
+
+  test('a failed suspend is reported, not retried', () async {
+    final a = await w.open('a');
+    final l = AnySyncLifecycle(
+      a,
+      androidDelay: Duration.zero,
+      onFailure: (op, e) {
+        failures.add((op, e));
+        at.add(DateTime.now());
+      },
+    );
+    addTearDown(l.stop);
+    w.runtimeOf('a').sdkImpl.failClose = true;
+    l.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await until(() => failures.isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(failures, hasLength(1));
+    expect(failures.single.$1, 'suspend');
+    expect(failures.single.$2, isA<AnySyncException>());
+  });
+}

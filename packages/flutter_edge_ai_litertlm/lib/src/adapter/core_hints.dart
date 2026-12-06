@@ -50,7 +50,7 @@ String? coreHintFor(String message) {
     // litertlm_dart says how; this says which package's Swift package.
     hints.add("flutter_edge_ai_litertlm's Swift package embeds them");
   }
-  // The web engine's wording.
+  // litertlm_dart's wording for media its engine loaded no encoder for.
   if (message.contains('create it with a visionBackend')) {
     hints.add('load the model with supportImage: true');
   }

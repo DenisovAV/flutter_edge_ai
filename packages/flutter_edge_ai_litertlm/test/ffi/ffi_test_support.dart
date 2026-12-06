@@ -50,6 +50,10 @@ FfiInferenceModel ffiModelForClient({
     backing: openSessionBacking,
     linearAttentionState: linearAttentionState,
     npuVendor: npuVendor,
+    // As a real load: a model that takes images or audio has an engine with
+    // that encoder, which a conversation checks before it sends media.
+    visionBackend: supportImage ? const lm.Backend.cpu() : null,
+    audioBackend: supportAudio ? const lm.Backend.cpu() : null,
   ),
   maxTokens: maxTokens,
   modelType: modelType,

@@ -1,6 +1,7 @@
 // Engine.createConversation over a fake client: which conversations get a
 // native conversation of their own, and what each is created with.
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:litertlm_dart/internal_io.dart';
 import 'package:litertlm_dart/litertlm_dart.dart';
@@ -326,6 +327,82 @@ void main() {
     await engine.close();
     expect(engine.createConversation, throwsStateError);
     expect(() => engine.tokenize('x'), throwsStateError);
+  });
+
+  test('initial messages with an image or audio the engine has no encoder '
+      'for are refused before a conversation opens; with it they go', () async {
+    final client = _Client();
+    final image = Message(
+      role: Role.user,
+      contents: [
+        Content.imageBytes(Uint8List.fromList([1])),
+      ],
+    );
+    final audio = Message(
+      role: Role.user,
+      contents: [
+        Content.audioBytes(Uint8List.fromList([2])),
+      ],
+    );
+    for (final backing in OpenSessionBacking.values) {
+      final bare = engineForTest(client, backing: backing);
+      for (final (message, encoder) in [
+        (image, 'vision encoder'),
+        (audio, 'audio encoder'),
+      ]) {
+        await expectLater(
+          bare.createConversation(
+            ConversationConfig(initialMessages: [Message.user('a'), message]),
+          ),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => '${e.message}',
+              'message',
+              contains('This engine loaded no $encoder'),
+            ),
+          ),
+        );
+      }
+    }
+    expect(client.creates, isEmpty);
+    final loaded = engineForTest(
+      client,
+      backing: OpenSessionBacking.native,
+      visionBackend: const Backend.cpu(),
+      audioBackend: const Backend.cpu(),
+    );
+    await loaded.createConversation(
+      ConversationConfig(initialMessages: [image, audio]),
+    );
+    expect(client.creates, hasLength(1));
+  });
+
+  test('a conversation of an engine without an encoder refuses a message '
+      'that needs it, before anything is sent; so does its clone', () async {
+    final client = _Client();
+    final engine = engineForTest(client, visionBackend: const Backend.cpu());
+    final conversation = await engine.createConversation();
+    final message = Message(
+      role: Role.user,
+      contents: [
+        Content.audioBytes(Uint8List.fromList([2])),
+      ],
+    );
+    await expectLater(
+      conversation.sendMessage(message),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (e) => '${e.message}',
+          'message',
+          contains('This engine loaded no audio encoder'),
+        ),
+      ),
+    );
+    final clone = await conversation.clone();
+    await expectLater(
+      clone.sendMessage(message),
+      throwsA(isA<UnsupportedError>()),
+    );
   });
 
   test("a conversation's chat template and tool call streaming reach its "

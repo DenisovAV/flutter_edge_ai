@@ -1,4 +1,5 @@
 ## Unreleased
+- A conversation refuses an image or audio its engine loaded no encoder for, before sending.
 - Web: no sampler warning; each conversation gets its own sampler on `@litert-lm/core` 0.20.0.
 
 ## 0.20.1

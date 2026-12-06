@@ -78,19 +78,13 @@ final class Engine {
   /// Refuses [contents] that need an encoder this engine did not load, as
   /// natively: the runtime would fail the message later.
   void _checkMediaLoaded(List<Content> contents) {
-    if (visionBackend == null &&
-        contents.any((p) => p is ImageBytesContent || p is ImageFileContent)) {
-      throw UnsupportedError(
-        'This engine loaded no vision encoder: create it with a '
-        'visionBackend to send images.',
-      );
-    }
-    if (audioBackend == null &&
-        contents.any((p) => p is AudioBytesContent || p is AudioFileContent)) {
-      throw UnsupportedError(
-        'This engine loaded no audio encoder: create it with an '
-        'audioBackend to send audio.',
-      );
+    if (mediaRefusal(
+          contents,
+          visionLoaded: visionBackend != null,
+          audioLoaded: audioBackend != null,
+        )
+        case final refusal?) {
+      throw refusal;
     }
   }
 
@@ -359,6 +353,11 @@ final class Engine {
       thinkingTokenBudgetCapsNothing: () {},
       engineClosed: () => _closed,
       engineCloseListeners: _closeListeners,
+      // The handle refuses media itself, after its own checks (a file path,
+      // more images than maxNumImages), whose refusals a check here would
+      // replace.
+      visionLoaded: true,
+      audioLoaded: true,
     );
   }
 

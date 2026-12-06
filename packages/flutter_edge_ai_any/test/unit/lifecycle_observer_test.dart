@@ -38,12 +38,13 @@ void main() {
     await w.dispose();
   });
 
-  /// A suspended account and an observer that never suspends on its own.
-  Future<(AnySyncAccount, AnySyncLifecycle)> suspended() async {
-    final a = await w.open(
-      'a',
-      previousInstanceWait: const Duration(milliseconds: 20),
-    );
+  /// A suspended account and an observer that never suspends on its own;
+  /// a reopen that finds the previous instance still closing fails after
+  /// [wait].
+  Future<(AnySyncAccount, AnySyncLifecycle)> suspended({
+    Duration wait = const Duration(milliseconds: 20),
+  }) async {
+    final a = await w.open('a', previousInstanceWait: wait);
     await a.suspend();
     final l = AnySyncLifecycle(
       a,
@@ -316,9 +317,31 @@ void main() {
     },
   );
 
+  test('a failure of an abandoned run schedules nothing: the new run backs '
+      'off from its own first failure', () async {
+    debugLifecycleRetryBase = const Duration(milliseconds: 800);
+    // Each attempt fails 300 ms after it starts, long after the pause.
+    final (_, l) = await suspended(wait: const Duration(milliseconds: 300));
+    w.device('a').closing = true;
+    final starts = w.net.openStarts;
+    l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await until(() => w.net.openStarts > starts);
+    l.didChangeAppLifecycleState(AppLifecycleState.paused);
+    l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    // The abandoned attempt, the new run's first, and its first retry.
+    await until(() => at.length >= 3);
+    w.device('a').closing = false;
+    // Its retry waits the base (800 ms) and fails 300 ms later; had the
+    // abandoned failure counted, it would wait twice the base.
+    final gap = at[2].difference(at[1]);
+    expect(gap, lessThan(const Duration(milliseconds: 1500)));
+  });
+
   test('without onFailure an abandoned run that reported nothing reports '
       'its first failure', () async {
-    final (a, _) = await suspended();
+    // The first attempt fails after 500 ms, long after the pause below,
+    // whatever the load: its failure always lands on the abandoned path.
+    final (a, _) = await suspended(wait: const Duration(milliseconds: 500));
     final reported = <FlutterErrorDetails>[];
     var paused = false;
     var reportedAfterPause = false;

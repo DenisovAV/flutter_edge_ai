@@ -65,15 +65,12 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
   Timer? _retry;
   int _failures = 0;
 
-  /// The default report's state of the current run (a foreground period's
-  /// resume and its retries); a new run gets a new one, and an attempt
-  /// keeps the run it started in.
+  /// The current run (a foreground period's resume and its retries),
+  /// replaced by every lifecycle change and [stop]: an attempt keeps the
+  /// run it started in, and one whose run is no longer current schedules
+  /// nothing.
   _Run _run = _Run();
   bool _foreground = false;
-
-  /// Bumped by every lifecycle change and [stop]: a resume's result from an
-  /// earlier foreground period schedules nothing.
-  int _generation = 0;
   bool _started = false;
 
   /// Starts listening to [WidgetsBinding.instance].
@@ -120,7 +117,6 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
   }
 
   void _cancelRetry() {
-    _generation++;
     _retry?.cancel();
     _retry = null;
     _failures = 0;
@@ -128,9 +124,8 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
   }
 
   void _resume() {
-    final generation = _generation;
     final run = _run;
-    bool current() => _foreground && generation == _generation;
+    bool current() => _foreground && identical(run, _run);
     // A no-op unless suspended.
     account.resume().then(
       (_) {

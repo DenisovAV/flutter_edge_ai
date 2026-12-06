@@ -12,13 +12,19 @@ import 'package:meta/meta.dart';
 import 'flutter_edge_ai_any.dart';
 import 'src/native/any_native.dart' show debugLifecycleRetryBase;
 
+/// What [AnySyncLifecycle] was doing when it failed.
+@experimental
+enum AnySyncLifecycleOperation { suspend, resume }
+
 /// Suspends [account] when the app goes to the background and resumes it
 /// when it comes back: on iOS at once on `paused` (the shim wraps the close
 /// in a background task); on Android [androidDelay] after `paused`, so a
 /// short trip to another app does not close the SDK. Best effort: the OS may
 /// end the process first.
 ///
-/// A suspend or resume that fails is passed to [onFailure]. A resume that
+/// A suspend or resume that fails is passed to [onFailure], or, without
+/// one, to [FlutterError.reportError] (so `FlutterError.onError` and crash
+/// reporting see it in every build mode). A resume that
 /// failed with a retryable [AnySyncException] (a previous owner still
 /// closing, say) is tried again while the app stays in the foreground,
 /// after 1 s, doubling to 60 s, until it succeeds; `paused` and [stop]
@@ -36,11 +42,13 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
   final AnySyncAccount account;
   final Duration androidDelay;
 
-  /// Called with the operation (`'suspend'` or `'resume'`) and the error of
-  /// every failed suspend or resume this observer started, retries
-  /// included. Null: failures are dropped.
+  /// Called with the operation and the error of every failed suspend or
+  /// resume this observer started, retries included. Null: each failure
+  /// goes to [FlutterError.reportError]. An exception it throws is reported
+  /// the same way and does not stop the retries.
   @experimental
-  final void Function(String operation, Object error)? onFailure;
+  final void Function(AnySyncLifecycleOperation operation, Object error)?
+  onFailure;
 
   Timer? _pending;
   Timer? _retry;
@@ -111,17 +119,20 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
         if (current()) _failures = 0;
       },
       onError: (Object e) {
-        onFailure?.call('resume', e);
-        if (!current() || e is! AnySyncException || !e.retryable) return;
-        _failures++;
-        final base =
-            debugLifecycleRetryBase * (1 << (_failures - 1).clamp(0, 6));
-        final wait = base > _maxRetry ? _maxRetry : base;
-        _retry?.cancel();
-        _retry = Timer(wait, () {
-          _retry = null;
-          if (current()) _resume();
-        });
+        // The retry is scheduled before the app hears of the failure, so a
+        // callback that throws cannot stop it.
+        if (current() && e is AnySyncException && e.retryable) {
+          _failures++;
+          final base =
+              debugLifecycleRetryBase * (1 << (_failures - 1).clamp(0, 6));
+          final wait = base > _maxRetry ? _maxRetry : base;
+          _retry?.cancel();
+          _retry = Timer(wait, () {
+            _retry = null;
+            if (current()) _resume();
+          });
+        }
+        _report(AnySyncLifecycleOperation.resume, e);
       },
     );
   }
@@ -133,7 +144,32 @@ final class AnySyncLifecycle with WidgetsBindingObserver {
     // A no-op unless open.
     account.suspend().then<void>(
       (_) {},
-      onError: (Object e) => onFailure?.call('suspend', e),
+      onError: (Object e) => _report(AnySyncLifecycleOperation.suspend, e),
+    );
+  }
+
+  void _report(AnySyncLifecycleOperation op, Object e) {
+    final f = onFailure;
+    if (f != null) {
+      try {
+        f(op, e);
+        return;
+      } catch (thrown, stack) {
+        _reportError(thrown, stack, 'in onFailure for a failed ${op.name}');
+        return;
+      }
+    }
+    _reportError(e, null, 'while trying to ${op.name} the any-sync account');
+  }
+
+  static void _reportError(Object e, StackTrace? stack, String context) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: e,
+        stack: stack,
+        library: 'flutter_edge_ai_any',
+        context: ErrorDescription(context),
+      ),
     );
   }
 }

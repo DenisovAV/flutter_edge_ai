@@ -22,7 +22,7 @@ Future<void> until(bool Function() f, {int ms = 8000}) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late World w;
-  final failures = <(String, Object)>[];
+  final failures = <(AnySyncLifecycleOperation, Object)>[];
   final at = <DateTime>[];
   setUp(() {
     w = World();
@@ -64,7 +64,10 @@ void main() {
     // (its busy retries, about 250 ms here).
     final first = at[1].difference(at[0]), third = at[3].difference(at[2]);
     expect(third, greaterThan(first * 1.4));
-    expect(failures.every((f) => f.$1 == 'resume'), isTrue);
+    expect(
+      failures.every((f) => f.$1 == AnySyncLifecycleOperation.resume),
+      isTrue,
+    );
     expect(
       failures.first.$2,
       isA<AnySyncBusyException>().having((e) => e.retryable, 'retryable', true),
@@ -134,7 +137,51 @@ void main() {
     await until(() => failures.isNotEmpty);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(failures, hasLength(1));
-    expect(failures.single.$1, 'suspend');
+    expect(failures.single.$1, AnySyncLifecycleOperation.suspend);
     expect(failures.single.$2, isA<AnySyncException>());
+  });
+
+  test('a throwing onFailure is reported and the retries go on', () async {
+    final a = await w.open(
+      'a',
+      previousInstanceWait: const Duration(milliseconds: 20),
+    );
+    await a.suspend();
+    final reported = <FlutterErrorDetails>[];
+    final old = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = old);
+    var calls = 0;
+    final l = AnySyncLifecycle(
+      a,
+      androidDelay: const Duration(hours: 1),
+      onFailure: (op, e) {
+        calls++;
+        throw StateError('app callback broke');
+      },
+    );
+    addTearDown(l.stop);
+    w.device('a').closing = true;
+    l.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await until(() => calls >= 3);
+    expect(reported, hasLength(greaterThanOrEqualTo(3)));
+    expect(reported.map((d) => d.exception), everyElement(isA<StateError>()));
+    w.device('a').closing = false;
+    await until(() => w.device('a').isOpen);
+  });
+
+  test('without onFailure a failure reaches FlutterError.onError', () async {
+    final a = await w.open('a');
+    final reported = <FlutterErrorDetails>[];
+    final old = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = old);
+    final l = AnySyncLifecycle(a, androidDelay: Duration.zero);
+    addTearDown(l.stop);
+    w.runtimeOf('a').sdkImpl.failClose = true;
+    l.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await until(() => reported.isNotEmpty);
+    expect(reported.single.exception, isA<AnySyncException>());
+    expect(reported.single.library, 'flutter_edge_ai_any');
   });
 }

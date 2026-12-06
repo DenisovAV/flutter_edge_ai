@@ -629,6 +629,12 @@ func TestProbeFailuresOneLine(t *testing.T) {
 	if !errors.Is(err, syscall.ENETUNREACH) {
 		t.Fatalf("%v does not wrap ENETUNREACH", err)
 	}
+	// Comparable, as errors.Join's error is: == on two of them must not
+	// panic (a slice type would).
+	_, again := Probe(two.table, func() (PacketConn, error) { return &errConn{write: unreach}, nil }, nil)
+	if err == again {
+		t.Fatal("two probes' errors are one value")
+	}
 }
 
 // --------------------------------------------------------------- hardening

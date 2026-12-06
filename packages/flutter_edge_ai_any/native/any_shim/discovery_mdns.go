@@ -44,8 +44,8 @@ var mdnsState struct {
 	// driverError is the most recent discovery error since the last probe
 	// that said possible (the SDK probes before every session); such a
 	// probe clears only what was written before it started. Every error
-	// overwrites it; only the log lines are deduplicated. The multicast lock's failures are not in it
-	// (multicastLock, mcastlock.go).
+	// overwrites it; only the log lines are deduplicated. The multicast
+	// lock's failures are not in it (multicastLock, mcastlock.go).
 	driverError string
 	// errGen counts the writes of driverError: a probe clears it only
 	// when none happened while it ran (an error another account's session
@@ -172,6 +172,9 @@ func multicastWarning() string {
 // browse-only (a test swaps it).
 var rxBrowseOnlyRecheck = time.Second
 
+// rxWatchHook is watchRxSilence for Browse; tests replace it.
+var rxWatchHook = watchRxSilence
+
 // watchRxSilence raises the warning when nothing from another device
 // arrived in rxSilenceAfter of a session while an interface was usable;
 // it ends with the session. While a browser runs browse-only its silence,
@@ -179,9 +182,6 @@ var rxBrowseOnlyRecheck = time.Second
 // is seen (checked every rxBrowseOnlyRecheck) does not count, and the
 // watch waits until none does (a browser moves back to port 5353 once it
 // is free), then watches a full window afresh.
-// rxWatchHook is watchRxSilence for Browse; tests replace it.
-var rxWatchHook = watchRxSilence
-
 func watchRxSilence(ctx context.Context) {
 	wait := func(d time.Duration) bool {
 		t := time.NewTimer(d)

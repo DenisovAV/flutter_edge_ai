@@ -76,7 +76,7 @@ func Probe(table func() ([]Iface, error), open, openEph Opener) (Verdict, error)
 	if err != nil {
 		return Unknown, err
 	}
-	var failed lineErrors
+	var failed []error
 	passed := 0
 	for _, f := range usable {
 		if group {
@@ -98,32 +98,34 @@ func Probe(table func() ([]Iface, error), open, openEph Opener) (Verdict, error)
 		passed++
 	}
 	if passed == 0 {
-		return Unknown, failed.err()
+		return Unknown, lineErrorsOf(failed)
 	}
-	return Possible, failed.err()
+	return Possible, lineErrorsOf(failed)
 }
 
 // lineErrors are a probe's per-interface failures: one line joined with
 // "; " (errors.Join's newlines would split driverError and a logcat
-// line), and errors.Is and errors.As still reach each cause.
-type lineErrors []error
+// line), and errors.Is and errors.As still reach each cause. A pointer, as
+// errors.Join's is, so == on two of them does not panic.
+type lineErrors struct{ errs []error }
 
-func (l lineErrors) err() error {
-	if len(l) == 0 {
+// lineErrorsOf is nil for no failure, else the failures as one error.
+func lineErrorsOf(errs []error) error {
+	if len(errs) == 0 {
 		return nil
 	}
-	return l
+	return &lineErrors{errs: errs}
 }
 
-func (l lineErrors) Error() string {
-	s := make([]string, len(l))
-	for i, e := range l {
+func (l *lineErrors) Error() string {
+	s := make([]string, len(l.errs))
+	for i, e := range l.errs {
 		s[i] = e.Error()
 	}
 	return strings.Join(s, "; ")
 }
 
-func (l lineErrors) Unwrap() []error { return l }
+func (l *lineErrors) Unwrap() []error { return append([]error(nil), l.errs...) }
 
 // verdictOf is Restricted for a refusal, Unknown for anything else.
 func verdictOf(err error) Verdict {

@@ -196,7 +196,8 @@ Leave `temperature`, `topK` and `topP` unset to get the model's own sampler: the
 one a `.litertlm` file ships, else the defaults its family publishes. Native
 `.litertlm` takes each request's own values on the CPU and the GPU
 (`flutter_edge_ai_litertlm` 1.22.0, LiteRT-LM 0.20), web `.litertlm` does too
-(`@litert-lm/core` 0.20.0), and the NPU decodes greedily.
+(`@litert-lm/core` 0.20.0, measured on WebGPU with Gemma 4 E2B's GPU export),
+and the NPU decodes greedily.
 
 Prefer Genkit's standard top-level parameter — `ai.generate(toolChoice: .none)`
 — which takes **precedence** over the `toolChoice` config field above (kept as a

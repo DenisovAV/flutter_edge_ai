@@ -315,9 +315,9 @@ abstract class InferenceModel {
   /// this: ONNX leaves unset fields to its config, built-in AI sends
   /// `temperature: 0.8, topK: 1`, and `.litertlm` on the NPU decodes greedily.
   /// Pass `topK: 1` or `temperature: 0` for greedy decoding. `.litertlm`
-  /// takes each session's own values on the CPU and the GPU, and on the web;
-  /// MediaPipe on the web keeps the first session's, so a later session with
-  /// different values needs the model reloaded there.
+  /// takes each session's own values on the CPU and the GPU, natively and on
+  /// the web's WebGPU; MediaPipe on the web keeps the first session's, so a
+  /// later session with different values needs the model reloaded there.
   /// [loraPath] — optional path to LoRA model.
   /// [enableVisionModality] — enable vision modality for multimodal models.
   /// [enableAudioModality] — enable audio modality (e.g. Gemma 4 or Gemma 3n

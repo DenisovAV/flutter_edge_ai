@@ -131,7 +131,8 @@ field by field. `topK: 1` or `temperature: 0` decodes greedily. Before core
 - On web the file's sampler is not read, so unset values come from the family
   defaults. The values you pass are applied; before 1.12.0 web dropped them.
   Each session gets its own sampler there too (`@litert-lm/core` 0.20.0,
-  measured in Chrome 158 on macOS).
+  measured on WebGPU with Gemma 4 E2B's GPU export in Chrome 158 on macOS;
+  the WebAssembly backend not measured).
 - On the NPU decoding is greedy whatever you pass; a one-time warning says so
   when you set any value.
 

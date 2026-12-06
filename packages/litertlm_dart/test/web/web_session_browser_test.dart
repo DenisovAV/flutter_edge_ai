@@ -105,8 +105,9 @@ void main() {
     await engine.close();
   });
 
-  test("a later session's sampler is its own: nothing warns that the engine "
-      "kept the first generation's (@litert-lm/core 0.20.0)", () async {
+  test("a later session's sampler is its own: each reaches the runtime, and "
+      "nothing warns that the engine kept the first generation's "
+      '(@litert-lm/core 0.20.0)', () async {
     final engine = await webEngine();
     final printed = await printsOf(() async {
       final first = await engine.createSession(
@@ -123,7 +124,18 @@ void main() {
       await second.generateContent([const InputData.text('b')]);
       await second.runDecode();
     });
-    expect(printed.where((l) => l.contains('first generation')), isEmpty);
+    expect(
+      list(
+        'sessionConfigs',
+      ).map((c) => ((c! as Map)['samplerParams'] as Map)['k']),
+      [1, 40],
+    );
+    expect(
+      printed.where(
+        (l) => l.contains('first generation') || l.contains('2080'),
+      ),
+      isEmpty,
+    );
     await engine.close();
   });
 

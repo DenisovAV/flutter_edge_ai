@@ -218,7 +218,8 @@ final _versioned = RegExp(
 /// Says once, with `print`, when the page fetched another `@litert-lm/core`
 /// than [liteRtLmWebRuntimeVersion]: one that has every member this release
 /// calls still runs, but its behaviour is not the one measured (0.18.0
-/// refuses the GPU export, "Unsupported backend: 2").
+/// refuses the GPU export, "Unsupported backend: 2"; that each conversation
+/// gets its own sampler is measured on 0.20.0 only).
 void noteOtherWebRuntimeVersion() {
   if (_versionNoted) return;
   final others = liteRtLmWebFetchedVersions()
@@ -229,7 +230,8 @@ void noteOtherWebRuntimeVersion() {
   print(
     '[litertlm_dart] WARNING: the page loaded @litert-lm/core '
     '${others.join(', ')}; this release is measured on '
-    '$liteRtLmWebRuntimeVersion ($liteRtLmWebModuleUrl). Shown once per page.',
+    '$liteRtLmWebRuntimeVersion ($liteRtLmWebModuleUrl), each '
+    "conversation's own sampler among it. Shown once per page.",
   );
 }
 

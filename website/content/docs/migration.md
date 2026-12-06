@@ -662,7 +662,8 @@ sample with (a negative temperature,
 kept the sampler of an engine's first generation for every later conversation
 (google-ai-edge/LiteRT-LM#2080) up to `flutter_edge_ai_litertlm` 1.21.x: close
 and reload the model to change it there. From 1.22.0 each native conversation
-has its own, and web `.litertlm` on `@litert-lm/core` 0.20.0 does too.
+has its own on the CPU and the GPU, and web `.litertlm` on `@litert-lm/core`
+0.20.0 does too (measured on WebGPU).
 `genkit_flutter_edge_ai` 0.8.1 and `flutter_edge_ai_agent` 0.2.8 pass unset
 values through the same way. What each engine reads, and what it ignores, is
 under [Sampling](/docs/getting-started#sampling).

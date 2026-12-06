@@ -112,7 +112,9 @@ Future<void> _measure(
   int? maxNumTokens,
 }) async {
   // The page's module script sets window.litertLmReady when it runs, which
-  // can be after the test body starts: the engine's first call needs it set.
+  // can be after the test body starts, and Engine.create does not wait for a
+  // promise that is not there yet (litertlm_dart's _awaitRuntime reads the
+  // module at once): a page that loads a model at start-up meets the same.
   final deadline = DateTime.now().add(const Duration(seconds: 60));
   while (globalContext['litertLmReady'].isUndefinedOrNull) {
     expect(
@@ -156,7 +158,8 @@ Future<void> _measure(
     '[LATCH] $kind G2 (greedy)="$g2"',
     '[LATCH] $kind VERDICT: $verdict',
   ];
-  // The record: test_driver/integration_test.dart prints these on the host.
+  // The record: test_driver/integration_test.dart prints these on the host
+  // (written before the assertions, so a failed run keeps them too).
   final data = IntegrationTestWidgetsFlutterBinding.instance.reportData ??=
       <String, dynamic>{};
   for (final line in lines) {
@@ -173,7 +176,7 @@ Future<void> _measure(
     s1,
     isNot(g1),
     reason:
-        'the seeded $kind decoded greedily: the engine kept the sampler of '
-        'its first generation',
+        'the seeded $kind gave the greedy text: the engine kept the sampler '
+        'of its first generation, or this prompt cannot tell them apart',
   );
 }

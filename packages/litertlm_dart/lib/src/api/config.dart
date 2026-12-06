@@ -574,9 +574,9 @@ final class ConversationConfig {
   /// macOS arm64 CPU and Metal, Linux x64 CPU and a Tesla T4, Windows x64 CPU
   /// and an Arc B390, Android Adreno 830 and Mali-G715; not measured on iOS,
   /// Linux arm64 or PowerVR); the NPU decodes greedily. On the web
-  /// (`@litert-lm/core` 0.20.0) each conversation's sampler is its own too;
-  /// the file's sampler cannot be read there, so null is 0.8 / 40 / 0.95 /
-  /// seed 1.
+  /// (`@litert-lm/core` 0.20.0; measured on WebGPU, not on WebAssembly) each
+  /// conversation's sampler is its own too; the file's sampler cannot be read
+  /// there, so null is 0.8 / 40 / 0.95 / seed 1.
   final SamplerConfig? samplerConfig;
 
   /// The most tokens a reply may have, thinking included.

@@ -1152,7 +1152,18 @@ void main() {
         print: (_, _, _, line) => printed.add(line),
       ),
     );
-    expect(printed.where((line) => line.contains('first generation')), isEmpty);
+    expect(
+      list('conversationOptions').map(
+        (o) => asMap(asMap(asMap(o)['sessionConfig'])['samplerParams'])['k'],
+      ),
+      [1, 2, 3],
+    );
+    expect(
+      printed.where(
+        (line) => line.contains('first generation') || line.contains('2080'),
+      ),
+      isEmpty,
+    );
     await engine.close();
   });
 

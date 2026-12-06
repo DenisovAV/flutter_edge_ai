@@ -411,7 +411,8 @@ session: closing and reloading the model was the way to change it, and from
 1.12.0 a warning said so once per loaded model when a later session asked for
 other values and either set was the caller's. Web `.litertlm` gives each
 conversation its own sampler too (`@litert-lm/core` 0.20.0, measured the same
-way in Chrome 158 on macOS, 2026-12-06), and no longer warns.
+way on WebGPU with Gemma 4 E2B's GPU export in Chrome 158 on macOS, 2026-12-06;
+the WebAssembly backend not measured), and no longer warns.
 
 The retest is `example/integration_test/sampler_baking_2080_test.dart`
 (`--dart-define=LATCH_BACKEND=gpu` for the GPU).

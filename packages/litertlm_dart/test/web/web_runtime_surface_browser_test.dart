@@ -274,7 +274,18 @@ void main() {
         await exchange(second, 'x', 'y');
       });
 
-      expect(printed.where((l) => l.contains('first generation')), isEmpty);
+      expect(
+        list('conversationOptions').map(
+          (o) => asMap(asMap(asMap(o)['sessionConfig'])['samplerParams'])['k'],
+        ),
+        [64, 1],
+      );
+      expect(
+        printed.where(
+          (l) => l.contains('first generation') || l.contains('2080'),
+        ),
+        isEmpty,
+      );
     });
   });
 }

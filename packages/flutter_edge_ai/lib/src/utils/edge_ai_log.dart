@@ -12,7 +12,7 @@ import 'package:flutter/services.dart' show PlatformException;
 ///
 /// Some messages are printed in every build whatever logLevel says:
 /// warnings about failures the app would not otherwise see, and a few
-/// notices (for example the sampler latch, at most once per engine, and the
+/// notices (for example the NPU's greedy-decoding note, once per engine, and the
 /// hidden-reasoning note, once per chat).
 enum EdgeAiLogLevel { none, info, verbose }
 

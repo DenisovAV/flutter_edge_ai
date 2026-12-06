@@ -258,11 +258,14 @@ List<String> uncommittedPackageCode(String repoRoot, {String git = 'git'}) {
 /// The [critical] cells with no passing run on litertlm_dart [version]: a run
 /// counts when it recorded that litertlm_dart, ran the native build pub.dev
 /// bundles for its host ([SiteInputs.natives]) and its package at the minor
-/// version pub.dev ships ([natives] and [shipped] as in [SiteInputs]). A
+/// version pub.dev ships ([natives] and [shipped] as in [SiteInputs]), and
+/// [runtimeAt] its commit says the same litertlm_dart: a version typed into
+/// an older run's file does not count. A
 /// litertlm_dart released alone reaches every app
 /// on a published adapter, so the adapter's cells verified on the previous
 /// litertlm_dart do not stand for it, even on the same native build.
 List<CriticalCell> runtimeUnverified({
+  required String? Function(String commit) runtimeAt,
   required List<EvidenceRun> evidence,
   required Map<String, String> natives,
   required Map<String, String> shipped,
@@ -275,6 +278,7 @@ List<CriticalCell> runtimeUnverified({
         run.host == c.host &&
         (run.cells[c.variant]?.containsKey(c.backend) ?? false) &&
         run.packages[runtimePackage] == version &&
+        runtimeAt(run.commit) == version &&
         natives[c.host] != null &&
         run.native == natives[c.host] &&
         minor(run.packages[c.package]) == minor(shipped[c.package]),

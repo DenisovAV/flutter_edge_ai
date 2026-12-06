@@ -42,7 +42,11 @@ EvidenceRun _run({
   },
 );
 
-List<CriticalCell> _unverified(List<EvidenceRun> evidence) => runtimeUnverified(
+List<CriticalCell> _unverified(
+  List<EvidenceRun> evidence, {
+  String? atCommit = '0.9.0+2',
+}) => runtimeUnverified(
+  runtimeAt: (commit) => commit == 'c' * 40 ? atCommit : null,
   evidence: evidence,
   natives: {'macos_arm64': 'mac-sha'},
   shipped: {adapterPackage: '1.3.0'},
@@ -54,6 +58,12 @@ void main() {
   group('runtimeUnverified', () {
     test('a run on the litertlm_dart being released counts', () {
       expect(_unverified([_run()]), isEmpty);
+    });
+
+    test('a run whose commit has another litertlm_dart does not (a version '
+        'typed into an older run)', () {
+      expect(_unverified([_run()], atCommit: '0.9.0+1'), [_cell]);
+      expect(_unverified([_run()], atCommit: null), [_cell]);
     });
 
     test('a run on the previous litertlm_dart does not, even on the same '
@@ -69,7 +79,7 @@ void main() {
     });
   });
 
-  group('adaptersAllowing', () {
+  group('versionsAllowing', () {
     test('takes the non-retracted versions whose constraint allows it', () {
       Map<String, Object?> v(String version, Object? dep, {bool r = false}) => {
         'version': version,
@@ -79,7 +89,7 @@ void main() {
         },
       };
       expect(
-        adaptersAllowing({
+        versionsAllowing({
           'versions': [
             v('1.0.0', '0.9.0'),
             v('1.1.0', '^0.9.0'),
@@ -94,7 +104,95 @@ void main() {
     });
   });
 
-  group('publishedAdapterCompat', () {
+  group('libDifference and browserTestFiles', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('libdiff'));
+    tearDown(() => dir.deleteSync(recursive: true));
+    void write(String path, String text) => File(p.join(dir.path, path))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text);
+
+    test('same files, same bytes: null; else the first difference', () {
+      write('a/lib/x.dart', 'one');
+      write('b/lib/x.dart', 'one');
+      expect(
+        libDifference(p.join(dir.path, 'a/lib'), p.join(dir.path, 'b/lib')),
+        isNull,
+      );
+      write('b/lib/x.dart', 'two');
+      expect(
+        libDifference(p.join(dir.path, 'a/lib'), p.join(dir.path, 'b/lib')),
+        'x.dart differs',
+      );
+      write('b/lib/x.dart', 'one');
+      write('b/lib/y.dart', 'y');
+      expect(
+        libDifference(p.join(dir.path, 'a/lib'), p.join(dir.path, 'b/lib')),
+        'y.dart only on one side',
+      );
+      expect(
+        libDifference(p.join(dir.path, 'none1'), p.join(dir.path, 'none2')),
+        isNotNull,
+      );
+    });
+
+    test('browser suites are the files marked browser or chrome', () {
+      write('test/a_test.dart', "@TestOn('browser')\nlibrary;");
+      write('test/web/b_test.dart', "@TestOn('chrome')\nlibrary;");
+      write('test/c_test.dart', "@TestOn('vm')\nlibrary;");
+      write('test/d_support.dart', "@TestOn('browser')");
+      expect(
+        [
+          for (final f in browserTestFiles(Directory(p.join(dir.path, 'test'))))
+            p.relative(f, from: dir.path),
+        ],
+        ['test/a_test.dart', 'test/web/b_test.dart'],
+      );
+    });
+  });
+
+  group('publishCommit on a real repository', () {
+    late Directory repo;
+    String git(List<String> args) {
+      final r = Process.runSync('git', args, workingDirectory: repo.path);
+      expect(r.exitCode, 0, reason: '${r.stderr}');
+      return '${r.stdout}'.trim();
+    }
+
+    String commitVersion(String v) {
+      File(p.join(repo.path, 'packages', adapterPackage, 'pubspec.yaml'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: a\nversion: $v\n');
+      git(['add', '.']);
+      git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', v]);
+      return git(['rev-parse', 'HEAD']);
+    }
+
+    setUp(() {
+      repo = Directory.systemTemp.createTempSync('publish_commit');
+      git(['init', '-q']);
+    });
+    tearDown(() => repo.deleteSync(recursive: true));
+
+    Future<String?> find(String v) => publishCommit(
+      (exe, args, cwd) => Process.run(exe, args, workingDirectory: cwd),
+      'git',
+      repo.path,
+      adapterPackage,
+      v,
+    );
+
+    test('the oldest commit that set the version, + included', () async {
+      commitVersion('1.0.0');
+      final set = commitVersion('1.0.0+1');
+      commitVersion('1.0.1');
+      expect(await find('1.0.0+1'), set);
+      expect(await find('1.0.0'), isNotNull);
+      expect(await find('1.0.0+2'), isNull);
+    });
+  });
+
+  group('publishedConsumerCompat', () {
     late HttpServer server;
     late List<Map<String, Object?>> versions;
     late Directory scratch;
@@ -103,12 +201,16 @@ void main() {
     late String? publishCommitOf;
     late int port;
     late List<String> overrides;
+    late String commitLib;
+    late bool browserSuite;
 
     setUp(() async {
       scratch = Directory.systemTemp.createTempSync('compat_test');
       calls = [];
       failing = {};
       publishCommitOf = 'abc123';
+      commitLib = 'published lib';
+      browserSuite = false;
       versions = [
         {
           'version': '1.3.0',
@@ -144,8 +246,12 @@ void main() {
       scratch.deleteSync(recursive: true);
     });
 
-    /// Stands in for git, tar and flutter: records each call, makes the
-    /// files the real tools would, and fails the step [failing] names.
+    void write(String path, String text) => File(path)
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text);
+
+    /// Stands in for git, tar, dart and flutter: records each call, makes
+    /// the files the real tools would, and fails the step [failing] names.
     Future<ProcessResult> fake(
       String exe,
       List<String> args,
@@ -156,8 +262,8 @@ void main() {
       for (final MapEntry(key: step, value: code) in failing.entries) {
         if (call.contains(step)) return ProcessResult(0, code, '', 'boom');
       }
-      if (call == 'flutter pub get') {
-        // The adapter's pubspec, its overrides, then each overridden
+      if (call == 'flutter pub get --no-example') {
+        // The package's pubspec, its overrides, then each overridden
         // package's pubspec.
         final o = File(
           p.join(cwd, 'pubspec_overrides.yaml'),
@@ -180,21 +286,28 @@ void main() {
       if (exe == 'tar') {
         final into = args[3];
         if (args[1].endsWith('runtime.tar')) {
-          File(p.join(into, 'packages', runtimePackage, 'pubspec.yaml'))
-            ..createSync(recursive: true)
-            ..writeAsStringSync('name: x\nresolution: workspace\n');
+          write(
+            p.join(into, 'packages', runtimePackage, 'pubspec.yaml'),
+            'name: x\nresolution: workspace\n',
+          );
         } else {
-          File(
-            p.join(into, 'packages', adapterPackage, 'test', 'a_test.dart'),
-          ).createSync(recursive: true);
-          File(p.join(into, 'packages', adapterPackage, 'pubspec.yaml'))
-            ..createSync(recursive: true)
-            ..writeAsStringSync('name: a\nresolution: workspace\n');
-          File(p.join(into, 'packages', 'flutter_edge_ai', 'pubspec.yaml'))
-            ..createSync(recursive: true)
-            ..writeAsStringSync(
-              'name: flutter_edge_ai\nresolution: workspace\n',
+          final pkg = p.join(into, 'packages', adapterPackage);
+          write(p.join(pkg, 'test', 'a_test.dart'), "@TestOn('vm')");
+          if (browserSuite) {
+            write(
+              p.join(pkg, 'test', 'web', 'b_test.dart'),
+              "@TestOn('browser')",
             );
+          }
+          write(p.join(pkg, 'lib', 'a.dart'), commitLib);
+          write(
+            p.join(pkg, 'pubspec.yaml'),
+            'name: a\nresolution: workspace # yes\n',
+          );
+          write(
+            p.join(into, 'packages', 'flutter_edge_ai', 'pubspec.yaml'),
+            'name: flutter_edge_ai\nresolution: workspace\n',
+          );
         }
       }
       if (args.length > 1 && args[1] == 'unpack') {
@@ -202,60 +315,97 @@ void main() {
             .firstWhere((a) => a.startsWith('--output='))
             .substring(9);
         final version = args[2].split('@').last;
-        File(p.join(out, '$adapterPackage-$version', 'pubspec.yaml'))
-          ..createSync(recursive: true)
-          ..writeAsStringSync('name: a\nresolution: workspace\n');
+        final dir = p.join(out, '$adapterPackage-$version');
+        write(p.join(dir, 'pubspec.yaml'), 'name: a\nresolution: workspace\n');
+        write(p.join(dir, 'lib', 'a.dart'), 'published lib');
       }
       return ProcessResult(0, 0, '', '');
     }
 
-    Future<CompatResult> check() => publishedAdapterCompat(
-      repoRoot: scratch.path,
-      runtimeVersion: '0.9.0+2',
-      scratch: scratch,
-      base: Uri.parse('http://127.0.0.1:$port'),
-      run: fake,
-    );
+    Future<CompatResult> check({Map<String, String> expected = const {}}) =>
+        publishedConsumerCompat(
+          repoRoot: scratch.path,
+          runtimeVersion: '0.9.0+2',
+          scratch: scratch,
+          consumers: const [
+            (package: adapterPackage, siblings: ['flutter_edge_ai']),
+          ],
+          expected: expected,
+          base: Uri.parse('http://127.0.0.1:$port'),
+          run: fake,
+        );
 
-    test('the allowed adapter resolves, analyzes and tests against the '
+    test('the allowed version resolves, analyzes and tests against the '
         'workspace runtime, with the tests of its publish commit', () async {
       final result = await check();
       expect(result.problems, isEmpty);
-      expect(result.checked, ['1.3.1']);
+      expect(result.checked, ['$adapterPackage 1.3.1']);
       expect(
         calls,
         contains(contains('dart pub unpack $adapterPackage@1.3.1')),
       );
       expect(calls, isNot(contains(contains('$adapterPackage@1.3.0'))));
-      expect(calls, contains(contains('archive --format=tar -o')));
       expect(
         calls,
         contains(
           contains(
-            'abc123 packages/$adapterPackage packages/flutter_edge_ai '
-            'model_registry',
+            'abc123 packages/$adapterPackage packages/flutter_edge_ai model_registry',
           ),
         ),
       );
       // lib analyzed with pub.dev's core, before the tests' core is wired in.
       final analyze = calls.indexOf('flutter analyze --no-fatal-infos lib');
-      final test = calls.indexOf('flutter test');
-      expect(analyze, greaterThan(calls.indexOf('flutter pub get')));
-      expect(test, greaterThan(calls.lastIndexOf('flutter pub get')));
-      expect(calls.lastIndexOf('flutter pub get'), greaterThan(analyze));
-      // First pub get: the adapter without workspace resolution, only
-      // litertlm_dart overridden, its pubspec without workspace resolution.
-      expect(overrides[0], isNot(contains('resolution: workspace')));
+      expect(
+        analyze,
+        greaterThan(calls.indexOf('flutter pub get --no-example')),
+      );
+      expect(
+        calls.lastIndexOf('flutter pub get --no-example'),
+        greaterThan(analyze),
+      );
+      expect(
+        calls.indexOf('flutter test'),
+        greaterThan(calls.lastIndexOf('flutter pub get --no-example')),
+      );
+      expect(calls, isNot(contains(contains('--platform chrome'))));
+      // First pub get: workspace resolution gone, only litertlm_dart
+      // overridden.
+      expect(overrides[0], isNot(contains('resolution:')));
       expect(overrides[1], contains('$runtimePackage:'));
       expect(overrides[1], isNot(contains('flutter_edge_ai:')));
-      expect(overrides[2], isNot(contains('resolution: workspace')));
-      // Second, in the publish commit's tree: core from it too, and no
-      // workspace resolution left in any of the three.
-      expect(overrides[3], isNot(contains('resolution: workspace')));
+      expect(overrides[2], isNot(contains('resolution:')));
+      // Second, in the publish commit's tree: its siblings too, and no
+      // workspace resolution left (a commented one included).
+      expect(overrides[3], isNot(contains('resolution:')));
       expect(overrides[4], contains('flutter_edge_ai:'));
       expect(overrides[4], contains('$runtimePackage:'));
-      expect(overrides[5], isNot(contains('resolution: workspace')));
-      expect(overrides[6], isNot(contains('resolution: workspace')));
+      expect(overrides[5], isNot(contains('resolution:')));
+      expect(overrides[6], isNot(contains('resolution:')));
+    });
+
+    test('browser suites run under dart2js and dart2wasm', () async {
+      browserSuite = true;
+      final result = await check();
+      expect(result.problems, isEmpty);
+      expect(
+        calls,
+        contains('flutter test --platform chrome test/web/b_test.dart'),
+      );
+      expect(
+        calls,
+        contains('flutter test --platform chrome --wasm test/web/b_test.dart'),
+      );
+      failing = {'--wasm': 1};
+      expect((await check()).problems.single, contains('--wasm failed'));
+    });
+
+    test('a lib at the publish commit that is not pub.dev\'s is a problem, '
+        'and its tests are not run', () async {
+      commitLib = 'another lib';
+      final result = await check();
+      expect(result.checked, isEmpty);
+      expect(result.problems.single, contains('a.dart differs'));
+      expect(calls, isNot(contains('flutter test')));
     });
 
     test('a failing analyze or test is a problem', () async {
@@ -275,12 +425,24 @@ void main() {
       expect(result.problems.single, contains('no commit on main'));
     });
 
-    test('no allowed adapter: nothing to check', () async {
+    test('no allowed version: nothing to check', () async {
       versions.removeLast();
       final result = await check();
       expect(result.checked, isEmpty);
       expect(result.problems, isEmpty);
       expect(calls, isEmpty);
+    });
+
+    test('an expected version pub.dev lists but does not show allowing it '
+        'is a problem', () async {
+      versions.last['pubspec'] = <String, Object?>{};
+      final result = await check(expected: {adapterPackage: '1.3.1'});
+      expect(result.problems.single, contains('nothing of it was checked'));
+      // Not listed yet (released together): no problem.
+      expect(
+        (await check(expected: {adapterPackage: '9.9.9'})).problems,
+        isEmpty,
+      );
     });
 
     test('pub.dev that cannot be read is a problem', () async {

@@ -157,9 +157,11 @@ silently do the other thing.
         "litertlm_dart <version>: ready to publish": nothing uncommitted, the
         pin on the workspace litertlm_dart and native build, every critical
         cell (adapter and speech) run ON THAT litertlm_dart, and every
-        published adapter that allows it resolving and analyzing its lib with
-        pub.dev's dependencies and passing its tests (from its publish commit,
-        with that commit's core) against it. Needs the network
+        published adapter and speech version that allows it resolving and
+        analyzing its lib with pub.dev's dependencies and passing its tests
+        (VM and browser, from its publish commit, with that commit's siblings)
+        against it. Needs the network; pass `--scratch ~/Work/.scratch/<dir>`
+        (the unpacked trees and builds are large)
 [ ] 10a  litertlm or speech published? → `(cd tool/model_registry && dart run
         bin/registry.dart pub-check)` must say pub_dev.yaml matches pub.dev
 [ ] 10b  after publishing: pub.dev actually SERVES the new versions (its API

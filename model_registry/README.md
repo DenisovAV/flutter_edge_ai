@@ -349,21 +349,28 @@ that allows it, without an adapter release, so it has its own check:
 ```sh
 dart run bin/registry.dart pin litertlm_dart
 dart run bin/registry.dart generate
-dart run bin/registry.dart release-check litertlm_dart   # needs the network
+dart run bin/registry.dart release-check litertlm_dart --scratch <dir>   # needs the network
 ```
 
 It refuses while anything under `model_registry/`, `tool/model_registry/` or
 `packages/litertlm_dart/` is uncommitted, a generated file is stale, the pin
 does not name the workspace `litertlm_dart` and its native build, or a
-critical cell (the adapter's and speech's) has no run recorded on that
-`litertlm_dart` (a run on the previous one does not count, even on the same
-native build). It then takes every adapter on pub.dev whose constraint allows
-the new `litertlm_dart`: `dart pub unpack`, the workspace `litertlm_dart` as an
-override, `flutter analyze lib` with pub.dev's other dependencies; then its
-tests from its publish commit (the oldest first-parent commit whose pubspec
-has that version), in that commit's adapter, core and `model_registry`, with
-the workspace `litertlm_dart` beside them, `flutter test`. Any failure, and
-any step that cannot run, is a reason not to publish.
+critical cell (the adapter's and speech's) has no run on that `litertlm_dart`:
+the run must record it (`evidence` does) and its commit must have it (a run on
+the previous one does not count, even on the same native build, and neither
+does a version typed into an older file). It then takes every version on
+pub.dev of `flutter_edge_ai_litertlm` and `flutter_edge_ai_speech` whose
+constraint allows the new `litertlm_dart`: `dart pub unpack`, the workspace
+`litertlm_dart` as an override, `flutter analyze lib` with pub.dev's other
+dependencies; then its tests from its publish commit (the oldest first-parent
+commit whose pubspec has that version, whose `lib/` must be byte for byte
+pub.dev's), in that commit's package, its siblings and `model_registry`, with
+the workspace `litertlm_dart` beside them: `flutter test`, and its browser
+suites under `--platform chrome` with and without `--wasm`. A pinned version
+that pub.dev lists and whose constraint allows the new `litertlm_dart` must be
+among those checked. Any failure, and any step that cannot run or runs past
+30 minutes, is a reason not to publish. The unpacked trees and builds go under
+`--scratch` (default the system temp directory): give it a disk with room.
 
 ```sh
 dart run bin/registry.dart pub-check

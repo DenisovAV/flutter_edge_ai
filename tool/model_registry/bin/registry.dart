@@ -40,6 +40,8 @@ import 'package:model_registry/pub_dev.dart';
 import 'package:model_registry/release.dart';
 import 'package:model_registry/site.dart';
 import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart';
+import 'package:yaml/yaml.dart';
 
 Future<void> main(List<String> args) async {
   try {
@@ -67,6 +69,8 @@ Future<void> _main(List<String> args) async {
     stderr.writeln(
       'usage: dart run bin/registry.dart check|generate|live [--registry <dir>]\n'
       '       dart run bin/registry.dart freeze|release-check|pin <package>\n'
+      '       dart run bin/registry.dart release-check litertlm_dart '
+      '[--scratch <dir>]\n'
       '       dart run bin/registry.dart pub-check\n'
       '       dart run bin/registry.dart evidence --device <device> '
       '[--log-url <url>] [--date <yyyy-mm-dd>] [--allow-dirty] <log>...',
@@ -142,7 +146,16 @@ Future<void> _main(List<String> args) async {
   if (command == 'release-check' &&
       args.length > 1 &&
       args[1] == runtimePackage) {
-    exit(await _releaseCheckRuntime(registry, repoRoot, site, critical, stale));
+    exit(
+      await _releaseCheckRuntime(
+        registry,
+        repoRoot,
+        site,
+        critical,
+        stale,
+        scratch: option('--scratch'),
+      ),
+    );
   }
   if (command == 'freeze' || command == 'release-check') {
     final package = args.length > 1 && !args[1].startsWith('--')
@@ -324,7 +337,13 @@ int _evidence(
     date: date,
     device: device,
     commit: git(['rev-parse', 'HEAD']),
-    packages: site.versions,
+    // litertlm_dart too: `release-check litertlm_dart` counts only runs on
+    // the version it releases, checked against the run's commit.
+    packages: {
+      ...site.versions,
+      if (workspaceLitertlmDart(repoRoot)?.version case final v?)
+        runtimePackage: v,
+    },
     native: nativeKey(repoRoot, host, site.versions),
     logSha256: sha256Hex(bytes),
     logUrl: option('--log-url'),
@@ -365,8 +384,9 @@ Future<int> _releaseCheckRuntime(
   String repoRoot,
   SiteInputs site,
   List<CriticalCell> critical,
-  int stale,
-) async {
+  int stale, {
+  String? scratch,
+}) async {
   final ws = workspaceLitertlmDart(repoRoot);
   if (ws == null) {
     stderr.writeln('the workspace has no packages/$runtimePackage');
@@ -391,6 +411,7 @@ Future<int> _releaseCheckRuntime(
           '(${pin.nativeRelease}), not $version (${ws.tag}): run `dart run '
           'bin/registry.dart pin $runtimePackage`, then generate',
     for (final c in runtimeUnverified(
+      runtimeAt: (commit) => _runtimeAt(repoRoot, commit),
       evidence: site.evidence,
       natives: site.natives,
       shipped: site.shipped,
@@ -401,18 +422,31 @@ Future<int> _releaseCheckRuntime(
           '$runtimePackage $version and the native build pub.dev bundles '
           '(${c.what})',
   ];
-  final compat = await publishedAdapterCompat(
+  // A pinned consumer that pub.dev lists and whose workspace constraint (at
+  // its pinned version) allows this litertlm_dart must be checked: pub.dev
+  // data that hides it is a reason, not an empty pass.
+  final expected = <String, String>{
+    for (final c in runtimeConsumers)
+      if (pin?.packages[c.package] case final pinned?)
+        if (_workspaceAllows(repoRoot, c.package, pinned, version))
+          c.package: pinned,
+  };
+  final scratchDir = scratch == null
+      ? Directory.systemTemp
+      : (Directory(scratch)..createSync(recursive: true));
+  final compat = await publishedConsumerCompat(
     repoRoot: repoRoot,
     runtimeVersion: version,
-    scratch: Directory.systemTemp,
+    scratch: scratchDir,
+    expected: expected,
   );
   reasons.addAll(compat.problems);
   stdout.writeln(
-    compat.checked.isEmpty && compat.problems.isEmpty
-        ? 'no published $adapterPackage allows $runtimePackage $version: '
-              'only the workspace adapter will use it'
-        : 'published $adapterPackage checked against $runtimePackage '
-              '$version: ${compat.checked.join(', ')}',
+    compat.checked.isEmpty
+        ? 'no published package that allows $runtimePackage $version was '
+              'checked against it'
+        : 'checked against $runtimePackage $version: '
+              '${compat.checked.join(', ')}',
   );
   if (reasons.isEmpty) {
     stdout.writeln('$runtimePackage $version: ready to publish');
@@ -424,6 +458,37 @@ Future<int> _releaseCheckRuntime(
   );
   return 1;
 }
+
+/// Whether packages/[package] in the workspace is at [version] and its
+/// litertlm_dart constraint allows [runtime].
+bool _workspaceAllows(
+  String repoRoot,
+  String package,
+  String version,
+  String runtime,
+) {
+  final file = File(p.join(repoRoot, 'packages', package, 'pubspec.yaml'));
+  if (!file.existsSync()) return false;
+  final yaml = loadYaml(file.readAsStringSync()) as Map;
+  if ('${yaml['version']}' != version) return false;
+  return litertlmDartConstraint(yaml)?.allows(Version.parse(runtime)) ?? false;
+}
+
+/// The litertlm_dart version at [commit], from its pubspec; null when git
+/// cannot say.
+final _runtimeAtCache = <String, String?>{};
+String? _runtimeAt(String repoRoot, String commit) =>
+    _runtimeAtCache.putIfAbsent(commit, () {
+      final show = Process.runSync('git', [
+        'show',
+        '$commit:packages/$runtimePackage/pubspec.yaml',
+      ], workingDirectory: repoRoot);
+      if (show.exitCode != 0) return null;
+      return RegExp(
+        r'^version:\s*(\S+)',
+        multiLine: true,
+      ).firstMatch('${show.stdout}')?.group(1);
+    });
 
 bool _sameArchives(Map<String, String> a, Map<String, String> b) =>
     a.length == b.length && a.entries.every((e) => b[e.key] == e.value);

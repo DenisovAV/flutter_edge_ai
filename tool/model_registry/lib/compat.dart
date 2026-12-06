@@ -1,12 +1,15 @@
 // What `release-check litertlm_dart` asks before a litertlm_dart is
-// published alone: does every flutter_edge_ai_litertlm on pub.dev whose
-// constraint allows it still resolve, analyze and pass its tests against it?
-// From adapter 1.23.1 (`^0.20.1+1`) a published adapter takes every later
-// 0.20.x, and it reads litertlm_dart's internal libraries, so a release that
-// breaks it breaks every app on it (only a retraction within 7 days undoes a
-// publish). The adapter's archive ships no tests: they come from the commit
-// that first set that version on main, its publish commit.
+// published alone: does every published package that depends on it
+// (flutter_edge_ai_litertlm, flutter_edge_ai_speech) and whose constraint
+// allows it still resolve, analyze and pass its tests against it? From
+// adapter 1.23.1 (`^0.20.1+1`) a published adapter takes every later 0.20.x,
+// speech takes every 0.20.1+N, and both read litertlm_dart's libraries, so a
+// release that breaks one breaks every app on it (only a retraction within 7
+// days undoes a publish). The archives ship no tests: they come from the
+// commit that first set that version on main (its publish commit), whose
+// lib/ must be byte for byte what pub.dev serves.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,7 +19,7 @@ import 'package:pub_semver/pub_semver.dart';
 import 'pub_dev.dart';
 
 /// Runs [executable] with [arguments] in [workingDirectory]. Tests pass a
-/// fake; the default is [Process.run].
+/// fake; the default is [runWithTimeout].
 typedef CompatRunner =
     Future<ProcessResult> Function(
       String executable,
@@ -24,15 +27,56 @@ typedef CompatRunner =
       String workingDirectory,
     );
 
-Future<ProcessResult> _processRun(
+/// [Process.start] with a deadline: past [timeout] the process is killed and
+/// the result is exit code 124 with what it printed so far, never a hang.
+Future<ProcessResult> runWithTimeout(
   String executable,
   List<String> arguments,
-  String workingDirectory,
-) => Process.run(executable, arguments, workingDirectory: workingDirectory);
+  String workingDirectory, {
+  Duration timeout = const Duration(minutes: 30),
+}) async {
+  final process = await Process.start(
+    executable,
+    arguments,
+    workingDirectory: workingDirectory,
+  );
+  final out = StringBuffer();
+  final err = StringBuffer();
+  final reading = [
+    process.stdout.transform(utf8.decoder).forEach(out.write),
+    process.stderr.transform(utf8.decoder).forEach(err.write),
+  ];
+  int code;
+  try {
+    code = await process.exitCode.timeout(timeout);
+  } on TimeoutException {
+    process.kill();
+    code = 124;
+    err.write('\ntimed out after $timeout: $executable killed');
+  }
+  await Future.wait(
+    reading,
+  ).timeout(const Duration(seconds: 10), onTimeout: () => const []);
+  return ProcessResult(process.pid, code, '$out', '$err');
+}
 
-/// The published adapter versions (not retracted) whose litertlm_dart
-/// constraint allows [runtime], from pub.dev's package JSON [packageJson].
-List<String> adaptersAllowing(
+/// A published package that depends on litertlm_dart, and the packages of
+/// this repository its tests need beside it at its publish commit (taken
+/// from that commit and put in as path overrides).
+typedef RuntimeConsumer = ({String package, List<String> siblings});
+
+/// The published packages a litertlm_dart release reaches.
+const runtimeConsumers = <RuntimeConsumer>[
+  (package: adapterPackage, siblings: ['flutter_edge_ai']),
+  (
+    package: 'flutter_edge_ai_speech',
+    siblings: ['flutter_edge_ai', adapterPackage],
+  ),
+];
+
+/// The versions in pub.dev's package JSON [packageJson] (not retracted)
+/// whose litertlm_dart constraint allows [runtime].
+List<String> versionsAllowing(
   Map<String, Object?> packageJson,
   Version runtime,
 ) => [
@@ -45,47 +89,68 @@ List<String> adaptersAllowing(
         v['version']! as String,
 ];
 
-/// The result of [publishedAdapterCompat]: the adapter versions checked and
-/// what failed (empty when every one passed).
+/// The result of [publishedConsumerCompat]: the `package version` pairs
+/// checked and what failed (empty when every one passed).
 typedef CompatResult = ({List<String> checked, List<String> problems});
 
-/// Resolves, analyzes and tests every adapter on pub.dev that allows the
-/// workspace's committed litertlm_dart ([runtimeVersion]) against it, in a
-/// fresh directory under [scratch] that is deleted afterwards. A step that
-/// cannot run (network, git, a missing publish commit) is a problem, never a
-/// pass.
-Future<CompatResult> publishedAdapterCompat({
+/// Resolves, analyzes and tests every version on pub.dev of each of
+/// [consumers] whose constraint allows the workspace's committed
+/// litertlm_dart ([runtimeVersion]), against it, in a directory under
+/// [scratch] deleted afterwards. [expected] names versions (package →
+/// version) that must be among them when pub.dev lists them, so data that
+/// hides one (a changed JSON shape) is a problem, not an empty pass. A step
+/// that cannot run (network, git, a missing publish commit) is a problem,
+/// never a pass.
+Future<CompatResult> publishedConsumerCompat({
   required String repoRoot,
   required String runtimeVersion,
   required Directory scratch,
+  List<RuntimeConsumer> consumers = runtimeConsumers,
+  Map<String, String> expected = const {},
   Uri? base,
-  CompatRunner run = _processRun,
+  CompatRunner run = runWithTimeout,
   String flutter = 'flutter',
   String dart = 'dart',
   String git = 'git',
   Duration timeout = const Duration(minutes: 2),
 }) async {
   final problems = <String>[];
-  final List<String> versions;
-  try {
-    versions = adaptersAllowing(
-      await _getJson(
+  final checked = <String>[];
+  final runtime = Version.parse(runtimeVersion);
+  final todo = <(RuntimeConsumer, String)>[];
+  for (final consumer in consumers) {
+    final Map<String, Object?> json;
+    try {
+      json = await _getJson(
         (base ?? Uri.parse('https://pub.dev')).resolve(
-          '/api/packages/$adapterPackage',
+          '/api/packages/${consumer.package}',
         ),
         timeout,
-      ),
-      Version.parse(runtimeVersion),
-    );
-  } on Object catch (e) {
-    return (
-      checked: const <String>[],
-      problems: ['pub.dev could not be read for $adapterPackage: $e'],
-    );
+      );
+    } on Object catch (e) {
+      problems.add('pub.dev could not be read for ${consumer.package}: $e');
+      continue;
+    }
+    final allowing = versionsAllowing(json, runtime);
+    final listed = {
+      for (final v in (json['versions'] as List?) ?? const [])
+        if (v is Map) v['version'],
+    };
+    if (expected[consumer.package] case final want?
+        when listed.contains(want) && !allowing.contains(want)) {
+      problems.add(
+        '${consumer.package} $want is on pub.dev and its workspace '
+        'constraint allows $runtimePackage $runtimeVersion, but pub.dev\'s '
+        'data does not: nothing of it was checked',
+      );
+    }
+    for (final version in allowing) {
+      todo.add((consumer, version));
+    }
   }
-  if (versions.isEmpty) return (checked: const <String>[], problems: problems);
+  if (todo.isEmpty) return (checked: checked, problems: problems);
 
-  final work = scratch.createTempSync('adapter_compat_');
+  final work = scratch.createTempSync('runtime_compat_');
   try {
     Future<bool> step(String what, String exe, List<String> args, String cwd) =>
         _step(run, problems, what, exe, args, cwd);
@@ -93,137 +158,158 @@ Future<CompatResult> publishedAdapterCompat({
     // The committed litertlm_dart, outside the workspace: a path dependency
     // on a member with `resolution: workspace` does not resolve.
     final runtimeTar = p.join(work.path, 'runtime.tar');
-    if (!await step('git archive of litertlm_dart', git, [
-      'archive',
-      '--format=tar',
-      '-o',
-      runtimeTar,
-      'HEAD',
-      'packages/$runtimePackage',
-    ], repoRoot)) {
-      return (checked: const <String>[], problems: problems);
-    }
     final runtimeDir = p.join(work.path, 'runtime');
     Directory(runtimeDir).createSync();
-    if (!await step('unpacking litertlm_dart', 'tar', [
-      '-xf',
-      runtimeTar,
-      '-C',
-      runtimeDir,
-    ], work.path)) {
-      return (checked: const <String>[], problems: problems);
+    if (!await step('git archive of $runtimePackage', git, [
+          'archive',
+          '--format=tar',
+          '-o',
+          runtimeTar,
+          'HEAD',
+          'packages/$runtimePackage',
+        ], repoRoot) ||
+        !await step('unpacking $runtimePackage', 'tar', [
+          '-xf',
+          runtimeTar,
+          '-C',
+          runtimeDir,
+        ], work.path)) {
+      return (checked: checked, problems: problems);
     }
     final runtimePackageDir = p.join(runtimeDir, 'packages', runtimePackage);
     _dropWorkspaceResolution(File(p.join(runtimePackageDir, 'pubspec.yaml')));
 
-    final checked = <String>[];
-    for (final version in versions) {
-      final label =
-          '$adapterPackage $version against $runtimePackage '
-          '$runtimeVersion';
+    String override(String package, String path) =>
+        '  $package:\n    path: ${jsonEncode(path)}\n';
+
+    for (final (consumer, version) in todo) {
+      final package = consumer.package;
+      final label = '$package $version against $runtimePackage $runtimeVersion';
       final before = problems.length;
+      final unpackTo = p.join(work.path, 'pub-$package');
+      Directory(unpackTo).createSync(recursive: true);
       if (!await step('$label: dart pub unpack', dart, [
         'pub',
         'unpack',
-        '$adapterPackage@$version',
+        '$package@$version',
         '--no-resolve',
-        '--output=${work.path}',
+        '--output=$unpackTo',
       ], work.path)) {
         continue;
       }
-      final adapterDir = p.join(work.path, '$adapterPackage-$version');
-      // The published pubspec keeps the workspace's `resolution: workspace`.
-      _dropWorkspaceResolution(File(p.join(adapterDir, 'pubspec.yaml')));
-      final overrides = File(p.join(adapterDir, 'pubspec_overrides.yaml'));
-      String override(String package, String path) =>
-          '  $package:\n    path: ${jsonEncode(path)}\n';
-      // 1. The published lib, its dependencies from pub.dev, against the
-      // workspace litertlm_dart: what an app on that adapter compiles.
-      overrides.writeAsStringSync(
-        'dependency_overrides:\n${override(runtimePackage, runtimePackageDir)}',
+      // `--no-example` throughout: an example/ resolves its own siblings by
+      // path. 1. The published lib, its other dependencies from pub.dev, against
+      // the workspace litertlm_dart: what an app on it compiles.
+      final published = p.join(unpackTo, '$package-$version');
+      _dropWorkspaceResolution(File(p.join(published, 'pubspec.yaml')));
+      File(p.join(published, 'pubspec_overrides.yaml')).writeAsStringSync(
+        'dependency_overrides:\n'
+        '${override(runtimePackage, runtimePackageDir)}',
       );
       if (!await step('$label: flutter pub get', flutter, [
             'pub',
             'get',
-          ], adapterDir) ||
+            '--no-example',
+          ], published) ||
           !await step('$label: flutter analyze lib', flutter, [
             'analyze',
             '--no-fatal-infos',
             'lib',
-          ], adapterDir)) {
+          ], published)) {
         continue;
       }
-      // 2. Its tests, run where they were written: the adapter, core and
-      // model_registry of its publish commit (the tests read core's example
-      // assets, the registry and litertlm_dart's sources by relative path,
-      // and may use core not yet on pub.dev), with the workspace
-      // litertlm_dart beside them.
-      final commit = await publishCommit(run, git, repoRoot, version);
+      // 2. Its tests, where they were written: its publish commit's package
+      // (whose lib/ must be pub.dev's), its siblings and model_registry
+      // (the tests read them by relative path, and may use core not yet on
+      // pub.dev), with the workspace litertlm_dart beside them.
+      final commit = await publishCommit(run, git, repoRoot, package, version);
       if (commit == null) {
         problems.add(
           '$label: no commit on main sets version $version in '
-          'packages/$adapterPackage/pubspec.yaml, so its tests cannot be run',
+          'packages/$package/pubspec.yaml, so its tests cannot be run',
         );
         continue;
       }
-      final atCommit = p.join(work.path, 'at-$version');
-      final atCommitTar = '$atCommit.tar';
+      final atCommit = p.join(work.path, 'at-$package-$version');
       Directory(atCommit).createSync();
       if (!await step('$label: git archive at $commit', git, [
             'archive',
             '--format=tar',
             '-o',
-            atCommitTar,
+            '$atCommit.tar',
             commit,
-            'packages/$adapterPackage',
-            'packages/flutter_edge_ai',
+            'packages/$package',
+            for (final s in consumer.siblings) 'packages/$s',
             'model_registry',
           ], repoRoot) ||
           !await step('$label: unpacking $commit', 'tar', [
             '-xf',
-            atCommitTar,
+            '$atCommit.tar',
             '-C',
             atCommit,
           ], work.path) ||
-          !await step('$label: the workspace litertlm_dart beside it', 'tar', [
-            '-xf',
-            runtimeTar,
-            '-C',
-            atCommit,
-          ], work.path)) {
+          !await step(
+            '$label: the workspace $runtimePackage beside it',
+            'tar',
+            ['-xf', runtimeTar, '-C', atCommit],
+            work.path,
+          )) {
         continue;
       }
       final packages = p.join(atCommit, 'packages');
-      final testedAdapter = p.join(packages, adapterPackage);
-      if (!Directory(p.join(testedAdapter, 'test')).existsSync() ||
-          !Directory(p.join(packages, 'flutter_edge_ai')).existsSync()) {
-        problems.add('$label: no test/ or core at $commit');
+      final tested = p.join(packages, package);
+      final differs = libDifference(
+        p.join(published, 'lib'),
+        p.join(tested, 'lib'),
+      );
+      if (differs != null) {
+        problems.add(
+          '$label: lib/ at $commit is not what pub.dev serves ($differs), so '
+          'its tests there would not test the published code',
+        );
         continue;
       }
-      for (final package in [
-        adapterPackage,
-        'flutter_edge_ai',
-        runtimePackage,
-      ]) {
-        _dropWorkspaceResolution(
-          File(p.join(packages, package, 'pubspec.yaml')),
-        );
+      if (!Directory(p.join(tested, 'test')).existsSync()) {
+        problems.add('$label: no test/ at $commit');
+        continue;
       }
-      File(p.join(testedAdapter, 'pubspec_overrides.yaml')).writeAsStringSync(
+      for (final s in [package, ...consumer.siblings, runtimePackage]) {
+        _dropWorkspaceResolution(File(p.join(packages, s, 'pubspec.yaml')));
+      }
+      File(p.join(tested, 'pubspec_overrides.yaml')).writeAsStringSync(
         'dependency_overrides:\n'
         '${override(runtimePackage, p.join(packages, runtimePackage))}'
-        '${override('flutter_edge_ai', p.join(packages, 'flutter_edge_ai'))}',
+        '${[for (final s in consumer.siblings) override(s, p.join(packages, s))].join()}',
       );
-      if (await step('$label: flutter pub get at $commit', flutter, [
+      if (!await step('$label: flutter pub get at $commit', flutter, [
             'pub',
             'get',
-          ], testedAdapter) &&
-          await step('$label: flutter test', flutter, [
-            'test',
-          ], testedAdapter) &&
-          problems.length == before) {
-        checked.add(version);
+            '--no-example',
+          ], tested) ||
+          !await step('$label: flutter test', flutter, ['test'], tested)) {
+        continue;
       }
+      // Its browser suites, under dart2js and dart2wasm, as
+      // tool/test_all.sh runs them: `flutter test` alone skips them.
+      final browser = browserTestFiles(Directory(p.join(tested, 'test')));
+      if (browser.isNotEmpty) {
+        final files = [for (final f in browser) p.relative(f, from: tested)];
+        if (!await step('$label: flutter test --platform chrome', flutter, [
+              'test',
+              '--platform',
+              'chrome',
+              ...files,
+            ], tested) ||
+            !await step(
+              '$label: flutter test --platform chrome --wasm',
+              flutter,
+              ['test', '--platform', 'chrome', '--wasm', ...files],
+              tested,
+            )) {
+          continue;
+        }
+      }
+      if (problems.length == before) checked.add('$package $version');
     }
     return (checked: checked, problems: problems);
   } finally {
@@ -231,16 +317,54 @@ Future<CompatResult> publishedAdapterCompat({
   }
 }
 
-/// The oldest commit on HEAD's first-parent history whose adapter pubspec
-/// says `version: [version]`: the commit it was published from. Null when
-/// none does or git cannot answer.
+/// The test files under [test] marked `@TestOn('browser')` or
+/// `@TestOn('chrome')`, as tool/test_all.sh finds them.
+List<String> browserTestFiles(Directory test) => [
+  for (final f in test.listSync(recursive: true).whereType<File>())
+    if (f.path.endsWith('_test.dart') &&
+        RegExp(r"@TestOn\('(browser|chrome)'\)").hasMatch(f.readAsStringSync()))
+      f.path,
+]..sort();
+
+/// Null when the two lib/ trees hold the same files with the same bytes,
+/// else the first difference found.
+String? libDifference(String a, String b) {
+  Map<String, File> files(String root) => {
+    if (Directory(root).existsSync())
+      for (final f in Directory(
+        root,
+      ).listSync(recursive: true).whereType<File>())
+        p.relative(f.path, from: root): f,
+  };
+  final left = files(a);
+  final right = files(b);
+  if (left.isEmpty && right.isEmpty) return 'no lib/ on either side';
+  for (final name in {...left.keys, ...right.keys}.toList()..sort()) {
+    final x = left[name];
+    final y = right[name];
+    if (x == null || y == null) return '$name only on one side';
+    final bx = x.readAsBytesSync();
+    final by = y.readAsBytesSync();
+    if (bx.length != by.length) return '$name differs';
+    for (var i = 0; i < bx.length; i++) {
+      if (bx[i] != by[i]) return '$name differs';
+    }
+  }
+  return null;
+}
+
+/// The oldest commit on HEAD's first-parent history whose
+/// packages/[package]/pubspec.yaml says `version: [version]`: the commit it
+/// was published from (the caller checks its lib/ against pub.dev's). Null
+/// when none does or git cannot answer.
 Future<String?> publishCommit(
   CompatRunner run,
   String git,
   String repoRoot,
+  String package,
   String version,
 ) async {
-  final pubspec = 'packages/$adapterPackage/pubspec.yaml';
+  final pubspec = 'packages/$package/pubspec.yaml';
   final ProcessResult log;
   try {
     log = await run(git, [
@@ -297,13 +421,12 @@ Future<bool> _step(
   return false;
 }
 
+/// Drops `resolution: workspace` (with or without a comment after it).
 void _dropWorkspaceResolution(File pubspec) {
   if (!pubspec.existsSync()) return;
+  final resolution = RegExp(r'^resolution:\s*workspace\b');
   pubspec.writeAsStringSync(
-    pubspec
-        .readAsLinesSync()
-        .where((l) => l.trim() != 'resolution: workspace')
-        .join('\n'),
+    '${pubspec.readAsLinesSync().where((l) => !resolution.hasMatch(l.trim())).join('\n')}\n',
   );
 }
 

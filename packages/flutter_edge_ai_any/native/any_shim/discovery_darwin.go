@@ -212,12 +212,14 @@ static void any_dnssd_op_run(void *p) {
 	switch (o->kind) {
 	case ANY_EV_REGISTER:
 		// Interface 0 (every interface), no P2P, empty TXT, and never a
-		// renamed instance: the instance is the peer id.
+		// renamed instance: the instance is the peer id. The domain is
+		// the caller's ("local."): NULL would add the wide-area domains
+		// the host is configured for.
 		o->err = DNSServiceRegister(&o->ref, kDNSServiceFlagsNoAutoRename, 0, o->name, o->type,
-			NULL, NULL, htons(o->port), 0, NULL, any_dnssd_register_cb, o->c);
+			o->domain, NULL, htons(o->port), 0, NULL, any_dnssd_register_cb, o->c);
 		break;
 	case ANY_EV_BROWSE:
-		o->err = DNSServiceBrowse(&o->ref, 0, 0, o->type, NULL, any_dnssd_browse_cb, o->c);
+		o->err = DNSServiceBrowse(&o->ref, 0, 0, o->type, o->domain, any_dnssd_browse_cb, o->c);
 		break;
 	case ANY_EV_RESOLVE:
 		o->err = DNSServiceResolve(&o->ref, 0, o->ifindex, o->name, o->type, o->domain,
@@ -291,6 +293,10 @@ import (
 )
 
 const defaultServiceType = "_any._tcp"
+
+// dnssdDomain is the only domain registered, browsed and resolved in:
+// link-local multicast DNS, never a wide-area (unicast) DNS-SD domain.
+const dnssdDomain = "local."
 
 // dns_sd error codes this driver tells apart (dns_sd.h).
 const (
@@ -536,6 +542,9 @@ func (e *evq) start(kind int, name, typ, domain, host string, port int, ifIndex 
 			C.free(unsafe.Pointer(p))
 		}
 	}()
+	if startObserver != nil {
+		startObserver(kind, domain)
+	}
 	e.nextId++
 	id := e.nextId
 	var r dnssdRef
@@ -611,6 +620,9 @@ func (e *evq) next(ctx context.Context) (dnssdEvent, bool) {
 // evqWakeDelay delays the wake closure (tests widen the race with it).
 var evqWakeDelay time.Duration
 
+// startObserver, when set (tests), sees each ref's kind and domain.
+var startObserver func(kind int, domain string)
+
 // dnssdLive counts the refs and event queues not yet released, across
 // every driver call (tests check both return to zero after a cancel).
 var dnssdLive struct {
@@ -679,7 +691,7 @@ func registerOnce(ctx context.Context, a sdkp2p.Announcement) error {
 		return err
 	}
 	defer q.close()
-	if _, code := q.start(evRegister, a.PeerId, a.ServiceType, "", "", a.Port, 0); code != 0 {
+	if _, code := q.start(evRegister, a.PeerId, a.ServiceType, dnssdDomain, "", a.Port, 0); code != 0 {
 		return newDnssdError(code, "register", a.ServiceType)
 	}
 	for {
@@ -725,7 +737,7 @@ func (d *dnssdDriver) Browse(ctx context.Context, serviceType string, found func
 		return err
 	}
 	defer q.close()
-	browseId, code := q.start(evBrowse, "", serviceType, "", "", 0, 0)
+	browseId, code := q.start(evBrowse, "", serviceType, dnssdDomain, "", 0, 0)
 	if code != 0 {
 		err := newDnssdError(code, "browse", serviceType)
 		noteDriverError(err)
@@ -776,7 +788,7 @@ func (b *browser) add(k peerKey) {
 	}
 	s := &sighting{ips: map[string]bool{}}
 	b.sightings[k] = s
-	id, code := b.q.start(evResolve, k.name, b.typ, "local.", "", 0, k.ifIndex)
+	id, code := b.q.start(evResolve, k.name, b.typ, dnssdDomain, "", 0, k.ifIndex)
 	if code != 0 {
 		noteDriverError(newDnssdError(code, "resolve", b.typ))
 		return
@@ -976,11 +988,11 @@ func probeType(ctx context.Context, port int, typ string) probeResult {
 	fail := func(code int32, op string) probeResult {
 		return probeResult{p: possibilityFor(code), err: newDnssdError(code, op, typ)}
 	}
-	regId, code := q.start(evRegister, name, typ, "", "", port, 0)
+	regId, code := q.start(evRegister, name, typ, dnssdDomain, "", port, 0)
 	if code != 0 {
 		return fail(code, "register")
 	}
-	browseId, code := q.start(evBrowse, "", typ, "", "", 0, 0)
+	browseId, code := q.start(evBrowse, "", typ, dnssdDomain, "", 0, 0)
 	if code != 0 {
 		return fail(code, "browse")
 	}

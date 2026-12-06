@@ -592,3 +592,42 @@ func TestEvqCloseRacesCancel(t *testing.T) {
 		t.Fatalf("%d event queues left", dnssdLive.queues.Load())
 	}
 }
+
+// Every register, browse and resolve names the "local." domain: a NULL
+// domain would reach the wide-area DNS-SD domains the host is configured
+// for. Runs with or without mDNSResponder (only the arguments are seen).
+func TestDnssdOnlyLocalDomain(t *testing.T) {
+	var mu sync.Mutex
+	seen := map[int][]string{}
+	startObserver = func(kind int, domain string) {
+		mu.Lock()
+		seen[kind] = append(seen[kind], domain)
+		mu.Unlock()
+	}
+	defer func() { startObserver = nil }()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	typ := randomServiceType()
+	_ = registerOnce(ctx, sdkp2p.Announcement{PeerId: "PeerDom", Port: 41270, ServiceType: typ})
+	_ = (&dnssdDriver{}).Browse(ctx, typ, func(sdkp2p.DiscoveredPeer) {}, func(string) {})
+	_ = probeType(ctx, 41270, typ)
+	q, err := newEvq(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &browser{q: q, typ: typ, sightings: map[peerKey]*sighting{}, byRef: map[uint64]peerKey{}, reported: map[string]string{}}
+	b.add(peerKey{"PeerDom", 0})
+	q.close()
+	mu.Lock()
+	defer mu.Unlock()
+	for _, kind := range []int{evRegister, evBrowse, evResolve} {
+		if len(seen[kind]) == 0 {
+			t.Fatalf("kind %d never started: %v", kind, seen)
+		}
+		for _, d := range seen[kind] {
+			if d != "local." {
+				t.Fatalf("kind %d started in domain %q, want local.: %v", kind, d, seen)
+			}
+		}
+	}
+}

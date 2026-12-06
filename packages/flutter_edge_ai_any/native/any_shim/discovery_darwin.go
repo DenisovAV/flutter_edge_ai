@@ -50,9 +50,9 @@ typedef struct any_dnssd_ev {
 } any_dnssd_ev;
 
 // One per Go call: the events of every ref it started, in arrival order,
-// at most max of them; a callback finding it full drops its event and
-// counts it (dropped), never waiting: it runs on the dispatch queue every
-// ref of the process shares.
+// at most max of them; a callback finding it full, or failing to allocate
+// its event, drops the event and counts it (dropped), never waiting: it
+// runs on the dispatch queue every ref of the process shares.
 typedef struct {
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
@@ -111,20 +111,21 @@ static void any_dnssd_evq_free(any_dnssd_evq *q) {
 	free(q);
 }
 
-// An event that cannot be allocated is dropped: the next one of the same
-// ref, or the session's restart, brings the state back. One that finds the
-// queue full is dropped and counted: the reader restarts its session.
+// An event that could not be allocated (e NULL) or finds the queue full
+// is dropped and counted, and the reader woken: it sees the count and
+// ends its call (the SDK restarts the session).
 static void any_dnssd_push(any_dnssd_ctx *c, any_dnssd_ev *e) {
-	if (e == NULL) return;
-	e->id = c->id;
 	any_dnssd_evq *q = c->q;
 	pthread_mutex_lock(&q->mu);
-	if (q->len >= q->max) {
+	if (e == NULL || q->len >= q->max) {
 		q->dropped++;
+		q->woken = 1;
+		pthread_cond_signal(&q->cv);
 		pthread_mutex_unlock(&q->mu);
 		any_dnssd_ev_free(e);
 		return;
 	}
+	e->id = c->id;
 	q->len++;
 	if (q->tail == NULL) q->head = e; else q->tail->next = e;
 	q->tail = e;
@@ -159,11 +160,15 @@ static uint64_t any_dnssd_evq_dropped(any_dnssd_evq *q) {
 	return n;
 }
 
-// Tests: queues an empty event of kind under id, as a callback would.
+// Tests: queues an empty event of kind under id, as a callback would;
+// kind 0 is a callback whose event could not be allocated.
 static void any_dnssd_inject(any_dnssd_evq *q, uint64_t id, int kind) {
 	any_dnssd_ctx c = {q, id};
-	any_dnssd_ev *e = calloc(1, sizeof(*e));
-	if (e != NULL) e->kind = kind;
+	any_dnssd_ev *e = NULL;
+	if (kind != 0) {
+		e = calloc(1, sizeof(*e));
+		if (e != NULL) e->kind = kind;
+	}
 	any_dnssd_push(&c, e);
 }
 
@@ -196,7 +201,7 @@ static void DNSSD_API any_dnssd_browse_cb(DNSServiceRef ref, DNSServiceFlags fla
 	any_dnssd_ev *e = any_dnssd_ev_new(ANY_EV_BROWSE, flags, ifindex, err);
 	if (e != NULL && name != NULL && (e->name = strdup(name)) == NULL) {
 		any_dnssd_ev_free(e);
-		return;
+		e = NULL; // counted as dropped
 	}
 	any_dnssd_push(ctx, e);
 }
@@ -208,7 +213,7 @@ static void DNSSD_API any_dnssd_resolve_cb(DNSServiceRef ref, DNSServiceFlags fl
 	any_dnssd_ev *e = any_dnssd_ev_new(ANY_EV_RESOLVE, flags, ifindex, err);
 	if (e != NULL && host != NULL && (e->host = strdup(host)) == NULL) {
 		any_dnssd_ev_free(e);
-		return;
+		e = NULL; // counted as dropped
 	}
 	if (e != NULL) e->port = ntohs(port);
 	any_dnssd_push(ctx, e);
@@ -684,8 +689,18 @@ func (e *evq) wakeAfter(d time.Duration) {
 	})
 }
 
-// droppedEvents is how many events a full queue has dropped so far.
+// droppedEvents is how many events the queue has dropped so far (full,
+// or not allocated).
 func (e *evq) droppedEvents() uint64 { return uint64(C.any_dnssd_evq_dropped(e.q)) }
+
+// dropError is the error ending a call whose queue dropped an event, nil
+// while it has dropped none.
+func (e *evq) dropError(op, typ string) error {
+	if n := e.droppedEvents(); n > 0 {
+		return fmt.Errorf("dns_sd %s %s: %d events dropped (the event queue was full or out of memory)", op, typ, n)
+	}
+	return nil
+}
 
 // inject queues an empty event of kind under id (tests).
 func (e *evq) inject(id uint64, kind int) { C.any_dnssd_inject(e.q, C.uint64_t(id), C.int(kind)) }
@@ -834,13 +849,23 @@ func registerOnce(ctx context.Context, a sdkp2p.Announcement) error {
 	if _, code := q.start(evRegister, a.PeerId, a.ServiceType, dnssdDomain, "", a.Port, 0); code != 0 {
 		return newDnssdError(code, "register", a.ServiceType)
 	}
+	return readRegister(ctx, q, a.ServiceType)
+}
+
+// readRegister reads a registration's events until ctx is done (nil), an
+// error, or a dropped event (it may have been a NameConflict: the error
+// ends the registration and the SDK restarts the session).
+func readRegister(ctx context.Context, q *evq, typ string) error {
 	for {
 		ev, ok := q.next(ctx)
 		if !ok {
 			return nil
 		}
+		if err := q.dropError("register", typ); err != nil {
+			return err
+		}
 		if ev.err != dnssdNoError {
-			return newDnssdError(ev.err, "register", a.ServiceType)
+			return newDnssdError(ev.err, "register", typ)
 		}
 		if ev.flags&dnssdFlagAdd != 0 {
 			clearDriverError()
@@ -901,18 +926,17 @@ func (b *browser) run(ctx context.Context, q *evq, browseId uint64, selfId func(
 		if !ok {
 			return nil
 		}
+		if err := q.dropError("browse", b.typ); err != nil {
+			// An add or remove may be among them: start again from a
+			// fresh browse (the SDK restarts the session).
+			noteDriverError(err)
+			return err
+		}
 		if ev.woken {
 			if err := b.onWake(); err != nil {
 				return err
 			}
 			continue
-		}
-		if n := q.droppedEvents(); n > 0 {
-			// An add or remove may be among them: start again from a
-			// fresh browse (the SDK restarts the session).
-			err := fmt.Errorf("dns_sd browse %s: %d events dropped, the event queue was full", b.typ, n)
-			noteDriverError(err)
-			return err
 		}
 		if ev.id != b.browseId {
 			b.onRefEvent(ev)
@@ -1303,7 +1327,7 @@ func dnssdProbe(ctx context.Context, port int) sdkp2p.Possibility {
 // error behind it, if any.
 type probeResult struct {
 	p   sdkp2p.Possibility
-	err *dnssdError
+	err error // a *dnssdError, or what else made the verdict
 }
 
 // combineProbe is the verdict over every type, and the error to report:
@@ -1311,9 +1335,10 @@ type probeResult struct {
 // with that error (an app configuration error must be loud); then the
 // first type, in order, whose verdict is restricted, nointerfaces or
 // unknown, in that order of precedence; possible only when all are.
-func combineProbe(results []probeResult) (sdkp2p.Possibility, *dnssdError) {
+func combineProbe(results []probeResult) (sdkp2p.Possibility, error) {
 	for _, r := range results {
-		if r.err != nil && (r.err.code == dnssdNoAuth || r.err.code == dnssdPolicyDenied) {
+		var de *dnssdError
+		if errors.As(r.err, &de) && (de.code == dnssdNoAuth || de.code == dnssdPolicyDenied) {
 			return sdkp2p.PossibilityRestricted, r.err
 		}
 	}
@@ -1362,10 +1387,23 @@ func probeType(ctx context.Context, port int, typ string) probeResult {
 	if code != 0 {
 		return fail(code, "browse")
 	}
+	return readProbe(ctx, pctx, q, regId, browseId, name, typ)
+}
+
+// readProbe reads the probe's events until it sees its instance, an
+// error, a dropped event (unknown: it may have been the instance) or
+// pctx's end; ctx is the caller's.
+func readProbe(ctx, pctx context.Context, q *evq, regId, browseId uint64, name, typ string) probeResult {
+	fail := func(code int32, op string) probeResult {
+		return probeResult{p: possibilityFor(code), err: newDnssdError(code, op, typ)}
+	}
 	for {
 		ev, ok := q.next(pctx)
 		if !ok {
 			break
+		}
+		if err := q.dropError("probe", typ); err != nil {
+			return probeResult{p: sdkp2p.PossibilityUnknown, err: err}
 		}
 		if ev.err != dnssdNoError {
 			if ev.id == regId {

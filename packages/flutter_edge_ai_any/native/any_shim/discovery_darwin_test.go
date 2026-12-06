@@ -110,7 +110,8 @@ func TestDnssdProbeTwoTypesOneFailing(t *testing.T) {
 		{p: sdkp2p.PossibilityRestricted},
 		{p: sdkp2p.PossibilityRestricted, err: newDnssdError(dnssdPolicyDenied, "browse", "_c._tcp")},
 	})
-	if p != sdkp2p.PossibilityRestricted || err == nil || err.typ != "_c._tcp" {
+	var de *dnssdError
+	if p != sdkp2p.PossibilityRestricted || !errors.As(err, &de) || de.typ != "_c._tcp" {
 		t.Fatalf("combine: %v %v", p, err)
 	}
 	// Possible only when every type is.
@@ -1096,5 +1097,55 @@ func TestEvqWakeAfterEarliest(t *testing.T) {
 		cancel()
 		<-woke
 		t.Fatal("the earlier wake waited for the later one")
+	}
+}
+
+// A callback whose event cannot be allocated counts it as dropped and
+// wakes the reader: a browse, a registration and a probe each end on it
+// (a browse and a registration with an error the SDK restarts the session
+// on, a probe as unknown) instead of waiting for an event that is gone.
+func TestDnssdUnallocatedEventEndsEveryReader(t *testing.T) {
+	const unallocated = 0 // inject's kind for a failed allocation
+	before := dnssdDroppedEvents.Load()
+	read := func(name string, f func(ctx context.Context, q *evq) string) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		q, err := newEvq(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer q.close()
+		done := make(chan string, 1)
+		go func() { done <- f(ctx, q) }()
+		time.Sleep(20 * time.Millisecond) // the reader waits in next
+		q.inject(7, unallocated)
+		select {
+		case got := <-done:
+			if !strings.Contains(got, "1 events dropped") {
+				t.Fatalf("%s: %s", name, got)
+			}
+		case <-time.After(2 * time.Second):
+			cancel()
+			<-done
+			t.Fatalf("%s kept waiting after an event was dropped", name)
+		}
+	}
+	read("browse", func(ctx context.Context, q *evq) string {
+		b, _ := newTestBrowser(&fakeRefs{released: map[uint64]bool{}})
+		return fmt.Sprint(b.run(ctx, q, 1, func() string { return "" }))
+	})
+	read("register", func(ctx context.Context, q *evq) string {
+		return fmt.Sprint(readRegister(ctx, q, "_t._tcp"))
+	})
+	read("probe", func(ctx context.Context, q *evq) string {
+		r := readProbe(ctx, ctx, q, 1, 2, probeInstancePrefix+"00", "_t._tcp")
+		if r.p != sdkp2p.PossibilityUnknown {
+			return "verdict " + r.p.String()
+		}
+		return fmt.Sprint(r.err)
+	})
+	if n := dnssdDroppedEvents.Load() - before; n != 3 {
+		t.Fatalf("droppedEvents grew by %d, want 3", n)
 	}
 }

@@ -430,13 +430,12 @@ wins, field by field. Pass `topK: 1` or `temperature: 0` for greedy decoding.
 - **Native `.litertlm` gives each session its own sampler** on the CPU and the
   GPU from `flutter_edge_ai_litertlm` 1.22.0 (LiteRT-LM 0.20; not measured on
   iOS, Linux arm64, Android PowerVR or a GPU_ARTISAN bundle (`gpu_artisan:
-  true`)). Up to 1.21.x, and still on web `.litertlm` (`@litert-lm/core`
-  0.20.0 not re-measured), an engine keeps the sampler of its first generation
-  for every later conversation ([LiteRT-LM
-  #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)): to change
-  it there, close the model and load it again; a warning says so once when a
-  later session asks for other values and either set was yours. MediaPipe web
-  likewise keeps the sampling of the first session that loads the model.
+  true`)). Web `.litertlm` does too (`@litert-lm/core` 0.20.0, measured in
+  Chrome 158 on macOS). Up to 1.21.x a native engine kept the sampler of its
+  first generation for every later conversation ([LiteRT-LM
+  #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)). MediaPipe
+  web keeps the sampling of the first session that loads the model: to change
+  it there, close the model and load it again.
 - **What an engine ignores** is printed once: built-in AI takes no seed and
   applies top-p only on Windows, MediaPipe web takes no top-p, ONNX web
   applies neither the seed nor top-p, and the NPU decodes greedily whatever

@@ -238,8 +238,7 @@ void main() {
       expect(printed.where((l) => l.contains('cannot be read')), isEmpty);
     });
 
-    test('a second default with other values is not warned about: neither '
-        'sampler is the caller\'s (LiteRT-LM#2080)', () async {
+    test('a second default with other values is not warned about', () async {
       final printed = await printsOf(() async {
         final first = await web.createConversationWithDefault(
           engine,
@@ -255,11 +254,11 @@ void main() {
         await exchange(second, 'x', 'y');
       });
 
-      expect(printed.where((l) => l.contains('LiteRT-LM#2080')), isEmpty);
+      expect(printed.where((l) => l.contains('first generation')), isEmpty);
     });
 
-    test('a caller\'s sampler after a default is warned about once, as '
-        'natively: it is not applied (LiteRT-LM#2080)', () async {
+    test('a caller\'s sampler after a default is not warned about: each '
+        'conversation gets its own (@litert-lm/core 0.20.0)', () async {
       final printed = await printsOf(() async {
         final first = await web.createConversationWithDefault(
           engine,
@@ -275,7 +274,7 @@ void main() {
         await exchange(second, 'x', 'y');
       });
 
-      expect(printed.where((l) => l.contains('LiteRT-LM#2080')), hasLength(1));
+      expect(printed.where((l) => l.contains('first generation')), isEmpty);
     });
   });
 }

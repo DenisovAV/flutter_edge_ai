@@ -476,8 +476,9 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
   );
 
   /// A conversation for a session. The resolved sampling is the caller's
-  /// choice when [explicit] sets any of it, else the model's default, which
-  /// never counts as the caller's for LiteRT-LM#2080's warning. Tools go to
+  /// choice when [explicit] sets any of it, else the model's default, for
+  /// which the web's note on a conversation without a sampler stays quiet.
+  /// Tools go to
   /// the runtime only for the models whose tool calling LiteRT-LM runs
   /// natively (Gemma 4, FunctionGemma), the same predicate as the native path
   /// and as core's chat, so the declarations are rendered exactly once.

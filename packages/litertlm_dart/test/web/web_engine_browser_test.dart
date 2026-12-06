@@ -1128,8 +1128,8 @@ void main() {
     );
   });
 
-  test('LiteRT-LM#2080: a second conversation with another sampler set by '
-      'the caller is warned about once', () async {
+  test('a second conversation with another sampler set by the caller is not '
+      'warned about: each gets its own (@litert-lm/core 0.20.0)', () async {
     final engine = await webEngine();
     final printed = <String>[];
     await runZoned(
@@ -1152,10 +1152,7 @@ void main() {
         print: (_, _, _, line) => printed.add(line),
       ),
     );
-    expect(
-      printed.where((line) => line.contains('LiteRT-LM#2080')),
-      hasLength(1),
-    );
+    expect(printed.where((line) => line.contains('first generation')), isEmpty);
     await engine.close();
   });
 

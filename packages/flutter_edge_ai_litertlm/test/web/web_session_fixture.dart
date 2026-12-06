@@ -31,7 +31,6 @@ LiteRtLmWebSession webSessionOver(
     conversation as JsLiteRtLmConversation,
     enableThinking: false,
     extraContext: const {},
-    onGeneration: () {},
     // A stop marks the conversation for a rebuild before its NEXT turn; these
     // suites send none after a stop.
     rebuild: (_) => throw StateError('no rebuild in this fixture'),

@@ -1,7 +1,7 @@
 // The web model and session (lib/src/adapter/web_inference_model.dart) on the
 // VM, over a fake engine and conversation handle: what reaches litertlm_dart
 // for core's sampling (an unset sampler is the model's default, never the
-// caller's choice, so LiteRT-LM#2080's warning stays quiet), tools only for
+// caller's choice), tools only for
 // models whose tool calling the runtime runs, the turn's message, the
 // generation lock across sessions, and how a stop and a consumer that leaves
 // reach the conversation.

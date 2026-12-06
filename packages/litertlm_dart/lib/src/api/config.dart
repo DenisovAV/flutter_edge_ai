@@ -573,10 +573,10 @@ final class ConversationConfig {
   /// sampler is its own on the CPU and the GPU (LiteRT-LM 0.20; measured on
   /// macOS arm64 CPU and Metal, Linux x64 CPU and a Tesla T4, Windows x64 CPU
   /// and an Arc B390, Android Adreno 830 and Mali-G715; not measured on iOS,
-  /// Linux arm64 or PowerVR); the NPU decodes greedily. On
-  /// the web the engine's first generation fixes the sampler
-  /// (LiteRT-LM#2080), and a set one that differs is said once; the file's
-  /// sampler cannot be read there, so null is 0.8 / 40 / 0.95 / seed 1.
+  /// Linux arm64 or PowerVR); the NPU decodes greedily. On the web
+  /// (`@litert-lm/core` 0.20.0) each conversation's sampler is its own too;
+  /// the file's sampler cannot be read there, so null is 0.8 / 40 / 0.95 /
+  /// seed 1.
   final SamplerConfig? samplerConfig;
 
   /// The most tokens a reply may have, thinking included.

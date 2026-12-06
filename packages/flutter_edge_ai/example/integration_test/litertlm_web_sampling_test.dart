@@ -9,9 +9,9 @@
 /// The check: one fresh engine answers with hot sampling, a second fresh
 /// engine answers the same prompt greedily (`topK: 1`). If the hot values were
 /// dropped, both decode greedily and the replies match. Each config gets its
-/// own engine because LiteRT-LM keeps the sampler of an engine's first
-/// conversation (google-ai-edge/LiteRT-LM#2080), so the test does not depend
-/// on how the engine carries its random state between conversations.
+/// own engine, so neither reply depends on an earlier conversation; that each
+/// conversation on one engine gets its own sampler is
+/// litertlm_web_sampler_latch_test.dart's.
 ///
 /// Run with:
 ///   chromedriver --port=4444 &

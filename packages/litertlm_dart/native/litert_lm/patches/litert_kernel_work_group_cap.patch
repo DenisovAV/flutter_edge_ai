@@ -59,7 +59,7 @@ index 98f5625f9..af648c96a 100644
  #include "absl/strings/str_cat.h"  // from @com_google_absl
  #include "absl/strings/string_view.h"  // from @com_google_absl
  #include "absl/synchronization/blocking_counter.h"  // from @com_google_absl
-@@ -91,8 +96,291 @@
+@@ -91,8 +96,293 @@
  #include "tflite/kernels/kernel_util.h"
  #include "tflite/profiling/memory_latency_logger.h"  // IWYU pragma: keep
  
@@ -86,6 +86,8 @@ index 98f5625f9..af648c96a 100644
 +// known to compute right at (mean_stddev_normalization computes x = 0 below
 +// 32). Adreno 610 compiles flash_sdpa for 32 work items: Moonshine's encoder
 +// on the GPU (Galaxy A05s, 2026-12-06).
++// A reported limit matches an entry also inside a fused node name; the
++// kernel's own code looks its cap up by the bare name.
 +struct KernelWorkGroupCap {
 +  const char* kernel;
 +  int floor;
@@ -237,12 +239,6 @@ index 98f5625f9..af648c96a 100644
 +  return limits;
 +}
 +
-+// Lowers the limits for the kernels that did not fit: a kernel of
-+// g_kernel_work_group_caps gets its own limit (the largest power of two that
-+// fits it, never below its floor); any other kernel lowers the process-wide
-+// limit (never below 64: some ops cannot lay out a smaller work group). The
-+// GpuModel is not rebuilt here, since GraphToGpuModel cannot run twice on one
-+// graph; the caller creates the engine or compiled model once more.
 +// Whether a node name is `kernel`, alone or inside a fused name "a -> b".
 +bool NodeNameHasKernel(absl::string_view name, absl::string_view kernel) {
 +  for (absl::string_view part : absl::StrSplit(name, " -> ")) {
@@ -251,6 +247,12 @@ index 98f5625f9..af648c96a 100644
 +  return false;
 +}
 +
++// Lowers the limits for the kernels that did not fit: a kernel of
++// g_kernel_work_group_caps gets its own limit (the largest power of two that
++// fits it, never below its floor); any other kernel lowers the process-wide
++// limit (never below 64: some ops cannot lay out a smaller work group). The
++// GpuModel is not rebuilt here, since GraphToGpuModel cannot run twice on one
++// graph; the caller creates the engine or compiled model once more.
 +void RecordKernelWorkGroupLimit(const absl::Status& status) {
 +  constexpr int kMinKernelWorkGroupCap = 64;
 +  const int smallest = KernelWorkGroupLimit(status);
@@ -351,7 +353,7 @@ index 98f5625f9..af648c96a 100644
  
  // When Perfetto tracing is enabled, it may be desirable to also force the
  // commands to complete (CPU sync) so the time taken by each command on the GPU
-@@ -262,7 +550,7 @@ absl::Status DelegateKernel::InitializeGraphFloat32(
+@@ -262,7 +552,7 @@ absl::Status DelegateKernel::InitializeGraphFloat32(
    // Build GraphFloat32. Custom parsers may specialize the graph for the
    // target device (e.g. the SDPA parser only prunes the causal mask on Metal).
    ABSL_ASSIGN_OR_RETURN(const ::ml_drift::GpuInfo gpu_info,
@@ -360,7 +362,7 @@ index 98f5625f9..af648c96a 100644
    ::ml_drift::GraphFloat32 graph;
    CustomOperationParserFactory custom_parser_factory(&gpu_info);
    ABSL_RETURN_IF_ERROR(BuildFinalModel(
-@@ -429,7 +717,7 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
+@@ -429,7 +719,7 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
  #endif  // __EMSCRIPTEN__
    if (delegate_data_->options->convert_weights_on_gpu &&
        delegate_data_->options->enable_constant_tensors_sharing) {
@@ -369,7 +371,7 @@ index 98f5625f9..af648c96a 100644
      if (!::ml_drift::WeightsManager::IsGpuWeightsPreparationSupported(
              gpu_info)) {
        delegate_data_->options->convert_weights_on_gpu = false;
-@@ -491,7 +779,7 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
+@@ -491,7 +781,7 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
    // GPU tensors for weights.
    if (delegate_data_->options->convert_weights_on_gpu &&
        delegate_data_->options->enable_constant_tensors_sharing) {
@@ -378,7 +380,7 @@ index 98f5625f9..af648c96a 100644
      auto& buffer_map = GetBufferIdToSpatialTensorMap(*delegate_data_);
      auto& quant_map = GetQuantParamIdToSpatialTensorMap(*delegate_data_);
      // TODO: b/403337563 - Enable prepare_weights_in_batches with options.
-@@ -641,9 +929,13 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
+@@ -641,9 +931,13 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
                gpu_info, &gpu_weights_conversion_model, &io_mapping,
                &upload_weights_infos));
        if (!upload_weights_infos.empty()) {
@@ -395,7 +397,7 @@ index 98f5625f9..af648c96a 100644
          // The preferred number is picked based on the performance of Gemma3N
          // 4B running on Linux + Nvidia GTX 4090 with WebGPU backend. We
          // observed that the peak memory usage keeps dropping, as the
-@@ -862,6 +1154,10 @@ std::string DelegateKernel::ComputeOptionsFingerprint() const {
+@@ -862,6 +1156,10 @@ std::string DelegateKernel::ComputeOptionsFingerprint() const {
    // Keeps entries built for one backend from being restored by another; the
    // program cache file itself is keyed only by the model token.
    absl::StrAppend(&options_fingerprint, backend_->GetBackendName());
@@ -406,7 +408,7 @@ index 98f5625f9..af648c96a 100644
    return options_fingerprint;
  }
  
-@@ -874,6 +1170,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -874,6 +1172,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
  
    std::unique_ptr<tflite::delegates::SerializationEntry> data_key;
    std::unique_ptr<::ml_drift::SerializationProgramCache> program_cache;
@@ -416,7 +418,7 @@ index 98f5625f9..af648c96a 100644
    uint64_t fingerprint_key;
    ::ml_drift::MMapHandle program_data_handle;
    if (delegate_data_->options->program_cache_fd > 0) {
-@@ -890,7 +1189,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -890,7 +1191,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
          delegate_data_->model_token, options_fingerprint, context,
          delegate_params);
      auto program_data = program_cache->LookUpHandle(fingerprint_key);
@@ -425,7 +427,7 @@ index 98f5625f9..af648c96a 100644
        program_data_handle = std::move(program_data.value());
      }
    } else {
-@@ -900,7 +1199,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -900,7 +1201,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
          delegate_data_->model_token, options_fingerprint, context,
          delegate_params);
      auto program_data = program_cache->LookUpHandle(fingerprint_key);
@@ -434,7 +436,7 @@ index 98f5625f9..af648c96a 100644
        program_data_handle = std::move(program_data.value());
      }
    }
-@@ -934,6 +1233,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -934,6 +1235,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
        // rebuilt context overwrites the stale entry under the same key.
        ctx_.reset();
        ABSL_LOG(WARNING) << "Discarding stale program cache entry: " << validity;
@@ -444,7 +446,7 @@ index 98f5625f9..af648c96a 100644
      } else {
        ABSL_LOG(WARNING) << "Deserialization failed: " << res.status();
      }
-@@ -950,7 +1252,12 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -950,7 +1254,12 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
        absl::string_view(reinterpret_cast<const char*>(serialized_model.data()),
                          serialized_model.size()));
    if (!save_status.ok()) {
@@ -458,7 +460,7 @@ index 98f5625f9..af648c96a 100644
    }
    return absl::OkStatus();
  }
-@@ -959,7 +1266,7 @@ absl::Status DelegateKernel::GraphToGpuModelWithGpuConverters(
+@@ -959,7 +1268,7 @@ absl::Status DelegateKernel::GraphToGpuModelWithGpuConverters(
      const ::ml_drift::GraphFloat32& graph,
      ::ml_drift::CreateGpuModelInfo& create_info,
      ::ml_drift::GpuModel* gpu_model, LiteRtOpSelector& op_selector) {
@@ -467,7 +469,7 @@ index 98f5625f9..af648c96a 100644
    ::ml_drift::CreateGpuModelInfo create_info_for_conversion = create_info;
    ::ml_drift::GpuModel gpu_weights_conversion_model;
    absl::flat_hash_map<::ml_drift::ValueId, ::ml_drift::ValueId> weights_mapping;
-@@ -970,9 +1277,15 @@ absl::Status DelegateKernel::GraphToGpuModelWithGpuConverters(
+@@ -970,9 +1279,15 @@ absl::Status DelegateKernel::GraphToGpuModelWithGpuConverters(
        graph, create_info_for_conversion, gpu_info, gpu_model,
        &gpu_weights_conversion_model, &weights_mapping, &upload_weights_info,
        &op_selector));
@@ -486,7 +488,7 @@ index 98f5625f9..af648c96a 100644
  
    // this can be done in a separate thread. Need to sync then with
    // main.enqueue. Upload data should be alive until completion of all
-@@ -1010,7 +1323,7 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
+@@ -1010,7 +1325,7 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
      ::ml_drift::GraphFloat32* graph, LiteRtOpSelector& op_selector,
      std::vector<uint8_t>* serialized_model) {
    ::ml_drift::CreateGpuModelInfo create_info_main = create_info;
@@ -495,7 +497,7 @@ index 98f5625f9..af648c96a 100644
    ::ml_drift::GpuModel gpu_model;
    if (delegate_data_->options->convert_weights_on_gpu &&
        !delegate_data_->options->enable_constant_tensors_sharing &&
-@@ -1021,9 +1334,14 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
+@@ -1021,9 +1336,14 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
      ABSL_RETURN_IF_ERROR(::ml_drift::GraphToGpuModel(
          *graph, create_info, gpu_info, &gpu_model, &op_selector));
    }
@@ -513,7 +515,7 @@ index 98f5625f9..af648c96a 100644
    return absl::OkStatus();
  }
  
-@@ -1036,7 +1354,7 @@ absl::Status DelegateKernel::InitInferenceContext(
+@@ -1036,7 +1356,7 @@ absl::Status DelegateKernel::InitInferenceContext(
    logger.Start();
  #endif  // ML_DRIFT_MEM_STATS
  
@@ -522,7 +524,7 @@ index 98f5625f9..af648c96a 100644
    LiteRtOpSelector op_selector(&create_info, &gpu_info);
    if (ReadFromSerializedData()) {
      ABSL_LOG(INFO) << "Initializing " << backend_->GetBackendName()
-@@ -1174,7 +1492,7 @@ absl::Status DelegateKernel::InitializeIrModel(
+@@ -1174,7 +1494,7 @@ absl::Status DelegateKernel::InitializeIrModel(
    // Custom parsers may specialize the graph for the target device (e.g. the
    // SDPA parser only prunes the causal mask on Metal).
    ABSL_ASSIGN_OR_RETURN(const ::ml_drift::GpuInfo gpu_info,
@@ -531,7 +533,7 @@ index 98f5625f9..af648c96a 100644
    const ::litert::ml_drift::ir::IrModelBuilderOptions ir_options = {
        .enable_infinite_float_capping = options.enable_infinite_float_capping,
        .enable_reduced_precision = options.enable_reduced_precision,
-@@ -1372,7 +1690,7 @@ absl::Status DelegateKernel::IrModelToGpuModelWithGpuConverters(
+@@ -1372,7 +1692,7 @@ absl::Status DelegateKernel::IrModelToGpuModelWithGpuConverters(
      ::ml_drift::ir::IrModel* model, ::ml_drift::CreateGpuModelInfo& create_info,
      ::ml_drift::GpuModel* gpu_model,
      ::litert::ml_drift::ir::LiteRtOpSelector* op_selector) {
@@ -540,7 +542,7 @@ index 98f5625f9..af648c96a 100644
    ::ml_drift::CreateGpuModelInfo create_info_for_conversion = create_info;
    ::ml_drift::GpuModel gpu_weights_conversion_model;
    absl::flat_hash_map<::ml_drift::ValueId, ::ml_drift::ValueId> weights_mapping;
-@@ -1384,9 +1702,15 @@ absl::Status DelegateKernel::IrModelToGpuModelWithGpuConverters(
+@@ -1384,9 +1704,15 @@ absl::Status DelegateKernel::IrModelToGpuModelWithGpuConverters(
        &gpu_weights_conversion_model, &weights_mapping, &upload_weights_info,
        op_selector));
  
@@ -559,7 +561,7 @@ index 98f5625f9..af648c96a 100644
  
    // this can be done in a separate thread. Need to sync then with
    // main.enqueue. Upload data should be alive until completion of all
-@@ -1427,6 +1751,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -1427,6 +1753,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
  
    std::unique_ptr<tflite::delegates::SerializationEntry> data_key;
    std::unique_ptr<::ml_drift::SerializationProgramCache> program_cache;
@@ -569,7 +571,7 @@ index 98f5625f9..af648c96a 100644
    uint64_t fingerprint_key;
    ::ml_drift::MMapHandle program_data_handle;
    if (delegate_data_->options->program_cache_fd > 0) {
-@@ -1443,7 +1770,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -1443,7 +1772,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
          delegate_data_->model_token, options_fingerprint, context,
          delegate_params);
      auto program_data = program_cache->LookUpHandle(fingerprint_key);
@@ -578,7 +580,7 @@ index 98f5625f9..af648c96a 100644
        program_data_handle = std::move(program_data.value());
      }
    } else {
-@@ -1453,7 +1780,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -1453,7 +1782,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
          delegate_data_->model_token, options_fingerprint, context,
          delegate_params);
      auto program_data = program_cache->LookUpHandle(fingerprint_key);
@@ -587,7 +589,7 @@ index 98f5625f9..af648c96a 100644
        program_data_handle = std::move(program_data.value());
      }
    }
-@@ -1487,6 +1814,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -1487,6 +1816,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
        // rebuilt context overwrites the stale entry under the same key.
        ctx_.reset();
        ABSL_LOG(WARNING) << "Discarding stale program cache entry: " << validity;
@@ -597,7 +599,7 @@ index 98f5625f9..af648c96a 100644
      } else {
        ABSL_LOG(WARNING) << "Deserialization failed: " << res.status();
      }
-@@ -1503,7 +1833,12 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -1503,7 +1835,12 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
        absl::string_view(reinterpret_cast<const char*>(serialized_model.data()),
                          serialized_model.size()));
    if (!save_status.ok()) {
@@ -611,7 +613,7 @@ index 98f5625f9..af648c96a 100644
    }
    return absl::OkStatus();
  }
-@@ -1516,7 +1851,7 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
+@@ -1516,7 +1853,7 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
      ::litert::ml_drift::ir::LiteRtOpSelector* op_selector,
      std::vector<uint8_t>* serialized_model) {
    ::ml_drift::CreateGpuModelInfo create_info_main = create_info;
@@ -620,7 +622,7 @@ index 98f5625f9..af648c96a 100644
    ::ml_drift::GpuModel gpu_model;
    if (delegate_data_->options->convert_weights_on_gpu &&
        !delegate_data_->options->enable_constant_tensors_sharing &&
-@@ -1527,9 +1862,14 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
+@@ -1527,9 +1864,14 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
      ABSL_RETURN_IF_ERROR(::ml_drift::ir::IrModelToGpuModel(
          *model, create_info, gpu_info, &gpu_model, op_selector));
    }
@@ -638,7 +640,7 @@ index 98f5625f9..af648c96a 100644
    return absl::OkStatus();
  }
  
-@@ -1542,7 +1882,7 @@ absl::Status DelegateKernel::InitInferenceContext(
+@@ -1542,7 +1884,7 @@ absl::Status DelegateKernel::InitInferenceContext(
    logger.Start();
  #endif  // ML_DRIFT_MEM_STATS
  

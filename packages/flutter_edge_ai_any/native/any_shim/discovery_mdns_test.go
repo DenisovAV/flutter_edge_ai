@@ -93,7 +93,13 @@ func TestMDNSProbeOnHost(t *testing.T) {
 		want = sdkp2p.PossibilityNoInterfaces
 	}
 	if got := mdnsProbe(context.Background(), 0); got != want {
-		t.Fatalf("probe %v, want %v", got, want)
+		e, _ := mdnsDiscoveryInfo()["driverError"].(string)
+		if want == sdkp2p.PossibilityPossible && got == sdkp2p.PossibilityUnknown && !requireLAN() {
+			// A CI runner whose network carries no multicast (a VM's
+			// en0): the probe says so, which is right.
+			t.Skipf("probe %v (%s): multicast does not work on this host; skipped unless ANY_REQUIRE_LAN is set", got, e)
+		}
+		t.Fatalf("probe %v (%s), want %v", got, e, want)
 	}
 	for v, p := range map[mdns.Verdict]sdkp2p.Possibility{
 		mdns.Possible:     sdkp2p.PossibilityPossible,
@@ -686,7 +692,7 @@ func TestBrowseWaitsForSilenceWatch(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_ = d.Browse(ctx, defaultServiceType, func(sdkp2p.DiscoveredPeer) {}, func(string) {})
+	_ = d.Browse(ctx, "_any._tcp", func(sdkp2p.DiscoveredPeer) {}, func(string) {})
 	if !ended.Load() {
 		t.Fatal("Browse returned while its silence watch still ran")
 	}

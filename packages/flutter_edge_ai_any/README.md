@@ -148,13 +148,16 @@ reports it as corrupt). Locations written by 0.1 are refused with an
   suspend or close does not queue behind that wait). A load still running
   then goes on: that location's calls are
   `AnySyncNotReadyException(loading)` until it ends, and its follower and
-  change watch start when it does; a failed load is reported on
-  `followerEvents()` and by the location's calls, and tried again with
-  backoff (1 s doubling to 60 s) while the location is open. On Android a
-  suspend ends a space load in flight at once (nothing keeps a
-  backgrounded app running there, and a frozen app would keep its
-  discovery and Wi-Fi multicast lock). Elsewhere it waits for the load
-  for at most 25 s (on iOS less when iOS reports less
+  change watch start when it does. A load that outlasts `spaceOpenWait`
+  ("still loading") or fails is reported on `followerEvents()` and tried
+  again with backoff (1 s doubling to 60 s) while the location is open; the
+  location's calls answer `loading` or the load's error. An error no retry
+  fixes ends the load until the location is opened again. On Android a
+  suspend cancels what is in flight at once, space loads included (a load
+  that ignores the cancel gets at most 10 s): nothing keeps a backgrounded
+  app running there, and a frozen app would keep its discovery and Wi-Fi
+  multicast lock. Elsewhere it waits for a space load in flight for at
+  most 25 s, and a `resume()` meanwhile waits for that close (on iOS less when iOS reports less
   background time, read after the close's own background task began; not
   yet measured on a device: the iOS simulator reports unlimited background
   time, so there only the 25 s cap applies).

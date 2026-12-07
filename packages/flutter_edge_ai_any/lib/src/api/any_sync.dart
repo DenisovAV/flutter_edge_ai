@@ -36,6 +36,43 @@ AnyNative _nativeLayer() => debugAnyNativeOverride ?? createAnyNative();
 const _maxTopK = 10000;
 
 /// A FIFO async lock.
+/// One background load of a space ([AnySyncAccount._loadSpace]).
+final class _SpaceLoad {
+  _SpaceLoad(this.epoch);
+
+  /// The native account it runs in.
+  final int epoch;
+
+  /// A resolve is in flight.
+  bool resolving = false;
+
+  /// Completes when the first round has settled (loaded, failed or still
+  /// loading after its wait).
+  final firstRound = Completer<void>();
+
+  Completer<void>? _wake;
+  Timer? _timer;
+
+  void settled() {
+    if (!firstRound.isCompleted) firstRound.complete();
+  }
+
+  /// Sleeps [d], or until [wake].
+  Future<void> sleep(Duration d) {
+    final c = _wake = Completer<void>();
+    _timer = Timer(d, wake);
+    return c.future;
+  }
+
+  void wake() {
+    _timer?.cancel();
+    _timer = null;
+    final c = _wake;
+    _wake = null;
+    if (c != null && !c.isCompleted) c.complete();
+  }
+}
+
 final class _Mutex {
   Future<void> _tail = Future.value();
 

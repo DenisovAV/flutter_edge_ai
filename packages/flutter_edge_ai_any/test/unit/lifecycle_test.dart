@@ -193,8 +193,8 @@ void main() {
   });
 
   test('a space still loading after spaceOpenWait: resume returns, the '
-      'location\'s calls are not ready, no follower error; watched once it '
-      'loads', () async {
+      'location\'s calls are not ready, the follower says the space is '
+      'still loading; watched and recovered once it loads', () async {
     final t = await suspendedLoading(
       spaceOpenWait: const Duration(milliseconds: 300),
     );
@@ -205,15 +205,21 @@ void main() {
       t.i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y'),
       notReady(AnySyncNotReadyReason.loading),
     );
-    // Past the follower's debounce and a watch retry's first step.
-    await Future<void>.delayed(const Duration(milliseconds: 1300));
-    expect(t.events.map((e) => e.error), isEmpty);
+    // A load that outlasts spaceOpenWait is not silent.
+    await eventually(() => t.events.isNotEmpty, 'a follower event');
+    expect(t.events.first.error, contains('still loading'));
+    expect(
+      (await t.a.locationStatus(t.loc)).lastFollowerError,
+      contains('still loading'),
+    );
     expect(t.d.watched, isEmpty);
-    expect((await t.a.locationStatus(t.loc)).lastFollowerError, isNull);
     t.d.loading.remove(t.loc.spaceId);
     await eventually(() => t.d.watched.contains(t.loc.spaceId), 'watched');
+    await eventually(
+      () => t.events.last.error == null,
+      'the follower recovered',
+    );
     await t.i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y');
-    expect(t.events.map((e) => e.error), isEmpty);
     await t.sub.cancel();
     await t.i.dispose();
     await t.a.close();
@@ -340,7 +346,11 @@ void main() {
     expect(t.events.first.error, contains('disk gone'));
     await expectLater(
       t.i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y'),
-      throwsA(isA<AnySyncException>()),
+      throwsA(
+        isA<AnySyncException>()
+            .having((e) => e, 'type', isNot(isA<AnySyncNotReadyException>()))
+            .having((e) => e.message, 'message', contains('disk gone')),
+      ),
     );
     expect(t.d.watched, isEmpty);
     // The load is tried again: once it succeeds the space is watched and
@@ -365,10 +375,65 @@ void main() {
     expect(await t.a.resume(), AnySyncAccountState.open);
     await eventually(() => t.events.isNotEmpty, 'a follower event');
     expect(t.events.first.error, contains('worker gone'));
+    // Not an AnySyncException: no retry would fix it, so the load stops
+    // (a reopen tries again).
+    final sdk = w.runtimeOf('a').sdkImpl;
+    final starts = sdk.resolveStarts;
+    await Future<void>.delayed(const Duration(milliseconds: 2500));
+    expect(sdk.resolveStarts, starts);
     t.d.loadFailures.clear();
     await t.sub.cancel();
     await t.i.dispose();
     await t.a.close();
+  });
+
+  test('resume waits only for the first round of a failing load', () async {
+    final t = await suspendedLoading();
+    t.d.loadFailures[t.loc.spaceId] = () => AnyShimException(
+      'any_shim_space_resolve_start',
+      AnyShimStatus.io.code,
+      'disk gone',
+    );
+    t.d.loading.remove(t.loc.spaceId);
+    final sw = Stopwatch()..start();
+    expect(await t.a.resume(), AnySyncAccountState.open);
+    // spaceOpenWait is 10 s; the first round failed at once.
+    expect(sw.elapsed, lessThan(const Duration(seconds: 5)));
+    t.d.loadFailures.clear();
+    await t.sub.cancel();
+    await t.i.dispose();
+    await t.a.close();
+  });
+
+  test('a load sleeping after a failure is woken when another open needs '
+      'the space', () async {
+    final base = debugEventsBackoffBase;
+    debugEventsBackoffBase = const Duration(seconds: 60);
+    try {
+      final t = await suspendedLoading();
+      t.d.loadFailures[t.loc.spaceId] = () => AnyShimException(
+        'any_shim_space_resolve_start',
+        AnyShimStatus.io.code,
+        'disk gone',
+      );
+      t.d.loading.remove(t.loc.spaceId);
+      expect(await t.a.resume(), AnySyncAccountState.open);
+      await eventually(() => t.events.isNotEmpty, 'a follower event');
+      t.d.loadFailures.clear();
+      // The load sleeps 60 s now; opening another location of the space
+      // loads it, and the sleeping load is tried again at once.
+      final j = await openVectors(
+        t.a,
+        AnySyncLocation(spaceId: t.loc.spaceId, indexName: 'm'),
+      );
+      await eventually(() => t.d.watched.contains(t.loc.spaceId), 'watched');
+      await j.dispose();
+      await t.sub.cancel();
+      await t.i.dispose();
+      await t.a.close();
+    } finally {
+      debugEventsBackoffBase = base;
+    }
   });
 
   test('an open that fails on its space\'s load reports no follower '

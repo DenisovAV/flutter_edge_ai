@@ -158,7 +158,6 @@ final class FakeDevice {
   /// PENDING, as the shim answers once its short wait for the load ends.
   FakeSpace space(String id) {
     final s = known(id);
-    if (loadFailures[id] case final f?) throw f();
     if (loading.contains(id)) {
       throw _err(
         'fake',
@@ -166,6 +165,7 @@ final class FakeDevice {
         'space $id is still loading; wait for any_shim_space_resolve_start',
       );
     }
+    if (loadFailures[id] case final f?) throw f();
     return s;
   }
 

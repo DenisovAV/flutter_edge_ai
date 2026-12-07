@@ -16,12 +16,12 @@
 // Run: flutter test integration_test/any_lan_android_test.dart -d <android>
 // While it waits, `adb shell dumpsys wifi` lists the lock under the tag
 // flutter_edge_ai_any.
-// ignore_for_file: implementation_imports
 library;
 
 import 'dart:io';
 import 'dart:math' as math;
 
+// ignore: implementation_imports — opens accounts and reads info().p2p through the native layer, which the Dart API does not expose
 import 'package:flutter_edge_ai_any/src/ffi/any_shim.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';

@@ -155,10 +155,9 @@ class AgentLoop {
   /// `supportImage: true` half is enforced with a real error (surfaced on the
   /// returned stream), because the engines below do NOT agree on what an
   /// unsupported image means: the mobile-MediaPipe session drops it silently
-  /// and answers text-only, while the `.litertlm`, ONNX, built-in-AI and web
-  /// MediaPipe sessions refuse it. A silent drop is the worse half — the model returns a
-  /// confident answer to a photo it never saw, and nothing in the event stream
-  /// says so. Failing here makes the outcome identical on every platform. The
+  /// and answers text-only, while every other engine refuses it. A silent
+  /// drop is the worse half — the model returns a confident answer to a photo
+  /// it never saw, and nothing in the event stream says so. Failing here makes the outcome identical on every platform. The
   /// "multimodal model" half cannot be checked from Dart (no capability
   /// introspection API): if the flag is set but the model is text-only, the
   /// image reaches the engine and is dropped there — a caller precondition.
@@ -181,9 +180,9 @@ class AgentLoop {
   /// PRECONDITION, as for images: [chat] must have been created with
   /// `supportAudio: true` (see [AgentSession.fromModel]). Without it a mobile
   /// MediaPipe session drops the audio and the model answers as if nothing was
-  /// said, and the other engines refuse it, so a
-  /// missing flag fails the returned stream with an [ArgumentError] before
-  /// anything reaches the chat's history. Empty [audioBytes] fail the same way.
+  /// said, and every other engine refuses it, so a missing flag fails the
+  /// returned stream with an [ArgumentError] before anything reaches the
+  /// chat's history. Empty [audioBytes] fail the same way.
   Stream<AgentEvent> run(
     InferenceChat chat,
     String userMessage, {

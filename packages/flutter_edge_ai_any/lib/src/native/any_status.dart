@@ -65,7 +65,10 @@ class AnyShimAbiException implements Exception {
   @override
   String toString() =>
       'AnyShimAbiException: libany_shim implements ABI $found, these '
-      'bindings need $expected';
+      'bindings need $expected: an older build of the library was loaded. '
+      'Run `flutter clean`, and remove a local '
+      'native/any_shim/prebuilt/<target>/ build, so the hook bundles the '
+      'pinned release.';
 }
 
 /// One `any_shim_op_wait` slice: still running, or finished with its

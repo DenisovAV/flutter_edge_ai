@@ -115,6 +115,17 @@ void main() {
     AnyShim.verifyAbi(5);
   });
 
+  test('an ABI mismatch says how to get the pinned library', () {
+    final text = '${AnyShimAbiException(4, 5)}';
+    // CI greps this prefix (any-native.yml).
+    expect(
+      text,
+      startsWith('AnyShimAbiException: libany_shim implements ABI 4'),
+    );
+    expect(text, contains('flutter clean'));
+    expect(text, contains('prebuilt'));
+  });
+
   test('AnyShimStatus is the header status codes, by name and value', () {
     final src = File('native/any_shim/include/any_shim.h').readAsStringSync();
     String camel(String c) {

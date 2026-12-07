@@ -520,7 +520,7 @@ String prepareNvidiaDispatchDir(
   if (!windows || _isAscii(dir)) return dir;
   return nvidiaAnsiDispatchDir(
     dir,
-    shortPath: shortPath ?? _shortPathName,
+    shortPath: shortPath ?? windowsShortPathName,
     ansiCodePage: ansiCodePage ?? _ansiCodePage,
   );
 }
@@ -550,7 +550,7 @@ String nvidiaAnsiDispatchDir(
 }
 
 /// `GetShortPathNameW` of [path], or an empty string when it fails.
-String _shortPathName(String path) {
+String windowsShortPathName(String path) {
   try {
     final kernel32 = DynamicLibrary.open('kernel32.dll');
     final getShortPathName = kernel32

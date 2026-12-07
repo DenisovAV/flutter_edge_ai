@@ -122,6 +122,15 @@ class _Host extends EngineHost implements LiteRtLmNpuHost {
   @override
   LiteRtLmNpuHost npuHost(NpuPlatform? platform) => this;
 
+  /// Each `(modelPath, cacheDir)` NVIDIA's cache locations were set for.
+  final nvidiaCaches = <(String, String)>[];
+
+  @override
+  void setNvidiaCacheLocations({
+    required String modelPath,
+    required String cacheDir,
+  }) => nvidiaCaches.add((modelPath, cacheDir));
+
   @override
   Future<NpuStackCheck> stack(NpuStack vendor) async =>
       const NpuStackCheck.bundled();
@@ -288,9 +297,11 @@ void main() {
     ActivationDataType? activation,
     SpeculativeDecodingConfig? speculative,
     List<String>? selectedSignatures,
+    String? cacheDir,
   }) => Engine.create(
     EngineConfig(
       modelPath: path,
+      cacheDir: cacheDir,
       backend: backend,
       visionBackend: visionBackend,
       audioBackend: audioBackend,
@@ -409,6 +420,47 @@ void main() {
       await npu2.close();
     },
   );
+
+  test("NVIDIA's engine caches go under the engine's cacheDir: set for an "
+      'NPU load on NVIDIA with a cacheDir, before the create; not without '
+      'one, not on the GPU, not for another vendor', () async {
+    host = _Host(abiName: 'linux_x64', npuShips: true);
+    debugEngineHost = host;
+    final generic = write('g.litertlm', _bundle());
+    final npu = await create(
+      generic,
+      backend: Backend.npu(),
+      cacheDir: '/cache/app',
+    );
+    expect(host.nvidiaCaches, [(generic, '/cache/app')]);
+    await npu.close();
+
+    final noDir = await create(generic, backend: Backend.npu());
+    final gpu = await create(
+      generic,
+      backend: Backend.gpu(),
+      cacheDir: '/cache/app',
+    );
+    expect(host.nvidiaCaches, hasLength(1));
+    await noDir.close();
+    await gpu.close();
+
+    // Intel's NPU on Windows x64 gets none.
+    host = _Host(abiName: 'windows_x64', npuShips: true);
+    debugEngineHost = host;
+    final ptl = write('ptl.litertlm', _bundle(npu: ('IntelOpenVINO', 'PTL')));
+    try {
+      final intel = await create(
+        ptl,
+        backend: Backend.npu(),
+        cacheDir: '/cache/app',
+      );
+      await intel.close();
+    } on Object {
+      // Whatever else an Intel load needs here, no NVIDIA cache was set.
+    }
+    expect(host.nvidiaCaches, isEmpty);
+  });
 
   test('no maxNumTokens is left to LiteRT-LM: nothing is sent, and the '
       "engine's rules use the bundle's value, else 4096", () async {

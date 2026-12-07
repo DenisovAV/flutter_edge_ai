@@ -82,6 +82,15 @@ class _FakeHost extends EngineHost implements LiteRtLmNpuHost {
   @override
   LiteRtLmNpuHost npuHost(NpuPlatform? platform) => this;
 
+  /// Each `(modelPath, cacheDir)` NVIDIA's cache locations were set for.
+  final nvidiaCaches = <(String, String)>[];
+
+  @override
+  void setNvidiaCacheLocations({
+    required String modelPath,
+    required String cacheDir,
+  }) => nvidiaCaches.add((modelPath, cacheDir));
+
   /// The adapter's view of this host.
   late final LiteRtLmEngineHost adapter = _AdapterHost(this);
 
@@ -998,18 +1007,21 @@ void main() {
     }
 
     test('the NPU attempt of a generic bundle keeps the 1024-token CPU/GPU '
-        'context floor', () async {
+        "context floor, and NVIDIA's engine caches go under the app's cache "
+        'directory', () async {
       host = nvidiaHost();
       _install(host);
+      final path = write('generic.litertlm', _bundle());
       final model =
           await load(
-                write('generic.litertlm', _bundle()),
+                path,
                 preferredBackend: PreferredBackend.npu,
                 maxTokens: 512,
               )
               as FfiInferenceModel;
       expect(host.attempts.map((a) => a.backend), ['npu']);
       expect(host.contexts.single, 1024);
+      expect(host.nvidiaCaches, [(path, await host.cacheDir())]);
       expect(model.activeBackend, PreferredBackend.npu);
       await model.close();
     });

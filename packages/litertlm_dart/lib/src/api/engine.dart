@@ -29,6 +29,7 @@ import '../ffi/conversation_handles.dart';
 import '../ffi/litert_lm_client.dart';
 import '../ffi/litert_lm_library.dart' show LiteRtLmLibrary;
 import '../ffi/npu_vendor_host.dart';
+import '../ffi/nvidia_cache_env.dart' as nvidia_cache;
 import '../ffi/open_session_backing.dart';
 import '../runtime/constrained_decoding_hosts.dart';
 import '../ffi/send_options.dart';
@@ -219,6 +220,17 @@ class EngineHost {
   /// The NPU answers for [platform].
   LiteRtLmNpuHost npuHost(NpuPlatform? platform) =>
       LiteRtLmPlatformNpuHost(platform ?? const _DartNpuPlatform());
+
+  /// Points NVIDIA TensorRT-RTX's engine caches at [cacheDir] for an NPU
+  /// load of [modelPath] on NVIDIA (nvidia_cache_env.dart): the process
+  /// environment LiteRT-LM would otherwise point at the model's folder.
+  void setNvidiaCacheLocations({
+    required String modelPath,
+    required String cacheDir,
+  }) => nvidia_cache.setNvidiaCacheLocations(
+    modelPath: modelPath,
+    cacheDir: cacheDir,
+  );
 
   /// The GPU family of an Android device; null elsewhere.
   AndroidGpuFamily? androidGpuFamily() => Platform.isAndroid
@@ -779,6 +791,15 @@ final class Engine {
             ),
             null => throw StateError('an NPU load without an NPU vendor'),
           };
+    // NVIDIA's engine caches under cacheDir, not next to the model: set
+    // before the create, which is where LiteRT-LM would choose the model's
+    // folder. Without a cacheDir LiteRT-LM's choice stands.
+    final cacheDir = config.cacheDir;
+    if (kind == BackendKind.npu &&
+        vendor == NpuStack.nvidiaTensorRtRtx &&
+        cacheDir != null) {
+      host.setNvidiaCacheLocations(modelPath: path, cacheDir: cacheDir);
+    }
 
     final selected = config.selectedSignatures;
     if (selected != null) {

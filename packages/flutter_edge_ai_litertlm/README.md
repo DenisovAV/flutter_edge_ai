@@ -1616,7 +1616,9 @@ driver or on another GPU, `npu` is dropped with a warning naming why and the
 load tries the GPU, then the CPU (`LiteRtLmEngine(backendFallback: false)`
 refuses instead, with the same reason). The 1024-token CPU/GPU context floor
 applies. EmbeddingGemma 2 is not run there (a generic embedding bundle on `npu`
-is refused). Not run on NVIDIA hardware yet.
+is refused). Run on an NVIDIA L4 on Linux x64; not yet on Windows. NVIDIA's
+engine caches go under the app's support directory (the engine's cache
+directory), never next to the model file; see `litertlm_dart`'s README.
 
 On a Windows x64 PC with both an Intel NPU (Lunar Lake, Panther Lake) and an
 RTX GPU, `npu` means the RTX for a generic bundle and the Intel NPU for an

@@ -940,7 +940,24 @@ Windows x64, NVIDIA's dispatch is kept apart from Intel's in a directory of
 its own, and a process that already loaded Intel's dispatch (in any isolate)
 refuses NVIDIA's, and the other way round; on Linux the two never meet
 (NVIDIA is x64 only, Qualcomm arm64 only).
-Not run on NVIDIA hardware yet.
+Run on an NVIDIA L4 on Linux x64; not yet on Windows.
+
+NVIDIA's engine caches (the TensorRT engines its compiler plugin builds at
+the first load, and the dispatch's runtime cache) go under
+`EngineConfig.cacheDir`, in `nvidia/tensorrt_aot` and
+`nvidia/dispatch_runtime`. They are named through process environment
+variables (`LITERT_NVIDIA_TENSORRT_AOT_MODEL_PATH`,
+`LITERT_NVIDIA_TENSORRT_AOT_CACHE_DIR`,
+`LITERT_NVIDIA_DISPATCH_RUNTIME_CACHE_DIR`), which this package sets right
+before an NVIDIA engine is created: the last NVIDIA load's cacheDir holds for
+every NVIDIA engine of the process, so two models with different cacheDirs in
+one process share the later one's. An app that sets any of them (or the older
+`G4MODEL`, `LITERT_NVIDIA_TENSORRT_RUNTIME_CACHE_DIR`) keeps its own. Without a
+cacheDir, LiteRT-LM writes the caches next to the model file. On Windows the
+paths must be ASCII (NVIDIA's libraries open them in the ANSI code page): one
+that is not goes as its 8.3 short form, and a cacheDir with none keeps no
+engine cache (the engines are rebuilt at every load, said as a warning) rather
+than writing anywhere else.
 
 With `nvidia_npu: true` the build bundles four libraries into a Linux x64 or
 Windows x64 app, about 390 MB: LiteRT's NVIDIA dispatch and compiler plugin

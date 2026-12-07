@@ -52,7 +52,7 @@
 ## Rule 8: REVIEW BEFORE ANYTHING SHIPS OR MERGES ⛔
 - Order: full review of the exact head (the `review-pr` panel + `codex review`) → fixes → re-review of the delta → device runs on the exact binaries that ship → only then upload release assets (`gh release upload`, a native tag), publish, or offer the PR for merge
 - A thread's own report, Codex alone, or green CI is not a review
-- A rebuilt binary invalidates earlier device runs: re-run on the bytes that will be uploaded
+- A rebuilt binary invalidates earlier device runs of the paths it changes: re-run those on the bytes that will be uploaded. Which paths a rebuild changes is decided in the release PR's review; runs of unchanged paths on the same engine version (`litertlm_dart` without `+N`) carry over, as in the model registry
 
 ---
 

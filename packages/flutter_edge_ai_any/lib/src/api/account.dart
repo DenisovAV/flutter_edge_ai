@@ -1437,8 +1437,11 @@ final class AnySyncAccount {
             }
           } on Object catch (e) {
             if (!here()) break;
+            // On the followers that run: a location still opening, or
+            // opened for one account call, has a caller that gets the
+            // error itself.
             for (final c in _cores.values) {
-              if (c.location.spaceId == spaceId) {
+              if (c.location.spaceId == spaceId && c._following) {
                 c._recordError('loading the space failed: $e');
               }
             }

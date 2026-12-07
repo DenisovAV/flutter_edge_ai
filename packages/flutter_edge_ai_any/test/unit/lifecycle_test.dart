@@ -324,6 +324,29 @@ void main() {
     await t.a.close();
   });
 
+  test('an open that fails on its space\'s load reports no follower '
+      'error', () async {
+    final a = await w.open('a', spaceOpenWait: const Duration(seconds: 2));
+    final s = await a.createSpace('s');
+    final events = <AnySyncFollowerEvent>[];
+    final sub = a.followerEvents().listen(events.add);
+    final d = w.device('a');
+    d.loadFailures[s.id] = () => AnyShimException(
+      'any_shim_space_resolve_start',
+      AnyShimStatus.io.code,
+      'disk gone',
+    );
+    await expectLater(
+      openVectors(a, AnySyncLocation(spaceId: s.id, indexName: 'n')),
+      throwsA(isA<AnySyncException>()),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(events.map((e) => e.error), isEmpty);
+    d.loadFailures.clear();
+    await sub.cancel();
+    await a.close();
+  });
+
   test('opening a location whose space loads within spaceOpenWait reports '
       'no follower error', () async {
     final a = await w.open('a', spaceOpenWait: const Duration(seconds: 10));

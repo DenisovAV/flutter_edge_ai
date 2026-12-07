@@ -102,10 +102,11 @@ func TestMDNSProbeOnHost(t *testing.T) {
 		}
 		want = sdkp2p.PossibilityNoInterfaces
 	}
-	if got := mdnsProbe(context.Background(), 0); got != want {
-		// The probe's own error, not driverError, which another session of
-		// this process may have written meanwhile.
-		_, perr := mdns.Probe(mdnsIO.table, mdnsIO.group, mdnsIO.ephemeral)
+	// One probe: its verdict and its own error decide together (driverError
+	// is process-wide; a second probe could fail otherwise). mdnsProbe's
+	// recording of the error is held by the fake-IO tests below.
+	v, perr := mdns.Probe(mdnsIO.table, mdnsIO.group, mdnsIO.ephemeral)
+	if got := possibilityOf(v); got != want {
 		e := fmt.Sprint(perr)
 		if multicastBlockedOnCI(want, got, e) {
 			t.Skipf("probe %v (%s): multicast does not work on this CI runner; skipped unless ANY_REQUIRE_LAN is set", got, e)

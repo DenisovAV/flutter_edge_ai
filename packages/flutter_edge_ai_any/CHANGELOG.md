@@ -5,6 +5,7 @@
 - LAN discovery on Android (own mDNS, Wi-Fi multicast lock) and Apple (dns_sd).
 - Breaking: `AnySyncP2p.lan(serviceName:)` must be a DNS-SD type `_name._tcp` (1-15 characters).
 - `AnySyncLifecycle(onFailure:)` reports failed suspends and resumes; retryable resumes are retried.
+- `AnySyncAccount.resume()` waits for the open locations' spaces to load, as opening does.
 
 ## 0.1.0
 - First release, experimental: a RAG vector-store provider over any-sync spaces, native only (#851).

@@ -127,32 +127,10 @@ void main() {
         throwsA(isA<AnySyncSuspendedException>()),
       );
       expect(await account.resume(), AnySyncAccountState.open);
-      // resume() reopens the SDK; the space loads again, and a call that
-      // needs it waits 150 ms for the load, then fails retryably with
-      // `loading` (a slow runner's load takes longer). Only that is retried.
-      await _retryWhileLoading(
-        () => i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'y'),
-      );
+      await i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'y');
       await i.dispose();
     },
   );
-}
-
-/// Runs [call] again while it fails with `AnySyncNotReadyException(loading)`,
-/// for at most 60 s; any other error is thrown at once.
-Future<void> _retryWhileLoading(Future<void> Function() call) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 60));
-  while (true) {
-    try {
-      return await call();
-    } on AnySyncNotReadyException catch (e) {
-      if (e.reason != AnySyncNotReadyReason.loading ||
-          DateTime.now().isAfter(deadline)) {
-        rethrow;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    }
-  }
 }
 
 typedef RagIndexFuture = Future<RagIndex>;

@@ -149,7 +149,22 @@ final class FakeDevice {
   /// Spaces whose resolve stays pending until the test removes them.
   final loading = <String>{};
 
+  /// The space for a call that needs it loaded: while it is in [loading],
+  /// PENDING, as the shim answers once its short wait for the load ends.
   FakeSpace space(String id) {
+    final s = known(id);
+    if (loading.contains(id)) {
+      throw _err(
+        'fake',
+        AnyShimStatus.pending,
+        'space $id is still loading; wait for any_shim_space_resolve_start',
+      );
+    }
+    return s;
+  }
+
+  /// The space whether or not it is loading (resolve and status).
+  FakeSpace known(String id) {
     final s = spaces[id];
     if (s == null) {
       throw _err('fake', AnyShimStatus.notSynced, 'space $id is not known');
@@ -666,7 +681,7 @@ final class FakeSdk implements AnySdk {
   @override
   int spaceResolveStart(String spaceId) {
     final d = _d;
-    final s = d.space(spaceId);
+    final s = d.known(spaceId);
     return _start(() {
       // A first load of a space learned from a peer fetches it from them.
       if (!s.everPeerSynced && !s.createdHere) network.syncLinked(d);
@@ -678,7 +693,7 @@ final class FakeSdk implements AnySdk {
   Map<String, Object?> spaceStatus(String spaceId) {
     if (failSpaceStatus case final f?) throw f();
     final d = _d;
-    final s = d.space(spaceId);
+    final s = d.known(spaceId);
     final online = network.peersOf(d).isNotEmpty;
     return {
       'spaceId': spaceId,

@@ -143,7 +143,11 @@ reports it as corrupt). Locations written by 0.1 are refused with an
   keep the data and index directories out of an App Group container: a
   process suspended holding a lock there is killed (`0xdead10cc`). Searches
   keep working while suspended; anything that needs the SDK fails with
-  `AnySyncSuspendedException` until `resume()`. On iOS a suspend waits for a
+  `AnySyncSuspendedException` until `resume()`, which waits for the open
+  locations' spaces to load (each at most `spaceOpenWait`; a load still
+  running after it leaves that location's calls
+  `AnySyncNotReadyException(loading)` until it ends, and a failed one is
+  reported by them). On iOS a suspend waits for a
   space load in flight for at most 25 s, less when iOS reports less
   background time (read after the close's own background task began). Not
   yet measured on a device: the iOS simulator reports unlimited background

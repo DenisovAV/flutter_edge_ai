@@ -1,4 +1,5 @@
 // Account lifecycle and readiness (design §1 exceptions, §2.1 gate, §4).
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
@@ -113,6 +114,68 @@ void main() {
       throwsA(isA<AnySyncClosedException>()),
     );
     expect(await a.resume(), AnySyncAccountState.closed);
+  });
+
+  test('resume waits for the spaces of open locations to load', () async {
+    final a = await w.open('a');
+    final s = await a.createSpace('s');
+    final loc = AnySyncLocation(spaceId: s.id, indexName: 'n');
+    final i = await openVectors(a, loc);
+    expect(await a.suspend(), AnySyncAccountState.suspended);
+    // The reopened SDK loads the space again; the load ends well within
+    // spaceOpenWait (300 ms here), after resume() has asked for it.
+    final d = w.device('a')..loading.add(s.id);
+    final loaded = Timer(const Duration(milliseconds: 100), () {
+      d.loading.remove(s.id);
+    });
+    expect(await a.resume(), AnySyncAccountState.open);
+    expect(d.loading, isEmpty);
+    await i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y');
+    expect(await idsOf(i, [1, 0, 0, 0]), ['y']);
+    loaded.cancel();
+    await i.dispose();
+    await a.close();
+  });
+
+  test('a space still loading after spaceOpenWait does not fail resume; '
+      'its calls are not ready until it loads', () async {
+    final a = await w.open('a');
+    final s = await a.createSpace('s');
+    final loc = AnySyncLocation(spaceId: s.id, indexName: 'n');
+    final i = await openVectors(a, loc);
+    expect(await a.suspend(), AnySyncAccountState.suspended);
+    final d = w.device('a')..loading.add(s.id);
+    final sw = Stopwatch()..start();
+    expect(await a.resume(), AnySyncAccountState.open);
+    expect(sw.elapsed, greaterThanOrEqualTo(const Duration(milliseconds: 300)));
+    await expectLater(
+      i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y'),
+      notReady(AnySyncNotReadyReason.loading),
+    );
+    d.loading.remove(s.id);
+    await i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y');
+    await i.dispose();
+    await a.close();
+  });
+
+  test('a space load that fails does not fail resume; the location\'s next '
+      'call reports it', () async {
+    final a = await w.open('a');
+    final s = await a.createSpace('s');
+    final loc = AnySyncLocation(spaceId: s.id, indexName: 'n');
+    final i = await openVectors(a, loc);
+    expect(await a.suspend(), AnySyncAccountState.suspended);
+    final d = w.device('a');
+    final space = d.spaces.remove(s.id)!;
+    expect(await a.resume(), AnySyncAccountState.open);
+    await expectLater(
+      i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y'),
+      throwsA(isA<AnySyncException>()),
+    );
+    d.spaces[s.id] = space;
+    await i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y');
+    await i.dispose();
+    await a.close();
   });
 
   test('the account closes before its store: search works until the store '

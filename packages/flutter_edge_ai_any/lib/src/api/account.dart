@@ -1029,10 +1029,18 @@ final class AnySyncAccount {
   });
 
   /// Reopens the SDK after [suspend]; returns the state when it completes.
+  ///
+  /// The reopened SDK loads the spaces of the open locations again: like
+  /// opening a location, resume waits for each load, at most
+  /// `spaceOpenWait`. A load that fails or is still running then does not
+  /// fail the resume: that location's calls report it
+  /// ([AnySyncNotReadyException] with [AnySyncNotReadyReason.loading] until
+  /// it loads).
   Future<AnySyncAccountState> resume() => _lifecycle.run(() async {
     if (_state != AnySyncAccountState.suspended) return _state;
     await _openNative();
     _state = AnySyncAccountState.open;
+    await _awaitSpaceLoads();
     for (final core in _cores.values) {
       _watch(core.location.spaceId);
     }
@@ -1279,6 +1287,19 @@ final class AnySyncAccount {
     return status.stateSaveError != null
         ? 'the account state did not save: ${status.stateSaveError}'
         : 'no peer answered';
+  }
+
+  /// After a reopen: waits for the spaces of the open locations to load,
+  /// each at most spaceOpenWait. A failed or unfinished load is left to the
+  /// location's next call, which reports it.
+  Future<void> _awaitSpaceLoads() async {
+    final ids = {for (final c in _cores.values) c.location.spaceId};
+    await Future.wait([
+      for (final id in ids)
+        _sdk(spaceResolveJob(id, _spaceOpenWait.inMilliseconds), spaceId: id)
+            .then<void>((_) {})
+            .catchError((Object _) {}, test: (e) => e is AnySyncException),
+    ]);
   }
 
   /// Makes the space available, waiting at most spaceOpenWait.

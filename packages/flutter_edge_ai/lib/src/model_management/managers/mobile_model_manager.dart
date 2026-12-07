@@ -375,7 +375,13 @@ class MobileModelManager extends ModelFileManager
     // An identity that names no installation (2.8's, or a model the 2.8 path
     // installed) names 2.8 files: one of an install storage v2 installation
     // is another model's.
-    if (record.v2Path != null) return null;
+    if (record.v2Path != null) {
+      restoreNotice(
+        '[ModelManager] active model restore: $filename is another '
+        'installed model\'s file',
+      );
+      return null;
+    }
     final location = await restoredFileLocation(record);
     return location != null &&
             await ServiceRegistry.instance.fileSystemService.fileExists(
@@ -397,11 +403,24 @@ class MobileModelManager extends ModelFileManager
     final files = await ServiceRegistry.instance.v2Storage?.filesOfInstallation(
       installationId,
     );
-    final path = files?[name];
-    return path != null &&
-            await ServiceRegistry.instance.fileSystemService.fileExists(path)
-        ? path
-        : null;
+    if (files == null) {
+      restoreNotice(
+        '[ModelManager] active model restore: its installation '
+        '$installationId is gone (uninstalled, or its files were not '
+        'restored with the app\'s data)',
+      );
+      return null;
+    }
+    final path = files[name];
+    if (path == null ||
+        !await ServiceRegistry.instance.fileSystemService.fileExists(path)) {
+      restoreNotice(
+        '[ModelManager] active model restore: $name is missing from its '
+        'installation $installationId',
+      );
+      return null;
+    }
+    return path;
   }
 
   /// Restores a DIRECTORY (ORT-GenAI) active model from the repository records
@@ -420,11 +439,32 @@ class MobileModelManager extends ModelFileManager
     final modelId = primaryFilename.substring(0, slash);
     final primaryBare = primaryFilename.substring(slash + 1);
 
-    final repository = ServiceRegistry.instance.modelRepository;
-    final members = (await repository.listInstalled())
-        .where((m) => m.id.startsWith('$modelId/'))
-        .toList();
-    if (!members.any((m) => m.id == primaryFilename)) {
+    // Its members, each with its source: from its own installation when
+    // the identity names one (never another's of the names), else from the
+    // records (2.8 files only).
+    final Map<String, ModelSource> members;
+    if (installationId != null) {
+      final sources = await ServiceRegistry.instance.v2Storage
+          ?.sourcesOfInstallation(installationId);
+      if (sources == null) {
+        restoreNotice(
+          '[ModelManager] active directory model restore: its installation '
+          '$installationId is gone — skipping',
+        );
+        return;
+      }
+      members = {
+        for (final e in sources.entries)
+          if (e.key.startsWith('$modelId/')) e.key: e.value,
+      };
+    } else {
+      final repository = ServiceRegistry.instance.modelRepository;
+      members = {
+        for (final m in await repository.listInstalled())
+          if (m.id.startsWith('$modelId/')) m.id: m.source,
+      };
+    }
+    if (!members.containsKey(primaryFilename)) {
       restoreNotice(
         '[ModelManager] active directory model restore: no primary record '
         '"$primaryFilename" — skipping',
@@ -432,31 +472,28 @@ class MobileModelManager extends ModelFileManager
       return;
     }
 
-    // Every member must be physically present, or the model cannot load:
-    // in the model's own installation when its identity names one.
-    for (final m in members) {
-      final p = installationId == null
-          ? await ModelFileSystemManager.getModelFilePath(m.id)
-          : await _activeFileLocation(m.id, installationId);
+    // Every member must be physically present, or the model cannot load.
+    for (final name in members.keys) {
+      final p = await _activeFileLocation(name, installationId);
       if (p == null || !File(p).existsSync()) {
         restoreNotice(
-          '[ModelManager] active directory model restore: missing file $p '
+          '[ModelManager] active directory model restore: $name is missing '
           '— skipping',
         );
         return;
       }
     }
 
-    DirectoryBundleFile toMember(repo.ModelInfo m) =>
+    DirectoryBundleFile toMember(MapEntry<String, ModelSource> m) =>
         DirectoryBundleFile.member(
           modelId: modelId,
-          bareName: m.id.substring(modelId.length + 1),
+          bareName: m.key.substring(modelId.length + 1),
           primaryName: primaryBare,
-          source: m.source,
+          source: m.value,
         );
     final bundle = <DirectoryBundleFile>[
-      ...members.where((m) => m.id == primaryFilename).map(toMember),
-      ...members.where((m) => m.id != primaryFilename).map(toMember),
+      ...members.entries.where((m) => m.key == primaryFilename).map(toMember),
+      ...members.entries.where((m) => m.key != primaryFilename).map(toMember),
     ];
 
     _activeInferenceModel = InferenceModelSpec(
@@ -1295,8 +1332,10 @@ class MobileModelManager extends ModelFileManager
       final registry = ServiceRegistry.instance;
       final repository = registry.modelRepository;
 
-      // The spec's own install storage v2 installation, and no other: one of
-      // another model naming a file of it keeps its own copy.
+      // The spec's own install storage v2 installation (or its slot: one of
+      // its names and role, whatever its source, as a 2.8 file of the name
+      // was), and no other: one of another model naming a file of it keeps
+      // its own copy.
       final ownV2 = await registry.v2Storage?.uninstall(spec) ?? const {};
 
       // A file another active model reads (an LLM and an embedder installed
@@ -1335,9 +1374,9 @@ class MobileModelManager extends ModelFileManager
       if (othersNames.isNotEmpty) {
         warnInRelease(
           'Install storage: ${othersNames.join(', ')} of ${spec.name} '
-          '${othersNames.length == 1 ? 'is' : 'are'} another installed '
-          'model\'s and stay; uninstall that model to remove '
-          '${othersNames.length == 1 ? 'it' : 'them'}.',
+          '${othersNames.length == 1 ? 'is' : 'are'} held by an '
+          'installation that is not this model\'s, and stay; uninstall that '
+          'model, or the name, to remove ${othersNames.length == 1 ? 'it' : 'them'}.',
         );
       }
 

@@ -2,6 +2,7 @@
 /// registry names it on every platform; only native platforms have one.
 library;
 
+import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
@@ -58,13 +59,20 @@ abstract interface class V2Storage {
   /// of its files, empty when it has none. A lane step, joined from one.
   Future<Set<String>> uninstall(ModelSpec spec);
 
-  /// The id of [spec]'s own installation, matched as [uninstall] matches
-  /// it; null when it has none.
+  /// The id of [spec]'s own installed installation, by its sources or its
+  /// files' paths (not by name records: a spec the 2.8 path installed has
+  /// none); null when it has none. What an active identity names.
   Future<String?> installationOf(ModelSpec spec);
 
   /// The files of the installed installation [installationId], each name to
   /// its path; null when it is not installed.
   Future<Map<String, String>?> filesOfInstallation(String installationId);
+
+  /// The source each file of the installed installation [installationId]
+  /// came from; null when it is not installed.
+  Future<Map<String, ModelSource>?> sourcesOfInstallation(
+    String installationId,
+  );
 
   /// Decision F before the active models are restored
   /// (`dropUninstalledInstalls`): a lane step.

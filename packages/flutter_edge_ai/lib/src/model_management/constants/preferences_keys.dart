@@ -151,9 +151,11 @@ class PreferencesKeys {
   /// bundle filenames on restore, so only name + type need persisting.
   static const String activeTtsModelType = 'active_tts_model_type';
 
-  /// In the inference, STT and TTS identities: the install storage v2
-  /// installation the active model's files are restored from, and only from
-  /// (2.9). Absent for a model the 2.8 path installed; 2.8 ignores it.
+  /// A field of the inference, STT and TTS identity records, never a key of
+  /// its own: the install storage v2 installation the active model's files
+  /// are restored from, and only from (2.9). Absent for a model the 2.8
+  /// path installed; 2.8 ignores it. The embedding record's field is
+  /// `installationId`.
   static const String activeInstallationId = 'active_installation_id';
 
   // ============================================================================

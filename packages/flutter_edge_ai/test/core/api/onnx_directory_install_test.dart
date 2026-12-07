@@ -25,6 +25,7 @@ import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show DirectoryBundleFile, InferenceModelSpec;
+import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/registry/hugging_face_resolver.dart';
 import 'package:flutter_edge_ai/src/registry/hugging_face_resolver_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
@@ -283,6 +284,49 @@ void main() {
       isFalse,
       reason: 'the emptied installation directory must be removed',
     );
+  });
+
+  test('restore by installation: the active directory model reads its own '
+      'installation, though another of its directory (published, not yet '
+      'made active) answers its names', () async {
+    await ServiceRegistry.initialize(downloadService: download);
+    HuggingFaceResolverRegistry.instance.registerAll([
+      _ScriptedResolver(ModelFileType.onnx, _dirModel),
+    ]);
+    final install = await FlutterEdgeAi.installModel(
+      modelType: ModelType.general,
+      fileType: ModelFileType.onnx,
+    ).fromHuggingFace('org/repo').install();
+    final own = InstallationDraft.of(install.spec).digest;
+    final spec = install.spec as InferenceModelSpec;
+    final members = [
+      for (final f in spec.directoryFiles!)
+        DirectoryBundleFile.member(
+          modelId: _modelId,
+          bareName: f.filename.substring(_modelId.length + 1),
+          primaryName: 'genai_config.json',
+          source: ModelSource.network('https://other.example/${f.filename}'),
+        ),
+    ];
+    final other = InferenceModelSpec(
+      name: spec.name,
+      modelSource: members.first.source,
+      modelType: spec.modelType,
+      fileType: spec.fileType,
+      directoryFiles: members,
+    );
+    await ServiceRegistry.instance.v2Storage!.install(
+      InstallationDraft.of(other),
+    );
+
+    final fresh = MobileModelManager();
+    await fresh.initialize();
+    final paths = await fresh.getModelFilePaths(fresh.activeInferenceModel!);
+
+    expect(paths, isNotNull);
+    for (final path in paths!.values) {
+      expect(p.split(path), contains(own), reason: path);
+    }
   });
 
   group('uninstallModel by the model\'s name', () {

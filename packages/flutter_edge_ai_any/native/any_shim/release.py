@@ -168,6 +168,13 @@ def check_shim_versions(version, dev=False):
         problems.append(f"shim.go says shimVersion {shim!r}, the release is {version!r}")
     if abi != hdr:
         problems.append(f"shim.go abiVersion {abi} differs from the header's ANY_SHIM_ABI_VERSION {hdr}")
+    # The version names the any-sync-sdk the library is built on (go.mod).
+    sdk = re.search(r"^\s*github\.com/anyproto/any-sync-sdk v(\d+\.\d+\.\d+)\s*$",
+                    open(os.path.join(HERE, "go.mod")).read(), re.M)
+    if not sdk:
+        problems.append("go.mod requires no github.com/anyproto/any-sync-sdk version")
+    elif shim != sdk.group(1) and not shim.startswith(sdk.group(1) + "-"):
+        problems.append(f"shimVersion {shim!r} is not built on any-sync-sdk v{sdk.group(1)} (go.mod)")
     return problems
 
 
@@ -209,7 +216,8 @@ def library_self_report(lib_bytes, target):
     # A name no local build has: dyld looks a library's leaf name up in
     # DYLD_LIBRARY_PATH first, and those variables are not passed on either.
     tmp = os.path.abspath(os.path.join(tmp_dir, f"selfreport-{target}-{TARGETS[target]}"))
-    env = {k: v for k, v in os.environ.items() if not k.startswith("DYLD_")}
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("DYLD_") and k not in ("LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT")}
     try:
         open(tmp, "wb").write(lib_bytes)
         try:
@@ -222,7 +230,8 @@ def library_self_report(lib_bytes, target):
             return None, f"{target}: loading the library or calling it failed (exit {r.returncode}): {r.stderr.strip()}"
         try:
             report = json.loads(lines[-1])
-            ok = isinstance(report, dict) and isinstance(report.get("version"), dict) and "status" in report
+            ok = (isinstance(report, dict) and isinstance(report.get("version"), dict)
+                  and isinstance(report.get("status"), int) and isinstance(report.get("abi"), int))
         except ValueError:
             ok = False
         if not ok:
@@ -232,15 +241,16 @@ def library_self_report(lib_bytes, target):
         return report, None
     finally:
         try:
-            if os.path.exists(tmp):
-                os.remove(tmp)
-        finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
+            shutil.rmtree(tmp_dir)
+        except OSError as e:
+            print(f"note: could not remove {tmp_dir}: {e}")
 
 
 def verify(release_dir, version, hook=None, partial=False, dev=False):
     if dev and hook:
         raise SystemExit("FAIL --dev checks a development tree; it never compares hook pins")
+    if partial and hook:
+        raise SystemExit("FAIL --partial checks some targets; the hook pins all of them")
     problems = check_shim_versions(version, dev)
     sums = {}
     for line in open(os.path.join(release_dir, CHECKSUMS)):
@@ -308,7 +318,8 @@ def verify(release_dir, version, hook=None, partial=False, dev=False):
                 problems.append(f"{target}: check_exports.py failed")
         finally:
             os.remove(tmp)
-    if not loaded and load and not dev and not partial:
+    # (A manifest that lacks the host's target is already a problem above.)
+    if not loaded and load and not dev and not partial and host_target() not in set(TARGETS) - set(man["targets"]):
         problems.append(f"no library here was loaded and asked its ABI (this Python: {sys.platform} "
                         f"{platform.machine()}): verify a release on one of {', '.join(sorted(set(HOST_TARGETS.values())))} with a native Python")
     for p in problems:

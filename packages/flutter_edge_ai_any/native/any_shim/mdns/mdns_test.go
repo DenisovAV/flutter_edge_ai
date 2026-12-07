@@ -1048,7 +1048,16 @@ func TestBrowseOnlyWhenPortHeld(t *testing.T) {
 	b.setGroupErr(inUse)
 	var mu sync.Mutex
 	var states []string
-	cfg := Config{Table: b.table, Open: b.group(), OpenEphemeral: b.ephemeral(), Timing: fastTiming(),
+	// Legacy answers carry TTL 10; at fastTiming's 10 ms unit that is
+	// 100 ms, and the refreshes at 80-95% of it leave 20 ms, which a
+	// Windows runner's timer granularity (~15.6 ms) can miss. B's TTL unit
+	// and query intervals are 4x: 400 ms with an 80 ms window, and queries
+	// still spaced past the TTL (QueryMax 640 ms), so only the refreshes
+	// keep the peer. On a device the TTL is 10 s.
+	bt := fastTiming()
+	bt.TTLUnit = 40 * time.Millisecond
+	bt.QueryMin, bt.QueryMax, bt.Resolve = 80*time.Millisecond, 640*time.Millisecond, 80*time.Millisecond
+	cfg := Config{Table: b.table, Open: b.group(), OpenEphemeral: b.ephemeral(), Timing: bt,
 		Responder: func(off error) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -1073,8 +1082,8 @@ func TestBrowseOnlyWhenPortHeld(t *testing.T) {
 	var w watch
 	run(t, func(ctx context.Context) error { return bd.Browse(ctx, svcType, w.found, w.lost) })
 	waitFor(t, "found over legacy queries", 2*time.Second, func() bool { return w.has("found peerA 192.168.1.10:4242") })
-	// Ten legacy TTLs (100 ms each here): refreshed, never lost.
-	time.Sleep(time.Second)
+	// Five legacy TTLs (400 ms each here): refreshed, never lost.
+	time.Sleep(2 * time.Second)
 	if got := w.all(); len(got) != 1 {
 		t.Fatalf("events %v: legacy TTLs flap the peer", got)
 	}

@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter_edge_ai_any/src/ffi/any_shim.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/native_library.dart';
+
 /// C type in the header -> the Dart native type the bindings use.
 const _cToDart = {
   'any_shim_status': 'Status',
@@ -117,13 +119,21 @@ void main() {
 
   test('an ABI mismatch says how to get the pinned library', () {
     final text = '${AnyShimAbiException(4, 5)}';
-    // CI greps this prefix (any-native.yml).
     expect(
       text,
       startsWith('AnyShimAbiException: libany_shim implements ABI 4'),
     );
+    expect(text, contains('another build'));
     expect(text, contains('flutter clean'));
     expect(text, contains('prebuilt'));
+  });
+
+  test('a skip for a library of another ABI carries the prefix CI greps', () {
+    // any-native.yml fails a run whose log has it: the native suites skipped.
+    expect(
+      abiMismatchSkipReason(4),
+      startsWith('libany_shim implements ABI 4'),
+    );
   });
 
   test('AnyShimStatus is the header status codes, by name and value', () {

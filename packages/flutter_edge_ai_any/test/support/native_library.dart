@@ -14,6 +14,13 @@ String hostTarget() {
   return '${os}_$arch';
 }
 
+/// The skip reason for a library of another ABI. CI (any-native.yml) greps
+/// the Dart test log for its prefix, `libany_shim implements ABI`, and fails
+/// a run whose native suites skipped.
+String abiMismatchSkipReason(int abi) =>
+    'libany_shim implements ABI $abi, these bindings need '
+    '$anyShimAbiVersion: run native/any_shim/build.sh ${hostTarget()}';
+
 /// Null when libany_shim is loadable here. Otherwise the reason to skip the
 /// native suites, but only while no release pins an archive for this host:
 /// once hook/build.dart has a checksum for it, a missing library is a broken
@@ -24,8 +31,7 @@ String? nativeSkipReason() {
     if (abi != anyShimAbiVersion) {
       // A library of another ABI (an older release, or a stale local
       // build); these suites need one built from this tree.
-      return 'libany_shim implements ABI $abi, these bindings need '
-          '$anyShimAbiVersion: run native/any_shim/build.sh ${hostTarget()}';
+      return abiMismatchSkipReason(abi);
     }
     return null;
   } on ArgumentError catch (e) {

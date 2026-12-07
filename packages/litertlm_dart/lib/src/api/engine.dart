@@ -671,10 +671,9 @@ final class Engine {
         ? null
         : switch (vendor) {
             final vendor? => (
-              dir: switch (config.backend) {
-                NpuBackend(:final dispatchDir?) => dispatchDir,
-                _ => await npuHost.prepareDispatchDir(vendor),
-              },
+              // A caller's directory is returned by the host it was wrapped
+              // in (npuHostWithDispatchDir), under the same vendor guard.
+              dir: await npuHost.prepareDispatchDir(vendor),
               useHwMasking: await npuHwMasking(
                 vendor,
                 bundle,

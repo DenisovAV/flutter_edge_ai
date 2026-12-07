@@ -128,8 +128,21 @@ final class _PreparedDirNpuHost implements LiteRtLmNpuHost {
   @override
   String? unreachable(NpuStack vendor) => _host.unreachable(vendor);
 
+  /// [_dir], under the same one-vendor guard as a prepared directory
+  /// ([claimNpuVendorWhile]). NVIDIA is refused: its runtimes are loaded by
+  /// full path and its dispatch staged by this package, which a directory
+  /// the caller prepared skips.
   @override
-  Future<String> prepareDispatchDir(NpuStack vendor) async => _dir;
+  Future<String> prepareDispatchDir(NpuStack vendor) {
+    if (vendor == NpuStack.nvidiaTensorRtRtx) {
+      throw NpuDispatchUnavailableException(
+        'Backend.npu(dispatchDir:) is not supported for ${vendor.label}: '
+        'its runtimes are loaded and its dispatch staged by litertlm_dart. '
+        'Pass Backend.npu() without a directory',
+      );
+    }
+    return claimNpuVendorWhile(vendor, () async => _dir);
+  }
 }
 
 final class LiteRtLmPlatformNpuHost implements LiteRtLmNpuHost {
@@ -156,19 +169,53 @@ final class LiteRtLmPlatformNpuHost implements LiteRtLmNpuHost {
   /// dispatch directory was prepared in this isolate, and another vendor
   /// after NVIDIA's ([npuOtherVendorRefusal]).
   @override
-  Future<String> prepareDispatchDir(NpuStack vendor) async {
-    if (npuOtherVendorRefusal(_preparedNpuVendor, vendor) case final reason?) {
-      throw NpuDispatchUnavailableException(reason);
-    }
-    final dir = await prepareNpuDispatchDir(vendor, platform);
-    _preparedNpuVendor ??= vendor;
+  Future<String> prepareDispatchDir(NpuStack vendor) => claimNpuVendorWhile(
+    vendor,
+    () => prepareNpuDispatchDir(vendor, platform),
+  );
+}
+
+/// The vendor whose dispatch directory was prepared first in this isolate
+/// (or is being prepared: [claimNpuVendorWhile] holds it from before its
+/// await), how many preparations are in flight, and whether one succeeded.
+NpuStack? _claimedNpuVendor;
+int _pendingNpuClaims = 0;
+bool _npuClaimCommitted = false;
+
+/// Runs [prepare] for [vendor] under the one-vendor guard
+/// ([npuOtherVendorRefusal]): the vendor is claimed before [prepare] starts,
+/// so two loads of different vendors cannot both pass the check across the
+/// await. A claim whose every preparation failed is released (LiteRT never
+/// loaded that dispatch); one that succeeded stays for the isolate.
+@visibleForTesting
+Future<String> claimNpuVendorWhile(
+  NpuStack vendor,
+  Future<String> Function() prepare,
+) async {
+  if (npuOtherVendorRefusal(_claimedNpuVendor, vendor) case final reason?) {
+    throw NpuDispatchUnavailableException(reason);
+  }
+  _claimedNpuVendor ??= vendor;
+  _pendingNpuClaims++;
+  try {
+    final dir = await prepare();
+    _npuClaimCommitted = true;
     return dir;
+  } finally {
+    _pendingNpuClaims--;
+    if (!_npuClaimCommitted && _pendingNpuClaims == 0) {
+      _claimedNpuVendor = null;
+    }
   }
 }
 
-/// The vendor whose dispatch directory [LiteRtLmPlatformNpuHost] prepared
-/// first in this isolate.
-NpuStack? _preparedNpuVendor;
+/// Forgets the claimed vendor, for tests only.
+@visibleForTesting
+void debugResetNpuVendorClaim() {
+  _claimedNpuVendor = null;
+  _pendingNpuClaims = 0;
+  _npuClaimCommitted = false;
+}
 
 /// Why [vendor]'s dispatch cannot be prepared in a process that prepared
 /// [first]'s, or null when it can.

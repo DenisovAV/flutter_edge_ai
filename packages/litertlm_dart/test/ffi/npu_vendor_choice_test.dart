@@ -2,9 +2,12 @@
 // (chooseNpuVendor), over a fake host: the stamp decides for a compiled
 // bundle, only a vendor that compiles on the device takes a generic one, and
 // NVIDIA never shares a process with another vendor's dispatch.
+import 'dart:async';
+
 import 'package:litertlm_dart/src/bundle/litertlm_bundle_info.dart';
 import 'package:litertlm_dart/src/ffi/npu_stack_manifest.dart';
 import 'package:litertlm_dart/src/ffi/npu_vendor_host.dart';
+import 'package:litertlm_dart/src/runtime/load_errors.dart';
 import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 import 'package:test/test.dart';
 
@@ -196,6 +199,64 @@ void main() {
     );
     // The vendors that predate it keep LiteRT's behaviour.
     expect(npuOtherVendorRefusal(NpuStack.qualcomm, NpuStack.mediatek), isNull);
+  });
+
+  group('the vendor claim', () {
+    setUp(debugResetNpuVendorClaim);
+    tearDown(debugResetNpuVendorClaim);
+
+    test(
+      'is taken before the preparation\'s await: a concurrent load of '
+      'NVIDIA is refused while Intel\'s directory is being prepared',
+      () async {
+        final intelDone = Completer<String>();
+        final intel = claimNpuVendorWhile(
+          NpuStack.intel,
+          () => intelDone.future,
+        );
+        await expectLater(
+          claimNpuVendorWhile(NpuStack.nvidiaTensorRtRtx, () async => 'n'),
+          throwsA(isA<NpuDispatchUnavailableException>()),
+        );
+        intelDone.complete('i');
+        expect(await intel, 'i');
+        await expectLater(
+          claimNpuVendorWhile(NpuStack.nvidiaTensorRtRtx, () async => 'n'),
+          throwsA(isA<NpuDispatchUnavailableException>()),
+        );
+      },
+    );
+
+    test('a claim whose preparation failed is released', () async {
+      await expectLater(
+        claimNpuVendorWhile(
+          NpuStack.nvidiaTensorRtRtx,
+          () async => throw const NpuDispatchUnavailableException('no stack'),
+        ),
+        throwsA(isA<NpuDispatchUnavailableException>()),
+      );
+      expect(await claimNpuVendorWhile(NpuStack.intel, () async => 'i'), 'i');
+    });
+
+    test('a directory the caller prepared is under the same guard, and is '
+        'refused for NVIDIA', () async {
+      final host = npuHostWithDispatchDir(_Host('windows_x64'), '/d');
+      expect(await host.prepareDispatchDir(NpuStack.intel), '/d');
+      expect(
+        () => host.prepareDispatchDir(NpuStack.nvidiaTensorRtRtx),
+        throwsA(
+          isA<NpuDispatchUnavailableException>().having(
+            (e) => e.message,
+            'message',
+            contains('dispatchDir'),
+          ),
+        ),
+      );
+      await expectLater(
+        claimNpuVendorWhile(NpuStack.nvidiaTensorRtRtx, () async => 'n'),
+        throwsA(isA<NpuDispatchUnavailableException>()),
+      );
+    });
   });
 
   test('the new vendors leave the NPU executor mask to LiteRT-LM and stage '

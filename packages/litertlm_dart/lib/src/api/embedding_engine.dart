@@ -227,7 +227,9 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
       )) {
         refuse('$file needs the $target NPU, and $reason.');
       }
-      dispatchDir = dir ?? await host.prepareDispatchDir(vendor);
+      // A caller's directory comes back from the wrapping host, under the
+      // same one-vendor guard.
+      dispatchDir = await host.prepareDispatchDir(vendor);
   }
   if (config.activationDataType case final type? when !gpu) {
     runtimeLog(

@@ -42,6 +42,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TARGETS = {
@@ -171,9 +172,10 @@ HOST_TARGETS = {
     ("win32", "AMD64"): "windows_x86_64",
 }
 
-# Run in a separate interpreter: loads a library and prints what it says of
-# itself (its ABI and any_shim_version()'s JSON), so the manifest's "abi" is
-# checked against the bytes, not only against shim.go.
+# Run in a separate interpreter: loads a library and prints, as its last
+# line, what it says of itself (its ABI, and any_shim_version()'s status,
+# JSON and error), so the manifest's "abi" is checked against the bytes, not
+# only against shim.go.
 _SELF_REPORT = r"""
 import ctypes, json, sys
 lib = ctypes.CDLL(sys.argv[1])
@@ -182,31 +184,46 @@ out, err = ctypes.c_void_p(), ctypes.c_void_p()
 lib.any_shim_version.argtypes = [ctypes.POINTER(ctypes.c_void_p)] * 2
 status = lib.any_shim_version(ctypes.byref(out), ctypes.byref(err))
 info = json.loads(ctypes.string_at(out.value).decode()) if status == 0 and out.value else {}
-print(json.dumps({"abi": lib.any_shim_abi_version(), "status": status, "version": info}))
+error = ctypes.string_at(err.value).decode(errors="replace") if err.value else ""
+print(json.dumps({"abi": lib.any_shim_abi_version(), "status": status, "version": info, "error": error}))
 """
 
 
-def library_self_report(lib_bytes, target, release_dir):
-    """What the library itself reports, loaded on this host; None when this
-    host cannot load the target's library."""
-    if HOST_TARGETS.get((sys.platform, platform.machine())) != target:
-        return None
-    tmp = os.path.join(release_dir, f".selfreport-{target}-{TARGETS[target]}")
-    open(tmp, "wb").write(lib_bytes)
+def host_target():
+    """The target whose library this machine's Python can load, if any (an
+    x86_64 Python under Rosetta loads none)."""
+    return HOST_TARGETS.get((sys.platform, platform.machine()))
+
+
+def library_self_report(lib_bytes, target):
+    """What the library says of itself, loaded on this host: (report, None),
+    or (None, problem) when it does not load or its calls fail."""
+    tmp_dir = tempfile.mkdtemp(prefix="any-shim-selfreport-")
+    tmp = os.path.abspath(os.path.join(tmp_dir, TARGETS[target]))
     try:
-        r = subprocess.run([sys.executable, "-I", "-c", _SELF_REPORT, tmp], capture_output=True, text=True)
-        if r.returncode != 0:
-            raise SystemExit(f"FAIL {target}: the library did not load on this host: {r.stderr.strip()}")
-        return json.loads(r.stdout)
+        open(tmp, "wb").write(lib_bytes)
+        try:
+            r = subprocess.run([sys.executable, "-I", "-c", _SELF_REPORT, tmp],
+                               capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            return None, f"{target}: loading the library and asking its version took over 60 s"
+        lines = r.stdout.strip().splitlines()
+        if r.returncode != 0 or not lines:
+            return None, f"{target}: loading the library or calling it failed (exit {r.returncode}): {r.stderr.strip()}"
+        report = json.loads(lines[-1])
+        if report["status"] != 0:
+            return None, f"{target}: any_shim_version failed: status {report['status']}: {report['error']}"
+        return report, None
     finally:
-        os.remove(tmp)
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        os.rmdir(tmp_dir)
 
 
 def verify(release_dir, version, hook=None, partial=False, dev=False):
     if dev and hook:
         raise SystemExit("FAIL --dev checks a development tree; it never compares hook pins")
     problems = check_shim_versions(version, dev)
-    checked_host = False
     sums = {}
     for line in open(os.path.join(release_dir, CHECKSUMS)):
         digest, name = line.split()
@@ -220,34 +237,8 @@ def verify(release_dir, version, hook=None, partial=False, dev=False):
         problems.append("checksums and manifest list different archives")
     if set(man["targets"]) != set(TARGETS) and not partial:
         problems.append(f"manifest lacks {sorted(set(TARGETS) - set(man['targets']))}")
-    for target, entry in sorted(man["targets"].items()):
-        path = os.path.join(release_dir, entry["archive"])
-        blob = open(path, "rb").read()
-        if sha256(blob) != sums.get(entry["archive"]) or sha256(blob) != entry["archiveSha256"]:
-            problems.append(f"{entry['archive']}: sha256 differs from the checksums/manifest")
-            continue
-        lib = read_archive(path, target)
-        if sha256(lib) != entry["librarySha256"]:
-            problems.append(f"{target}: library sha256 differs from the manifest")
-        report = library_self_report(lib, target, release_dir)
-        if report is not None:
-            said = (report["abi"], report["version"].get("shim"))
-            if said != (man.get("abi"), version):
-                problems.append(f"{target}: the library says ABI {said[0]}, shim {said[1]!r}; "
-                                f"the manifest says ABI {man.get('abi')}, shim {version!r}")
-            else:
-                print(f"ok   {target}: the library itself says ABI {said[0]}, shim {said[1]}")
-        checked_host = checked_host or report is not None
-        tmp = os.path.join(release_dir, f".verify-{target}-{TARGETS[target]}")
-        open(tmp, "wb").write(lib)
-        try:
-            r = subprocess.run([sys.executable, os.path.join(HERE, "check_exports.py"), tmp, target],
-                               capture_output=True, text=True)
-            print(r.stdout, end="")
-            if r.returncode != 0:
-                problems.append(f"{target}: check_exports.py failed")
-        finally:
-            os.remove(tmp)
+    # The pins first: bytes the hook does not pin are not loaded.
+    load = True
     if hook:
         hv, pins = hook_pins(hook)
         if hv != version:
@@ -258,12 +249,50 @@ def verify(release_dir, version, hook=None, partial=False, dev=False):
             print(f"note: {hook} pins no checksums yet (expected before the upload)")
         elif pins != sums:
             problems.append(f"hook checksums differ from {CHECKSUMS}: hook {pins}, release {sums}")
-    if not checked_host:
-        print("note: no archive here loads on this host: the libraries' own ABI was not checked")
+            load = False
+    self_checked, loaded = [], []
+    for target, entry in sorted(man["targets"].items()):
+        path = os.path.join(release_dir, entry["archive"])
+        blob = open(path, "rb").read()
+        if sha256(blob) != sums.get(entry["archive"]) or sha256(blob) != entry["archiveSha256"]:
+            problems.append(f"{entry['archive']}: sha256 differs from the checksums/manifest")
+            continue
+        lib = read_archive(path, target)
+        if sha256(lib) != entry["librarySha256"]:
+            problems.append(f"{target}: library sha256 differs from the manifest")
+        elif load and target == host_target():
+            loaded.append(target)
+            report, problem = library_self_report(lib, target)
+            if problem:
+                problems.append(problem)
+            else:
+                said = (report["abi"], report["version"].get("shim"))
+                if said != (man.get("abi"), version):
+                    problems.append(f"{target}: the library says ABI {said[0]}, shim {said[1]!r}; "
+                                    f"the manifest says ABI {man.get('abi')}, shim {version!r}")
+                else:
+                    self_checked.append(target)
+                    print(f"ok   {target}: the library itself says ABI {said[0]}, shim {said[1]}")
+        if target not in self_checked:
+            print(f"note {target}: its own ABI and version were not checked on this host")
+        tmp = os.path.join(release_dir, f".verify-{target}-{TARGETS[target]}")
+        open(tmp, "wb").write(lib)
+        try:
+            r = subprocess.run([sys.executable, os.path.join(HERE, "check_exports.py"), tmp, target],
+                               capture_output=True, text=True)
+            print(r.stdout, end="")
+            if r.returncode != 0:
+                problems.append(f"{target}: check_exports.py failed")
+        finally:
+            os.remove(tmp)
+    if not loaded and load and not dev and not partial:
+        problems.append(f"no library here was loaded and asked its ABI (this Python: {sys.platform} "
+                        f"{platform.machine()}): verify a release on macOS arm64 or Linux with a native Python")
     for p in problems:
         print(f"FAIL {p}")
     if not problems:
-        print(f"ok   release {version}: {len(man['targets'])} targets verified")
+        print(f"ok   release {version}: {len(man['targets'])} targets verified; "
+              f"own ABI and version checked on: {', '.join(self_checked) or 'none'}")
     return 1 if problems else 0
 
 

@@ -71,6 +71,23 @@ void main() {
     }
   });
 
+  /// New services whose installs take the 2.8 path, for a test of what
+  /// that path still does: a copy two 2.8 records share, a later release's
+  /// record, one file two roles' records name. An install storage v2
+  /// installation has a directory of its own, which no other reads.
+  Future<void> useServicesOn28() async {
+    _resetRegistries();
+    ServiceRegistry.debugInstallStorageV2 = false;
+    addTearDown(() => ServiceRegistry.debugInstallStorageV2 = true);
+    await ServiceRegistry.initialize(
+      downloadService: _FixtureDownloadService(_fixtureBytes),
+    );
+  }
+
+  /// Where [name]'s file is while it is installed (its record's location).
+  Future<String> installedPath(String name) =>
+      ModelFileSystemManager.getModelFilePath(name);
+
   for (final shell in _Shell.values) {
     group('${shell.name} shell', () {
       setUp(shell.install);
@@ -103,6 +120,7 @@ void main() {
       ]) {
         test('the active $role whose file a later release recorded is '
             'refused as a newer version\'s', () async {
+          await useServicesOn28();
           register();
           await install();
           final file = active()!.files.first.filename;
@@ -252,8 +270,7 @@ void main() {
           // The main file, and a second one (a tokenizer, a bundle file).
           for (final file in [spec.files[0].filename, spec.files[1].filename]) {
             final repository = ServiceRegistry.instance.modelRepository;
-            final path = await ServiceRegistry.instance.fileSystemService
-                .getReadTargetPath(file);
+            final path = await installedPath(file);
             expect(File(path).existsSync(), isTrue, reason: 'installed');
 
             await expectLater(
@@ -304,8 +321,8 @@ void main() {
             final manager = FlutterEdgeAiPlugin.instance.modelManager;
             final file = role.active(manager)!.files.first.filename;
             final repository = ServiceRegistry.instance.modelRepository;
-            final path = await ServiceRegistry.instance.fileSystemService
-                .getReadTargetPath(file);
+            final path = await installedPath(file);
+            expect(File(path).existsSync(), isTrue, reason: 'installed');
             if (replaced) {
               await role.installOther();
             } else {
@@ -336,8 +353,8 @@ void main() {
         final manager = FlutterEdgeAiPlugin.instance.modelManager;
         final spec = manager.activeSttModel!;
         final file = spec.files.first.filename;
-        final path = await ServiceRegistry.instance.fileSystemService
-            .getReadTargetPath(file);
+        final path = await installedPath(file);
+        expect(File(path).existsSync(), isTrue, reason: 'installed');
         await FlutterEdgeAi.clearActiveSttIdentity();
         final closing = Completer<void>();
         final release = Completer<void>();
@@ -620,6 +637,7 @@ void main() {
 
       test('a record sharing the active embedder\'s core copy is refused, '
           'and the copy kept', () async {
+        await useServicesOn28();
         EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
         await _installEmbedder();
         final live = await FlutterEdgeAi.getActiveEmbedder();
@@ -644,6 +662,7 @@ void main() {
 
       test('a record sharing the copy installed and made active while a '
           'model closes is refused right before the delete', () async {
+        await useServicesOn28();
         final stt = _FakeSttBackend();
         SttRegistry.instance.registerAll([stt]);
         await _installStt();
@@ -693,6 +712,7 @@ void main() {
 
       test('a record sharing the copy that appears while an earlier role\'s '
           'model closes has its later role\'s cached model closed', () async {
+        await useServicesOn28();
         final stt = _FakeSttBackend();
         final tts = _FakeTtsBackend();
         SttRegistry.instance.registerAll([stt]);
@@ -741,6 +761,7 @@ void main() {
       for (final role in [_Role.embedder, _Role.stt]) {
         test('a cached ${role.name} model reading a core copy another record '
             'shares is closed when that record is removed', () async {
+          await useServicesOn28();
           await role.register();
           await role.install();
           final live = await role.getActive();
@@ -759,6 +780,7 @@ void main() {
 
       test('uninstallEmbedder leaves a file the active inference model '
           'reads, with its record', () async {
+        await useServicesOn28();
         EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
         const url = 'https://example.com/b89/shared.tflite';
         await FlutterEdgeAi.installModel(

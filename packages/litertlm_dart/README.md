@@ -40,29 +40,25 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: ^0.20.1+1
+  litertlm_dart: 0.21.0-dev.20261205
 ```
+
+A pre-release is pinned exactly: pub never picks it for `^0.20.1+1`, and the
+next one (another nightly, or 0.21.0) may change the Dart API. The released
+line is `^0.20.1+1`.
 
 The version is the upstream LiteRT-LM version this package is built from:
 the first release on an upstream version carries it as is (`0.20.0`), and
-each later one adds its number (`0.20.0+1`, `0.20.0+2`). The 0.20.x line is
-one compatibility line: no 0.20.x release breaks the Dart API, so `^0.20.1+1`
-takes every later 0.20.x. A breaking Dart API change never ships in 0.20.x:
-it is made non-breaking or deferred to upstream 0.21 and this package's 0.21.0. Up to 0.20.0
-a new upstream version could change it (0.20.0: `SpeculativeDecodingConfig`
-replaces `SpeculativeDecodingMode`, and a web page hands over
-`@litert-lm/core` as `window.litertLm`).
+each later one adds its number (`0.20.0+1`, `0.20.0+2`). A pre-release on
+upstream's main branch carries the nightly's date
+(`0.21.0-dev.20261205`). Within one released line (0.20.x) the Dart API does
+not break; a breaking change waits for the next upstream version.
 This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.1, our build `native-v0.20.1-a` |
-| Web | `@litert-lm/core` 0.20.0 |
-
-`dart pub add litertlm_dart` writes the same caret constraint. A later
-0.20.x may follow a newer LiteRT-LM patch release with a new native build;
-bound it at the next upstream patch (`'>=0.20.1+1 <0.20.2'`) to stay on
-LiteRT-LM 0.20.1 (later 0.20.1+N may still bring a rebuilt native build).
+| Native | LiteRT-LM main `20a7fbbf` (C API 1.2), our build `native-v0.21.0-dev.20261205` |
+| Web | `@litert-lm/core` 0.20.0 (Qwen4 and the new NPU vendors are native only) |
 
 The build hook downloads our patched LiteRT-LM build (the `native-v*`
 releases of this repository, SHA256-verified) for Android arm64, iOS, macOS

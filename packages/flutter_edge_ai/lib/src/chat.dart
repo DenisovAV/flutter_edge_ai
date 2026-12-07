@@ -300,10 +300,10 @@ class InferenceChat {
   /// [ChatContextWindow.start] is the first index it holds, and the messages
   /// before it were dropped by a trim or a single-turn model's reset. It is
   /// null when the engine cannot say: llama keeps its own transcript, and on
-  /// the web built-in AI's session, once the browser's Prompt API (Chrome,
-  /// Edge) reports a context overflow, evicts by itself; a trim or
-  /// [clearHistory] opens a new session whose start is known again unless it
-  /// overflows too. A browser whose Prompt API session exposes neither
+  /// the web built-in AI's session evicts by itself once the browser's Prompt
+  /// API (Chrome, Edge) reports a context overflow, or once that report fails
+  /// (an error on its overflow stream); a trim or [clearHistory] opens a new
+  /// session whose start is known again unless that happens to it too. A browser whose Prompt API session exposes neither
   /// `oncontextoverflow` nor `onquotaoverflow` never reports one, so there
   /// the start stays known even after the browser evicted.
   ///
@@ -324,7 +324,8 @@ class InferenceChat {
   /// while the start is unknown: an engine whose start moves by itself is
   /// read by [contextWindow] only. For llama the stream never fires; for
   /// built-in AI on the web it fires on trims and clears, but not for a
-  /// session after the browser's Prompt API reported a context overflow. An
+  /// session after the browser's Prompt API reported a context overflow (or
+  /// the report failed). An
   /// app that saves the window from these events should, on those engines,
   /// also save after its own [clearHistory].
   ///
@@ -2498,7 +2499,7 @@ final class ChatContextWindow {
 /// [InferenceChat.contextWindowChanges]. The stream follows these three
 /// changes only, and only while the start is known: for llama it never
 /// fires, and for built-in AI on the web not for a session after the
-/// browser's Prompt API reported a context overflow.
+/// browser's Prompt API reported a context overflow (or the report failed).
 ///
 /// Experimental: may change in a minor release while the API settles. Switch
 /// over it with a default: a later release may add a kind.

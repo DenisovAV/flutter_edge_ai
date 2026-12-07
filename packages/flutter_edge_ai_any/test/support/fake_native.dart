@@ -149,10 +149,16 @@ final class FakeDevice {
   /// Spaces whose resolve stays pending until the test removes them.
   final loading = <String>{};
 
+  /// A load that ends with this error: the resolve op throws it when the
+  /// space is no longer in [loading], and so does every call that needs
+  /// the space, as natively.
+  final loadFailures = <String, Object Function()>{};
+
   /// The space for a call that needs it loaded: while it is in [loading],
   /// PENDING, as the shim answers once its short wait for the load ends.
   FakeSpace space(String id) {
     final s = known(id);
+    if (loadFailures[id] case final f?) throw f();
     if (loading.contains(id)) {
       throw _err(
         'fake',
@@ -600,10 +606,15 @@ final class FakeSdk implements AnySdk {
     lastCloseWaitLoadsMs = waitLoadsMs;
     d.closing = true;
     if (waitLoadsMs == 0) cancelAll();
-    return _start(() {
+    late final int closeOp;
+    return closeOp = _start(() {
       d.isOpen = false;
       d.closing = false;
       d.watched.clear();
+      // As natively: what still waits on the closed account ends CLOSED.
+      for (final e in _ops.entries) {
+        if (e.key != closeOp) e.value.cancelled = true;
+      }
       if (failClose) {
         throw _err('any_shim_op_wait', AnyShimStatus.internal, 'sdk close');
       }
@@ -683,6 +694,7 @@ final class FakeSdk implements AnySdk {
     final d = _d;
     final s = d.known(spaceId);
     return _start(() {
+      if (d.loadFailures[spaceId] case final f?) throw f();
       // A first load of a space learned from a peer fetches it from them.
       if (!s.everPeerSynced && !s.createdHere) network.syncLinked(d);
       return {'spaceId': spaceId};

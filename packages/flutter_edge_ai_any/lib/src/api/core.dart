@@ -934,6 +934,9 @@ final class _LocationCore {
   /// and retried with backoff (1 s doubling to 60 s), never thrown (D2).
   Future<void> _background() async {
     if (_closed || !_following) return;
+    // The space is loading (a debounce or a retry timer set before the
+    // load began): its load wakes the follower when it ends.
+    if (account._spaceLoading(spaceId)) return;
     final epoch = account._epoch;
     try {
       await pull(follower: true);

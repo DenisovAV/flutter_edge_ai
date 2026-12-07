@@ -144,15 +144,16 @@ reports it as corrupt). Locations written by 0.1 are refused with an
   process suspended holding a lock there is killed (`0xdead10cc`). Searches
   keep working while suspended; anything that needs the SDK fails with
   `AnySyncSuspendedException` until `resume()`, which waits for the open
-  locations' spaces to load (together at most about `spaceOpenWait`, and
-  a suspend or close does not wait for them; a load still
-  running after it leaves that location's calls
-  `AnySyncNotReadyException(loading)` until it ends, and a failed one is
-  reported by them). On iOS a suspend waits for a
-  space load in flight for at most 25 s, less when iOS reports less
-  background time (read after the close's own background task began). Not
+  locations' spaces to load, together at most about `spaceOpenWait` (a
+  suspend or close does not queue behind that wait). A load still running
+  then goes on: that location's calls are
+  `AnySyncNotReadyException(loading)` until it ends, and its follower and
+  change watch start when it does; a failed load is reported on
+  `followerEvents()` and by the location's calls. A suspend waits for a
+  space load in flight for at most 25 s (on iOS less when iOS reports less
+  background time, read after the close's own background task began; not
   yet measured on a device: the iOS simulator reports unlimited background
-  time, so there only the 25 s cap applies.
+  time, so there only the 25 s cap applies).
 - **Background sync errors** are reported, never thrown at you: see
   `locationStatus().lastFollowerError` (and `lastFollowerErrorAt`) and the
   `account.followerEvents()` stream (a failure, or `recovered` once a pull

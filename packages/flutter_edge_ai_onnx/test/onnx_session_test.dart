@@ -327,6 +327,33 @@ void main() {
     });
   });
 
+  test('a chat asks the session first: a refused image leaves no tools '
+      'prompt behind it', () async {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+    final client = FakeGenAiClient(chunksToEmit: ['ok']);
+    final chat = InferenceChat(
+      sessionCreator: () async => _session(client),
+      maxTokens: 4096,
+      supportsFunctionCalls: true,
+      tools: const [tool],
+      fileType: ModelFileType.onnx,
+    );
+    await chat.initSession();
+    final prompt = chat.createToolsPrompt();
+    await expectLater(
+      chat.addQuery(
+        Message(text: 'look', isUser: true, imageBytes: Uint8List(3)),
+      ),
+      throwsUnsupportedError,
+    );
+    expect(chat.currentTokens, 0);
+    await chat.addQuery(const Message(text: 'hi', isUser: true));
+    await chat.generateChatResponse();
+    final sent = client.generateCalls.single.userContent;
+    expect(prompt.allMatches(sent), hasLength(1));
+    await chat.close();
+  });
+
   group('sizeInTokens / getSessionMetrics', () {
     test('sizeInTokens delegates to client.countTokens', () async {
       final client = FakeGenAiClient();

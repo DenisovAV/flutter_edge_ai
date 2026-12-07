@@ -34,6 +34,7 @@ import '../option_scoring_self_check.dart';
 import '../reported_engine_turn.dart';
 import 'chat_request.dart';
 import 'runtime_log_binding.dart';
+import 'session_media.dart';
 import 'turn_errors.dart';
 
 export 'turn_errors.dart' show LiteRtLmSessionClosedError;
@@ -958,33 +959,52 @@ class FfiInferenceModelSession extends InferenceModelSession
     }
   }
 
+  /// Whether [message] goes to the runtime as a tool result: a tool
+  /// response on a conversation that declares its tools.
+  bool _sendsToolResult(Message message) =>
+      _nativeTools && declaresTools && message.type == MessageType.toolResponse;
+
+  /// Refuses an image without [supportImage] or audio without
+  /// [supportAudio] ([UnsupportedError]: dropping the bytes would let the
+  /// model answer about media it never received), and a tool result without
+  /// [Message.toolName] ([ArgumentError]).
+  @override
+  void validateMessage(Message message) {
+    if (sessionMediaRefusal(
+          message,
+          supportImage: supportImage,
+          supportAudio: supportAudio,
+          web: false,
+        )
+        case final refusal?) {
+      throw refusal;
+    }
+    if (_sendsToolResult(message) && message.toolName == null) {
+      throw ArgumentError.value(
+        message,
+        'message',
+        'A tool response needs toolName: the runtime formats the result as '
+            'response:NAME{...}, and without a name it answers no call',
+      );
+    }
+  }
+
+  /// Stages [message] for the next turn, after [validateMessage]: a refused
+  /// message is refused before anything is staged, so the next turn is
+  /// unchanged.
   @override
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
+    validateMessage(message);
     final prompt = message.transformToChatPrompt(
       type: modelType,
       fileType: fileType,
     );
-    // Checked before anything is staged, so a refused message leaves the
-    // next turn unchanged.
-    final toolResponseName =
-        _nativeTools &&
-            declaresTools &&
-            message.type == MessageType.toolResponse
-        ? (message.toolName ??
-              (throw ArgumentError.value(
-                message,
-                'message',
-                'A tool response needs toolName: the runtime formats the result '
-                    'as response:NAME{...}, and without a name it answers no '
-                    'call',
-              )))
-        : null;
     _queryBuffer.write(prompt);
 
-    if (toolResponseName != null) {
+    if (_sendsToolResult(message)) {
       _pendingToolResponses.add((
-        name: toolResponseName,
+        name: message.toolName!,
         response: SdkResponseParser.toolResponsePayload(message.text),
       ));
     } else if (prompt.isNotEmpty || message.hasImage || message.hasAudio) {

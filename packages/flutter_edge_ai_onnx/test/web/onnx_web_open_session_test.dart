@@ -15,6 +15,7 @@ library;
 import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/web/onnx_engine_web.dart';
@@ -1055,4 +1056,34 @@ void main() {
       await model.close();
     },
   );
+
+  test('a chat asks the session first: a refused image leaves no tools '
+      'prompt behind it', () async {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+    final model = _model();
+    final chat = InferenceChat(
+      sessionCreator: model.openSession,
+      maxTokens: 1024,
+      supportsFunctionCalls: true,
+      tools: const [tool],
+      fileType: ModelFileType.onnx,
+    );
+    await chat.initSession();
+    final prompt = chat.createToolsPrompt();
+    await expectLater(
+      chat.addQuery(
+        Message(text: 'look', isUser: true, imageBytes: Uint8List(3)),
+      ),
+      throwsUnsupportedError,
+    );
+    expect(chat.currentTokens, 0, reason: 'no tools prompt was sent');
+    await chat.addQuery(const Message(text: 'hi', isUser: true));
+    final done = _turn(chat.session).text.drain<void>();
+    final call = await _call(1);
+    expect(_contents(call).where((m) => m.contains(prompt)), hasLength(1));
+    _finish(call);
+    await done;
+    await chat.close();
+    await model.close();
+  });
 }

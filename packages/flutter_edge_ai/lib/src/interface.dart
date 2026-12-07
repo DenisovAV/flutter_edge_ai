@@ -948,6 +948,12 @@ Future<String?> readDecisionSectionOf(InferenceModel model) =>
 Future<OptionScorer> openOptionScorerOf(InferenceModel model) =>
     model.openOptionScorer();
 
+/// [InferenceModelSession.validateMessage], for core's chat and structured
+/// session, which live in other libraries.
+@internal
+void validateMessageOf(InferenceModelSession session, Message message) =>
+    session.validateMessage(message);
+
 /// Session metrics containing token usage and performance statistics.
 class SessionMetrics {
   SessionMetrics({
@@ -1011,6 +1017,21 @@ abstract class InferenceModelSession {
   Stream<String> getResponseAsync();
 
   Future<int> sizeInTokens(String text);
+
+  /// Throws when this session cannot take [message], and returns when it
+  /// can. The default takes every message.
+  ///
+  /// [InferenceChat] calls it first, before it changes anything for the
+  /// message (a trim of the oldest history, the tools prompt sent ahead of
+  /// it), so a message the session refuses leaves the chat as it was. A
+  /// session that refuses messages (an image for a model loaded without its
+  /// vision encoder) overrides it with that check and calls it from its own
+  /// [addQueryChunk] too, before anything is staged, so a caller of the
+  /// session gets the same error there. Check the message itself, never
+  /// stage it: a failure while staging (an image the runtime cannot decode)
+  /// is the engine's error, not a refusal.
+  @protected
+  void validateMessage(Message message) {}
 
   Future<void> addQueryChunk(Message message);
 

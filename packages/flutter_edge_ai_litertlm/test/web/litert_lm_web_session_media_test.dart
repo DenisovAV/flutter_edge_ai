@@ -77,7 +77,7 @@ Matcher _refused(String flags) => throwsA(
   isA<UnsupportedError>().having(
     (e) => e.message,
     'message',
-    allOf(contains('takes no'), contains(flags)),
+    allOf(contains('session takes no'), contains(flags)),
   ),
 );
 
@@ -297,5 +297,38 @@ void main() {
       );
       expect(stub.sent, isEmpty);
     });
+  });
+
+  test('a chat asks the session first: a refused image leaves no tools '
+      'prompt behind it', () async {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+    final stub = _stubConversation();
+    final chat = InferenceChat(
+      sessionCreator: () async => webSessionOver(
+        stub.conversation,
+        // Core writes the tools prompt for this model.
+        modelType: ModelType.gemmaIt,
+      ),
+      maxTokens: 4096,
+      supportsFunctionCalls: true,
+      tools: const [tool],
+      modelType: ModelType.gemmaIt,
+      fileType: ModelFileType.litertlm,
+    );
+    await chat.initSession();
+    final prompt = chat.createToolsPrompt();
+    await expectLater(
+      chat.addQuery(
+        Message.withImage(text: 'Hidden', imageBytes: _jpeg, isUser: true),
+      ),
+      _refused('supportImage'),
+    );
+    expect(chat.currentTokens, 0);
+    await chat.addQuery(const Message(text: 'Hello', isUser: true));
+    await chat.generateChatResponse();
+    final sent = stub.sent.single.dartify().toString();
+    expect(prompt.allMatches(sent), hasLength(1));
+    expect(sent, isNot(contains('Hidden')));
+    await chat.close();
   });
 }

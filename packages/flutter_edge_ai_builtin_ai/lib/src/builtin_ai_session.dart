@@ -55,8 +55,11 @@ class BuiltInAiSession extends InferenceModelSession {
   @experimental
   LocalAiSession get localAiSession => _session;
 
+  /// Refuses audio and an image without [supportImage]
+  /// ([UnsupportedError]), and more images than [maxNumImages]
+  /// ([ArgumentError]).
   @override
-  Future<void> addQueryChunk(Message message) async {
+  void validateMessage(Message message) {
     if (message.hasAudio) {
       throw UnsupportedError('Audio is not supported by built-in OS models');
     }
@@ -69,6 +72,11 @@ class BuiltInAiSession extends InferenceModelSession {
     if (maxNumImages != null && imageCount > maxNumImages!) {
       throw ArgumentError('Message exceeds maxNumImages ($maxNumImages).');
     }
+  }
+
+  @override
+  Future<void> addQueryChunk(Message message) async {
+    validateMessage(message);
     final prompt = message.transformToChatPrompt(
       type: modelType,
       fileType: fileType,

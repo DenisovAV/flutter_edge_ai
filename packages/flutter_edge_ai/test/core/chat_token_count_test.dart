@@ -94,14 +94,16 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
   }
 
   @override
+  void validateMessage(Message message) {
+    if (_refuses?.call(message) ?? false) {
+      throw UnsupportedError('refused');
+    }
+  }
+
+  @override
   Future<void> addQueryChunk(Message message) async {
     _checkOpen();
-    if (_addFails?.call(message) ?? false) {
-      // A session that stages part of a message before it refuses it.
-      if (_addStagesFirst) staged.add(message);
-      if (_addFailsLate) await Future<void>.delayed(Duration.zero);
-      throw StateError('add failed');
-    }
+    if (_addFails?.call(message) ?? false) throw StateError('add failed');
     staged.add(message);
     onQuery?.call(message);
   }
@@ -134,11 +136,9 @@ int _createCalls = 0;
 /// When it returns true for a message, a session refuses to stage it.
 bool Function(Message message)? _addFails;
 
-/// Whether a refused message is staged before the refusal.
-bool _addStagesFirst = false;
-
-/// Whether a refusal comes a microtask after the message is given.
-bool _addFailsLate = false;
+/// When it returns true for a message, a session's validateMessage refuses
+/// it.
+bool Function(Message message)? _refuses;
 
 /// A chat over [_Session]s that all answer [reply]; [sessions] lists them in
 /// the order the chat opened them.
@@ -155,8 +155,7 @@ Future<(InferenceChat, List<_Session>)> _chat({
 }) async {
   _createFails = null;
   _addFails = null;
-  _addStagesFirst = false;
-  _addFailsLate = false;
+  _refuses = null;
   final sessions = <_Session>[];
   late final _Watch watch;
   final chat = InferenceChat(
@@ -1800,230 +1799,73 @@ void main() {
     });
   });
 
-  // A message the session refuses (a .litertlm model loaded without the
-  // encoder its media needs) must leave the chat as it was: the trim it set
-  // off, the tools prompt sent ahead of it and the take-back point undone,
-  // and the session rebuilt, so nothing it staged of the message stays.
+  // A message the session refuses (InferenceModelSession.validateMessage:
+  // an image for a model loaded without its vision encoder) is refused
+  // before the chat changes anything for it.
   group('a message the session refuses changes nothing', () {
     const tool = Tool(name: 'get_time', description: 'Tells the time');
     bool refusesImages(Message m) => m.hasImage;
     Message image() => Message(text: 'look', imageBytes: _image, isUser: true);
+    final refused = throwsA(
+      isA<UnsupportedError>().having((e) => e.message, 'message', 'refused'),
+    );
 
-    test('the session is rebuilt, so what it staged of it is gone', () async {
-      final (chat, sessions) = await _chat(maxTokens: 1000);
-      await chat.addQuery(const Message(text: 'a', isUser: true));
-      await _reply(chat);
-      _addFails = refusesImages;
-      _addStagesFirst = true;
-      await expectLater(chat.addQuery(image()), throwsStateError);
-      expect(sessions, hasLength(2));
-      expect(sessions.first.closed, isTrue);
-      expect(_texts(sessions.last), ['a', 'bb']);
-      expect(chat.currentTokens, 3);
-      expect(chat.fullHistory, hasLength(2));
-
-      // The next turn's take-back point is the next message's.
-      _addFails = null;
-      await chat.addQuery(const Message(text: 'c', isUser: true));
-      sessions.last.failWith = StateError('turn failed');
-      await expectLater(_reply(chat), throwsStateError);
-      expect(chat.fullHistory, hasLength(2));
-      expect(chat.currentTokens, 3);
-    });
-
-    test('the tools prompt sent ahead of it is taken back', () async {
-      final (chat, sessions) = await _chat(maxTokens: 100000, tools: [tool]);
-      final prompt = chat.createToolsPrompt();
-      _addFails = refusesImages;
-      await expectLater(chat.addQuery(image()), throwsStateError);
-      expect(chat.currentTokens, 0);
-      expect(chat.fullHistory, isEmpty);
-      expect(
-        _texts(sessions.last),
-        isEmpty,
-        reason: 'the session holding the prompt was replaced by an empty one',
-      );
-      expect(sessions.first.closed, isTrue);
-
-      _addFails = null;
-      await chat.addQuery(const Message(text: 'hi', isUser: true));
-      expect(_texts(sessions.last), [prompt, 'hi']);
-      expect(chat.currentTokens, prompt.length + 2);
-    });
-
-    test('the trim it set off is undone, with no event', () async {
+    test('the trim it would set off is not made', () async {
       // 'a' and its image (258) and the reply 'bb' (2) hold 260 of 300.
       final (chat, sessions) = await _chat(maxTokens: 300);
       await chat.addQuery(Message(text: 'a', imageBytes: _image, isUser: true));
       await _reply(chat);
       await _settle();
-      final long = 'c' * 40;
-      _addFails = (m) => m.text == long;
+      _refuses = (m) => m.text.length == 40;
       await expectLater(
-        chat.addQuery(Message(text: long, isUser: true)),
-        throwsStateError,
+        chat.addQuery(Message(text: 'c' * 40, isUser: true)),
+        refused,
       );
       await _settle();
-      expect(_watchOf(chat).events, isEmpty);
-      expect(chat.contextWindow.start, 0);
-      expect(chat.currentTokens, 260);
-      expect(chat.fullHistory, hasLength(2));
-      expect(sessions, hasLength(3), reason: 'trimmed, then rebuilt as it was');
-      expect(_texts(sessions.last), ['a', 'bb']);
-      expect(sessions.last.staged.first.imageBytes, _image);
-
-      // A failed turn takes back to the next message, not to the trim's
-      // take-back point.
-      _addFails = null;
-      await chat.addQuery(const Message(text: 'd', isUser: true));
-      sessions.last.failWith = StateError('turn failed');
-      await expectLater(_reply(chat), throwsStateError);
-      expect(chat.currentTokens, 260);
-      expect(chat.fullHistory, hasLength(2));
-      expect(chat.contextWindow.start, 0);
-
-      // Accepted, the same message trims as before.
-      await chat.addQuery(Message(text: long, isUser: true));
-      expect(_texts(sessions.last), ['bb', long]);
-      expect(chat.currentTokens, 2 + 40);
-      await _settle();
-      final event = _watchOf(chat).events.single;
-      expect(event.kind, ChatContextWindowChangeKind.trimmed);
-      expect([for (final m in event.messages!) m.text], ['bb']);
-    });
-
-    test('a trim and a tools prompt in one call are both undone', () async {
-      final p = InferenceChat(
-        sessionCreator: null,
-        maxTokens: 1,
-        supportsFunctionCalls: true,
-        tools: [tool],
-      ).createToolsPrompt().length;
-      // 'a' + image (258) and the reply 'bb' (2), sent with tools off, then
-      // a message the tools prompt goes out with, which must trim.
-      final (chat, sessions) = await _chat(maxTokens: p + 270, tools: [tool]);
-      final prompt = chat.createToolsPrompt();
-      await chat.addQueryChunk(
-        Message(text: 'a', imageBytes: _image, isUser: true),
-        true,
-      );
-      await _reply(chat);
-      expect(chat.currentTokens, 260);
-      final long = 'c' * 20;
-      _addFails = (m) => m.text == long;
-      await expectLater(
-        chat.addQuery(Message(text: long, isUser: true)),
-        throwsStateError,
-      );
-      await _settle();
+      expect(sessions, hasLength(1), reason: 'no rebuild');
+      expect(_texts(sessions.single), ['a']);
       expect(_watchOf(chat).events, isEmpty);
       expect(chat.currentTokens, 260);
-      expect(sessions, hasLength(3));
-      expect(_texts(sessions.last), ['a', 'bb']);
-
-      _addFails = null;
-      await chat.addQuery(Message(text: long, isUser: true));
-      expect(_texts(sessions.last), ['bb', prompt, long]);
-      expect(chat.currentTokens, 2 + p + 20);
-    });
-
-    test('a reply committed while the refusal is on its way is kept', () async {
-      final (chat, sessions) = await _chat(maxTokens: 100000);
-      await chat.addQuery(const Message(text: 'q', isUser: true));
-      _addFails = refusesImages;
-      _addFailsLate = true;
-      Future<void>? refused;
-      final done = Completer<void>();
-      chat.generateChatResponseAsync().listen(
-        (_) => refused ??= chat.addQuery(image()),
-        onDone: done.complete,
-      );
-      await done.future;
-      await expectLater(refused!, throwsStateError);
-      await _settle();
       expect(chat.fullHistory, hasLength(2));
       expect(chat.contextWindow.start, 0);
-      expect(chat.currentTokens, 3, reason: "'q' and the reply 'bb'");
-
-      // The rebuild put off by the stream holds both.
-      _addFails = null;
-      await chat.addQuery(const Message(text: 'hi', isUser: true));
-      expect(_texts(sessions.last), ['q', 'bb', 'hi']);
     });
 
-    test('during a streamed turn the session is rebuilt at the next '
-        'message', () async {
-      final (chat, sessions) = await _chat(maxTokens: 100000, tools: [tool]);
-      final prompt = chat.createToolsPrompt();
-      // No tools prompt with the first message.
-      await chat.addQueryChunk(const Message(text: 'q', isUser: true), true);
-      await for (final _ in chat.generateChatResponseAsync()) {
-        _addFails = refusesImages;
-        await expectLater(chat.addQuery(image()), throwsStateError);
-        expect(sessions, hasLength(1), reason: 'the stream reads it');
-      }
-      expect(chat.currentTokens, 3);
-      _addFails = null;
-      await chat.addQuery(const Message(text: 'hi', isUser: true));
-      expect(sessions, hasLength(2));
-      expect(_texts(sessions.last), ['q', 'bb', prompt, 'hi']);
-      await _reply(chat);
-      expect(sessions, hasLength(2), reason: 'rebuilt once');
-      expect(chat.fullHistory, hasLength(4));
-    });
+    test(
+      'the tools prompt is not sent, and goes with the next message',
+      () async {
+        final (chat, sessions) = await _chat(maxTokens: 100000, tools: [tool]);
+        final prompt = chat.createToolsPrompt();
+        _refuses = refusesImages;
+        await expectLater(chat.addQuery(image()), refused);
+        expect(_texts(sessions.single), isEmpty);
+        expect(chat.currentTokens, 0);
+        expect(chat.fullHistory, isEmpty);
 
-    test('a rebuild that fails is printed and thrown by the next call; '
-        'clearHistory recovers', () async {
+        await chat.addQuery(const Message(text: 'hi', isUser: true));
+        expect(_texts(sessions.single), [prompt, 'hi']);
+        expect(chat.currentTokens, prompt.length + 2);
+      },
+    );
+
+    test('the next turn takes back only what was queued after it', () async {
       final (chat, sessions) = await _chat(maxTokens: 1000);
       await chat.addQuery(const Message(text: 'a', isUser: true));
-      _addFails = refusesImages;
-      _createFails = StateError('no session');
-      final printed = <String>[];
-      await runZoned(
-        () => expectLater(
-          chat.addQuery(image()),
-          throwsA(
-            isA<StateError>().having((e) => e.message, 'message', 'add failed'),
-          ),
-        ),
-        zoneSpecification: ZoneSpecification(
-          print: (_, _, _, line) => printed.add(line),
-        ),
-      );
-      expect(
-        printed.where((l) => l.contains('could not rebuild its session')),
-        hasLength(1),
-      );
-      _addFails = null;
-      await expectLater(
-        chat.addQuery(const Message(text: 'b', isUser: true)),
-        throwsA(
-          isA<StateError>().having((e) => e.message, 'message', 'no session'),
-        ),
-      );
-      _createFails = null;
-      await chat.clearHistory();
+      await _reply(chat);
+      _refuses = refusesImages;
+      await expectLater(chat.addQuery(image()), refused);
       await chat.addQuery(const Message(text: 'c', isUser: true));
-      expect(_texts(sessions.last), ['c']);
+      sessions.single.failWith = StateError('turn failed');
+      await expectLater(_reply(chat), throwsStateError);
+      expect(chat.fullHistory, hasLength(2));
+      expect(chat.currentTokens, 3);
     });
 
-    test('a refusal in a clearHistory replay does not poison the chat it '
-        'starts over on', () async {
-      final (chat, sessions) = await _chat(maxTokens: 100000, tools: [tool]);
-      _addFails = refusesImages;
-      final before = sessions.length;
-      await expectLater(
-        chat.clearHistory(replayHistory: [image()]),
-        throwsStateError,
-      );
-      expect(
-        sessions.length - before,
-        2,
-        reason: 'the replay session, then the empty one; no rebuild between',
-      );
-      _addFails = null;
-      await chat.addQuery(const Message(text: 'hi', isUser: true));
-      expect(_texts(sessions.last), [chat.createToolsPrompt(), 'hi']);
+    test('a structured chat asks the engine session', () async {
+      final (chat, sessions) = await _chat(maxTokens: 1000, structured: true);
+      _refuses = refusesImages;
+      await expectLater(chat.addQuery(image()), refused);
+      expect(_texts(sessions.single), isEmpty);
+      expect(chat.fullHistory, isEmpty);
     });
   });
 }

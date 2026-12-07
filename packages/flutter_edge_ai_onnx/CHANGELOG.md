@@ -1,4 +1,5 @@
 ## Unreleased
+- A refused image or audio message leaves the chat unchanged (`validateMessage`); needs core 2.9.0.
 - `OnnxEmbeddingBackend` declines an `.onnx` embedder without a tokenizer file.
 
 ## 0.10.1

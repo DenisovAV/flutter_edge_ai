@@ -38,7 +38,7 @@ const abiVersion = 5
 // pins the hook to the same version (release.py). native-any-v0.8.3 is
 // ABI 5: its ABI 4 assets were replaced before a published package pinned
 // them.
-const shimVersion = "0.8.3"
+const shimVersion = "0.8.3-a-dev"
 
 //export any_shim_abi_version
 func any_shim_abi_version() C.uint32_t { return C.uint32_t(abiVersion) }

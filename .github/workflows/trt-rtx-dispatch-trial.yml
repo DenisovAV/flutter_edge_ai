@@ -15,6 +15,11 @@ name: TensorRT-RTX dispatch trial
 # LiteRT's own two (local_cuda, local_tensorrt_rtx) to it.
 
 on:
+  # workflow_dispatch reaches only workflows on the default branch; while this
+  # file lives on a native branch alone, a push that changes it runs it.
+  push:
+    branches: [native/v0.21.0]
+    paths: [.github/workflows/trt-rtx-dispatch-trial.yml]
   workflow_dispatch:
     inputs:
       litertlm_version:
@@ -28,7 +33,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 240
     env:
-      LITERTLM_VERSION: ${{ inputs.litertlm_version }}
+      LITERTLM_VERSION: ${{ inputs.litertlm_version || '20a7fbbfe72eba50c5e35d22b997f871c1543a06' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -121,7 +126,7 @@ jobs:
       run:
         shell: pwsh
     env:
-      LITERTLM_VERSION: ${{ inputs.litertlm_version }}
+      LITERTLM_VERSION: ${{ inputs.litertlm_version || '20a7fbbfe72eba50c5e35d22b997f871c1543a06' }}
       ANDROID_NDK_HOME: ''
       BAZEL_OUTPUT_BASE: 'D:\b'
     steps:

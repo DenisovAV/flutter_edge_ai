@@ -275,6 +275,12 @@ List<String> npuForeignDispatchNames(NpuStack vendor, String operatingSystem) =>
 /// already loaded in this process ([isLoaded] asks the process, not this
 /// isolate: another isolate, or another copy of this package, may have
 /// loaded it), or null.
+///
+/// What it does not catch: two isolates that claim different vendors at the
+/// same moment can both pass before either dispatch is loaded (the
+/// per-isolate claim, [claimNpuVendorWhile], serialises one isolate only),
+/// and a dispatch LiteRT has unloaded is no longer visible, though LiteRT's
+/// process-wide choice of vendor may outlive it.
 @visibleForTesting
 String? npuForeignDispatchRefusal(
   NpuStack vendor,

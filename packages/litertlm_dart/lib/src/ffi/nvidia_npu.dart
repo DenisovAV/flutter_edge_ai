@@ -41,6 +41,7 @@
 
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
@@ -253,6 +254,123 @@ const nvidiaVcRuntimeDlls = [
   'VCRUNTIME140_1.dll',
 ];
 
+/// A module loaded in the process: its path and its file version
+/// (`VS_FIXEDFILEINFO.dwFileVersionMS` / `dwFileVersionLS`).
+typedef NvidiaModuleVersion = ({String path, int ms, int ls});
+
+/// The oldest MSVCP140 the dispatch's STL runs on: 14.40 (Visual Studio 2022
+/// 17.10). Older ones crash in `_Mtx_lock` under code built by 17.10 and
+/// later; the dispatch and plugin are linked with MSVC 14.44.
+const nvidiaMinMsvcpVersion = (major: 14, minor: 40);
+
+/// `major.minor.build.revision` of a file version's two halves.
+String nvidiaFileVersionString(int ms, int ls) =>
+    '${ms >> 16}.${ms & 0xffff}.${ls >> 16}.${ls & 0xffff}';
+
+/// The file version in a `VS_FIXEDFILEINFO` ([bytes], as `VerQueryValueW`
+/// returns it for `\`), or null when it is not one (signature 0xFEEF04BD).
+@visibleForTesting
+({int ms, int ls})? parseVsFixedFileInfo(Uint8List bytes) {
+  if (bytes.length < 16) return null;
+  final data = ByteData.sublistView(bytes);
+  if (data.getUint32(0, Endian.little) != 0xFEEF04BD) return null;
+  return (
+    ms: data.getUint32(8, Endian.little),
+    ls: data.getUint32(12, Endian.little),
+  );
+}
+
+/// Why the loaded MSVCP140 ([loaded]) cannot run LiteRT's NVIDIA dispatch,
+/// or null when it can, or when its version could not be read (null).
+@visibleForTesting
+String? nvidiaMsvcpRefusal(NvidiaModuleVersion? loaded) {
+  if (loaded == null) return null;
+  final major = loaded.ms >> 16, minor = loaded.ms & 0xffff;
+  final min = nvidiaMinMsvcpVersion;
+  if (major > min.major || (major == min.major && minor >= min.minor)) {
+    return null;
+  }
+  return "LiteRT's NVIDIA dispatch needs MSVCP140.dll from the Visual C++ "
+      '2015-2022 redistributable 14.40 or later, and the one loaded in this '
+      'process is ${loaded.path}, version '
+      '${nvidiaFileVersionString(loaded.ms, loaded.ls)} (older ones crash '
+      'in _Mtx_lock under code built with Visual Studio 17.10 and later). '
+      'Install the current redistributable; an older MSVCP140.dll shipped '
+      'beside the executable is loaded before the system one and is the '
+      'likely cause: update or remove it';
+}
+
+/// The path and file version of the module [dll] loaded in this process
+/// (`GetModuleHandleW`, `GetModuleFileNameW`, then version.dll's
+/// `GetFileVersionInfoW` / `VerQueryValueW`), or null when any step fails.
+NvidiaModuleVersion? _loadedModuleVersion(String dll) {
+  try {
+    final kernel32 = DynamicLibrary.open('kernel32.dll');
+    final version = DynamicLibrary.open('version.dll');
+    final getModuleHandle = kernel32
+        .lookupFunction<
+          Pointer<Void> Function(Pointer<Utf16>),
+          Pointer<Void> Function(Pointer<Utf16>)
+        >('GetModuleHandleW');
+    final getModuleFileName = kernel32
+        .lookupFunction<
+          Uint32 Function(Pointer<Void>, Pointer<Utf16>, Uint32),
+          int Function(Pointer<Void>, Pointer<Utf16>, int)
+        >('GetModuleFileNameW');
+    final getSize = version
+        .lookupFunction<
+          Uint32 Function(Pointer<Utf16>, Pointer<Uint32>),
+          int Function(Pointer<Utf16>, Pointer<Uint32>)
+        >('GetFileVersionInfoSizeW');
+    final getInfo = version
+        .lookupFunction<
+          Int32 Function(Pointer<Utf16>, Uint32, Uint32, Pointer<Void>),
+          int Function(Pointer<Utf16>, int, int, Pointer<Void>)
+        >('GetFileVersionInfoW');
+    final query = version
+        .lookupFunction<
+          Int32 Function(
+            Pointer<Void>,
+            Pointer<Utf16>,
+            Pointer<Pointer<Void>>,
+            Pointer<Uint32>,
+          ),
+          int Function(
+            Pointer<Void>,
+            Pointer<Utf16>,
+            Pointer<Pointer<Void>>,
+            Pointer<Uint32>,
+          )
+        >('VerQueryValueW');
+    return using((arena) {
+      final module = getModuleHandle(dll.toNativeUtf16(allocator: arena));
+      if (module == nullptr) return null;
+      final pathBuffer = arena<Uint16>(32768).cast<Utf16>();
+      final n = getModuleFileName(module, pathBuffer, 32768);
+      if (n == 0) return null;
+      final path = pathBuffer.toDartString(length: n);
+      final widePath = path.toNativeUtf16(allocator: arena);
+      final size = getSize(widePath, arena<Uint32>());
+      if (size == 0) return null;
+      final block = arena<Uint8>(size).cast<Void>();
+      if (getInfo(widePath, 0, size, block) == 0) return null;
+      final value = arena<Pointer<Void>>();
+      final length = arena<Uint32>();
+      if (query(block, r'\'.toNativeUtf16(allocator: arena), value, length) ==
+              0 ||
+          length.value < 16) {
+        return null;
+      }
+      final info = parseVsFixedFileInfo(
+        Uint8List.fromList(value.value.cast<Uint8>().asTypedList(length.value)),
+      );
+      return info == null ? null : (path: path, ms: info.ms, ls: info.ls);
+    });
+  } on Object {
+    return null;
+  }
+}
+
 /// The Windows ANSI code page that is UTF-8 (`GetACP`).
 const _cpUtf8 = 65001;
 
@@ -303,6 +421,7 @@ String prepareNvidiaDispatchDir(
   void Function(String path)? open,
   String Function(String path)? shortPath,
   int Function()? ansiCodePage,
+  NvidiaModuleVersion? Function(String dll)? loadedModuleVersion,
 }) {
   final windows = operatingSystem == 'windows';
   final sep = windows ? r'\' : '/';
@@ -332,6 +451,22 @@ String prepareNvidiaDispatchDir(
           'C++ Redistributable or ship its DLLs beside the executable',
         );
       }
+    }
+    // Loaded is not enough: the dispatch is linked with MSVC 14.44, whose
+    // STL (VS 17.10 and later) crashes in _Mtx_lock on an MSVCP140 older
+    // than 14.40. The one already in the process is the one it gets.
+    final msvcp = (loadedModuleVersion ?? _loadedModuleVersion)('MSVCP140.dll');
+    if (msvcp == null) {
+      // Not a refusal (the runtime may still be new enough), but never
+      // silent: an old one crashes in _Mtx_lock with no message of ours.
+      // ignore: avoid_print
+      print(
+        '[litertlm_dart] WARNING: the version of the loaded MSVCP140.dll '
+        'could not be read; the NVIDIA dispatch needs 14.40 or later.',
+      );
+    }
+    if (nvidiaMsvcpRefusal(msvcp) case final reason?) {
+      throw NpuDispatchUnavailableException(reason);
     }
   }
   // The CUDA runtime first, then TensorRT-RTX (which does not import it):

@@ -1,7 +1,9 @@
 // NVIDIA TensorRT-RTX (NpuStack.nvidiaTensorRtRtx): the device rule over
 // what the CUDA driver reports, and the dispatch directory staged away from
 // Intel's. No NVIDIA library is loaded here: the runtime loads are faked.
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:litertlm_dart/src/ffi/npu_vendor_host.dart';
 import 'package:litertlm_dart/src/ffi/nvidia_npu.dart';
@@ -295,6 +297,87 @@ void main() {
         ),
       );
       expect(opened, nvidiaVcRuntimeDlls);
+    });
+
+    test('windows: a loaded MSVCP140 older than 14.40 is refused, naming its '
+        'path and version, before anything of NVIDIA\'s is loaded', () {
+      bundle('windows');
+      final opened = <String>[];
+      expect(
+        () => prepareNvidiaDispatchDir(
+          lib.path,
+          operatingSystem: 'windows',
+          stageDir: '${root.path}/stage',
+          open: opened.add,
+          loadedModuleVersion: (dll) {
+            expect(dll, 'MSVCP140.dll');
+            return (
+              path: r'C:\app\MSVCP140.dll',
+              ms: (14 << 16) | 38,
+              ls: (33135 << 16) | 0,
+            );
+          },
+        ),
+        throwsA(
+          isA<NpuDispatchUnavailableException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains(r'C:\app\MSVCP140.dll'),
+              contains('14.38.33135.0'),
+              contains('14.40 or later'),
+              contains('beside the executable'),
+            ),
+          ),
+        ),
+      );
+      expect(opened, nvidiaVcRuntimeDlls);
+    });
+
+    test('windows: an MSVCP140 whose version cannot be read is not refused, '
+        'and says so', () {
+      bundle('windows');
+      final printed = <String>[];
+      runZoned(
+        () => prepareNvidiaDispatchDir(
+          lib.path,
+          operatingSystem: 'windows',
+          stageDir: '${root.path}/stage',
+          open: (_) {},
+          loadedModuleVersion: (_) => null,
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+      expect(printed, contains(contains('MSVCP140.dll could not be read')));
+    });
+
+    test('nvidiaMsvcpRefusal: 14.40 and later pass, older is refused, an '
+        'unreadable version is not', () {
+      ({String path, int ms, int ls}) v(int major, int minor) =>
+          (path: 'p', ms: (major << 16) | minor, ls: 0);
+      expect(nvidiaMsvcpRefusal(v(14, 40)), isNull);
+      expect(nvidiaMsvcpRefusal(v(14, 44)), isNull);
+      expect(nvidiaMsvcpRefusal(v(15, 0)), isNull);
+      expect(nvidiaMsvcpRefusal(v(14, 39)), contains('14.39.0.0'));
+      expect(nvidiaMsvcpRefusal(v(13, 99)), isNotNull);
+      expect(nvidiaMsvcpRefusal(null), isNull);
+    });
+
+    test('parseVsFixedFileInfo reads dwFileVersionMS/LS after the '
+        'signature, and refuses anything else', () {
+      final bytes = Uint8List(52);
+      ByteData.sublistView(bytes)
+        ..setUint32(0, 0xFEEF04BD, Endian.little)
+        ..setUint32(4, 0x00010000, Endian.little)
+        ..setUint32(8, (14 << 16) | 44, Endian.little)
+        ..setUint32(12, (35211 << 16) | 0, Endian.little);
+      final v = parseVsFixedFileInfo(bytes)!;
+      expect(nvidiaFileVersionString(v.ms, v.ls), '14.44.35211.0');
+      bytes[0] = 0;
+      expect(parseVsFixedFileInfo(bytes), isNull);
+      expect(parseVsFixedFileInfo(Uint8List(8)), isNull);
     });
 
     test('windows: a staged file of the same size but other bytes is '

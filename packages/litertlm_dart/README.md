@@ -937,8 +937,9 @@ reason. The probe asks the CUDA driver (`libcuda.so.1`, `nvcuda.dll`): CUDA
 compute capability 8.6–8.9 or 12.x (RTX 30, 40, 50, L4, L40; not a T4, A100
 or H100: LiteRT's NVIDIA kernels are built for sm_86 and sm_120 only). On
 Windows x64, NVIDIA's dispatch is kept apart from Intel's in a directory of
-its own, and a process that already loaded another vendor's dispatch (in any
-isolate) refuses NVIDIA's, and the other way round.
+its own, and a process that already loaded Intel's dispatch (in any isolate)
+refuses NVIDIA's, and the other way round; on Linux the two never meet
+(NVIDIA is x64 only, Qualcomm arm64 only).
 Not run on NVIDIA hardware yet.
 
 With `nvidia_npu: true` the build bundles four libraries into a Linux x64 or
@@ -989,8 +990,12 @@ prior written permission.
 On Windows, LiteRT's NVIDIA libraries are a /MD build (the CUDA archives they
 link are): they need the Visual C++ 2015-2022 runtime (`MSVCP140.dll`,
 `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`), as the Intel NPU stack does,
-installed or shipped beside the executable; a load without it is refused
-naming the missing DLL. `tensorrt_rtx_1_7.dll` does not load without the
+installed or shipped beside the executable, and as they are linked with MSVC
+14.44, an `MSVCP140.dll` of version 14.40 or later (older ones crash in
+`_Mtx_lock` under code built with Visual Studio 17.10 and later). A load is
+refused naming the DLL that is missing, or the loaded `MSVCP140.dll`'s path
+and version when it is older than 14.40; an old copy shipped beside the
+executable, which Windows loads before the system's, is the likely cause. `tensorrt_rtx_1_7.dll` does not load without the
 NVIDIA driver's `nvcuda.dll`. LiteRT opens the dispatch through the ANSI code
 page, so the staging directory under `%LOCALAPPDATA%` is passed in its 8.3
 short form when its path is not ASCII, and refused when it has none and the

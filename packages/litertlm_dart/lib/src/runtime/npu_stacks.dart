@@ -611,3 +611,15 @@ String nativeAssetId(String name) => 'package:litertlm_dart/src/native/$name';
 
 /// The file name [name] gets on Android and Linux (`lib<name>.so`).
 String androidLibFileName(String name) => 'lib$name.so';
+
+/// Whether EmbeddingGemma 2 has run on [vendor]'s NPU. Apple Core AI and NVIDIA
+/// TensorRT-RTX (LLMs only, litertlm_dart 0.21.0-dev) have no EmbeddingGemma 2
+/// run and no published bundle, so they are refused as an unmeasured GPU host
+/// is.
+bool embeddingGemma2NpuMeasured(NpuStack vendor) => switch (vendor) {
+  NpuStack.qualcomm ||
+  NpuStack.googleTensor ||
+  NpuStack.mediatek ||
+  NpuStack.intel => true,
+  NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx => false,
+};

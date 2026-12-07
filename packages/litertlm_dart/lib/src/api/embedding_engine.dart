@@ -24,7 +24,7 @@ import '../runtime/native_hosts.dart'
         liteRtLmEmbeddingGpuAbis,
         liteRtLmEmbeddingGpuMeasured,
         liteRtLmEmbeddingGpuRefusedAbis;
-import '../runtime/npu_stacks.dart' show NpuStack;
+import '../runtime/npu_stacks.dart' show NpuStack, embeddingGemma2NpuMeasured;
 import '../runtime/runtime_log.dart' show runtimeLog;
 import '../bundle/litertlm_bundle_info.dart' show LiteRtLmBundleException;
 import 'dart:io' show FileSystemException;
@@ -206,8 +206,7 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
       // Apple Core AI and NVIDIA TensorRT-RTX have run LLMs only: an
       // EmbeddingGemma 2 bundle there is refused until a run measures it, as
       // an unmeasured GPU host is.
-      if (vendor == NpuStack.appleCoreAi ||
-          vendor == NpuStack.nvidiaTensorRtRtx) {
+      if (!embeddingGemma2NpuMeasured(vendor)) {
         refuse(
           '$file is compiled for the $target NPU. EmbeddingGemma 2 on the '
           '${vendor.label} NPU has not been run, so it is refused rather than '

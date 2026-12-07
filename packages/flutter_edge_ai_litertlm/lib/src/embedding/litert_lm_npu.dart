@@ -120,7 +120,9 @@ Future<LiteRtLmEmbeddingPlacement> placeLiteRtLmEmbedder({
   if (requested != PreferredBackend.npu) {
     _refuse(liteRtLmNpuBundleWithoutNpuRefusal(file, target));
   }
-  final hostVendors = NpuStack.forAbi(host.abi).where(_eg2Measured).toList();
+  final hostVendors = NpuStack.forAbi(
+    host.abi,
+  ).where(embeddingGemma2NpuMeasured).toList();
   if (hostVendors.isEmpty) {
     _refuse(
       '$file is compiled for the $target NPU. flutter_edge_ai_litertlm runs '
@@ -134,11 +136,11 @@ Future<LiteRtLmEmbeddingPlacement> placeLiteRtLmEmbedder({
     _refuse(
       '$file is compiled for a ${target.vendor} NPU (${target.soc}). '
       'flutter_edge_ai_litertlm runs EmbeddingGemma 2 NPU bundles on '
-      '${npuSentenceList(NpuStack.values.where(_eg2Measured).map((v) => v.label))} '
+      '${npuSentenceList(NpuStack.values.where(embeddingGemma2NpuMeasured).map((v) => v.label))} '
       'NPUs only. Install the generic EmbeddingGemma 2 bundle to embed on CPU.',
     );
   }
-  if (!_eg2Measured(vendor)) {
+  if (!embeddingGemma2NpuMeasured(vendor)) {
     _refuse(
       '$file is compiled for the $target NPU. EmbeddingGemma 2 on the '
       '${vendor.label} NPU has not been run (no bundle is published for it), '
@@ -190,18 +192,6 @@ String liteRtLmGenericOnNpuRefusal(String file) =>
     '${npuSentenceList(NpuStack.values.map(_bundleNames).nonNulls)} '
     'beside it; which have run on which device: $liteRtLmRegistryUrl) and load '
     'it with PreferredBackend.npu. To run this bundle, omit preferredBackend.';
-
-/// Whether EmbeddingGemma 2 has run on [vendor]'s NPU. Apple Core AI and NVIDIA
-/// TensorRT-RTX (LLMs only, litertlm_dart 0.21.0-dev) have no EmbeddingGemma 2
-/// run and no published bundle, so they are refused as an unmeasured GPU host
-/// is ([liteRtLmEmbeddingGpuMeasured]).
-bool _eg2Measured(NpuStack vendor) => switch (vendor) {
-  NpuStack.qualcomm ||
-  NpuStack.googleTensor ||
-  NpuStack.mediatek ||
-  NpuStack.intel => true,
-  NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx => false,
-};
 
 /// The file names litert-community gives [vendor]'s EmbeddingGemma 2 bundles;
 /// null for a vendor it publishes none for (Apple Core AI, NVIDIA

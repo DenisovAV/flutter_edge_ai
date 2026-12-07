@@ -704,7 +704,7 @@ the first index of `history` it holds, `messages` is `history[start..]` and
 `forgotten` is what came before; `start` is `null` when the engine cannot say
 (llama, and the browser's Prompt API once a session reported a context
 overflow; a trim or `clearHistory` opens a new session whose start is known
-again). To restore a window after the process
+again unless it overflows too). To restore a window after the process
 died, save its `history` (with `MessageTranscriptCodec`) and `start`, open the
 chat again with the same `systemInstruction` and tools, and call
 `clearHistory(replayHistory: history.sublist(start ?? 0))`.

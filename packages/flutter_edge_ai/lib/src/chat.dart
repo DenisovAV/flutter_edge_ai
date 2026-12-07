@@ -302,10 +302,10 @@ class InferenceChat {
   /// null when the engine cannot say: llama keeps its own transcript, and on
   /// the web built-in AI's session, once the browser's Prompt API (Chrome,
   /// Edge) reports a context overflow, evicts by itself; a trim or
-  /// [clearHistory] opens a new session whose start is known again. A browser
-  /// whose Prompt API session exposes neither `oncontextoverflow` nor
-  /// `onquotaoverflow` never reports one, so there the start stays known even
-  /// after the browser evicted.
+  /// [clearHistory] opens a new session whose start is known again unless it
+  /// overflows too. A browser whose Prompt API session exposes neither
+  /// `oncontextoverflow` nor `onquotaoverflow` never reports one, so there
+  /// the start stays known even after the browser evicted.
   ///
   /// Core's start, `fullHistory.length` minus what the model was given, goes
   /// through [ChatTurnHooks.contextWindowStart]; a value outside

@@ -2,7 +2,8 @@
 // versions and the native build they bundle (model_registry/pub_dev.yaml).
 //
 // The site describes what a user installs, not the workspace: a cell is
-// verified when a run passed on the native build of the published packages.
+// verified when a run passed on the engine version of the published packages
+// (litertlm_dart's version without its `+N`; see `ranOnShippedEngine`).
 // flutter_edge_ai_litertlm pins litertlm_dart exactly, and litertlm_dart's
 // hook names one native release and one archive per host, so the published
 // adapter version decides the native build. The pin is committed, so
@@ -89,8 +90,9 @@ final class PubDevPin {
     final out = StringBuffer()
       ..writeln('# What an app that resolves the catalog packages from pub.dev')
       ..writeln('# bundles today. The site (registry.md, models.json) counts a')
-      ..writeln('# run as verified only on this native build and these minor')
-      ..writeln('# versions. Written by `dart run bin/registry.dart pin')
+      ..writeln('# run as verified only on this engine version (litertlm_dart')
+      ..writeln('# without +N) and these minor versions. Written by')
+      ..writeln('# `dart run bin/registry.dart pin')
       ..writeln('# <package>` in the release commit of that package; never by')
       ..writeln(
         '# hand. `dart run bin/registry.dart pub-check` compares it with',

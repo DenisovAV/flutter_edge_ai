@@ -827,6 +827,57 @@ void main() {
       );
     });
 
+    test('a run holds within one engine version: the litertlm_dart '
+        'version without its build suffix, not the archive bytes', () {
+      String status(String pinned, Map<String, Object?> run, {String? macos}) {
+        final problems = <Problem>[];
+        final all = cells(
+          _repo(
+            '[]',
+            problems,
+            pin: _pinYaml(litertlmDart: pinned, macos: macos ?? 'e' * 64),
+            evidence: [run],
+          ).$1,
+          [_llm()],
+        );
+        expect(problems, isEmpty);
+        return all['tiny/generic']!['macos_arm64']!['gpu']!.status;
+      }
+
+      // pub.dev moved to a rebuild of the same engine (new archive bytes).
+      expect(status('0.1.0+1', _run(litertlmDart: '0.1.0')), 'verified');
+      expect(status('0.1.0+1', _run(litertlmDart: '0.1.0+2')), 'verified');
+      expect(status('0.1.0', _run(litertlmDart: '0.1.0+1')), 'verified');
+      // Another engine version: stale, whatever the bytes.
+      expect(status('0.1.1', _run(litertlmDart: '0.1.0')), 'stale');
+      expect(status('0.2.0', _run(litertlmDart: '0.1.0')), 'stale');
+      expect(
+        status('0.1.1', _run(litertlmDart: '0.1.0'), macos: _macNative),
+        'stale',
+      );
+      // The package's minor version still decides too.
+      expect(
+        status('0.1.0+1', _run(litertlmDart: '0.1.0', version: '1.15.0')),
+        'stale',
+      );
+      // The note keeps saying what it ran: the old archive is named by no
+      // release here, so only its litertlm_dart.
+      final problems = <Problem>[];
+      final note = cells(
+        _repo(
+          '[]',
+          problems,
+          pin: _pinYaml(litertlmDart: '0.1.0+1', macos: 'e' * 64),
+          evidence: [_run(litertlmDart: '0.1.0')],
+        ).$1,
+        [_llm()],
+      )['tiny/generic']!['macos_arm64']!['gpu']!.note;
+      expect(note, 'Test Mac, 2026-10-20, litertlm_dart 0.1.0');
+      // A run that recorded no litertlm_dart: the archive's sha256 decides.
+      expect(status('0.1.0+1', _run()), 'stale');
+      expect(status('0.1.0+1', _run(native: 'e' * 64)), 'verified');
+    });
+
     test("a cell's note names the run's litertlm_dart and its native "
         'release when the run recorded litertlm_dart, else the package', () {
       Cell cell(List<Map<String, Object?>> runs) {
@@ -1309,6 +1360,11 @@ flutter_edge_ai_litertlm:
       expect(
         missing([_run(native: 'e' * 64)]),
         'macos_arm64 stale, android_arm64 untested',
+      );
+      // Another archive of the pinned engine version holds.
+      expect(
+        missing([_run(native: 'e' * 64, litertlmDart: '0.1.0')]),
+        'android_arm64 untested',
       );
       expect(problems, isEmpty);
     });

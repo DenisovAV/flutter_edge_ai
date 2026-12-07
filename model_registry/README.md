@@ -40,8 +40,8 @@ Generated from it, checked in, never edited by hand:
 
   | Status | From |
   |---|---|
-  | verified | a run under `evidence/` on the native build of the packages on pub.dev (`pub_dev.yaml`) |
-  | stale | the same, on another native build or minor version |
+  | verified | a run under `evidence/` on the engine version of the packages on pub.dev (`pub_dev.yaml`) |
+  | stale | the same, on another engine version or minor version |
   | documented | a claim in `documented_claims.yaml` |
   | untested | the package's snapshot runs it there and nothing says more |
   | refused | the snapshot does not run it there: a native backend the package rules out, or an NPU build on its vendor's platform |
@@ -288,7 +288,7 @@ sha256 of the host's archive in `litertlm_dart/hook/build.dart`, or
 on the web the litertlm version. When the log bytes cannot be copied from the
 machine that retains them, `log_sha256` is null and `log_location` names that
 machine; never substitute a hash of a report or copied evidence lines. A cell
-is verified while that is still the build the packages ship and the variant's
+is verified while the packages ship the same engine version and the variant's
 package is on the same minor version; after either moves it is stale until the
 next run. `evidence` refuses
 a log from more than one host or from a simulator, uncommitted changes under
@@ -313,10 +313,14 @@ archives:          # host: the sha256 of that litertlm_dart's archive
   macos_arm64: 698c48bc...
 ```
 
-A cell is verified when a run passed on `archives[host]` (on the web, on the
-pinned adapter version) and its package is on the pinned minor version. Runs
-on a newer workspace build are kept and read as stale until the release that
-ships that build moves the pin. `generate` and `check` read only this file,
+A cell is verified when a run passed on the pinned engine version (its
+`litertlm_dart` without the `+N` suffix equals the pinned one's, whatever the
+archive bytes; a run that recorded no `litertlm_dart` must match
+`archives[host]`, on the web the pinned adapter version) and its package is on
+the pinned minor version. Runs on a newer engine version are kept and read as
+stale until the release that ships it moves the pin. A cell's note names the
+run's `litertlm_dart`, and its native release when the pin or the workspace
+names that archive. `generate` and `check` read only this file,
 never the network. `check` refuses a pin without a version for a package with
 a catalog, without an archive for a native host, or, when the workspace's
 `litertlm_dart` is the pinned version, with a tag or archive its hook does not
@@ -442,11 +446,11 @@ snapshot pass, so litertlm and speech bumped together freeze in either order;
 one, never written again (and when git cannot say, it is treated as one). `release-check` passes when the registry and every
 generated file are current, the frozen fields are written, and every cell
 `release_critical.yaml` lists for the package is verified: a run under
-`evidence/` on the native build the moved pin names, since that build or the
-package's minor version last moved, `pub_dev.yaml` names the version, and nothing under `model_registry/`,
+`evidence/` on the engine version the moved pin names (the rule above), since
+that version or the package's minor version last moved, `pub_dev.yaml` names the version, and nothing under `model_registry/`,
 `tool/model_registry/` or the package is uncommitted (an example app's
-`pubspec.lock`, which any `pub get` rewrites, aside). A patch on the same
-native build keeps its evidence. The release skill makes a green
+`pubspec.lock`, which any `pub get` rewrites, aside). A patch or a native rebuild on the same
+engine version keeps its evidence. The release skill makes a green
 `release-check` at the HEAD being published a required step before
 `dart pub publish` of either package; nothing enforces it beyond that.
 

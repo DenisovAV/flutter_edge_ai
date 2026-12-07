@@ -555,8 +555,9 @@ Map<String, Map<String, Map<String, Cell>>> cells(
 }
 
 /// The cell's status from recorded runs: verified when a run passed on the
-/// native build that the packages on pub.dev bundle for [host] and the
-/// variant's package is on the same minor version as on pub.dev, stale when every such run predates that. Null
+/// engine version the packages on pub.dev run on [host]
+/// ([ranOnShippedEngine]) and the variant's package is on the same minor
+/// version as on pub.dev, stale when every such run predates that. Null
 /// when nothing was recorded.
 Cell? _proven(
   SiteInputs inputs,
@@ -573,7 +574,7 @@ Cell? _proven(
   if (passed.isEmpty) return null;
   String? minor(String? v) => v?.split('.').take(2).join('.');
   bool current(EvidenceRun run) =>
-      run.native == inputs.natives[host] &&
+      ranOnShippedEngine(inputs, run) &&
       minor(run.packages[package]) == minor(inputs.shipped[package]);
   final run = passed.firstWhere(current, orElse: () => passed.first);
   return Cell(
@@ -583,6 +584,28 @@ Cell? _proven(
     log: run.logUrl,
   );
 }
+
+/// Whether [run] ran on the engine the packages on pub.dev run on its host.
+/// litertlm_dart's version is the upstream LiteRT-LM version, plus `+N` for
+/// a later release on it, so a run that recorded litertlm_dart holds for
+/// every release with the same version before `+`, whichever archive bytes
+/// each bundles. A run that recorded none (an older schema) holds only on
+/// the archive pub.dev ships ([SiteInputs.natives]). The one rule the site
+/// and `release-check` judge evidence by.
+bool ranOnShippedEngine(SiteInputs inputs, EvidenceRun run) {
+  final runtime = run.packages['litertlm_dart'];
+  final shipped =
+      inputs.pin?.litertlmDart ??
+      workspaceLitertlmDart(inputs.repoRoot)?.version;
+  if (runtime == null || shipped == null) {
+    return run.native == inputs.natives[run.host];
+  }
+  return engineVersion(runtime) == engineVersion(shipped);
+}
+
+/// The upstream LiteRT-LM version a litertlm_dart [version] runs: the
+/// version without its `+N` build suffix.
+String engineVersion(String version) => version.split('+').first;
 
 /// What a cell's note says a [run] ran: its device and date, then the
 /// runtime it ran on — the run's litertlm_dart and the native release whose

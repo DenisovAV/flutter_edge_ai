@@ -298,7 +298,7 @@ void main() {
       fileType: ModelFileType.onnx,
     ).fromHuggingFace('org/repo').install();
     final own = InstallationDraft.of(install.spec).digest;
-    final spec = install.spec as InferenceModelSpec;
+    final spec = install.spec;
     final members = [
       for (final f in spec.directoryFiles!)
         DirectoryBundleFile.member(

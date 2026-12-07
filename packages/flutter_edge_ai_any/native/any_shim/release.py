@@ -188,6 +188,9 @@ def check_shim_versions(version, dev=False):
         problems.append(problem)
     elif shim != sdk and not shim.startswith(sdk + "-"):
         problems.append(f"shimVersion {shim!r} is not built on any-sync-sdk v{sdk} (go.mod)")
+    problem = go_mod_requires()[1]
+    if problem:
+        problems.append(problem)
     return problems
 
 
@@ -214,18 +217,34 @@ def go_mod_sdk():
 
 
 def go_mod_requires():
-    """The version go.mod requires of each reported module ({} when go.mod
-    has a problem, which go_mod_sdk reports)."""
+    """The version go.mod's require directives give each reported module, as
+    (versions, None), or ({}, problem) when one is missing or required twice
+    (or go.mod has a problem go_mod_sdk reports). Other directives (exclude,
+    retract, ...) are not read; abi_test.go applies the same rules."""
     if go_mod_sdk()[1]:
-        return {}
-    code = [l.split("//", 1)[0] for l in open(os.path.join(HERE, "go.mod")).read().splitlines()]
-    want = {}
-    for m in REPORTED_MODULES:
-        for l in code:
-            r = re.fullmatch(r"\s*(?:require\s+)?" + re.escape(m) + r"\s+(v\S+)\s*", l)
-            if r:
-                want[m] = r.group(1)
-    return want
+        return {}, None
+    found, block = {}, False
+    for l in open(os.path.join(HERE, "go.mod")).read().splitlines():
+        l = l.split("//", 1)[0].strip()
+        if block:
+            if l == ")":
+                block = False
+                continue
+            req = l
+        elif re.fullmatch(r"require\s*\(", l):
+            block = True
+            continue
+        elif l.startswith("require "):
+            req = l[len("require "):].strip()
+        else:
+            continue
+        r = re.fullmatch(r"(\S+)\s+(v\S+)", req)
+        if r and r.group(1) in REPORTED_MODULES:
+            found.setdefault(r.group(1), []).append(r.group(2))
+    bad = [m for m in REPORTED_MODULES if len(found.get(m, [])) != 1]
+    if bad:
+        return {}, f"go.mod does not require each of {bad} exactly once: {found}"
+    return {m: v[0] for m, v in found.items()}, None
 
 
 def build_info_problems(lib_bytes, target, want):
@@ -369,7 +388,7 @@ def verify(release_dir, version, hook=None, partial=False, dev=False, require_pi
             load = False
             print("note: the hook pins other bytes: no library is loaded")
     self_checked, loaded = [], []
-    want = go_mod_requires()
+    want = go_mod_requires()[0]
     for target, entry in sorted(man["targets"].items()):
         path = os.path.join(release_dir, entry["archive"])
         blob = open(path, "rb").read()

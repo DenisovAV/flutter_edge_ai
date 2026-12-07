@@ -447,7 +447,11 @@ final class FakeRuntime implements AnyRuntime {
   }
 
   @override
-  void cancelAccount(int handle) => sdkImpl.cancelAll();
+  void cancelAccount(int handle) {
+    // As natively: a close takes the handle out of the table when it
+    // starts, so a cancel after that finds no account and does nothing.
+    if (sdkImpl._handle == handle) sdkImpl.cancelAll();
+  }
 
   @override
   Stream<Map<String, Object?>> events(int handle) {

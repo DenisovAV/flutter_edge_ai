@@ -16,11 +16,7 @@ import 'package:test/test.dart';
 
 void main() {
   final String? copy = Platform.isMacOS && Abi.current() == Abi.macosArm64
-      ? firstExistingPath(
-          hostNativeLibraryCandidates(
-            libFileName: hostNativeLibraryFileName('LiteRtLm'),
-          ),
-        )
+      ? firstExistingPath(liteRtLmHostLibraryCandidates())
       : null;
 
   test(

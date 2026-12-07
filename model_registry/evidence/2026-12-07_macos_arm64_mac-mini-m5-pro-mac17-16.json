@@ -1,0 +1,36 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-07",
+  "host": "macos_arm64",
+  "device": "Mac mini (M5 Pro, Mac17,16)",
+  "commit": "93c126a9c68cf3777ccd5f34e10635f1983c1945",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.1",
+    "flutter_edge_ai_speech": "0.7.1",
+    "litertlm_dart": "0.20.1+1"
+  },
+  "native": "ac1b132e0856d0a2d6ce1a3f2b7073e1886b068f2138e9ec9088ac3ba057d128",
+  "log_sha256": "d84a900f6b8802eea9da7eaf85c5be7f2689578ed287c9b940179a6237963863",
+  "log_url": null,
+  "cells": {
+    "functiongemma-270m-it/generic": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "tool call",
+        "tool call across sessions"
+      ],
+      "gpu": [
+        "tool call",
+        "tool call across sessions"
+      ]
+    }
+  }
+}

@@ -558,10 +558,12 @@ class InferenceInstallationBuilder {
       // before the file is checked and made active.
       _cancelToken?.throwIfCancelled();
       await verifyInstalledFiles(spec, expected, active: activeBefore);
+      // On the 2.8 path a cancel stops it before it is made active; a v2
+      // install is complete once published.
+      _cancelToken?.throwIfCancelled();
     }
 
     // AUTO-SET as active inference model (even if already installed)
-    _cancelToken?.throwIfCancelled();
     if (activate) {
       await activateInstalledModel(manager, spec);
       await release?.run(manager, spec);
@@ -815,9 +817,11 @@ class InferenceInstallationBuilder {
       );
       _cancelToken?.throwIfCancelled();
       await verifyInstalledFiles(spec, expected, active: activeBefore);
+      // On the 2.8 path a cancel stops it before it is made active; a v2
+      // install is complete once published.
+      _cancelToken?.throwIfCancelled();
     }
 
-    _cancelToken?.throwIfCancelled();
     if (activate) {
       await activateInstalledModel(manager, spec);
       await release?.run(manager, spec);

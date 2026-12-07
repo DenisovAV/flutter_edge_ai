@@ -5,6 +5,7 @@
 //
 // Run: flutter test test/core/storage/v2_builder_routing_test.dart
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -118,6 +119,36 @@ void main() {
     );
   });
 
+  test('a cancel that lands once the files are published does not stop '
+      'the install: it is active, and the one it replaced is gone', () async {
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('https://a.example/m.task').install();
+    final first = File(await FlutterEdgeAi.getModelPath('m.task'));
+
+    final token = CancelToken();
+    final gate = Completer<void>();
+    // Holds the lane once the download is done: the publish waits for it.
+    _Downloads.afterWrite = () => unawaited(
+      ServiceRegistry.instance.lifecycleLane.run(() => gate.future),
+    );
+    final install = FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('https://b.example/m.task').withCancelToken(token).install();
+    await pumpEventQueue();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    _Downloads.afterWrite = null;
+    token.cancel();
+    gate.complete();
+
+    await install;
+    expect(
+      (FlutterEdgeAi.activeModelSpec!.files.single.source as NetworkSource).url,
+      'https://b.example/m.task',
+    );
+    expect(first.parent.existsSync(), isFalse);
+  });
+
   test('storage stats count the files under the v2 root', () async {
     final before = await FlutterEdgeAi.getStorageInfo();
     await FlutterEdgeAi.installModel(
@@ -131,6 +162,7 @@ void main() {
 
 final class _Downloads implements DownloadService {
   static bool failing = false;
+  static void Function()? afterWrite;
 
   @override
   Future<void> download(
@@ -151,6 +183,7 @@ final class _Downloads implements DownloadService {
   }) async* {
     if (failing) throw const HttpException('refused');
     await File(targetPath).writeAsBytes(_bytes);
+    afterWrite?.call();
     yield 100;
   }
 }

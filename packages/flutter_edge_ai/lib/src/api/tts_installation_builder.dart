@@ -341,10 +341,12 @@ class TtsInstallationBuilder {
 
       _cancelToken?.throwIfCancelled();
       await verifyInstalledFiles(spec, expected, active: activeBefore);
+      // On the 2.8 path a cancel stops it before it is made active; a v2
+      // install is complete once published.
+      _cancelToken?.throwIfCancelled();
     }
 
     // AUTO-SET as active TTS model (even if already installed).
-    _cancelToken?.throwIfCancelled();
     await activateInstalledModel(manager, spec);
     await release?.run(manager, spec);
     if (v2Draft == null) {

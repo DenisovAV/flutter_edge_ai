@@ -37,11 +37,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
-
       - name: Install clang-17
         run: |
           wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 17

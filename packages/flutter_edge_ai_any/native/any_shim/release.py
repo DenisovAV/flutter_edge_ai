@@ -25,8 +25,11 @@
       manifest records the ABI. --dev (CI between releases) checks a -dev
       tree's layout under its own -dev version and never compares hook pins.
 
-The published tag must never change: a rebuild goes out under a new
-version with a letter suffix (0.1.0-a), never by re-uploading assets.
+A tag a published package pins never changes: a rebuild goes out under
+the next letter (0.8.3-a), never by re-uploading assets. A tag no published
+package pins yet may have its assets replaced, all of them together
+(archives, checksums and manifest), as native-any-v0.8.3's ABI 4 assets
+were by ABI 5.
 """
 import argparse
 import gzip

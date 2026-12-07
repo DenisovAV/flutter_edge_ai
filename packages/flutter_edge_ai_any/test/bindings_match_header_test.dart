@@ -100,8 +100,8 @@ void main() {
     expect(d, h);
   });
 
-  test('a library of ABI 2 (0.1), ABI 3 (native-any-v0.3.0) or ABI 4 '
-      '(native-any-v0.8.3) is refused', () {
+  test('a library of ABI 2 (0.1), ABI 3 (native-any-v0.3.0) or ABI 4 (the '
+      'first native-any-v0.8.3 assets) is refused', () {
     expect(
       () => AnyShim.verifyAbi(2),
       throwsA(

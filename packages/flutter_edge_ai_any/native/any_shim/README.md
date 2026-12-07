@@ -262,12 +262,22 @@ predate the scheme and stay as uploaded.
    hook's `_checksums` are pinned from that same run, and `release-layout`
    checks them: the Apple and Windows bytes depend on the runner image
    (Xcode SDK, MinGW), so upload that run's artifact, not a later rebuild.
+   On the commit that first says `shimVersion = <version>` the hook does
+   not pin the bytes yet, so `release-layout` fails and uploads nothing:
+   take that run's seven `any-shim-<target>` artifacts, run
+   `release.py manifest <dir> <version>`, pin the hook from the checksums
+   it writes, and push the pins only after the upload (before it, the hook
+   finds other bytes under the tag).
 2. Regenerate `THIRD_PARTY_NOTICES.md` when `go.sum` changed (the
    modules `go list -deps -tags nographviz` reports for the seven targets,
    with their license texts).
 3. `gh release view native-any-v<version>` must fail (the tag must not
    exist), then create the tag and upload the artifact's files with
-   `gh release create`; never `--clobber`.
+   `gh release create`; never `--clobber`. The one exception is a tag no
+   published package's hook pins yet (check every published version's
+   `_bundleVersion`): its assets may be replaced, all nine together, with
+   the maintainer's approval. native-any-v0.8.3's ABI 4 assets were
+   replaced so, by ABI 5.
 4. Download the assets back, `release.py verify <dir> <version>` (it also checks that `shim.go`
    says `shimVersion = <version>`, so a `-dev` build is never released,
    and that `abiVersion` equals the header's), then

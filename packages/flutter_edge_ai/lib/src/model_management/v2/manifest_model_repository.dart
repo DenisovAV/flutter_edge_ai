@@ -9,7 +9,8 @@ import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
     show manifestSources;
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
-import 'package:path/path.dart' as p;
+import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
+    show v2FilePath;
 
 /// A [ModelRepository] whose reads answer first from the installed
 /// manifests in [store], each file as a [ModelInfo] with its [ModelInfo.v2Path]
@@ -51,16 +52,19 @@ final class ManifestModelRepository implements ModelRepository {
           sizeBytes: file.sizeBytes,
           type: ModelType.values.byName(manifest.role),
           hasLoraWeights: false,
-          v2Path: p.joinAll([
+          v2Path: v2FilePath(
             _root,
-            'installs',
-            ...file.artifact.substring(3).split('/'),
-          ]),
+            _digestOf(manifest.installationId),
+            file.path,
+          ),
         );
       }
     }
     return byPath;
   }
+
+  static String _digestOf(String installationId) =>
+      installationId.substring(installationId.indexOf(':') + 1);
 
   @override
   Future<ModelInfo?> loadModel(String id) async =>

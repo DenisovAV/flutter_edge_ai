@@ -13,6 +13,22 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:path_provider_windows/path_provider_windows.dart';
 
+/// Where the file at [path] (`/`-separated, relative to its installation)
+/// of the installation [digest] is under [root]: `<root>/installs/<digest>/`
+/// and the path's segments, joined with [context]'s separator (`\` on
+/// Windows).
+String v2FilePath(
+  String root,
+  String digest,
+  String path, {
+  p.Context? context,
+}) => (context ?? p.context).joinAll([
+  root,
+  'installs',
+  digest,
+  ...path.split('/'),
+]);
+
 const MethodChannel _channel = MethodChannel('flutter_gemma_bundled');
 
 /// The v2 root, created if missing:

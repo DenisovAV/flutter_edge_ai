@@ -41,6 +41,24 @@ void main() {
     await temp.delete(recursive: true);
   });
 
+  test('a file of an installation, a directory member included, has the '
+      'separators of the platform', () {
+    expect(
+      v2FilePath(
+        r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\Notes',
+        '0123456789abcdef',
+        'phi/model.onnx',
+        context: p.windows,
+      ),
+      r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\Notes\installs'
+      r'\0123456789abcdef\phi\model.onnx',
+    );
+    expect(
+      v2FilePath('/data', '0123456789abcdef', 'a.task', context: p.posix),
+      '/data/installs/0123456789abcdef/a.task',
+    );
+  });
+
   group('Windows', () {
     const local = r'C:\Users\me\AppData\Local';
 

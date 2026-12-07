@@ -32,7 +32,7 @@ import 'package:flutter_edge_ai/src/model_management/storage/install_state_store
 import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
-    show excludeFromBackup;
+    show excludeFromBackup, v2FilePath;
 import 'package:path/path.dart' as p;
 
 /// Writes [source]'s bytes to [partPath] (`NetworkSourceHandler.fetchTo`,
@@ -82,7 +82,7 @@ final class V2Install {
 
   /// Where [file] of [draft] is once installed.
   String finalPathOf(InstallationDraft draft, DraftFile file) =>
-      p.joinAll([directoryOf(draft), ...file.path.split('/')]);
+      v2FilePath(_root, draft.digest, file.path);
 
   /// Installs [draft] and returns its manifest, as stored.
   ///

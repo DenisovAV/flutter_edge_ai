@@ -369,13 +369,13 @@ it succeeds; a conflict in its manifests is not retryable and names
 ## Testing
 
 ```bash
-native/any_shim/build.sh macos_arm64          # the ABI-4 library for this Mac
+native/any_shim/build.sh macos_arm64          # the ABI-5 library for this Mac
 cd native/any_shim && go test ./... && cd -   # Go
 flutter test                                  # unit suites on an in-memory fake + native suites
 flutter test -t lan --run-skipped test/lan    # two devices of one account over LAN (needs multicast)
 ```
 
-The native suites skip, with the reason, when no ABI-4 library is loadable.
+The native suites skip, with the reason, when no ABI-5 library is loadable.
 
 ## Known limits
 

@@ -317,6 +317,10 @@ final Map<String, int> debugAccountClockSkewMs = {};
 /// Not exported from the barrel.
 AnyNative? debugAnyNativeOverride;
 
+/// Test seam: called right before a merge call waits for the space's
+/// merge lock. Not exported.
+void Function()? debugAnyBeforeMergeLock;
+
 /// Test seam: when set, the platform a suspend decides its load wait by
 /// (true: Android) instead of the host's. Not exported.
 bool? debugAnyHostIsAndroid;

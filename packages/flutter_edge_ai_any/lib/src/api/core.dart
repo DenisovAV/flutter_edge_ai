@@ -745,6 +745,7 @@ final class _LocationCore {
     var pending = 0, awaiting = 0;
     String? after;
     while (true) {
+      debugAnyBeforeMergeLock?.call();
       final r = await account
           ._mergeLock(spaceId)
           .run(

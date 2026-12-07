@@ -1,6 +1,6 @@
 // libany_shim (ABI 5) through the Dart wrapper, offline: one account with
 // p2p off and a nodeconf whose nodes are all on a closed port, so nothing
-// leaves the process. Skipped, with the reason, when no ABI-4 library is
+// leaves the process. Skipped, with the reason, when no ABI-5 library is
 // loadable here (support/native_library.dart). The LAN case is
 // test/lan/lan_sync_test.dart; the provider over the real library is
 // test/native_provider_test.dart.

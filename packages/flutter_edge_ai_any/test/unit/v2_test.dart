@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_edge_ai_any/src/native/any_status.dart';
 
 import 'package:flutter_edge_ai_any/src/native/any_native.dart'
-    show debugAnyResolveRetry;
+    show debugAnyBeforeMergeLock, debugAnyResolveRetry;
 
 import '../support/harness.dart';
 
@@ -1026,10 +1026,17 @@ void main() {
       craftDoc(s, indexName: 'm', key: 'z', rev: 5, type: 'docloser');
       var deleting = true;
       var mergedWhileDeleting = false;
+      var queuedWhileDeleting = false;
       final sdk = w.runtimeOf('a').sdkImpl;
       sdk.onMerge = () {
         if (deleting) mergedWhileDeleting = true;
       };
+      // The merge reached the lock while the deletion ran: the test would
+      // pass trivially if it only started after.
+      debugAnyBeforeMergeLock = () {
+        if (deleting) queuedWhileDeleting = true;
+      };
+      addTearDown(() => debugAnyBeforeMergeLock = null);
       Future<AnySyncPull>? pulled;
       var first = true;
       s.onTypePage = (_) {
@@ -1041,6 +1048,7 @@ void main() {
       deleting = false;
       await pulled;
       expect(r.complete, isTrue);
+      expect(queuedWhileDeleting, isTrue);
       expect(mergedWhileDeleting, isFalse);
       expect(sdk.mergeCalls, greaterThan(0));
       await j.dispose();

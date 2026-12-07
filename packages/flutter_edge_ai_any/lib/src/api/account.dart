@@ -1334,7 +1334,8 @@ final class AnySyncAccount {
       rethrow;
     }
     _cores[location.value] = core;
-    // Watched once its space has loaded; prepare waits for the same load.
+    // Watched once its space has loaded (a background load beside prepare's
+    // own resolve; the shim runs one native load per space).
     unawaited(_loadSpace(location.spaceId));
     return core;
   }

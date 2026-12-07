@@ -7,7 +7,7 @@
       Deterministic: entries sorted, mtime 0, uid/gid 0, mode 0644, gzip
       header mtime 0, so one build gives one sha256 on every host.
 
-  release.py manifest <release_dir> <version>
+  release.py manifest <release_dir> <version> [--partial]
       Writes checksums_any_shim.txt (`<sha256>  <archive>`, the format
       `shasum -a 256 -c` reads) and manifest.json (per target: archive,
       archive size and sha256, library name, size and sha256).
@@ -17,7 +17,7 @@
       exactly its library under the expected name, and that library passes
       check_exports.py for its target. With --hook, the hook's _bundleVersion
       is <version> and its _checksums map equals the checksums file (an empty
-      map is allowed only before the release: it is reported, not failed).
+      map, as before the release, is reported, not failed).
       All seven targets are required, in manifest and verify alike, unless
       --partial (a local check of the targets one machine can build).
       shim.go must say shimVersion = <version> (a -dev build is never a
@@ -45,6 +45,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -205,25 +206,36 @@ def library_self_report(lib_bytes, target):
     """What the library says of itself, loaded on this host: (report, None),
     or (None, problem) when it does not load or its calls fail."""
     tmp_dir = tempfile.mkdtemp(prefix="any-shim-selfreport-")
-    tmp = os.path.abspath(os.path.join(tmp_dir, TARGETS[target]))
+    # A name no local build has: dyld looks a library's leaf name up in
+    # DYLD_LIBRARY_PATH first, and those variables are not passed on either.
+    tmp = os.path.abspath(os.path.join(tmp_dir, f"selfreport-{target}-{TARGETS[target]}"))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DYLD_")}
     try:
         open(tmp, "wb").write(lib_bytes)
         try:
-            r = subprocess.run([sys.executable, "-I", "-c", _SELF_REPORT, tmp],
-                               capture_output=True, text=True, timeout=60)
+            r = subprocess.run([sys.executable, "-I", "-c", _SELF_REPORT, tmp], env=env, capture_output=True,
+                               text=True, errors="replace", timeout=60)
         except subprocess.TimeoutExpired:
             return None, f"{target}: loading the library and asking its version took over 60 s"
         lines = r.stdout.strip().splitlines()
         if r.returncode != 0 or not lines:
             return None, f"{target}: loading the library or calling it failed (exit {r.returncode}): {r.stderr.strip()}"
-        report = json.loads(lines[-1])
+        try:
+            report = json.loads(lines[-1])
+            ok = isinstance(report, dict) and isinstance(report.get("version"), dict) and "status" in report
+        except ValueError:
+            ok = False
+        if not ok:
+            return None, f"{target}: unreadable self-report: {lines[-1]!r}"
         if report["status"] != 0:
-            return None, f"{target}: any_shim_version failed: status {report['status']}: {report['error']}"
+            return None, f"{target}: any_shim_version failed: status {report['status']}: {report.get('error')}"
         return report, None
     finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        os.rmdir(tmp_dir)
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def verify(release_dir, version, hook=None, partial=False, dev=False):
@@ -243,7 +255,7 @@ def verify(release_dir, version, hook=None, partial=False, dev=False):
         problems.append("checksums and manifest list different archives")
     if set(man["targets"]) != set(TARGETS) and not partial:
         problems.append(f"manifest lacks {sorted(set(TARGETS) - set(man['targets']))}")
-    # The pins first: bytes the hook does not pin are not loaded.
+    # The pins first: with --hook pins that differ, nothing is loaded.
     load = True
     if hook:
         hv, pins = hook_pins(hook)
@@ -256,16 +268,21 @@ def verify(release_dir, version, hook=None, partial=False, dev=False):
         elif pins != sums:
             problems.append(f"hook checksums differ from {CHECKSUMS}: hook {pins}, release {sums}")
             load = False
+            print("note: the hook pins other bytes: no library is loaded")
     self_checked, loaded = [], []
     for target, entry in sorted(man["targets"].items()):
         path = os.path.join(release_dir, entry["archive"])
         blob = open(path, "rb").read()
         if sha256(blob) != sums.get(entry["archive"]) or sha256(blob) != entry["archiveSha256"]:
             problems.append(f"{entry['archive']}: sha256 differs from the checksums/manifest")
+            if target == host_target():
+                loaded.append(target)  # not loaded: its own problem says why
             continue
         lib = read_archive(path, target)
         if sha256(lib) != entry["librarySha256"]:
             problems.append(f"{target}: library sha256 differs from the manifest")
+            if target == host_target():
+                loaded.append(target)
         elif load and target == host_target():
             loaded.append(target)
             report, problem = library_self_report(lib, target)
@@ -279,7 +296,7 @@ def verify(release_dir, version, hook=None, partial=False, dev=False):
                 else:
                     self_checked.append(target)
                     print(f"ok   {target}: the library itself says ABI {said[0]}, shim {said[1]}")
-        if target not in self_checked:
+        if load and target not in self_checked:
             print(f"note {target}: its own ABI and version were not checked on this host")
         tmp = os.path.join(release_dir, f".verify-{target}-{TARGETS[target]}")
         open(tmp, "wb").write(lib)
@@ -293,7 +310,7 @@ def verify(release_dir, version, hook=None, partial=False, dev=False):
             os.remove(tmp)
     if not loaded and load and not dev and not partial:
         problems.append(f"no library here was loaded and asked its ABI (this Python: {sys.platform} "
-                        f"{platform.machine()}): verify a release on macOS arm64 or Linux with a native Python")
+                        f"{platform.machine()}): verify a release on one of {', '.join(sorted(set(HOST_TARGETS.values())))} with a native Python")
     for p in problems:
         print(f"FAIL {p}")
     if not problems:

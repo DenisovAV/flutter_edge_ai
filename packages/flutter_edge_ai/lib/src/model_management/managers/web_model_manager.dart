@@ -1,3 +1,4 @@
+import 'package:flutter_edge_ai/src/lifecycle/activation_step.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
@@ -515,8 +516,12 @@ class WebModelManager extends ModelFileManager
     );
 
     final repository = ServiceRegistry.instance.modelRepository;
-    if (!await repository.isInstalled(modelFilename) ||
-        !await repository.isInstalled(effectiveTokenizerFilename)) {
+    // Dart 3.13.1 dart2wasm misreads `!await a || ...`: test/web/dart2wasm_await_test.dart.
+    final modelInstalled = await repository.isInstalled(modelFilename);
+    final tokenizerInstalled = await repository.isInstalled(
+      effectiveTokenizerFilename,
+    );
+    if (!modelInstalled || !tokenizerInstalled) {
       _restoreSkipped(
         '[WebModelManager] active STT restore: file missing — skipping',
       );
@@ -1051,7 +1056,11 @@ class WebModelManager extends ModelFileManager
     edgeAiLog('WebModelManager: active TTS identity cleared (in-memory only)');
   }
 
-  Future<void> _activateModel(ModelSpec spec) async {
+  /// Makes [spec] the active model of its role, as one lifecycle lane step.
+  Future<void> _activateModel(ModelSpec spec) =>
+      runActivationStep(spec, activate: () => _setActiveModel(spec));
+
+  Future<void> _setActiveModel(ModelSpec spec) async {
     if (spec is InferenceModelSpec) {
       await _persistActiveInferenceIdentity(spec);
       _activeInferenceModel = spec;

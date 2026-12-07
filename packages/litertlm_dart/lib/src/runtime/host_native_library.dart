@@ -13,18 +13,27 @@
 //
 // TWO ORDERING RULES, both bought with incidents rather than chosen:
 //
-//   1. The hook's download cache comes before any local build artifact. The
-//      cache has one directory per release tag (hook/build.dart), so it holds
-//      this release's bytes; a local prebuilt is gitignored, made
-//      by a hand-run build script, and carries no version marker. They hold the
-//      same bytes today. After the next `native-v*` bump a stale local copy
-//      would silently shadow the refreshed download, and host tests would run
-//      against a different native version than the app ships.
+//   1. The order is the build hook's: a local prebuilt
+//      (native/litert_lm/prebuilt/<host>/, walked up from the working
+//      directory) before the hook's download cache. hook/build.dart bundles
+//      the local prebuilt when there is one, so a host test (flutter test or
+//      dart test outside an app) has to load the same bytes. Up to
+//      litertlm_dart 0.20.1 this lookup put the cache first: a rebuilt
+//      archive dropped into prebuilt/ under the same release tag was bundled
+//      by the hook while host tests loaded the old cached dylib, and an int8
+//      STT GPU check ran against the published bytes (2026-12-06). A stale
+//      local prebuilt now shadows the cache for host tests exactly as it
+//      does for the hook's builds: delete it after a release.
 //
 //   2. Package-relative paths are walked UP from the working directory rather
 //      than assumed. Assuming cost nine red speech tests once: the error named
 //      a path and said "not found", so it read as "the library was never built"
 //      rather than "I looked in the wrong place", and nobody questioned it.
+//      The walk stops at the workspace root (a pubspec.yaml with a
+//      `workspace:` key): the hook reads its own package's prebuilt/ only,
+//      and above the root lies another checkout, as for a worktree nested
+//      inside the main one, whose prebuilt this checkout's builds never
+//      bundle (core's copy since #947).
 //
 // An explicit environment override stays ahead of both — it is an instruction
 // from whoever started the run, and an override that can be overridden is not
@@ -86,7 +95,15 @@ String hostNativeLibraryFileName(String baseName) {
   return 'lib$baseName.so';
 }
 
-/// Every path to try for a host-side native library, in order.
+/// Every path to try for a host-side native library, in order: [envOverride],
+/// then [relativePaths] at every level walked up from the working directory
+/// up to the workspace root (the first directory whose pubspec.yaml has a
+/// `workspace:` key) or [walkUpLevels] levels, then the hook's cache: the
+/// order in which hook/build.dart picks what it bundles (a local prebuilt
+/// before its cache).
+///
+/// [from] is where the walk starts (the working directory when null; tests
+/// pass one instead of changing the process-wide working directory).
 ///
 /// [envOverride] is the value of a caller-specific environment variable, or
 /// null. [cacheNamespace] is the bundle's subdirectory under the cache root —
@@ -103,29 +120,47 @@ List<String> hostNativeLibraryCandidates({
   String? cacheNamespace,
   List<String> relativePaths = const [],
   int walkUpLevels = 8,
+  Directory? from,
 }) {
   final out = <String>[];
   if (envOverride != null && envOverride.isNotEmpty) out.add(envOverride);
 
+  if (relativePaths.isNotEmpty) {
+    var dir = (from ?? Directory.current).absolute;
+    for (var hop = 0; hop < walkUpLevels; hop++) {
+      for (final rel in relativePaths) {
+        out.add('${dir.path}/$rel');
+      }
+      // The workspace root is as far as the hook's package can be: above it
+      // is another checkout, whose prebuilt this one's hook never bundles.
+      if (_isWorkspaceRoot(dir)) break;
+      final parent = dir.parent;
+      if (parent.path == dir.path) break;
+      dir = parent;
+    }
+  }
+
+  // After the local prebuilt, as hook/build.dart orders them (rule 1).
   final base = hostNativeCacheBase();
   final host = hostNativeDirName();
   if (base != null && host != null) {
     final ns = cacheNamespace == null ? '' : '$cacheNamespace/';
     out.add('$base/$ns$host/$libFileName');
   }
-
-  if (relativePaths.isNotEmpty) {
-    var dir = Directory.current.absolute;
-    for (var hop = 0; hop < walkUpLevels; hop++) {
-      for (final rel in relativePaths) {
-        out.add('${dir.path}/$rel');
-      }
-      final parent = dir.parent;
-      if (parent.path == dir.path) break;
-      dir = parent;
-    }
-  }
   return out;
+}
+
+bool _isWorkspaceRoot(Directory dir) {
+  final pubspec = File('${dir.path}/pubspec.yaml');
+  try {
+    return pubspec.existsSync() &&
+        RegExp(
+          r'^workspace:',
+          multiLine: true,
+        ).hasMatch(pubspec.readAsStringSync());
+  } on FileSystemException {
+    return false;
+  }
 }
 
 /// First candidate that exists, as an absolute path, or null.

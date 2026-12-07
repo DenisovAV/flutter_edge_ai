@@ -34,26 +34,29 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: '>=0.20.1 <0.20.2'
+  litertlm_dart: ^0.20.1+1
 ```
 
 The version is the upstream LiteRT-LM version this package is built from:
 the first release on an upstream version carries it as is (`0.20.0`), and
-each later one adds its number (`0.20.0+1`, `0.20.0+2`). Within one upstream
-version the Dart API stays compatible; a new upstream version may change it
-(0.20.0: `SpeculativeDecodingConfig` replaces `SpeculativeDecodingMode`, and a
-web page hands over `@litert-lm/core` as `window.litertLm`).
+each later one adds its number (`0.20.0+1`, `0.20.0+2`). The 0.20.x line is
+one compatibility line: no 0.20.x release breaks the Dart API, so `^0.20.1+1`
+takes every later 0.20.x. A breaking Dart API change never ships in 0.20.x:
+it is made non-breaking or deferred to upstream 0.21 and this package's 0.21.0. Up to 0.20.0
+a new upstream version could change it (0.20.0: `SpeculativeDecodingConfig`
+replaces `SpeculativeDecodingMode`, and a web page hands over
+`@litert-lm/core` as `window.litertLm`).
 This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.1, our build `native-v0.20.1` |
+| Native | LiteRT-LM 0.20.1, our build `native-v0.20.1-a` |
 | Web | `@litert-lm/core` 0.20.0 |
 
-`dart pub add litertlm_dart` writes `^0.20.1`, which for a 0.x
-version also takes later 0.20.x releases; those follow newer LiteRT-LM
-releases and may change the Dart API, so bound it at the next upstream patch,
-as above, to stay on one.
+`dart pub add litertlm_dart` writes the same caret constraint. A later
+0.20.x may follow a newer LiteRT-LM patch release with a new native build;
+bound it at the next upstream patch (`'>=0.20.1+1 <0.20.2'`) to stay on
+LiteRT-LM 0.20.1 (later 0.20.1+N may still bring a rebuilt native build).
 
 The build hook downloads our patched LiteRT-LM build (the `native-v*`
 releases of this repository, SHA256-verified) for Android arm64, iOS, macOS
@@ -337,6 +340,11 @@ the native libraries this package fetches carry a backport of LiteRT-LM PR
 #2508 that loads it (`native/litert_lm/patch_c_api.sh` section 33). A
 libLiteRtLm built without it is refused with an `UnsupportedError` that says
 so.
+
+[litetune](https://litetune.dev) fine-tunes a small model and writes both
+files: a `.litertlm` base with LoRA inputs and `.lora.tflite` adapters for it.
+Its LoRA files were measured through litertlm_dart 0.20.1 on a Mac's CPU and on
+a Galaxy S25 Ultra's CPU and GPU.
 
 ## Multimodality
 
@@ -852,10 +860,13 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   built afterwards in the process, speech included, is built with it. Only
   the native log says so, one WARNING per retry
   (`Creating the engine again … OpenCL work groups are now limited to N work
-  items`); no API reports it. A GPU speech model, loaded through the LiteRT
-  C API, gets no such retry yet: on an Adreno 610
-  (Galaxy A05s) it is refused at load. Use the CPU there; the retry comes
-  with `native-v0.20.1-a`.
+  items`); no API reports it. A model loaded through the LiteRT C API
+  (`litert_bindings.dart`, speech) gets the same retry from 0.20.1+1
+  (`native-v0.20.1-a`), from `LiteRtCreateCompiledModel`, and kernels such as
+  `flash_sdpa` keep a lower limit of their own: on an Adreno 610 (Galaxy
+  A05s) a GPU speech model loads after one retry, with `flash_sdpa` at 32
+  work items (one WARNING, `Compiled model create failed … Creating it
+  again`). Up to 0.20.1 it was refused at load there.
 - **GPU caches after an upgrade:** the GPU program and weight caches are
   keyed by a label of the native build, so the first GPU load of a model
   after an upgrade to a build with other pins or GPU code (such as 0.20.0 →
@@ -980,12 +991,20 @@ through this package, and iOS 27, where the framework takes another path (its
 device slice weak-links Core AI).
 
 On macOS a host `flutter test` (unit and widget tests, no `-d`) of an app with
-the define fails at the native-assets build: Flutter rewrites each library's
-install name to its absolute path, and Google's library has 64 bytes free in
-its header ("install_name_tool: … larger updated load commands do not fit").
-`flutter run`, `flutter build macos`, `flutter test integration_test/… -d
-macos` and plain Dart programs are not affected; run host tests without the
-define.
+the define fails at the native-assets build when the app's directory path is
+longer than 36 bytes (characters, for an ASCII path): Flutter rewrites each
+library's install name to its absolute path,
+`<app>/build/native_assets/macos/libLiteRtLmArtisan.dylib`, and Google's
+library has 64 bytes free in its header, which an install name longer than 87
+bytes does not fit ("install_name_tool: … larger updated load
+commands do not fit"). Flutter's fix, flutter/flutter#194802, keeps the install
+name when the new one does not fit; it is on Flutter's master since
+2026-11-16 and in no stable or beta release yet (stable 3.50.2, beta
+3.51.0-0.3.pre). Until it ships: keep the app's path short, run the tests with
+`dart test` where they need no Flutter, run them on Linux, or run them without
+the define (`gpu_artisan: false`). `flutter run`, `flutter build macos`,
+`flutter test integration_test/… -d macos` and plain Dart programs are not
+affected.
 
 `macos_companions`, read up to litertlm_dart 0.19.1+4, is obsolete and
 ignored, with a warning. A define under the old key, which 0.19.x still read
@@ -1169,5 +1188,6 @@ dart run skills@ get --all
   compatibility promise; native only.
 - `package:litertlm_dart/internal.dart` (no `dart:io`, `dart:ffi` or
   `dart:js_interop`), `internal_io.dart` (native) and `internal_web.dart`
-  (web): internals for packages built on this one; no compatibility promise,
-  not for apps.
+  (web): internals for the packages of this repository built on this one,
+  not for apps. They promise nothing to anyone else, but no 0.20.x release
+  breaks what a published package of this repository uses from them.

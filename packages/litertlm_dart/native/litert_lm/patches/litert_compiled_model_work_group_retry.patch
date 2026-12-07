@@ -1,0 +1,212 @@
+diff --git a/litert/c/BUILD b/litert/c/BUILD
+index fe0e54597..1b132b5a4 100644
+--- a/litert/c/BUILD
++++ b/litert/c/BUILD
+@@ -628,6 +628,7 @@ litert_c_api_library(
+         "//litert/c/internal:litert_logging",
+         "//litert/cc:litert_macros",
+         "//litert/cc:litert_common",
++        "//litert/core:options",
+         "//litert/core/util:perfetto_profiling",
+         "//litert/runtime:compiled_model",
+     ],
+diff --git a/litert/c/internal/litert_runtime_api_export.cc b/litert/c/internal/litert_runtime_api_export.cc
+index b3e06aa27..0ca77e1ac 100644
+--- a/litert/c/internal/litert_runtime_api_export.cc
++++ b/litert/c/internal/litert_runtime_api_export.cc
+@@ -29,6 +29,16 @@
+ #include "litert/c/litert_tensor_buffer.h"
+ #include "litert/c/litert_tensor_buffer_requirements.h"
+ 
++// flutter_edge_ai (native-v0.20.1-a, patch_c_api.sh section 34): upstream's
++// one-attempt create (litert_compiled_model.cc). The exported
++// LiteRtCreateCompiledModel retries on Android when the ML Drift delegate
++// lowered the OpenCL work-group limit or refused a program-cache entry whose
++// kernels do not fit; the runtime's in-process C++ callers
++// (LiteRT-LM, whose engine create retries the whole engine) keep one attempt.
++extern "C" LiteRtStatus LiteRtCreateCompiledModelOnce(
++    LiteRtEnvironment environment, LiteRtModel model,
++    LiteRtOptions jit_compilation_options, LiteRtCompiledModel* compiled_model);
++
+ extern "C" LITERT_CAPI_EXPORT const LiteRtRuntimeCApiStruct
+     kLiteRtRuntimeBuiltin = {
+         // LINT.IfChange(method_table)
+@@ -89,7 +99,7 @@ extern "C" LITERT_CAPI_EXPORT const LiteRtRuntimeCApiStruct
+         .litert_serialize_model_with_signatures =
+             LiteRtSerializeModelWithSignatures,
+         .litert_serialize_model = LiteRtSerializeModel,
+-        .litert_create_compiled_model = LiteRtCreateCompiledModel,
++        .litert_create_compiled_model = LiteRtCreateCompiledModelOnce,
+         .litert_get_compiled_model_input_buffer_requirements =
+             LiteRtGetCompiledModelInputBufferRequirements,
+         .litert_get_compiled_model_output_buffer_requirements =
+diff --git a/litert/c/litert_compiled_model.cc b/litert/c/litert_compiled_model.cc
+index 6eaa964ab..a695ca57c 100644
+--- a/litert/c/litert_compiled_model.cc
++++ b/litert/c/litert_compiled_model.cc
+@@ -35,33 +35,154 @@
+ #include "litert/cc/litert_common.h"
+ #include "litert/cc/litert_macros.h"
+ #include "litert/core/util/perfetto_profiling.h"
++#include "litert/core/options.h"
+ #include "litert/runtime/compiled_model.h"
+ 
+-#ifdef __cplusplus
+-extern "C" {
++#if defined(__ANDROID__)
++// flutter_edge_ai (native-v0.20.1-a, patch_c_api.sh section 34): defined in
++// the ML Drift delegate (litert_kernel_work_group_cap.patch), linked into
++// libLiteRtLm on Android, hidden. Strong references: a library linked without
++// the delegate fails to link instead of silently creating once.
++extern "C" void flutter_edge_ai_kernel_work_group_begin_create();
++extern "C" void flutter_edge_ai_kernel_work_group_begin_attempt();
++extern "C" int flutter_edge_ai_kernel_work_group_recorded();
++extern "C" const char* flutter_edge_ai_kernel_work_group_caps_text();
+ #endif
+ 
+-LiteRtStatus LiteRtCreateCompiledModel(LiteRtEnvironment environment,
++namespace {
++
++ABSL_CONST_INIT absl::Mutex compiled_model_create_mutex(absl::kConstInit);
++
++// One attempt. The caller holds compiled_model_create_mutex.
++LiteRtStatus CreateCompiledModelLocked(LiteRtEnvironment environment,
+                                        LiteRtModel model,
+                                        LiteRtOptions jit_compilation_options,
+                                        LiteRtCompiledModel* compiled_model) {
++  LITERT_ASSIGN_OR_RETURN(auto created_compiled_model,
++                          LiteRtCompiledModelT::Create(
++                              environment, model, jit_compilation_options));
++  *compiled_model = created_compiled_model.release();
++  return kLiteRtStatusOk;
++}
++
++}  // namespace
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// Upstream's LiteRtCreateCompiledModel: one attempt. The runtime's own
++// function table (kLiteRtRuntimeBuiltin) points here, so in-process C++
++// callers (LiteRT-LM's executors, whose engine create has its own retry)
++// create exactly as upstream does.
++#if defined(__GNUC__) || defined(__clang__)
++__attribute__((visibility("hidden")))
++#endif
++LiteRtStatus LiteRtCreateCompiledModelOnce(
++    LiteRtEnvironment environment, LiteRtModel model,
++    LiteRtOptions jit_compilation_options,
++    LiteRtCompiledModel* compiled_model) {
+   LITERT_PERFETTO_TRACE_EVENT("CompiledModel Creation");
+   if (!environment || !model || !compiled_model) {
+     return kLiteRtStatusErrorInvalidArgument;
+   }
+-  ABSL_CONST_INIT static absl::Mutex compiled_model_create_mutex(
+-      absl::kConstInit);
+   // TODO b/491180241 - Experimental multi-threading support for CompiledModel
+   // creation.
+   // Note: The entire CompiledModel APIs are not verified to support
+   // multi-threading.
+   absl::MutexLock lock(compiled_model_create_mutex);
+-
+-  LITERT_ASSIGN_OR_RETURN(auto created_compiled_model,
+-                          LiteRtCompiledModelT::Create(
+-                              environment, model, jit_compilation_options));
+-  *compiled_model = created_compiled_model.release();
+-  return kLiteRtStatusOk;
++  return CreateCompiledModelLocked(environment, model, jit_compilation_options,
++                                   compiled_model);
++}
++
++// The exported C function, called by apps through the C API (on Android:
++// speech models on the GPU). flutter_edge_ai (native-v0.20.1-a, patch_c_api.sh
++// section 34): on Android, when an OpenCL kernel's work group exceeds what the
++// driver allows for the compiled kernel, the ML Drift delegate lowers the
++// process-wide work-group limit (or refuses a program-cache entry whose
++// kernels do not fit) and the create fails. Create the compiled model again
++// while each attempt makes progress, as litert_lm_engine_create does for an
++// engine: the limit ends below the one the attempt started with (powers of
++// two, never below 64), or an entry not refused before in this create was
++// refused. An attempt with neither, or one that failed for another reason
++// (nothing recorded), returns its status. The failed compiled model is
++// destroyed before the next attempt; the environment and the model are the
++// caller's and are reused.
++//
++// A failed attempt can leave the options pointing at the failed compiled
++// model's weight loader (LiteRtCompiledModelT::Create publishes it to the
++// delegates through them): the pointer is restored after every failed
++// attempt, the last one included, and a scoped weight source the attempt
++// consumed ends the loop, since a second attempt would read the model's
++// weights another way. A request that includes the NPU creates once: the NPU
++// path can rewrite the model (compiler plugins, external weights bound to the
++// failed attempt's memory), and the work-group check is the GPU's.
++LiteRtStatus LiteRtCreateCompiledModel(LiteRtEnvironment environment,
++                                       LiteRtModel model,
++                                       LiteRtOptions jit_compilation_options,
++                                       LiteRtCompiledModel* compiled_model) {
++#if defined(__ANDROID__)
++  if (jit_compilation_options &&
++      (jit_compilation_options->hardware_accelerators &
++       kLiteRtHwAcceleratorNpu) != 0) {
++    return LiteRtCreateCompiledModelOnce(environment, model,
++                                         jit_compilation_options,
++                                         compiled_model);
++  }
++  LITERT_PERFETTO_TRACE_EVENT("CompiledModel Creation");
++  if (!environment || !model || !compiled_model) {
++    return kLiteRtStatusErrorInvalidArgument;
++  }
++  absl::MutexLock lock(compiled_model_create_mutex);
++  // Bits of flutter_edge_ai_kernel_work_group_recorded(), as the delegate
++  // sets them (kLimitLowered, kEntryRefused there).
++  constexpr int kLimitLowered = 1 << 0;
++  constexpr int kEntryRefused = 1 << 1;
++  flutter_edge_ai_kernel_work_group_begin_create();
++  for (int attempt = 1;; ++attempt) {
++    auto* const weight_loader = jit_compilation_options
++                                    ? jit_compilation_options->weight_loader
++                                    : nullptr;
++    const bool had_weight_source =
++        jit_compilation_options &&
++        jit_compilation_options->scoped_weight_source != nullptr;
++    flutter_edge_ai_kernel_work_group_begin_attempt();
++    const LiteRtStatus status = CreateCompiledModelLocked(
++        environment, model, jit_compilation_options, compiled_model);
++    if (status == kLiteRtStatusOk) return status;
++    if (jit_compilation_options) {
++      jit_compilation_options->weight_loader = weight_loader;
++    }
++    const int reason = flutter_edge_ai_kernel_work_group_recorded();
++    if (reason == 0) return status;
++    if (jit_compilation_options) {
++      if (had_weight_source &&
++          jit_compilation_options->scoped_weight_source == nullptr) {
++        LITERT_LOG(LITERT_WARNING,
++                   "Compiled model create failed (%s) after it consumed the "
++                   "options' scoped weight source; not creating it again.",
++                   LiteRtGetStatusString(status));
++        return status;
++      }
++    }
++    const std::string why =
++        (reason & kLimitLowered) != 0
++            ? std::string("OpenCL work groups are now limited to ") +
++                  flutter_edge_ai_kernel_work_group_caps_text()
++        : (reason & kEntryRefused) != 0
++            ? std::string("a cached program whose work groups do not fit was "
++                          "refused and is rebuilt")
++            : "reason " + std::to_string(reason);
++    LITERT_LOG(LITERT_WARNING,
++               "Compiled model create failed (%s). Creating it again "
++               "(attempt %d): %s.",
++               LiteRtGetStatusString(status), attempt + 1, why.c_str());
++  }
++#else
++  return LiteRtCreateCompiledModelOnce(environment, model,
++                                       jit_compilation_options,
++                                       compiled_model);
++#endif
+ }
+ 
+ LiteRtStatus LiteRtGetCompiledModelInputBufferRequirements(

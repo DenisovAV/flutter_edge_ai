@@ -72,9 +72,11 @@ const int liteRtDelegatePrecisionFp32 = 2;
 /// inside the accelerator (`EMBEDDING_LOOKUP: Unsupported external weights
 /// type: 1`) when it was set together with precision fp32, texture weights,
 /// madvise and GPU weight conversion; the code path is a float32 embedding
-/// table shared as a constant (google-ai-edge/LiteRT-LM#3685). Without it the
-/// int8 files did not compile on Adreno 740 (status 3): moonshine-tiny with no
-/// options and with `precision = 2` alone, parakeet-ctc with no options.
+/// table shared as a constant (google-ai-edge/LiteRT-LM#3685). Up to
+/// native-v0.20.1 the int8 files did not compile on Adreno 740 (status 3):
+/// moonshine-tiny with no options and with `precision = 2` alone, parakeet-ctc
+/// with no options; native-v0.20.1-a fixes that in LiteRT's FULLY_CONNECTED
+/// parser.
 const String sttGpuOptionsToml = 'precision = $liteRtDelegatePrecisionFp32\n';
 
 /// Identifier LiteRT's GPU accelerator looks its options up by.
@@ -184,7 +186,8 @@ String compiledModelFailureMessage(String path, int accelerator, int status) =>
 
 /// Throws a [StateError] ([compiledModelFailureMessage]) unless [status] is
 /// LiteRT's `kLiteRtStatusOk` (0). On Adreno 740's GPU (#747) an int8 file
-/// failed with 3 and Matcha's G2P graph with 504.
+/// failed with 3 up to native-v0.20.1, and Matcha's G2P graph with 504 (it
+/// fails on Metal too).
 void checkCompiledModelStatus(
   int status, {
   required String path,

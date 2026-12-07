@@ -1,0 +1,64 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-06",
+  "host": "macos_arm64",
+  "device": "Mac mini (M5 Pro, Mac17,16)",
+  "commit": "f45b463b67bf843346fd841936a7ff3488e0ed93",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.1",
+    "flutter_edge_ai_speech": "0.7.1",
+    "litertlm_dart": "0.20.1+1"
+  },
+  "native": "ac1b132e0856d0a2d6ce1a3f2b7073e1886b068f2138e9ec9088ac3ba057d128",
+  "log_sha256": "f4349fc40ba459579e82ec740d7f520a1e210afeefa92fdc5d2acd39ea7da891",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "vision"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "matcha-tts/bundle": {
+      "cpu": [
+        "synthesizes within the golden tolerance"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "moonshine-tiny/i8": {
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "whisper-base/i8": {
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    },
+    "whisper-tiny/i8": {
+      "gpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

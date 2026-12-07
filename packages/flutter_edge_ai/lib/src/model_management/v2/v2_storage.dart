@@ -1,0 +1,48 @@
+/// What a `ServiceRegistry` holds of install storage v2: web-safe, so the
+/// registry names it on every platform; only native platforms have one.
+library;
+
+import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart';
+
+/// Install storage v2 of one registry (PR 2: native network and asset
+/// installs).
+abstract interface class V2Storage {
+  /// The records core reads: every installed manifest's files, then the 2.8
+  /// records.
+  ModelRepository get records;
+
+  /// What [spec] installs as under install storage v2, or null when it stays
+  /// on the 2.8 path: a file from neither the network nor an asset, a
+  /// built-in OS model, or a spec any of whose files has a 2.8 record (D3).
+  Future<InstallationDraft?> draftFor(ModelSpec spec);
+
+  /// Where each file of [spec]'s own installation is (by file name), when
+  /// that installation is installed; null otherwise. Another installation
+  /// may answer for one of its names in [records].
+  Future<Map<String, String>?> filesOf(ModelSpec spec);
+
+  /// The files of [draft] an install would not transfer now, with their
+  /// sizes (`V2Install.readyFiles`), for progress.
+  Future<Map<String, int>> readyFiles(InstallationDraft draft);
+
+  /// Installs [draft] (`V2Install.install`).
+  Future<InstallationManifest> install(
+    InstallationDraft draft, {
+    Map<String, int> expectedSizes,
+    List<ModelSpec> active,
+    CancelToken? cancelToken,
+    List<void Function(int percent)?> progress,
+  });
+
+  /// After an install on the 2.8 path of files named [names]: every
+  /// installation listing one loses it, bytes and reference, as a 2.8
+  /// install replaces the copy under its name. A lane step.
+  Future<void> release(Set<String> names);
+
+  /// Recovery at start (`recoverV2Installs`), as a lane step.
+  Future<void> recover();
+}

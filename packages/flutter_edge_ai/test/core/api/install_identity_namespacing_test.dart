@@ -25,6 +25,8 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show FlutterEdgeAiMobile, MobileModelManager;
 
+import '../../support/v2_test_root.dart';
+
 // FileSourceHandler enforces a minimum size per extension (1MB for model
 // files, 1KB for small/config extensions like .json) to catch truncated
 // downloads — fixtures below must clear both thresholds.
@@ -873,10 +875,9 @@ void main() {
       // land directly under Documents.
       final storageDir = await ServiceRegistry.instance.fileSystemService
           .getModelStorageDirectory();
-      expect(
-        File(path.join(storageDir, 'matcha__config.json')).existsSync(),
-        isTrue,
-      );
+      // Install storage v2 writes it in the installation's directory.
+      expect(await installedV2Path('matcha__config.json'), isNotNull);
+      expect(await installedV2Path('config.json'), isNull);
       expect(File(path.join(storageDir, 'config.json')).existsSync(), isFalse);
     });
   });
@@ -955,13 +956,13 @@ void main() {
       expect(await File(oldPath).readAsBytes(), [7, 7, 7, 7]);
       // ...and the namespaced file was downloaded fresh (fixture bytes),
       // not renamed from the old path (which would carry [7,7,7,7]).
-      final newPath = path.join(
-        storageDir,
+      // In the installation's directory, downloaded into its part.
+      final newPath = (await installedV2Path(
         'matcha__matcha_textenc_fp16.tflite',
-      );
+      ))!;
       expect(await File(newPath).readAsBytes(), _fakeCompanionBytes);
       expect(
-        fixtureDownload.requestedTargetPaths.contains(newPath),
+        fixtureDownload.requestedTargetPaths.contains('$newPath.part'),
         isTrue,
         reason:
             'a not-yet-installed bundle file must always be '
@@ -970,8 +971,11 @@ void main() {
 
       // Every OTHER bundle member (no old file seeded) was also
       // downloaded normally under its namespaced name.
-      final otherPath = path.join(storageDir, 'matcha__config.json');
-      expect(fixtureDownload.requestedTargetPaths.contains(otherPath), isTrue);
+      final otherPath = (await installedV2Path('matcha__config.json'))!;
+      expect(
+        fixtureDownload.requestedTargetPaths.contains('$otherPath.part'),
+        isTrue,
+      );
 
       final repository = ServiceRegistry.instance.modelRepository;
       expect(
@@ -1010,10 +1014,14 @@ void main() {
       // qwen3's own tokenizer.json was downloaded fresh under ITS
       // namespaced identity, carrying the fixture bytes — not the
       // foreign file's bytes.
-      final qwen3TokenizerPath = path.join(storageDir, 'qwen3__tokenizer.json');
+      final qwen3TokenizerPath = (await installedV2Path(
+        'qwen3__tokenizer.json',
+      ))!;
       expect(await File(qwen3TokenizerPath).readAsBytes(), _fakeCompanionBytes);
       expect(
-        fixtureDownload.requestedTargetPaths.contains(qwen3TokenizerPath),
+        fixtureDownload.requestedTargetPaths.contains(
+          '$qwen3TokenizerPath.part',
+        ),
         isTrue,
       );
 

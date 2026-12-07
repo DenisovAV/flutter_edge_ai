@@ -65,6 +65,34 @@ class MobileModelManager extends ModelFileManager
     // fail app startup, and it self-delays past WorkManager rescheduling before
     // reading the "no active downloads" gate.
     unawaited(reclaimOrphanedDownloadTemps());
+    // Part of the start where nothing waits for WorkManager: a lane step left
+    // running when a widget test's zone ends would hold every later one.
+    if (Platform.isAndroid) {
+      unawaited(recoverV2Installs());
+    } else {
+      await recoverV2Installs();
+    }
+  }
+
+  /// Install storage v2's recovery at start (design 7.3), a lane step of
+  /// this registry. On Android after [delay] and not awaited by the start, as
+  /// the temp reclaim: a download WorkManager restores is not a task until
+  /// then, and the sweep keeps only the parts of known tasks. The directories of the installs that
+  /// run meanwhile are left. Never throws: a failure is logged, and the
+  /// next start tries again.
+  @visibleForTesting
+  Future<void> recoverV2Installs({
+    bool? isAndroid,
+    Duration delay = const Duration(seconds: 5),
+  }) async {
+    try {
+      final v2 = ServiceRegistry.instance.v2Storage;
+      if (v2 == null) return;
+      if (isAndroid ?? Platform.isAndroid) await Future<void>.delayed(delay);
+      await v2.recover();
+    } catch (e, st) {
+      edgeAiLog('Install storage recovery failed (non-fatal): $e\n$st');
+    }
   }
 
   /// Deletes orphaned `background_downloader` partial temp files left in the
@@ -759,14 +787,17 @@ class MobileModelManager extends ModelFileManager
       final String? p;
       try {
         // No record, not installed — whatever is left at its path.
-        p = switch ((await repository.loadModel(namespacedFn))?.source) {
-          null => null,
-          FileSource(:final path) => await appFileLocationNow(path),
-          BundledSource(:final resourceName) => await fs.getBundledResourcePath(
-            resourceName,
-          ),
-          _ => await fs.getReadTargetPath(namespacedFn),
-        };
+        final record = await repository.loadModel(namespacedFn);
+        // An install storage v2 file is where its record says.
+        p =
+            record?.v2Path ??
+            switch (record?.source) {
+              null => null,
+              FileSource(:final path) => await appFileLocationNow(path),
+              BundledSource(:final resourceName) =>
+                await fs.getBundledResourcePath(resourceName),
+              _ => await fs.getReadTargetPath(namespacedFn),
+            };
       } catch (e) {
         restoreNotice(
           '[ModelManager] active TTS restore: cannot resolve $namespacedFn ($e) — skipping',
@@ -1402,11 +1433,16 @@ class MobileModelManager extends ModelFileManager
 
     final registry = ServiceRegistry.instance;
     final fileSystem = registry.fileSystemService;
+    // The files of the spec's own install storage v2 installation: another
+    // installed later may answer for a name.
+    final ownFiles = await registry.v2Storage?.filesOf(spec);
 
     for (final file in spec.files) {
       // Get path based on source type
       final String path;
-      if (file is DirectoryBundleFile) {
+      if (ownFiles?[file.filename] case final own?) {
+        path = own;
+      } else if (file is DirectoryBundleFile) {
         // Directory (ORT-GenAI) member: its identity is the explicit subpath
         // `<modelId>/<bareLeaf>` under the model storage dir — resolve by
         // filename regardless of the carrier source type (a restored bundle
@@ -1792,8 +1828,23 @@ class MobileModelManager extends ModelFileManager
     // Propagate real errors instead of laundering them into all-zero stats:
     // a scan failure must be distinguishable from "nothing installed" (0/0).
     final protectedFiles = await _getProtectedFiles();
-    return ModelFileSystemManager.getStorageInfo(
+    final stats = await ModelFileSystemManager.getStorageInfo(
       protectedFiles: protectedFiles,
+    );
+    // The files of install storage v2's installations, under its own root.
+    var files = 0;
+    var bytes = 0;
+    for (final record
+        in await ServiceRegistry.instance.modelRepository.listInstalled()) {
+      final file = record.v2Path == null ? null : File(record.v2Path!);
+      if (file == null || !await file.exists()) continue;
+      files++;
+      bytes += await file.length();
+    }
+    return StorageStats(
+      totalFiles: stats.totalFiles + files,
+      totalSizeBytes: stats.totalSizeBytes + bytes,
+      orphanedFiles: stats.orphanedFiles,
     );
   }
 

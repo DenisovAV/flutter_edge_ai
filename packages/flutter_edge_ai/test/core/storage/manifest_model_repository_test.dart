@@ -38,7 +38,7 @@ void main() {
     repository = ManifestModelRepository(
       legacy: legacy,
       store: store,
-      root: root,
+      root: () async => root,
     );
   });
 
@@ -216,7 +216,7 @@ void main() {
       modelRepository: ManifestModelRepository(
         legacy: legacy,
         store: store,
-        root: dir.path,
+        root: () async => dir.path,
       ),
     );
     await publish(embedder);
@@ -239,6 +239,73 @@ void main() {
     }
     await runActivationStep(spec, activate: () async => activated++);
     expect(activated, 1);
+  });
+
+  group('deleteModel (9.3 (a): a file record of that name)', () {
+    late Directory dir;
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('fea_v2_delete_');
+      addTearDown(() => dir.delete(recursive: true));
+      repository = ManifestModelRepository(
+        legacy: legacy,
+        store: store,
+        root: () async => dir.path,
+      );
+    });
+
+    String installDir(InstallationDraft d) =>
+        p.join(dir.path, 'installs', d.digest);
+
+    test(
+      'the manifest listing it loses that file, and raises its rev',
+      () async {
+        await publish(embedder);
+        await repository.deleteModel('emb.tflite');
+
+        expect(await repository.isInstalled('emb.tflite'), isFalse);
+        expect(await repository.isInstalled('emb__t.model'), isTrue);
+        final raw = store.snapshot['inst_${embedder.installationId}']!;
+        final manifest = (jsonDecode(raw) as Map<String, dynamic>);
+        expect(manifest['rev'], 2);
+        expect(
+          [for (final f in manifest['files'] as List) f['path']],
+          ['emb__t.model'],
+        );
+      },
+    );
+
+    test('its last file deletes the manifest and the installation\'s '
+        'directory, once it holds no file', () async {
+      await publish(embedder);
+      Directory(
+        p.join(installDir(embedder), 'empty_sub'),
+      ).createSync(recursive: true);
+      await repository.deleteModel('emb.tflite');
+      await repository.deleteModel('emb__t.model');
+
+      expect(
+        store.snapshot.keys,
+        isNot(contains('inst_${embedder.installationId}')),
+      );
+      expect(Directory(installDir(embedder)).existsSync(), isFalse);
+    });
+
+    test('a directory that still holds a file stays, for the sweep', () async {
+      await publish(_inference('https://example.com/a/m.task'));
+      final d = _inference('https://example.com/a/m.task');
+      File(p.join(installDir(d), 'stray'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('x');
+      await repository.deleteModel('m.task');
+      expect(Directory(installDir(d)).existsSync(), isTrue);
+    });
+
+    test('a 2.8 record of the name goes too', () async {
+      await legacy.saveModel(legacyRecord('old.task'));
+      await repository.deleteModel('old.task');
+      expect(await legacy.isInstalled('old.task'), isFalse);
+    });
   });
 }
 

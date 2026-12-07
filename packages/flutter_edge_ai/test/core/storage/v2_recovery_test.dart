@@ -44,9 +44,13 @@ void main() {
     ..createSync(recursive: true)
     ..writeAsBytesSync(Uint8List(size));
 
-  Future<void> recover({bool replayed = true}) => recoverV2Installs(
+  Future<void> recover({
+    bool replayed = true,
+    Set<String> installing = const {},
+  }) => recoverV2Installs(
+    installing: installing,
     store: store,
-    root: temp.path,
+    root: () async => temp.path,
     replay: () async {
       calls.add('replay');
       return replayed;
@@ -123,6 +127,14 @@ void main() {
     ]);
   });
 
+  test('the directory of an install that runs now is not touched', () async {
+    await store.put(rootSentinelKey, rootSentinelValue);
+    put('fedcba9876543210/b.task.part');
+    put('0123456789abcdef/c.task.part');
+    await recover(installing: {'fedcba9876543210'});
+    expect(left(), [p.join('fedcba9876543210', 'b.task.part')]);
+  });
+
   test('the replay runs before any part is looked up; a failed replay '
       'sweeps nothing', () async {
     await store.put(rootSentinelKey, rootSentinelValue);
@@ -188,6 +200,7 @@ void main() {
       store: store,
       root: temp.path,
       lane: LifecycleLane(),
+      excludeFromBackup: (_) async {},
       fetch: (source, part, {cancelToken, onProgress}) => network.fetchTo(
         source as NetworkSource,
         part,

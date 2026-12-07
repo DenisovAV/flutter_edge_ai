@@ -33,18 +33,24 @@ const MethodChannel _channel = MethodChannel('flutter_gemma_bundled');
 
 /// The v2 root, created if missing:
 /// - Android: `<noBackupFilesDir>/flutter_edge_ai`, never in a backup;
-/// - iOS and macOS: `<Application Support>/flutter_edge_ai`, flagged as
-///   excluded from backup;
+/// - iOS: `<Application Support>/flutter_edge_ai`, flagged as excluded from
+///   backup;
+/// - macOS: `<Application Support>/flutter_edge_ai`, not flagged, as core's
+///   2.8 storage is not;
 /// - Linux: `<application support>/flutter_edge_ai`;
 /// - Windows: `<Local AppData>\flutter_edge_ai.v2\<company|_>\<product>`.
 ///
 /// Throws [ModelStorageException]: operation `v2Root` when the directory
 /// cannot be found or created, `v2BackupFlag` when it was created but could
 /// not be excluded from backup.
-Future<String> openV2Root() async {
+///
+/// [platform] is the operating system the process runs on (as core's 2.8
+/// storage reads it), not the debug target platform; tests pass one.
+Future<String> openV2Root({@visibleForTesting TargetPlatform? platform}) async {
+  final host = platform ?? hostPlatform();
   final String root;
   try {
-    root = switch (defaultTargetPlatform) {
+    root = switch (host) {
       TargetPlatform.android => p.join(
         (await _channel.invokeMethod<String>('getNoBackupFilesDir'))!,
         'flutter_edge_ai',
@@ -63,20 +69,31 @@ Future<String> openV2Root() async {
       'v2Root',
     );
   }
-  await excludeFromBackup(root);
+  await excludeFromBackup(root, platform: host);
   return root;
 }
 
-/// Flags [directory] as excluded from backup on iOS and macOS (iCloud,
-/// Finder and Time Machine backups); file operations can reset the flag, so
-/// an installation's directory is flagged again once written. Elsewhere it
-/// does nothing: Android's no_backup is never backed up. Throws
-/// [ModelStorageException] with operation `v2BackupFlag`.
-Future<void> excludeFromBackup(String directory) async {
-  if (defaultTargetPlatform != TargetPlatform.iOS &&
-      defaultTargetPlatform != TargetPlatform.macOS) {
-    return;
-  }
+/// The operating system this process runs on.
+TargetPlatform hostPlatform() {
+  if (Platform.isAndroid) return TargetPlatform.android;
+  if (Platform.isIOS) return TargetPlatform.iOS;
+  if (Platform.isMacOS) return TargetPlatform.macOS;
+  if (Platform.isWindows) return TargetPlatform.windows;
+  return TargetPlatform.linux;
+}
+
+/// Flags [directory] as excluded from backup on iOS (iCloud and Finder
+/// backups); file operations can reset the flag, so an installation's
+/// directory is flagged again once written. Elsewhere it does nothing:
+/// Android's no_backup is never backed up, and on macOS core's storage is
+/// not flagged, as in 2.8. Throws [ModelStorageException] with operation
+/// `v2BackupFlag`.
+Future<void> excludeFromBackup(
+  String directory, {
+  @visibleForTesting TargetPlatform? platform,
+}) async {
+  final host = platform ?? hostPlatform();
+  if (host != TargetPlatform.iOS) return;
   try {
     await _channel.invokeMethod<void>('setExcludedFromBackup', {
       'path': directory,

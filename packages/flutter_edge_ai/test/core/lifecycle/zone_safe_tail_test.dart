@@ -12,6 +12,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/lifecycle/zone_safe_tail.dart';
+import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
+    show MobileModelManager;
 
 /// Runs [body] in a fresh fake-async zone, lets it finish, and abandons the
 /// zone, as a widget test does when it ends.
@@ -75,6 +77,25 @@ void main() {
       expect(second, isTrue);
     },
   );
+
+  test('the start\'s recovery on Android, begun in a widget-test zone that '
+      'ends before its 5 s, holds no lane step: dispose in the next zone '
+      'completes', () async {
+    // With the root sentinel the recovery reaches the file system, which a
+    // fake-async zone never answers.
+    SharedPreferences.setMockInitialValues({
+      'fea_v2_fea_v2_root': '{"schema":1}',
+    });
+    await FlutterEdgeAi.initialize();
+    final manager =
+        FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;
+    // The Android branch of the start: the lane step is queued only after
+    // the delay, by a timer of the zone that started it.
+    inAbandonedZone(() => manager.recoverV2Installs(isAndroid: true));
+    var disposed = false;
+    inAbandonedZone(() => FlutterEdgeAi.dispose().then((_) => disposed = true));
+    expect(disposed, isTrue);
+  });
 
   test('an install-state write in a second widget-test zone completes', () {
     SharedPreferences.setMockInitialValues({});

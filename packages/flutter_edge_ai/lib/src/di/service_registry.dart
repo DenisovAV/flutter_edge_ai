@@ -1,10 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart';
 import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/remote_size_probe.dart';
@@ -293,6 +294,7 @@ class ServiceRegistry {
       completedDownloads: downloadService == null
           ? platform.createCompletedDownloads()
           : null,
+      coreDownloader: downloadService == null,
     );
   }
 
@@ -307,6 +309,7 @@ class ServiceRegistry {
     ProtectedFilesRegistry? protectedFilesRegistry,
     required this.remoteSizeProbe,
     CompletedDownloads? completedDownloads,
+    required bool coreDownloader,
   }) {
     // Initialize infrastructure services
     _fileSystemService = fileSystemService;
@@ -316,7 +319,9 @@ class ServiceRegistry {
     // Web with cache disabled (none mode): use in-memory repository (ephemeral metadata)
     // Web with cache enabled (cacheApi/streaming): use SharedPreferences (persistent metadata)
     // Mobile: always use SharedPreferences (files persist on disk)
-    _modelRepository =
+    // The 2.8 records; the handlers write them. Reads go through
+    // install storage v2 where there is one (below).
+    final legacy =
         modelRepository ??
         (kIsWeb && webStorageMode == WebStorageMode.none
             ? InMemoryModelRepository()
@@ -329,7 +334,7 @@ class ServiceRegistry {
     _networkHandler = _createNetworkSourceHandler(
       _downloadService,
       _fileSystemService,
-      _modelRepository,
+      legacy,
       huggingFaceToken,
       maxDownloadRetries,
       completedDownloads: completedDownloads,
@@ -338,21 +343,37 @@ class ServiceRegistry {
     _assetHandler = _createAssetSourceHandler(
       _fileSystemService,
       _assetLoader,
-      _modelRepository,
+      legacy,
       _downloadService,
     );
 
     _bundledHandler = _createBundledSourceHandler(
       _fileSystemService,
-      _modelRepository,
+      legacy,
       _downloadService,
     );
 
     _fileHandler = _createFileSourceHandler(
       _fileSystemService,
       _protectedFilesRegistry,
-      _modelRepository,
+      legacy,
     );
+
+    // Install storage v2 (native network and asset installs, PR 2).
+    _v2Storage = switch (_networkHandler) {
+      final NetworkSourceHandler network
+          when !kIsWeb && debugInstallStorageV2 =>
+        platform.createV2Storage(
+          legacy: legacy,
+          lane: _lifecycleLane,
+          network: network,
+          assetLoader: _assetLoader,
+          fileSystem: _fileSystemService,
+          coreDownloader: coreDownloader,
+        ),
+      _ => null,
+    };
+    _modelRepository = _v2Storage?.records ?? legacy;
 
     // Initialize handler registry
     _sourceHandlerRegistry = SourceHandlerRegistry(
@@ -487,6 +508,17 @@ class ServiceRegistry {
   final RemoteSizeProbe remoteSizeProbe;
 
   ModelRepository get modelRepository => _modelRepository;
+
+  late final V2Storage? _v2Storage;
+
+  /// False keeps every install of the registries made from now on on the
+  /// 2.8 path: for the tests of what that path still does (`fromFile`,
+  /// bundled and adopted installs).
+  @visibleForTesting
+  static bool debugInstallStorageV2 = true;
+
+  /// Install storage v2: null on the web (D6).
+  V2Storage? get v2Storage => _v2Storage;
 
   ProtectedFilesRegistry get protectedFilesRegistry => _protectedFilesRegistry;
 

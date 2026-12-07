@@ -1,0 +1,156 @@
+/// Install storage v2 on a native platform: the store, the root (opened on
+/// first use), the installer, the recovery and the records.
+library;
+
+import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
+import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/manifest_model_repository.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/v2_install.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/v2_recovery.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
+    show excludeFromBackup, v2FilePath;
+import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart';
+
+/// [V2Storage] over [store] and the 2.8 records in [legacy].
+final class NativeV2Storage implements V2Storage {
+  NativeV2Storage({
+    required InstallStateStore store,
+    required ModelRepository legacy,
+    required LifecycleLane lane,
+    required PartFetch fetch,
+    required Future<String> Function() openRoot,
+    required Future<bool> Function() replay,
+    required Future<bool> Function(String partPath) partIsHeld,
+  }) : _store = store,
+       _legacy = legacy,
+       _lane = lane,
+       _fetch = fetch,
+       _openRoot = openRoot,
+       _replay = replay,
+       _partIsHeld = partIsHeld;
+
+  final InstallStateStore _store;
+  final ModelRepository _legacy;
+  final LifecycleLane _lane;
+  final PartFetch _fetch;
+  final Future<String> Function() _openRoot;
+  final Future<bool> Function() _replay;
+  final Future<bool> Function(String partPath) _partIsHeld;
+
+  /// The root, once opened: a failure is not kept, the next use tries again.
+  String? _root;
+  V2Install? _installer;
+
+  /// The records core reads: every installed manifest's files, then [legacy].
+  @override
+  late final ManifestModelRepository records = ManifestModelRepository(
+    legacy: _legacy,
+    store: _store,
+    root: _rootPath,
+  );
+
+  Future<String> _rootPath() async => _root ??= await _openRoot();
+
+  Future<V2Install> _installerOf() async {
+    final root = await _rootPath();
+    return _installer ??= V2Install(
+      store: _store,
+      root: root,
+      lane: _lane,
+      fetch: _fetch,
+      excludeFromBackup: excludeFromBackup,
+    );
+  }
+
+  @override
+  Future<InstallationDraft?> draftFor(ModelSpec spec) async {
+    final InstallationDraft draft;
+    try {
+      draft = InstallationDraft.of(spec);
+    } on ArgumentError {
+      return null;
+    }
+    // A path a manifest of this release cannot hold (a name its URL gave
+    // that is not portable) stays on the 2.8 path.
+    final probe = draft.manifest(
+      sizes: {for (final f in draft.files) f.path: 0},
+      installedAt: DateTime.utc(2026),
+    );
+    if (classifyManifest(probe.installationId, probe.encode())
+        is! OwnManifest) {
+      return null;
+    }
+    for (final file in draft.files) {
+      // Installed already by 2.8 (D3), or a later release's record.
+      if (await _legacy.isInstalled(file.path) ||
+          await _legacy.isUnknownRecord(file.path)) {
+        return null;
+      }
+    }
+    return draft;
+  }
+
+  @override
+  Future<Map<String, String>?> filesOf(ModelSpec spec) async {
+    final String installationId;
+    try {
+      installationId = InstallationDraft.of(spec).installationId;
+    } on ArgumentError {
+      return null;
+    }
+    final stored = await ManifestStore(_store).read(installationId);
+    if (stored is! OwnManifest ||
+        stored.manifest.state != InstallationState.installed) {
+      return null;
+    }
+    final root = await _rootPath();
+    final digest = installationId.substring(installationId.indexOf(':') + 1);
+    return {
+      for (final f in stored.manifest.files)
+        f.path: v2FilePath(root, digest, f.path),
+    };
+  }
+
+  @override
+  Future<Map<String, int>> readyFiles(InstallationDraft draft) async =>
+      (await _installerOf()).readyFiles(draft);
+
+  @override
+  Future<InstallationManifest> install(
+    InstallationDraft draft, {
+    Map<String, int> expectedSizes = const {},
+    List<ModelSpec> active = const [],
+    CancelToken? cancelToken,
+    List<void Function(int percent)?> progress = const [],
+  }) async => (await _installerOf()).install(
+    draft,
+    expectedSizes: expectedSizes,
+    active: active,
+    cancelToken: cancelToken,
+    progress: progress,
+  );
+
+  @override
+  Future<void> release(Set<String> names) => _lane.runOrJoin(() async {
+    for (final name in names) {
+      await records.forgetFile(name, deleteBytes: true);
+    }
+  });
+
+  @override
+  Future<void> recover() => _lane.run(
+    () => recoverV2Installs(
+      store: _store,
+      root: _rootPath,
+      replay: _replay,
+      partIsHeld: _partIsHeld,
+      installing: _installer?.installingDigests ?? const {},
+    ),
+  );
+}

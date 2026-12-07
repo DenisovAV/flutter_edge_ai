@@ -232,6 +232,10 @@ final class BackgroundCompletions {
     if (identical(_byTaskId[taskId], completion)) _byTaskId.remove(taskId);
   }
 
+  /// Whether a completion is kept for [taskId], from any URL: the install
+  /// storage v2 sweep at start keeps the part it is for.
+  bool holds(String taskId) => _byTaskId.containsKey(taskId);
+
   /// Whether a stream is listened to now.
   @visibleForTesting
   bool get debugIsListening => _subscription != null;

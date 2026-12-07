@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
+import 'package:flutter_edge_ai/src/api/v2_route.dart';
 import 'package:flutter_edge_ai/src/api/tts_asset_listing.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -276,7 +277,6 @@ class TtsInstallationBuilder {
     // in MobileModelManager._migrateLegacyCompanionForRestore.
     final files = spec.files;
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
-    final steps = await planInstall(files);
     final sizes = _knownSizes;
     final expected = {
       if (sizes != null)
@@ -286,43 +286,69 @@ class TtsInstallationBuilder {
     };
     // Read before the install takes the voice of this type out of service.
     final activeBefore = activeModelsOf(manager);
-    refuseReplacingActive(steps, expected, activeBefore);
-    final progress = await startBundleProgress(
-      _onProgress,
-      steps,
-      known: _knownSizes,
+    BundleProgress? progress;
+    final perFile = [
+      if (_onProgress != null)
+        for (var i = 0; i < files.length; i++)
+          (int percent) => progress?.report(i, percent),
+    ];
+    // Install storage v2 keeps the active voice until the new bundle is
+    // published: each bundle is an installation of its own.
+    final installedV2 = await installedThroughV2(
+      spec,
+      expected: expected,
+      active: activeBefore,
       cancelToken: _cancelToken,
-      bundle: spec.name,
+      beforeInstalling: (ready) async => progress = await startBundleProgressOf(
+        _onProgress,
+        files,
+        ready: ready,
+        known: _knownSizes,
+        cancelToken: _cancelToken,
+        bundle: spec.name,
+      ),
+      progress: perFile,
     );
-    final release = await installPlanned(
-      steps,
-      modelType: repo.ModelType.tts,
-      cancelToken: _cancelToken,
-      progress: [
-        if (progress != null)
-          for (var i = 0; i < files.length; i++)
-            (percent) => progress.report(i, percent),
-      ],
-      // Files are replaced one by one, so a switch that fails halfway would
-      // leave the active voice made of two bundles, and a restart would
-      // restore that mix. Take the voice of this type out of service first;
-      // it is activated again only once the whole bundle is in place, and a
-      // retry of install() finishes the job.
-      beforeInstalling: () async {
-        final active = manager.activeTtsModel;
-        if (active is TtsModelSpec && active.ttsModelType == ttsModelType) {
-          await manager.clearActiveTtsIdentity();
-        }
-      },
-      onFileDone: (i) => progress?.report(i, 100),
-    );
+    CopyRelease? release;
+    if (!installedV2) {
+      final steps = await planInstall(files);
+      refuseReplacingActive(steps, expected, activeBefore);
+      progress = await startBundleProgress(
+        _onProgress,
+        steps,
+        known: _knownSizes,
+        cancelToken: _cancelToken,
+        bundle: spec.name,
+      );
+      release = await installPlanned(
+        steps,
+        modelType: repo.ModelType.tts,
+        cancelToken: _cancelToken,
+        progress: perFile,
+        // Files are replaced one by one, so a switch that fails halfway would
+        // leave the active voice made of two bundles, and a restart would
+        // restore that mix. Take the voice of this type out of service first;
+        // it is activated again only once the whole bundle is in place, and a
+        // retry of install() finishes the job.
+        beforeInstalling: () async {
+          final active = manager.activeTtsModel;
+          if (active is TtsModelSpec && active.ttsModelType == ttsModelType) {
+            await manager.clearActiveTtsIdentity();
+          }
+        },
+        onFileDone: (i) => progress?.report(i, 100),
+      );
+
+      _cancelToken?.throwIfCancelled();
+      await verifyInstalledFiles(spec, expected, active: activeBefore);
+    }
 
     // AUTO-SET as active TTS model (even if already installed).
     _cancelToken?.throwIfCancelled();
-    await verifyInstalledFiles(spec, expected, active: activeBefore);
-    _cancelToken?.throwIfCancelled();
     await activateInstalledModel(manager, spec);
-    await release.run(manager, spec);
+    await release?.run(manager, spec);
+    // A 2.8 install of a name a v2 installation listed takes the name.
+    if (!installedV2) await releaseV2FilesOf(spec);
     progress?.complete();
 
     edgeAiLog('✅ TTS model installed and set as active: ${spec.name}');

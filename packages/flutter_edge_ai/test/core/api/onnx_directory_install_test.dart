@@ -35,6 +35,7 @@ import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show FlutterEdgeAiMobile, MobileModelManager;
 
 import '../../support/installed_records.dart';
+import '../../support/v2_test_root.dart';
 
 const _modelId = 'org__repo__cpu';
 const _dirModel = ResolvedHfModel(
@@ -104,12 +105,12 @@ void main() {
       fileType: ModelFileType.onnx,
     ).fromHuggingFace('org/repo').install();
 
-    // Each file landed under <modelId>/ with its BARE leaf name.
-    final dir = await storageDir();
+    // Each file landed under <modelId>/ with its BARE leaf name, in its
+    // installation's directory.
     for (final name in ['genai_config.json', 'model.onnx', 'tokenizer.json']) {
       expect(
-        File(p.join(dir, _modelId, name)).existsSync(),
-        isTrue,
+        await installedV2Path('$_modelId/$name'),
+        isNotNull,
         reason: '$name must be inside the $_modelId subdir with its bare name',
       );
     }
@@ -201,12 +202,12 @@ void main() {
         ),
       );
       expect(FlutterEdgeAi.activeModelSpec, isNull);
-      final dir = await storageDir();
-      expect(File(p.join(dir, _modelId, 'model.onnx')).existsSync(), isFalse);
-      expect(
-        File(p.join(dir, _modelId, 'genai_config.json')).existsSync(),
-        isTrue,
-      );
+      // Install storage v2 deletes what the failed attempt wrote: the
+      // members that passed too (design 7.2's rollback), and publishes
+      // nothing.
+      expect(await installedV2Path('$_modelId/model.onnx'), isNull);
+      expect(await installedV2Path('$_modelId/genai_config.json'), isNull);
+      expect(await FlutterEdgeAi.listInstalledModels(), isEmpty);
     });
   });
 
@@ -270,17 +271,17 @@ void main() {
       fileType: ModelFileType.onnx,
     ).fromHuggingFace('org/repo').install();
 
-    final dir = await storageDir();
-    expect(Directory(p.join(dir, _modelId)).existsSync(), isTrue);
+    final dir = Directory((await installedV2Path(_modelId))!);
+    expect(dir.existsSync(), isTrue);
 
     final manager =
         FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;
     await manager.deleteModel(install.spec);
 
     expect(
-      Directory(p.join(dir, _modelId)).existsSync(),
+      dir.parent.existsSync(),
       isFalse,
-      reason: 'the emptied <modelId>/ subdir must be removed',
+      reason: 'the emptied installation directory must be removed',
     );
   });
 
@@ -296,11 +297,11 @@ void main() {
         fileType: ModelFileType.onnx,
       ).fromHuggingFace('org/repo').install();
       expect(FlutterEdgeAi.activeModelSpec, isNotNull);
+      final dir = Directory((await installedV2Path(_modelId))!);
 
       await FlutterEdgeAi.uninstallModel(install.spec.name);
 
-      final dir = await storageDir();
-      expect(Directory(p.join(dir, _modelId)).existsSync(), isFalse);
+      expect(dir.parent.existsSync(), isFalse);
       expect(await FlutterEdgeAi.listInstalledModels(), isEmpty);
       expect(FlutterEdgeAi.activeModelSpec, isNull);
       // A cold start finds nothing to restore.
@@ -345,9 +346,7 @@ void main() {
           modelType: ModelType.general,
           fileType: ModelFileType.onnx,
         ).fromHuggingFace('org/repo').install();
-        final weights = File(
-          p.join(await storageDir(), _modelId, 'model.onnx'),
-        );
+        final weights = File((await installedV2Path('$_modelId/model.onnx'))!);
         bool? weightsAtClose;
         EngineRegistry.instance
           ..reset()
@@ -431,17 +430,20 @@ void main() {
 
     expect(error, isA<StateError>());
     expect('$error', contains('installed again from another source'));
-    expect(
-      File(p.join(await storageDir(), _modelId, 'model.onnx')).existsSync(),
-      isTrue,
-    );
     final record = (await ServiceRegistry.instance.modelRepository.loadModel(
       '$_modelId/model.onnx',
     ))!;
+    expect(File(record.v2Path!).existsSync(), isTrue);
     expect((record.source as NetworkSource).url, contains('/rev2/'));
   });
 
   group('uninstallModel and a member another role reads', () {
+    // Two roles' records of one file name read one file only on the 2.8
+    // path (fromFile, bundled and adopted installs); an install storage v2
+    // installation has a directory of its own, which no other reads.
+    setUp(() => ServiceRegistry.debugInstallStorageV2 = false);
+    tearDown(() => ServiceRegistry.debugInstallStorageV2 = true);
+
     // A URL's last segment is decoded: `%2F` gives the embedder a file name
     // with a slash, the name of a directory model's member.
     // Its tokenizer is outside the directory, recorded: activation is

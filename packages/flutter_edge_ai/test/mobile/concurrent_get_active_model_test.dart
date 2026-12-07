@@ -31,6 +31,8 @@ import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 
+import '../support/v2_test_root.dart';
+
 final _fakeBundleBytes = Uint8List(1024 * 1024 + 16);
 
 void main() {
@@ -421,7 +423,8 @@ void main() {
     engine.release(); // never reaches the engine; nothing to gate
 
     // Delete the installed file out from under the plugin.
-    final installed = fakeAppSupport
+    // Where install storage v2 put it.
+    final installed = Directory(await testV2Root())
         .listSync(recursive: true)
         .whereType<File>()
         .where((f) => f.path.endsWith('.bin'))

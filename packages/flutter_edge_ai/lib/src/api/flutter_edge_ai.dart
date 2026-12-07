@@ -1560,6 +1560,8 @@ class FlutterEdgeAi {
     // which a namespaced LoRA or tokenizer record id is not.
     final copy = switch (modelInfo.source) {
       FileSource() => null,
+      // An install storage v2 file: under its root.
+      _ when modelInfo.v2Path != null => modelInfo.v2Path,
       BundledSource() => await coreCopyLocation(modelInfo),
       _ => await fileSystem.getReadTargetPath(modelId),
     };

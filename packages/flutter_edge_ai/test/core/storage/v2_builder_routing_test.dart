@@ -1,0 +1,127 @@
+// Install storage v2 through the builders: a native network or asset
+// install of every role lands in its installation's directory under the v2
+// root; a 2.8 install (fromFile) of a name a v2 installation listed takes
+// the name, and the v2 file goes; storage stats count the v2 files.
+//
+// Run: flutter test test/core/storage/v2_builder_routing_test.dart
+
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
+import 'package:flutter_edge_ai/src/services/download_service.dart';
+
+import '../../support/temp_path_provider.dart';
+import '../../support/v2_test_root.dart';
+
+/// Over the 1 MiB core requires of a model file.
+final _bytes = Uint8List(1024 * 1024 + 16);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late FlutterEdgeAiPlugin previous;
+
+  setUp(() async {
+    await useTempPathProvider();
+    SharedPreferences.setMockInitialValues({});
+    previous = FlutterEdgeAiPlugin.instance;
+    FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+    ServiceRegistry.reset();
+    await ServiceRegistry.initialize(downloadService: _Downloads());
+    await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+  });
+
+  tearDown(() {
+    FlutterEdgeAiPlugin.instance = previous;
+    ServiceRegistry.reset();
+  });
+
+  Future<void> expectUnderV2Root(List<String> names) async {
+    for (final name in names) {
+      final at = await FlutterEdgeAi.getModelPath(name);
+      expect(p.isWithin(await testV2Root(), at), isTrue, reason: name);
+      expect(File(at).existsSync(), isTrue, reason: name);
+    }
+  }
+
+  test('an inference model', () async {
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('https://a.example/m.task').install();
+    await expectUnderV2Root(['m.task']);
+  });
+
+  test('an embedder', () async {
+    final install = await FlutterEdgeAi.installEmbedder()
+        .modelFromNetwork('https://a.example/e.tflite')
+        .tokenizerFromNetwork('https://a.example/e.json')
+        .install();
+    await expectUnderV2Root([for (final f in install.spec.files) f.filename]);
+  });
+
+  test('a speech-to-text model', () async {
+    final install = await FlutterEdgeAi.installStt()
+        .modelFromNetwork('https://a.example/s.tflite')
+        .tokenizerFromNetwork('https://a.example/s.json')
+        .ofType(SttModelType.moonshine)
+        .install();
+    await expectUnderV2Root([for (final f in install.spec.files) f.filename]);
+  });
+
+  test('a 2.8 install of the name takes it, and the v2 file goes', () async {
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('https://a.example/m.task').install();
+    final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
+
+    final picked = await Directory.systemTemp.createTemp('fea_picked_');
+    addTearDown(() => picked.delete(recursive: true));
+    final own = File(p.join(picked.path, 'm.task'))..writeAsBytesSync(_bytes);
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromFile(own.path).install();
+
+    expect(await FlutterEdgeAi.getModelPath('m.task'), own.path);
+    expect(v2File.existsSync(), isFalse);
+    expect(own.existsSync(), isTrue);
+  });
+
+  test('storage stats count the files under the v2 root', () async {
+    final before = await FlutterEdgeAi.getStorageInfo();
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('https://a.example/m.task').install();
+    final after = await FlutterEdgeAi.getStorageInfo();
+    expect(after.totalFiles, before.totalFiles + 1);
+    expect(after.totalSizeBytes, before.totalSizeBytes + _bytes.length);
+  });
+}
+
+final class _Downloads implements DownloadService {
+  @override
+  Future<void> download(
+    String url,
+    String targetPath, {
+    String? token,
+    CancelToken? cancelToken,
+  }) => File(targetPath).writeAsBytes(_bytes);
+
+  @override
+  Stream<int> downloadWithProgress(
+    String url,
+    String targetPath, {
+    String? token,
+    int maxRetries = 10,
+    CancelToken? cancelToken,
+    bool? foreground,
+  }) async* {
+    await File(targetPath).writeAsBytes(_bytes);
+    yield 100;
+  }
+}

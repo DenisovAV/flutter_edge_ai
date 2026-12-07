@@ -3,7 +3,23 @@
 /// Uses background_downloader for model downloads.
 library;
 
+import 'dart:async';
+import 'dart:io';
+
+import 'package:background_downloader/background_downloader.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../domain/model_source.dart';
+import '../../handlers/network_source_handler.dart';
+import '../../infrastructure/shared_preferences_install_state_store.dart';
+import '../../lifecycle/lifecycle_lane.dart';
+import '../../mobile/smart_downloader.dart';
+import '../../model_management/v2/asset_fetch.dart';
+import '../../model_management/v2/native_v2_storage.dart';
+import '../../model_management/v2/v2_root.dart';
+import '../../model_management/v2/v2_storage.dart';
+import '../../services/asset_loader.dart';
+import '../../services/model_repository.dart';
 import '../../domain/web_storage_mode.dart';
 import '../../infrastructure/background_completed_downloads.dart';
 import '../../infrastructure/background_downloader_service.dart';
@@ -38,3 +54,72 @@ RemoteSizeProbe createRemoteSizeProbe() => HttpRemoteSizeProbe();
 /// platform check is in `SmartDownloader.debugCompletedWhileAway`).
 CompletedDownloads? createCompletedDownloads() =>
     const BackgroundCompletedDownloads();
+
+/// Install storage v2 over the 2.8 records in [legacy]: network files
+/// through [network], assets through [assetLoader]. With core's own
+/// downloader ([coreDownloader]) the recovery at start replays the
+/// downloads that finished while the app was closed (Android) and keeps the
+/// parts a live task or a held completion is for; with an injected
+/// download service it knows of neither.
+V2Storage? createV2Storage({
+  required ModelRepository legacy,
+  required LifecycleLane lane,
+  required NetworkSourceHandler network,
+  required AssetLoader assetLoader,
+  required FileSystemService fileSystem,
+  required bool coreDownloader,
+}) => NativeV2Storage(
+  store: SharedPreferencesInstallStateStore(),
+  legacy: legacy,
+  lane: lane,
+  openRoot: openV2Root,
+  fetch: (source, part, {cancelToken, onProgress}) => switch (source) {
+    NetworkSource() => network.fetchTo(
+      source,
+      part,
+      cancelToken: cancelToken,
+      onProgress: onProgress,
+    ),
+    AssetSource() => fetchAssetTo(
+      source,
+      part,
+      assetLoader: assetLoader,
+      fileSystem: fileSystem,
+      onProgress: onProgress,
+    ),
+    _ => throw ArgumentError.value(source, 'source', 'not a v2 source'),
+  },
+  replay: () async =>
+      !coreDownloader ||
+      !Platform.isAndroid ||
+      await SmartDownloader.backgroundCompletions.reconcile(),
+  partIsHeld: (part) async =>
+      coreDownloader &&
+      await downloaderHoldsPart(
+        part,
+        taskIdFor: SmartDownloader.taskIdFor,
+        holds: SmartDownloader.backgroundCompletions.holds,
+        taskForId: FileDownloader().taskForId,
+      ),
+);
+
+/// Whether core's downloader holds the part at [part]: a completion of its
+/// task kept for the next install ([holds]), or a task the downloader still
+/// has ([taskForId]). A downloader that does not answer within [timeout]
+/// keeps the part: the next start asks again.
+@visibleForTesting
+Future<bool> downloaderHoldsPart(
+  String part, {
+  required Future<String> Function(String partPath) taskIdFor,
+  required bool Function(String taskId) holds,
+  required Future<Object?> Function(String taskId) taskForId,
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final taskId = await taskIdFor(part);
+  if (holds(taskId)) return true;
+  try {
+    return await taskForId(taskId).timeout(timeout) != null;
+  } on TimeoutException {
+    return true;
+  }
+}

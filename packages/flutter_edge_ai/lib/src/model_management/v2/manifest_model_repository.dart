@@ -3,6 +3,8 @@
 /// fallback goes in 2c).
 library;
 
+import 'dart:io';
+
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
@@ -14,21 +16,21 @@ import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
 
 /// A [ModelRepository] whose reads answer first from the installed
 /// manifests in [store], each file as a [ModelInfo] with its [ModelInfo.v2Path]
-/// under [root], and otherwise from [legacy]. Of two manifests naming one
+/// under [root] (opened once a manifest is there), and otherwise from [legacy]. Of two manifests naming one
 /// file, the later install answers. Writes and foreign records are
 /// [legacy]'s: an install storage v2 install writes its manifest itself.
 final class ManifestModelRepository implements ModelRepository {
   ManifestModelRepository({
     required ModelRepository legacy,
     required InstallStateStore store,
-    required String root,
+    required Future<String> Function() root,
   }) : _legacy = legacy,
        _manifests = ManifestStore(store),
        _root = root;
 
   final ModelRepository _legacy;
   final ManifestStore _manifests;
-  final String _root;
+  final Future<String> Function() _root;
 
   /// The file of each installed manifest by path, the later install's when
   /// two name one path.
@@ -53,7 +55,7 @@ final class ManifestModelRepository implements ModelRepository {
           type: ModelType.values.byName(manifest.role),
           hasLoraWeights: false,
           v2Path: v2FilePath(
-            _root,
+            await _root(),
             _digestOf(manifest.installationId),
             file.path,
           ),
@@ -88,8 +90,56 @@ final class ManifestModelRepository implements ModelRepository {
   @override
   Future<void> saveModel(ModelInfo info) => _legacy.saveModel(info);
 
+  /// Removes the file record [id] (design 9.3 (a)): every installed
+  /// manifest listing it loses that file ([forgetFile]), and the 2.8 record
+  /// of [id] goes too. The file's bytes are the caller's to delete first.
   @override
-  Future<void> deleteModel(String id) => _legacy.deleteModel(id);
+  Future<void> deleteModel(String id) async {
+    await forgetFile(id);
+    await _legacy.deleteModel(id);
+  }
+
+  /// Every installed manifest listing [id] loses that file, with its `rev`
+  /// raised, and with [deleteBytes] its bytes in that installation go
+  /// first; a manifest left with no file is deleted, and so is its directory
+  /// once it holds no file. 2.8 records are not touched.
+  Future<void> forgetFile(String id, {bool deleteBytes = false}) async {
+    for (final stored in await _manifests.readAll()) {
+      if (stored is! OwnManifest) continue;
+      final manifest = stored.manifest;
+      if (!manifest.files.any((f) => f.path == id)) continue;
+      final digest = _digestOf(manifest.installationId);
+      if (deleteBytes) {
+        final bytes = File(v2FilePath(await _root(), digest, id));
+        if (await bytes.exists()) await bytes.delete();
+      }
+      final rest = [
+        for (final f in manifest.files)
+          if (f.path != id) f,
+      ];
+      if (rest.isNotEmpty) {
+        await _manifests.put(
+          InstallationManifest(
+            installationId: manifest.installationId,
+            role: manifest.role,
+            displayName: manifest.displayName,
+            state: manifest.state,
+            rev: manifest.rev + 1,
+            identity: manifest.identity,
+            installedAt: manifest.installedAt,
+            files: rest,
+          ),
+        );
+        continue;
+      }
+      await _manifests.delete(manifest.installationId);
+      final directory = Directory(v2FilePath(await _root(), digest, ''));
+      if (await directory.exists() &&
+          !await directory.list(recursive: true).any((e) => e is File)) {
+        await directory.delete(recursive: true);
+      }
+    }
+  }
 
   @override
   Future<List<String>> listUnknownRecordFileNames() =>

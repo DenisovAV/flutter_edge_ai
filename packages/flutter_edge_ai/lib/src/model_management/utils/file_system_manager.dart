@@ -92,10 +92,14 @@ class ModelFileSystemManager {
   /// storage directory is used on every platform (Android/iOS: Documents;
   /// desktop: Application Support/flutter_gemma/; legacy Desktop: Documents
   /// fallback with a debug-print nudge to re-install).
+  ///
+  /// A file of an installed install storage v2 manifest is where its record
+  /// says, under the v2 root.
   static Future<String> getModelFilePath(String filename) async {
-    return ServiceRegistry.instance.fileSystemService.getReadTargetPath(
-      filename,
-    );
+    final registry = ServiceRegistry.instance;
+    final record = await registry.modelRepository.loadModel(filename);
+    if (record?.v2Path case final v2Path?) return v2Path;
+    return registry.fileSystemService.getReadTargetPath(filename);
   }
 
   /// Get information about orphaned files without deleting them
@@ -384,11 +388,15 @@ class ModelFileSystemManager {
 
   /// Validates all files in a model specification
   static Future<bool> validateModelFiles(ModelSpec spec) async {
+    // The files of the spec's own install storage v2 installation.
+    final ownFiles = await ServiceRegistry.instance.v2Storage?.filesOf(spec);
     for (final file in spec.files) {
       // Get file path based on source type
       final String filePath;
 
-      if (file.source is FileSource) {
+      if (ownFiles?[file.filename] case final own?) {
+        filePath = own;
+      } else if (file.source is FileSource) {
         // External file - use path from source
         filePath = (file.source as FileSource).path;
       } else if (file.source is BundledSource) {

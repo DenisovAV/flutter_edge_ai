@@ -27,27 +27,29 @@ import 'package:path/path.dart' as p;
 ///    manifest names (own, a later release's or one this release cannot
 ///    read), and every `.part` in a named one, except where a part is one
 ///    [partIsHeld] says a live download or a held completion is for: that
-///    directory and that part stay for the next install of it.
+///    directory and that part stay for the next install of it. The
+///    directories of the installs that run now ([installing], digests) are
+///    not touched.
+///
+/// [root] is opened only when the sentinel is there.
 ///
 /// Never throws for a file it cannot delete (Windows keeps an open file):
 /// the next start tries again.
 Future<void> recoverV2Installs({
   required InstallStateStore store,
-  required String root,
+  required Future<String> Function() root,
   required Future<bool> Function() replay,
   required Future<bool> Function(String partPath) partIsHeld,
+  Set<String> installing = const {},
 }) async {
-  final installs = Directory(p.join(root, 'installs'));
   if (await store.read(rootSentinelKey) == null) {
-    if (await installs.exists() && !await installs.list().isEmpty) {
-      edgeAiLog(
-        'Install storage: the stored state does not name its installs yet '
-        '(no $rootSentinelKey); nothing under ${installs.path} is swept this '
-        'run.',
-      );
-    }
+    edgeAiLog(
+      'Install storage: the stored state does not name its installs '
+      '(no $rootSentinelKey); nothing is swept this run.',
+    );
     return;
   }
+  final installs = Directory(p.join(await root(), 'installs'));
   if (!await replay()) {
     edgeAiLog(
       'Install storage: the downloads that finished while the app was closed '
@@ -74,6 +76,7 @@ Future<void> recoverV2Installs({
 
   await for (final entry in installs.list()) {
     final name = p.basename(entry.path);
+    if (installing.contains(name)) continue;
     final parts = entry is Directory
         ? [
             await for (final f in entry.list(recursive: true))

@@ -30,17 +30,20 @@ void main() {
   late LifecycleLane lane;
   late _Fetch fetch;
   late V2Install installer;
+  late List<String> flagged;
 
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('fea_v2_install_');
     store = _Store();
     lane = LifecycleLane();
     fetch = _Fetch(store);
+    flagged = [];
     installer = V2Install(
       store: store,
       root: temp.path,
       lane: lane,
       fetch: fetch.call,
+      excludeFromBackup: (dir) async => flagged.add(dir),
       now: () => DateTime.utc(2026, 12, 7),
     );
   });
@@ -82,6 +85,9 @@ void main() {
     expect(filesUnder(dirOf(embedder))..sort(), ['emb.tflite', 'emb__t.model']);
     expect(manifest.rev, 1);
     expect(manifest.state, InstallationState.installed);
+    expect(flagged, [
+      dirOf(embedder),
+    ], reason: 'excluded from backup once written');
     expect(
       [for (final f in manifest.files) (f.artifact, f.sizeBytes)],
       [
@@ -114,11 +120,16 @@ void main() {
     fetch.parts.clear();
     store.puts.clear();
 
-    final manifest = await installer.install(embedder);
+    final progress = <int>[];
+    final manifest = await installer.install(
+      embedder,
+      progress: [progress.add, progress.add],
+    );
 
     expect(fetch.parts, isEmpty);
     expect(store.puts, isEmpty);
     expect(manifest.rev, 1);
+    expect(progress, [100, 100], reason: 'each installed file is done');
   });
 
   test('a missing or resized file is transferred again, alone, and the '
@@ -154,7 +165,7 @@ void main() {
   });
 
   test('a file of another size than expected fails the install, which '
-      'leaves nothing behind', () async {
+      'publishes nothing', () async {
     await expectLater(
       installer.install(embedder, expectedSizes: {'emb__t.model': 301}),
       throwsA(
@@ -163,7 +174,9 @@ void main() {
             .having((e) => e.message, 'message', contains('emb__t.model')),
       ),
     );
-    expect(filesUnder(dirOf(embedder)), isEmpty);
+    // The part of another size goes; the one that passed stays for the
+    // next install.
+    expect(filesUnder(dirOf(embedder)), ['emb.tflite.part']);
     expect(await manifestOf(embedder), isNull);
     expect(fetch.log.where((e) => e.startsWith('recorded')), isEmpty);
   });
@@ -180,12 +193,16 @@ void main() {
       throwsA(isA<HttpException>()),
     );
 
-    expect(filesUnder(dirOf(embedder)), ['emb.tflite']);
+    // The failed part goes; the finished one stays for the next install.
+    expect(filesUnder(dirOf(embedder))..sort(), [
+      'emb.tflite',
+      'emb.tflite.part',
+    ]);
     expect(File(finalOf(embedder, 'emb.tflite')).lengthSync(), 5);
     expect((await manifestOf(embedder))!.manifest.rev, 1);
   });
 
-  test('a cancelled install deletes its parts', () async {
+  test('a cancelled install deletes the part it was writing', () async {
     final token = CancelToken();
     fetch.onFetch = (part) {
       if (part.endsWith('emb__t.model.part')) token.cancel();
@@ -194,7 +211,8 @@ void main() {
       installer.install(embedder, cancelToken: token),
       throwsA(isA<DownloadCancelledException>()),
     );
-    expect(filesUnder(dirOf(embedder)), isEmpty);
+    // The cancelled part goes; the finished one stays.
+    expect(filesUnder(dirOf(embedder)), ['emb.tflite.part']);
     expect(await manifestOf(embedder), isNull);
   });
 
@@ -209,8 +227,88 @@ void main() {
       installer.install(embedder, cancelToken: token),
       throwsA(isA<DownloadCancelledException>()),
     );
-    expect(filesUnder(dirOf(embedder)), isEmpty);
+    // Both transfers finished: their parts stay for the next install.
+    expect(filesUnder(dirOf(embedder))..sort(), [
+      'emb.tflite.part',
+      'emb__t.model.part',
+    ]);
     expect(await manifestOf(embedder), isNull);
+  });
+
+  test('a part that finished before the install was stopped is used by the '
+      'next install of it, which transfers only the others', () async {
+    fetch.failing = 'https://example.com/t.model';
+    await expectLater(installer.install(embedder), throwsA(anything));
+    expect(filesUnder(dirOf(embedder)), [
+      'emb.tflite.part',
+    ], reason: 'the finished part stays; the failed one goes');
+    fetch.failing = null;
+    fetch.parts.clear();
+
+    final progress = <String>[];
+    final manifest = await installer.install(
+      embedder,
+      progress: [(p) => progress.add('m $p'), (p) => progress.add('t $p')],
+    );
+
+    expect(fetch.parts, ['${finalOf(embedder, 'emb__t.model')}.part']);
+    expect(progress.first, 'm 100', reason: 'done before any transfer');
+    expect(manifest.files.first.sizeBytes, 1000);
+    expect(
+      fetch.log.where((e) => e.startsWith('recorded')),
+      hasLength(2),
+      reason: 'the reused part is recorded once published',
+    );
+  });
+
+  test('a finished part of another size than expected is deleted, and its '
+      'next install transfers it again', () async {
+    fetch.failing = 'https://example.com/t.model';
+    await expectLater(installer.install(embedder), throwsA(anything));
+    fetch.failing = null;
+    await expectLater(
+      installer.install(embedder, expectedSizes: {'emb.tflite': 999}),
+      throwsA(isA<ModelValidationException>()),
+    );
+    // The reused part of another size goes; the new one stays.
+    expect(filesUnder(dirOf(embedder)), ['emb__t.model.part']);
+    fetch.parts.clear();
+    await installer.install(embedder);
+    expect(fetch.parts, ['${finalOf(embedder, 'emb.tflite')}.part']);
+  });
+
+  test('a part that is not the one this process finished is transferred '
+      'again', () async {
+    fetch.failing = 'https://example.com/t.model';
+    await expectLater(installer.install(embedder), throwsA(anything));
+    fetch.failing = null;
+    File('${finalOf(embedder, 'emb.tflite')}.part').writeAsBytesSync([1, 2]);
+    fetch.parts.clear();
+    await installer.install(embedder);
+    expect(fetch.parts, hasLength(2));
+  });
+
+  test('readyFiles: what an install would not transfer now, with its size: '
+      'files installed intact, and parts this process finished', () async {
+    expect(await installer.readyFiles(embedder), isEmpty);
+    await installer.install(embedder);
+    expect(await installer.readyFiles(embedder), {
+      'emb.tflite': 1000,
+      'emb__t.model': 300,
+    });
+    File(finalOf(embedder, 'emb.tflite')).deleteSync();
+    expect(await installer.readyFiles(embedder), {'emb__t.model': 300});
+
+    final other = InstallationDraft.of(
+      EmbeddingModelSpec(
+        name: 'emb',
+        modelSource: ModelSource.network('https://other.example/emb.tflite'),
+        tokenizerSource: ModelSource.network('https://example.com/t.model'),
+      ),
+    );
+    fetch.failing = 'https://example.com/t.model';
+    await expectLater(installer.install(other), throwsA(anything));
+    expect(await installer.readyFiles(other), {'emb.tflite': 64});
   });
 
   test('a manifest write that fails deletes the files this attempt '
@@ -237,8 +335,13 @@ void main() {
     fetch.parts.clear();
     // A step queued while the file transfers holds the lane at the publish.
     final second = Completer<void>();
-    fetch.onFetch = (_) => unawaited(lane.run(() => second.future));
+    final fetched = Completer<void>();
+    fetch.onFetch = (_) {
+      unawaited(lane.run(() => second.future));
+      fetched.complete();
+    };
     final repair = installer.install(embedder);
+    await fetched.future;
     await pumpEventQueue();
     expect(fetch.parts, hasLength(1));
     expect(
@@ -277,15 +380,102 @@ void main() {
     expect(fetch.parts, hasLength(1));
   });
 
+  test('a file of this installation of another size than expected is kept '
+      'when the active model reads it', () async {
+    await installer.install(embedder);
+    fetch.parts.clear();
+    await expectLater(
+      installer.install(
+        embedder,
+        expectedSizes: {'emb__t.model': 400},
+        active: [embedderSpec],
+      ),
+      throwsA(
+        isA<ModelValidationException>()
+            .having((e) => e.actualSize, 'actualSize', 300)
+            .having((e) => e.message, 'message', contains('so it was kept')),
+      ),
+    );
+    expect(fetch.parts, isEmpty);
+    expect(File(finalOf(embedder, 'emb__t.model')).lengthSync(), 300);
+  });
+
+  test('a file name another installation\'s active model reads is not '
+      'written under an expectation, and nothing is transferred', () async {
+    final other = EmbeddingModelSpec(
+      name: 'emb',
+      modelSource: ModelSource.network('https://other.example/emb.tflite'),
+      tokenizerSource: ModelSource.network('https://example.com/t.model'),
+    );
+    await expectLater(
+      installer.install(
+        InstallationDraft.of(other),
+        expectedSizes: {'emb.tflite': 1000},
+        active: [embedderSpec],
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('the active embedding model emb reads'),
+        ),
+      ),
+    );
+    expect(fetch.parts, isEmpty);
+    // Without an expectation it installs, as a 2.8 install replaces it.
+    await installer.install(
+      InstallationDraft.of(other),
+      active: [embedderSpec],
+    );
+    expect(fetch.parts, hasLength(2));
+  });
+
+  test('a part of another size than expected is deleted, and so said; a '
+      'delete that fails is the cause', () async {
+    await expectLater(
+      installer.install(embedder, expectedSizes: {'emb__t.model': 301}),
+      throwsA(
+        isA<ModelValidationException>()
+            .having((e) => e.message, 'message', contains('was deleted'))
+            .having((e) => e.cause, 'cause', isNull),
+      ),
+    );
+    if (Platform.isWindows) return; // directory permissions differ
+    fetch.onFetch = (part) {
+      if (part.endsWith('emb__t.model.part')) {
+        Process.runSync('chmod', ['555', p.dirname(part)]);
+      }
+    };
+    addTearDown(() => Process.runSync('chmod', ['755', dirOf(embedder)]));
+    await expectLater(
+      installer.install(embedder, expectedSizes: {'emb__t.model': 301}),
+      throwsA(
+        isA<ModelValidationException>()
+            .having((e) => e.cause, 'cause', isNotNull)
+            .having(
+              (e) => e.message,
+              'message',
+              contains('Deleting it failed'),
+            ),
+      ),
+    );
+    Process.runSync('chmod', ['755', dirOf(embedder)]);
+    expect(await manifestOf(embedder), isNull);
+  });
+
   group('a second install of an installation that is being installed', () {
     late Completer<void> hold;
     late Future<InstallationManifest> first;
 
     setUp(() async {
       hold = Completer<void>();
-      fetch.onFetch = (_) => fetch.waitFor = hold.future;
+      final started = Completer<void>();
+      fetch.onFetch = (_) {
+        fetch.waitFor = hold.future;
+        started.complete();
+      };
       first = installer.install(embedder);
-      await pumpEventQueue();
+      await started.future;
       expect(fetch.parts, hasLength(1), reason: 'the first one transfers');
       fetch.onFetch = null;
     });
@@ -372,7 +562,8 @@ void main() {
         ),
       ),
     );
-    expect(filesUnder(dirOf(embedder)), isEmpty);
+    // The finished part stays for the next install.
+    expect(filesUnder(dirOf(embedder)), ['emb__t.model.part']);
 
     fetch.onFetch = null;
     expect((await installer.install(embedder)).rev, 2);

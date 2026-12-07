@@ -94,9 +94,9 @@ void main() {
     }
   });
 
-  Future<File> coreFile(String name) async => File(
-    await ServiceRegistry.instance.fileSystemService.getReadTargetPath(name),
-  );
+  /// Where [name]'s file is while it is installed (its record's location).
+  Future<File> coreFile(String name) async =>
+      File(await ModelFileSystemManager.getModelFilePath(name));
 
   Future<void> install(String name) => FlutterEdgeAi.installEmbedder()
       .modelFromNetwork('https://example.com/b125/$name.tflite')
@@ -384,6 +384,8 @@ void main() {
       'cleared while the embedder was closing', () async {
     await install('b');
     await FlutterEdgeAi.getActiveEmbedder();
+    final file = await coreFile('b.tflite');
+    expect(file.existsSync(), isTrue);
 
     closeGate.block('close');
     final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
@@ -394,7 +396,7 @@ void main() {
     expect(await uninstall, isNull);
     expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isFalse);
     expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isFalse);
-    expect((await coreFile('b.tflite')).existsSync(), isFalse);
+    expect(file.existsSync(), isFalse);
   });
 }
 

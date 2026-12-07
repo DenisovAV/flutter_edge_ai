@@ -2,6 +2,8 @@ import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart';
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
+    show ModelFile;
 import 'package:flutter_edge_ai/src/services/file_system_service.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
@@ -22,13 +24,23 @@ Future<List<int?>> bundleFileSizes(
   List<FileInstallStep> steps, {
   Map<String, int>? known,
   CancelToken? cancelToken,
+}) => _sizes(
+  [for (final step in steps) (file: step.file, installs: step.installs)],
+  known: known,
+  cancelToken: cancelToken,
+);
+
+Future<List<int?>> _sizes(
+  List<({ModelFile file, bool installs})> steps, {
+  Map<String, int>? known,
+  CancelToken? cancelToken,
 }) async {
   final registry = ServiceRegistry.instance;
   final fileSystem = registry.fileSystemService;
 
   Future<int?> diskSize(String path) => sizeOnDisk(fileSystem, path);
 
-  Future<int?> sizeOf(FileInstallStep step) async {
+  Future<int?> sizeOf(({ModelFile file, bool installs}) step) async {
     final file = step.file;
     if (known?[file.prefsKey] case final bytes?) return bytes;
     final source = file.source;
@@ -79,6 +91,43 @@ Future<BundleProgress?> startBundleProgress(
   progress.installedAlready([
     for (final (i, step) in steps.indexed)
       if (!step.installs) i,
+  ]);
+  return progress;
+}
+
+/// The byte-weighted progress of an install storage v2 install of [files],
+/// or null without [onProgress]: the files of [ready] (by file name, those
+/// the install will not transfer) count as done from the start, at their
+/// sizes; every other's size is read as [bundleFileSizes] reads that of one
+/// to install.
+Future<BundleProgress?> startBundleProgressOf(
+  void Function(int percent)? onProgress,
+  List<ModelFile> files, {
+  Map<String, int> ready = const {},
+  Map<String, int>? known,
+  CancelToken? cancelToken,
+  String? bundle,
+}) async {
+  if (onProgress == null) return null;
+  final progress = BundleProgress(
+    onProgress,
+    await _sizes(
+      [
+        for (final file in files)
+          (file: file, installs: !ready.containsKey(file.filename)),
+      ],
+      known: {
+        ...?known,
+        for (final file in files)
+          if (ready[file.filename] case final size?) file.prefsKey: size,
+      },
+      cancelToken: cancelToken,
+    ),
+    bundle: bundle,
+  );
+  progress.installedAlready([
+    for (final (i, file) in files.indexed)
+      if (ready.containsKey(file.filename)) i,
   ]);
   return progress;
 }

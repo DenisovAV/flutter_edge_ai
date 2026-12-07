@@ -36,7 +36,6 @@ void main() {
   });
 
   tearDown(() async {
-    debugDefaultTargetPlatformOverride = null;
     messenger.setMockMethodCallHandler(channel, null);
     await temp.delete(recursive: true);
   });
@@ -102,11 +101,11 @@ void main() {
   test(
     'Android: no_backup/flutter_edge_ai, from the bundled channel',
     () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final host = TargetPlatform.android;
       final noBackup = p.join(temp.path, 'no_backup');
       answer = (call) => call.method == 'getNoBackupFilesDir' ? noBackup : null;
 
-      final root = await openV2Root();
+      final root = await openV2Root(platform: host);
 
       expect(root, p.join(noBackup, 'flutter_edge_ai'));
       expect(Directory(root).existsSync(), isTrue);
@@ -114,26 +113,27 @@ void main() {
     },
   );
 
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
-    test(
-      '${platform.name}: Application Support, excluded from backup',
-      () async {
-        debugDefaultTargetPlatformOverride = platform;
+  test('iOS: Application Support, excluded from backup', () async {
+    final root = await openV2Root(platform: TargetPlatform.iOS);
 
-        final root = await openV2Root();
+    expect(root, p.join(temp.path, 'support', 'flutter_edge_ai'));
+    expect(Directory(root).existsSync(), isTrue);
+    expect(calls.single.method, 'setExcludedFromBackup');
+    expect(calls.single.arguments, {'path': root});
+  });
 
-        expect(root, p.join(temp.path, 'support', 'flutter_edge_ai'));
-        expect(Directory(root).existsSync(), isTrue);
-        expect(calls.single.method, 'setExcludedFromBackup');
-        expect(calls.single.arguments, {'path': root});
-      },
-    );
-  }
+  test('macOS: Application Support, not flagged, as 2.8\'s storage is not '
+      '(no channel call: a host test needs no answer)', () async {
+    final root = await openV2Root(platform: TargetPlatform.macOS);
+
+    expect(root, p.join(temp.path, 'support', 'flutter_edge_ai'));
+    expect(calls, isEmpty);
+  });
 
   test('Linux: application support, no backup flag', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    final host = TargetPlatform.linux;
 
-    final root = await openV2Root();
+    final root = await openV2Root(platform: host);
 
     expect(root, p.join(temp.path, 'support', 'flutter_edge_ai'));
     expect(Directory(root).existsSync(), isTrue);
@@ -142,11 +142,11 @@ void main() {
 
   test('a backup flag that fails is said apart from a directory that '
       'fails', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final host = TargetPlatform.iOS;
     answer = (_) => throw PlatformException(code: 'BACKUP_FLAG_FAILED');
 
     await expectLater(
-      openV2Root(),
+      openV2Root(platform: host),
       throwsA(
         isA<ModelStorageException>()
             .having((e) => e.operation, 'operation', 'v2BackupFlag')
@@ -156,12 +156,12 @@ void main() {
   });
 
   test('a directory that cannot be created is said as such', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    final host = TargetPlatform.linux;
     // A file where the root's parent directory would be.
     File(p.join(temp.path, 'support')).writeAsStringSync('');
 
     await expectLater(
-      openV2Root(),
+      openV2Root(platform: host),
       throwsA(
         isA<ModelStorageException>().having(
           (e) => e.operation,
@@ -172,13 +172,32 @@ void main() {
     );
   });
 
-  test('excludeFromBackup flags a directory on Apple only', () async {
+  test('the host platform is the operating system the process runs on, not '
+      'the debug target', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    await excludeFromBackup(temp.path);
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    expect(
+      hostPlatform(),
+      Platform.isMacOS
+          ? TargetPlatform.macOS
+          : Platform.isWindows
+          ? TargetPlatform.windows
+          : TargetPlatform.linux,
+    );
+  });
+
+  test('excludeFromBackup flags a directory on iOS only', () async {
+    for (final other in [
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+    ]) {
+      await excludeFromBackup(temp.path, platform: other);
+    }
     expect(calls, isEmpty);
 
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    await excludeFromBackup(temp.path);
+    await excludeFromBackup(temp.path, platform: TargetPlatform.iOS);
     expect(calls.single.arguments, {'path': temp.path});
   });
 }

@@ -22,7 +22,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
-    show activeFileRefusal;
+    show activeFileKept, activeFileRefusal;
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/handlers/fetched_file.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
@@ -33,7 +33,7 @@ import 'package:flutter_edge_ai/src/model_management/storage/install_state_store
 import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
-    show excludeFromBackup, v2FilePath;
+    show v2FilePath;
 import 'package:path/path.dart' as p;
 
 /// Writes [source]'s bytes to [partPath] (`NetworkSourceHandler.fetchTo`,
@@ -58,8 +58,10 @@ final class V2Install {
     required String root,
     required LifecycleLane lane,
     required PartFetch fetch,
+    required Future<void> Function(String directory) excludeFromBackup,
     DateTime Function()? now,
   }) : _store = store,
+       _excludeFromBackup = excludeFromBackup,
        _manifests = ManifestStore(store),
        _root = root,
        _lane = lane,
@@ -71,11 +73,29 @@ final class V2Install {
   final String _root;
   final LifecycleLane _lane;
   final PartFetch _fetch;
+
+  /// Flags an installation's directory as excluded from backup, again once
+  /// written (`excludeFromBackup` of the v2 root).
+  final Future<void> Function(String directory) _excludeFromBackup;
   final DateTime Function() _now;
 
   /// The installs between their plan and their end, by installation id:
   /// another install of one of them joins it at its plan, a lane step.
   final _inFlight = <String, Completer<InstallationManifest>>{};
+
+  /// Parts this process finished transferring that no publish has used yet,
+  /// by path: an install stopped after them (cancelled, or failed on another
+  /// file) leaves them, and the next install of their installation uses
+  /// them instead of transferring again, as a 2.8 install keeps each file
+  /// whose download finished. Only while the part is still the size it was
+  /// written with; the recovery at the next start deletes the rest.
+  final _finished = <String, FetchedFile>{};
+
+  /// The directories (digests) of the installs between their plan and
+  /// their end: the recovery at start leaves them.
+  Set<String> get installingDigests => {
+    for (final id in _inFlight.keys) id.substring(id.indexOf(':') + 1),
+  };
 
   /// The directory of [draft]'s installation.
   String directoryOf(InstallationDraft draft) =>
@@ -84,6 +104,31 @@ final class V2Install {
   /// Where [file] of [draft] is once installed.
   String finalPathOf(InstallationDraft draft, DraftFile file) =>
       v2FilePath(_root, draft.digest, file.path);
+
+  /// The files of [draft] an install of it would not transfer now, with
+  /// their sizes: those installed intact, and the parts this process
+  /// finished ([_finished]). A reading for progress only, outside the lane.
+  Future<Map<String, int>> readyFiles(InstallationDraft draft) async {
+    final stored = await _manifests.read(draft.installationId);
+    final previous = stored is OwnManifest ? stored.manifest : null;
+    final ready = <String, int>{};
+    for (final file in draft.files) {
+      final installed = await _sizeOf(finalPathOf(draft, file));
+      final recorded = previous?.files
+          .where((f) => f.path == file.path)
+          .firstOrNull;
+      if (recorded != null && installed == recorded.sizeBytes) {
+        ready[file.path] = installed!;
+        continue;
+      }
+      final part = '${finalPathOf(draft, file)}.part';
+      if (_finished[part] case final done?
+          when await _sizeOf(part) == done.sizeBytes) {
+        ready[file.path] = done.sizeBytes;
+      }
+    }
+    return ready;
+  }
 
   /// Installs [draft] and returns its manifest, as stored.
   ///
@@ -121,6 +166,12 @@ final class V2Install {
         cancelToken: cancelToken,
         progress: progress,
       );
+    }
+    // A file installed intact already is done.
+    for (final (i, file) in draft.files.indexed) {
+      if (!plan.toWrite.contains(file) && i < progress.length) {
+        progress[i]?.call(100);
+      }
     }
     if (plan.toWrite.isEmpty) return plan.previous!;
     final ended = _inFlight[draft.installationId]!;
@@ -182,20 +233,33 @@ final class V2Install {
     required List<void Function(int percent)?> progress,
   }) async {
     // What this attempt created, deleted again unless the manifest is
-    // written.
+    // written; a part whose transfer finished is kept for the next install
+    // ([_finished]).
     final written = <String>[];
     try {
       final fetched = <DraftFile, FetchedFile>{};
       for (final (i, file) in draft.files.indexed) {
         if (!plan.toWrite.contains(file)) continue;
         final part = '${finalPathOf(draft, file)}.part';
+        final onProgress = i < progress.length ? progress[i] : null;
+        if (_finished[part] case final done?
+            when await _sizeOf(part) == done.sizeBytes) {
+          fetched[file] = done;
+          onProgress?.call(100);
+          continue;
+        }
+        _finished.remove(part);
+        // As a 2.8 install stops before its next file.
+        cancelToken?.throwIfCancelled();
         written.add(part);
-        fetched[file] = await _fetch(
+        final got = await _fetch(
           file.source,
           part,
           cancelToken: cancelToken,
-          onProgress: i < progress.length ? progress[i] : null,
+          onProgress: onProgress,
         );
+        fetched[file] = got;
+        _finished[part] = got;
       }
       // A transfer that ended as the install was cancelled is not published.
       cancelToken?.throwIfCancelled();
@@ -214,7 +278,7 @@ final class V2Install {
       return manifest;
     } on Object {
       for (final path in written.reversed) {
-        await _deleteIfThere(path);
+        if (!_finished.containsKey(path)) await _deleteIfThere(path);
       }
       rethrow;
     }
@@ -245,12 +309,25 @@ final class V2Install {
     }
     if (toWrite.isEmpty) return _Plan(previous, toWrite);
 
+    // A file an active model reads by its name is not written under an
+    // expectation, as a 2.8 install refuses it: one of this installation of
+    // another size is kept, any other refused before anything downloads.
     for (final file in toWrite) {
-      if (expectedSizes[file.path] == null) continue;
+      final want = expectedSizes[file.path];
+      if (want == null) continue;
       for (final model in active) {
-        if (_installationIdOf(model) == draft.installationId) {
-          throw StateError(activeFileRefusal(file.path, model));
+        if (!model.files.any((f) => f.filename == file.path)) continue;
+        final size = await _sizeOf(finalPathOf(draft, file));
+        if (_installationIdOf(model) == draft.installationId && size != null) {
+          throw ModelValidationException.mismatch(
+            '${file.path} is $size bytes, $want expected. '
+            '${activeFileKept(file.path, model)}',
+            filePath: finalPathOf(draft, file),
+            actualSize: size,
+            expectedSize: want,
+          );
         }
+        throw StateError(activeFileRefusal(file.path, model));
       }
     }
 
@@ -295,14 +372,27 @@ final class V2Install {
       final size = await _sizeOf(part);
       final want = expectedSizes[file.path] ?? fetched[file]!.sizeBytes;
       if (size != want) {
+        // Deleted here, so a delete that fails is said; the rollback tries
+        // again, and the sweep at the next start after that.
+        Object? failure;
+        try {
+          if (size != null) await File(part).delete();
+        } on FileSystemException catch (e) {
+          failure = e;
+        }
         throw ModelValidationException.mismatch(
           size == null
               ? '${file.path}: the transfer finished, but left no file.'
-              : '${file.path} is $size bytes, $want expected. Nothing was '
-                    'installed; the next install transfers it again.',
+              : failure == null
+              ? '${file.path} is $size bytes, $want expected. The file was '
+                    'deleted; the next install downloads it again.'
+              : '${file.path} is $size bytes, $want expected. Deleting it '
+                    'failed ($failure); nothing was installed, and the next '
+                    'start deletes it.',
           filePath: part,
           actualSize: size,
           expectedSize: want,
+          cause: failure,
         );
       }
       sizes[file.path] = size!;
@@ -310,9 +400,10 @@ final class V2Install {
     for (final file in plan.toWrite) {
       final target = finalPathOf(draft, file);
       await File('$target.part').rename(target);
+      _finished.remove('$target.part'); // published: nothing to reuse
       renamed.add(target);
     }
-    await excludeFromBackup(directoryOf(draft));
+    await _excludeFromBackup(directoryOf(draft));
     final manifest = draft.manifest(
       sizes: sizes,
       installedAt: _now(),

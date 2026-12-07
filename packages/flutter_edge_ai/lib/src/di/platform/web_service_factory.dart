@@ -5,6 +5,11 @@ library;
 
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../domain/web_storage_mode.dart';
+import '../../handlers/network_source_handler.dart';
+import '../../lifecycle/lifecycle_lane.dart';
+import '../../model_management/v2/v2_storage.dart';
+import '../../services/asset_loader.dart';
+import '../../services/model_repository.dart';
 import '../../model_management/cancel_token.dart';
 import '../../services/remote_size_probe.dart';
 import '../../infrastructure/web_download_service.dart';
@@ -91,3 +96,13 @@ final class _NoRemoteSizes implements RemoteSizeProbe {
 /// A web download cannot outlive the page: nothing finishes while the app is
 /// closed (#873).
 CompletedDownloads? createCompletedDownloads() => null;
+
+/// No install storage v2 on the web in this release (D6).
+V2Storage? createV2Storage({
+  required ModelRepository legacy,
+  required LifecycleLane lane,
+  required NetworkSourceHandler network,
+  required AssetLoader assetLoader,
+  required FileSystemService fileSystem,
+  required bool coreDownloader,
+}) => null;

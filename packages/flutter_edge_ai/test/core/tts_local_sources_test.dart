@@ -13,8 +13,10 @@ import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
-    show MobileModelManager;
+    show MobileModelManager, ModelFileSystemManager;
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/v2_test_root.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -328,8 +330,9 @@ void main() {
             .ofType(TtsModelType.matcha)
             .install();
         final managed = [
+          // Where the download is: under the install storage v2 root.
           for (final f in network.spec.files)
-            File('${fakeAppSupport.path}/flutter_gemma/${f.filename}'),
+            File(await ModelFileSystemManager.getModelFilePath(f.filename)),
         ];
         expect(managed.every((f) => f.existsSync()), isTrue);
 
@@ -418,10 +421,8 @@ void main() {
       final paths = await FlutterEdgeAiPlugin.instance.modelManager
           .getModelFilePaths(installation.spec);
       expect(paths, isNotNull);
-      expect(
-        paths!['text_embedding_fp16.npy'],
-        startsWith(fakeAppSupport.path),
-      );
+      // Copied into core's storage: the install storage v2 root.
+      expect(paths!['text_embedding_fp16.npy'], startsWith(await testV2Root()));
       expect(File(paths['text_embedding_fp16.npy']!).lengthSync(), 2048);
     });
 
@@ -519,8 +520,9 @@ void main() {
           .ofType(TtsModelType.matcha)
           .install();
       final managed = [
+        // Where the download is: under the install storage v2 root.
         for (final f in network.spec.files)
-          File('${fakeAppSupport.path}/flutter_gemma/${f.filename}'),
+          File(await ModelFileSystemManager.getModelFilePath(f.filename)),
       ];
       expect(managed.every((f) => f.existsSync()), isTrue);
 

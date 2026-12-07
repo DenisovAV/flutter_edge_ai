@@ -30,6 +30,9 @@ Uint8List _model(int mark) => Uint8List(1024 * 1024 + 1)..[0] = mark;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // The 2.8 install rule: what fromFile, bundled and adopted installs still
+  // go through. Install storage v2 has its own suites (test/core/storage/).
+  ServiceRegistry.debugInstallStorageV2 = false;
 
   late Directory docs;
   late Directory support;

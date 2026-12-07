@@ -1,7 +1,8 @@
 // `release-check litertlm_dart`: the published-consumer check
 // (publishedConsumerCompat), with a fake process runner and a local stand-in
 // for pub.dev, and the helpers around it. The evidence it needs is the site's
-// rule (site_test.dart, `unverified` of every package).
+// rule (site_test.dart: `unverified` and `onOtherBytes` of the packages that
+// run litertlm_dart).
 import 'dart:convert';
 import 'dart:io';
 

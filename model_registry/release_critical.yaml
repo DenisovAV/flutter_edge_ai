@@ -7,8 +7,9 @@
 # package's minor version last moved. A patch release or a native rebuild on
 # the same engine version keeps its evidence (README.md, "What pub.dev ships").
 #
-# Web is left out: the evidence helper runs where dart:io does, and the web
-# tests do not print evidence yet.
+# Web is left out: a web cell holds only on the exact adapter and
+# litertlm_dart versions (README.md, "What pub.dev ships"), so every pin move
+# would leave a release blocked on web runs of versions not published yet.
 
 flutter_edge_ai_litertlm:
   - what: Gemma 4 E2B, the default model, on every native host

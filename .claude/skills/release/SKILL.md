@@ -147,7 +147,9 @@ silently do the other thing.
         `dart run bin/registry.dart release-check <package>` must print
         "<package> <version>: ready to publish" on that commit, with nothing
         uncommitted. Nothing enforces this but this step: run it again after
-        any later commit, and never skip it
+        any later commit, and never skip it. Quote its `ON OTHER BYTES` lines
+        (critical checks that passed only on another native archive than the
+        one shipped) in the release PR body
         litertlm_dart released ALONE (from adapter 1.23.1, `^0.20.1+1`, it
         reaches every app on a published adapter without an adapter release):
         the critical cells verified on its engine version (a run on any
@@ -164,10 +166,12 @@ silently do the other thing.
         (VM and browser, from its publish commit, with that commit's siblings)
         against it. Needs the network; pass `--scratch ~/Work/.scratch/<dir>`
         (the unpacked trees and builds are large). Quote its `ON OTHER BYTES`
-        lines (critical cells standing on runs of another native archive) in
-        the release PR body. Web cells are judged by the exact adapter and
-        litertlm_dart versions, so every one turns stale when the pin moves:
-        record the 8w drive suites' logs with `registry.dart evidence`
+        lines in the release PR body. Web cells are judged by the exact
+        adapter and litertlm_dart versions, so every one turns stale when the
+        pin moves (for the adapter too): record the web suites that print
+        evidence (registry README, "Evidence": litertlm_web_test,
+        web_eg2_test, web_eg2_audio_test, web_litertjs_catalog_test; catalog
+        URLs only, no `*_MODEL_URL` override) with `registry.dart evidence`
 [ ] 10a  litertlm or speech published? → `(cd tool/model_registry && dart run
         bin/registry.dart pub-check)` must say pub_dev.yaml matches pub.dev
 [ ] 10b  after publishing: pub.dev actually SERVES the new versions (its API

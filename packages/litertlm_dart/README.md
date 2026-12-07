@@ -861,9 +861,7 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   `flash_sdpa` keep a lower limit of their own: on an Adreno 610 (Galaxy
   A05s) a GPU speech model loads after one retry, with `flash_sdpa` at 32
   work items (one WARNING, `Compiled model create failed … Creating it
-  again`). Up to 0.20.1 it was refused at load there. A request for the GPU
-  and the CPU together gets no retry (LiteRT falls back to the CPU instead):
-  ask for the GPU alone, as speech does.
+  again`). Up to 0.20.1 it was refused at load there.
 - **GPU caches after an upgrade:** the GPU program and weight caches are
   keyed by a label of the native build, so the first GPU load of a model
   after an upgrade to a build with other pins or GPU code (such as 0.20.0 →

@@ -323,8 +323,9 @@ final class SiteInputs {
               host.id,
               isWebHost(host.id)
                   ? 'the build it runs cannot be named: the adapter or the '
-                        'workspace litertlm_dart has no version (webBuildKey); '
-                        'every run there would read as stale'
+                        'workspace litertlm_dart has no version, and the web '
+                        'build is named by both; every run there would read '
+                        'as stale'
                   : 'the native build it runs cannot be named from the hook: '
                         'every run there would read as stale',
             ),

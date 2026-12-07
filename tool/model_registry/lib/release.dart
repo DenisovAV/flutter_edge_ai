@@ -11,6 +11,7 @@ import 'package:yaml/yaml.dart';
 
 import 'check.dart';
 import 'evidence.dart';
+import 'pub_dev.dart';
 import 'site.dart';
 
 typedef CriticalCell = ({
@@ -125,6 +126,7 @@ List<(CriticalCell, String)> unverified(
   List<CriticalCell> critical,
   Set<String> packages,
 ) {
+  if (packages.isEmpty) throw ArgumentError.value(packages, 'packages');
   final all = cells(inputs, entries);
   return [
     for (final c in critical)
@@ -135,30 +137,92 @@ List<(CriticalCell, String)> unverified(
   ];
 }
 
-/// The verified critical cells of [packages] that no run of the archive
-/// pub.dev ships for the host ([SiteInputs.natives]) verifies, each with the
-/// runs it stands on: the engine version rule ([ranOnShippedEngine]) holds a
-/// run across native rebuilds, and a release says which cells it takes on
-/// that rule rather than on runs of its own bytes.
-List<(CriticalCell, List<EvidenceRun>)> onOtherBytes(
+/// A verified critical cell with checks no run of the archive pub.dev ships
+/// for its host passed: those [checks], and the [runs] of other archives
+/// that passed them.
+typedef OnOtherBytes = ({
+  CriticalCell cell,
+  Set<String> checks,
+  List<EvidenceRun> runs,
+});
+
+/// The critical cells of [packages] the site shows verified ([cells]) with a
+/// check that only runs of another native archive than the one pub.dev ships
+/// for the host ([SiteInputs.natives]) passed: the engine version rule
+/// ([ranOnShippedEngine]) holds a run across native rebuilds, and a release
+/// says which checks it takes on that rule rather than on its own bytes. A
+/// host with no shipped archive is left out (`check` refuses such a pin).
+List<OnOtherBytes> onOtherBytes(
   SiteInputs inputs,
+  List<Entry> entries,
   List<CriticalCell> critical,
   Set<String> packages,
+) {
+  if (packages.isEmpty) throw ArgumentError.value(packages, 'packages');
+  final all = cells(inputs, entries);
+  final out = <OnOtherBytes>[];
+  for (final c in critical) {
+    if (!packages.contains(c.package)) continue;
+    final shipped = inputs.natives[c.host];
+    if (shipped == null) continue;
+    if (all[c.variant]?[c.host]?[c.backend]?.status != 'verified') continue;
+    final counting = [
+      for (final run in inputs.evidence)
+        if (run.host == c.host &&
+            (run.cells[c.variant]?.containsKey(c.backend) ?? false) &&
+            countsFor(inputs, run, c.package))
+          run,
+    ];
+    Set<String> checksOf(EvidenceRun run) =>
+        run.cells[c.variant]![c.backend]!.toSet();
+    final onShipped = {
+      for (final run in counting)
+        if (run.native == shipped) ...checksOf(run),
+    };
+    final elsewhere = [
+      for (final run in counting)
+        if (run.native != shipped && !checksOf(run).every(onShipped.contains))
+          run,
+    ];
+    if (elsewhere.isEmpty) continue;
+    out.add((
+      cell: c,
+      checks: {
+        for (final run in elsewhere) ...checksOf(run).difference(onShipped),
+      },
+      runs: elsewhere,
+    ));
+  }
+  return out;
+}
+
+/// The packages with critical cells whose workspace pubspec depends on
+/// litertlm_dart but that are not among [judged]: `release-check
+/// litertlm_dart` would skip their cells without saying so.
+List<String> unjudgedRuntimeUsers(
+  String repoRoot,
+  List<CriticalCell> critical,
+  Set<String> judged,
 ) => [
-  for (final c in critical)
-    if (packages.contains(c.package))
-      if ([
-            for (final run in inputs.evidence)
-              if (run.host == c.host &&
-                  (run.cells[c.variant]?.containsKey(c.backend) ?? false) &&
-                  countsFor(inputs, run, c.package))
-                run,
-          ]
-          case final runs
-          when runs.isNotEmpty &&
-              runs.every((r) => r.native != inputs.natives[c.host]))
-        (c, runs),
+  for (final package in {for (final c in critical) c.package})
+    if (!judged.contains(package))
+      if (File(p.join(repoRoot, 'packages', package, 'pubspec.yaml'))
+          case final f when f.existsSync())
+        if (dependsOnLitertlmDart(loadYaml(f.readAsStringSync()) as Map))
+          package,
 ];
+
+/// One `release-check` line for [o]: the cell, the checks, the shipped
+/// native release, and the runs of other archives that passed them.
+String otherBytesLine(SiteInputs inputs, OnOtherBytes o) {
+  final c = o.cell;
+  final shipped = inputs.pin?.nativeRelease ?? 'the workspace hook';
+  return 'ON OTHER BYTES ${c.variant} on ${c.host} ${c.backend} '
+      '(${c.package}): ${(o.checks.toList()..sort()).join(', ')} not run on '
+      'the archive of $shipped; passed on '
+      '${o.runs.map((r) => 'evidence/${r.file} (litertlm_dart '
+          '${r.packages['litertlm_dart']})').join(', ')}';
+}
 
 /// The frozen fields [package] ships at [version]: every variant its catalog
 /// offers.

@@ -1,7 +1,7 @@
 # What an app that resolves the catalog packages from pub.dev
 # bundles today. The site (registry.md, models.json) counts a
 # run as verified only on this engine version (litertlm_dart
-# without +N; on the web this adapter and litertlm_dart)
+# without +N; on the web, this exact adapter and litertlm_dart)
 # and these minor versions. Written by
 # `dart run bin/registry.dart pin
 # <package>` in the release commit of that package; never by

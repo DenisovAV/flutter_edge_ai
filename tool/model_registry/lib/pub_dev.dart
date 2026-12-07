@@ -156,7 +156,9 @@ final class PubDevPin {
       ..writeln('# What an app that resolves the catalog packages from pub.dev')
       ..writeln('# bundles today. The site (registry.md, models.json) counts a')
       ..writeln('# run as verified only on this engine version (litertlm_dart')
-      ..writeln('# without +N; on the web this adapter and litertlm_dart)')
+      ..writeln(
+        '# without +N; on the web, this exact adapter and litertlm_dart)',
+      )
       ..writeln('# and these minor versions. Written by')
       ..writeln('# `dart run bin/registry.dart pin')
       ..writeln('# <package>` in the release commit of that package; never by')

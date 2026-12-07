@@ -152,7 +152,9 @@ void main() {
       'model.litertlm is not compiled for an NPU (its text model carries no '
       'LiteRtStamp and there is no tf_lite_aux), so it cannot run on one: '
       'LiteRT would try to compile it on the device with a compiler plugin, '
-      'which no NPU stack here ships, and run it on the CPU';
+      'which no NPU stack this load can use ships (only NVIDIA TensorRT-RTX '
+      'compiles on the device: Linux x64 and Windows x64, with nvidia_npu), '
+      'and run it on the CPU';
 
   // The plan's refusal; the engine reports it as one NPU attempt of a
   // BackendInitException (test/litert_lm_engine_load_test.dart).
@@ -316,8 +318,10 @@ void main() {
           '(backend_constraint) but is not compiled for an NPU (its text model '
           'carries no LiteRtStamp and there is no tf_lite_aux), so no backend '
           'here can run it: on the NPU LiteRT would try to compile it on the '
-          'device with a compiler plugin, which no NPU stack here ships, and run '
-          "it on the CPU. Install the bundle compiled for this device's NPU.",
+          'device with a compiler plugin, which no NPU stack this load can use '
+          'ships (only NVIDIA TensorRT-RTX compiles on the device: Linux x64 '
+          'and Windows x64, with nvidia_npu), and run it on the CPU. Install '
+          "the bundle compiled for this device's NPU.",
         );
         for (final preferred in [null, npu, gpu, cpu]) {
           for (final fallback in [true, false]) {

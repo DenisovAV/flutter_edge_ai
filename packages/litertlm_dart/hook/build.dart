@@ -176,14 +176,15 @@ final _litertlmBundle = _NativeBundle(
   // from native-v0.20.0 there is no macOS companion, and nothing is put
   // there.
   useFlatLayout: true,
-  // 0.21.0-dev.20261205-a: 0.21.0-dev.20261205 with the Linux x64 and
-  // Windows x64 archives changed alone: each adds LiteRT's NVIDIA
-  // TensorRT-RTX dispatch and compiler plugin (LiteRtNvidiaDispatch,
-  // LiteRtNvidiaCompiler; Apache-2.0), built from the LiteRT a5d835ce pin in
-  // the LiteRT-LM 20a7fbbf tree (CI run 47759249449), bundled only with
-  // nvidia_npu. NVIDIA's own runtime is never in an archive: the app's build
-  // fetches it (nvidia_runtime.dart). Every other file, and the five other
-  // archives, are byte-identical to 0.21.0-dev.20261205.
+  // 0.21.0-dev.20261205-a: the seven archives of 0.21.0-dev.20261205,
+  // byte-identical, plus two new assets, litertlm-nvidia-linux_x86_64.tar.gz
+  // and litertlm-nvidia-windows_x86_64.tar.gz: LiteRT's NVIDIA TensorRT-RTX
+  // dispatch and compiler plugin (LiteRtNvidiaDispatch, LiteRtNvidiaCompiler;
+  // Apache-2.0), built from the LiteRT a5d835ce pin in the LiteRT-LM 20a7fbbf
+  // tree (CI run 47759249449), fetched only with nvidia_npu and pinned in
+  // nvidia_runtime.dart (nvidiaLiteRtArchives), as GPU_ARTISAN's library is.
+  // NVIDIA's own runtime is in no asset: the app's build fetches it from
+  // NVIDIA's PyPI wheels.
   //
   // 0.21.0-dev.20261205: a pre-release from LiteRT-LM main 20a7fbbf (the
   // 0.21.0-nightly.20261205 tree; LiteRT a5d835ce, ML Drift e818dd26, C API
@@ -380,11 +381,11 @@ final _litertlmBundle = _NativeBundle(
   // while debugging a mismatch (#316).
   checksums: {
     'litertlm-linux_x86_64.tar.gz':
-        'e654416a8e82fe9efeded8fe4ab397dab02caee25bba60cdc3389f0448564a15',
+        'c36e494ef946ceb8e8ca790f393c59aeccc8f88a1d1c6c948612a41902d67286',
     'litertlm-linux_arm64.tar.gz':
         '1f86cb753a15add54440047271bb18239bcce2313695c62cce84e37502d3b739',
     'litertlm-windows_x86_64.tar.gz':
-        '13f89f2ced6f36294827eb142404bae7f9203395a08f998e7d033f2197f2c744',
+        '5296c98e42874095216e87fe327b3d0ea8c815fd09339da84f0eb6ce221923e1',
     'litertlm-macos_arm64.tar.gz':
         'ce05e1981351b903f4f3641a3b2000c06c805372bc0eca5f5b5207caa669da5f',
     'litertlm-ios_arm64.tar.gz':
@@ -981,16 +982,15 @@ Future<void> _processBundle({
         );
       case NpuStack.appleCoreAi:
         throw StateError('NpuStack.appleCoreAi has no stack for $targetAbi');
-      // Opt-in: LiteRT's dispatch and compiler plugin from the native
-      // bundle, NVIDIA's runtimes from NVIDIA's PyPI wheels (see
-      // nvidia_runtime.dart for why).
+      // Opt-in: LiteRT's dispatch and compiler plugin from the release's
+      // litertlm-nvidia-<target>.tar.gz, NVIDIA's runtimes from NVIDIA's
+      // PyPI wheels (see nvidia_runtime.dart for why).
       case NpuStack.nvidiaTensorRtRtx when os == OS.linux || os == OS.windows:
         await _registerNvidiaNpu(
           input: input,
           output: output,
-          os: os,
+          bundle: bundle,
           targetAbi: targetAbi,
-          prebuiltDir: prebuiltDir,
           stage: stage,
         );
       case NpuStack.nvidiaTensorRtRtx:
@@ -1316,53 +1316,47 @@ Future<Directory> _ensureMediatekRuntime(
 
 /// Registers the NVIDIA TensorRT-RTX stack, for an app that set `nvidia_npu`
 /// (checked by the caller's vendor loop, from the table, which also says on
-/// the other ABIs of the OS that there is nothing to bundle): LiteRT's
-/// dispatch and compiler plugin from the native archive, NVIDIA's TensorRT
-/// for RTX and CUDA runtimes from NVIDIA's PyPI wheels via the cache, under
-/// NVIDIA's file names (the dispatch imports them by those names).
+/// the other ABIs of the OS that there is nothing to bundle), as
+/// GPU_ARTISAN's library is: LiteRT's dispatch and compiler plugin from the
+/// native release's `litertlm-nvidia-<target>.tar.gz`, NVIDIA's TensorRT for
+/// RTX and CUDA runtimes from NVIDIA's PyPI wheels, both via the cache and
+/// sha256-pinned (nvidia_runtime.dart), under the names the runtime loads
+/// them by.
 Future<void> _registerNvidiaNpu({
   required BuildInput input,
   required BuildOutputBuilder output,
-  required OS os,
+  required _NativeBundle bundle,
   required String targetAbi,
-  required Uri prebuiltDir,
   required Uri Function(Uri) stage,
 }) async {
-  final operatingSystem = os == OS.windows ? 'windows' : 'linux';
-  final files = <String, Uri>{};
-  // Ours, from the native bundle. Enabled and missing is a release whose
-  // archive does not carry them, not a reason to ship NVIDIA's runtimes
-  // without what loads them.
-  for (final name in const [nvidiaDispatchLib, nvidiaCompilerPluginLib]) {
-    final fileName = _dylibFileName(os, name);
-    final file = prebuiltDir.resolve(fileName);
-    if (!File.fromUri(file).existsSync()) {
-      throw StateError(
-        '[$_packageName] $nvidiaNpuUserDefine: $fileName is not in this '
-        "release's $targetAbi native bundle; NVIDIA TensorRT-RTX needs a "
-        '$_packageName release whose native bundle carries it. Remove '
-        '$nvidiaNpuUserDefine until then.',
-      );
-    }
-    files[name] = file;
-  }
+  final sources = nvidiaSources(
+    wheels: _defines[nvidiaNpuWheelsUserDefine],
+    wheelsPath: _defines.path(nvidiaNpuWheelsUserDefine),
+    archives: _defines[nvidiaNpuArchivesUserDefine],
+    archivesPath: _defines.path(nvidiaNpuArchivesUserDefine),
+    mirror: _defines[nvidiaNpuPypiUrlUserDefine],
+  );
+  output.dependencies.addAll(sources.dependencies);
+  if (sources.notice != null) stderr.writeln(sources.notice);
 
-  final dir = await _ensureNvidiaRuntime(input, output, targetAbi);
-  for (final pin in nvidiaRuntimeFilesFor(targetAbi)) {
-    if (pin.fileName != nvidiaRuntimeFileName(pin.lib, operatingSystem)) {
-      throw StateError(
-        'NVIDIA: ${pin.fileName} is not the name the runtime loads '
-        '${pin.lib} by',
-      );
-    }
-    files[pin.lib] = dir.uri.resolve(pin.fileName);
-  }
-  final stack = npuStackLibs(NpuStack.nvidiaTensorRtRtx, operatingSystem);
-  if (files.length != stack.length || !stack.every(files.containsKey)) {
-    throw StateError(
-      'NVIDIA: the hook registers ${files.keys}, the stack is $stack',
-    );
-  }
+  final liteRtDir = await ensureNvidiaLiteRtCache(
+    abi: targetAbi,
+    entryRoot: _npuCacheRoot(input, 'nvidia_litert', targetAbi),
+    releaseBase: bundle.releaseBase,
+    releaseTag: bundle.releaseTag,
+    localArchives: sources.localArchives,
+  );
+  final runtimeDir = await ensureNvidiaRuntimeCache(
+    abi: targetAbi,
+    entryRoot: _npuCacheRoot(input, 'nvidia', targetAbi),
+    localWheels: sources.localWheels,
+    filesBase: sources.filesBase,
+  );
+  final files = nvidiaStackFiles(
+    abi: targetAbi,
+    liteRtDir: liteRtDir,
+    runtimeDir: runtimeDir,
+  );
   for (final MapEntry(key: name, value: file) in files.entries) {
     output.assets.code.add(
       CodeAsset(
@@ -1380,41 +1374,9 @@ Future<void> _registerNvidiaNpu({
     '$nvidiaTensorRtRtxVersion and the CUDA runtime $nvidiaCudaRuntimeVersion '
     "from NVIDIA's PyPI wheels (NVIDIA's licences; "
     '$nvidiaTensorRtLicenseFile and $nvidiaCudaRuntimeLicenseFile in '
-    '${dir.path}). They may be used only by this application, on systems '
-    'with an NVIDIA GPU.',
-  );
-}
-
-/// Returns the cache directory holding [abi]'s NVIDIA runtimes, fetching and
-/// preparing them first if needed: from the app's directory of wheels
-/// ([nvidiaNpuWheelsUserDefine]) when it names one, else from PyPI or the
-/// app's mirror ([nvidiaNpuPypiUrlUserDefine]).
-Future<Directory> _ensureNvidiaRuntime(
-  BuildInput input,
-  BuildOutputBuilder output,
-  String abi,
-) async {
-  final rawWheels = _defines[nvidiaNpuWheelsUserDefine];
-  if (rawWheels != null && rawWheels is! String) {
-    throw FormatException(
-      'hooks.user_defines.${_defines.packageOf(nvidiaNpuWheelsUserDefine)}.$nvidiaNpuWheelsUserDefine must be a path string',
-    );
-  }
-  final localWheels = _defines.path(nvidiaNpuWheelsUserDefine);
-  if (localWheels != null) output.dependencies.add(localWheels);
-
-  final mirror = _defines[nvidiaNpuPypiUrlUserDefine];
-  if (mirror != null && mirror is! String) {
-    throw FormatException(
-      'hooks.user_defines.${_defines.packageOf(nvidiaNpuPypiUrlUserDefine)}.$nvidiaNpuPypiUrlUserDefine must '
-      'be a URL string',
-    );
-  }
-  return ensureNvidiaRuntimeCache(
-    abi: abi,
-    entryRoot: _npuCacheRoot(input, 'nvidia', abi),
-    localWheels: localWheels == null ? null : Directory.fromUri(localWheels),
-    filesBase: (mirror as String?) ?? nvidiaDefaultPypiFilesBase,
+    '${runtimeDir.path}), and LiteRT\'s NVIDIA dispatch and compiler plugin '
+    'from ${bundle.releaseTag}. The runtimes may be used only by this '
+    'application, on systems with an NVIDIA GPU.',
   );
 }
 

@@ -207,10 +207,10 @@ void main() {
     );
   });
 
-  test("NVIDIA's runtimes are forbidden in every native tarball, under "
-      "every name either OS gives them; LiteRT's NVIDIA libraries are "
-      "required in their ABIs' tarballs and never under a name LiteRT scans "
-      'for', () {
+  test("NVIDIA's runtimes are forbidden in every native tarball and NVIDIA "
+      "asset, under every name either OS gives them; LiteRT's NVIDIA "
+      'libraries are required in their NVIDIA asset, forbidden in the base '
+      'tarballs, and never under a name LiteRT scans for', () {
     final forbidden = _tarballRules('FORBIDDEN');
     final required = _tarballRules('REQUIRED');
     final hook = File('hook/build.dart').readAsStringSync();
@@ -219,6 +219,10 @@ void main() {
         m.group(1)!,
     };
     expect(tarballs, hasLength(7));
+    final assets = {
+      for (final abi in NpuStack.nvidiaTensorRtRtx.abis)
+        'nvidia-${_tarballOf(abi)}',
+    };
     bool forbids(String tarball, String file) =>
         forbidden.where((r) => r.startsWith('$tarball:')).any((r) {
           final glob = r.substring(tarball.length + 1);
@@ -226,7 +230,7 @@ void main() {
             '^${RegExp.escape(glob).replaceAll(r'\*', '.*')}\$',
           ).hasMatch(file);
         });
-    for (final tarball in tarballs) {
+    for (final tarball in {...tarballs, ...assets}) {
       for (final os in ['linux', 'windows']) {
         for (final lib in [nvidiaTensorRtLib, nvidiaCudaRuntimeLib]) {
           final file = nvidiaRuntimeFileName(lib, os);
@@ -236,48 +240,75 @@ void main() {
     }
     for (final abi in NpuStack.nvidiaTensorRtRtx.abis) {
       final tarball = _tarballOf(abi);
+      final asset = 'nvidia-$tarball';
       final os = _osOf(abi);
+      expect(
+        nvidiaLiteRtArchives[abi]!.name,
+        'litertlm-$asset.tar.gz',
+        reason: abi,
+      );
       for (final lib in [nvidiaDispatchLib, nvidiaCompilerPluginLib]) {
         final file = nvidiaRuntimeFileName(lib, os);
         expect(file, _fileOf(lib, os));
-        expect(required, contains('$tarball:$file'));
-        expect(forbids(tarball, file), isFalse, reason: '$tarball:$file');
+        expect(required, contains('$asset:$file'));
+        expect(required, isNot(contains('$tarball:$file')));
+        expect(forbids(asset, file), isFalse, reason: '$asset:$file');
+        expect(forbids(tarball, file), isTrue, reason: '$tarball:$file');
+        expect(nvidiaLiteRtArchives[abi]!.files.keys, contains(file));
       }
+      expect(nvidiaLiteRtArchives[abi]!.files, hasLength(2));
       for (final name in [
         nvidiaStagedDispatchName,
         nvidiaStagedCompilerPluginName,
       ]) {
-        expect(
-          forbidden.where((r) => r.startsWith('$tarball:') && r.contains(name)),
-          isNotEmpty,
-          reason: '$tarball:$name',
-        );
+        for (final t in [tarball, asset]) {
+          expect(
+            forbidden.where((r) => r.startsWith('$t:') && r.contains(name)),
+            isNotEmpty,
+            reason: '$t:$name',
+          );
+        }
       }
+    }
+    expect(nvidiaLiteRtArchives.keys.toSet(), NpuStack.nvidiaTensorRtRtx.abis);
+  });
+
+  test("no list the hook bundles in every build names one of NVIDIA's "
+      'libraries: they reach an app only through nvidia_npu', () {
+    final hook = File('hook/build.dart').readAsStringSync();
+    final bundle = hook.substring(
+      hook.indexOf('final _litertlmBundle = _NativeBundle('),
+      hook.indexOf('final _bundles = [_litertlmBundle];'),
+    );
+    final code = bundle
+        .split('\n')
+        .where((l) => !l.trimLeft().startsWith('//'))
+        .join('\n');
+    for (final lib in nvidiaNpuLibs) {
+      expect(code, isNot(contains("'$lib'")), reason: lib);
+    }
+    expect(code, isNot(contains('nvidia')));
+    for (final list in [intelNpuLibs, qualcommNpuLibs, qualcommNpuLibsLinux]) {
+      expect(list.toSet().intersection(nvidiaNpuLibs.toSet()), isEmpty);
     }
   });
 
   test('the pinned NVIDIA runtime is complete per ABI of the stack: one '
-      'TensorRT-RTX and one CUDA runtime, under the names the dispatch '
-      'imports them by, each with its own wheel and licence', () {
-    expect({
-      for (final f in nvidiaRuntimeFiles) f.abi,
-    }, NpuStack.nvidiaTensorRtRtx.abis);
+      'TensorRT-RTX and one CUDA runtime, each member named as the dispatch '
+      'imports it, each with its own wheel and licence', () {
+    expect(nvidiaRuntimePins.keys.toSet(), NpuStack.nvidiaTensorRtRtx.abis);
     for (final abi in NpuStack.nvidiaTensorRtRtx.abis) {
       final os = _osOf(abi);
-      final files = nvidiaRuntimeFilesFor(abi);
-      expect([for (final f in files) f.lib]..sort(), [
-        nvidiaCudaRuntimeLib,
-        nvidiaTensorRtLib,
-      ], reason: abi);
+      final pins = nvidiaRuntimePins[abi]!;
+      // Throws for a missing library or a member under another name.
+      checkNvidiaRuntimePins(abi, pins);
       // The runtime libraries of the stack are exactly the pinned ones.
       expect(npuStackLibs(NpuStack.nvidiaTensorRtRtx, os).toSet(), {
         nvidiaDispatchLib,
         nvidiaCompilerPluginLib,
-        for (final f in files) f.lib,
+        ...pins.keys,
       }, reason: abi);
-      for (final f in files) {
-        expect(f.fileName, nvidiaRuntimeFileName(f.lib, os), reason: f.wheel);
-        expect(f.member, endsWith('/${f.fileName}'), reason: f.wheel);
+      for (final f in pins.values) {
         expect(f.wheelPath, startsWith('packages/'), reason: f.wheel);
         expect(f.wheelPath, endsWith('/${f.wheel}'), reason: f.wheel);
         expect(
@@ -286,18 +317,12 @@ void main() {
         );
         expect(f.wheelSha256, matches(RegExp(r'^[0-9a-f]{64}$')));
         expect(f.fileSha256, matches(RegExp(r'^[0-9a-f]{64}$')));
-        expect(
-          f.licenseFile,
-          f.lib == nvidiaTensorRtLib
-              ? nvidiaTensorRtLicenseFile
-              : nvidiaCudaRuntimeLicenseFile,
-        );
       }
-      expect({for (final f in files) f.wheel}, hasLength(files.length));
+      expect({for (final f in pins.values) f.wheel}, hasLength(pins.length));
     }
     expect(
       nvidiaWheelUrl(
-        nvidiaRuntimeFiles.first,
+        nvidiaRuntimePins['linux_x64']![nvidiaTensorRtLib]!,
         nvidiaDefaultPypiFilesBase,
       ).toString(),
       startsWith('https://files.pythonhosted.org/packages/'),

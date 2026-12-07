@@ -3,6 +3,7 @@
 // Intel's. No NVIDIA library is loaded here: the runtime loads are faked.
 import 'dart:io';
 
+import 'package:litertlm_dart/src/ffi/npu_vendor_host.dart';
 import 'package:litertlm_dart/src/ffi/nvidia_npu.dart';
 import 'package:litertlm_dart/src/runtime/load_errors.dart';
 import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
@@ -122,7 +123,7 @@ void main() {
             (e) => e.message,
             'message',
             allOf(
-              contains('libtensorrt_rtx.so.1'),
+              contains('the NVIDIA TensorRT-RTX stack is not in'),
               contains('$nvidiaNpuUserDefine: true'),
             ),
           ),
@@ -148,6 +149,7 @@ void main() {
           stage,
         );
         expect(opened, [
+          if (os == 'windows') ...nvidiaVcRuntimeDlls,
           '${lib.path}$sep${nvidiaRuntimeFileName(nvidiaCudaRuntimeLib, os)}',
           '${lib.path}$sep${nvidiaRuntimeFileName(nvidiaTensorRtLib, os)}',
         ]);
@@ -219,6 +221,218 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('prepareNvidiaDispatchDir, review fixes', () {
+    late Directory root;
+    late Directory lib;
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('nvidia_stage');
+      lib = Directory('${root.path}/lib')..createSync();
+    });
+    tearDown(() => root.deleteSync(recursive: true));
+
+    void bundle(String os, {Set<String> skip = const {}}) {
+      final sep = os == 'windows' ? r'\' : '/';
+      for (final name in nvidiaNpuLibs) {
+        if (skip.contains(name)) continue;
+        File(
+          '${lib.path}$sep${nvidiaRuntimeFileName(name, os)}',
+        ).writeAsStringSync(name);
+      }
+    }
+
+    test('part of the stack is named as such: what is missing, what is '
+        'there, the opt-in only as one cause', () {
+      bundle('linux', skip: {nvidiaCudaRuntimeLib});
+      expect(
+        () => prepareNvidiaDispatchDir(
+          lib.path,
+          operatingSystem: 'linux',
+          stageDir: '${root.path}/stage',
+          open: (_) => fail('nothing is loaded'),
+        ),
+        throwsA(
+          isA<NpuDispatchUnavailableException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('incomplete'),
+              contains('libcudart.so.12 missing beside'),
+              contains('libtensorrt_rtx.so.1'),
+              contains('flutter clean'),
+              isNot(contains('It is opt-in')),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('windows: the Visual C++ runtime is asked for first, and one that '
+        'does not load is refused by name before anything of NVIDIA\'s', () {
+      bundle('windows');
+      final opened = <String>[];
+      expect(
+        () => prepareNvidiaDispatchDir(
+          lib.path,
+          operatingSystem: 'windows',
+          stageDir: '${root.path}/stage',
+          open: (path) {
+            opened.add(path);
+            if (path == 'VCRUNTIME140_1.dll') throw ArgumentError('126');
+          },
+        ),
+        throwsA(
+          isA<NpuDispatchUnavailableException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('Visual C++ 2015-2022 runtime'),
+              contains('VCRUNTIME140_1.dll'),
+            ),
+          ),
+        ),
+      );
+      expect(opened, nvidiaVcRuntimeDlls);
+    });
+
+    test('windows: a staged file of the same size but other bytes is '
+        'replaced', () {
+      bundle('windows');
+      final stage = '${root.path}/stage';
+      Directory(stage).createSync();
+      final dest = File('$stage\\lib$nvidiaStagedDispatchName.dll')
+        ..writeAsStringSync(
+          String.fromCharCodes(List.filled(nvidiaDispatchLib.length, 0x78)),
+        );
+      prepareNvidiaDispatchDir(
+        lib.path,
+        operatingSystem: 'windows',
+        stageDir: stage,
+        open: (_) {},
+      );
+      expect(dest.readAsStringSync(), nvidiaDispatchLib);
+    });
+
+    test('nvidiaStagedFileIsCurrent: the same file (a hard link) or the '
+        'same bytes, never only the same size', () {
+      final source = File('${root.path}/source')..writeAsStringSync('abcd');
+      final link = '${root.path}/link';
+      expect(Process.runSync('ln', [source.path, link]).exitCode, 0);
+      expect(nvidiaStagedFileIsCurrent(link, source.path), isTrue);
+      final copy = File('${root.path}/copy')..writeAsStringSync('abcd');
+      expect(nvidiaStagedFileIsCurrent(copy.path, source.path), isTrue);
+      final other = File('${root.path}/other')..writeAsStringSync('abce');
+      expect(nvidiaStagedFileIsCurrent(other.path, source.path), isFalse);
+    }, skip: Platform.isWindows ? 'ln' : false);
+
+    test('nvidiaAnsiDispatchDir: an ASCII path as it is, else its short form, '
+        'else itself on a UTF-8 code page, else refused', () {
+      const ascii = r'C:\Users\a\AppData\Local\litertlm_dart\npu\nvidia-k';
+      const wide = r'C:\Users\Сергей\AppData\Local\litertlm_dart\npu\nvidia-k';
+      const short = r'C:\Users\D0AB~1\AppData\Local\litertlm_dart\npu\nvidia-k';
+      expect(
+        nvidiaAnsiDispatchDir(
+          ascii,
+          shortPath: (_) => fail('not asked for an ASCII path'),
+          ansiCodePage: () => 1252,
+        ),
+        ascii,
+      );
+      expect(
+        nvidiaAnsiDispatchDir(
+          wide,
+          shortPath: (_) => short,
+          ansiCodePage: () => 1252,
+        ),
+        short,
+      );
+      expect(
+        nvidiaAnsiDispatchDir(
+          wide,
+          shortPath: (_) => '',
+          ansiCodePage: () => 65001,
+        ),
+        wide,
+      );
+      expect(
+        () => nvidiaAnsiDispatchDir(
+          wide,
+          shortPath: (p) => p,
+          ansiCodePage: () => 1252,
+        ),
+        throwsA(
+          isA<NpuDispatchUnavailableException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(wide), contains('LOCALAPPDATA')),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('another vendor\'s dispatch loaded in the process', () {
+    setUp(debugResetNpuVendorClaim);
+    tearDown(() {
+      debugResetNpuVendorClaim();
+      debugNpuDispatchLoaded = null;
+    });
+
+    test('the names that rule a vendor out, per OS', () {
+      expect(npuForeignDispatchNames(NpuStack.nvidiaTensorRtRtx, 'windows'), [
+        'LiteRtDispatch.dll',
+      ]);
+      expect(npuForeignDispatchNames(NpuStack.intel, 'windows'), [
+        'libLiteRtDispatch_Nvidia.dll',
+        'LiteRtNvidiaDispatch.dll',
+      ]);
+      expect(npuForeignDispatchNames(NpuStack.qualcomm, 'linux'), [
+        'libLiteRtDispatch_Nvidia.so',
+        'libLiteRtNvidiaDispatch.so',
+      ]);
+      expect(npuForeignDispatchNames(NpuStack.qualcomm, 'android'), isEmpty);
+    });
+
+    test('refused when one is loaded, whichever isolate loaded it', () async {
+      final loaded = <String>{'LiteRtDispatch.dll'};
+      expect(
+        npuForeignDispatchRefusal(
+          NpuStack.nvidiaTensorRtRtx,
+          'windows',
+          loaded.contains,
+        ),
+        allOf(contains('LiteRtDispatch.dll'), contains('new process')),
+      );
+      expect(
+        npuForeignDispatchRefusal(NpuStack.intel, 'windows', loaded.contains),
+        isNull,
+      );
+      // Through the claim every preparation runs under, on this host's OS.
+      debugNpuDispatchLoaded = (name) => npuForeignDispatchNames(
+        NpuStack.nvidiaTensorRtRtx,
+        Platform.operatingSystem,
+      ).contains(name);
+      if (npuForeignDispatchNames(
+        NpuStack.nvidiaTensorRtRtx,
+        Platform.operatingSystem,
+      ).isNotEmpty) {
+        await expectLater(
+          claimNpuVendorWhile(NpuStack.nvidiaTensorRtRtx, () async => 'n'),
+          throwsA(isA<NpuDispatchUnavailableException>()),
+        );
+      }
+    });
+
+    test('/proc/self/maps: a mapping of a file of that name', () {
+      const maps =
+          '7f00-7f10 r-xp 00000000 08:01 42 /opt/app/lib/libLiteRtNvidiaDispatch.so\n'
+          '7f20-7f30 r--p 00000000 00:00 0 [heap]\n';
+      expect(npuMapsHoldFile(maps, 'libLiteRtNvidiaDispatch.so'), isTrue);
+      expect(npuMapsHoldFile(maps, 'libLiteRtDispatch_Nvidia.so'), isFalse);
+      expect(npuMapsHoldFile(maps, 'heap]'), isFalse);
+      expect(npuMapsHoldFile(maps, 'NvidiaDispatch.so'), isFalse);
     });
   });
 

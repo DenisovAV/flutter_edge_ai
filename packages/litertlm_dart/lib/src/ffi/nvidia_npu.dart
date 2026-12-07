@@ -7,7 +7,7 @@
 // bundled runtime, CUDA 12.9.79, needs: driver 575.57.08 on Linux, 576.57 on
 // Windows), and its device 0 (the one CUDA_VISIBLE_DEVICES selects) must have
 // a compute capability LiteRT's NVIDIA kernels are built for: sm_86 and
-// sm_120, with no PTX (measured in both of Google's dispatch binaries), so
+// sm_120, with no PTX (measured in Google's dispatch binaries and ours), so
 // 8.6-8.9 and 12.x. A T4 (7.5), an A100 (8.0), an H100 (9.0) or a B200 (10.x)
 // is refused by name.
 //
@@ -19,11 +19,20 @@
 // hand Intel loads NVIDIA's compiler plugin. At load the two are staged under
 // LiteRT's names into a directory keyed by their size and modification time:
 // symlinks on Linux, hard links on Windows when the volume allows, else
-// copies. Before that the TensorRT-RTX and CUDA runtimes are loaded by full
-// path from where the build put them: the dispatch imports them by name, and
+// copies (a staged file is kept only when it is the source itself or has its
+// bytes). Before that the CUDA and TensorRT-RTX runtimes are loaded by full
+// path from where the build put them: the dispatch imports both by name, and
 // on Windows LiteRT loads it with LOAD_WITH_ALTERED_SEARCH_PATH, which searches
-// the dispatch's own directory, not the executable's; on Linux Google's
-// dispatch has no $ORIGIN RPATH. A loaded module satisfies the import by name.
+// the dispatch's own directory, not the executable's; on Linux our dispatch
+// carries no RPATH at all (removed when the release asset is assembled). A
+// loaded module satisfies the import by name (on Linux by its SONAME).
+//
+// Windows: LiteRT opens the dispatch with LoadLibraryExA from the directory's
+// `path.string()`, which is the ANSI code page: a staging directory outside
+// it is replaced by its 8.3 short form, and one still outside it is refused
+// unless the code page is UTF-8. The dispatch is a /MD build (the CUDA
+// archives it links are), so the Visual C++ 2015-2022 runtime must resolve;
+// it is asked for before anything NVIDIA's is loaded.
 //
 // None of this has run on NVIDIA hardware yet. The stack is in the build only
 // with nvidia_npu (lib/src/hook/nvidia_runtime.dart fetches the runtimes).
@@ -33,6 +42,7 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
 
@@ -235,21 +245,67 @@ String nvidiaStageDir(
   return '$base${sep}nvidia-$key';
 }
 
+/// The Visual C++ runtime libraries LiteRT's NVIDIA dispatch and compiler
+/// plugin import on Windows (a /MD build).
+const nvidiaVcRuntimeDlls = [
+  'MSVCP140.dll',
+  'VCRUNTIME140.dll',
+  'VCRUNTIME140_1.dll',
+];
+
+/// The Windows ANSI code page that is UTF-8 (`GetACP`).
+const _cpUtf8 = 65001;
+
+/// Why the NVIDIA stack found in [libDir] cannot be used, when [missing] (of
+/// its [nvidiaNpuLibs] files) is not empty: none of it is a build without
+/// `nvidia_npu`; part of it is a build or a packaging step that dropped
+/// files.
+@visibleForTesting
+String nvidiaMissingStackReason(
+  String libDir,
+  List<String> missing,
+  String operatingSystem,
+) {
+  if (missing.length == nvidiaNpuLibs.length) {
+    return 'the NVIDIA TensorRT-RTX stack is not in $libDir; '
+        '$nvidiaNpuNotEnabledReason';
+  }
+  final present = [
+    for (final lib in nvidiaNpuLibs)
+      if (!missing.contains(nvidiaRuntimeFileName(lib, operatingSystem)))
+        nvidiaRuntimeFileName(lib, operatingSystem),
+  ];
+  return 'the NVIDIA TensorRT-RTX stack in $libDir is incomplete: '
+      '${missing.join(', ')} missing beside ${present.join(', ')}. A build '
+      'with $nvidiaNpuUserDefine: true bundles all four; a packaging step '
+      'that drops or renames files, or one that copied part of an older '
+      'build, leaves part of it. Rebuild the app (after turning '
+      '$nvidiaNpuUserDefine off, run flutter clean) and package every file '
+      'of its library directory';
+}
+
 /// The `dispatch_lib_dir` for NVIDIA TensorRT-RTX, with the stack found in
 /// [libDir] (where the build put the native libraries, `nativeLibraryDirOf`).
 ///
-/// Checks that every library of the stack is there, loads the two runtimes by
-/// full path ([open]; `DynamicLibrary.open` by default), stages the dispatch
-/// and the compiler plugin under LiteRT's names into [stageDir] (by default
-/// [nvidiaStageDir]) and returns it. Throws [NpuDispatchUnavailableException]
-/// naming what is missing or did not load.
+/// Checks that every library of the stack is there; on Windows that the
+/// Visual C++ runtime resolves ([nvidiaVcRuntimeDlls]); loads the two
+/// runtimes by full path ([open]; `DynamicLibrary.open` by default); stages
+/// the dispatch and the compiler plugin under LiteRT's names into [stageDir]
+/// (by default [nvidiaStageDir]) and returns it, on Windows as its short
+/// form ([shortPath], `GetShortPathNameW` by default) when the long one is
+/// not ASCII, refused when that is still not ASCII and the ANSI code page
+/// ([ansiCodePage], `GetACP` by default) is not UTF-8. Throws
+/// [NpuDispatchUnavailableException] naming what is missing or did not load.
 String prepareNvidiaDispatchDir(
   String libDir, {
   required String operatingSystem,
   String? stageDir,
   void Function(String path)? open,
+  String Function(String path)? shortPath,
+  int Function()? ansiCodePage,
 }) {
-  final sep = operatingSystem == 'windows' ? r'\' : '/';
+  final windows = operatingSystem == 'windows';
+  final sep = windows ? r'\' : '/';
   String bundled(String lib) =>
       '$libDir$sep${nvidiaRuntimeFileName(lib, operatingSystem)}';
   final missing = [
@@ -259,12 +315,27 @@ String prepareNvidiaDispatchDir(
   ];
   if (missing.isNotEmpty) {
     throw NpuDispatchUnavailableException(
-      'the NVIDIA TensorRT-RTX stack is not in $libDir (missing '
-      '${missing.join(', ')}); $nvidiaNpuNotEnabledReason',
+      nvidiaMissingStackReason(libDir, missing, operatingSystem),
     );
   }
   final load = open ?? (String path) => DynamicLibrary.open(path);
-  // The CUDA runtime first: TensorRT-RTX imports it too.
+  if (windows) {
+    // By name: the system's copy, or one the app ships beside its
+    // executable, as for Intel's stack.
+    for (final dll in nvidiaVcRuntimeDlls) {
+      try {
+        load(dll);
+      } on Object catch (e) {
+        throw NpuDispatchUnavailableException(
+          "LiteRT's NVIDIA dispatch needs the Visual C++ 2015-2022 runtime "
+          '(x64), and $dll did not load ($e). Install the Microsoft Visual '
+          'C++ Redistributable or ship its DLLs beside the executable',
+        );
+      }
+    }
+  }
+  // The CUDA runtime first, then TensorRT-RTX (which does not import it):
+  // the dispatch imports both.
   for (final lib in [nvidiaCudaRuntimeLib, nvidiaTensorRtLib]) {
     final path = bundled(lib);
     try {
@@ -311,7 +382,69 @@ String prepareNvidiaDispatchDir(
       'the NVIDIA dispatch directory $dir could not be prepared: $e',
     );
   }
-  return dir;
+  if (!windows || _isAscii(dir)) return dir;
+  return nvidiaAnsiDispatchDir(
+    dir,
+    shortPath: shortPath ?? _shortPathName,
+    ansiCodePage: ansiCodePage ?? _ansiCodePage,
+  );
+}
+
+bool _isAscii(String s) => s.codeUnits.every((c) => c < 0x80);
+
+/// [dir] in a form LiteRT's LoadLibraryExA can open on Windows: itself when
+/// ASCII, else its 8.3 short form ([shortPath]) when that is ASCII, else
+/// itself when the ANSI code page ([ansiCodePage]) is UTF-8. Throws
+/// [NpuDispatchUnavailableException] otherwise.
+@visibleForTesting
+String nvidiaAnsiDispatchDir(
+  String dir, {
+  required String Function(String path) shortPath,
+  required int Function() ansiCodePage,
+}) {
+  if (_isAscii(dir)) return dir;
+  final short = shortPath(dir);
+  if (short.isNotEmpty && _isAscii(short)) return short;
+  if (ansiCodePage() == _cpUtf8) return dir;
+  throw NpuDispatchUnavailableException(
+    'the NVIDIA dispatch directory $dir is not in the ANSI code page, which '
+    'LiteRT opens the dispatch through, and has no 8.3 short name '
+    '(short names off on that volume). Set LOCALAPPDATA to a directory '
+    'whose path is ASCII, or turn on UTF-8 as the system code page',
+  );
+}
+
+/// `GetShortPathNameW` of [path], or an empty string when it fails.
+String _shortPathName(String path) {
+  try {
+    final kernel32 = DynamicLibrary.open('kernel32.dll');
+    final getShortPathName = kernel32
+        .lookupFunction<
+          Uint32 Function(Pointer<Utf16>, Pointer<Utf16>, Uint32),
+          int Function(Pointer<Utf16>, Pointer<Utf16>, int)
+        >('GetShortPathNameW');
+    return using((arena) {
+      final long = path.toNativeUtf16(allocator: arena);
+      final size = getShortPathName(long, nullptr, 0);
+      if (size == 0) return '';
+      final buffer = arena<Uint16>(size).cast<Utf16>();
+      final written = getShortPathName(long, buffer, size);
+      return written == 0 || written >= size ? '' : buffer.toDartString();
+    });
+  } on Object {
+    return '';
+  }
+}
+
+/// `GetACP`: the Windows ANSI code page; 0 when it cannot be asked.
+int _ansiCodePage() {
+  try {
+    return DynamicLibrary.open(
+      'kernel32.dll',
+    ).lookupFunction<Uint32 Function(), int Function()>('GetACP')();
+  } on Object {
+    return 0;
+  }
 }
 
 /// LiteRT's file name for [name] on [operatingSystem]: `lib<name>.so` on
@@ -321,8 +454,10 @@ String _stagedFileName(String name, String operatingSystem) =>
     operatingSystem == 'windows' ? 'lib$name.dll' : 'lib$name.so';
 
 /// Puts [source] at [dest]: a symlink on Linux (remade when it points
-/// elsewhere); on Windows a file of the same size already there is kept, else
-/// a hard link, else a copy written beside it and renamed into place.
+/// elsewhere); on Windows a file already there is kept only when it is
+/// [source] itself (a hard link to it: the same file id) or has its bytes
+/// (a copy: equal sha256), else it is replaced by a hard link, or by a copy
+/// written beside it and renamed into place.
 void _stage(String source, String dest, String operatingSystem) {
   if (operatingSystem != 'windows') {
     final link = Link(dest);
@@ -336,8 +471,7 @@ void _stage(String source, String dest, String operatingSystem) {
     return;
   }
   final existing = File(dest);
-  if (existing.existsSync() &&
-      existing.lengthSync() == File(source).lengthSync()) {
+  if (existing.existsSync() && nvidiaStagedFileIsCurrent(dest, source)) {
     return;
   }
   if (existing.existsSync()) existing.deleteSync();
@@ -345,6 +479,23 @@ void _stage(String source, String dest, String operatingSystem) {
   final partial = '$dest.$pid.tmp';
   File(source).copySync(partial);
   File(partial).renameSync(dest);
+}
+
+/// Whether the staged [dest] may stay for [source]: the same file (a hard
+/// link: `FileSystemEntity.identicalSync` compares the file id on Windows) or
+/// the same bytes. A same-size file of other bytes (a dispatch of another
+/// build, a truncated copy written over) is not.
+@visibleForTesting
+bool nvidiaStagedFileIsCurrent(String dest, String source) {
+  try {
+    if (FileSystemEntity.identicalSync(dest, source)) return true;
+  } on FileSystemException {
+    return false;
+  }
+  final a = File(dest), b = File(source);
+  if (a.lengthSync() != b.lengthSync()) return false;
+  return sha256.convert(a.readAsBytesSync()) ==
+      sha256.convert(b.readAsBytesSync());
 }
 
 /// `CreateHardLinkW` (Windows only): false when the volume or the policy does

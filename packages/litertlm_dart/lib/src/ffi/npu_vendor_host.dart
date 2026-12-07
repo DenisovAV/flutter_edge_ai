@@ -12,6 +12,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../bundle/litertlm_bundle_info.dart'
@@ -195,6 +196,14 @@ Future<String> claimNpuVendorWhile(
   if (npuOtherVendorRefusal(_claimedNpuVendor, vendor) case final reason?) {
     throw NpuDispatchUnavailableException(reason);
   }
+  if (npuForeignDispatchRefusal(
+        vendor,
+        Platform.operatingSystem,
+        debugNpuDispatchLoaded ?? npuDispatchLoadedInProcess,
+      )
+      case final reason?) {
+    throw NpuDispatchUnavailableException(reason);
+  }
   _claimedNpuVendor ??= vendor;
   _pendingNpuClaims++;
   try {
@@ -239,6 +248,96 @@ String? npuOtherVendorRefusal(NpuStack? first, NpuStack vendor) {
   return 'this process already prepared the ${first.label} NPU dispatch, and '
       "LiteRT's NPU dispatch is process-wide: one process uses one NPU vendor. "
       'Run the ${vendor.label} load in a new process';
+}
+
+/// The dispatch file names whose presence in the process rules out
+/// [vendor]'s on [operatingSystem]: the other side of the NVIDIA / other
+/// vendor split ([npuOtherVendorRefusal]), by the name each is loaded under
+/// (on Linux NVIDIA's staged link resolves to the bundled file, so both
+/// names count). Empty where no such pair exists.
+@visibleForTesting
+List<String> npuForeignDispatchNames(NpuStack vendor, String operatingSystem) =>
+    switch ((vendor == NpuStack.nvidiaTensorRtRtx, operatingSystem)) {
+      (true, 'windows') => const [intelNpuDispatchLib],
+      (true, 'linux') => [androidLibFileName(qualcommDispatchLib)],
+      (false, 'windows') => [
+        'lib$nvidiaStagedDispatchName.dll',
+        '$nvidiaDispatchLib.dll',
+      ],
+      (false, 'linux') => [
+        androidLibFileName(nvidiaStagedDispatchName),
+        androidLibFileName(nvidiaDispatchLib),
+      ],
+      _ => const [],
+    };
+
+/// Why [vendor]'s dispatch cannot be prepared because another vendor's is
+/// already loaded in this process ([isLoaded] asks the process, not this
+/// isolate: another isolate, or another copy of this package, may have
+/// loaded it), or null.
+@visibleForTesting
+String? npuForeignDispatchRefusal(
+  NpuStack vendor,
+  String operatingSystem,
+  bool Function(String fileName) isLoaded,
+) {
+  for (final name in npuForeignDispatchNames(vendor, operatingSystem)) {
+    if (isLoaded(name)) {
+      return 'this process already loaded $name, another vendor\'s NPU '
+          "dispatch, and LiteRT's NPU dispatch is process-wide: one process "
+          'uses one NPU vendor. Run the ${vendor.label} load in a new process';
+    }
+  }
+  return null;
+}
+
+/// Replaces [npuDispatchLoadedInProcess] in tests.
+@visibleForTesting
+bool Function(String fileName)? debugNpuDispatchLoaded;
+
+/// Whether a library named [fileName] is loaded in this process: on Windows
+/// `GetModuleHandleW` (a loaded module of that base name); on Linux a mapping
+/// of a file of that name in `/proc/self/maps` (LiteRT loads the dispatch by
+/// full path, and ours has no SONAME, so `dlopen(name, RTLD_NOLOAD)` by bare
+/// name would not find it); false elsewhere or when the process cannot be
+/// asked.
+bool npuDispatchLoadedInProcess(String fileName) {
+  try {
+    if (Platform.isWindows) {
+      final getModuleHandle = DynamicLibrary.open('kernel32.dll')
+          .lookupFunction<
+            Pointer<Void> Function(Pointer<Utf16>),
+            Pointer<Void> Function(Pointer<Utf16>)
+          >('GetModuleHandleW');
+      return using(
+        (arena) =>
+            getModuleHandle(fileName.toNativeUtf16(allocator: arena)) !=
+            nullptr,
+      );
+    }
+    if (Platform.isLinux) {
+      return npuMapsHoldFile(
+        File('/proc/self/maps').readAsStringSync(),
+        fileName,
+      );
+    }
+  } on Object {
+    return false;
+  }
+  return false;
+}
+
+/// Whether [maps] (the text of `/proc/<pid>/maps`) maps a file named
+/// [fileName].
+@visibleForTesting
+bool npuMapsHoldFile(String maps, String fileName) {
+  for (final line in maps.split('\n')) {
+    final slash = line.lastIndexOf('/');
+    if (slash >= 0 && line.substring(slash + 1).trim() == fileName) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// Which vendor's NPU a load runs on ([NpuChosen]), or why none

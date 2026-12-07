@@ -937,16 +937,21 @@ reason. The probe asks the CUDA driver (`libcuda.so.1`, `nvcuda.dll`): CUDA
 compute capability 8.6–8.9 or 12.x (RTX 30, 40, 50, L4, L40; not a T4, A100
 or H100: LiteRT's NVIDIA kernels are built for sm_86 and sm_120 only). On
 Windows x64, NVIDIA's dispatch is kept apart from Intel's in a directory of
-its own, and a process that loaded one vendor's dispatch refuses the other.
+its own, and a process that already loaded another vendor's dispatch (in any
+isolate) refuses NVIDIA's, and the other way round.
 Not run on NVIDIA hardware yet.
 
 With `nvidia_npu: true` the build bundles four libraries into a Linux x64 or
 Windows x64 app, about 390 MB: LiteRT's NVIDIA dispatch and compiler plugin
-(Apache-2.0, built from LiteRT's source and shipped in this package's native
-archives as `LiteRtNvidiaDispatch` and `LiteRtNvidiaCompiler`), and NVIDIA's
+(Apache-2.0, built from LiteRT's source, `LiteRtNvidiaDispatch` and
+`LiteRtNvidiaCompiler`), and NVIDIA's
 TensorRT for RTX 1.7.1.116 (`libtensorrt_rtx.so.1`, `tensorrt_rtx_1_7.dll`)
-and CUDA runtime 12.9.79 (`libcudart.so.12`, `cudart64_12.dll`). NVIDIA's two
-are not in this package or its archives. The app's own build downloads them
+and CUDA runtime 12.9.79 (`libcudart.so.12`, `cudart64_12.dll`). LiteRT's two
+are a separate asset of the native release, `litertlm-nvidia-<target>.tar.gz`
+(sha256-pinned, cached per release), which the build downloads only with the
+define, as `gpu_artisan` does Google's library: the base archives every build
+downloads stay without them. NVIDIA's two are in no asset of this package. The
+app's own build downloads them
 from NVIDIA's publication on PyPI (the `tensorrt-rtx-cu12-libs` and
 `nvidia-cuda-runtime-cu12` wheels on files.pythonhosted.org), checks each
 wheel's sha256 and then each library's, and bundles the libraries unmodified
@@ -983,9 +988,23 @@ prior written permission.
 
 On Windows, LiteRT's NVIDIA libraries are a /MD build (the CUDA archives they
 link are): they need the Visual C++ 2015-2022 runtime (`MSVCP140.dll`,
-`VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`), as the Intel NPU stack does, and
-`tensorrt_rtx_1_7.dll` does not load without the NVIDIA driver's
-`nvcuda.dll`.
+`VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`), as the Intel NPU stack does,
+installed or shipped beside the executable; a load without it is refused
+naming the missing DLL. `tensorrt_rtx_1_7.dll` does not load without the
+NVIDIA driver's `nvcuda.dll`. LiteRT opens the dispatch through the ANSI code
+page, so the staging directory under `%LOCALAPPDATA%` is passed in its 8.3
+short form when its path is not ASCII, and refused when it has none and the
+code page is not UTF-8.
+
+Packaging: ship NVIDIA's libraries as the build put them. Do not strip them
+or rewrite them with `patchelf` (the CUDA EULA allows Linux files only
+unmodified, and the TensorRT-RTX library is signed on Windows): in Flatpak set
+`strip: false` (or `no-debuginfo: true`) for the app's module, in a Debian
+package exclude them from `dh_strip` (`dh_strip -X libtensorrt_rtx -X
+libcudart -X libLiteRtNvidia`), and with linuxdeploy or an AppImage tool keep
+them out of its dependency rewriting. After turning `nvidia_npu` off, run
+`flutter clean`, so that no library of an earlier build is left in the
+build directory or the bundle.
 
 ### In a plain Dart program
 
@@ -1102,15 +1121,19 @@ the define (`gpu_artisan: false`). `flutter run`, `flutter build macos`,
 `flutter test integration_test/… -d macos` and plain Dart programs are not
 affected.
 
-`nvidia_npu` fetches NVIDIA's two wheels for the target from
-files.pythonhosted.org (see [NPU vendors](#npu-vendors)); on another OS or
-architecture it bundles nothing and says so. `nvidia_npu_pypi_url: <url>`
-fetches them from a mirror of files.pythonhosted.org that keeps its
-`packages/…` paths, and `nvidia_npu_wheels: <directory>` builds offline from
-a directory holding the two wheels under their PyPI names; the pinned sha256s
-are checked either way. `nvidia_tensorrt_rtx`, the name documented in
+`nvidia_npu` fetches the release's `litertlm-nvidia-<target>.tar.gz` and
+NVIDIA's two wheels for the target from files.pythonhosted.org (see
+[NPU vendors](#npu-vendors)) on Linux x64 and Windows x64; on Linux arm64 it
+says there is nothing to bundle, and on the other targets it is not read.
+`nvidia_npu_pypi_url: <url>` fetches the wheels from an http(s) mirror of
+files.pythonhosted.org that keeps its `packages/…` paths;
+`nvidia_npu_wheels: <directory>` builds offline from a directory holding the
+two wheels under their PyPI names (the mirror is then not used, and the build
+says so), and `nvidia_npu_archives: <directory>` from one holding the
+release's `litertlm-nvidia-<target>.tar.gz`; the pinned sha256s are checked
+either way. `nvidia_tensorrt_rtx`, the name documented in
 `0.21.0-dev.20261205` (which refused it), fails the build with the line to
-move it to `nvidia_npu`.
+move it to `nvidia_npu`, or, when it is false, to remove it.
 
 `macos_companions`, read up to litertlm_dart 0.19.1+4, is obsolete and
 ignored, with a warning. A define under the old key, which 0.19.x still read

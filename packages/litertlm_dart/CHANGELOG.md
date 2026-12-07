@@ -1,5 +1,5 @@
 ## 0.21.0-dev.20261205.1
-- NVIDIA TensorRT-RTX NPU: `nvidia_npu: true` fetches NVIDIA's runtime from PyPI (Linux x64, Windows x64).
+- NVIDIA TensorRT-RTX NPU on `native-v0.21.0-dev.20261205-a`: `nvidia_npu: true` (Linux x64, Windows x64).
 
 ## 0.21.0-dev.20261205
 - Pre-release on LiteRT-LM main `20a7fbbf` (`native-v0.21.0-dev.20261205`).

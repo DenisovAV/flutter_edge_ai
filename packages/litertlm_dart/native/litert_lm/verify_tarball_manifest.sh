@@ -356,17 +356,31 @@ FORBIDDEN=(
   "linux_arm64:*cudart*"
   "windows_x86_64:*tensorrt_rtx*"
   "windows_x86_64:*cudart*"
-  # LiteRT's NVIDIA dispatch and compiler plugin ship (REQUIRED below) as
-  # libLiteRtNvidiaDispatch / LiteRtNvidiaDispatch.dll and
-  # libLiteRtNvidiaCompiler / LiteRtNvidiaCompiler.dll. Under LiteRT's own
-  # names they must never sit beside Intel's LiteRtDispatch.dll: LiteRT
-  # loads the first dispatch it finds, and the runtime stages NVIDIA's into
-  # a directory of its own (prepareNvidiaDispatchDir). CI builds them under
-  # those names (trt-rtx-dispatch-trial.yml); the archive renames them.
+  # LiteRT's NVIDIA dispatch and compiler plugin ship in their own asset,
+  # litertlm-nvidia-<platform>.tar.gz (REQUIRED below), which the hook
+  # fetches only with `nvidia_npu`, as GPU_ARTISAN's library: never in the
+  # base archives every build downloads (170 MB that cannot load without
+  # NVIDIA's runtime). Under LiteRT's own names they must never sit beside
+  # Intel's LiteRtDispatch.dll: LiteRT loads the first dispatch it finds, and
+  # the runtime stages NVIDIA's into a directory of its own
+  # (prepareNvidiaDispatchDir). CI builds them under those names
+  # (trt-rtx-dispatch-trial.yml); the asset renames them.
+  "linux_x86_64:libLiteRtNvidiaDispatch.so"
+  "linux_x86_64:libLiteRtNvidiaCompiler.so"
+  "windows_x86_64:LiteRtNvidiaDispatch.dll"
+  "windows_x86_64:LiteRtNvidiaCompiler.dll"
   "linux_x86_64:libLiteRtDispatch_Nvidia*"
   "linux_x86_64:libLiteRtCompilerPlugin_Nvidia*"
   "windows_x86_64:*LiteRtDispatch_Nvidia*"
   "windows_x86_64:*LiteRtCompilerPlugin_Nvidia*"
+  "nvidia-linux_x86_64:*tensorrt_rtx*"
+  "nvidia-linux_x86_64:*cudart*"
+  "nvidia-linux_x86_64:libLiteRtDispatch_Nvidia*"
+  "nvidia-linux_x86_64:libLiteRtCompilerPlugin_Nvidia*"
+  "nvidia-windows_x86_64:*tensorrt_rtx*"
+  "nvidia-windows_x86_64:*cudart*"
+  "nvidia-windows_x86_64:*LiteRtDispatch_Nvidia*"
+  "nvidia-windows_x86_64:*LiteRtCompilerPlugin_Nvidia*"
 )
 REQUIRED=(
   # Google Tensor G5/G6 AOT bundles use LiteRT's generic NPU executor plus
@@ -416,14 +430,15 @@ REQUIRED=(
   # macOS arm64 build. check_embedding_exports.py holds it to the versioned
   # dispatch ABI.
   "macos_arm64:libLiteRtDispatch_AppleCoreAI.dylib"
-  # native-v0.21.0: LiteRT's NVIDIA TensorRT-RTX dispatch and compiler plugin
-  # (NpuStack.nvidiaTensorRtRtx; Apache-2.0, built from the LiteRT pin against
-  # CUDA 12.9 and the TensorRT-RTX 1.7.1.116 SDK, which stay out of the
-  # archive), bundled into an app only with `nvidia_npu`.
-  "linux_x86_64:libLiteRtNvidiaDispatch.so"
-  "linux_x86_64:libLiteRtNvidiaCompiler.so"
-  "windows_x86_64:LiteRtNvidiaDispatch.dll"
-  "windows_x86_64:LiteRtNvidiaCompiler.dll"
+  # native-v0.21.0-dev.20261205-a: LiteRT's NVIDIA TensorRT-RTX dispatch and
+  # compiler plugin (NpuStack.nvidiaTensorRtRtx; Apache-2.0, built from the
+  # LiteRT pin against CUDA 12.9 and the TensorRT-RTX 1.7.1.116 SDK, which
+  # stay out of every asset), in litertlm-nvidia-<platform>.tar.gz, checked
+  # when that asset is in the dist directory (the NVIDIA section below).
+  "nvidia-linux_x86_64:libLiteRtNvidiaDispatch.so"
+  "nvidia-linux_x86_64:libLiteRtNvidiaCompiler.so"
+  "nvidia-windows_x86_64:LiteRtNvidiaDispatch.dll"
+  "nvidia-windows_x86_64:LiteRtNvidiaCompiler.dll"
 )
 echo
 echo "==> Checking files that must, and must not, ship"
@@ -506,6 +521,10 @@ align_fail=0
 for new in "$DIST_DIR"/litertlm-*.tar.gz; do
   [[ -e "$new" ]] || continue
   name="$(basename "$new")"
+  # The NVIDIA assets hold two libraries for an opt-in stack, no
+  # libLiteRtLm; they have a section of their own below, and the checks
+  # that walk "$align_tmp"/litertlm-* expect a base archive.
+  case "$name" in litertlm-nvidia-*) continue ;; esac
   dest="$align_tmp/${name%.tar.gz}"
   mkdir -p "$dest"
   tar -xzf "$new" -C "$dest"
@@ -694,6 +713,40 @@ PYLINUX
     exit 1
   fi
 done
+
+echo
+echo "==> Checking the NVIDIA assets against their base archives"
+# check_nvidia_archive.py: the dispatch exports every LiteRtDispatchNvidia*
+# function the same release's libLiteRtLm looks up by name (the dispatch has
+# no version symbol: one from another LiteRT revision degrades to host
+# sampling without a word), the compiler plugin its entry point, and on Linux
+# neither carries a DT_RPATH/RUNPATH (CI leaves Bazel's _solib paths in).
+nvidia_fail=0
+nvidia_seen=0
+for new in "$DIST_DIR"/litertlm-nvidia-*.tar.gz; do
+  [[ -e "$new" ]] || continue
+  nvidia_seen=1
+  plat="$(basename "$new")"; plat="${plat#litertlm-nvidia-}"; plat="${plat%.tar.gz}"
+  dest="$align_tmp/nvidia-$plat"
+  mkdir -p "$dest"
+  tar -xzf "$new" -C "$dest"
+  if [[ ! -d "$align_tmp/litertlm-$plat" ]]; then
+    echo "  [FAIL] nvidia-$plat — litertlm-$plat.tar.gz is not in $DIST_DIR;"
+    echo "         the NVIDIA asset is checked against that release's libLiteRtLm."
+    nvidia_fail=1
+    continue
+  fi
+  if ! python3 "$(dirname "$0")/check_nvidia_archive.py" "$dest" \
+        "$align_tmp/litertlm-$plat" "$plat"; then
+    nvidia_fail=1
+  fi
+done
+[[ $nvidia_seen -eq 1 ]] || echo "  [skip] no litertlm-nvidia-*.tar.gz in $DIST_DIR"
+if [[ $nvidia_fail -eq 1 ]]; then
+  echo
+  echo "❌ NVIDIA ASSET CHECK FAILED — the [FAIL] lines above say what."
+  exit 1
+fi
 
 echo
 echo "==> Checking every bundle exports the C functions the Dart code binds"
@@ -1039,16 +1092,6 @@ for path in dlls:
 
 clean = len(dlls) - len(crt)
 print(f"    {len(dlls)} DLL(s): {clean} import no C++ runtime, {len(crt)} do")
-# What an app gets without an opt-in define: NVIDIA's LiteRT dispatch and
-# compiler plugin are bundled only with nvidia_npu (they cannot load without
-# NVIDIA's runtime, which that define fetches), so the docs' split counts the
-# bundle without them. Rules 1-3 still check every DLL in the tarball.
-OPT_IN = {"litertnvidiadispatch.dll", "litertnvidiacompiler.dll"}
-base_dlls = [p for p in dlls if os.path.basename(p).lower() not in OPT_IN]
-base_clean = len(base_dlls) - len([n for n in crt
-                                   if os.path.basename(n).lower() not in OPT_IN])
-print(f"    without the opt-in NVIDIA DLLs: {len(base_dlls)}, {base_clean} import"
-      " no C++ runtime")
 
 # 1. The libraries we build must carry their own runtime: LiteRtLm.dll, and
 #    from v0.20.0 libLiteRt.dll (and its LiteRt.dll copy) and the WebGPU
@@ -1113,10 +1156,10 @@ for rel in DOCS:
               " pass vacuously for it")
         fail = True
     for m in hits:
-        if (int(m.group(1)), int(m.group(2))) != (base_clean, len(base_dlls)):
+        if (int(m.group(1)), int(m.group(2))) != (clean, len(dlls)):
             line = text[:m.start()].count("\n") + 1
             print(f'  [FAIL] {rel}:{line} says "{m.group(0)}";'
-                  f" measured {base_clean} of {len(base_dlls)}")
+                  f" measured {clean} of {len(dlls)}")
             fail = True
     for sentence in re.split(r"(?<=[.!?])\s+|\n\n", text):
         if not re.search(r"redistributable", sentence, re.I):

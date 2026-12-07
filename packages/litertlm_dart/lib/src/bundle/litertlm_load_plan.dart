@@ -380,8 +380,8 @@ List<BackendKind> _fallbackOrder(BackendKind requested) => switch (requested) {
 /// Not the NPU for a bundle compiled for none, whatever its
 /// `backend_constraint` says. Without a `tf_lite_aux` section LiteRT-LM takes
 /// its on-device compiler-plugin path for `npu`
-/// (`llm_litert_compiled_model_executor_factory.cc`), no NPU stack here ships a
-/// compiler plugin, and LiteRT then falls through to the CPU while the engine
+/// (`llm_litert_compiled_model_executor_factory.cc`), no stack but NVIDIA's
+/// ships a compiler plugin, and LiteRT then falls through to the CPU while the engine
 /// reports `npu`. Measured 2026-10-18 on a DDP Galaxy S24 (SM8650) with the
 /// generic Gemma 3 1B: `activeBackend == npu`, "No compiler plugin found", no
 /// dispatch or QNN library mapped, the CPU's text at 28 tokens/s against 41 on
@@ -429,7 +429,9 @@ const _noNpuGraph =
 /// What LiteRT does with such a text model on `npu` ([_textBackendsAllowed]).
 const _npuRunsItOnTheCpu =
     'LiteRT would try to compile it on the device with a compiler plugin, '
-    'which no NPU stack here ships, and run it on the CPU';
+    'which no NPU stack this load can use ships (only NVIDIA TensorRT-RTX '
+    'compiles on the device: Linux x64 and Windows x64, with nvidia_npu), '
+    'and run it on the CPU';
 
 /// Why such a text model cannot run on the NPU of a host whose vendor would
 /// compile it on the device ([onDeviceCompile] not reachable).

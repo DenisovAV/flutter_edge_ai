@@ -432,6 +432,13 @@ Future<String?> _bundlePath(String resourceName) async {
   }
 }
 
+/// Whether [a] and [b] are the same file: [_sameSource], or the same path
+/// the app passed with `fromFile`.
+bool sameModelSource(ModelSource a, ModelSource b) => switch ((a, b)) {
+  (FileSource(path: final x), FileSource(path: final y)) => x == y,
+  _ => _sameSource(a, b),
+};
+
 /// Whether [a] and [b] fetch the same file: a URL without its query,
 /// fragment and credentials — a refreshed signed link, or `?download=true`,
 /// is the same model —, the same asset, the same bundled resource.

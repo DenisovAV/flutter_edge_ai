@@ -32,7 +32,8 @@ import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
         foreignRecordMessage,
         foreignRecordOwnedStoragePaths,
         foreignRecordStoragePaths,
-        recordedFileLocation;
+        recordedFileLocation,
+        sameModelSource;
 import 'package:flutter_edge_ai/src/api/stt_installation_builder.dart';
 import 'package:flutter_edge_ai/src/api/tts_installation_builder.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -2003,8 +2004,10 @@ class FlutterEdgeAi {
     final spec = manager.activeEmbeddingModel;
     if (spec == null) return;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,
+      sources: sources,
       lane: lane,
       active: () => manager.activeEmbeddingModel,
       deleteFiles: () => manager.deleteModel(spec),
@@ -2056,8 +2059,10 @@ class FlutterEdgeAi {
     final spec = manager.activeSttModel;
     if (spec == null) return;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,
+      sources: sources,
       lane: lane,
       active: () => manager.activeSttModel,
       deleteFiles: () => manager.deleteModel(spec),
@@ -2095,8 +2100,10 @@ class FlutterEdgeAi {
     final spec = manager.activeTtsModel;
     if (spec == null) return;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,
+      sources: sources,
       lane: lane,
       active: () => manager.activeTtsModel,
       deleteFiles: () => manager.deleteModel(spec),
@@ -2121,11 +2128,14 @@ class FlutterEdgeAi {
   /// [spec]'s files are still deleted with [deleteFiles], which keeps a file
   /// another role's active model reads and skips one with no record (another
   /// uninstall removed it). A model with other
-  /// files made active while [spec]'s model was closing is not touched:
+  /// files, or with the same file names recorded from other sources than
+  /// [sources] (read when the uninstall began), made active while [spec]'s
+  /// model was closing is not touched:
   /// nothing is deleted and a [StateError] names the files of [spec] the
   /// active model does not read, which [uninstallModel] removes.
   static Future<void> _removeIfStillActive(
     ModelSpec spec, {
+    required Map<String, ModelSource> sources,
     required LifecycleLane lane,
     required ModelSpec? Function() active,
     required Future<void> Function() remove,
@@ -2152,8 +2162,42 @@ class FlutterEdgeAi {
         'that is active now.',
       );
     }
+    // The same names, recorded from other sources since the uninstall
+    // began: another model was installed over them.
+    final recorded = await _recordedSources(spec);
+    final replaced = [
+      for (final MapEntry(key: name, value: before) in sources.entries)
+        if (recorded[name] case final after?
+            when !sameModelSource(before, after))
+          name,
+    ];
+    if (replaced.isNotEmpty) {
+      final made = now.name == spec.name
+          ? '${spec.name} was installed again from other sources '
+                '(${replaced.join(', ')})'
+          : '${now.name} was made active with the same files from other '
+                'sources (${replaced.join(', ')})';
+      throw StateError(
+        '$made while ${spec.name} was closing for the uninstall, so nothing '
+        'was uninstalled. Call the uninstall again to remove the model that '
+        'is active now.',
+      );
+    }
     await remove();
   });
+
+  /// The source each file of [spec] is recorded from now; a file with no
+  /// record is left out.
+  static Future<Map<String, ModelSource>> _recordedSources(
+    ModelSpec spec,
+  ) async {
+    final repository = ServiceRegistry.instance.modelRepository;
+    return {
+      for (final file in spec.files)
+        if (await repository.loadModel(file.filename) case final record?)
+          file.filename: record.source,
+    };
+  }
 
   /// Delete orphaned files and stale metadata left by interrupted installs.
   static Future<void> performCleanup() =>

@@ -299,8 +299,13 @@ class InferenceChat {
   /// Which of [fullHistory] the model still holds, read now:
   /// [ChatContextWindow.start] is the first index it holds, and the messages
   /// before it were dropped by a trim or a single-turn model's reset. It is
-  /// null when the engine cannot say (llama keeps its own transcript; the
-  /// browser's Prompt API (Chrome, Edge) evicts by itself).
+  /// null when the engine cannot say: llama keeps its own transcript, and on
+  /// the web built-in AI's session, once the browser's Prompt API (Chrome,
+  /// Edge) reports a context overflow, evicts by itself; a trim or
+  /// [clearHistory] opens a new session whose start is known again. A browser
+  /// whose Prompt API session exposes neither `oncontextoverflow` nor
+  /// `onquotaoverflow` never reports one, so there the start stays known even
+  /// after the browser evicted.
   ///
   /// Core's start, `fullHistory.length` minus what the model was given, goes
   /// through [ChatTurnHooks.contextWindowStart]; a value outside
@@ -317,10 +322,11 @@ class InferenceChat {
   /// (always, also when the start stays 0, and also when it throws after
   /// resetting the history). Nothing else sends one, and nothing is sent
   /// while the start is unknown: an engine whose start moves by itself is
-  /// read by [contextWindow] only, and for llama and the browser's Prompt
-  /// API the stream never fires. An app that saves the window from these
-  /// events should, on those engines, also save after its own
-  /// [clearHistory].
+  /// read by [contextWindow] only. For llama the stream never fires; for
+  /// built-in AI on the web it fires on trims and clears, but not for a
+  /// session after the browser's Prompt API reported a context overflow. An
+  /// app that saves the window from these events should, on those engines,
+  /// also save after its own [clearHistory].
   ///
   /// An asynchronous broadcast stream: the snapshot is taken when the change
   /// is made and delivered later, so the chat may have moved on by then. A
@@ -2490,8 +2496,9 @@ final class ChatContextWindow {
 
 /// Which core change sent a [ChatContextWindow] to
 /// [InferenceChat.contextWindowChanges]. The stream follows these three
-/// changes only, and only while the start is known: for llama and the
-/// browser's Prompt API it never fires.
+/// changes only, and only while the start is known: for llama it never
+/// fires, and for built-in AI on the web not for a session after the
+/// browser's Prompt API reported a context overflow.
 ///
 /// Experimental: may change in a minor release while the API settles. Switch
 /// over it with a default: a later release may add a kind.

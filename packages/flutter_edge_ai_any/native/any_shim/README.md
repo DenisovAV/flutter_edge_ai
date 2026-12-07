@@ -278,36 +278,43 @@ upload.
    take that run's seven `any-shim-<target>` artifacts, copy their archives
    into one directory, run `release.py manifest <dir> <version>`, and pin
    from the checksums it writes.
-2. Before the upload, on macOS arm64 with a native arm64 Python,
-   `release.py verify <dir> <version> --hook <pins>`, where `<pins>` is the
-   pin commit's hook (`git show <pin commit>:packages/flutter_edge_ai_any/hook/build.dart
-   > $TMPDIR/hook.dart`): it checks that the pins name exactly these files,
-   loads the macOS library and checks the ABI and version it reports (a
-   release verify that loads no library fails), and checks every target's
-   layout and exports. Then `gh release view native-any-v<version>` must fail
-   (the tag must not exist); push the tag to the release commit, then
-   `gh release create native-any-v<version> <dir>/*`; never `--clobber`.
+2. Before the upload, on macOS arm64 with a native arm64 Python, run
+   `release.py verify <dir> <version> --hook <pins> --require-pins` from the
+   pin commit's tree (its `release.py` carries the checks; `shim.go` and
+   `go.mod` there are the release's), where `<pins>` is that commit's hook
+   (`git show <pin commit>:packages/flutter_edge_ai_any/hook/build.dart
+   > $TMPDIR/hook.dart`): it checks that the pins name exactly these files
+   (a hook that pins nothing fails), loads the macOS library and checks the
+   ABI, version and any-sync-sdk it reports (a release verify that loads no
+   library fails), and checks every target's layout and exports. The
+   release commit is the head of the `any-native.yml` run whose artifacts
+   are uploaded (`gh run view <run> --json headSha`). For a new tag,
+   `git ls-remote --exit-code --tags origin refs/tags/native-any-v<version>`
+   must fail (no such tag); push the tag to the release commit, then
+   `gh release create native-any-v<version> --verify-tag <dir>/*`, with the
+   runner image version of each build job (its "Set up job" step) in the
+   notes; never `--clobber`.
    The one exception is a tag no published package's hook pins yet (check
    every published version's `_bundleVersion`), with the maintainer's
-   approval: its nine assets are replaced together with
-   `gh release upload native-any-v<version> <dir>/* --clobber` (until the
-   last one is up, the hook refuses a mixed set by checksum), the release
-   notes are edited to the new ABI, build and checksums (`gh release edit`),
-   and the tag is moved to the release commit (`git tag -f`, then a force
-   push of that tag), so it names the source of the bytes it carries.
-   native-any-v0.8.3's ABI 4 assets were replaced so, by ABI 5; once a
-   replacement is up, the exception is spent: a later change takes the next
-   letter.
+   approval, its three parts done back to back: the nine assets are replaced
+   together with `gh release upload native-any-v<version> <dir>/* --clobber`
+   (until the last one is up, the hook refuses a mixed set by checksum), the
+   release notes are edited to the new ABI, build, runner images and
+   checksums (`gh release edit`), and the tag is moved to the release commit
+   (`git tag -f`, then a force push of that tag; other clones need
+   `git fetch --force --tags`), so it names the source of the bytes it
+   carries. The exception is spent once all three are done: a later change
+   takes the next letter. native-any-v0.8.3's ABI 4 assets are replaced so,
+   by ABI 5.
 3. Download the assets back into an empty directory and run the same
-   `release.py verify <dir> <version> --hook <pins>` (it also checks that
-   `shim.go` says `shimVersion = <version>`, so a `-dev` build is never
-   released, and that `abiVersion` equals the header's: a release is
-   verified from its release commit, not from a later `-dev` tree). Push the
-   pin commit right after. For a new tag, builds of the branch carry no
-   library from the release commit until then; for a replacement, they fail
-   the checksum from the upload until then. The pin commit's
-   `release-layout` run, which rebuilds every target and compares the pins,
-   is the evidence the bytes come from the source.
+   `release.py verify <dir> <version> --hook <pins> --require-pins`, from
+   the same tree (a release is verified from a tree whose `shim.go` says
+   `shimVersion = <version>`, not from a later `-dev` tree). Push the pin
+   commit right after. For a new tag, builds of the branch carry no library
+   from the release commit until then; for a replacement, they fail the
+   checksum from the upload until then. The pin commit's `release-layout`
+   run, which rebuilds every target and compares the pins, is the evidence
+   the bytes come from the source.
 4. While the release's change is in review, keep `shimVersion` as released:
    once the pins are pushed, `release-layout` catches a Go change, and a Go
    change after the pins needs the next letter, never the same tag. The
@@ -315,6 +322,6 @@ upload.
    `-dev` (`0.8.3-a-dev`) and leaves the hook as pinned; CI then checks the
    `-dev` tree's layout instead of comparing every rebuild with the
    published bytes. A `release-layout` whose only differing targets ran on
-   another runner image than the release run (the "Runner Image" version in
-   each job's "Set up job" step) is not a release defect: it is the time for
-   that `-dev` commit. A target that differs on the same image is.
+   another runner image than the release run (the versions the release
+   notes record) is not a release defect: it is the time for that `-dev`
+   commit. A target that differs on the same image is.

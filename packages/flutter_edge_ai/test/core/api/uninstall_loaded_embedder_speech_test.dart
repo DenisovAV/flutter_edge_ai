@@ -564,6 +564,76 @@ void main() {
         expect(File(sttModel).existsSync(), isTrue);
       });
 
+      /// A restart: new services and a new manager, which restore the active
+      /// models from what the last run stored (each file as a FileSource).
+      /// The desktop shell is a process-wide singleton that keeps its manager,
+      /// and it runs the same MobileModelManager: a new mobile shell is the
+      /// restart for both.
+      Future<void> restart() async {
+        _resetRegistries();
+        await ServiceRegistry.initialize(
+          downloadService: _FixtureDownloadService(_fixtureBytes),
+        );
+        FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+        await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      }
+
+      test('after a restart, uninstalling an embedder still leaves another '
+          'embedder that installed the same tokenizer whole', () async {
+        Future<void> install(String model) => FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://example.com/b89/$model')
+            .tokenizerFromNetwork(
+              'https://example.com/b89/tokenizer.json',
+              filename: 'shared.json',
+            )
+            .install();
+        await install('old.tflite');
+        final oldModel = await installedPath('old.tflite');
+        final oldTokenizer = await installedPath('shared.json');
+        await install('new.tflite');
+        final newModel = await installedPath('new.tflite');
+
+        await restart();
+        final restored =
+            FlutterEdgeAiPlugin.instance.modelManager.activeEmbeddingModel!;
+        expect(restored.files.first.source, isA<FileSource>());
+        await FlutterEdgeAi.uninstallEmbedder();
+
+        final repository = ServiceRegistry.instance.modelRepository;
+        expect(await repository.loadModel('new.tflite'), isNull);
+        expect(File(newModel).existsSync(), isFalse);
+        expect(await repository.loadModel('old.tflite'), isNotNull);
+        expect(File(oldModel).existsSync(), isTrue);
+        expect(await installedPath('shared.json'), oldTokenizer);
+        expect(File(oldTokenizer).existsSync(), isTrue);
+      });
+
+      test('two uninstalls of one embedder at once leave a speech model of '
+          'another role installed from the same URL whole', () async {
+        EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+        await FlutterEdgeAi.installStt()
+            .modelFromNetwork('https://example.com/b89/same.tflite')
+            .tokenizerFromNetwork('https://example.com/b89/stt_tok.json')
+            .ofType(SttModelType.moonshine)
+            .install();
+        await FlutterEdgeAi.clearActiveSttIdentity();
+        final sttModel = await installedPath('same.tflite');
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://example.com/b89/same.tflite')
+            .tokenizerFromNetwork('https://example.com/b89/emb_tok.json')
+            .install();
+
+        await Future.wait([
+          FlutterEdgeAi.uninstallEmbedder(),
+          FlutterEdgeAi.uninstallEmbedder(),
+        ]);
+
+        final repository = ServiceRegistry.instance.modelRepository;
+        expect(await installedPath('same.tflite'), sttModel);
+        expect(File(sttModel).existsSync(), isTrue);
+        expect(await repository.loadModel('same__stt_tok.json'), isNotNull);
+      });
+
       test('uninstallModel of a name two installations list takes that name '
           'from each, and nothing else of either', () async {
         await FlutterEdgeAi.installStt()

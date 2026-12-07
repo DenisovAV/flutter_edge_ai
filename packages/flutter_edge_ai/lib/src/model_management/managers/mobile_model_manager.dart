@@ -1269,6 +1269,12 @@ class MobileModelManager extends ModelFileManager
       var kept = false;
       for (final file in spec.files) {
         if (ownV2.contains(file.filename)) continue;
+        // Another install storage v2 installation's file of that name (the
+        // spec's own is gone: a second uninstall, or one that failed after
+        // its manifest went): never this spec's to delete.
+        if ((await repository.loadModel(file.filename))?.v2Path != null) {
+          continue;
+        }
         if (read.contains(file.filename)) {
           kept = true;
           continue;

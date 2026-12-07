@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show TargetPlatform, visibleForTesting;
 
+import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
@@ -205,22 +206,59 @@ final class NativeV2Storage implements V2Storage {
 
   @override
   Future<Set<String>> uninstall(ModelSpec spec) => _lane.runOrJoin(() async {
-    final String id;
-    try {
-      id = InstallationDraft.of(spec).installationId;
-    } on ArgumentError {
-      return const <String>{};
-    }
+    final root = await _rootPath();
     final manifests = ManifestStore(_store);
-    final stored = await manifests.read(id);
-    if (stored is! OwnManifest) return const <String>{};
+    final manifest = await _ownManifestOf(spec, manifests, root);
+    if (manifest == null) return const <String>{};
+    final id = manifest.installationId;
     await manifests.delete(id);
     final digest = id.substring(id.indexOf(':') + 1);
     if (!_busy.contains(digest)) {
-      await _deleteBytes(Directory(v2FilePath(await _rootPath(), digest, '')));
+      await _deleteBytes(Directory(v2FilePath(root, digest, '')));
     }
-    return {for (final f in stored.manifest.files) f.path};
+    return {for (final f in manifest.files) f.path};
   });
+
+  /// [spec]'s own installed manifest: by the installation id its sources
+  /// give, or, for a spec restored from an installation's files (each a
+  /// [FileSource] under one installation's directory), by that directory
+  /// when its manifest is of [spec]'s role and lists every file of it.
+  Future<InstallationManifest?> _ownManifestOf(
+    ModelSpec spec,
+    ManifestStore manifests,
+    String root,
+  ) async {
+    try {
+      final stored = await manifests.read(
+        InstallationDraft.of(spec).installationId,
+      );
+      if (stored is OwnManifest) return stored.manifest;
+    } on ArgumentError {
+      // A source install storage v2 does not install from: maybe restored.
+    }
+    final installs = p.join(root, 'installs');
+    String? digest;
+    for (final file in spec.files) {
+      final source = file.source;
+      if (source is! FileSource || !p.isWithin(installs, source.path)) {
+        return null;
+      }
+      final at = p.split(p.relative(source.path, from: installs)).first;
+      if (digest != null && at != digest) return null;
+      digest = at;
+    }
+    if (digest == null) return null;
+    for (final stored in await manifests.readAll()) {
+      if (stored case OwnManifest(:final manifest)
+          when manifest.installationId == '${spec.type.name}:$digest' &&
+              spec.files.every(
+                (f) => manifest.files.any((m) => m.path == f.filename),
+              )) {
+        return manifest;
+      }
+    }
+    return null;
+  }
 
   Set<String> get _busy => _installer?.installingDigests ?? const <String>{};
 

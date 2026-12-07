@@ -193,6 +193,12 @@ void checkFiniteFramesOf(
   required int stride,
   required int frames,
 }) {
+  if (frames < 0 || frames > stride || rows * stride > values.length) {
+    throw ArgumentError(
+      '$frames frames of $rows rows of stride $stride do not fit in '
+      '${values.length} values',
+    );
+  }
   for (var r = 0; r < rows; r++) {
     for (var t = 0; t < frames; t++) {
       final value = values[r * stride + t];

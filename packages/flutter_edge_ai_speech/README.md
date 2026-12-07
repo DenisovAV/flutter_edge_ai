@@ -151,8 +151,8 @@ window, steady state over repeated transcriptions
   without punctuation) is spoken in parts split at word boundaries, each part
   normalized on its own. On the GPU a NaN or an infinity in its graph
   outputs fails the synthesis with a `StateError` naming the graph; on the
-  CPU it keeps its old handling (an out-of-range duration is clamped, a NaN
-  sample is silence). Measured on macOS Metal only (the same audio as the
+  CPU a NaN sample becomes silence, as before. On both, a finite duration
+  above 1024 frames is clamped and wrong finite values are not detected. Measured on macOS Metal only (the same audio as the
   CPU, corr 0.9987–0.9999). The catalog's `inflectNanoV2.bundle` does not
   list the fixed-length files yet, so an install from it is refused on the
   GPU and runs on the CPU.

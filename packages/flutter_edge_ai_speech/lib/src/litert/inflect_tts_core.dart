@@ -505,8 +505,10 @@ class InflectTtsCore {
     // On the fixed-length set (the GPU's) a NaN or an infinity is the
     // accelerator's, not the text's: refused rather than clamped to a
     // duration or mapped to silence below, which hides it. So is a finite
-    // log-duration or log-scale whose exp() overflows: synthesize clamps the
-    // first and would turn the second into an infinite z_p.
+    // log-duration or log-scale whose exp() overflows a double: synthesize
+    // would clamp the first and turn the second into an infinite z_p. (A
+    // log-scale whose exp() overflows only float32 is refused by the
+    // decoder's check instead.)
     for (final values in kept) {
       encoder.checkFinite(values);
     }

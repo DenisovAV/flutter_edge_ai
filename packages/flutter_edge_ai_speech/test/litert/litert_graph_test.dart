@@ -130,6 +130,23 @@ void main() {
       frames: 3,
     );
 
+    test('refuses frames that do not fit the layout', () {
+      for (final (frames, stride) in [(5, 4), (-1, 4), (3, 5)]) {
+        expect(
+          () => checkFiniteFramesOf(
+            rows(0),
+            graph: 'g',
+            accelerator: kLiteRtHwAcceleratorGpu,
+            rows: 2,
+            stride: stride,
+            frames: frames,
+          ),
+          throwsArgumentError,
+          reason: '$frames/$stride',
+        );
+      }
+    });
+
     test('ignores the columns past the real frames', () {
       check(rows(double.nan));
       check(rows(double.infinity));

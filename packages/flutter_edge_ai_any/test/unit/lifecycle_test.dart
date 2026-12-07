@@ -353,6 +353,10 @@ void main() {
       notReady(AnySyncNotReadyReason.loading),
     );
     w.device('a').loading.remove(s.id);
+    // The failed open's background load ends with no location of the
+    // space open: nothing is watched for it.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(w.device('a').watched, isEmpty);
     await (await openVectors(
       a,
       AnySyncLocation(spaceId: s.id, indexName: 'n'),

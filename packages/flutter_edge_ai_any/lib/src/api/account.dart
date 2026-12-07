@@ -386,13 +386,16 @@ final class AnySyncAccount {
   final _watchRetries = <String, int>{};
   final _watchTimers = <String, Timer>{};
 
-  /// A change watch for [spaceId], once its space has loaded
-  /// ([_loadSpace]). A
-  /// failure is the affected followers' error, retried with backoff
-  /// (D-R7), not recorded while suspended or closed (D3-9); a watch that
-  /// comes back after a failure lets the followers catch up (D3-8).
+  /// A change watch for [spaceId] while a location of it is open, once
+  /// its space has loaded ([_loadSpace]). A failure is the affected
+  /// followers' error, retried with backoff (D-R7), not recorded while
+  /// suspended or closed (D3-9) or when it came from an earlier native
+  /// account; a watch that comes back after a failure lets the followers
+  /// catch up (D3-8).
   void _watch(String spaceId) {
-    if (_handle == null || _state == AnySyncAccountState.closed) return;
+    final handle = _handle;
+    if (handle == null || _state == AnySyncAccountState.closed) return;
+    if (!_cores.values.any((c) => c.location.spaceId == spaceId)) return;
     // A load of this space still runs: a watch would be refused (the
     // space is loading); the load registers it when it ends.
     if (_spaceLoading(spaceId)) return;
@@ -409,6 +412,9 @@ final class AnySyncAccount {
           return 0;
         })
         .catchError((Object e) {
+          // A watch of an earlier native account: the current one keeps
+          // its own registration.
+          if (_handle != handle) return 0;
           _watched.remove(spaceId);
           if (_state != AnySyncAccountState.open) return 0;
           final n = (_watchRetries[spaceId] ?? 0) + 1;

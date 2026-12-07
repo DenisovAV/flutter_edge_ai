@@ -1,5 +1,6 @@
 // Which graphs an Inflect-Nano-v2 load compiles, decided before any native
-// call so a VM test can hold the rules.
+// call, and the rules a fixed-length run is held to (the length of a part,
+// the encoder output it accepts), in pure Dart so a VM test can hold them.
 //
 // The bundle's first pair (inflect_text_encoder_fp16 / inflect_decoder_fp16)
 // takes any length; a LiteRT GPU delegate refuses graphs with dynamic shapes
@@ -169,21 +170,25 @@ List<List<int>> inflectEncodeWithin(
   ];
 }
 
-/// The largest noise scale `exp(logs_p)` whose `z_p` term stays finite in
-/// float32 (max 3.4e38) with the noise draws and the 0.667 factor of
-/// `InflectTtsCore.synthesize`, with a wide margin.
+/// The largest noise scale `exp(logs_p)` and the largest mean `|m_p|` whose
+/// sum `z_p = m_p + noise * exp(logs_p) * 0.667` stays finite in float32 (max
+/// 3.4e38) for any noise draw of `InflectTtsCore.synthesize` (at most about
+/// 8.6), with a margin.
 const double _maxInflectNoiseScale = 1e36;
+const double _maxInflectMean = 1e37;
 
 /// Throws [StateError] naming [graph] and [backend] when the fixed-length
-/// encoder's log-durations [logw] or log-scales [logsP] are not usable: a
-/// duration of more than [maxFramesPerPhoneme] frames, a clause of more than
-/// [maxTotalFrames] frames, or a scale whose noise term overflows float32.
-/// On the CPU's pair `InflectTtsCore.synthesize` clamps and truncates such
-/// output, as before; on the fixed-length set (the GPU's) it comes from the
-/// accelerator, and audio built from it would hide that.
+/// encoder's log-durations [logw], log-scales [logsP] or means [mP] are not
+/// usable: a phoneme of more than [maxFramesPerPhoneme] frames or of none
+/// (its exp() underflows), a part of more than [maxTotalFrames] frames, or a
+/// scale or mean that would make `z_p` overflow float32. On the CPU's pair
+/// `InflectTtsCore.synthesize` clamps, drops and cuts such output, as before;
+/// on the fixed-length set (the GPU's) it comes from the accelerator, and
+/// audio built from it would hide that.
 void checkInflectEncoderOutput(
   List<double> logw,
-  List<double> logsP, {
+  List<double> logsP,
+  List<double> mP, {
   required String graph,
   required String backend,
   required int maxFramesPerPhoneme,
@@ -203,14 +208,20 @@ void checkInflectEncoderOutput(
         'frames)',
       );
     }
+    if (frames == 0) refuse('log-duration ${logw[i]} at $i (no frame)');
     total += frames.ceil();
     if (total > maxTotalFrames) {
-      refuse('durations of more than $maxTotalFrames frames in one clause');
+      refuse('durations of more than $maxTotalFrames frames in one part');
     }
   }
   for (var i = 0; i < logsP.length; i++) {
     if (!(math.exp(logsP[i]) <= _maxInflectNoiseScale)) {
-      refuse('log-scale ${logsP[i]} at $i (its noise term overflows float32)');
+      refuse('log-scale ${logsP[i]} at $i (z_p would overflow float32)');
+    }
+  }
+  for (var i = 0; i < mP.length; i++) {
+    if (!(mP[i].abs() <= _maxInflectMean)) {
+      refuse('mean ${mP[i]} at $i (z_p would overflow float32)');
     }
   }
 }

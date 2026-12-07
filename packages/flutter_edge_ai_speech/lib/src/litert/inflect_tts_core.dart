@@ -245,6 +245,14 @@ class InflectTtsCore {
           decoder: final decoderFile,
           decoderLength: final length,
         ):
+          // The profile's decoder length must emit as many samples per frame
+          // as the core counts; checked before any compile.
+          if (length.outputPerStep != _hop) {
+            throw StateError(
+              'the profile feeds $decoderFile ${length.outputPerStep} '
+              'samples per frame, the core counts $_hop',
+            );
+          }
           // The fixed-length graphs are fed by position: their inputs must
           // have the shapes the profile says, in this order.
           for (final MapEntry(:key, :value) in encoders.entries) {
@@ -254,12 +262,6 @@ class InflectTtsCore {
               [1],
             ]);
             staticEncoders[key] = graph;
-          }
-          if (length.outputPerStep != _hop) {
-            throw StateError(
-              '$decoderFile emits ${length.outputPerStep} samples per frame, '
-              'the core counts $_hop',
-            );
           }
           decoder = compile(decoderFile);
           checkInputShapes(bindings, decoder.compiledModel, decoderFile, [
@@ -519,6 +521,7 @@ class InflectTtsCore {
     checkInflectEncoderOutput(
       kept[2],
       kept[1],
+      kept[0],
       graph: encoder.name,
       backend: acceleratorName(encoder.accelerator),
       maxFramesPerPhoneme: _maxFramesPerPhoneme,

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart' show PreferredBackend;
@@ -207,10 +208,11 @@ void main() {
   });
 
   group('checkInflectEncoderOutput', () {
-    void check(List<double> logw, List<double> logs) =>
+    void check(List<double> logw, List<double> logs, [List<double>? mP]) =>
         checkInflectEncoderOutput(
           Float32List.fromList(logw),
           Float32List.fromList(logs),
+          Float32List.fromList(mP ?? [0]),
           graph: 'enc.tflite',
           backend: 'gpu',
           maxFramesPerPhoneme: 1024,
@@ -230,8 +232,15 @@ void main() {
       ),
     );
 
-    test('passes durations and scales a real clause has', () {
-      check([0, 1.5, 2.3, -3], [-1, 0.5, -0.2]);
+    test('passes durations, scales and means a real clause has', () {
+      check([0, 1.5, 2.3, -3, -20], [-1, 0.5, -0.2], [-3, 0, 4]);
+    });
+
+    test('passes the bounds themselves', () {
+      // ln(1024) = 6.9315: exactly 1024 frames is what the CPU keeps.
+      check([math.log(1024) - 1e-4], [80], [1e37]);
+      // 8 x 1024 = 8192 frames.
+      check(List.filled(8, math.log(1023.9)), [0]);
     });
 
     test('refuses a duration the CPU path would clamp', () {
@@ -240,14 +249,26 @@ void main() {
       expect(() => check([double.nan], [0]), refusal('log-duration NaN'));
     });
 
-    test('refuses durations whose sum the CPU path would cut', () {
-      // 9 x ceil(exp(6.9)) = 9 x 993 frames > 8192.
-      expect(() => check(List.filled(9, 6.9), [0]), refusal('8192'));
+    test('refuses a phoneme whose duration underflows to no frame', () {
+      expect(
+        () => check([1, -800], [0]),
+        refusal('log-duration -800.0 at 1 (no frame)'),
+      );
     });
 
-    test('refuses a log-scale whose noise term overflows float32', () {
-      expect(() => check([1], [0, 90]), refusal('log-scale 90.0 at 1'));
+    test('refuses durations whose sum the CPU path would cut', () {
+      // 9 x ceil(exp(6.9)) = 9 x 993 frames > 8192.
+      expect(
+        () => check(List.filled(9, 6.9), [0]),
+        refusal('durations of more than 8192 frames'),
+      );
+    });
+
+    test('refuses a log-scale or mean that would overflow z_p in float32', () {
+      // exp(84) = 3.0e36 > 1e36; exp(80) = 5.5e34 passed above.
+      expect(() => check([1], [0, 84]), refusal('log-scale 84.0 at 1'));
       expect(() => check([1], [double.infinity]), refusal('log-scale'));
+      expect(() => check([1], [0], [0, -2e37]), refusal('mean'));
     });
   });
 }

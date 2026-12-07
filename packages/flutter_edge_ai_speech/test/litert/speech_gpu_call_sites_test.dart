@@ -222,8 +222,10 @@ void main() {
       _count(
         inflect,
         r'checkInflectEncoderOutput\(\s*kept\[2\],\s*kept\[1\],\s*'
-        r'graph: encoder\.name,\s*'
-        r'backend: acceleratorName\(encoder\.accelerator\),',
+        r'kept\[0\],\s*graph: encoder\.name,\s*'
+        r'backend: acceleratorName\(encoder\.accelerator\),\s*'
+        r'maxFramesPerPhoneme: _maxFramesPerPhoneme,\s*'
+        r'maxTotalFrames: _maxTotalFrames,',
       ),
       1,
     );
@@ -238,7 +240,15 @@ void main() {
     );
     // Its fixed-length decoder emits as many samples per frame as the core
     // counts.
-    expect(_count(inflect, r'length\.outputPerStep != _hop'), 1);
+    // checked before the first fixed-length graph compiles.
+    expect(
+      _count(
+        inflect,
+        r'length\.outputPerStep != _hop\)[^;]*;\s*\}\s*'
+        r'(//[^\n]*\n\s*)*for \(final MapEntry',
+      ),
+      1,
+    );
     expect(_count(inflect, r'_decoder\.checkFinite\(wav\)'), 1);
     final graphSource = sources['lib/src/litert/litert_graph.dart']!;
     expect(

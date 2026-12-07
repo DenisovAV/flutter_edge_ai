@@ -273,10 +273,10 @@ final class V2Install {
         if (!plan.toWrite.contains(file)) continue;
         final part = '${finalPathOf(draft, file)}.part';
         final onProgress = i < progress.length ? progress[i] : null;
-        final expected = expectedSizes[file.path];
+        // A kept part of another size than expected is checked, and
+        // refused, at publish: the same source would give the same bytes.
         if (_finished[part] case final done?
-            when await _sizeOf(part) == done.sizeBytes &&
-                (expected == null || expected == done.sizeBytes)) {
+            when await _sizeOf(part) == done.sizeBytes) {
           fetched[file] = done;
           onProgress?.call(100);
           continue;

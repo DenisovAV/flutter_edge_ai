@@ -241,20 +241,18 @@ void main() {
   });
 
   test('a kept part of another size than the next install expects is '
-      'transferred again, not published and refused', () async {
+      'refused at publish, not downloaded again: its source gives the same '
+      'bytes', () async {
     fetch.failing = 'https://example.com/t.model';
     await expectLater(installer.install(embedder), throwsA(anything));
     fetch.failing = null;
-    fetch.sizes['https://example.com/emb.tflite'] = 1200;
     fetch.parts.clear();
 
-    final manifest = await installer.install(
-      embedder,
-      expectedSizes: {'emb.tflite': 1200},
+    await expectLater(
+      installer.install(embedder, expectedSizes: {'emb.tflite': 1200}),
+      throwsA(isA<ModelValidationException>()),
     );
-
-    expect(fetch.parts, hasLength(2));
-    expect(manifest.files.first.sizeBytes, 1200);
+    expect(fetch.parts, ['${finalOf(embedder, 'emb__t.model')}.part']);
   });
 
   test('a part that finished before the install was stopped is used by the '

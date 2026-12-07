@@ -99,16 +99,18 @@ final class InstallationDraft {
       installationId.substring(installationId.indexOf(':') + 1);
 
   /// The manifest of this installation once every file is written, each of
-  /// the size [sizes] gives for its path.
+  /// the size [sizes] gives for its path; [rev] is 1 for the first write and
+  /// one more than the stored manifest's for every later one.
   InstallationManifest manifest({
     required Map<String, int> sizes,
     required DateTime installedAt,
+    int rev = 1,
   }) => InstallationManifest(
     installationId: installationId,
     role: role,
     displayName: displayName,
     state: InstallationState.installed,
-    rev: 1,
+    rev: rev,
     identity: identity,
     installedAt: installedAt,
     files: [

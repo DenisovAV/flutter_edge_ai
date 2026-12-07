@@ -119,7 +119,6 @@ void refuseReplacingActive(
 
 /// What [refuseReplacingActive] says when an install would write [filename]
 /// over a file the active [model] reads.
-@visibleForTesting
 String activeFileRefusal(String filename, ModelSpec model) {
   final kind = _kindOf(model);
   final uninstall = _uninstallCall(filename, model);

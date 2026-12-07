@@ -467,7 +467,9 @@ rebuilds its session, while `fullHistory` keeps every message.
 `chat.contextWindow` (experimental) says what the model still holds: `start` is
 the first index of `history` it holds, `messages` is `history[start..]` and
 `forgotten` is what came before; `start` is `null` when the engine cannot say
-(llama and the browser's Prompt API). To restore a window after the process
+(llama, and the browser's Prompt API once a session reported a context
+overflow, or its overflow report failed; a trim or `clearHistory` opens a new session whose start is known
+again unless that happens to it too). To restore a window after the process
 died, save its `history` (with `MessageTranscriptCodec`) and `start`, open the
 chat again with the same `systemInstruction` and tools, and call
 `clearHistory(replayHistory: history.sublist(start ?? 0))`.
@@ -477,8 +479,10 @@ after each trim that dropped messages, each single-turn model's reset and each
 `clearHistory` (also when `start` stays 0, and also when it throws after
 resetting the history), its `kind` saying which; a rebuild that fails can move
 `contextWindow` without one. Nothing is sent while `start` is unknown, so on
-llama and the browser's Prompt API an app that saves from events also saves
-after its own `clearHistory`. What a trim dropped is the previous snapshot's
+llama, and on the browser's Prompt API after an overflow or a failed report,
+an app that saves from events also saves after its own `clearHistory`. A browser whose Prompt
+API session exposes neither `oncontextoverflow` nor `onquotaoverflow` never
+reports an overflow, so there `start` stays known even after it evicted. What a trim dropped is the previous snapshot's
 `start` to this one's. `openChat(systemInstruction:)` stays outside
 the history and is never trimmed; `addQueryChunk`'s `prefix` flag no longer
 pins a message.

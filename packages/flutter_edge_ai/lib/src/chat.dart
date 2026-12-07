@@ -37,7 +37,16 @@ class InferenceChat {
   final Future<InferenceModelSession> Function()? sessionCreator;
   final int maxTokens;
   final int tokenBuffer;
+
+  /// Whether this chat's session takes images. A chat opened by a model
+  /// (`openChat`, `createChat`) reports what the engine resolves for it
+  /// ([InferenceModel.resolveChatRequest]), which can differ from what was
+  /// asked: a `.litertlm` model loaded without its vision encoder takes none
+  /// whatever was asked, and a MediaPipe web session follows the model's own
+  /// flags. A chat constructed directly reports what it was given.
   final bool supportImage;
+
+  /// Whether this chat's session takes audio, as [supportImage] for images.
   final bool supportAudio;
   final bool supportsFunctionCalls;
   final int maxFunctionBufferLength;
@@ -299,8 +308,13 @@ class InferenceChat {
   /// Which of [fullHistory] the model still holds, read now:
   /// [ChatContextWindow.start] is the first index it holds, and the messages
   /// before it were dropped by a trim or a single-turn model's reset. It is
-  /// null when the engine cannot say (llama keeps its own transcript; the
-  /// browser's Prompt API (Chrome, Edge) evicts by itself).
+  /// null when the engine cannot say: llama keeps its own transcript, and on
+  /// the web built-in AI's session evicts by itself once the browser's Prompt
+  /// API (Chrome, Edge) reports a context overflow, or once that report fails
+  /// (an error on its overflow stream); a trim or [clearHistory] opens a new
+  /// session whose start is known again unless that happens to it too. A browser whose Prompt API session exposes neither
+  /// `oncontextoverflow` nor `onquotaoverflow` never reports one, so there
+  /// the start stays known even after the browser evicted.
   ///
   /// Core's start, `fullHistory.length` minus what the model was given, goes
   /// through [ChatTurnHooks.contextWindowStart]; a value outside
@@ -317,10 +331,12 @@ class InferenceChat {
   /// (always, also when the start stays 0, and also when it throws after
   /// resetting the history). Nothing else sends one, and nothing is sent
   /// while the start is unknown: an engine whose start moves by itself is
-  /// read by [contextWindow] only, and for llama and the browser's Prompt
-  /// API the stream never fires. An app that saves the window from these
-  /// events should, on those engines, also save after its own
-  /// [clearHistory].
+  /// read by [contextWindow] only. For llama the stream never fires; for
+  /// built-in AI on the web it fires on trims and clears, but not for a
+  /// session after the browser's Prompt API reported a context overflow (or
+  /// the report failed). An
+  /// app that saves the window from these events should, on those engines,
+  /// also save after its own [clearHistory].
   ///
   /// An asynchronous broadcast stream: the snapshot is taken when the change
   /// is made and delivered later, so the chat may have moved on by then. A
@@ -432,6 +448,13 @@ class InferenceChat {
   /// ordinary one, kept at its position, counted, trimmed and replayed in
   /// order. Context that must outlive a trim goes in `openChat`'s
   /// `systemInstruction`.
+  ///
+  /// A message the session refuses
+  /// ([InferenceModelSession.validateMessage]: an image for a model loaded
+  /// without its vision encoder, for one) throws the session's error before
+  /// the chat changes anything for it, so the chat is as it was (in a
+  /// [clearHistory] replay, the chat then starts over, as for any replay
+  /// that throws).
   Future<void> addQueryChunk(
     Message message, [
     bool noTool = false,
@@ -439,6 +462,9 @@ class InferenceChat {
     bool prefix = false,
   ]) async {
     _throwIfRebuildFailed();
+    // Before anything changes for the message: a refused one leaves the
+    // chat as it was.
+    validateMessageOf(session, message);
     final hooked = _hooks.addQueryChunk(_engine(session), message);
     if (hooked != null) return hooked;
     var messageToSend = message;
@@ -2042,6 +2068,7 @@ class InferenceChat {
     }
   }
 
+  /// Same as [supportImage].
   bool get supportsImages => supportImage;
 
   int get imageMessageCount => fullHistory.where((msg) => msg.hasImage).length;
@@ -2480,8 +2507,9 @@ final class ChatContextWindow {
 
 /// Which core change sent a [ChatContextWindow] to
 /// [InferenceChat.contextWindowChanges]. The stream follows these three
-/// changes only, and only while the start is known: for llama and the
-/// browser's Prompt API it never fires.
+/// changes only, and only while the start is known: for llama it never
+/// fires, and for built-in AI on the web not for a session after the
+/// browser's Prompt API reported a context overflow (or the report failed).
 ///
 /// Experimental: may change in a minor release while the API settles. Switch
 /// over it with a default: a later release may add a kind.

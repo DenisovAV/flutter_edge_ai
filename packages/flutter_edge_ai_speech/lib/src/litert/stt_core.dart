@@ -55,7 +55,11 @@ import '../tokenizer/stt_special_tokens.dart'
     show ResolvedSuppression, SttSpecialTokenResolver;
 import '../tokenizer/stt_tokenizer.dart' show SttTokenizer;
 import 'litert_graph.dart'
-    show acceleratorFor, configureSpeechAccelerator, takeCompiledModel;
+    show
+        FixedLength,
+        acceleratorFor,
+        configureSpeechAccelerator,
+        takeCompiledModel;
 import 'log_mel_frontend.dart' show computeLogMelSpectrogram, computeNemoLogMel;
 import 'mel_filter_assets.dart' show loadMelFilterAsset;
 
@@ -77,17 +81,6 @@ const int sttDecodeBosId = 1;
 
 /// End-of-sequence token (`</s>`) — stops the greedy decode loop.
 const int sttDecodeEosId = 2;
-
-/// Pad with zeros or trim [samples] to exactly [windowSamples], per the
-/// verified recipe's fixed-window step (moonshine: the first 80000 samples
-/// = 5.000 s @ 16 kHz; zero-padded if the clip is shorter).
-Float32List padOrTrimToWindow(Float32List samples, int windowSamples) {
-  if (samples.length == windowSamples) return samples;
-  final windowed = Float32List(windowSamples);
-  final n = samples.length < windowSamples ? samples.length : windowSamples;
-  windowed.setRange(0, n, samples);
-  return windowed;
-}
 
 /// Index of the largest value in [values]. Ties keep the first (lowest
 /// index) match — a standard greedy argmax.
@@ -570,7 +563,11 @@ class SttCore {
     // Resolved before the encoder runs: a bad language code should cost a map
     // lookup, not a full mel + encoder pass first.
     final prompt = _promptFor(language);
-    final windowed = padOrTrimToWindow(samples, _profile.windowSamples);
+    // The verified recipe's fixed window (moonshine: the first 80000 samples
+    // = 5.000 s @ 16 kHz, zero-padded when the clip is shorter).
+    final windowed = FixedLength(
+      _profile.windowSamples,
+    ).pad(samples, trim: true);
     final hidden = _encode(windowed);
     try {
       final ids = switch (_profile.decodeType) {

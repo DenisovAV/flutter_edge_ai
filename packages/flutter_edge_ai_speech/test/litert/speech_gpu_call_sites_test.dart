@@ -4,8 +4,8 @@
 // their source to the rules that the GPU-options tests rely on (#747): every
 // set of compilation options gets its accelerator through
 // configureSpeechAccelerator (which adds the fp32 GPU options for
-// speech-to-text only), never through
-// a direct setOptionsHardwareAccelerators call, every compile failure is
+// speech-to-text, for Matcha's text encoder, decoder and vocoder and for
+// Inflect's fixed-length set), never through a direct setOptionsHardwareAccelerators call, every compile failure is
 // taken through takeCompiledModel, and the seq2seq decoder is runGreedyDecode
 // over a native step that only copies its output row, unlocked on every path.
 @TestOn('vm')
@@ -101,9 +101,12 @@ void main() {
     );
   });
 
-  test('only speech-to-text asks for the fp32 GPU options', () {
+  test('speech-to-text, Matcha and Inflect on the GPU ask for the fp32 GPU '
+      'options', () {
     // SttCore.load compiles the speech-to-text graph; loadLiteRtGraph compiles
-    // every text-to-speech graph, which keeps LiteRT's GPU defaults.
+    // every text-to-speech graph, which keeps LiteRT's GPU defaults unless its
+    // caller asks: TtsCore (Matcha) does for three graphs, InflectTtsCore for
+    // its fixed-length GPU set.
     expect(
       _count(
         sources['lib/src/litert/stt_core.dart']!,
@@ -115,8 +118,151 @@ void main() {
     final load = graph.substring(
       _find(graph, r'LoadedGraph loadLiteRtGraph\('),
     );
+    expect(_count(load, r'bool fp32OnGpu = false,'), 1);
     expect(
-      _count(load, r'configureSpeechAccelerator\([^;]*fp32OnGpu: false,'),
+      _count(load, r'configureSpeechAccelerator\([^;]*fp32OnGpu: fp32OnGpu,'),
+      1,
+    );
+    // Inflect's neural G2P runs on the CPU when the rest runs on the GPU: its
+    // graph has INT64 ops the Metal and Adreno GPU delegates refuse (504).
+    expect(
+      _count(
+        sources['lib/src/litert/inflect_tts_core.dart']!,
+        r'gpu \? kLiteRtHwAcceleratorCpu : accelerator,',
+      ),
+      1,
+    );
+    final callers = {
+      for (final MapEntry(:key, :value) in sources.entries)
+        if (_count(value, r'loadLiteRtGraph\([^;]*fp32OnGpu:') > 0) key,
+    };
+    expect(
+      callers,
+      unorderedEquals([
+        'lib/src/litert/inflect_tts_core.dart',
+        'lib/src/litert/tts_core.dart',
+      ]),
+    );
+    // Matcha: its text encoder, decoder and vocoder take the fp32 GPU options
+    // (at fp16 the decoder gave NaN and the vocoder drifted, macOS Metal), and
+    // its neural G2P always compiles on the CPU (INT64 ops, status 504 on
+    // Metal and Adreno).
+    final matcha = sources['lib/src/litert/tts_core.dart']!;
+    for (final file in ['textEncoderFile', 'decoderFile', 'vocoderFile']) {
+      expect(
+        _count(
+          matcha,
+          'loadLiteRtGraph\\([^;]*profile\\.$file\\),\\s*accelerator,\\s*'
+          'fp32OnGpu: true,',
+        ),
+        1,
+        reason: file,
+      );
+    }
+    expect(
+      _count(
+        matcha,
+        r'loadLiteRtGraph\([^;]*profile\.g2pFile\),\s*kLiteRtHwAcceleratorCpu,',
+      ),
+      1,
+    );
+    expect(_count(matcha, r'loadLiteRtGraph\('), 4);
+    // Each GPU graph's output is checked for NaN and infinities before it is
+    // used, by the loaded graph, which names itself and its backend: the text
+    // encoder's logw, mu and durations, each decoder step, the vocoder's wav.
+    expect(_count(matcha, r'checkFiniteOutput\('), 0);
+    // logw and the durations over the real (mask 1) slots only, mu by row
+    // over the real slots, in place.
+    expect(_count(matcha, r'_textEncoder\.checkFinite\('), 2);
+    expect(
+      _count(matcha, r'if \(input\.textMask\[t\] != 0\.0\) logw\[t\],\s*\]\);'),
+      1,
+    );
+    expect(
+      _count(matcha, r'if \(input\.textMask\[t\] != 0\.0\) w\[t\],\s*\]\);'),
+      1,
+    );
+    expect(
+      _count(
+        matcha,
+        r'_textEncoder\.checkFiniteFrames\(\s*mu,\s*rows: _nFeats,\s*'
+        r'stride: _maxText,\s*frames: realCount,',
+      ),
+      1,
+    );
+    // Each decoder step over the window's frames only, and only those frames
+    // are integrated: past them the mask is 0 and nothing reads them.
+    expect(_count(matcha, r'_decoder\.checkFinite'), 1);
+    expect(
+      _count(
+        matcha,
+        r'_decoder\.checkFiniteFrames\(\s*v,\s*rows: _nFeats,\s*'
+        r'stride: _maxMel,\s*frames: winFrames,\s*\);\s*'
+        r'for \(var f = 0; f < _nFeats; f\+\+\) \{\s*'
+        r'for \(var t = 0; t < winFrames; t\+\+\) \{\s*'
+        r'final i = f \* _maxMel \+ t;\s*x\[i\] \+= v\[i\] / _nTimesteps;',
+      ),
+      1,
+    );
+    expect(
+      _count(matcha, r'_vocoder\.checkFinite\(wav, count: numSamples\)'),
+      1,
+    );
+    // Inflect's fixed-length set: every encoder output, its durations and
+    // scales, and the decoded wav.
+    final inflect = sources['lib/src/litert/inflect_tts_core.dart']!;
+    expect(
+      _count(
+        inflect,
+        r'for \(final values in kept\) \{\s*encoder\.checkFinite\(values\);',
+      ),
+      1,
+    );
+    expect(
+      _count(
+        inflect,
+        r'checkInflectEncoderOutput\(\s*kept\[2\],\s*kept\[1\],\s*'
+        r'kept\[0\],\s*graph: encoder\.name,\s*'
+        r'backend: acceleratorName\(encoder\.accelerator\),\s*'
+        r'maxFramesPerPhoneme: _maxFramesPerPhoneme,\s*'
+        r'maxTotalFrames: _maxTotalFrames,',
+      ),
+      1,
+    );
+    // The worker speaks a clause the GPU text encoder cannot take in parts.
+    expect(
+      _count(
+        sources['lib/src/litert/tts_worker.dart']!,
+        r'inflectEncodeWithin\(\s*unit,\s*frontend\.encode,\s*'
+        r'limit: core\.maxTokenIds,',
+      ),
+      1,
+    );
+    // Its fixed-length decoder emits as many samples per frame as the core
+    // counts.
+    // checked before the first fixed-length graph compiles.
+    expect(
+      _count(
+        inflect,
+        r'length\.outputPerStep != _hop\)[^;]*;\s*\}\s*'
+        r'(//[^\n]*\n\s*)*for \(final MapEntry',
+      ),
+      1,
+    );
+    expect(_count(inflect, r'_decoder\.checkFinite\(wav\)'), 1);
+    final graphSource = sources['lib/src/litert/litert_graph.dart']!;
+    expect(
+      _count(
+        graphSource,
+        r'name: path\.split\([^;]*\.last,\s*accelerator: accelerator,',
+      ),
+      1,
+    );
+    expect(
+      _count(
+        sources['lib/src/litert/inflect_tts_core.dart']!,
+        r'loadLiteRtGraph\([^;]*fp32OnGpu: gpu,',
+      ),
       1,
     );
     final ttsLoaders = {
@@ -140,6 +286,18 @@ void main() {
       _count(
         sources['lib/src/vad/silero_vad_core.dart']!,
         r'loadLiteRtGraph\([^;]*kLiteRtHwAcceleratorCpu,',
+      ),
+      1,
+    );
+  });
+
+  test('a clip longer than the window is trimmed to it, not refused', () {
+    // SttCore.transcribe runs the first window of a longer clip, as the
+    // verified recipe does (FixedLength.pad's trim, tested on its own).
+    expect(
+      _count(
+        sources['lib/src/litert/stt_core.dart']!,
+        r'FixedLength\(\s*_profile\.windowSamples,?\s*\)\.pad\(samples, trim: true\)',
       ),
       1,
     );

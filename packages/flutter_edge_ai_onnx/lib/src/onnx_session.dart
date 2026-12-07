@@ -108,9 +108,10 @@ class OnnxSession extends InferenceModelSession {
     }
   }
 
+  /// Refuses an image or audio message ([UnsupportedError]): the session
+  /// takes text only.
   @override
-  Future<void> addQueryChunk(Message message) async {
-    _assertNotClosed();
+  void validateMessage(Message message) {
     if (message.hasImage || message.hasAudio) {
       throw UnsupportedError(
         'Image/audio input is not supported on the ONNX GenAI session (v1, '
@@ -118,6 +119,12 @@ class OnnxSession extends InferenceModelSession {
         'multimodal input.',
       );
     }
+  }
+
+  @override
+  Future<void> addQueryChunk(Message message) async {
+    _assertNotClosed();
+    validateMessage(message);
     final prompt = message.transformToChatPrompt(
       type: modelType,
       fileType: fileType,

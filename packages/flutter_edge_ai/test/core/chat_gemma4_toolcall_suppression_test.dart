@@ -21,6 +21,9 @@ class _SdkSession implements InferenceModelSession, RawSdkResponseSession {
   @override
   EngineTurn startTurn() => EngineTurn(text: getResponseAsync(), end: null);
 
+  @override
+  void validateMessage(Message message) {}
+
   _SdkSession(this.tokens, this.raw);
 
   final List<String> tokens;

@@ -12,7 +12,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, debugDefaultTargetPlatformOverride;
+    show TargetPlatform, debugDefaultTargetPlatformOverride, kIsWeb;
 import 'package:flutter_edge_ai/engine.dart'
     show ChatRequest, ChatTurnHooks, Message, ModelType, RuntimeConfig, Tool;
 import 'package:flutter_edge_ai_builtin_ai/flutter_edge_ai_builtin_ai.dart'
@@ -20,7 +20,12 @@ import 'package:flutter_edge_ai_builtin_ai/flutter_edge_ai_builtin_ai.dart'
 import 'package:flutter_edge_ai_builtin_ai/src/builtin_ai_model.dart'
     show BuiltInAiChatTurnHooks, BuiltInAiModel, resetSamplingWarnings;
 import 'package:flutter_local_ai/flutter_local_ai.dart'
-    show LocalAiModel, LocalAiTool, debugLocalAiHost;
+    show
+        LocalAiModel,
+        LocalAiTool,
+        LocalAiContextOverflowEvent,
+        LocalAiHostEvent,
+        debugLocalAiHost;
 import 'package:flutter_local_ai/testing.dart' show FakeLocalAiHost;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -51,6 +56,132 @@ void main() {
     addTearDown(model.close);
     return model;
   }
+
+  group('context overflow', () {
+    final web = BuiltInAiChatTurnHooks(web: true);
+
+    Future<void> overflow(int id) async {
+      host.emit(LocalAiContextOverflowEvent(sessionId: id));
+      await pumpEventQueue();
+    }
+
+    test(
+      'only the affected session becomes unknown and stays unknown',
+      () async {
+        final model = await newModel();
+        final first = await model.openSession();
+        final second = await model.openSession();
+        expect(web.contextWindowStart(first, coreStart: null), isNull);
+        expect(web.contextWindowStart(first, coreStart: 3), 3);
+        await overflow(host.sessions.last.id);
+        expect(web.contextWindowStart(first, coreStart: 3), 3);
+        expect(web.contextWindowStart(second, coreStart: 3), isNull);
+        expect(
+          BuiltInAiChatTurnHooks(
+            web: false,
+          ).contextWindowStart(second, coreStart: 3),
+          3,
+        );
+        await second.addQueryChunk(const Message(text: 'hi', isUser: true));
+        await second.getResponse();
+        expect(web.contextWindowStart(second, coreStart: 3), isNull);
+      },
+    );
+
+    test('an overflow stream error makes the window unknown', () async {
+      await host.dispose();
+      final errorHost = _OverflowErrorHost();
+      host = errorHost;
+      debugLocalAiHost = errorHost;
+      final model = await newModel();
+      final session = await model.openSession();
+
+      expect(web.contextWindowStart(session, coreStart: 0), 0);
+      errorHost.emitStreamError(StateError('overflow stream failed'));
+      await pumpEventQueue();
+      expect(web.contextWindowStart(session, coreStart: 0), isNull);
+    });
+
+    test('a failed close keeps overflow monitoring alive', () async {
+      final model = await newModel();
+      final session = await model.openSession();
+      host.closeSessionError = StateError('close failed');
+      await expectLater(session.close(), throwsStateError);
+      host.closeSessionError = null;
+      await overflow(host.sessions.single.id);
+      expect(web.contextWindowStart(session, coreStart: 0), isNull);
+      await session.close();
+    });
+
+    test('clearHistory replaces an overflowed session', () async {
+      final model = await newModel();
+      final chat = await model.openChat();
+      final oldId = host.sessions.single.id;
+      await overflow(oldId);
+      expect(
+        web.contextWindowStart(model.sessions.single, coreStart: 0),
+        isNull,
+      );
+      expect(chat.contextWindow.start, kIsWeb ? isNull : 0);
+      await chat.clearHistory();
+      expect(chat.contextWindow.start, 0);
+      expect(host.closedIds, contains(oldId));
+      expect(web.contextWindowStart(model.sessions.single, coreStart: 0), 0);
+      await overflow(oldId);
+      expect(web.contextWindowStart(model.sessions.single, coreStart: 0), 0);
+    });
+
+    test('overflow during replacement replay stays unknown', () async {
+      await host.dispose();
+      host = _ReplayOverflowHost();
+      debugLocalAiHost = host;
+      final model = await newModel();
+      final chat = await model.openChat();
+      await chat.clearHistory(
+        replayHistory: [const Message(text: 'replay', isUser: true)],
+      );
+      await pumpEventQueue();
+      expect(chat.contextWindow.start, kIsWeb ? isNull : 0);
+      expect(
+        web.contextWindowStart(model.sessions.single, coreStart: 0),
+        isNull,
+      );
+    });
+
+    test(
+      'a trim replaces the overflowed session with a known window',
+      () async {
+        final model = await newModel(
+          const RuntimeConfig(maxTokens: 1024, modelPath: ''),
+        );
+        host.countTokensResult = 200;
+        final chat = await model.openChat();
+        await chat.addQuery(const Message(text: 'first', isUser: true));
+        final reply = chat.generateChatResponse();
+        await pumpEventQueue();
+        host.emitDone(host.sessions.last.id, text: 'reply');
+        await reply;
+        final oldId = host.sessions.last.id;
+        await overflow(oldId);
+        expect(
+          web.contextWindowStart(model.sessions.single, coreStart: 0),
+          isNull,
+        );
+        host.countTokensResult = 600;
+        await chat.addQuery(const Message(text: 'next', isUser: true));
+        expect(host.sessions.last.id, isNot(oldId));
+        expect(host.closedIds, contains(oldId));
+        expect(chat.contextWindow.start, greaterThan(0));
+        expect(
+          web.contextWindowStart(
+            model.sessions.single,
+            coreStart: chat.contextWindow.start,
+          ),
+          chat.contextWindow.start,
+        );
+      },
+    );
+  });
 
   group('sampling', () {
     test('unset values keep flutter_local_ai\'s 0.8 / topK 1', () async {
@@ -91,7 +222,11 @@ void main() {
       }
 
       await open(TargetPlatform.windows);
-      expect(lines.where((l) => l.contains('topP is ignored')), isEmpty);
+      // A Windows platform override does not turn Chrome into native Windows.
+      expect(
+        lines.where((l) => l.contains('topP is ignored')),
+        hasLength(kIsWeb ? 1 : 0),
+      );
       await open(TargetPlatform.android);
       await open(TargetPlatform.iOS);
       expect(lines.where((l) => l.contains('topP is ignored')), hasLength(1));
@@ -248,30 +383,32 @@ void main() {
       },
     );
 
-    test('openChat reports core\'s own context window start, except on the '
-        'web, where the browser evicts by itself', () async {
-      final model = await newModel();
-      final chat = await model.openChat();
-      await chat.addQuery(const Message(text: 'hi', isUser: true));
-      expect(chat.contextWindow.start, 0);
-      expect(chat.contextWindow.messages, hasLength(1));
+    test(
+      'openChat reports core\'s own context window start before overflow',
+      () async {
+        final model = await newModel();
+        final chat = await model.openChat();
+        await chat.addQuery(const Message(text: 'hi', isUser: true));
+        expect(chat.contextWindow.start, 0);
+        expect(chat.contextWindow.messages, hasLength(1));
 
-      final session = model.sessions.single;
-      expect(
-        BuiltInAiChatTurnHooks().contextWindowStart(session, coreStart: 3),
-        3,
-      );
-      final web = BuiltInAiChatTurnHooks(web: true);
-      expect(web.contextWindowStart(session, coreStart: 3), isNull);
-      expect(web.contextWindowStart(session, coreStart: 0), isNull);
-      expect(web, isA<ChatTurnHooks>());
-      // The model hands them to every chat it opens.
-      expect(
-        // ignore: invalid_use_of_protected_member
-        model.createChatTurnHooks(model.resolveChatRequest(ChatRequest())),
-        isA<BuiltInAiChatTurnHooks>(),
-      );
-    });
+        final session = model.sessions.single;
+        expect(
+          BuiltInAiChatTurnHooks().contextWindowStart(session, coreStart: 3),
+          3,
+        );
+        final web = BuiltInAiChatTurnHooks(web: true);
+        expect(web.contextWindowStart(session, coreStart: 3), 3);
+        expect(web.contextWindowStart(session, coreStart: 0), 0);
+        expect(web, isA<ChatTurnHooks>());
+        // The model hands them to every chat it opens.
+        expect(
+          // ignore: invalid_use_of_protected_member
+          model.createChatTurnHooks(model.resolveChatRequest(ChatRequest())),
+          isA<BuiltInAiChatTurnHooks>(),
+        );
+      },
+    );
 
     test('openChat refuses audio, as createChat does', () async {
       final model = await newModel();
@@ -433,4 +570,30 @@ void main() {
       expect(notified, isTrue);
     });
   });
+}
+
+class _OverflowErrorHost extends FakeLocalAiHost {
+  final _stream = StreamController<LocalAiHostEvent>.broadcast();
+
+  @override
+  Stream<LocalAiHostEvent> get events => _stream.stream;
+
+  void emitStreamError(Object error) => _stream.addError(error);
+
+  @override
+  Future<void> dispose() async {
+    await _stream.close();
+    await super.dispose();
+  }
+}
+
+class _ReplayOverflowHost extends FakeLocalAiHost {
+  @override
+  Future<void> addQueryChunk({
+    required int sessionId,
+    required String text,
+  }) async {
+    await super.addQueryChunk(sessionId: sessionId, text: text);
+    emit(LocalAiContextOverflowEvent(sessionId: sessionId));
+  }
 }

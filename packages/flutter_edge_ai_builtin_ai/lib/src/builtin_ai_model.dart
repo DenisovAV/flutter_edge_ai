@@ -524,13 +524,13 @@ class BuiltInAiModel extends InferenceModel with CloseNotifier {
   }
 }
 
-/// The chat hooks of a built-in AI model: core's own, except that on the web
-/// the window start is unknown. The browser's Prompt API (Chrome, Edge)
-/// evicts a full session's oldest user and assistant pairs by itself and
-/// fires `contextoverflow`, which `flutter_local_ai` does not forward, so
-/// core cannot tell what the model still holds. Elsewhere core's own value
-/// is right: Apple Foundation Models and ML Kit report an overflow as an
-/// error and never evict, and Windows (Phi Silica) keeps core's value too.
+/// The chat hooks of a built-in AI model: core's own until a web session
+/// reports context overflow. The browser's Prompt API (Chrome, Edge) evicts
+/// oldest turns itself; flutter_local_ai forwards that notification but not
+/// the exact retained message boundary. The start stays unknown for the rest
+/// of that session, including after successful turns. A trim or clear opens
+/// a new session whose start is known unless it also overflows.
+/// Off the web core's own value is preserved.
 /// After a refused turn the platform may still hold that prompt, which core
 /// has taken back.
 final class BuiltInAiChatTurnHooks extends ChatTurnHooks {
@@ -544,5 +544,7 @@ final class BuiltInAiChatTurnHooks extends ChatTurnHooks {
   int? contextWindowStart(
     InferenceModelSession session, {
     required int? coreStart,
-  }) => web ? null : coreStart;
+  }) => web && (session is! BuiltInAiSession || session.hasContextOverflowed)
+      ? null
+      : coreStart;
 }

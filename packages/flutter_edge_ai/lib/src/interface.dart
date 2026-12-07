@@ -600,6 +600,29 @@ abstract class InferenceModel {
     String? systemInstruction,
     int? maxOutputTokens, // Cap GENERATED tokens (see createSession)
   }) async {
+    // The chat and its session take the media the engine resolves, as on
+    // openChat; the rest of the legacy lane keeps its own defaults, so only
+    // the two media fields are read from the resolved request.
+    final media = resolveChatRequest(
+      ChatRequest(
+        temperature: temperature,
+        randomSeed: randomSeed,
+        topK: topK,
+        topP: topP,
+        tokenBuffer: tokenBuffer,
+        loraPath: loraPath,
+        supportImage: supportImage,
+        supportAudio: supportAudio,
+        tools: tools,
+        supportsFunctionCalls: supportsFunctionCalls,
+        enableThinking: enableThinking,
+        modelType: modelType,
+        toolChoice: toolChoice,
+        maxFunctionBufferLength: maxFunctionBufferLength,
+        systemInstruction: systemInstruction,
+        maxOutputTokens: maxOutputTokens,
+      ),
+    );
     chat = InferenceChat(
       sessionCreator: () => createSession(
         temperature: temperature,
@@ -607,8 +630,8 @@ abstract class InferenceModel {
         topK: topK,
         topP: topP,
         loraPath: loraPath,
-        enableVisionModality: supportImage ?? false,
-        enableAudioModality: supportAudio ?? false,
+        enableVisionModality: media.supportImage,
+        enableAudioModality: media.supportAudio,
         systemInstruction: systemInstruction,
         enableThinking: enableThinking,
         // Load-bearing, and it was missing: for a format whose
@@ -625,8 +648,8 @@ abstract class InferenceModel {
       ),
       maxTokens: maxTokens,
       tokenBuffer: tokenBuffer,
-      supportImage: supportImage ?? false,
-      supportAudio: supportAudio ?? false,
+      supportImage: media.supportImage,
+      supportAudio: media.supportAudio,
       supportsFunctionCalls: supportsFunctionCalls ?? false,
       maxFunctionBufferLength:
           maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,
@@ -655,6 +678,12 @@ abstract class InferenceModel {
   ///
   /// An unset value is filled from the model by [resolveChatRequest], so a
   /// model whose type is not Gemma gets its own parsers here too.
+  ///
+  /// [supportImage] / [supportAudio] ask for images, audio; the chat's own
+  /// [InferenceChat.supportImage] / [InferenceChat.supportAudio] report what
+  /// its session takes, which the engine decides in [resolveChatRequest]
+  /// (on a `.litertlm` model, for one, false where the model loaded no such
+  /// encoder, whatever was asked).
   ///
   /// [responseFormat] — what every reply must be, as on [openSession]: every
   /// session of the chat, its rebuilt ones too, is opened with it. A reply
@@ -772,6 +801,11 @@ abstract class InferenceModel {
   /// rules; throw [ArgumentError] for a request it cannot serve. Default:
   /// core's rules (modelType [ModelType.gemmaIt], no image or audio,
   /// supportsFunctionCalls false, [defaultMaxFunctionBufferLength]).
+  ///
+  /// The resolved image and audio support are what the chat and its session
+  /// take: [InferenceChat.supportImage] / [InferenceChat.supportAudio]
+  /// report them. Core's legacy [createChat] calls this too, with its own
+  /// arguments, and reads only those two.
   @protected
   ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
       resolveChatRequestDefaults(request);
@@ -948,6 +982,12 @@ Future<String?> readDecisionSectionOf(InferenceModel model) =>
 Future<OptionScorer> openOptionScorerOf(InferenceModel model) =>
     model.openOptionScorer();
 
+/// [InferenceModelSession.validateMessage], for core's chat and structured
+/// session, which live in other libraries.
+@internal
+void validateMessageOf(InferenceModelSession session, Message message) =>
+    session.validateMessage(message);
+
 /// Session metrics containing token usage and performance statistics.
 class SessionMetrics {
   SessionMetrics({
@@ -1011,6 +1051,26 @@ abstract class InferenceModelSession {
   Stream<String> getResponseAsync();
 
   Future<int> sizeInTokens(String text);
+
+  /// Throws when this session cannot take [message], and returns when it
+  /// can. The default takes every message.
+  ///
+  /// [InferenceChat] calls it first, before it changes anything for the
+  /// message (a trim of the oldest history, the tools prompt sent ahead of
+  /// it), so a message the session refuses leaves the chat as it was. A
+  /// session that refuses messages (an image for a model loaded without its
+  /// vision encoder) overrides it with that check and calls it from its own
+  /// [addQueryChunk] too, before anything is staged, so a caller of the
+  /// session gets the same error there. Check the message against what the
+  /// session was opened with, never stage it and never depend on per-turn
+  /// state: a failure while staging (an image the runtime cannot decode) is
+  /// the engine's error, not a refusal, and whether the session is still
+  /// open is [addQueryChunk]'s to check.
+  ///
+  /// `implements` does not inherit the default body, so such an
+  /// implementation has to declare it.
+  @protected
+  void validateMessage(Message message) {}
 
   Future<void> addQueryChunk(Message message);
 

@@ -10,7 +10,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai_speech/src/litert/litert_graph.dart'
-    show F32Input, GraphInput, I32Input;
+    show F32Input, GraphInput, I32Input, checkFiniteFramesOf, checkFiniteOutput;
+import 'package:litertlm_dart/litert_bindings.dart'
+    show kLiteRtHwAcceleratorCpu, kLiteRtHwAcceleratorGpu;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -44,6 +46,137 @@ void main() {
         [1, 4],
         [1, 1],
       ]);
+    });
+  });
+
+  group('checkFiniteOutput', () {
+    test('passes finite values', () {
+      checkFiniteOutput(
+        Float32List.fromList([0, -1.5, 3e38]),
+        graph: 'decoder.tflite',
+        accelerator: kLiteRtHwAcceleratorGpu,
+      );
+    });
+
+    test('names the graph and the GPU, and points to the CPU', () {
+      for (final bad in [
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
+      ]) {
+        expect(
+          () => checkFiniteOutput(
+            Float32List.fromList([1, bad]),
+            graph: 'matcha_decoder_fp16.tflite',
+            accelerator: kLiteRtHwAcceleratorGpu,
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('matcha_decoder_fp16.tflite'),
+                contains('gpu'),
+                contains('PreferredBackend.cpu'),
+              ),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('on the CPU it names the CPU without pointing to it', () {
+      expect(
+        () => checkFiniteOutput(
+          Float32List.fromList([double.nan]),
+          graph: 'g',
+          accelerator: kLiteRtHwAcceleratorCpu,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('cpu'), isNot(contains('PreferredBackend.cpu'))),
+          ),
+        ),
+      );
+    });
+
+    test('checks only the first count values', () {
+      checkFiniteOutput(
+        Float32List.fromList([1, double.nan]),
+        graph: 'g',
+        accelerator: kLiteRtHwAcceleratorGpu,
+        count: 1,
+      );
+    });
+  });
+
+  group('checkFiniteFramesOf', () {
+    // Two rows of stride 4, three real frames each: the last column is
+    // padding.
+    Float32List rows(double pad, {double? at, int index = 0}) {
+      final v = Float32List.fromList([1, 2, 3, pad, 4, 5, 6, pad]);
+      if (at != null) v[index] = at;
+      return v;
+    }
+
+    void check(Float32List v) => checkFiniteFramesOf(
+      v,
+      graph: 'g.tflite',
+      accelerator: kLiteRtHwAcceleratorGpu,
+      rows: 2,
+      stride: 4,
+      frames: 3,
+    );
+
+    test('refuses frames that do not fit the layout', () {
+      for (final (frames, stride) in [(5, 4), (-1, 4), (3, 5)]) {
+        expect(
+          () => checkFiniteFramesOf(
+            rows(0),
+            graph: 'g',
+            accelerator: kLiteRtHwAcceleratorGpu,
+            rows: 2,
+            stride: stride,
+            frames: frames,
+          ),
+          throwsArgumentError,
+          reason: '$frames/$stride',
+        );
+      }
+    });
+
+    test('ignores the columns past the real frames', () {
+      check(rows(double.nan));
+      check(rows(double.infinity));
+    });
+
+    test('names the row and the frame of a non-finite value', () {
+      expect(
+        () => check(rows(0, at: double.nan, index: 6)),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('g.tflite'),
+              contains('row 1, frame 2'),
+              contains('PreferredBackend.cpu'),
+            ),
+          ),
+        ),
+      );
+      expect(
+        () => check(rows(0, at: double.negativeInfinity, index: 0)),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('row 0, frame 0'),
+          ),
+        ),
+      );
     });
   });
 }

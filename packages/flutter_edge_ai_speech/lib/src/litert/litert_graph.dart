@@ -31,6 +31,8 @@ import 'package:meta/meta.dart' show visibleForTesting;
 // (not the `if (dart.library.ffi)` barrel) is correct in a native-only file.
 import 'package:litertlm_dart/litert_bindings.dart';
 
+export 'fixed_length.dart';
+
 /// Maps the public [PreferredBackend] to the LiteRT hardware-accelerator
 /// constant. Shared by every speech core (`SttCore`, `TtsCore`,
 /// `Qwen3TtsCore`, `InflectTtsCore`) — they used to carry identical private
@@ -45,7 +47,8 @@ int acceleratorFor(PreferredBackend? backend) => switch (backend) {
 const int liteRtDelegatePrecisionFp32 = 2;
 
 /// The `gpu_options` payload every speech-to-text graph is compiled with on
-/// the GPU. Text-to-speech graphs get none ([configureSpeechAccelerator]).
+/// the GPU, and Matcha's text encoder, decoder and vocoder and Inflect's
+/// fixed-length graphs; Qwen3's graphs get none ([configureSpeechAccelerator]).
 ///
 /// fp32. With no options (the accelerator's default, fp16) moonshine-tiny f32
 /// returned NaN logits at its first decode step on a Galaxy S23 (Adreno 740);
@@ -59,8 +62,14 @@ const int liteRtDelegatePrecisionFp32 = 2;
 /// system during its load at the default and at fp32; with fp16, madvise and
 /// GPU weight conversion it loaded and returned NaN at its first frame.
 /// Google's ASR sample (`litert-samples`, speech_recognition) forces fp32 on
-/// the GPU for every model it ships. Measured on Adreno 740 only; Metal,
-/// WebGPU and Mali are not.
+/// the GPU for every model it ships. For speech-to-text measured on Adreno 740
+/// only; for Inflect on macOS Metal, where fp16 compute drifted to corr 0.996
+/// against the same graphs on the CPU and this payload gave the CPU's audio
+/// (corr 1.00000); for Matcha on macOS Metal, where at fp16 its decoder gave
+/// NaN and with this payload its audio matched the CPU's (corr 1.00000), and
+/// with this payload on Adreno 610, Adreno 830 and Mali-G715 (the CPU's
+/// audio, correlation 1.0000). The fp16-against-fp32 comparison was not run on
+/// Mali, WebGPU or the iPhone's Metal.
 ///
 /// No `enable_constant_tensors_sharing`: moonshine-tiny f32 aborted the process
 /// inside the accelerator (`EMBEDDING_LOOKUP: Unsupported external weights
@@ -148,6 +157,62 @@ String acceleratorName(int accelerator) => switch (accelerator) {
   _ => 'accelerator $accelerator',
 };
 
+/// Throws [StateError] when one of the first [count] of [values] (all of them
+/// when null) is a NaN or an infinity: [graph]'s output on [accelerator] is
+/// not usable, and on the GPU the message points to the CPU. A wrong GPU
+/// precision or kernel shows up this way (#747: NaN logits at fp16 on Adreno
+/// 740), and turned into audio it would fail later with an error that names
+/// neither.
+void checkFiniteOutput(
+  List<double> values, {
+  required String graph,
+  required int accelerator,
+  int? count,
+}) {
+  final n = count ?? values.length;
+  for (var i = 0; i < n; i++) {
+    if (!values[i].isFinite) {
+      throw StateError(
+        '$graph returned ${values[i]} at $i on the '
+        '${acceleratorName(accelerator)}, so its output is not usable'
+        '${accelerator == kLiteRtHwAcceleratorGpu ? '; use PreferredBackend.cpu' : ''}',
+      );
+    }
+  }
+}
+
+/// Like [checkFiniteOutput], over the first [frames] columns of each of [rows] rows
+/// of [values], laid out row-major with [stride] values per row: a
+/// `[rows, stride]` output of which only [frames] steps are real. Reads in
+/// place and names the row and the frame.
+void checkFiniteFramesOf(
+  List<double> values, {
+  required String graph,
+  required int accelerator,
+  required int rows,
+  required int stride,
+  required int frames,
+}) {
+  if (frames < 0 || frames > stride || rows * stride > values.length) {
+    throw ArgumentError(
+      '$frames frames of $rows rows of stride $stride do not fit in '
+      '${values.length} values',
+    );
+  }
+  for (var r = 0; r < rows; r++) {
+    for (var t = 0; t < frames; t++) {
+      final value = values[r * stride + t];
+      if (!value.isFinite) {
+        throw StateError(
+          '$graph returned $value at row $r, frame $t on the '
+          '${acceleratorName(accelerator)}, so its output is not usable'
+          '${accelerator == kLiteRtHwAcceleratorGpu ? '; use PreferredBackend.cpu' : ''}',
+        );
+      }
+    }
+  }
+}
+
 /// The error of a failed `LiteRtCreateCompiledModel`: the file at [path], the
 /// accelerator it was compiled for and LiteRT's status.
 String compiledModelFailureMessage(String path, int accelerator, int status) =>
@@ -188,8 +253,9 @@ LiteRtCompiledModel takeCompiledModel(
 
 /// Sets [accelerator] on [options] and, when [fp32OnGpu] is true and it is the
 /// GPU, the speech-to-text GPU options ([sttGpuOptionsToml]). Every speech core
-/// compiles through this: speech-to-text passes true, text-to-speech false,
-/// which leaves its graphs at LiteRT's defaults, as before #747. [context]
+/// compiles through this: speech-to-text, Matcha's three GPU graphs and
+/// Inflect's fixed-length graphs pass true; Qwen3's graphs and the VAD pass
+/// false, which leaves them at LiteRT's defaults, as before #747. [context]
 /// names the graph in an error.
 void configureSpeechAccelerator(
   LiteRtBindings bindings,
@@ -235,6 +301,56 @@ void configureSpeechAcceleratorWith(
   }
 }
 
+/// Reads one input tensor's full shape via the index-based
+/// `getInputTensorLayout` accessor — the only per-tensor introspection the
+/// bound LiteRT C API offers (see `TalkerLayout`'s file header for the same
+/// caveat re: no name-based or bulk-input accessor). Shared by the speech
+/// cores (Qwen3's talker/MTP/codec, Inflect's fixed-length graphs).
+List<int> readInputShape(
+  LiteRtBindings bindings,
+  LiteRtCompiledModel graph,
+  int signatureIndex,
+  int inputIndex,
+  String label,
+) {
+  final layout = LiteRtLayoutView.calloc();
+  try {
+    bindings
+        .getInputTensorLayout(graph, signatureIndex, inputIndex, layout.pointer)
+        .check(
+          'LiteRtGetCompiledModelInputTensorLayout($label, '
+          'sig=$signatureIndex, in=$inputIndex)',
+        );
+    return [for (var i = 0; i < layout.rank; i++) layout.dimension(i)];
+  } finally {
+    layout.free();
+  }
+}
+
+/// Throws [StateError] unless [graph]'s inputs `0..n-1` of signature 0 have
+/// the shapes [expected], in order: a fixed-length graph is fed by position,
+/// so a file exported with other lengths or another input order would
+/// otherwise fail at its first run or compute on swapped inputs. [path] names
+/// the file.
+void checkInputShapes(
+  LiteRtBindings bindings,
+  LiteRtCompiledModel graph,
+  String path,
+  List<List<int>> expected,
+) {
+  for (var i = 0; i < expected.length; i++) {
+    final actual = readInputShape(bindings, graph, 0, i, path);
+    if (actual.length != expected[i].length ||
+        [
+          for (var d = 0; d < actual.length; d++) actual[d] == expected[i][d],
+        ].contains(false)) {
+      throw StateError(
+        '$path: input $i has shape $actual, expected ${expected[i]}',
+      );
+    }
+  }
+}
+
 /// Resolves [file] from the bundle's filename -> on-disk-path map, failing
 /// loud (named by [owner], e.g. `'TtsCore'`) when the bundle doesn't carry
 /// it. Shared by the TTS cores — they used to carry per-class private
@@ -267,10 +383,45 @@ void destroyGraphs(LiteRtBindings bindings, Iterable<LoadedGraph> graphs) {
 /// together by the owner's dispose or by [loadLiteRtGraph]'s caller's
 /// partial-failure cleanup. Was `TtsCore`'s private `_LoadedGraph`.
 class LoadedGraph {
-  LoadedGraph(this.model, this.options, this.compiledModel);
+  LoadedGraph(
+    this.model,
+    this.options,
+    this.compiledModel, {
+    required this.name,
+    required this.accelerator,
+  });
   final LiteRtModel model;
   final LiteRtOptions options;
   final LiteRtCompiledModel compiledModel;
+
+  /// The graph's file name, as errors name it.
+  final String name;
+
+  /// The accelerator the graph was compiled for.
+  final int accelerator;
+
+  /// [checkFiniteOutput] on this graph's output [values].
+  void checkFinite(List<double> values, {int? count}) => checkFiniteOutput(
+    values,
+    graph: name,
+    accelerator: accelerator,
+    count: count,
+  );
+
+  /// [checkFiniteFramesOf] on this graph's output [values].
+  void checkFiniteFrames(
+    List<double> values, {
+    required int rows,
+    required int stride,
+    required int frames,
+  }) => checkFiniteFramesOf(
+    values,
+    graph: name,
+    accelerator: accelerator,
+    rows: rows,
+    stride: stride,
+    frames: frames,
+  );
 }
 
 /// Loads + compiles one `.tflite` graph at [path], mirroring the
@@ -280,12 +431,17 @@ class LoadedGraph {
 /// whatever handles it already created for THIS graph before rethrowing;
 /// the caller is responsible for freeing any earlier, already-succeeded
 /// graphs + the shared environment. Was `TtsCore`'s private `_loadGraph`.
+///
+/// Text-to-speech graphs keep LiteRT's GPU defaults unless [fp32OnGpu] asks
+/// for the fp32 GPU options ([sttGpuOptionsToml]); Matcha's text encoder,
+/// decoder and vocoder and Inflect's static GPU graphs do.
 LoadedGraph loadLiteRtGraph(
   LiteRtBindings bindings,
   LiteRtEnvironment environment,
   String path,
-  int accelerator,
-) {
+  int accelerator, {
+  bool fp32OnGpu = false,
+}) {
   LiteRtModel? model;
   LiteRtOptions? options;
   LiteRtCompiledModel? compiled;
@@ -306,14 +462,14 @@ LoadedGraph loadLiteRtGraph(
     bindings.createOptions(optsPtr).check('LiteRtCreateOptions($path)');
     options = optsPtr.value;
     calloc.free(optsPtr);
-    // Text-to-speech graphs only (TtsCore, InflectTtsCore, Qwen3TtsCore): they
-    // keep LiteRT's GPU defaults. SttCore.load compiles its own.
+    // Text-to-speech graphs (TtsCore, InflectTtsCore, Qwen3TtsCore) and the
+    // VAD. SttCore.load compiles its own.
     configureSpeechAccelerator(
       bindings,
       options,
       accelerator,
       context: path,
-      fp32OnGpu: false,
+      fp32OnGpu: fp32OnGpu,
     );
 
     final compiledPtr = calloc<LiteRtCompiledModel>();
@@ -330,7 +486,13 @@ LoadedGraph loadLiteRtGraph(
       accelerator: accelerator,
     );
 
-    return LoadedGraph(model, options, compiled);
+    return LoadedGraph(
+      model,
+      options,
+      compiled,
+      name: path.split(RegExp(r'[/\\]')).last,
+      accelerator: accelerator,
+    );
   } catch (_) {
     if (compiled != null) bindings.destroyCompiledModel(compiled);
     if (options != null) bindings.destroyOptions(options);

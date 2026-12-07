@@ -175,4 +175,33 @@ void main() {
     expect(handle.sent.single.images, [_jpeg]);
     await s.close();
   });
+
+  test('a chat asks the session first: a refused image leaves no tools '
+      'prompt behind it', () async {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+    final chat = InferenceChat(
+      sessionCreator: () async => session(),
+      maxTokens: 4096,
+      supportsFunctionCalls: true,
+      tools: const [tool],
+      // Core writes the tools prompt for this model.
+      modelType: ModelType.gemmaIt,
+      fileType: ModelFileType.litertlm,
+    );
+    await chat.initSession();
+    final prompt = chat.createToolsPrompt();
+    await expectLater(
+      chat.addQuery(
+        Message.withImage(text: 'Hidden', imageBytes: _jpeg, isUser: true),
+      ),
+      _refused('supportImage'),
+    );
+    expect(chat.currentTokens, 0);
+    await chat.addQuery(const Message(text: 'Hello', isUser: true));
+    await chat.generateChatResponse();
+    final sent = handle.sent.single.text;
+    expect(prompt.allMatches(sent), hasLength(1));
+    expect(sent, isNot(contains('Hidden')));
+    await chat.close();
+  });
 }

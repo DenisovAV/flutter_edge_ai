@@ -1,5 +1,23 @@
 # Migration guide
 
+## flutter_edge_ai (next minor): a chat reports the media its session takes
+
+**`InferenceChat.supportImage`, `supportAudio` and `supportsImages` report
+what the chat's session takes**, not only what the chat was opened with. A
+chat opened with `supportImage: true` on a `.litertlm` model loaded without
+its vision encoder (or from a bundle that has none) now reads `false`; a
+MediaPipe web chat reads the model's own flags, which are what its session
+goes by, even when it was opened with `false`. Code that shows an image or
+audio control from these flags shows it only where a message with that
+medium is taken; code that needs what it asked for should keep its own copy.
+
+**Engine authors:** the image and audio support your `resolveChatRequest`
+returns are what the chat reports and what its session is opened with. Core's
+legacy `createChat` now calls it too, with its own arguments, and reads only
+those two fields from it; a request it refuses throws from `createChat` as
+from `openChat`. An engine that overrides `createChat` sets the
+chat's flags itself and should apply the same rule.
+
 ## flutter_edge_ai (next minor): nullable `EmbedderVariant.maxInputTokens`
 
 **`EmbedderVariant.maxInputTokens` is `int?`.** An image-only embedder has no
@@ -285,7 +303,9 @@ throw when a format is passed.
 A class that `implements InferenceModelSession` declares `startTurn()`,
 returning an `EngineTurn` (from `package:flutter_edge_ai/engine.dart`):
 `EngineTurn(text: getResponseAsync(), end: null)` when it cannot say how a
-turn ended. A class that `extends InferenceModelSession` inherits that.
+turn ended, and `validateMessage(Message message)`, empty when the session
+takes every message. A class that `extends InferenceModelSession` inherits
+both.
 
 ### Chat turns
 

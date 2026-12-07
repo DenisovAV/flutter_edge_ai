@@ -202,9 +202,24 @@ class WebModelSession extends InferenceModelSession {
   @override
   Future<int> sizeInTokens(String text) => _backend.sizeInTokens(text);
 
+  /// Refuses a user message with an image without [supportImage] or audio
+  /// without [supportAudio] ([ArgumentError]). A reply of the model that the
+  /// chat replays is taken as text.
+  @override
+  void validateMessage(Message message) {
+    if (!message.isUser) return;
+    if (message.hasImage && !supportImage) {
+      throw ArgumentError('This model does not support images');
+    }
+    if (message.hasAudio && message.audioBytes != null && !supportAudio) {
+      throw ArgumentError('This model does not support audio');
+    }
+  }
+
   @override
   Future<void> addQueryChunk(Message message) async {
     _requireOpen();
+    validateMessage(message);
     if (kDebugMode) {
       edgeAiLog(
         'WebModelSession.addQueryChunk() - isUser: ${message.isUser}, '
@@ -241,9 +256,6 @@ class WebModelSession extends InferenceModelSession {
     final parts = <PromptPart>[];
     // Image parts first, then audio, then text last.
     if (message.hasImage) {
-      if (!supportImage) {
-        throw ArgumentError('This model does not support images');
-      }
       final images = message.images.isNotEmpty
           ? message.images
           : (message.imageBytes != null
@@ -254,9 +266,6 @@ class WebModelSession extends InferenceModelSession {
       }
     }
     if (message.hasAudio && message.audioBytes != null) {
-      if (!supportAudio) {
-        throw ArgumentError('This model does not support audio');
-      }
       parts.add(AudioPromptPart(message.audioBytes!));
     }
     // Text last, so a multimodal turn keeps its image/audio context first.

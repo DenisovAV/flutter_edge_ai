@@ -60,6 +60,7 @@ import '../qwen3/qwen3_tts_core.dart';
 import '../tts/inflect_text_frontend.dart';
 import '../tts/tts_text_frontend.dart';
 import '../tts/tts_text_normalizer.dart';
+import 'inflect_graph_plan.dart' show inflectEncodeWithin;
 import 'inflect_tts_core.dart';
 import 'tts_chunk.dart';
 import 'tts_core.dart';
@@ -692,8 +693,10 @@ final class _MatchaEngine implements TtsWorkerEngine {
 /// clauses, phonemizing (dictionary + neural OOV), synthesizing per clause,
 /// and splicing with a short inter-clause silence — the same shape as
 /// [_MatchaEngine] minus the CFM-seed (Inflect's noise is a fixed-seed
-/// Gaussian inside `InflectTtsCore.synthesize`) and minus `encodeChunks` (the
-/// encoder/decoder are dynamic-length, no MAX_MEL cap to chunk under).
+/// Gaussian inside `InflectTtsCore.synthesize`) and minus `encodeChunks`: on
+/// the CPU the pair takes any length; on the GPU a clause longer than the
+/// fixed-length encoder takes is spoken in parts (`inflectEncodeWithin`) and
+/// the core decodes in fixed-length chunks.
 final class _InflectEngine implements TtsWorkerEngine {
   _InflectEngine(this._profile, this._artifactPaths, this._backend);
 
@@ -738,9 +741,24 @@ final class _InflectEngine implements TtsWorkerEngine {
     final units = clauses.isEmpty ? <String>[text] : clauses;
     final segs = <Uint8List>[];
     for (final unit in units) {
-      final ids = frontend.encode(unit);
-      if (ids.isEmpty) continue; // non-speech clause → no audio.
-      segs.add(core.synthesize(ids));
+      // On the GPU a clause longer than the text encoder takes is spoken in
+      // parts split at word boundaries, joined without a pause.
+      final parts = [
+        for (final ids in inflectEncodeWithin(
+          unit,
+          frontend.encode,
+          limit: core.maxTokenIds,
+        ))
+          if (ids.isNotEmpty) core.synthesize(ids), // non-speech → no audio
+      ];
+      if (parts.isEmpty) continue;
+      if (parts.length == 1) {
+        segs.add(parts.single);
+      } else {
+        final joined = BytesBuilder(copy: false);
+        parts.forEach(joined.add);
+        segs.add(joined.takeBytes());
+      }
     }
     return segs.isEmpty
         ? Uint8List(0)

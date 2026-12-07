@@ -132,6 +132,66 @@ WebModelSession _session(
 const _user = Message(text: 'Name a yellow fruit.', isUser: true);
 
 void main() {
+  test('without supportImage or supportAudio a user message with that '
+      'medium is refused by the session itself', () async {
+    final b = FakeBackend(['ok']);
+    final s = _session(b);
+    await expectLater(
+      s.addQueryChunk(
+        Message.withImage(
+          text: 'look',
+          imageBytes: Uint8List.fromList([1]),
+          isUser: true,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      s.addQueryChunk(
+        Message.withAudio(
+          text: 'listen',
+          audioBytes: Uint8List.fromList([1]),
+          isUser: true,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    await s.addQueryChunk(const Message(text: 'hi', isUser: true));
+    await s.getResponse();
+    expect(b.prompts.single.whereType<TextPromptPart>(), hasLength(1));
+    expect(_text(b.prompts.single), isNot(contains('look')));
+    await s.close();
+  });
+
+  test('a chat asks the session first: a refused image leaves no tools '
+      'prompt behind it', () async {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+    final b = FakeBackend(['ok']);
+    final chat = InferenceChat(
+      sessionCreator: () async => _session(b),
+      maxTokens: 4096,
+      supportsFunctionCalls: true,
+      tools: const [tool],
+    );
+    await chat.initSession();
+    final prompt = chat.createToolsPrompt();
+    await expectLater(
+      chat.addQuery(
+        Message.withImage(
+          text: 'look',
+          imageBytes: Uint8List.fromList([1]),
+          isUser: true,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    expect(chat.currentTokens, 0);
+    await chat.addQuery(const Message(text: 'hi', isUser: true));
+    await chat.generateChatResponse();
+    expect(prompt.allMatches(_text(b.prompts.single)), hasLength(1));
+    await chat.close();
+  });
+
   test('getResponse: turn 2 is sent the reply of turn 1', () async {
     final b = FakeBackend(['Banana.', 'Banana.']);
     final s = _session(b);

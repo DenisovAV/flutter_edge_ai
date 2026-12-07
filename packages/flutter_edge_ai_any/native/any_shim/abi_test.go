@@ -3,8 +3,10 @@ package main
 import (
 	"os"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -18,8 +20,8 @@ func readHeader(t *testing.T) string {
 }
 
 func TestAbiVersionMatchesHeader(t *testing.T) {
-	if abiVersion != 2 {
-		t.Fatalf("abiVersion %d: this test file is written for ABI 2", abiVersion)
+	if abiVersion != 5 {
+		t.Fatalf("abiVersion %d: this test file is written for ABI 5", abiVersion)
 	}
 	m := regexp.MustCompile(`#define ANY_SHIM_ABI_VERSION (\d+)`).FindStringSubmatch(readHeader(t))
 	if m == nil {
@@ -27,6 +29,93 @@ func TestAbiVersionMatchesHeader(t *testing.T) {
 	}
 	if m[1] != strconv.Itoa(abiVersion) {
 		t.Fatalf("header ABI %s, Go abiVersion %d", m[1], abiVersion)
+	}
+}
+
+// any_shim_version() names the ABI (5, native-any-v0.8.3) and the tree's
+// shimVersion: the SDK version, a letter per later build, and -dev between
+// releases (0.8.3, 0.8.3-a, 0.8.3-a-dev), so moving to -dev after a release
+// does not touch this test.
+func TestVersionInfoNamesAbiAndTag(t *testing.T) {
+	v := versionInfo()
+	if v["abi"] != 5 || v["shim"] != shimVersion {
+		t.Fatalf("version: abi %v shim %v, want 5 and %s", v["abi"], v["shim"], shimVersion)
+	}
+	if !regexp.MustCompile(`^\d+\.\d+\.\d+(-[a-z])?(-dev)?$`).MatchString(shimVersion) {
+		t.Fatalf("shimVersion %q is not <sdk version>[-<letter>][-dev]", shimVersion)
+	}
+	// The version names the SDK the library is built on (go.mod), with the
+	// rules release.py's go_mod_sdk applies: comments are not read, no
+	// replace at all, one plain requirement of the SDK.
+	raw, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var code []string
+	for _, l := range strings.Split(string(raw), "\n") {
+		code = append(code, strings.SplitN(l, "//", 2)[0])
+	}
+	for _, l := range code {
+		if regexp.MustCompile(`^\s*replace\b`).MatchString(l) || strings.Contains(l, "=>") {
+			t.Fatalf("go.mod has a replace (%q): the version would name another source", strings.TrimSpace(l))
+		}
+	}
+	// Versions come from require directives only (single-line or block,
+	// any space after require; exclude, retract, ... not read), as
+	// release.py's go_mod_directives.
+	required := map[string][]string{}
+	inBlock := false
+	for _, l := range code {
+		l = strings.TrimSpace(l)
+		var req string
+		switch {
+		case inBlock && l == ")":
+			inBlock = false
+			continue
+		case inBlock:
+			req = l
+		case regexp.MustCompile(`^require\s*\($`).MatchString(l):
+			inBlock = true
+			continue
+		case regexp.MustCompile(`^require\s`).MatchString(l):
+			req = strings.TrimSpace(l[len("require"):])
+		default:
+			continue
+		}
+		if f := strings.Fields(req); len(f) == 2 && strings.HasPrefix(f[1], "v") {
+			required[f[0]] = append(required[f[0]], f[1])
+		}
+	}
+	given := required["github.com/anyproto/any-sync-sdk"]
+	re := regexp.MustCompile(`^v(\d+\.\d+\.\d+)$`)
+	if len(given) != 1 || !re.MatchString(given[0]) {
+		t.Fatalf("go.mod's any-sync-sdk requirement is not one plain vX.Y.Z release: %q", given)
+	}
+	sdk := re.FindStringSubmatch(given[0])[1]
+	if shimVersion != sdk && !strings.HasPrefix(shimVersion, sdk+"-") {
+		t.Fatalf("shimVersion %q is not built on any-sync-sdk v%s (go.mod): it starts with the SDK version", shimVersion, sdk)
+	}
+	// And what the build itself recorded: each reported module at the
+	// version go.mod requires, each required exactly once (a go.work `use`
+	// shows as (devel), a replace adds " => ..."), and no dependency
+	// replaced at all, as release.py checks every library's `go version -m`.
+	mods, _ := v["modules"].(map[string]string)
+	for _, m := range []string{"github.com/anyproto/any-sync-sdk", "github.com/anyproto/any-sync", "github.com/anyproto/any-store/v2"} {
+		if len(required[m]) != 1 {
+			t.Fatalf("go.mod does not require %s exactly once: %q", m, required[m])
+		}
+		if want := required[m][0]; mods[m] != want {
+			t.Fatalf("build info module %s = %q, go.mod requires %q", m, mods[m], want)
+		}
+	}
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		t.Fatal("no build info")
+	}
+	for _, d := range bi.Deps {
+		if d.Replace != nil {
+			t.Fatalf("dependency %s is replaced by %s %s", d.Path, d.Replace.Path, d.Replace.Version)
+		}
 	}
 }
 
@@ -40,6 +129,7 @@ func TestStatusCodesMatchHeader(t *testing.T) {
 		"ANY_SHIM_ERR_CORRUPT": codeCorrupt, "ANY_SHIM_ERR_KEY_MISMATCH": codeKeyMismatch,
 		"ANY_SHIM_ERR_BUSY": codeBusy, "ANY_SHIM_ERR_PENDING": codePending,
 		"ANY_SHIM_ERR_KEY_MISSING": codeKeyMissing, "ANY_SHIM_ERR_IO": codeIO,
+		"ANY_SHIM_ERR_NOT_SYNCED": codeNotSynced,
 	}
 	got := map[string]int{}
 	for _, m := range regexp.MustCompile(`#define (ANY_SHIM_(?:OK|ERR_[A-Z_]+)) (\d+)`).FindAllStringSubmatch(readHeader(t), -1) {

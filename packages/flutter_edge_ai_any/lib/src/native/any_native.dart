@@ -72,8 +72,13 @@ abstract interface class AnySdk implements OpWaiter {
   );
   void objectSetBody(String spaceId, String objectId, String text);
 
-  /// `{id}` of the object [seed] derives, without a write.
-  Map<String, Object?> objectDeriveId(String spaceId, String seed);
+  /// `{canonical, manifests: [{id, root}], v1Present}`: the location's
+  /// manifests under every claimed root (any_shim.h).
+  Map<String, Object?> ragManifests(String spaceId, String indexName);
+
+  /// Folds forks and duplicate manifests for the whole space, at most
+  /// `maxMoves` moves per call (any_shim.h).
+  Map<String, Object?> ragMerge(String spaceId, Map<String, Object?> request);
   Map<String, Object?> objectRead(String spaceId, Map<String, Object?> request);
   void objectDelete(String spaceId, String objectId);
   Map<String, Object?> objectSyncState(String spaceId, String objectId);
@@ -311,3 +316,23 @@ final Map<String, int> debugAccountClockSkewMs = {};
 /// Test seam: when set, AnySyncAccount uses it instead of the FFI runtime.
 /// Not exported from the barrel.
 AnyNative? debugAnyNativeOverride;
+
+/// Test seam: the first delay before a failed follower pulls again
+/// (doubling to 60 s). Not exported.
+Duration debugFollowerBackoffBase = const Duration(seconds: 1);
+
+/// Test seam: called right before a merge call waits for the space's
+/// merge lock. Not exported.
+void Function()? debugAnyBeforeMergeLock;
+
+/// Test seam: when set, the platform a suspend decides its load wait by
+/// (true: Android) instead of the host's. Not exported.
+bool? debugAnyHostIsAndroid;
+
+/// Test seam: the first delay before AnySyncLifecycle retries a failed
+/// resume (doubling to 60 s). Not exported.
+Duration debugLifecycleRetryBase = const Duration(seconds: 1);
+
+/// Test seam: how long a space waits before its merge's resolve gate runs
+/// again after an attempt that left work (default 60 s).
+Duration debugAnyResolveRetry = const Duration(seconds: 60);

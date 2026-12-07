@@ -358,7 +358,7 @@ func TestSpaceLoadSingleFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-l1.done
-	if codeOf(loadErr(bogus, l1.err)) != codeNotFound {
+	if codeOf(loadErr(bogus, l1.err)) != codeNotSynced {
 		t.Fatalf("unknown space load: %v", l1.err)
 	}
 	if a.loading(bogus) {
@@ -375,11 +375,11 @@ func TestSpaceLoadSingleFlight(t *testing.T) {
 		t.Fatal("a failed load was reused")
 	}
 	<-l2.done
-	if _, err := a.space(bogus); codeOf(err) != codeNotFound {
+	if _, err := a.space(bogus); codeOf(err) != codeNotSynced {
 		t.Fatalf("space(unknown): %v", err)
 	}
 	h := a.startOp(func(ctx context.Context) (any, error) { return a.resolve(ctx, bogus) })
-	if _, err := waitOpDone(t, h, 5*time.Second); codeOf(err) != codeNotFound {
+	if _, err := waitOpDone(t, h, 5*time.Second); codeOf(err) != codeNotSynced {
 		t.Fatalf("resolve unknown: %v", err)
 	}
 	sid := mustCreateSpace(t, a, "s")
@@ -450,7 +450,7 @@ func TestSpaceStatusAndList(t *testing.T) {
 	if st["createdHere"] != true || st["everPeerSynced"] != false {
 		t.Fatalf("status = %v", st)
 	}
-	if _, err := a.spaceStatus("bafyreinosuchspace.abc"); codeOf(err) != codeNotFound {
+	if _, err := a.spaceStatus("bafyreinosuchspace.abc"); codeOf(err) != codeNotSynced {
 		t.Fatalf("unknown space: code %d (%v)", codeOf(err), err)
 	}
 	l, err := a.spaceListJSON(a.ctx)
@@ -491,8 +491,8 @@ func TestEverPeerSyncedPersists(t *testing.T) {
 // the published shape. Changing it means a new bundle id.
 func TestRagBundleDeclarationsFrozen(t *testing.T) {
 	enc := func(r space.EnsureBundleRequest) string {
-		if r.NewRoot != nil {
-			t.Fatal("a derived bundle has no NewRoot")
+		if r.NewRoot != nil || r.DerivedRoot {
+			t.Fatal("a v2 bundle is a created root the SDK mints: no NewRoot, no DerivedRoot")
 		}
 		// Every field but the NewRoot func, which JSON cannot carry.
 		v := struct {
@@ -514,8 +514,8 @@ func TestRagBundleDeclarationsFrozen(t *testing.T) {
 		}
 		return string(b)
 	}
-	const loc = `{"Id":"flutter_edge_ai.rag.location/v1","Name":"RAG location","DerivedRoot":true,"RootType":"","RootCollections":null,"RootProperties":null,"Parts":[{"Key":"tomb","Name":"Tombstones","Icon":"","Pos":"","Hidden":true,"UI":null,"Uses":null,"Datasets":[{"Key":"tombstones","Module":"records","Shared":false,"DisplayName":"","Description":"","Dynamic":false,"IdRule":1,"IdPattern":"[0-9a-f]{64}|[a-z][a-z0-9_]{0,31}","IdMaxLen":64,"DeleteBy":2,"SkipHistory":false,"Search":null,"Indexes":null,"Fields":[{"Key":"key","Name":"","Description":"","Kind":1,"Shape":{"type":"string"},"Scope":0,"Required":false,"MutableBy":2,"Stamp":0,"XFormat":null},{"Key":"revs","Name":"","Description":"","Kind":5,"Shape":{"items":{"type":"number"},"type":"array"},"Scope":0,"Required":false,"MutableBy":2,"Stamp":0,"XFormat":null}]}]}],"Properties":[{"Name":"core","Description":"","XKey":"core","Meta":null,"Kind":6,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null},{"Name":"fields","Description":"","XKey":"fields","Meta":null,"Kind":6,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null},{"Name":"profiles","Description":"","XKey":"profiles","Meta":null,"Kind":6,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null},{"Name":"textSearch","Description":"","XKey":"textSearch","Meta":null,"Kind":6,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null}],"XKey":"flutter_edge_ai.rag.location","Layout":null,"Hidden":true,"Collection":false}`
-	const doc = `{"Id":"flutter_edge_ai.rag.document/v1","Name":"RAG document","DerivedRoot":true,"RootType":"","RootCollections":null,"RootProperties":null,"Parts":[{"Key":"body","Name":"Body","Icon":"","Pos":"","Hidden":false,"UI":{"type":"document"},"Uses":null,"Datasets":[{"Key":"","Module":"editor","Shared":false,"DisplayName":"","Description":"","Dynamic":false,"IdRule":0,"IdPattern":"","IdMaxLen":0,"DeleteBy":0,"SkipHistory":false,"Search":null,"Indexes":null,"Fields":null}]}],"Properties":[{"Name":"doc","Description":"","XKey":"doc","Meta":null,"Kind":1,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null},{"Name":"vecs","Description":"","XKey":"vecs","Meta":null,"Kind":6,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null}],"XKey":"flutter_edge_ai.rag.document","Layout":null,"Hidden":true,"Collection":false}`
+	const loc = `{"Id":"flutter_edge_ai.rag.location/v2","Name":"RAG location","DerivedRoot":false,"RootType":"","RootCollections":null,"RootProperties":null,"Parts":[{"Key":"tomb","Name":"Tombstones","Icon":"","Pos":"","Hidden":true,"UI":null,"Uses":null,"Datasets":[{"Key":"tombstones","Module":"records","Shared":false,"DisplayName":"","Description":"","Dynamic":false,"IdRule":1,"IdPattern":"[0-9a-f]{64}|[a-z][a-z0-9_]{0,31}","IdMaxLen":64,"DeleteBy":2,"SkipHistory":false,"Search":null,"Indexes":null,"Fields":[{"Key":"key","Name":"","Description":"","Kind":1,"Shape":{"type":"string"},"Scope":0,"Required":false,"MutableBy":2,"Stamp":0,"XFormat":null},{"Key":"revs","Name":"","Description":"","Kind":5,"Shape":{"items":{"type":"number"},"type":"array"},"Scope":0,"Required":false,"MutableBy":2,"Stamp":0,"XFormat":null}]}]}],"Properties":[{"Name":"core","Description":"","XKey":"core","Meta":null,"Kind":6,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null},{"Name":"fields","Description":"","XKey":"fields","Meta":null,"Kind":6,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null},{"Name":"profiles","Description":"","XKey":"profiles","Meta":null,"Kind":6,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null},{"Name":"textSearch","Description":"","XKey":"textSearch","Meta":null,"Kind":6,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null},{"Name":"loc","Description":"","XKey":"loc","Meta":null,"Kind":1,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null}],"XKey":"flutter_edge_ai.rag.location","Layout":null,"Hidden":true,"Collection":false}`
+	const doc = `{"Id":"flutter_edge_ai.rag.document/v2","Name":"RAG document","DerivedRoot":false,"RootType":"","RootCollections":null,"RootProperties":null,"Parts":[{"Key":"body","Name":"Body","Icon":"","Pos":"","Hidden":false,"UI":{"type":"document"},"Uses":null,"Datasets":[{"Key":"","Module":"editor","Shared":false,"DisplayName":"","Description":"","Dynamic":false,"IdRule":0,"IdPattern":"","IdMaxLen":0,"DeleteBy":0,"SkipHistory":false,"Search":null,"Indexes":null,"Fields":null}]}],"Properties":[{"Name":"doc","Description":"","XKey":"doc","Meta":null,"Kind":1,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null},{"Name":"vecs","Description":"","XKey":"vecs","Meta":null,"Kind":6,"Items":null,"Properties":null,"Required":null,"Scope":0,"XFormat":null}],"XKey":"flutter_edge_ai.rag.document","Layout":null,"Hidden":true,"Collection":false}`
 	// The numbers of the golden, by name: they are the SDK's enums.
 	ds := ragLocationBundle().Parts[0].Datasets[0]
 	if ds.IdRule != space.IdUser || ds.DeleteBy != space.DeleteByNone ||
@@ -538,6 +538,20 @@ type ragIds struct {
 	docProp, vecs    string
 	tombstones       string
 	profiles, textSe string
+	locProp          string
+}
+
+func idsOf(t *testing.T, r map[string]any) ragIds {
+	t.Helper()
+	li, di := r["location"].(installedBundle), r["document"].(installedBundle)
+	if !li.Installed || !di.Installed {
+		t.Fatalf("not installed: %+v", r)
+	}
+	loc, doc := *li.Winner, *di.Winner
+	return ragIds{loc: loc.RootId, doc: doc.RootId, core: loc.Properties["core"], fields: loc.Properties["fields"],
+		profiles: loc.Properties["profiles"], textSe: loc.Properties["textSearch"],
+		docProp: doc.Properties["doc"], vecs: doc.Properties["vecs"], tombstones: loc.Tombstones,
+		locProp: loc.Properties["loc"]}
 }
 
 func mustRagBundles(t *testing.T, a *account, sid string, ensure bool) ragIds {
@@ -546,20 +560,23 @@ func mustRagBundles(t *testing.T, a *account, sid string, ensure bool) ragIds {
 	if err != nil {
 		t.Fatalf("ragBundles(ensure=%v): %v", ensure, err)
 	}
-	loc, doc := r["location"].(bundleIds), r["document"].(bundleIds)
-	return ragIds{loc: loc.RootId, doc: doc.RootId, core: loc.Properties["core"], fields: loc.Properties["fields"],
-		profiles: loc.Properties["profiles"], textSe: loc.Properties["textSearch"],
-		docProp: doc.Properties["doc"], vecs: doc.Properties["vecs"], tombstones: loc.Tombstones}
+	return idsOf(t, r)
 }
 
 func TestRagBundlesEnsureAndRead(t *testing.T) {
 	a := openOffline(t)
 	sid := mustCreateSpace(t, a, "rag")
-	if _, err := a.ragBundles(sid, false); codeOf(err) != codeNotFound {
-		t.Fatalf("read before ensure: %v, want NOT_FOUND", err)
+	r, err := a.ragBundles(sid, false)
+	if err != nil {
+		t.Fatalf("read before ensure: %v", err)
+	}
+	for _, k := range []string{"location", "document"} {
+		if b := r[k].(installedBundle); b.Installed || b.Winner != nil || len(b.Losers) != 0 {
+			t.Fatalf("read before ensure: %s = %+v, want not installed", k, b)
+		}
 	}
 	ids := mustRagBundles(t, a, sid, true)
-	if ids.loc == "" || ids.doc == "" || ids.core == "" || ids.fields == "" || ids.profiles == "" || ids.textSe == "" || ids.docProp == "" || ids.vecs == "" {
+	if ids.loc == "" || ids.doc == "" || ids.core == "" || ids.fields == "" || ids.profiles == "" || ids.textSe == "" || ids.docProp == "" || ids.vecs == "" || ids.locProp == "" {
 		t.Fatalf("ids = %+v", ids)
 	}
 	if ids.tombstones != ids.loc+"_tombstones" {
@@ -572,9 +589,46 @@ func TestRagBundlesEnsureAndRead(t *testing.T) {
 		t.Fatalf("read: %+v vs %+v", read, ids)
 	}
 	sp, _ := a.space(sid)
-	derived, _ := sp.Bundles().DerivedRootId(a.ctx, ragLocationBundleId)
-	if derived != ids.loc {
-		t.Fatal("location root is not the derived root")
+	for _, id := range []string{ragLocationBundleId, ragDocumentBundleId} {
+		b, err := sp.Bundles().Get(a.ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		derived, _ := sp.Bundles().DerivedRootId(a.ctx, id)
+		if b.Derived || b.RootId == derived || len(b.Losers) != 0 {
+			t.Fatalf("%s installed on %+v (derived root %s): want a created root", id, b, derived)
+		}
+	}
+	// A created root can be deleted (0.1's derived roots could not).
+	if err := a.objectDelete(sid, ids.doc); err != nil {
+		t.Fatalf("delete a created root: %v", err)
+	}
+}
+
+// The ids rag_bundles computes are the ones the SDK gives a bundle's
+// declared properties.
+func TestBundlePropIdMatchesSDK(t *testing.T) {
+	a := openOffline(t)
+	sid := mustCreateSpace(t, a, "ids")
+	mustRagBundles(t, a, sid, true)
+	sp, _ := a.space(sid)
+	for _, req := range []space.EnsureBundleRequest{ragLocationBundle(), ragDocumentBundle()} {
+		b, err := sp.Bundles().Get(a.ctx, req.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		props, err := sp.Types().Properties(a.ctx, b.RootId)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(props) != len(req.Properties) {
+			t.Fatalf("%s: %d definitions, want %d", req.Id, len(props), len(req.Properties))
+		}
+		for _, p := range props {
+			if want := bundlePropId(b.RootId, p.XKey); p.Id != want {
+				t.Errorf("%s %s: SDK id %s, computed %s", req.Id, p.XKey, p.Id, want)
+			}
+		}
 	}
 }
 
@@ -596,7 +650,7 @@ func countType(t *testing.T, a *account, sid, typeId string) int {
 	return n
 }
 
-func TestObjectPatchCreateDeriveAndErrors(t *testing.T) {
+func TestObjectPatchCreateAndErrors(t *testing.T) {
 	a := openOffline(t)
 	sid := mustCreateSpace(t, a, "obj")
 	ids := mustRagBundles(t, a, sid, true)
@@ -642,7 +696,7 @@ func TestObjectPatchCreateDeriveAndErrors(t *testing.T) {
 		{"two targets", map[string]any{"id": id, "create": map[string]any{"type": ids.doc}}, []any{}, codeInvalidArgument},
 		{"no target", map[string]any{}, []any{}, codeInvalidArgument},
 		{"unknown id", map[string]any{"id": "bafyreinosuchobject"}, []any{map[string]any{"xkey": "doc", "value": "x"}}, codeNotFound},
-		{"type without definitions", map[string]any{"create": map[string]any{"type": "bafyreinosuchtype"}}, []any{map[string]any{"xkey": "doc", "value": "x"}}, codeNotFound},
+		{"type without definitions", map[string]any{"create": map[string]any{"type": "bafyreinosuchtype"}}, []any{map[string]any{"xkey": "doc", "value": "x"}}, codeNotSynced},
 		{"missing value", map[string]any{"id": id}, []any{map[string]any{"xkey": "doc"}}, codeInvalidArgument},
 	}
 	for _, c := range cases {
@@ -654,23 +708,20 @@ func TestObjectPatchCreateDeriveAndErrors(t *testing.T) {
 		t.Fatalf("failed creates left objects: %d -> %d", before, after)
 	}
 
-	// Derive: the manifest, then an update of it.
-	seed := map[string]any{"derive": map[string]any{"seed": "flutter_edge_ai.rag/manifest/main", "type": ids.loc}}
-	m1, err := patch(a, sid, seed, []any{map[string]any{"xkey": "core", "leaf": "text", "value": map[string]any{"fmt": 1}}, map[string]any{"xkey": "textSearch", "leaf": "on", "value": true}})
+	// derive is gone in ABI 3: a seeded object can never be deleted.
+	if _, err := patch(a, sid, map[string]any{"derive": map[string]any{"seed": "s", "type": ids.loc}}, []any{}); codeOf(err) != codeInvalidArgument {
+		t.Fatalf("derive target: %v, want INVALID_ARGUMENT", err)
+	}
+	// A manifest is a created object with loc; it can be deleted.
+	m1, err := patch(a, sid, map[string]any{"create": map[string]any{"type": ids.loc}},
+		[]any{map[string]any{"xkey": "loc", "value": "main"}, map[string]any{"xkey": "core", "leaf": "text", "value": map[string]any{"fmt": 1}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	m2, err := patch(a, sid, seed, []any{map[string]any{"xkey": "fields", "leaf": "aa-string", "value": map[string]any{"fmt": 1}}})
-	if err != nil {
-		t.Fatal(err)
+	if err := a.objectDelete(sid, m1["id"].(string)); err != nil {
+		t.Fatalf("delete a manifest: %v", err)
 	}
-	if m1["id"] != m2["id"] || m1["created"] != true || m2["created"] != false {
-		t.Fatalf("derive: %v then %v", m1, m2)
-	}
-	// Delete: derived refused, created ok twice, then DELETED on writes.
-	if err := a.objectDelete(sid, m1["id"].(string)); codeOf(err) != codeRefused {
-		t.Fatalf("delete derived: %v", err)
-	}
+	// Delete: ok twice, then DELETED on writes.
 	if err := a.objectDelete(sid, id); err != nil {
 		t.Fatal(err)
 	}
@@ -848,7 +899,7 @@ func TestTombstoneRecords(t *testing.T) {
 	a := openOffline(t)
 	sid := mustCreateSpace(t, a, "tomb")
 	ids := mustRagBundles(t, a, sid, true)
-	m, err := patch(a, sid, map[string]any{"derive": map[string]any{"seed": "flutter_edge_ai.rag/manifest/x", "type": ids.loc}}, []any{})
+	m, err := patch(a, sid, map[string]any{"create": map[string]any{"type": ids.loc}}, []any{map[string]any{"xkey": "loc", "value": "x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -992,5 +1043,52 @@ func TestEventsCarryLastSyncedAt(t *testing.T) {
 	now := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
 	if ev := spaceStatusJSON(space.SpaceSyncStatus{LastSyncedAt: now}); ev["lastSyncedAt"] != "2026-11-20T10:00:00Z" {
 		t.Fatalf("lastSyncedAt = %v", ev["lastSyncedAt"])
+	}
+}
+
+// lanRetryPause is the pause before attempt n (0-based) of a space-list
+// sync that has not found the space yet: 0, then 1 s doubling to 10 s.
+// Without it a loop against a refused node spins: SyncSpaceList returns
+// at once on "connection refused", and a 6-minute run wrote 2.6 GB of
+// dial logs (phone run 2026-12-06).
+func lanRetryPause(n int) time.Duration {
+	if n <= 0 {
+		return 0
+	}
+	d := time.Second << (n - 1)
+	if d > 10*time.Second || d <= 0 {
+		return 10 * time.Second
+	}
+	return d
+}
+
+// learnSpace syncs a's space list until it knows sid or the deadline
+// passes, pausing between attempts (lanRetryPause). Reports whether sid
+// was learned.
+func learnSpace(t *testing.T, a *account, sid string, deadline time.Time) bool {
+	t.Helper()
+	for n := 0; ; n++ {
+		if known, _ := a.knows(sid); known {
+			return true
+		}
+		p := lanRetryPause(n)
+		if time.Now().Add(p).After(deadline) {
+			return false
+		}
+		time.Sleep(p)
+		h := a.startOp(func(ctx context.Context) (any, error) { return a.spaceListSync(ctx, 5*time.Second) })
+		waitOpDone(t, h, 10*time.Second)
+	}
+}
+
+func TestLanRetryPause(t *testing.T) {
+	want := []time.Duration{0, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 10 * time.Second, 10 * time.Second}
+	for n, w := range want {
+		if got := lanRetryPause(n); got != w {
+			t.Errorf("lanRetryPause(%d) = %v, want %v", n, got, w)
+		}
+	}
+	if got := lanRetryPause(100); got != 10*time.Second {
+		t.Errorf("lanRetryPause(100) = %v, want 10s (no overflow)", got)
 	}
 }

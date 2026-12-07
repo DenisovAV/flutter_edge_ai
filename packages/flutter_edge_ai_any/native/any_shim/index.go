@@ -122,6 +122,11 @@ type localIndex struct {
 	orphMu  sync.Mutex
 	orphans []int
 	gcMu    sync.Mutex
+	// The running gc call's timing (under gcMu).
+	gcTiming *gcStats
+	// What a gc commit costs per deleted row, as last measured (under
+	// gcMu).
+	gcCommitPerRow time.Duration
 }
 
 type indexOpenOpts struct {
@@ -1284,13 +1289,19 @@ const gcScan = 64
 // gcStats counts what gc did, for tests and the README measurement.
 type gcStats struct {
 	steps, rows int
+	// Where a call's time went (open + scans, row deletes, commits): the
+	// measured gc test prints it.
+	find, del, commit time.Duration
+	// The longest single commit of the call.
+	maxCommit time.Duration
 }
 
 // gc drops orphan generations in bounded steps. A step is one write
 // transaction on one orphan collection: it deletes rows one by one until
-// about half the budget has passed (one row at least), then commits; an
-// emptied collection is dropped. Steps repeat until the budget has
-// passed, so a call takes about the budget plus one commit. Readers are
+// about a quarter of the budget, less what committing them will take as last
+// measured, has passed (one row at least), then commits; an emptied
+// collection is dropped. Steps repeat until the budget has passed, so a
+// call takes about the budget plus one commit (a commit cannot be cut). Readers are
 // not held: orphans are not what they read. An orphan whose step fails
 // goes to the back of the list and the call reports the failure as IO or
 // INTERNAL (never CORRUPT: it is not the active index).
@@ -1303,9 +1314,14 @@ func (x *localIndex) gcWithStats(budget time.Duration) (bool, gcStats, error) {
 	x.gcMu.Lock()
 	defer x.gcMu.Unlock()
 	var st gcStats
+	x.gcTiming = &st
+	defer func() { x.gcTiming = nil }()
 	start := time.Now()
 	deadline := start.Add(budget)
-	slice := max(budget/2, time.Millisecond)
+	// Quarter-budget steps: the commit cost a step predicts comes from the
+	// step before, so a wrong guess costs one short step, not half the
+	// budget (Windows CI: commits 3 ms a row after a 2 ms guess).
+	slice := max(budget/4, time.Millisecond)
 	// A step starts only with at least minGcStep left (the first always
 	// runs) and never runs past the deadline.
 	const minGcStep = 5 * time.Millisecond
@@ -1376,8 +1392,27 @@ func (x *localIndex) gcStep(g int, slice time.Duration) (bool, int, error) {
 	return true, 0, nil
 }
 
+// gcCommitDelayPerRow slows every gc commit by this much per deleted row:
+// a test's stand-in for a slow disk. Production never sets it.
+var gcCommitDelayPerRow time.Duration
+
 func (x *localIndex) gcCollection(name string, slice time.Duration) (deleted int, err error) {
 	stop := time.Now().Add(slice)
+	var t gcStats
+	mark := time.Now()
+	lap := func(d *time.Duration) {
+		now := time.Now()
+		*d += now.Sub(mark)
+		mark = now
+	}
+	defer func() {
+		if st := x.gcTiming; st != nil {
+			st.find += t.find
+			st.del += t.del
+			st.commit += t.commit
+			st.maxCommit = max(st.maxCommit, t.maxCommit)
+		}
+	}()
 	tx, err := x.db.WriteTx(bg)
 	if err != nil {
 		return 0, err
@@ -1412,6 +1447,7 @@ func (x *localIndex) gcCollection(name string, slice time.Duration) (deleted int
 			return 0, err
 		}
 		it.Close()
+		lap(&t.find)
 		if len(ids) == 0 {
 			if deleted == 0 {
 				if err := c.Drop(ctx); err != nil {
@@ -1427,18 +1463,34 @@ func (x *localIndex) gcCollection(name string, slice time.Duration) (deleted int
 				return 0, err
 			}
 			deleted++
-			if !time.Now().Before(stop) {
+			// The commit is part of the step: its cost grows with the rows
+			// deleted (any-store 2.6.1 on a Windows runner: ~3.5 ms a row),
+			// so the window closes early by what committing them will take.
+			if !time.Now().Add(time.Duration(deleted+1) * x.gcCommitPerRow).Before(stop) {
 				out = true
 				break
 			}
 		}
+		lap(&t.del)
 		if out {
 			break
 		}
 	}
+	lap(&t.find)
+	cstart := time.Now()
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	if gcCommitDelayPerRow > 0 {
+		time.Sleep(time.Duration(deleted) * gcCommitDelayPerRow)
+	}
+	took := time.Since(cstart)
+	if deleted > 0 {
+		// Follows a slower disk at once, a faster one gradually.
+		x.gcCommitPerRow = max(took/time.Duration(deleted), x.gcCommitPerRow*3/4)
+	}
+	t.maxCommit = max(t.maxCommit, took)
+	lap(&t.commit)
 	if !dropped {
 		_ = c.Close()
 	}

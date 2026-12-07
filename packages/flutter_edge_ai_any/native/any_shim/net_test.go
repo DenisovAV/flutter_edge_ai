@@ -124,16 +124,8 @@ func TestTwoDevicesOverLAN(t *testing.T) {
 	requireLANPeer(t, A, B)
 	t0 := time.Now()
 	// The space list first: B learns S from the tech space.
-	for {
-		known, _ := B.knows(sid)
-		if known {
-			break
-		}
-		h := B.startOp(func(ctx context.Context) (any, error) { return B.spaceListSync(ctx, 5*time.Second) })
-		waitOpDone(t, h, 10*time.Second)
-		if time.Since(t0) > 3*time.Minute {
-			t.Fatal("B never learned the space")
-		}
+	if !learnSpace(t, B, sid, t0.Add(3*time.Minute)) {
+		t.Fatal("B never learned the space")
 	}
 	t.Logf("B knows the space after %v", time.Since(t0))
 	h := B.startOp(func(ctx context.Context) (any, error) { return B.resolve(ctx, sid) })
@@ -149,14 +141,11 @@ func TestTwoDevicesOverLAN(t *testing.T) {
 		if took := time.Since(start); took > time.Second {
 			t.Fatalf("rag_bundles(read) took %v", took)
 		}
-		if err == nil {
-			loc, d := r["location"].(bundleIds), r["document"].(bundleIds)
-			bIds = ragIds{loc: loc.RootId, doc: d.RootId, core: loc.Properties["core"], fields: loc.Properties["fields"],
-				profiles: loc.Properties["profiles"], textSe: loc.Properties["textSearch"],
-				docProp: d.Properties["doc"], vecs: d.Properties["vecs"], tombstones: loc.Tombstones}
+		if err == nil && r["location"].(installedBundle).Installed && r["document"].(installedBundle).Installed {
+			bIds = idsOf(t, r)
 			break
 		}
-		if codeOf(err) != codeNotFound || time.Since(t0) > 5*time.Minute {
+		if (err != nil && codeOf(err) != codeNotSynced) || time.Since(t0) > 5*time.Minute {
 			t.Fatalf("rag_bundles on B: %v", err)
 		}
 		time.Sleep(200 * time.Millisecond)

@@ -170,6 +170,42 @@ void main() {
         return await top(ib, [0, 0, 0, 1]) == 'a later';
       }, what: "B sees A's later write win over its clock-ahead one");
 
+      // deleteLocation: A deletes a second location; B's rows go with it.
+      final loc2 = AnySyncLocation(spaceId: space.id, indexName: 'trash');
+      final ta = await open(a, loc2);
+      await ta.addVector(
+        id: 't',
+        embedding: [1, 0, 0, 0],
+        content: 'soon gone',
+      );
+      final tb = await retry(() => open(b, loc2));
+      await until(() async {
+        await b.syncNow(loc2, timeout: const Duration(seconds: 5));
+        return (await tb.stats()).documentCount == 1;
+      }, what: 'B indexes the second location');
+      await ta.dispose();
+      final gone = await a.deleteLocation(loc2);
+      expect(gone.complete, isTrue, reason: '$gone');
+      await until(() async {
+        await a.syncNow(loc, timeout: const Duration(seconds: 5));
+        await b.pull(loc2);
+        return (await tb.stats()).documentCount == 0;
+      }, what: 'B sees the second location deleted');
+      expect((await ib.stats()).documentCount, greaterThan(0));
+      // B's store was open through the delete: reopened, it publishes the
+      // location afresh, and A sees what B adds.
+      await tb.dispose();
+      final tb2 = await open(b, loc2);
+      await tb2.addVector(id: 'u', embedding: [0, 1, 0, 0], content: 'again');
+      final ta2 = await retry(() => open(a, loc2));
+      await until(() async {
+        await b.syncNow(loc2, timeout: const Duration(seconds: 5));
+        await a.pull(loc2);
+        return (await ta2.stats()).documentCount == 1;
+      }, what: 'A sees the location B published again');
+      await ta2.dispose();
+      await tb2.dispose();
+
       await ia.dispose();
       await ib.dispose();
     },

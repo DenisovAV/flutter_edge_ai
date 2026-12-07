@@ -17,9 +17,21 @@
 #
 # Reproducibility: Go is pinned by go.mod's toolchain line and checked here
 # (GOTOOLCHAIN=local: a different local Go is an error, not a download);
-# modules by go.sum (GOFLAGS=-mod=readonly); paths by -trimpath; build ids
+# modules by go.sum (GOFLAGS=-mod=readonly, GOWORK=off); paths by -trimpath; build ids
 # are emptied (-buildid=). Every binary is stripped (-s -w). Two builds of
-# one commit are byte-identical (checked on macOS, iOS and Android).
+# one commit with the same C toolchain are byte-identical (checked on macOS,
+# iOS and Android). The C toolchain is part of the bytes:
+#   - Apple targets link with Xcode's ld and record its SDK version: an
+#     Xcode 27.2 build differs from the CI runner's Xcode 16 build (SDK 27.2
+#     vs 15.5 in LC_BUILD_VERSION, a 148 KB __unwind_info the newer ld writes
+#     for Go code, and the addresses that shift with it; the Go sections,
+#     __gopclntab and the build info are the same). Releases are the CI
+#     runner's builds; a local Apple build is for testing.
+#   - Android: NDK r29 is the same on every host, but its clang and lld
+#     write a host-specific .comment (the macOS package's build flags and
+#     path differ from the Linux one's); it is removed below, after which a
+#     macOS and a Linux build of one commit are identical (checked against
+#     the CI archive of run 46999679800).
 #
 # Apple header room: `dart run`/`dart test` and Flutter rewrite the dylib's
 # install name to an absolute path when they bundle it, and install_name_tool
@@ -59,6 +71,8 @@ fi
 
 export GOTOOLCHAIN=local
 export GOFLAGS="-mod=readonly"
+# Only this module's go.mod: a go.work above it could swap the SDK.
+export GOWORK=off
 export CGO_ENABLED=1
 ldflags="-s -w -buildid="
 # nographviz: any-sync's objecttree links graphviz (a wasm build plus the
@@ -135,6 +149,9 @@ PY
       -ldflags="$ldflags -extldflags=-Wl,-z,max-page-size=16384,-soname,libany_shim.so" \
       -o "$out/libany_shim.so" .)
     rm -f "$out/libany_shim.h"
+    # The toolchain's .comment names the NDK host package: drop it so a
+    # macOS and a Linux build of one commit are the same bytes.
+    "$ndk/toolchains/llvm/prebuilt/$host/bin/llvm-objcopy" --remove-section=.comment "$out/libany_shim.so"
     ;;
 
   linux_x86_64|linux_arm64)

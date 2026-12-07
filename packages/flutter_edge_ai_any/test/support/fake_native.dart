@@ -7,6 +7,7 @@
 // Every job and every result goes through a port, as on the real isolates,
 // so a job that captures something that cannot cross an isolate (the store,
 // a Completer) fails here first.
+import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
@@ -31,6 +32,10 @@ Future<T> _roundTrip<T>(T value) async {
 /// index "file system".
 final class FakeNetwork {
   final devices = <String, FakeDevice>{};
+
+  /// Account opens started, busy re-polls included (a resume attempt that
+  /// waits for a previous owner counts more than one), for tests.
+  int openStarts = 0;
   final _links = <(String, String)>{};
   final files = <String, FakeIndexFile>{};
   var _objectCounter = 0;
@@ -64,6 +69,18 @@ final class FakeNetwork {
   String newObjectId() => 'obj${(++_objectCounter).toString().padLeft(8, '0')}';
 
   String newSpaceId() => 'space${++_spaceCounter}.fake';
+
+  /// Bundle installs, in order: the first install of a space mints
+  /// `locroot`/`docroot`, a later one (a fork) `locroot-N`/`docroot-N`.
+  int installs = 0;
+  final _spaceInstalls = <String, int>{};
+  ({String loc, String doc, int order}) mintRoots(String spaceId) {
+    final n = _spaceInstalls[spaceId] = (_spaceInstalls[spaceId] ?? 0) + 1;
+    final order = ++installs;
+    return n == 1
+        ? (loc: locRoot, doc: docRoot, order: order)
+        : (loc: '$locRoot-$n', doc: '$docRoot-$n', order: order);
+  }
 
   /// Delivers everything between [a] and [b] in both directions, for every
   /// space either has (the same account).
@@ -108,6 +125,10 @@ final class FakeDevice {
   String ownerToken;
   bool isOpen = true;
   bool closing = false;
+
+  /// What a busy open says ("another process" maps to
+  /// lockedByAnotherProcess).
+  String busyMessage = 'held by a previous owner';
   bool readOnly = false;
 
   /// The native close of a previous instance failed: opens are refused.
@@ -122,13 +143,37 @@ final class FakeDevice {
   /// Set to make space_status report a failed account-state save.
   String? stateSaveError;
 
+  /// Set: peers answer, but the space never reaches synced.
+  bool neverConverges = false;
+
   /// Spaces whose resolve stays pending until the test removes them.
   final loading = <String>{};
 
+  /// A load that ends with this error: the resolve op throws it when the
+  /// space is no longer in [loading], and so does every call that needs
+  /// the space, as natively.
+  final loadFailures = <String, Object Function()>{};
+
+  /// The space for a call that needs it loaded: while it is in [loading],
+  /// PENDING, as the shim answers once its short wait for the load ends.
   FakeSpace space(String id) {
+    final s = known(id);
+    if (loading.contains(id)) {
+      throw _err(
+        'fake',
+        AnyShimStatus.pending,
+        'space $id is still loading; wait for any_shim_space_resolve_start',
+      );
+    }
+    if (loadFailures[id] case final f?) throw f();
+    return s;
+  }
+
+  /// The space whether or not it is loading (resolve and status).
+  FakeSpace known(String id) {
     final s = spaces[id];
     if (s == null) {
-      throw _err('fake', AnyShimStatus.notFound, 'space $id is not known');
+      throw _err('fake', AnyShimStatus.notSynced, 'space $id is not known');
     }
     return s;
   }
@@ -194,7 +239,43 @@ final class FakeSpace {
   bool createdHere = false;
   bool everPeerSynced = false;
   DateTime? lastSyncedAt;
-  bool definitions = false;
+
+  /// Bundle installs this device knows, root -> install order (the
+  /// network's counter): the earliest is the winner, the rest losers, as
+  /// the SDK's registry picks one winner for every device. Roots are
+  /// add-only; a resolved loser (rag_merge's ResolveLoser) is in
+  /// [resolvedRoots] and no longer a loser.
+  final locClaims = <String, int>{};
+  final docClaims = <String, int>{};
+  final resolvedRoots = <String>{};
+
+  bool get definitions => docClaims.isNotEmpty;
+
+  String get locWinner =>
+      (locClaims.entries.toList()..sort(
+            (a, b) => a.value != b.value
+                ? a.value.compareTo(b.value)
+                : a.key.compareTo(b.key),
+          ))
+          .first
+          .key;
+
+  String get docWinner =>
+      (docClaims.entries.toList()..sort(
+            (a, b) => a.value != b.value
+                ? a.value.compareTo(b.value)
+                : a.key.compareTo(b.key),
+          ))
+          .first
+          .key;
+
+  /// A second install a test makes up (a fork whose other device is not
+  /// in the test): it loses to every install made so far.
+  void claimLoser({String? loc, String? doc}) {
+    if (loc != null) locClaims[loc] = 1 << 30;
+    if (doc != null) docClaims[doc] = 1 << 30;
+  }
+
   String generation = 'g1';
   int seq = 0;
   final objects = <String, FakeObject>{};
@@ -202,6 +283,10 @@ final class FakeSpace {
 
   /// (objectId, collection) -> record id -> record.
   final records = <(String, String), Map<String, FakeRecord>>{};
+
+  /// Index names of 0.1 locations in this space (rag_manifests reports
+  /// v1Present for them).
+  final v1Locations = <String>{};
 
   /// Objects an id read answers `missing` for (a type page still lists
   /// them).
@@ -242,7 +327,9 @@ final class FakeSpace {
   }
 
   void mergeFrom(FakeSpace other) {
-    if (other.definitions) definitions = true;
+    other.locClaims.forEach((k, v) => locClaims.putIfAbsent(k, () => v));
+    other.docClaims.forEach((k, v) => docClaims.putIfAbsent(k, () => v));
+    resolvedRoots.addAll(other.resolvedRoots);
     for (final o in other.objects.values) {
       final mine = objects[o.id];
       var changed = false;
@@ -360,7 +447,11 @@ final class FakeRuntime implements AnyRuntime {
   }
 
   @override
-  void cancelAccount(int handle) => sdkImpl.cancelAll();
+  void cancelAccount(int handle) {
+    // As natively: a close takes the handle out of the table when it
+    // starts, so a cancel after that finds no account and does nothing.
+    if (sdkImpl._handle == handle) sdkImpl.cancelAll();
+  }
 
   @override
   Stream<Map<String, Object?>> events(int handle) {
@@ -414,6 +505,7 @@ const _locXkeys = {
   'fields': true,
   'profiles': true,
   'textSearch': true,
+  'loc': false,
 };
 const locRoot = 'locroot';
 const docRoot = 'docroot';
@@ -464,6 +556,7 @@ final class FakeSdk implements AnySdk {
   @override
   int openAccountStart(Map<String, Object?> options) {
     const op = 'any_shim_account_open_start';
+    network.openStarts++;
     final dir = options['dataDir']! as String;
     final token = options['ownerToken']! as String;
     final existing = network.devices[dir];
@@ -477,7 +570,7 @@ final class FakeSdk implements AnySdk {
       }
       if (existing.closing ||
           (existing.isOpen && existing.ownerToken != token)) {
-        throw _err(op, AnyShimStatus.busy, 'held by a previous owner');
+        throw _err(op, AnyShimStatus.busy, existing.busyMessage);
       }
       if (existing.isOpen) {
         throw _err(op, AnyShimStatus.refused, 'already open in this process');
@@ -517,26 +610,21 @@ final class FakeSdk implements AnySdk {
     lastCloseWaitLoadsMs = waitLoadsMs;
     d.closing = true;
     if (waitLoadsMs == 0) cancelAll();
-    return _start(() {
+    late final int closeOp;
+    return closeOp = _start(() {
       d.isOpen = false;
       d.closing = false;
       d.watched.clear();
+      // As natively: what still waits on the closed account ends CLOSED.
+      for (final e in _ops.entries) {
+        if (e.key != closeOp) e.value.cancelled = true;
+      }
       if (failClose) {
         throw _err('any_shim_op_wait', AnyShimStatus.internal, 'sdk close');
       }
       return {};
     }, ready: () => waitLoadsMs == 0 || d.loading.isEmpty);
   }
-
-  /// Computed: it needs no loaded space (D-R12), only the account.
-  @override
-  Map<String, Object?> objectDeriveId(String spaceId, String seed) {
-    _d;
-    return {'id': derivedId(seed)};
-  }
-
-  static String derivedId(String seed) =>
-      'derived${seed.hashCode.toUnsigned(32)}';
 
   int _start(
     FutureOr<Map<String, Object?>> Function() run, {
@@ -605,11 +693,16 @@ final class FakeSdk implements AnySdk {
     });
   }
 
+  /// Calls of space_resolve_start, for tests.
+  int resolveStarts = 0;
+
   @override
   int spaceResolveStart(String spaceId) {
+    resolveStarts++;
     final d = _d;
-    final s = d.space(spaceId);
+    final s = d.known(spaceId);
     return _start(() {
+      if (d.loadFailures[spaceId] case final f?) throw f();
       // A first load of a space learned from a peer fetches it from them.
       if (!s.everPeerSynced && !s.createdHere) network.syncLinked(d);
       return {'spaceId': spaceId};
@@ -618,12 +711,15 @@ final class FakeSdk implements AnySdk {
 
   @override
   Map<String, Object?> spaceStatus(String spaceId) {
+    if (failSpaceStatus case final f?) throw f();
     final d = _d;
-    final s = d.space(spaceId);
+    final s = d.known(spaceId);
     final online = network.peersOf(d).isNotEmpty;
     return {
       'spaceId': spaceId,
-      'state': s.everPeerSynced && online ? 'synced' : 'offline',
+      'state': d.neverConverges
+          ? 'syncing'
+          : (s.everPeerSynced && online ? 'synced' : 'offline'),
       'loading': d.loading.contains(spaceId),
       'localPeers': network.peersOf(d).length,
       'networkPeers': 0,
@@ -639,6 +735,10 @@ final class FakeSdk implements AnySdk {
   int syncHeadsStart(String spaceId, int timeoutMs) {
     final d = _d;
     d.space(spaceId);
+    syncHeadsCalls++;
+    if (failSyncHeads) {
+      throw _err('any_shim_space_sync_heads', AnyShimStatus.io, 'injected');
+    }
     return _start(() {
       final reached = network.syncLinked(d);
       return {'reachedPeer': reached, 'timedOut': false, 'error': null};
@@ -649,24 +749,420 @@ final class FakeSdk implements AnySdk {
   Map<String, Object?> ragBundles(String spaceId, {required bool ensure}) {
     final d = _d;
     final s = d.space(spaceId);
-    if (ensure) {
+    if (ensure && !s.definitions) {
       if (d.readOnly) {
         throw _err('any_shim_rag_bundles', AnyShimStatus.refused, 'read-only');
       }
-      s.definitions = true;
-    } else if (!s.definitions) {
-      throw _err('any_shim_rag_bundles', AnyShimStatus.notFound, 'not synced');
+      if (ensureIndexNotSynced) {
+        throw _err(
+          'any_shim_rag_bundles',
+          AnyShimStatus.notSynced,
+          'bundle x: the definitions have not synced here: the space\'s index '
+              'did not converge',
+        );
+      }
+      final m = network.mintRoots(spaceId);
+      s.locClaims[m.loc] = m.order;
+      s.docClaims[m.doc] = m.order;
+    }
+    if (!s.definitions) {
+      return {
+        'location': {'installed': false, 'losers': [], 'roots': []},
+        'document': {'installed': false, 'losers': [], 'roots': []},
+      };
+    }
+    Map<String, Object?> ids(String root, Map<String, bool> x, bool tombs) => {
+      'rootId': root,
+      'properties': {for (final k in x.keys) k: 'p-$k'},
+      if (tombs) 'tombstones': '${root}_tombstones',
+    };
+    Map<String, Object?> b(
+      Map<String, int> claims,
+      String winner,
+      Map<String, bool> x,
+      bool tombs,
+    ) {
+      final losers = [
+        ...claims.keys.where(
+          (r) => r != winner && !s.resolvedRoots.contains(r),
+        ),
+      ]..sort();
+      return {
+        'installed': true,
+        'winner': ids(winner, x, tombs),
+        'losers': [for (final l in losers) ids(l, x, tombs)],
+        'roots': [winner, ...losers],
+      };
+    }
+
+    return {
+      'location': b(s.locClaims, s.locWinner, _locXkeys, true),
+      'document': b(s.docClaims, s.docWinner, _docXkeys, false),
+    };
+  }
+
+  bool _isLoc(FakeSpace s, String type) => s.locClaims.containsKey(type);
+
+  bool _isDoc(FakeSpace s, String type) => s.docClaims.containsKey(type);
+
+  List<FakeObject> _manifestsOf(FakeSpace s, String? name) {
+    final out =
+        s.objects.values
+            .where(
+              (o) =>
+                  !o.deleted &&
+                  _isLoc(s, o.typeId) &&
+                  o.scalars['loc'] != null &&
+                  (name == null || o.scalars['loc']!.value == name),
+            )
+            .toList()
+          ..sort((x, y) {
+            final w = s.locWinner;
+            final o = (x.typeId == w ? 0 : 1) - (y.typeId == w ? 0 : 1);
+            return o != 0 ? o : x.id.compareTo(y.id);
+          });
+    return out;
+  }
+
+  /// Set: the next rag_manifests fails with INTERNAL, once.
+  bool failManifestsOnce = false;
+
+  /// Set: rag_manifests answers NOT_FOUND "not synced".
+  bool manifestsNotSynced = false;
+
+  /// Calls of rag_manifests (every bind, reopen and pull makes one).
+  int manifestsCalls = 0;
+
+  /// Calls of ragMerge, for tests.
+  int mergeCalls = 0;
+
+  /// Runs inside each ragMerge call (a peer sync landing mid-merge).
+  void Function()? onMerge;
+
+  @override
+  Map<String, Object?> ragManifests(String spaceId, String indexName) {
+    manifestsCalls++;
+    if (failManifestsOnce) {
+      failManifestsOnce = false;
+      throw _err('any_shim_rag_manifests', AnyShimStatus.internal, 'injected');
+    }
+    if (manifestsNotSynced) {
+      throw _err(
+        'any_shim_rag_manifests',
+        AnyShimStatus.notSynced,
+        'bundle x: the definitions of r have not synced here',
+      );
+    }
+    final s = _d.space(spaceId);
+    if (indexName.isEmpty) {
+      throw _err(
+        'any_shim_rag_manifests',
+        AnyShimStatus.invalidArgument,
+        'name',
+      );
+    }
+    final ms = _manifestsOf(s, indexName);
+    return {
+      'canonical': ms.isNotEmpty && ms.first.typeId == s.locWinner
+          ? ms.first.id
+          : null,
+      'manifests': [
+        for (final m in ms) {'id': m.id, 'root': m.typeId},
+      ],
+      'v1Present': s.v1Locations.contains(indexName),
+    };
+  }
+
+  /// Set: an install meets the SDK's index gate deadline (NOT_FOUND).
+  bool ensureIndexNotSynced = false;
+
+  /// Manifest copies rag_merge attempted, written or not.
+  int copyAttempts = 0;
+
+  static num _fmtOf(Object? v) =>
+      v is Map && v['fmt'] is num ? v['fmt'] as num : 0;
+
+  /// Set: rag_merge asks for more every time and does nothing (a shim
+  /// that loops).
+  bool mergeStuck = false;
+
+  /// Set: rag_merge succeeds without doing anything (its work not visible
+  /// here yet).
+  bool mergeNoop = false;
+
+  /// The code and index name of [failMerge]'s error (null: no name).
+  int failMergeCode = AnyShimStatus.internal.code;
+  String? failMergeLoc;
+
+  /// Set: every rag_merge that has work lists this error and does nothing.
+  String? failMerge;
+
+  /// Calls of ragMerge that got past the knobs, for tests.
+  int mergeWork = 0;
+
+  /// rag_merge calls with resolve (the caller's gate passed).
+  int resolveCalls = 0;
+
+  /// space_sync_heads calls (the convergence gate), and a knob that fails
+  /// them.
+  int syncHeadsCalls = 0;
+  bool failSyncHeads = false;
+
+  /// Losers whose tree "has not arrived": a resolve leaves them waiting.
+  final loserNotSynced = <String>{};
+
+  /// Every ResolveLoser is refused (a read-only member).
+  bool failResolve = false;
+
+  @override
+  Map<String, Object?> ragMerge(String spaceId, Map<String, Object?> request) {
+    mergeCalls++;
+    onMerge?.call();
+    final d = _d;
+    final s = d.space(spaceId);
+    final maxMoves = (request['maxMoves'] as int?) ?? 50;
+    if (request.containsKey('mark')) {
+      throw _err('any_shim_rag_merge', AnyShimStatus.invalidArgument, 'mark');
+    }
+    final resolve = request['resolve'] == true;
+    if (resolve) resolveCalls++;
+    var awaiting = 0;
+    final resolveErrors = <Map<String, Object?>>[];
+    final after = request['after'] as String?;
+    // The cursor is a JSON array compared as a tuple, as the shim's.
+    final cur = after == null
+        ? null
+        : (jsonDecode(after) as List).cast<String>();
+    bool done(List<String> key) {
+      if (cur == null) return false;
+      for (var i = 0; i < 3; i++) {
+        final c = key[i].compareTo(cur[i]);
+        if (c != 0) return c < 0;
+      }
+      return true;
+    }
+
+    String? next;
+    mergeWork++;
+    var copied = 0, moved = 0, pending = 0, moves = 0;
+    var created = false, more = false;
+    final errors = <Map<String, Object?>>[];
+    if (mergeStuck) {
+      return {
+        'manifestsCopied': 0,
+        'manifestCreated': false,
+        'documentsMoved': 0,
+        'pending': 0,
+        'errors': [],
+        'losersResolved': 0,
+        'more': true,
+        // Always the same cursor: a call that never moves on.
+        'next': jsonEncode(['n', 'stuck', 'stuck']),
+      };
+    }
+    if (mergeNoop) {
+      return {
+        'manifestsCopied': 0,
+        'manifestCreated': false,
+        'documentsMoved': 0,
+        'pending': 0,
+        'errors': [],
+        'losersResolved': 0,
+        'more': false,
+      };
+    }
+    if (failMerge != null) {
+      return {
+        'manifestsCopied': 0,
+        'manifestCreated': false,
+        'documentsMoved': 0,
+        'pending': 0,
+        'errors': [
+          {'code': failMergeCode, 'loc': ?failMergeLoc, 'message': failMerge},
+        ],
+        'losersResolved': 0,
+        'more': false,
+      };
+    }
+    if (s.definitions) {
+      final lw = s.locWinner, dw = s.docWinner;
+      final names = {
+        for (final m in _manifestsOf(s, null))
+          m.scalars['loc']!.value as String,
+      };
+      for (final name in names.toList()..sort()) {
+        if (more) break;
+        var ms = _manifestsOf(s, name);
+        if (ms.first.typeId != lw) {
+          final o = FakeObject(network.newObjectId(), lw)
+            ..scalars['loc'] = FakeVal(name);
+          s.objects[o.id] = o;
+          s.change(o.id);
+          created = true;
+          ms = [o, ...ms];
+          moves++; // a write, as in the shim
+          next = jsonEncode(['m', name, '']);
+        }
+        final canon = ms.first;
+        final rest = ms.skip(1).toList()..sort((x, y) => x.id.compareTo(y.id));
+        for (final m in rest) {
+          final key = ['m', name, m.id];
+          if (done(key)) continue;
+          if (moves >= maxMoves) {
+            more = true;
+            break;
+          }
+          next = jsonEncode(key);
+          copyAttempts++;
+          var changed = false;
+          var failed = false;
+          for (final MapEntry(:key, :value) in m.leaves.entries) {
+            final mine = canon.leaves.putIfAbsent(key, () => {});
+            for (final l in value.entries) {
+              final have = mine[l.key];
+              if (have == null) {
+                mine[l.key] = FakeVal(l.value.value);
+                changed = true;
+              } else if (_fmtOf(have.value) >= 1 &&
+                  _fmtOf(l.value.value) >= 1 &&
+                  _fmtOf(have.value) != _fmtOf(l.value.value)) {
+                // The same leaf in a newer format: the higher fmt wins.
+                if (_fmtOf(l.value.value) > _fmtOf(have.value)) {
+                  mine[l.key] = FakeVal(l.value.value);
+                  changed = true;
+                }
+              } else if (jsonEncode(have.value) != jsonEncode(l.value.value)) {
+                errors.add({
+                  'code': AnyShimStatus.conflict.code,
+                  'loc': name,
+                  'message': 'manifest ${m.id}: leaf $key.${l.key} differs',
+                });
+                failed = true;
+              }
+            }
+          }
+          final src = s.records[(m.id, '${m.typeId}_tombstones')] ?? {};
+          final dst = s.records.putIfAbsent((
+            canon.id,
+            '${lw}_tombstones',
+          ), () => {});
+          for (final r in src.values) {
+            final t = dst.putIfAbsent(r.id, () => FakeRecord(r.id));
+            var recChanged = false;
+            if (r.key != null && t.key == null) {
+              t.key = FakeVal(r.key!.value);
+              recChanged = true;
+            }
+            final before = t.revs.length;
+            t.revs.addAll(r.revs);
+            if (t.revs.length != before) recChanged = true;
+            if (recChanged) {
+              t.applySeq = s.seq + 1;
+              changed = true;
+            }
+          }
+          if (changed) s.change(canon.id);
+          if (failed) {
+            if (changed) moves++; // only writes count against maxMoves
+            continue;
+          }
+          copied++;
+          if (!resolve) {
+            if (changed) moves++;
+            awaiting++;
+            continue;
+          }
+          // Folded, behind the caller's gate: the source goes.
+          m.deleted = true;
+          s.change(m.id, deleted: true);
+          moves++;
+        }
+      }
+      final docs =
+          s.objects.values
+              .where((o) => !o.deleted && o.typeId != dw && _isDoc(s, o.typeId))
+              .toList()
+            ..sort(
+              (a, b) => a.typeId != b.typeId
+                  ? a.typeId.compareTo(b.typeId)
+                  : a.id.compareTo(b.id),
+            );
+      for (final o in docs) {
+        final key = ['n', o.typeId, o.id];
+        if (done(key)) continue;
+        if (more || moves >= maxMoves) {
+          more = true;
+          break;
+        }
+        next = jsonEncode(key);
+        if (o.scalars['doc'] == null) {
+          pending++;
+          continue;
+        }
+        final doc = o.scalars['doc']!.value;
+        // Idempotent: a copy an earlier, interrupted merge made is reused.
+        final existing = s.objects.values.where(
+          (n) => !n.deleted && n.typeId == dw && n.scalars['doc']?.value == doc,
+        );
+        if (existing.isEmpty) {
+          final n = FakeObject(network.newObjectId(), dw);
+          for (final MapEntry(:key, :value) in o.scalars.entries) {
+            n.scalars[key] = FakeVal(value.value);
+          }
+          for (final MapEntry(:key, :value) in o.leaves.entries) {
+            n.leaves[key] = {
+              for (final l in value.entries) l.key: FakeVal(l.value.value),
+            };
+          }
+          n.body = o.body;
+          s.objects[n.id] = n;
+          s.change(n.id);
+        }
+        o.deleted = true;
+        s.change(o.id, deleted: true);
+        moved++;
+        moves++;
+      }
+    }
+    var resolved = 0;
+    if (!more && s.definitions) {
+      // The end of a pass: a loser with nothing left under it is resolved.
+      for (final (claims, winner) in [
+        (s.locClaims, s.locWinner),
+        (s.docClaims, s.docWinner),
+      ]) {
+        for (final r in claims.keys.toList()..sort()) {
+          if (r == winner || s.resolvedRoots.contains(r)) continue;
+          if (s.objects.values.any((o) => !o.deleted && o.typeId == r)) {
+            continue;
+          }
+          if (!resolve || loserNotSynced.contains(r)) {
+            awaiting++;
+            continue;
+          }
+          if (failResolve) {
+            resolveErrors.add({
+              'code': AnyShimStatus.refused.code,
+              'message': 'resolving the loser $r: refused',
+            });
+            continue;
+          }
+          s.resolvedRoots.add(r);
+          resolved++;
+        }
+      }
     }
     return {
-      'location': {
-        'rootId': locRoot,
-        'properties': {for (final k in _locXkeys.keys) k: 'p-$k'},
-        'tombstones': tombColl,
-      },
-      'document': {
-        'rootId': docRoot,
-        'properties': {for (final k in _docXkeys.keys) k: 'p-$k'},
-      },
+      'manifestsCopied': copied,
+      'manifestCreated': created,
+      'documentsMoved': moved,
+      'pending': pending,
+      'errors': errors,
+      'losersResolved': resolved,
+      'awaitingResolve': awaiting,
+      'resolveErrors': resolveErrors,
+      'more': more,
+      'next': ?(more ? next : null),
     };
   }
 
@@ -692,23 +1188,13 @@ final class FakeSdk implements AnySdk {
       obj = o;
     } else if (target['create'] != null) {
       final type = (target['create']! as Map)['type'] as String;
-      if (!s.definitions) throw _err(op, AnyShimStatus.notFound, 'type');
+      if (!s.definitions) throw _err(op, AnyShimStatus.notSynced, 'type');
       final id = nextObjectId ?? network.newObjectId();
       nextObjectId = null;
       obj = FakeObject(id, type);
       created = true;
     } else {
-      final dr = target['derive']! as Map;
-      final type = dr['type'] as String;
-      if (!s.definitions) throw _err(op, AnyShimStatus.notFound, 'type');
-      final id = derivedId(dr['seed'] as String);
-      final existing = s.objects[id];
-      if (existing != null) {
-        obj = existing;
-      } else {
-        obj = FakeObject(id, type, derived: true);
-        created = true;
-      }
+      throw _err(op, AnyShimStatus.invalidArgument, 'target');
     }
     if (failPatch != null && failPatch!(target, ops)) {
       throw _err(op, failPatchStatus, failPatchMessage);
@@ -716,7 +1202,7 @@ final class FakeSdk implements AnySdk {
     if (ops.isNotEmpty && d.readOnly) {
       throw _err(op, AnyShimStatus.refused, 'read-only');
     }
-    final decl = obj.typeId == docRoot ? _docXkeys : _locXkeys;
+    final decl = _isDoc(s, obj.typeId) ? _docXkeys : _locXkeys;
     for (final raw in ops) {
       final m = raw! as Map;
       final xkey = m['xkey'] as String;
@@ -761,6 +1247,9 @@ final class FakeSdk implements AnySdk {
   bool failBodies = false;
 
   AnyShimStatus failPatchStatus = AnyShimStatus.internal;
+
+  /// When set, space_status throws what this returns (a lookup that fails).
+  Object Function()? failSpaceStatus;
   String failPatchMessage = 'injected';
 
   /// Refuses a patch the test names.
@@ -806,6 +1295,8 @@ final class FakeSdk implements AnySdk {
               (o) =>
                   o.typeId == type &&
                   !o.deleted &&
+                  // As the shim: a type page lists typed rows only.
+                  o.hasProps &&
                   (after == null || o.id.compareTo(after) > 0),
             )
             .map((o) => o.id)
@@ -830,9 +1321,39 @@ final class FakeSdk implements AnySdk {
     if (o.derived) throw _err('delete', AnyShimStatus.refused, 'derived');
     if (_d.readOnly) throw _err('delete', AnyShimStatus.refused, 'read-only');
     if (o.deleted) return;
+    if (failDeletes) throw _err('delete', AnyShimStatus.internal, 'injected');
+    if (deleteNotHereIds.contains(objectId)) {
+      throw _err('delete', AnyShimStatus.notFound, 'object is not here');
+    }
+    if (deleteNotHere) {
+      throw _err('delete', AnyShimStatus.notFound, 'object is not here');
+    }
+    if (deleteAlreadyGone) {
+      // Another device deleted it first: the delete lands, the answer is
+      // DELETED.
+      o.deleted = true;
+      s.change(objectId, deleted: true);
+      throw _err('delete', AnyShimStatus.deleted, 'deleted');
+    }
     o.deleted = true;
     s.change(objectId, deleted: true);
+    onDeleted?.call(s, o);
   }
+
+  /// Called after each object_delete deleted an object; tests insert there.
+  void Function(FakeSpace s, FakeObject deleted)? onDeleted;
+
+  /// Every object_delete fails (internal), for tests.
+  bool failDeletes = false;
+
+  /// Every object_delete answers DELETED (it raced another device's).
+  /// Objects whose object_delete answers NOT_FOUND.
+  final deleteNotHereIds = <String>{};
+
+  /// Every object_delete answers NOT_FOUND (its tree is not here).
+  bool deleteNotHere = false;
+
+  bool deleteAlreadyGone = false;
 
   @override
   Map<String, Object?> objectSyncState(String spaceId, String objectId) {
@@ -856,7 +1377,8 @@ final class FakeSdk implements AnySdk {
     final s = d.space(spaceId);
     final o = s.objects[objectId];
     if (o == null) throw _err(op, AnyShimStatus.notFound, 'no object');
-    if (collection != tombColl) {
+    if (!(collection.endsWith('_tombstones') &&
+        _isLoc(s, collection.substring(0, collection.length - 11)))) {
       throw _err(op, AnyShimStatus.invalidArgument, 'collection');
     }
     if (d.readOnly) throw _err(op, AnyShimStatus.refused, 'read-only');
@@ -892,6 +1414,10 @@ final class FakeSdk implements AnySdk {
     int limit = 0,
   }) {
     final s = _d.space(spaceId);
+    // As the shim: the records of a deleted object cannot be read.
+    if (s.objects[objectId]?.deleted ?? false) {
+      throw _err('any_shim_records_read', AnyShimStatus.deleted, 'deleted');
+    }
     final coll = s.records[(objectId, collection)] ?? const {};
     final n = limit <= 0 ? 500 : limit;
     final all =
@@ -1000,6 +1526,9 @@ final class FakeIndexFile {
 
   /// Orphan generations a swap left behind, dropped by gc.
   int orphans = 0;
+
+  /// Rebuild swaps over the file's life, for tests.
+  int swaps = 0;
   Map<String, Object?>? config;
   var active = <String, FakeRow>{};
   var state = <String, String>{};
@@ -1062,7 +1591,19 @@ final class FakeIndexHost implements AnyIndexHost {
     final key = options['keyHex'] as String?;
     final token = options['ownerToken'] as String?;
     var f = network.files[path];
+    // The file on disk stands for the index: one deleted there
+    // (deleteLocation) is a new, empty index at the next open.
+    final onDisk = File(path);
+    if (f != null && !f.open && !f.closing && !onDisk.existsSync()) {
+      network.files.remove(path);
+      f = null;
+    }
     if (f == null) {
+      try {
+        onDisk.createSync();
+      } on FileSystemException {
+        // A path no test directory holds ('/x'): kept in memory only.
+      }
       f = network.files[path] = FakeIndexFile(path, key);
     } else {
       if (f.closing || (f.open && f.ownerToken != token)) {
@@ -1302,6 +1843,7 @@ final class FakeIndex implements AnyIndexApi {
           f.shadowState = {};
         case 'shadowSwap':
           f.orphans++;
+          f.swaps++;
           f.active = f.shadow!;
           f.state = f.shadowState!;
           f.shadow = null;

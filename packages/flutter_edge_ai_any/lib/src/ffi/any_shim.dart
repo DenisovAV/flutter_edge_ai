@@ -3,7 +3,7 @@
 // any_shim_free), decodes the JSON results and turns a status into an
 // AnyShimException. No policy lives here: what a call does is any_shim.h's.
 //
-// Every call blocks the calling isolate until the native call returns. ABI 2
+// Every call blocks the calling isolate until the native call returns. ABI 5
 // keeps that short: a call that may wait on the network or on a close is
 // split into *_start, which returns an op handle, and opWait, which waits
 // at most 250 ms per call. Handles are plain ints, so an AnyShimAccount or
@@ -143,8 +143,14 @@ abstract final class AnyShim {
 
   /// Throws [AnyShimAbiException] unless the loaded library implements the
   /// ABI these bindings were written for.
-  static void checkAbi() {
-    final found = b.any_shim_abi_version();
+  static void checkAbi() => verifyAbi(b.any_shim_abi_version());
+
+  /// Throws [AnyShimAbiException] unless [found] is the ABI these bindings
+  /// were written for: an ABI 2 library (flutter_edge_ai_any 0.1) is
+  /// refused, not driven with ABI 5 calls; so is an ABI 3 one
+  /// (native-any-v0.3.0, whose merge kept loser roots) and an ABI 4 one
+  /// (the first native-any-v0.8.3 assets, which ABI 5 replaced).
+  static void verifyAbi(int found) {
     if (found != b.anyShimAbiVersion) {
       throw AnyShimAbiException(found, b.anyShimAbiVersion);
     }
@@ -221,7 +227,8 @@ abstract final class AnyShim {
   static void opCancel(int op) =>
       _check('any_shim_op_cancel', (_, err) => b.any_shim_op_cancel(op, err));
 
-  /// Finalizer-shaped release; never throws, never blocks.
+  /// Finalizer-shaped release: never blocks, and throws only when the
+  /// library is not ABI 5 ([AnyShimAbiException], before any call).
   static void accountRelease(int handle) {
     ensureAbi();
     b.any_shim_account_release(handle);
@@ -342,6 +349,34 @@ final class AnyShimAccount {
         ),
       );
 
+  /// `{canonical, manifests: [{id, root}], v1Present}`.
+  Map<String, Object?> ragManifests(String spaceId, String indexName) =>
+      _jsonMap(
+        'any_shim_rag_manifests',
+        (arena, out, err) => b.any_shim_rag_manifests(
+          handle,
+          _s(arena, spaceId),
+          _s(arena, indexName),
+          out,
+          err,
+        ),
+      );
+
+  /// [request] `{maxMoves?, after?, resolve?}`; `{manifestsCopied,
+  /// manifestCreated, documentsMoved, pending, errors, losersResolved,
+  /// awaitingResolve, resolveErrors, more, next?}`.
+  Map<String, Object?> ragMerge(String spaceId, Map<String, Object?> request) =>
+      _jsonMap(
+        'any_shim_rag_merge',
+        (arena, out, err) => b.any_shim_rag_merge(
+          handle,
+          _s(arena, spaceId),
+          _s(arena, jsonEncode(request)),
+          out,
+          err,
+        ),
+      );
+
   /// `{id, created}`.
   Map<String, Object?> objectPatch(
     String spaceId,
@@ -381,18 +416,6 @@ final class AnyShimAccount {
       handle,
       _s(arena, spaceId),
       _j(arena, request),
-      out,
-      err,
-    ),
-  );
-
-  /// `{id}` of the object [seed] derives, without a write.
-  Map<String, Object?> objectDeriveId(String spaceId, String seed) => _jsonMap(
-    'any_shim_object_derive_id',
-    (arena, out, err) => b.any_shim_object_derive_id(
-      handle,
-      _s(arena, spaceId),
-      _s(arena, seed),
       out,
       err,
     ),

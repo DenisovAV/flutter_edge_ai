@@ -2,7 +2,10 @@
 // same parameter count and the same C types, and nothing else.
 import 'dart:io';
 
+import 'package:flutter_edge_ai_any/src/ffi/any_shim.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/native_library.dart';
 
 /// C type in the header -> the Dart native type the bindings use.
 const _cToDart = {
@@ -76,7 +79,7 @@ void main() {
   test('every header function is bound with the same signature', () {
     final h = _header();
     final d = _bindings();
-    expect(h, hasLength(51));
+    expect(h, hasLength(52));
     expect(d.keys.toSet(), h.keys.toSet());
     for (final name in h.keys) {
       expect(d[name], h[name], reason: name);
@@ -97,5 +100,69 @@ void main() {
       r'const int anyShimAbiVersion = (\d+);',
     ).firstMatch(bindings)!.group(1);
     expect(d, h);
+  });
+
+  test('a library of ABI 2 (0.1), ABI 3 (native-any-v0.3.0) or ABI 4 (the '
+      'first native-any-v0.8.3 assets) is refused', () {
+    expect(
+      () => AnyShim.verifyAbi(2),
+      throwsA(
+        isA<AnyShimAbiException>()
+            .having((e) => e.found, 'found', 2)
+            .having((e) => e.expected, 'expected', 5),
+      ),
+    );
+    expect(() => AnyShim.verifyAbi(3), throwsA(isA<AnyShimAbiException>()));
+    expect(() => AnyShim.verifyAbi(4), throwsA(isA<AnyShimAbiException>()));
+    AnyShim.verifyAbi(5);
+  });
+
+  test('an ABI mismatch says how to get the pinned library', () {
+    final text = '${AnyShimAbiException(4, 5)}';
+    expect(
+      text,
+      startsWith('AnyShimAbiException: libany_shim implements ABI 4'),
+    );
+    expect(text, contains('another build'));
+    expect(text, contains('flutter clean'));
+    expect(text, contains('prebuilt'));
+  });
+
+  test('a skip for a missing library carries the prefix CI greps', () {
+    expect(
+      notBuiltSkipReason('macos_arm64', 'x'),
+      startsWith('libany_shim is not built'),
+    );
+  });
+
+  test('a skip for a library of another ABI carries the prefix CI greps', () {
+    // any-native.yml fails a run whose log has it: the native suites skipped.
+    expect(
+      abiMismatchSkipReason(4),
+      startsWith('libany_shim implements ABI 4'),
+    );
+  });
+
+  test('AnyShimStatus is the header status codes, by name and value', () {
+    final src = File('native/any_shim/include/any_shim.h').readAsStringSync();
+    String camel(String c) {
+      final w = c.toLowerCase().split('_');
+      return w.first +
+          w.skip(1).map((x) => x[0].toUpperCase() + x.substring(1)).join();
+    }
+
+    final header = {
+      for (final m in RegExp(
+        r'^#define ANY_SHIM_(?:ERR_)?(\w+) (\d+)$',
+        multiLine: true,
+      ).allMatches(src))
+        if (m.group(1) != 'ABI_VERSION')
+          camel(m.group(1)!): int.parse(m.group(2)!),
+    };
+    expect(header, isNotEmpty);
+    expect({for (final s in AnyShimStatus.values) s.name: s.code}, header);
+    for (final s in AnyShimStatus.values) {
+      expect(AnyShimStatus.of(s.code), s, reason: 'of(${s.code})');
+    }
   });
 }

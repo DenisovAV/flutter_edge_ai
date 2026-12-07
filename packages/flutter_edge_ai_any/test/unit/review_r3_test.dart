@@ -320,38 +320,86 @@ void main() {
     },
   );
 
-  group('D3-7 NOT_FOUND', () {
+  group('D3-7 NOT_SYNCED', () {
+    test('NOT_SYNCED is readiness by its code, with cause', () async {
+      final (a, loc, i) = await solo(w);
+      final sdk = w.runtimeOf('a').sdkImpl;
+      sdk.failPatch = (t, ops) => t['create'] != null;
+      sdk.failPatchStatus = AnyShimStatus.notSynced;
+      // The message says nothing: the code alone decides.
+      sdk.failPatchMessage = 'x';
+      await expectLater(
+        i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X'),
+        throwsA(
+          isA<AnySyncNotReadyException>()
+              .having(
+                (e) => e.reason,
+                'reason',
+                AnySyncNotReadyReason.definitionsNotSynced,
+              )
+              .having((e) => e.retryable, 'retryable', true)
+              .having((e) => e.cause, 'cause', isA<AnyShimException>()),
+        ),
+      );
+      // The old wording under NOT_FOUND is no longer read as readiness.
+      sdk.failPatchStatus = AnyShimStatus.notFound;
+      sdk.failPatchMessage = 'bundle x: property "doc" has not synced here';
+      await expectLater(
+        i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y'),
+        throwsA(
+          isA<AnySyncException>().having(
+            (e) => e,
+            'type',
+            isNot(isA<AnySyncNotReadyException>()),
+          ),
+        ),
+      );
+      sdk.failPatch = null;
+      await i.dispose();
+    });
+
     test(
-      '"has not synced" and an unknown space are readiness, with cause',
+      'NOT_SYNCED for a space the account does not know is unknownSpace',
       () async {
         final (a, loc, i) = await solo(w);
-        final sdk = w.runtimeOf('a').sdkImpl;
-        sdk.failPatch = (t, ops) => t['create'] != null;
-        sdk.failPatchStatus = AnyShimStatus.notFound;
-        sdk.failPatchMessage = 'bundle x: property "doc" has not synced here';
-        await expectLater(
-          i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X'),
-          throwsA(
-            isA<AnySyncNotReadyException>()
-                .having(
-                  (e) => e.reason,
-                  'reason',
-                  AnySyncNotReadyReason.definitionsNotSynced,
-                )
-                .having((e) => e.cause, 'cause', isA<AnyShimException>()),
-          ),
-        );
-        sdk.failPatchMessage = 'space s is not known to this account';
-        await expectLater(
-          i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y'),
-          throwsA(
-            isA<AnySyncNotReadyException>().having(
-              (e) => e.reason,
-              'reason',
-              AnySyncNotReadyReason.unknownSpace,
+        final dev = w.device('a');
+        final s = dev.spaces.remove(loc.spaceId)!;
+        try {
+          await expectLater(
+            i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X'),
+            throwsA(
+              isA<AnySyncNotReadyException>().having(
+                (e) => e.reason,
+                'reason',
+                AnySyncNotReadyReason.unknownSpace,
+              ),
             ),
-          ),
-        );
+          );
+          // Where no call site says what was missing, NOT_SYNCED is still
+          // retryable.
+          await expectLater(
+            a.syncNow(loc),
+            throwsA(
+              isA<AnySyncException>()
+                  .having((e) => e.retryable, 'retryable', true)
+                  .having(
+                    (e) => (e.cause as AnyShimException?)?.status,
+                    'status',
+                    AnyShimStatus.notSynced,
+                  )
+                  .having(
+                    (e) => e.message.startsWith(
+                      '${(e.cause! as AnyShimException).operation}: ',
+                    ),
+                    'message names the call',
+                    isTrue,
+                  ),
+            ),
+          );
+        } finally {
+          dev.spaces[loc.spaceId] = s;
+        }
+        await i.dispose();
       },
     );
   });

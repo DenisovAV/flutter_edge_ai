@@ -1,6 +1,6 @@
-// libany_shim (ABI 2) through the Dart wrapper, offline: one account with
+// libany_shim (ABI 5) through the Dart wrapper, offline: one account with
 // p2p off and a nodeconf whose nodes are all on a closed port, so nothing
-// leaves the process. Skipped, with the reason, when no ABI-2 library is
+// leaves the process. Skipped, with the reason, when no ABI-5 library is
 // loadable here (support/native_library.dart). The LAN case is
 // test/lan/lan_sync_test.dart; the provider over the real library is
 // test/native_provider_test.dart.
@@ -74,12 +74,12 @@ void main() {
   }
 
   group('process-wide', skip: skip, () {
-    test('version names ABI 2 and the pinned SDK', () {
+    test('version names ABI 5 and the pinned SDK', () {
       final v = AnyShim.version();
-      expect(v['abi'], 2);
+      expect(v['abi'], 5);
       expect(
         (v['modules'] as Map)['github.com/anyproto/any-sync-sdk'],
-        'v0.7.4',
+        'v0.8.3',
       );
     });
 
@@ -146,9 +146,14 @@ void main() {
       waitOp(a.spaceResolveStart(space));
       final status = a.spaceStatus(space);
       expect(status['everPeerSynced'], false);
+      final before = a.ragBundles(space, ensure: false);
+      expect((before['location']! as Map)['installed'], false);
       final b = a.ragBundles(space, ensure: true);
-      final docRoot = (b['document']! as Map)['rootId']! as String;
-      final loc = (b['location']! as Map).cast<String, Object?>();
+      final docRoot =
+          ((b['document']! as Map)['winner']! as Map)['rootId']! as String;
+      final loc = ((b['location']! as Map)['winner']! as Map)
+          .cast<String, Object?>();
+      expect((b['location']! as Map)['losers'], isEmpty);
       expect(a.ragBundles(space, ensure: false), b);
 
       final created = a.objectPatch(
@@ -193,18 +198,35 @@ void main() {
       );
       expect(a.objectSyncState(space, id)['state'], isNot('synced'));
 
-      final manifest =
-          a.objectPatch(space, {
-                'derive': {
-                  'seed': 'flutter_edge_ai.rag/manifest/n',
-                  'type': loc['rootId'],
-                },
-              }, const [])['id']!
-              as String;
-      // H5: the same id without a write.
+      // Since ABI 3: no derive; a manifest is a created object found by loc.
       expect(
-        a.objectDeriveId(space, 'flutter_edge_ai.rag/manifest/n')['id'],
-        manifest,
+        () => a.objectPatch(space, {
+          'derive': {'seed': 's', 'type': loc['rootId']},
+        }, const []),
+        throwsStatus(AnyShimStatus.invalidArgument),
+      );
+      final manifest =
+          a.objectPatch(
+                space,
+                {
+                  'create': {'type': loc['rootId']},
+                },
+                [
+                  {'xkey': 'loc', 'value': 'n'},
+                ],
+              )['id']!
+              as String;
+      final found = a.ragManifests(space, 'n');
+      expect(found['canonical'], manifest);
+      expect(found['v1Present'], false);
+      final merged = a.ragMerge(space, {'maxMoves': 10});
+      expect(merged['errors'], isEmpty);
+      expect(merged['more'], false);
+      expect(merged['losersResolved'], 0);
+      // The merge mark of ABI 3 is gone: refused, not ignored.
+      expect(
+        () => a.ragMerge(space, {'mark': 'x'}),
+        throwsA(isA<AnyShimException>()),
       );
       a.recordsModify(space, manifest, loc['tombstones']! as String, [
         {
@@ -217,10 +239,9 @@ void main() {
 
       a.objectDelete(space, id);
       a.objectDelete(space, id); // already deleted: OK
-      expect(
-        () => a.objectDelete(space, manifest),
-        throwsStatus(AnyShimStatus.refused),
-      );
+      // A created manifest can be deleted (0.1's derived one could not).
+      a.objectDelete(space, manifest);
+      expect(a.ragManifests(space, 'n')['canonical'], isNull);
     });
 
     test('cancel wakes a poller on another isolate; close ends it', () async {

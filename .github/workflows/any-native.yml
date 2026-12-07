@@ -20,6 +20,10 @@ concurrency:
   group: any-native-${{ github.ref }}
   cancel-in-progress: true
 
+# Only the module's go.mod chooses the dependencies (build.sh sets it too).
+env:
+  GOWORK: 'off'
+
 defaults:
   run:
     shell: bash
@@ -72,9 +76,28 @@ jobs:
           test -f "$ANDROID_SDK_ROOT/ndk/29.0.14206865/source.properties"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/29.0.14206865" >> "$GITHUB_ENV"
 
+      # Formatting is checked once, on the Linux x86_64 job: gofmt output
+      # does not depend on the host.
+      - name: gofmt
+        if: matrix.target == 'linux_x86_64'
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::not gofmt-formatted: $unformatted"
+            gofmt -d .
+            exit 1
+          fi
+
+      # The LAN tests run in the steps below, each once; on macOS so do the
+      # dns_sd driver's tests (the Apple dns_sd step).
       - name: Go tests
         if: matrix.test
-        run: go test -count=1 -skip '^TestTwoDevicesOverLAN$' ./...
+        run: |
+          skip='TestTwoDevicesOverLAN|TestForkOverLAN|TestTwoAccountsOverDnssd'
+          if [ "${{ matrix.target }}" = macos_arm64 ]; then
+            skip="$skip|TestDnssd.*|TestEvq.*|TestOpenRefusesBadServiceNameOnApple"
+          fi
+          go test -count=1 -skip "^($skip)\$" ./...
 
       # The two-device sync test on its own, verbose, so the log says whether
       # it ran or was skipped (and why). Linux x86_64 must run it for real.
@@ -85,9 +108,77 @@ jobs:
           ANY_REQUIRE_LAN: ${{ matrix.target == 'linux_x86_64' && '1' || '' }}
         run: |
           set +o pipefail
-          go test -count=1 -v -run '^TestTwoDevicesOverLAN$' . > "$RUNNER_TEMP/lan_test.log" 2>&1
-          status=$?
-          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|net_test\.go:' "$RUNNER_TEMP/lan_test.log"
+          status=0
+          go test -count=1 -v -run '^TestTwoDevicesOverLAN$' . > "$RUNNER_TEMP/lan_test.log" 2>&1 || status=$?
+          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|net_test\.go:' "$RUNNER_TEMP/lan_test.log" || true
+          # A failure prints the whole log: a build error is not in the filter.
+          if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/lan_test.log"; fi
+          exit $status
+
+      # The fork of two devices that installed the bundles apart, and its
+      # merge, over LAN: on its own and verbose like the sync test, and a
+      # failure (not a skip) on Linux x86_64.
+      - name: Two-device LAN fork merge test
+        if: matrix.test
+        env:
+          ANY_REQUIRE_LAN: ${{ matrix.target == 'linux_x86_64' && '1' || '' }}
+        run: |
+          set +o pipefail
+          status=0
+          go test -count=1 -v -run '^TestForkOverLAN$' . > "$RUNNER_TEMP/lan_fork_test.log" 2>&1 || status=$?
+          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(v2|net)_test\.go:' "$RUNNER_TEMP/lan_fork_test.log" || true
+          # A failure prints the whole log: a build error is not in the filter.
+          if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/lan_fork_test.log"; fi
+          exit $status
+
+      # The Android discovery backend (our mDNS driver over the getifaddrs
+      # table) on the host, with the SDK's interface enumeration failing as
+      # in an Android app: the table, the probe, the silence warning, the
+      # info fields (driverError, responder), and two devices syncing with
+      # empty OwnAddresses (design §6.2). On Linux x86_64 a table error or
+      # no usable interface fails these tests instead of skipping them
+      # (ANY_REQUIRE_LAN). Not on Windows: getifaddrs is POSIX.
+      - name: Android discovery driver on the host
+        if: matrix.test && runner.os != 'Windows'
+        env:
+          ANY_REQUIRE_LAN: ${{ matrix.target == 'linux_x86_64' && '1' || '' }}
+        run: |
+          set +o pipefail
+          status=0
+          # Every test of the two files, read from them, so a new test
+          # cannot be left out of CI by a hand-kept list. A missing file, or
+          # a func Test line the name pattern does not read, fails the step.
+          files="discovery_mdns_test.go lan_mdns_test.go"
+          for f in $files; do test -f "$f"; done
+          tests=$(sed -n 's/^func \(Test[A-Za-z0-9_]*\)(.*/\1/p' $files | paste -sd '|' -)
+          test -n "$tests"
+          test "$(grep -c '^func Test' $files | awk -F: '{n += $2} END {print n}')" = "$(echo "$tests" | tr '|' '\n' | wc -l | tr -d ' ')"
+          echo "anymdns tests: $tests"
+          go test -count=1 -v -tags anymdns -run "^($tests)\$" . > "$RUNNER_TEMP/mdns_test.log" 2>&1 || status=$?
+          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(discovery_mdns|lan_mdns)_test\.go:' "$RUNNER_TEMP/mdns_test.log" || true
+          # A failure prints the whole log: a build error is not in the filter.
+          if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/mdns_test.log"; fi
+          exit $status
+
+      # The Apple discovery backend (the dns_sd driver over mDNSResponder)
+      # on the macOS runner: register, browse, resolve, the probe, the
+      # bounds, and two accounts syncing over it. ANY_REQUIRE_LAN makes a
+      # dns_sd test fail instead of skipping when mDNSResponder does not
+      # serve the runner. The interop tests against /usr/bin/dns-sd stay
+      # opt-in (ANY_DNSSD_INTEROP) and skip here: TestDnssdInteropWithDnsSdTool,
+      # and TestMDNSDriverInteropWithDnsSd, which also needs the anymdns tag
+      # and is not run in CI.
+      - name: Apple dns_sd discovery driver
+        if: matrix.target == 'macos_arm64'
+        env:
+          ANY_REQUIRE_LAN: '1'
+        run: |
+          set +o pipefail
+          status=0
+          go test -count=1 -v -run '^(TestDnssd.*|TestEvq.*|TestTwoAccountsOverDnssd|TestOpenRefusesBadServiceNameOnApple)$' . > "$RUNNER_TEMP/dnssd_test.log" 2>&1 || status=$?
+          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|discovery_darwin(_lan)?_test\.go:' "$RUNNER_TEMP/dnssd_test.log" || true
+          # A failure prints the whole log: a build error is not in the filter.
+          if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/dnssd_test.log"; fi
           exit $status
 
       - name: Build ${{ matrix.target }}
@@ -151,6 +242,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      # release.py reads every library's Go build info (`go version -m`); a
+      # release verify without go fails.
+      - name: Go version from go.mod
+        id: go
+        run: |
+          v="$(sed -n 's/^toolchain go//p' go.mod)"
+          test -n "$v" || { echo "::error::go.mod has no toolchain line"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          cache: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -166,7 +269,12 @@ jobs:
           if [ "$shim" = "$version" ]; then
             # The release commit: shim.go and the hook agree; compare the pins.
             python release.py manifest "$RUNNER_TEMP/release" "$version"
-            python release.py verify "$RUNNER_TEMP/release" "$version" --hook ../../hook/build.dart
+            # Once the tag exists the hook must pin it: an emptied map fails.
+            # (ls-remote: 0 the tag exists, 2 it does not, anything else an error.)
+            require=""
+            git ls-remote --exit-code --tags origin "refs/tags/native-any-v$version" > /dev/null && require="--require-pins" || rc=$?
+            if [ -z "$require" ] && [ "${rc:-0}" != 2 ]; then echo "::error::git ls-remote failed ($rc)"; exit 1; fi
+            python release.py verify "$RUNNER_TEMP/release" "$version" --hook ../../hook/build.dart $require
           else
             # Between releases the hook still pins native-any-v$version; check
             # the layout of this tree under its own -dev version.

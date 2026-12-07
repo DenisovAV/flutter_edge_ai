@@ -35,6 +35,54 @@ AnyNative _nativeLayer() => debugAnyNativeOverride ?? createAnyNative();
 /// The largest topK a search takes (any-store's KnnMaxK).
 const _maxTopK = 10000;
 
+/// One background load of a space ([AnySyncAccount._loadSpace]).
+final class _SpaceLoad {
+  _SpaceLoad(this.epoch);
+
+  /// The native account it runs in.
+  final int epoch;
+
+  /// From the load's start: what "still loading after" reports.
+  final elapsed = Stopwatch()..start();
+
+  /// Completes when the first round has settled (loaded, failed or still
+  /// loading after its wait).
+  final firstRound = Completer<void>();
+
+  Completer<void>? _wake;
+  Timer? _timer;
+
+  /// A wake while no sleep runs: the next sleep returns at once.
+  bool _wakePending = false;
+
+  void settled() {
+    if (!firstRound.isCompleted) firstRound.complete();
+  }
+
+  /// Sleeps [d], or until [wake].
+  Future<void> sleep(Duration d) {
+    if (_wakePending) {
+      _wakePending = false;
+      return Future<void>.value();
+    }
+    final c = _wake = Completer<void>();
+    _timer = Timer(d, wake);
+    return c.future;
+  }
+
+  void wake() {
+    _timer?.cancel();
+    _timer = null;
+    final c = _wake;
+    _wake = null;
+    if (c != null && !c.isCompleted) {
+      c.complete();
+    } else {
+      _wakePending = true;
+    }
+  }
+}
+
 /// A FIFO async lock.
 final class _Mutex {
   Future<void> _tail = Future.value();

@@ -5,7 +5,11 @@ part of 'any_sync.dart';
 final class AnySyncP2p {
   /// LAN p2p: mDNS discovery and QUIC between devices on one network.
   /// [serviceName] overrides the mDNS service type (tests use a random one,
-  /// so nothing else on the network pairs with them).
+  /// so nothing else on the network pairs with them). It must be a DNS-SD
+  /// service type, `_` + 1-15 of `a-z`, `0-9`, `-` (not first or last) +
+  /// `._tcp`;
+  /// [AnySyncAccount.open] throws [ArgumentError] for any other. On iOS and
+  /// macOS it must also be listed in `NSBonjourServices`.
   const AnySyncP2p.lan({this.serviceName}) : enabled = true;
 
   /// No p2p at all: the account syncs only through its nodes.
@@ -418,6 +422,7 @@ final class AnySyncLocationStatus {
     required this.lastSupersedeError,
     required this.eventsDownSince,
     required this.eventsDownError,
+    required this.pendingMoves,
   });
 
   /// Rows in the local index.
@@ -486,6 +491,14 @@ final class AnySyncLocationStatus {
   final DateTime? eventsDownSince;
   final String? eventsDownError;
 
+  /// Documents of a losing install the last merge here could not move yet
+  /// (their data, or the body of the winner's copy, has not arrived). While
+  /// any is pending the losing install stays and every pull runs a merge
+  /// pass. Counted for the whole space as of this location's last merge:
+  /// another location of the space reports the count of its own last
+  /// merge, which can differ until it pulls.
+  final int pendingMoves;
+
   /// The follower's last background failure, until a pull succeeds.
   final String? lastFollowerError;
   final DateTime? lastFollowerErrorAt;
@@ -501,6 +514,7 @@ final class AnySyncLocationStatus {
     String? lastSupersedeError,
     DateTime? eventsDownSince,
     String? eventsDownError,
+    int pendingMoves = 0,
   }) {
     final raw = ((j['unindexable'] as Map?) ?? const {}).cast<String, int>();
     final typed = <AnySyncUnindexableReason, int>{};
@@ -556,6 +570,7 @@ final class AnySyncLocationStatus {
       lastSupersedeError: lastSupersedeError,
       eventsDownSince: eventsDownSince,
       eventsDownError: eventsDownError,
+      pendingMoves: pendingMoves,
     );
   }
 }
@@ -577,6 +592,56 @@ final class AnySyncCompaction {
   /// Waiting supersede deletes run (their successor had synced).
   final int supersedeDeletesRun;
   final int bodiesRepaired;
+}
+
+/// What `deleteLocation` did.
+@experimental
+final class AnySyncLocationDeletion {
+  AnySyncLocationDeletion._({
+    required this.reachedPeer,
+    required this.deleted,
+    required this.notHere,
+    required this.failed,
+    required this.firstFailure,
+    required this.complete,
+  });
+
+  /// This device converged with a peer before the pass (or created the
+  /// space and never met one): what only other devices had was here and
+  /// deleted too. False: documents this device never received may remain.
+  final bool reachedPeer;
+
+  /// Objects deleted by this call.
+  final int deleted;
+
+  /// Documents and manifests of the location whose data has not arrived
+  /// on this device: not deleted. A document of the space whose data has
+  /// not arrived counts here whatever its location, since its location
+  /// cannot be told until it does.
+  final int notHere;
+
+  /// Deletes that failed (the local index files' delete included), plus a
+  /// limit reached (documents not settled after 5 passes: still deleting,
+  /// or roots or the winner still moving; manifests left after 5 rounds),
+  /// and the first of them: an object's failure before any other.
+  final int failed;
+  final String? firstFailure;
+
+  /// The location's manifests and this device's index files were deleted:
+  /// nothing of the location that this device knows of is left. False:
+  /// after a document that failed or had not arrived, the manifests and the
+  /// local files stay; after a manifest that failed or had not arrived, some
+  /// manifests may be gone and the local files stay; after the local files
+  /// failed, the manifests are gone and the files stay. A later call
+  /// finishes each case. Objects a 0.1 location of the same name wrote
+  /// (which 0.2 does not read) stay either way.
+  final bool complete;
+
+  @override
+  String toString() =>
+      'AnySyncLocationDeletion(complete: $complete, reachedPeer: '
+      '$reachedPeer, deleted: $deleted, notHere: $notHere, failed: $failed'
+      '${firstFailure == null ? '' : ', first failure: $firstFailure'})';
 }
 
 /// An account's lifecycle state.

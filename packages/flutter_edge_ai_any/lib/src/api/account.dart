@@ -1,5 +1,10 @@
 part of 'any_sync.dart';
 
+// The DNS-SD service type rule (RFC 6335 §5.1 length, the subset Apple's
+// dns_sd accepts: it refuses a hyphen first or last, measured on macOS;
+// the shim's own check on Apple is looser and runs after this one).
+final _serviceType = RegExp(r'^_[a-z0-9](?:[a-z0-9-]{0,13}[a-z0-9])?\._tcp$');
+
 /// One any-sync account on this device: its SDK instance, its local index
 /// files, and every location this process opened in it (design §1, §4).
 ///
@@ -16,6 +21,7 @@ final class AnySyncAccount {
     this._keyHex,
     this._spaceOpenWait,
     this._previousInstanceWait,
+    this._writeDisplayBody,
   );
 
   final AnyNative _native;
@@ -26,6 +32,7 @@ final class AnySyncAccount {
   final String? _keyHex;
   final Duration _spaceOpenWait;
   final Duration _previousInstanceWait;
+  final bool _writeDisplayBody;
 
   int? _handle;
   AnySyncAccountState _state = AnySyncAccountState.open;
@@ -62,7 +69,10 @@ final class AnySyncAccount {
   /// [localEncryptionKey] (exactly 32 bytes) encrypts those files.
   /// [spaceOpenWait] bounds how long opening a location waits for its space
   /// to load. [previousInstanceWait] bounds the wait for a previous instance
-  /// (a hot restart) to let go of the directories.
+  /// (a hot restart) to let go of the directories. [writeDisplayBody]
+  /// also writes each document's text as an editor body, which the `any`
+  /// app shows; the body format is `any`'s own and changes without notice,
+  /// so it is off by default. The index never reads it.
   ///
   /// Throws [UnsupportedError] on the web, [ArgumentError] for a key of
   /// another length, [AnySyncBusyException] when the directories are held.
@@ -76,12 +86,24 @@ final class AnySyncAccount {
     AnySyncP2p p2p = const AnySyncP2p.lan(),
     Duration spaceOpenWait = const Duration(seconds: 10),
     Duration previousInstanceWait = const Duration(seconds: 15),
+    bool writeDisplayBody = false,
   }) async {
     final native = _nativeLayer();
     if (!native.supported) {
       throw UnsupportedError(
         'flutter_edge_ai_any has no web implementation: any-sync needs '
         'native transports and storage.',
+      );
+    }
+    final service = p2p.serviceName;
+    if (service != null && !_serviceType.hasMatch(service)) {
+      throw ArgumentError.value(
+        service,
+        'serviceName',
+        'must be a DNS-SD service type: "_" + 1-15 of a-z, 0-9, "-", '
+            'not starting or ending with "-", + "._tcp" (Apple refuses any '
+            'other, so such a device could not '
+            "see the account's iPhones and Macs)",
       );
     }
     if (localEncryptionKey != null && localEncryptionKey.length != 32) {
@@ -137,6 +159,7 @@ final class AnySyncAccount {
       localEncryptionKey == null ? null : _hex(localEncryptionKey),
       spaceOpenWait,
       previousInstanceWait,
+      writeDisplayBody,
     );
     try {
       await account._openNative();
@@ -230,10 +253,9 @@ final class AnySyncAccount {
     _pollerFailures = 0;
     _startPoller(handle);
     _watchSyncStatus(handle);
+    // The locations' watches: none on an open (no location yet); after a
+    // resume once their spaces have loaded (_loadSpace).
     _watched.clear();
-    for (final core in _cores.values) {
-      _watch(core.location.spaceId);
-    }
   }
 
   /// Only the poller: native watches belong to the account handle and
@@ -366,13 +388,19 @@ final class AnySyncAccount {
   final _watchRetries = <String, int>{};
   final _watchTimers = <String, Timer>{};
 
-  /// A change watch for [spaceId]. Needs the native account, not the open
-  /// state, so resume can register them before it reports open (D4). A
-  /// failure is the affected followers' error, retried with backoff
-  /// (D-R7), not recorded while suspended or closed (D3-9); a watch that
-  /// comes back after a failure lets the followers catch up (D3-8).
+  /// A change watch for [spaceId] while a location of it is open, once
+  /// its space has loaded ([_loadSpace]). A failure is the affected
+  /// followers' error, retried with backoff (D-R7), not recorded while
+  /// suspended or closed (D3-9) or when it came from an earlier native
+  /// account; a watch that comes back after a failure lets the followers
+  /// catch up (D3-8).
   void _watch(String spaceId) {
-    if (_handle == null || _state == AnySyncAccountState.closed) return;
+    final handle = _handle;
+    if (handle == null || _state == AnySyncAccountState.closed) return;
+    if (!_cores.values.any((c) => c.location.spaceId == spaceId)) return;
+    // A load of this space still runs: a watch would be refused (the
+    // space is loading); the load registers it when it ends.
+    if (_spaceLoading(spaceId)) return;
     if (!_watched.add(spaceId)) return;
     _rt
         .sdk(watchChangesJob(spaceId))
@@ -386,6 +414,9 @@ final class AnySyncAccount {
           return 0;
         })
         .catchError((Object e) {
+          // A watch of an earlier native account: the current one keeps
+          // its own registration.
+          if (_handle != handle) return 0;
           _watched.remove(spaceId);
           if (_state != AnySyncAccountState.open) return 0;
           final n = (_watchRetries[spaceId] ?? 0) + 1;
@@ -433,9 +464,13 @@ final class AnySyncAccount {
           _watch(core.location.spaceId);
         }
         // A completed sync can carry changes the feed already announced
-        // while the space was loading; let the followers look.
+        // while the space was loading; let the followers look. A new
+        // lastSyncedAt is a sync round with a peer: it re-arms a parked merge.
         for (final core in _cores.values) {
-          if (core.location.spaceId == e['spaceId']) core.onChange();
+          if (core.location.spaceId == e['spaceId']) {
+            core.onPeerSynced(e['lastSyncedAt'] as String?);
+            core.onChange();
+          }
         }
       case 'change':
         for (final core in _cores.values) {
@@ -563,6 +598,14 @@ final class AnySyncAccount {
         return AnySyncReadOnlyException._(e.message);
       case AnyShimStatus.timeout:
         return AnySyncException(e.message, retryable: true, cause: e);
+      case AnyShimStatus.notSynced:
+        // Not on this device yet; the call sites that know what was
+        // missing map it to AnySyncNotReadyException.
+        return AnySyncException(
+          '${e.operation}: ${e.message}',
+          retryable: true,
+          cause: e,
+        );
       default:
         return AnySyncException(
           '${e.operation}: ${e.message}',
@@ -570,6 +613,44 @@ final class AnySyncAccount {
           cause: e,
         );
     }
+  }
+
+  /// NOT_SYNCED ("not on this device yet", ABI 5) as retryable readiness
+  /// (D3-7), by its code alone: a space the account does not know (asked of
+  /// space_status, which answers locally), else definitions, a dataset or an
+  /// install root not synced here; with the native message and cause.
+  /// Anything else, NOT_FOUND included, is not readiness: null.
+  Future<AnySyncNotReadyException?> _notReadyFromNotSynced(
+    String spaceId,
+    AnySyncException e,
+  ) async {
+    final c = e.cause;
+    if (c is! AnyShimException || c.status != AnyShimStatus.notSynced) {
+      return null;
+    }
+    // The reason comes from a second, local call: an answer names the
+    // definitions, NOT_SYNCED the space. Any other outcome (closed,
+    // suspended, a stopped runtime) says nothing about the reason, so the
+    // original retryable error stands rather than a guess or a stranger.
+    bool unknown;
+    try {
+      await _rt.sdk(spaceStatusJob(spaceId));
+      unknown = false;
+    } on AnyShimException catch (s) {
+      if (s.status != AnyShimStatus.notSynced) return null;
+      unknown = true;
+    } on StateError {
+      // The runtime stopped (account closed or suspended in between).
+      return null;
+    }
+    return AnySyncNotReadyException._(
+      spaceId,
+      unknown
+          ? AnySyncNotReadyReason.unknownSpace
+          : AnySyncNotReadyReason.definitionsNotSynced,
+      c.message,
+      c,
+    );
   }
 
   /// BUSY says which in its message only: a lock another process holds, or
@@ -591,6 +672,12 @@ final class AnySyncAccount {
 
   /// The spaces this account knows; with [sync], after asking reachable
   /// peers (bounded by [timeout]).
+  ///
+  /// With [sync] the call returns as soon as every peer it can ask has
+  /// answered or refused, which is at once when no node and no LAN peer
+  /// is reachable ([AnySyncSpaceList.syncError] says why). To wait for a
+  /// space another device creates, call it again after a pause (seconds,
+  /// growing), never in a tight loop.
   Future<AnySyncSpaceList> spaces({
     bool sync = false,
     Duration timeout = const Duration(seconds: 20),
@@ -626,13 +713,15 @@ final class AnySyncAccount {
         await _sdk(spaceStatusJob(spaceId), spaceId: spaceId),
       );
     } on AnySyncException catch (e) {
-      throw _notFoundAsUnknown(e, spaceId);
+      throw _notSyncedAsUnknown(e, spaceId);
     }
   }
 
-  Object _notFoundAsUnknown(AnySyncException e, String spaceId) {
+  /// space_status and space_resolve answer NOT_SYNCED only for a space
+  /// the account does not know.
+  Object _notSyncedAsUnknown(AnySyncException e, String spaceId) {
     final c = e.cause;
-    if (c is AnyShimException && c.status == AnyShimStatus.notFound) {
+    if (c is AnyShimException && c.status == AnyShimStatus.notSynced) {
       return AnySyncNotReadyException._(
         spaceId,
         AnySyncNotReadyReason.unknownSpace,
@@ -766,33 +855,313 @@ final class AnySyncAccount {
   Future<AnySyncCompaction> compact(AnySyncLocation location) =>
       _withCore(location, (core) => core.compact());
 
+  /// Deletes [location] for every device: each document of the location (the
+  /// objects of the RAG document type whose location is this one, under
+  /// every install of the type) that this device has, then its manifests,
+  /// then this device's local index files. It first syncs with the peers it
+  /// can reach; a document this device has not received is not deleted, so
+  /// call it where the location is in sync. Deleting objects is the only
+  /// way the space gives disk back. No store of the location may be open in
+  /// this process ([StateError] otherwise); a store open on another device
+  /// drops the rows, refuses writes until it is reopened, and its next open
+  /// publishes the location again.
+  ///
+  /// Idempotent: a call after a partial one finishes it. The result says
+  /// what it did: [AnySyncLocationDeletion.complete] when the manifests and
+  /// the local files were deleted too (every document this device knows
+  /// was), and [AnySyncLocationDeletion.reachedPeer] whether this device
+  /// had converged with a peer first, so documents only other devices had
+  /// were deleted as well. Not complete: the manifests and the local files
+  /// stay, and a later call finds the location again. It throws only when
+  /// the call itself fails (a closed or suspended account, a read-only
+  /// member, a read that failed). A 0.1 location of the same name keeps its
+  /// 0.1 objects: only what 0.2 wrote is deleted. An object whose document
+  /// field cannot be read names no location, so it is neither deleted nor
+  /// counted.
+  ///
+  /// While it deletes, the space's merges in this process wait for it:
+  /// a pull, a follower or an open of another location of the space that
+  /// needs a merge waits too, and so does that store's close.
+  Future<AnySyncLocationDeletion> deleteLocation(
+    AnySyncLocation location,
+  ) async {
+    _checkOpen();
+    final key = location.value;
+    if (_cores.containsKey(key) ||
+        _coreOpens.containsKey(key) ||
+        _closingCores.containsKey(key) ||
+        !_deleting.add(key)) {
+      throw StateError(
+        '${location.value} is open or being deleted in this process: close '
+        'its stores first.',
+      );
+    }
+    try {
+      final sid = location.spaceId;
+      await _resolveSpace(sid);
+      Future<T> sdk<T>(SdkJob<T> job) async {
+        try {
+          return await _sdk(job, spaceId: sid);
+        } on AnySyncException catch (e) {
+          throw await _notReadyFromNotSynced(sid, e) ?? e;
+        }
+      }
+
+      // Fetch what reachable peers have first; "reached" only when the
+      // space then converged, as the bind's gate decides.
+      final reached = await _converge(sid) == null;
+      // Before anything is deleted: a space whose manifests have not synced
+      // fails here (not ready), not halfway.
+      await sdk(ragManifestsJob(sid, location.indexName));
+      // By object id: a later pass meets the same object again, and an
+      // object deleted then is no longer not here or failed.
+      final notHereIds = <String>{};
+      final failedIds = <String, String>{};
+      // Failures that are no object's (the pass limit, the manifests, the
+      // local files).
+      final failures = <String>[];
+      bool clean() =>
+          failedIds.isEmpty && failures.isEmpty && notHereIds.isEmpty;
+      var deleted = 0;
+      Future<void> delete(String id) async {
+        try {
+          await _sdk(deleteObjectJob(sid, id), spaceId: sid);
+          deleted++;
+          notHereIds.remove(id);
+          failedIds.remove(id);
+        } on AnySyncReadOnlyException {
+          rethrow;
+        } on AnySyncSuspendedException {
+          rethrow;
+        } on AnySyncClosedException {
+          rethrow;
+        } on AnySyncException catch (e) {
+          final c = e.cause;
+          if (c is AnyShimException && c.status == AnyShimStatus.deleted) {
+            // Gone already (another device, or a concurrent call).
+            notHereIds.remove(id);
+            failedIds.remove(id);
+            return;
+          }
+          if (c is AnyShimException && c.status == AnyShimStatus.notFound) {
+            notHereIds.add(id); // its tree is not on this device: not deleted
+            return;
+          }
+          failedIds[id] = '$id: ${e.message}';
+        }
+      }
+
+      Future<void> deleteUnder(String root) async {
+        String? after;
+        do {
+          final page = await sdk(typePageJob(sid, root, after: after));
+          for (final item in (page['items'] as List? ?? const [])) {
+            final o = (item as Map).cast<String, Object?>();
+            final props = (o['props'] as Map?) ?? const {};
+            if (props['doc'] == null) {
+              // Its doc has not arrived: maybe this location's.
+              notHereIds.add(o['id']! as String);
+              continue;
+            }
+            // Its doc is here now: not "not here" any more.
+            notHereIds.remove(o['id']! as String);
+            if (DocValue.parse(props['doc']).loc != location.indexName) {
+              continue;
+            }
+            await delete(o['id']! as String);
+          }
+          after = page['next'] as String?;
+        } while (after != null);
+      }
+
+      // One pass: every root ever claimed, the losers first; then the
+      // winner, read again, since a merge may have moved documents into it
+      // meanwhile.
+      Future<({Set<String> roots, String? winner})> bundle() async {
+        final doc = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
+        return (
+          roots: {...(doc['roots'] as List? ?? const []).cast<String>()},
+          winner: (doc['winner'] as Map?)?['rootId'] as String?,
+        );
+      }
+
+      // Returns whether the pass saw the space hold still: the roots it read
+      // first were still all the roots after it, and the winner did not
+      // move. Each pass counts what is not here or failed afresh: an object
+      // gone since the last one (another device deleted it) is not counted.
+      Future<bool> documentPass() async {
+        notHereIds.clear();
+        failedIds.clear();
+        final doc = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
+        final winner = (doc['winner'] as Map?)?['rootId'] as String?;
+        final read = {...(doc['roots'] as List? ?? const []).cast<String>()};
+        for (final root in read) {
+          if (root != winner) await deleteUnder(root);
+        }
+        final now = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
+        final w = (now['winner'] as Map?)?['rootId'] as String?;
+        if (w != null) await deleteUnder(w);
+        final after = await bundle();
+        return w == winner &&
+            after.winner == w &&
+            after.roots.length == read.length &&
+            after.roots.containsAll(read);
+      }
+
+      var complete = false;
+      // Under the space's merge lock: no merge of this process moves a
+      // document between two passes or after the last one.
+      await _mergeLock(sid).run(() async {
+        // Passes until one deletes nothing while the space held still (no
+        // root arrived and the winner did not move during it): a pass reads
+        // the roots again, so a fork that arrived during the previous one
+        // is read too.
+        for (var pass = 0; ; pass++) {
+          final before = deleted;
+          final sameRoots = await documentPass();
+          if (deleted == before && sameRoots) break;
+          if (pass == 4) {
+            failures.add(
+              'documents of ${location.indexName}: not settled after 5 '
+              'passes (still deleting, or the roots or winner moving)',
+            );
+            break;
+          }
+        }
+        if (clean()) {
+          // Every document of the location this device knows is gone: the
+          // manifests, then the local files. Otherwise both stay, so a later
+          // call finds the location again. The manifests are listed now, not
+          // before the document pass: a merge another location's follower ran
+          // meanwhile may have written one. A 0.1 location of the same name is
+          // not refused here: its 0.2 documents and manifests are deleted, its
+          // 0.1 objects (which 0.2 does not read) stay.
+          // Listed again until none is left: between two deletes, a merge
+          // may make a new winner manifest out of one not deleted yet.
+          for (var round = 0; ; round++) {
+            final mans = await sdk(ragManifestsJob(sid, location.indexName));
+            final ids = [
+              for (final m in (mans['manifests'] as List? ?? const []))
+                (m as Map)['id']! as String,
+            ];
+            if (ids.isEmpty || !clean()) {
+              break;
+            }
+            if (round == 5) {
+              failures.add(
+                'manifests of ${location.indexName}: still ${ids.length} '
+                'after 5 rounds of deletes',
+              );
+              break;
+            }
+            for (final id in ids) {
+              await delete(id);
+            }
+          }
+          // A manifest whose tree is not here (NOT_FOUND) was not deleted
+          // either: the location is not gone, the local files stay.
+          if (clean()) {
+            try {
+              deleteDirectory(_indexDir(location));
+              complete = true;
+            } catch (e) {
+              // The space is done; the counts still go back, and a later call
+              // tries the files again.
+              failures.add('local index files: $e');
+            }
+          }
+        }
+      });
+      return AnySyncLocationDeletion._(
+        reachedPeer: reached,
+        deleted: deleted,
+        notHere: notHereIds.length,
+        failed: failedIds.length + failures.length,
+        firstFailure: [...failedIds.values, ...failures].firstOrNull,
+        complete: complete,
+      );
+    } finally {
+      _deleting.remove(key);
+    }
+  }
+
+  final _deleting = <String>{};
+
+  /// When a location last ran the merge's resolve gate in a space: once per
+  /// space per minute (see _LocationCore._merge).
+  final _resolveTriedAt = <String, DateTime>{};
+
   /// Closes the SDK (stores keep searching their local index) and completes
   /// after it closed, returning the state then. A first space load in
   /// flight gets up to 25 s to finish first (the iOS background budget,
-  /// D9). Calls cancelled by it fail with [AnySyncSuspendedException].
+  /// D9), except on Android, where the close ends it at once: no background
+  /// task holds the app there, which may be frozen in the meantime with
+  /// its discovery and Wi-Fi multicast lock still held. Calls cancelled by
+  /// it fail with [AnySyncSuspendedException].
   Future<AnySyncAccountState> suspend() => _lifecycle.run(() async {
     if (_state != AnySyncAccountState.open) return _state;
     _state = AnySyncAccountState.suspended;
     _epoch++;
-    final failure = await _closeNative(waitLoadsMs: 25000);
+    _wakeLoads();
+    final failure = await _closeNative(
+      waitLoadsMs: (debugAnyHostIsAndroid ?? hostIsAndroid) ? 0 : 25000,
+    );
     // Suspended either way; a failed native close is not hidden (D3-2).
     if (failure != null) _throwClose('suspend', failure);
     return _state;
   });
 
   /// Reopens the SDK after [suspend]; returns the state when it completes.
-  Future<AnySyncAccountState> resume() => _lifecycle.run(() async {
-    if (_state != AnySyncAccountState.suspended) return _state;
-    await _openNative();
-    _state = AnySyncAccountState.open;
-    for (final core in _cores.values) {
-      _watch(core.location.spaceId);
-    }
-    for (final core in _cores.values) {
-      core.onChange();
-    }
+  ///
+  /// The reopened SDK loads the spaces of the open locations again: like
+  /// opening a location, resume waits for those loads, together at most
+  /// about `spaceOpenWait`. A load still running then goes on in the
+  /// background: that location's calls are [AnySyncNotReadyException] with
+  /// [AnySyncNotReadyReason.loading] until it ends, and its follower and
+  /// change watch start when it does. A load that outlasts the wait or
+  /// fails does not fail the resume: it is reported on [followerEvents] and
+  /// tried again with backoff while the location is open. A [suspend] or
+  /// [close] does not queue behind these loads; resume then returns the
+  /// state it left. A resume during a suspend's native close (off Android
+  /// it gives a space load in flight up to 25 s) waits for that close.
+  Future<AnySyncAccountState> resume() async {
+    final reopened = await _lifecycle.run(() async {
+      if (_state != AnySyncAccountState.suspended) return false;
+      await _openNative();
+      _state = AnySyncAccountState.open;
+      _resumeLoads = _afterResume();
+      return true;
+    });
+    // A resume that found the account open waits for the loads of the
+    // resume that opened it, if they still run.
+    if (!reopened && _state != AnySyncAccountState.open) return _state;
+    await _resumeLoads;
     return _state;
-  });
+  }
+
+  /// The wait of the last resume (never fails).
+  Future<void>? _resumeLoads;
+
+  /// Outside the lifecycle lock, so a suspend or close never queues behind
+  /// a load: they bump [_epoch] and close the native account, and the
+  /// loads end with it. Each load watches its space and wakes its
+  /// followers when it ends ([_loadSpace]).
+  Future<void> _afterResume() async {
+    final loads = [
+      for (final id in {for (final c in _cores.values) c.location.spaceId})
+        _loadSpace(id),
+    ];
+    if (loads.isEmpty) return;
+    final waited = Completer<void>();
+    final timer = Timer(_spaceOpenWait, () {
+      if (!waited.isCompleted) waited.complete();
+    });
+    Future.wait(loads).whenComplete(() {
+      if (!waited.isCompleted) waited.complete();
+    });
+    await waited.future;
+    timer.cancel();
+  }
 
   /// Closes the account. Stores opened from it keep their local index
   /// until they close; anything that needs the SDK fails with
@@ -801,6 +1170,7 @@ final class AnySyncAccount {
     if (_state == AnySyncAccountState.closed) return;
     _state = AnySyncAccountState.closed;
     _epoch++;
+    _wakeLoads();
     final failure = await _closeNative();
     await _status.close();
     await _follower.close();
@@ -819,9 +1189,10 @@ final class AnySyncAccount {
     if (failure != null) _throwClose('close', failure);
   });
 
-  /// Closes the native account. A close cancels what is in flight first;
-  /// a suspend does not (account_cancel is terminal, and the close op lets
-  /// space loads finish within [waitLoadsMs]).
+  /// Closes the native account. With no load wait (a close, a suspend on
+  /// Android) it cancels what is in flight first; a suspend elsewhere does
+  /// not (account_cancel is terminal, and the close op lets space loads
+  /// finish within [waitLoadsMs]).
   Future<Object?> _closeNative({int waitLoadsMs = 0}) async {
     final h = _handle;
     if (h == null) return null;
@@ -898,6 +1269,9 @@ final class AnySyncAccount {
         // Reported to the store that closed it; this open goes on.
       }
     }
+    if (_deleting.contains(key)) {
+      throw StateError('${location.value} is being deleted in this process.');
+    }
     var core = _cores[key];
     if (core == null) {
       // Each caller's own rule, also when it joins an open in flight (D16).
@@ -965,7 +1339,9 @@ final class AnySyncAccount {
       rethrow;
     }
     _cores[location.value] = core;
-    _watch(location.spaceId);
+    // Watched once its space has loaded (a background load beside prepare's
+    // own resolve; the shim runs one native load per space).
+    unawaited(_loadSpace(location.spaceId));
     return core;
   }
 
@@ -996,6 +1372,155 @@ final class AnySyncAccount {
     }
   }
 
+  /// Whether this device holds what its peers hold of [spaceId]: a round
+  /// with a peer, then the space reaching synced within spaceOpenWait; or
+  /// a space this device created that never met a peer (nobody else holds
+  /// anything) and whose account state saved. Null when so, else why not.
+  Future<String?> _converge(String spaceId) async {
+    var wait = _spaceOpenWait.inMilliseconds;
+    if (wait <= 0) wait = 1;
+    final heads = await _sdk(syncHeadsJob(spaceId, wait), spaceId: spaceId);
+    if (heads['reachedPeer'] == true) {
+      final deadline = DateTime.now().add(Duration(milliseconds: wait));
+      while (true) {
+        final s = AnySyncStatus._fromJson(
+          await _sdk(spaceStatusJob(spaceId), spaceId: spaceId),
+        );
+        if (s.state == AnySyncSpaceState.synced) return null;
+        if (DateTime.now().isAfter(deadline)) {
+          return 'a peer answered, the space did not reach synced';
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+    final status = AnySyncStatus._fromJson(
+      await _sdk(spaceStatusJob(spaceId), spaceId: spaceId),
+    );
+    if (status.createdHere &&
+        !status.everPeerSynced &&
+        status.stateSaveError == null) {
+      return null;
+    }
+    return status.stateSaveError != null
+        ? 'the account state did not save: ${status.stateSaveError}'
+        : 'no peer answered';
+  }
+
+  final _mergeLocks = <String, _Mutex>{};
+
+  /// Serialises this process's merge calls on a space with a deletion of a
+  /// location of it ([deleteLocation]).
+  _Mutex _mergeLock(String spaceId) =>
+      _mergeLocks.putIfAbsent(spaceId, _Mutex.new);
+
+  /// The background loads of spaces ([_loadSpace]) by space id.
+  final _spaceLoads = <String, _SpaceLoad>{};
+
+  /// A load of [spaceId] runs in this native account: its change watch and
+  /// its followers' wakes wait for it (on a loading space a watch is refused
+  /// and a pull is not ready); the load reports what it meets, and starts
+  /// both when it ends.
+  bool _spaceLoading(String spaceId) => _spaceLoads[spaceId]?.epoch == _epoch;
+
+  /// Something loaded [spaceId] (an app's pull): a load waiting to try
+  /// again tries now.
+  void _spaceLoaded(String spaceId) {
+    final l = _spaceLoads[spaceId];
+    if (l != null && l.epoch == _epoch) l.wake();
+  }
+
+  /// Loads [spaceId] in the background until it is loaded, in this native
+  /// account (a suspend or close ends it) while a location of it is open;
+  /// then watches it and wakes its followers. A round still loading after
+  /// `spaceOpenWait`, or failing with any error, is reported on the
+  /// space's running followers and tried again with backoff (1 s doubling
+  /// to 60 s), sooner when another open or an app's pull needs the space.
+  /// Completes when the first round has settled; never fails.
+  Future<void> _loadSpace(String spaceId) {
+    final running = _spaceLoads[spaceId];
+    if (running != null && running.epoch == _epoch) {
+      running.wake();
+      return running.firstRound.future;
+    }
+    if (!_spaceOpenHere(spaceId)) return Future<void>.value();
+    final load = _SpaceLoad(_epoch);
+    _spaceLoads[spaceId] = load;
+    unawaited(_runLoad(spaceId, load));
+    return load.firstRound.future;
+  }
+
+  bool _spaceOpenHere(String spaceId) =>
+      _state == AnySyncAccountState.open &&
+      _cores.values.any((c) => c.location.spaceId == spaceId);
+
+  Future<void> _runLoad(String spaceId, _SpaceLoad load) async {
+    bool here() => load.epoch == _epoch && _spaceOpenHere(spaceId);
+    // On the followers that run: a location still opening, or opened for
+    // one account call, has a caller that gets the error itself.
+    void report(String error) {
+      for (final c in _cores.values) {
+        if (c.location.spaceId == spaceId && c._following) {
+          c._recordError(error);
+        }
+      }
+    }
+
+    // At least 250 ms a round: a spaceOpenWait of zero would start resolve
+    // after resolve.
+    final wait = _spaceOpenWait.inMilliseconds < 250
+        ? 250
+        : _spaceOpenWait.inMilliseconds;
+    var failures = 0;
+    var loaded = false;
+    try {
+      while (here()) {
+        String? r;
+        Object? failure;
+        try {
+          r = await _sdk(spaceResolveJob(spaceId, wait), spaceId: spaceId);
+        } on AnySyncException catch (e) {
+          failure = _notSyncedAsUnknown(e, spaceId);
+        } on Object catch (e) {
+          failure = e;
+        }
+        load.settled();
+        if (!here()) return;
+        if (failure == null && r != 'loading') {
+          loaded = true;
+          return;
+        }
+        report(
+          failure == null
+              ? 'the space is still loading after '
+                    '${(load.elapsed.elapsedMilliseconds / 1000).toStringAsFixed(1)} s'
+              : 'loading the space failed: $failure',
+        );
+        // Still loading or failed: the next round after a backoff, so a
+        // space that does not load keeps neither the SDK worker busy nor
+        // the followers' events coming.
+        await load.sleep(_backoff(++failures));
+      }
+    } finally {
+      load.settled();
+      if (identical(_spaceLoads[spaceId], load)) _spaceLoads.remove(spaceId);
+      // After the entry is gone: the watch and the followers run again.
+      if (loaded && here()) {
+        _watch(spaceId);
+        for (final c in _cores.values) {
+          if (c.location.spaceId == spaceId) c._wakeAfterLoad();
+        }
+      }
+    }
+  }
+
+  /// Ends the sleeps of the loads, which then see the account suspended
+  /// or closed and stop.
+  void _wakeLoads() {
+    for (final l in _spaceLoads.values) {
+      l.wake();
+    }
+  }
+
   /// Makes the space available, waiting at most spaceOpenWait.
   Future<void> _resolveSpace(String spaceId) async {
     final String r;
@@ -1005,7 +1530,7 @@ final class AnySyncAccount {
         spaceId: spaceId,
       );
     } on AnySyncException catch (e) {
-      throw _notFoundAsUnknown(e, spaceId);
+      throw _notSyncedAsUnknown(e, spaceId);
     }
     if (r == 'loading') {
       throw AnySyncNotReadyException._(

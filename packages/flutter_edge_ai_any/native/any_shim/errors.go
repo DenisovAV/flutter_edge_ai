@@ -34,6 +34,7 @@ const (
 	codePending         = 13
 	codeKeyMissing      = 14
 	codeIO              = 15
+	codeNotSynced       = 16
 )
 
 // shimError carries an explicit code. Errors without one are classified
@@ -141,9 +142,11 @@ func codeOf(err error) int {
 		errors.Is(err, space.ErrSpaceDeleted),
 		errors.Is(err, space.ErrRecordDeleted):
 		return codeDeleted
+	case errors.Is(err, space.ErrSpaceUnknown):
+		// Not on this device (yet): a space list sync may bring it.
+		return codeNotSynced
 	case errors.Is(err, space.ErrNotFound),
 		errors.Is(err, space.ErrObjectNotFound),
-		errors.Is(err, space.ErrSpaceUnknown),
 		errors.Is(err, anystore.ErrDocNotFound):
 		return codeNotFound
 	case errors.Is(err, space.ErrBadSpaceId),
@@ -155,7 +158,7 @@ func codeOf(err error) int {
 }
 
 // writeErr classifies the failure of a synced write: the codes a caller
-// branches on (closed, timeout, deleted, not found, I/O) stay, and any
+// branches on (closed, timeout, deleted, not found, not synced, I/O) stay, and any
 // other refusal of the SDK, a pre-flight error included, is
 // ANY_SHIM_ERR_REFUSED. A permission refusal says "read-only".
 func writeErr(err error) error {
@@ -166,7 +169,7 @@ func writeErr(err error) error {
 		return withCode(codeRefused, "read-only: this account may not write to the space: %v", err)
 	}
 	switch codeOf(err) {
-	case codeClosed, codeTimeout, codeDeleted, codeNotFound, codeIO, codeRefused, codePending, codeBusy:
+	case codeClosed, codeTimeout, codeDeleted, codeNotFound, codeNotSynced, codeIO, codeRefused, codePending, codeBusy:
 		return err
 	}
 	return wrapCode(codeRefused, err)

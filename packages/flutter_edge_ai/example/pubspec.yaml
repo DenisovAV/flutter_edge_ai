@@ -32,6 +32,8 @@ dependencies:
     path: ../../flutter_edge_ai_sqlite
   flutter_edge_ai_qdrant:
     path: ../../flutter_edge_ai_qdrant
+  flutter_edge_ai_any:
+    path: ../../flutter_edge_ai_any
   flutter_edge_ai_litertlm:
     path: ../../flutter_edge_ai_litertlm
   flutter_edge_ai_embeddings:

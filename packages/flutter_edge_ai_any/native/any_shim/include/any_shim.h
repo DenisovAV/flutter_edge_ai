@@ -57,14 +57,15 @@ extern "C" {
 /* Bumped on any incompatible change to this header. The Dart side refuses
  * a library whose any_shim_abi_version() differs from the value it was
  * written against. */
-#define ANY_SHIM_ABI_VERSION 2
+#define ANY_SHIM_ABI_VERSION 5
 
 typedef int32_t any_shim_status;
 
 #define ANY_SHIM_OK 0
 /* An argument is malformed: bad JSON, a dimension mismatch, an empty id. */
 #define ANY_SHIM_ERR_INVALID_ARGUMENT 1
-/* The space, object or file is not known on this device (yet). */
+/* The object, file or watch is not on this device. "Not here yet" is
+ * ANY_SHIM_ERR_NOT_SYNCED. */
 #define ANY_SHIM_ERR_NOT_FOUND 2
 /* The object existed and was deleted, here or on a peer. */
 #define ANY_SHIM_ERR_DELETED 3
@@ -96,6 +97,11 @@ typedef int32_t any_shim_status;
 #define ANY_SHIM_ERR_KEY_MISSING 14
 /* Retryable: the file system refused (permission, disk full). */
 #define ANY_SHIM_ERR_IO 15
+/* Retryable (since ABI 5): not on this device yet. A space the account
+ * does not know (a space list sync may bring it), RAG bundle definitions,
+ * their tombstones dataset or install root that have not synced, a type
+ * whose definitions have not synced. */
+#define ANY_SHIM_ERR_NOT_SYNCED 16
 
 /* No exported call blocks for long. A call that may wait on the network or
  * on a close is split into *_start, which returns an op handle at once,
@@ -110,7 +116,7 @@ uint32_t any_shim_abi_version(void);
 /* Frees a string this library returned. NULL is a no-op. */
 void any_shim_free(void *ptr);
 
-/* {"abi":2,"shim":"…","go":"go1.x","modules":{"github.com/…":"v…"}} */
+/* {"abi":5,"shim":"…","go":"go1.x","modules":{"github.com/…":"v…"}} */
 any_shim_status any_shim_version(char **out_json, char **out_error);
 
 /* A new 12-word BIP-39 mnemonic. Persisting it is the caller's job. */
@@ -198,7 +204,75 @@ any_shim_status any_shim_account_close_start(uint64_t account,
  * blocks, never panics across the boundary. */
 void any_shim_account_release(uintptr_t account);
 
-/* {"accountId","peerId","techSpaceId","p2p":{…}} */
+/* {"accountId","peerId","techSpaceId","p2p":{…}}. p2p:
+ *   enabled, listening, port, state, localDiscovery, peers:[{"peerId",
+ *   "connected","spaceIds"}]  the SDK's p2p status
+ *   possibility    the SDK's LAN discovery verdict: "possible" |
+ *                  "restricted" | "nointerfaces" | "disabled" | "unknown"
+ *   discovery      "dns_sd" (iOS, macOS) | "android-mdns" (Android) |
+ *                  "sdk" (Linux, Windows: the SDK's own mDNS)
+ *   rxFromOthers   Android only, process-wide: mDNS packets the
+ *                  process's browse sessions received from an address
+ *                  that is not this device's (a packet two accounts'
+ *                  sessions both receive counts twice); 0 after 30 s with
+ *                  a usable interface means multicast does not reach this
+ *                  device
+ *   multicastLock  Android only, process-wide: "held" (a release that
+ *                  failed included: retried every 5 s) | "released" |
+ *                  "unavailable: <reason>" | "failed: <reason>" (an
+ *                  acquire that failed, retried every 5 s while a session
+ *                  runs); its failures are never in driverError
+ *   multicastWarning  Android only, process-wide, present while a browse
+ *                  session has run 30 s on a usable interface without a
+ *                  packet from another device: multicast does not reach
+ *                  this device; reset when a session starts and when the
+ *                  last one ends; never present while browsing only
+ *                  (see responder), which hears no multicast: 30 s
+ *                  without browsing only are counted afresh after it
+ *   responder      Android only, process-wide, present while an
+ *                  account's responder is off because another mDNS
+ *                  responder holds port 5353 without sharing it:
+ *                  discovery then only browses (this device finds its
+ *                  peers and dials them; they do not find it); port 5353
+ *                  is tried again every 5 s; absent once no account's
+ *                  responder is off
+ *   probe          iOS, macOS: the last local-network possibility probe
+ *                  verdict, "possible" | "restricted" | "nointerfaces" |
+ *                  "unknown"; process-wide
+ *   driverError    process-wide. iOS, macOS: the most recent dns_sd
+ *                  error, or why a probe did not see its own instance,
+ *                  since the last probe that said possible (the SDK
+ *                  probes before every session): every error overwrites
+ *                  it. Android: the most recent failure that stops
+ *                  discovery since the last probe that said possible,
+ *                  which clears it (the SDK probes before every
+ *                  session): of the possibility probe (every verdict
+ *                  but possible has an error, nointerfaces included),
+ *                  a session that ends with an error, sends failing on
+ *                  every interface, no interface left joined, a packet
+ *                  that cannot be built; each one overwrites it. Its
+ *                  logcat line: the probe's once per verdict and text,
+ *                  the sends' and joins' once per interface and text, a
+ *                  session's error and a packet that cannot be built at
+ *                  each occurrence. A session that starts with no
+ *                  usable interface ends with that error and the next
+ *                  probe says nointerfaces with its own; a session
+ *                  whose interfaces all go away while it runs goes on
+ *                  and joins them when they return. Not the multicast
+ *                  lock's failures (multicastLock and logcat have
+ *                  them), nor a failure on one interface while another
+ *                  works (p2p0, ap0), in the probe or a session: it
+ *                  goes to logcat once per interface and error text
+ *                  (the probe's once per text). On every platform a probe
+ *                  clears only what was written before it started: an
+ *                  error written while it ran stays
+ *   dropped        iOS, macOS, process-wide: the instances and addresses
+ *                  a browse refused or evicted for its bounds (64
+ *                  instances, 8 per host, 8 addresses each)
+ *   droppedEvents  iOS, macOS, process-wide: the dns_sd events dropped
+ *                  because their queue was full or could not be
+ *                  allocated (the session then restarts)
+ * A field a platform does not report, or an empty one, is absent. */
 any_shim_status any_shim_account_info(uint64_t account, char **out_json,
                                       char **out_error);
 
@@ -228,7 +302,7 @@ any_shim_status any_shim_space_list_sync_start(uint64_t account,
 /* Makes the space available. The first call per space starts one detached
  * load (single-flight; only the account's close cancels it; a failed load
  * frees the slot). Op result: {"spaceId"}. Unknown to the account:
- * ANY_SHIM_ERR_NOT_FOUND. Other calls that take a space id return
+ * ANY_SHIM_ERR_NOT_SYNCED. Other calls that take a space id return
  * ANY_SHIM_ERR_PENDING while the load runs. */
 any_shim_status any_shim_space_resolve_start(uint64_t account,
                                              char *space_id,
@@ -239,7 +313,7 @@ any_shim_status any_shim_space_resolve_start(uint64_t account,
  *  "globalPeers","synced","total","lastSyncedAt":null|RFC3339,
  *  "everPeerSynced":bool,"createdHere":bool}.
  * everPeerSynced is persisted in the account state: set the first time a
- * peer sync of the space completed on this device. ANY_SHIM_ERR_NOT_FOUND
+ * peer sync of the space completed on this device. ANY_SHIM_ERR_NOT_SYNCED
  * for an id the account does not know. Also "stateSaveError":null|string:
  * the last save of the account state failed (cleared by a later save that
  * succeeds), so the persisted flags may be behind the reported ones. */
@@ -257,31 +331,80 @@ any_shim_status any_shim_space_sync_heads_start(uint64_t account,
 
 /* --------------------------------------------------------- rag bundles */
 
-/* The two RAG bundles (flutter_edge_ai.rag.location/v1 and
- * flutter_edge_ai.rag.document/v1), declared here and nowhere else.
- * ensure != 0 installs them (Bundles().Ensure, DerivedRoot); a winner that
- * is not the derived root is ANY_SHIM_ERR_REFUSED; a member without write
- * permission is ANY_SHIM_ERR_REFUSED with "read-only". ensure == 0 only
- * reads (ANY_SHIM_ERR_NOT_FOUND while the definitions have not synced).
- * {"location":{"rootId","properties":{xkey:id},"tombstones":collection},
- *  "document":{"rootId","properties":{xkey:id}}} */
+/* The two RAG bundles (flutter_edge_ai.rag.location/v2 and
+ * flutter_edge_ai.rag.document/v2), declared here and nowhere else, on
+ * CREATED roots (never derived). Per bundle:
+ * {"installed":false,"losers":[],"roots":[]} when the registry has no
+ * install, else {"installed":true,
+ *   "winner":{"rootId","properties":{xkey:id},"tombstones"?},
+ *   "losers":[{"rootId","properties","tombstones"?}],
+ *   "roots":[every root ever claimed]}.
+ * ensure != 0 installs a missing bundle after a short convergence wait
+ * (Bundles().Ensure); the caller runs its own gate first. A member
+ * without write permission is ANY_SHIM_ERR_REFUSED with "read-only"; an
+ * install on a derived root is ANY_SHIM_ERR_REFUSED; the winner's
+ * definitions not synced yet is ANY_SHIM_ERR_NOT_SYNCED. Property ids are
+ * the SDK's derived ones, so a loser's are known without reading it.
+ * {"location":{…},"document":{…}} */
 any_shim_status any_shim_rag_bundles(uint64_t account, char *space_id,
                                      int32_t ensure, char **out_json,
                                      char **out_error);
 
+/* The manifests of one location (objects of a location type whose loc
+ * property is index_name), under every claimed root:
+ * {"canonical":null|id (the smallest winner-typed id),
+ *  "manifests":[{"id","root"}] (winner-typed first, by id),
+ *  "v1Present":bool (a 0.1 location: the v1 bundle is installed and its
+ *  derived manifest for index_name is here)}. Writes nothing. */
+any_shim_status any_shim_rag_manifests(uint64_t account, char *space_id,
+                                       char *index_name, char **out_json,
+                                       char **out_error);
+
+/* Folds forks and duplicates, for the whole space: every manifest of an
+ * index name into its canonical one (created under the winner when only
+ * loser-typed ones exist; leaves the canonical lacks are set, a leaf it
+ * has in a lower fmt replaced, tombstone revs added), every loser-typed
+ * document re-created under the winner
+ * type and the old object deleted. With "resolve" (only behind the
+ * caller's convergence gate: the SDK's bundles doc runs ResolveLoser
+ * behind the consumer's own gate) the folded manifests are deleted and,
+ * at the end of a pass, every loser root with nothing left under it on
+ * this device is resolved (Bundles().ResolveLoser). Idempotent. Failures
+ * of single objects are listed, not fatal.
+ * request_json (NULL or "" = {}): {"maxMoves": writes (documents moved,
+ * manifests created or folded) before the call stops (default 50, at most
+ * 1000), "after": the next the last call returned with more (the pass
+ * resumes there), "resolve": bool}.
+ * {"manifestsCopied","manifestCreated","documentsMoved","pending" (loser
+ *  documents whose doc has not arrived: a later pass moves them),
+ *  "errors":[{"code" (an ANY_SHIM_ERR_*; CONFLICT: two values of one
+ *   manifest leaf, CORRUPT: a manifest property that is not an object,
+ *   neither goes away by retrying), "loc" (the index name, when known),
+ *   "message"}],
+ *  "losersResolved" (loser roots resolved at the end of this pass),
+ *  "awaitingResolve" (without resolve: folded manifests and emptied
+ *   losers a resolve pass would delete; with it: losers whose tree has
+ *   not arrived),
+ *  "resolveErrors" (deletes of a resolve pass that failed, about no
+ *   location: [{"code","message"}]),
+ *  "more" (maxMoves reached: call again with after = next),
+ *  "next" (with more: where the pass stopped)} */
+any_shim_status any_shim_rag_merge(uint64_t account, char *space_id,
+                                   char *request_json, char **out_json,
+                                   char **out_error);
+
 /* ------------------------------------------------------------- objects */
 
-/* target_json: {"id"} | {"create":{"type"}} | {"derive":{"seed","type"}}
+/* target_json: {"id"} | {"create":{"type"}}
  * ops_json: [{"xkey","value"} | {"xkey","leaf","value"}]: $set of a
  * declared property, or of one leaf of an object-kind property (leaf:
- * [0-9a-z-]+). An xkey the type does not declare: ANY_SHIM_ERR_NOT_FOUND
+ * [0-9a-z-]+). An xkey the type does not declare: ANY_SHIM_ERR_NOT_SYNCED
  * while the type's definitions are not synced, else
  * ANY_SHIM_ERR_INVALID_ARGUMENT. Any SDK error or op rejection is non-OK:
  * a deleted object or record is ANY_SHIM_ERR_DELETED, anything else
  * ANY_SHIM_ERR_REFUSED with the reasons; a create whose own ops failed
  * deletes the object again first. A create is one change.
- * out_json: {"id","created"}; for derive, created = the object carried no
- * value of its type before this call. */
+ * out_json: {"id","created"}. */
 any_shim_status any_shim_object_patch(uint64_t account, char *space_id,
                                       char *target_json, char *ops_json,
                                       char **out_json, char **out_error);
@@ -306,15 +429,8 @@ any_shim_status any_shim_object_read(uint64_t account, char *space_id,
                                      char *request_json, char **out_json,
                                      char **out_error);
 
-/* The id object_patch {"derive":{"seed","type"}} would produce, computed
- * without a write (a reader may call it; the space need not be loaded).
- * The type does not enter the id. {"id"} */
-any_shim_status any_shim_object_derive_id(uint64_t account, char *space_id,
-                                          char *seed, char **out_json,
-                                          char **out_error);
-
-/* Deletes an object for every device. A derived object is
- * ANY_SHIM_ERR_REFUSED; an already deleted one is OK. */
+/* Deletes an object for every device. A derived object (a 0.1
+ * manifest) is ANY_SHIM_ERR_REFUSED; an already deleted one is OK. */
 any_shim_status any_shim_object_delete(uint64_t account, char *space_id,
                                        char *object_id,
                                        char **out_error);

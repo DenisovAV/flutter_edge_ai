@@ -19,7 +19,10 @@ enum AnyShimStatus {
   busy(12),
   pending(13),
   keyMissing(14),
-  io(15);
+  io(15),
+
+  /// Not on this device yet (ABI 5): retryable.
+  notSynced(16);
 
   const AnyShimStatus(this.code);
   final int code;
@@ -62,7 +65,11 @@ class AnyShimAbiException implements Exception {
   @override
   String toString() =>
       'AnyShimAbiException: libany_shim implements ABI $found, these '
-      'bindings need $expected';
+      'bindings need $expected: another build of the library was loaded. '
+      'Remove a local native/any_shim/prebuilt/<target>/ build of the '
+      'flutter_edge_ai_any package (path or git dependencies), run '
+      '`flutter clean`, then rebuild and reinstall the app, so the hook '
+      'bundles the pinned release.';
 }
 
 /// One `any_shim_op_wait` slice: still running, or finished with its

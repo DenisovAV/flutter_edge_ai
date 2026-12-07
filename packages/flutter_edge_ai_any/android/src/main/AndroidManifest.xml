@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The shim holds a Wi-Fi multicast lock while it browses for LAN peers
+         (without one Android filters the mDNS it needs). A normal
+         permission: granted at install, no prompt. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+</manifest>

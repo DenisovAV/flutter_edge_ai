@@ -765,6 +765,27 @@ void main() {
     expect(during, [isEmpty, isEmpty]);
   });
 
+  test('an install that ends after another of its installation began '
+      'leaves that one in flight', () async {
+    final hold = Completer<void>();
+    Future<InstallationManifest>? second;
+    fetch.onRecorded = () async {
+      if (second != null) return;
+      fetch.waitFor = hold.future;
+      final fetched = fetch.parts.length;
+      // Another size than published: it transfers again.
+      second = installer.install(embedder, expectedSizes: {'emb.tflite': 1200});
+      while (fetch.parts.length == fetched) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    };
+    await installer.install(embedder);
+
+    expect(installer.inFlightDigests, {embedder.digest});
+    hold.complete();
+    await expectLater(second, throwsA(isA<ModelValidationException>()));
+  });
+
   test('a directory member lands under its own subdirectory', () async {
     final draft = InstallationDraft.of(
       InferenceModelSpec(
@@ -849,7 +870,7 @@ final class _Fetch {
   String? failing;
   bool ignoresCancel = false;
   bool recordedFails = false;
-  void Function()? onRecorded;
+  FutureOr<void> Function()? onRecorded;
   Future<void>? waitFor;
   void Function(String part)? onFetch;
 
@@ -880,7 +901,7 @@ final class _Fetch {
       size,
       recorded: () async {
         if (recordedFails) throw StateError('consume failed');
-        onRecorded?.call();
+        await onRecorded?.call();
         log.add('recorded $part');
       },
     );

@@ -230,7 +230,11 @@ final class V2Install {
       ended.completeError(error, stackTrace);
       rethrow;
     } finally {
-      _inFlight.remove(draft.installationId);
+      // Its own entry only: once published it is gone, and a later install
+      // of the installation may have planned its own meanwhile.
+      if (identical(_inFlight[draft.installationId], ended)) {
+        _inFlight.remove(draft.installationId);
+      }
     }
   }
 
@@ -496,7 +500,7 @@ final class V2Install {
     await _manifests.put(manifest);
     // Published: not an install that runs any more, in the same lane step
     // (an uninstall after it takes it whole). Its joiners still wait for
-    // the end of [install].
+    // the end of [install]. In the lane step, the entry is this install's.
     _inFlight.remove(draft.installationId);
     return manifest;
   }

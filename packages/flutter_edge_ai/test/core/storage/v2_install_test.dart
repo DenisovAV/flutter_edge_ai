@@ -358,6 +358,11 @@ void main() {
         'emb.tflite.part',
         'emb__t.model.part',
       ]);
+      expect(
+        installer.installingDigests,
+        {embedder.digest},
+        reason: 'the recovery at start does not sweep parts kept for reuse',
+      );
       flagFails = false;
       fetch.parts.clear();
       await installer.install(embedder);

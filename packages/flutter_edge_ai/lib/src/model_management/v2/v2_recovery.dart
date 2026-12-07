@@ -81,13 +81,18 @@ Future<void> recoverV2Installs({
   }
   final rootPath = await root();
   final installs = Directory(p.join(rootPath, 'installs'));
-  if (!await installs.exists()) return;
+  // A restore of the store without the root (it is outside backups) has
+  // no installs/: nothing to sweep, but its manifests are dropped below.
+  final swept = await installs.exists();
 
   // Outside the lane: the downloader's answers.
   final held = <String>{};
   var asking = true;
   var unchecked = 0;
-  await for (final f in installs.list(recursive: true)) {
+  await for (final f
+      in swept
+          ? installs.list(recursive: true)
+          : const Stream<FileSystemEntity>.empty()) {
     if (f is! File || !f.path.endsWith('.part')) continue;
     if (!asking) {
       held.add(f.path);
@@ -145,6 +150,7 @@ Future<void> recoverV2Installs({
       }
     }
 
+    if (!swept) return;
     await for (final entry in installs.list()) {
       final name = p.basename(entry.path);
       if (busy.contains(name)) continue;

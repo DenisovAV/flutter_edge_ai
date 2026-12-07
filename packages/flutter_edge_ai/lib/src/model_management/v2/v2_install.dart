@@ -90,9 +90,12 @@ final class V2Install {
   final _finished = <String, FetchedFile>{};
 
   /// The directories (digests) of the installs between their plan and
-  /// their end: the recovery at start leaves them.
+  /// their end, and of the parts kept for reuse ([_finished]): the recovery
+  /// at start leaves them.
   Set<String> get installingDigests => {
     for (final id in _inFlight.keys) id.substring(id.indexOf(':') + 1),
+    for (final part in _finished.keys)
+      p.split(p.relative(part, from: p.join(_root, 'installs'))).first,
   };
 
   /// The directory of [draft]'s installation.

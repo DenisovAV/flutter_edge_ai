@@ -198,6 +198,19 @@ void main() {
     expect(left(), [p.join(draft.digest, 'a.task')]);
   });
 
+  test('a restore that brings back no installs/ at all (the whole root is '
+      'outside backups) drops every installed manifest', () async {
+    await publish(draft, {'a.task': 8});
+    expect(Directory(installs('')).existsSync(), isFalse);
+
+    await recover();
+
+    expect(
+      store.snapshot.keys,
+      isNot(contains('inst_${draft.installationId}')),
+    );
+  });
+
   test('a downloader that does not answer is asked no more: every part not '
       'asked is kept, and the sweep goes on', () async {
     await store.put(rootSentinelKey, rootSentinelValue);

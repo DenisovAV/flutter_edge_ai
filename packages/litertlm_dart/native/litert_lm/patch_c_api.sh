@@ -1381,11 +1381,16 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # OpenCL InferenceContext checks every kernel after tuning and after a restore
 # from the program cache, and fails with the smallest limit as a status
 # payload (key in ml_drift/common/gpu_info.h); FullyConnected keeps its work
-# group within the device limit (RMSNorm and the generic work-group pickers
-# clamp to it through upstream e420a73d9).
+# group within the device limit rounded down to a power of two (its reduction
+# over WG_SIZE_Y halves the stride, so a limit of 48 with Y 4 would give Y 12
+# and drop partial sums; ML Drift 8e95e32, our ml-drift#30), which
+# fully_connected_work_group_test holds on the Adreno and desktop OpenCL paths
+# (RMSNorm and the generic work-group pickers clamp to the limit through
+# upstream e420a73d9).
 # patches/litert_kernel_work_group_cap.patch (litert archive, queued by
 # section 10b): the delegate lowers a process-wide work-group limit
-# (std::atomic, a power of two, never below 64) and returns the error; every
+# (std::atomic, a power of two, never below 64; the GpuInfo it hands on is
+# rounded down to a power of two too) and returns the error; every
 # GpuModel built later in the process starts from a GpuInfo with that limit,
 # whichever engine, model or Dart isolate builds it (speech graphs on the GPU
 # too). What one create attempt found is kept per thread: begin_create,

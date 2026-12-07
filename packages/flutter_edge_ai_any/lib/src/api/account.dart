@@ -393,6 +393,9 @@ final class AnySyncAccount {
   /// comes back after a failure lets the followers catch up (D3-8).
   void _watch(String spaceId) {
     if (_handle == null || _state == AnySyncAccountState.closed) return;
+    // A resume's load of this space still runs: a watch would be refused
+    // (the space is loading); the resume registers it after the load.
+    if (_resumeLoading.contains(spaceId)) return;
     if (!_watched.add(spaceId)) return;
     _rt
         .sdk(watchChangesJob(spaceId))
@@ -1051,6 +1054,10 @@ final class AnySyncAccount {
     return _state;
   }
 
+  /// The spaces whose resume load still runs: [_watch] leaves them to
+  /// the resume.
+  Set<String> _resumeLoading = {};
+
   /// The loads a resume waits for (null when none ran).
   Future<void>? _resumeLoads;
 
@@ -1313,11 +1320,15 @@ final class AnySyncAccount {
   /// location's next call, which reports it.
   Future<void> _awaitSpaceLoads() async {
     final ids = {for (final c in _cores.values) c.location.spaceId};
+    // This resume's own set: a load of an earlier resume ending late does
+    // not lift the gate of this one.
+    final loading = _resumeLoading = {...ids};
     await Future.wait([
       for (final id in ids)
         _sdk(spaceResolveJob(id, _spaceOpenWait.inMilliseconds), spaceId: id)
             .then<void>((_) {})
-            .catchError((Object _) {}, test: (e) => e is AnySyncException),
+            .catchError((Object _) {}, test: (e) => e is AnySyncException)
+            .whenComplete(() => loading.remove(id)),
     ]);
   }
 

@@ -137,6 +137,35 @@ void main() {
     await a.close();
   });
 
+  test('a sync status event during resume\'s space loads starts no watch '
+      'on a loading space', () async {
+    final a = await w.open('a', spaceOpenWait: const Duration(seconds: 10));
+    final s = await a.createSpace('s');
+    final i = await openVectors(
+      a,
+      AnySyncLocation(spaceId: s.id, indexName: 'n'),
+    );
+    final events = <AnySyncFollowerEvent>[];
+    final sub = a.followerEvents().listen(events.add);
+    expect(await a.suspend(), AnySyncAccountState.suspended);
+    final d = w.device('a')..loading.add(s.id);
+    final resumed = a.resume();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    d.emit({
+      'kind': 'syncStatus',
+      ...w.runtimeOf('a').sdkImpl.spaceStatus(s.id),
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    d.loading.remove(s.id);
+    expect(await resumed, AnySyncAccountState.open);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(events, isEmpty);
+    expect(d.watched, {s.id});
+    await sub.cancel();
+    await i.dispose();
+    await a.close();
+  });
+
   test(
     'a suspend during resume\'s space waits starts its close at once',
     () async {

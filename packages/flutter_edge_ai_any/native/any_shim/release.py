@@ -229,7 +229,7 @@ def build_info_problems(lib_bytes, target, sdk):
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
     if r.returncode != 0:
-        return [f"{target}: go version -m failed: {r.stderr.strip()}"]
+        return [f"{target}: go version -m failed (not a Go library?): {(r.stdout + r.stderr).strip()}"]
     problems = []
     if "=>" in r.stdout:
         problems.append(f"{target}: the library's build info has a replaced module")

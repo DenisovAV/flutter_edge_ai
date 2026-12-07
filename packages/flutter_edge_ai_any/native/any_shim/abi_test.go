@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -71,16 +72,31 @@ func TestVersionInfoNamesAbiAndTag(t *testing.T) {
 	if shimVersion != sdk && !strings.HasPrefix(shimVersion, sdk+"-") {
 		t.Fatalf("shimVersion %q is not built on any-sync-sdk v%s (go.mod): it starts with the SDK version", shimVersion, sdk)
 	}
-	// And what the build itself recorded: the SDK go.mod names, no module
-	// replaced (a go.work or a replace would show here).
+	// And what the build itself recorded: each reported module at the
+	// version go.mod requires (a go.work `use` shows as (devel), a replace
+	// adds " => ..."), and no dependency replaced at all, as release.py
+	// checks every library's `go version -m`.
 	mods, _ := v["modules"].(map[string]string)
 	for _, m := range []string{"github.com/anyproto/any-sync-sdk", "github.com/anyproto/any-sync", "github.com/anyproto/any-store/v2"} {
-		if mods[m] == "" || strings.Contains(mods[m], "=>") {
-			t.Fatalf("build info module %s = %q: missing or replaced", m, mods[m])
+		req := regexp.MustCompile(`(?m)^\s*(?:require\s+)?` + regexp.QuoteMeta(m) + `\s+(v\S+)\s*$`)
+		var want string
+		for _, l := range code {
+			if r := req.FindStringSubmatch(l); r != nil {
+				want = r[1]
+			}
+		}
+		if want == "" || mods[m] != want {
+			t.Fatalf("build info module %s = %q, go.mod requires %q", m, mods[m], want)
 		}
 	}
-	if mods["github.com/anyproto/any-sync-sdk"] != "v"+sdk {
-		t.Fatalf("built with any-sync-sdk %s, go.mod requires v%s", mods["github.com/anyproto/any-sync-sdk"], sdk)
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		t.Fatal("no build info")
+	}
+	for _, d := range bi.Deps {
+		if d.Replace != nil {
+			t.Fatalf("dependency %s is replaced by %s %s", d.Path, d.Replace.Path, d.Replace.Version)
+		}
 	}
 }
 

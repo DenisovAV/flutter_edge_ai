@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import 'check.dart';
+import 'evidence.dart';
 import 'site.dart';
 
 typedef CriticalCell = ({
@@ -113,25 +114,51 @@ void checkCritical(
   }
 }
 
-/// The critical cells of [package] that are not verified, with their status;
-/// of every package when [package] is null (`release-check litertlm_dart`:
-/// a litertlm_dart released alone reaches every app on a published adapter).
-/// Verified is the site's rule ([ranOnShippedEngine]).
+/// The critical cells of [packages] that are not verified, with their
+/// status: one package for `release-check <package>`, the packages that run
+/// litertlm_dart for `release-check litertlm_dart` (released alone, it
+/// reaches every app on a published adapter). Verified is the site's rule
+/// ([ranOnShippedEngine]).
 List<(CriticalCell, String)> unverified(
   SiteInputs inputs,
   List<Entry> entries,
   List<CriticalCell> critical,
-  String? package,
+  Set<String> packages,
 ) {
   final all = cells(inputs, entries);
   return [
     for (final c in critical)
-      if (package == null || c.package == package)
+      if (packages.contains(c.package))
         if (all[c.variant]?[c.host]?[c.backend]?.status case final s
             when s != 'verified')
           (c, s ?? 'n/a'),
   ];
 }
+
+/// The verified critical cells of [packages] that no run of the archive
+/// pub.dev ships for the host ([SiteInputs.natives]) verifies, each with the
+/// runs it stands on: the engine version rule ([ranOnShippedEngine]) holds a
+/// run across native rebuilds, and a release says which cells it takes on
+/// that rule rather than on runs of its own bytes.
+List<(CriticalCell, List<EvidenceRun>)> onOtherBytes(
+  SiteInputs inputs,
+  List<CriticalCell> critical,
+  Set<String> packages,
+) => [
+  for (final c in critical)
+    if (packages.contains(c.package))
+      if ([
+            for (final run in inputs.evidence)
+              if (run.host == c.host &&
+                  (run.cells[c.variant]?.containsKey(c.backend) ?? false) &&
+                  countsFor(inputs, run, c.package))
+                run,
+          ]
+          case final runs
+          when runs.isNotEmpty &&
+              runs.every((r) => r.native != inputs.natives[c.host]))
+        (c, runs),
+];
 
 /// The frozen fields [package] ships at [version]: every variant its catalog
 /// offers.

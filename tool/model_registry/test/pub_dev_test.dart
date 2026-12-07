@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:model_registry/check.dart';
+import 'package:model_registry/evidence.dart';
 import 'package:model_registry/pub_dev.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -234,6 +235,44 @@ void main() {
       expect(
         () => movePin(null, root.path, 'litertlm_dart'),
         throwsA(isA<StateError>()),
+      );
+    });
+
+    test('a web run records the key the pin judges it by', () {
+      workspace();
+      final moved = movePin(_pin(), root.path, adapterPackage);
+      expect(
+        nativeKey(root.path, 'web', {adapterPackage: '1.3.0'}),
+        moved.nativeFor('web'),
+      );
+      expect(moved.nativeFor('web'), webBuildKey('1.3.0', '0.9.0+2'));
+    });
+
+    test('pin names a malformed workspace litertlm_dart, and a moved hook '
+        'before any constraint', () {
+      workspace(dep: '^0.9.0', lt: '0.9');
+      expect(
+        () => movePin(_pin(), root.path, adapterPackage),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('litertlm_dart "0.9" in the workspace is not'),
+          ),
+        ),
+      );
+      // The adapter does not allow the workspace 0.8.0+2 and the hook moved
+      // on to 0.9.0-b: the engine is named, not the constraint.
+      workspace(dep: '^0.7.0', lt: '0.8.0+2');
+      expect(
+        () => movePin(_pin(), root.path, adapterPackage),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('another engine'),
+          ),
+        ),
       );
     });
 

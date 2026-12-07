@@ -156,7 +156,8 @@ final class PubDevPin {
       ..writeln('# What an app that resolves the catalog packages from pub.dev')
       ..writeln('# bundles today. The site (registry.md, models.json) counts a')
       ..writeln('# run as verified only on this engine version (litertlm_dart')
-      ..writeln('# without +N) and these minor versions. Written by')
+      ..writeln('# without +N; on the web this adapter and litertlm_dart)')
+      ..writeln('# and these minor versions. Written by')
       ..writeln('# `dart run bin/registry.dart pin')
       ..writeln('# <package>` in the release commit of that package; never by')
       ..writeln(
@@ -420,13 +421,21 @@ PubDevPin _withWorkspaceRuntime(Map<String, String> packages, String repoRoot) {
       'the workspace has no litertlm_dart with a native release',
     );
   }
-  _checkRuntimeAllowed(packages, repoRoot, ws.version);
+  if (!litertlmDartVersion.hasMatch(ws.version)) {
+    throw StateError(
+      'litertlm_dart "${ws.version}" in the workspace is not '
+      '<major>.<minor>.<patch>[+N]',
+    );
+  }
+  // The engine before the constraints: a hook moved without a version bump
+  // is the cause a constraint error would only hint at.
   if (!tagIsOnEngine(ws.tag, ws.version)) {
     throw StateError(
       'litertlm_dart ${ws.version} names ${ws.tag}, another engine: bump its '
       'version with the native build',
     );
   }
+  _checkRuntimeAllowed(packages, repoRoot, ws.version);
   return PubDevPin(
     packages: packages,
     litertlmDart: ws.version,

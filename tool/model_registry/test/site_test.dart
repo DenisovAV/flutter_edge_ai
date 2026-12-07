@@ -201,7 +201,9 @@ const _docClaim = '''
   extraFiles.forEach(write);
   // The web build key names the workspace litertlm_dart; a version the pin
   // does not name keeps the pin's archive checks out of these tests.
-  if (hook && !extraFiles.containsKey('packages/litertlm_dart/pubspec.yaml')) {
+  // Keyed on either file, so a test that writes one of them keeps it.
+  if (hook &&
+      !extraFiles.keys.any((k) => k.startsWith('packages/litertlm_dart/'))) {
     _workspaceRuntime('0.0.9', '0.0.9').forEach(write);
   }
   if (hook)
@@ -990,8 +992,9 @@ void main() {
       // The web build is the adapter with the litertlm_dart an app resolves
       // (webBuildKey): without a litertlm_dart version it has no name.
       expect(problems.map((x) => '$x'), [
-        'hosts.yaml: web: the native build it runs cannot be named from the '
-            'hook: every run there would read as stale',
+        'hosts.yaml: web: the build it runs cannot be named: the adapter or '
+            'the workspace litertlm_dart has no version (webBuildKey); every '
+            'run there would read as stale',
       ]);
       expect(inputs.workspaceRuntime, isNull);
       expect(inputs.recordedVersions.containsKey('litertlm_dart'), isFalse);
@@ -1594,7 +1597,7 @@ flutter_edge_ai_litertlm:
           _inputs('[]', problems, evidence: evidence),
           [_llm()],
           cells,
-          'flutter_edge_ai_litertlm',
+          {'flutter_edge_ai_litertlm'},
         ))
           '${c.host} $status',
       ].join(', ');
@@ -1612,35 +1615,76 @@ flutter_edge_ai_litertlm:
       expect(problems, isEmpty);
     });
 
-    test('release-check litertlm_dart waits for the critical cells of every '
-        'package, judged by engine version', () {
+    test('release-check litertlm_dart waits for the critical cells of the '
+        'packages it names, judged by engine version', () {
       final problems = <Problem>[];
-      final cells = critical(yaml, problems);
+      // The fixture's one variant, listed as the adapter's, speech's and a
+      // package that does not run litertlm_dart: status is per cell.
+      final cells = [
+        for (final package in [
+          'flutter_edge_ai_litertlm',
+          'flutter_edge_ai_speech',
+          'flutter_edge_ai_onnx',
+        ])
+          (
+            package: package,
+            what: 'the default',
+            variant: 'tiny/generic',
+            host: 'macos_arm64',
+            backend: 'gpu',
+          ),
+      ];
       String missing(List<Map<String, Object?>> evidence) => [
         for (final (c, status) in unverified(
           _inputs('[]', problems, evidence: evidence),
           [_llm()],
           cells,
-          null,
+          {'flutter_edge_ai_litertlm', 'flutter_edge_ai_speech'},
         ))
-          '${c.package} ${c.host} $status',
+          '${c.package} $status',
       ].join(', ');
       expect(
         missing([]),
-        'flutter_edge_ai_litertlm macos_arm64 untested, '
-        'flutter_edge_ai_litertlm android_arm64 untested',
+        'flutter_edge_ai_litertlm untested, flutter_edge_ai_speech untested',
       );
       // A run on an earlier or later release of the same engine version
       // stands for the litertlm_dart released; another engine does not.
-      expect(
-        missing([_run(native: 'e' * 64, litertlmDart: '0.1.0+3')]),
-        'flutter_edge_ai_litertlm android_arm64 untested',
-      );
+      expect(missing([_run(native: 'e' * 64, litertlmDart: '0.1.0+3')]), '');
       expect(
         missing([_run(native: 'e' * 64, litertlmDart: '0.2.0')]),
-        'flutter_edge_ai_litertlm macos_arm64 stale, '
-        'flutter_edge_ai_litertlm android_arm64 untested',
+        'flutter_edge_ai_litertlm stale, flutter_edge_ai_speech stale',
       );
+      expect(problems, isEmpty);
+    });
+
+    test('a verified cell no run of the shipped archive passed is listed with '
+        'the runs it stands on', () {
+      final problems = <Problem>[];
+      final cells = critical(yaml, problems);
+      List<String> other(List<Map<String, Object?>> evidence) => [
+        for (final (c, runs) in onOtherBytes(
+          _inputs('[]', problems, evidence: evidence),
+          cells,
+          {'flutter_edge_ai_litertlm'},
+        ))
+          '${c.host}: ${runs.map((r) => r.native).join(' ')}',
+      ];
+      // The shipped archive (the pin's macOS one) ran: nothing to list.
+      expect(other([_run(litertlmDart: '0.1.0')]), isEmpty);
+      // Only another archive of the engine version ran: verified, listed.
+      expect(other([_run(native: 'e' * 64, litertlmDart: '0.1.0+3')]), [
+        'macos_arm64: ${'e' * 64}',
+      ]);
+      // Both ran: the shipped one stands, nothing listed.
+      expect(
+        other([
+          _run(native: 'e' * 64, litertlmDart: '0.1.0+3'),
+          _run(litertlmDart: '0.1.0'),
+        ]),
+        isEmpty,
+      );
+      // Not verified at all: unverified's business, not listed here.
+      expect(other([_run(native: 'e' * 64, litertlmDart: '0.2.0')]), isEmpty);
       expect(problems, isEmpty);
     });
 

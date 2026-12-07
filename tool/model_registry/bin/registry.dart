@@ -83,6 +83,24 @@ Future<void> _main(List<String> args) async {
     return at >= 0 && at + 1 < args.length ? args[at + 1] : null;
   }
 
+  // A flag this tool does not read is refused, not ignored: an old runbook's
+  // flag (the removed --accept-evidence-from) would otherwise change nothing
+  // and say nothing.
+  const flags = {
+    '--registry',
+    '--scratch',
+    '--device',
+    '--log-url',
+    '--date',
+    '--allow-dirty',
+    '--allow-local-prebuilt',
+  };
+  if (args.where((a) => a.startsWith('--') && !flags.contains(a)).toList()
+      case final unknown when unknown.isNotEmpty) {
+    stderr.writeln('unknown option(s): ${unknown.join(', ')}');
+    exit(64);
+  }
+
   // freeze and release-check name a package: without one, the usage, before
   // anything the registry says.
   if ((command == 'freeze' || command == 'release-check' || command == 'pin') &&
@@ -200,17 +218,18 @@ Future<void> _main(List<String> args) async {
       if (!published.existsSync() || published.readAsStringSync() != snapshot)
         '${p.relative(published.path, from: repoRoot)} is not what '
             '`dart run bin/registry.dart freeze $package` writes',
-      for (final (c, status) in unverified(
-        site,
-        result.entries,
-        critical,
+      for (final (c, status) in unverified(site, result.entries, critical, {
         package,
-      ))
+      }))
         '${c.variant} on ${c.host} ${c.backend} is $status, not verified '
             '(${c.what})',
     ];
+    final other = onOtherBytes(site, critical, {package});
+    _printOtherBytes(site, other);
     if (reasons.isEmpty) {
-      stdout.writeln('$package $version: ready to publish');
+      stdout.writeln(
+        '$package $version: ready to publish${_otherBytesNote(other)}',
+      );
       exit(0);
     }
     reasons.forEach(stdout.writeln);
@@ -325,14 +344,14 @@ int _evidence(
   // The hook bundles a local prebuilt ahead of the release archive, and
   // nativeKey records the archive: a run on a local build would be recorded
   // as the release's.
+  // Among the other problems, so one run names every refusal.
   if (localPrebuiltFor(repoRoot, host) case final local?
       when !args.contains('--allow-local-prebuilt')) {
-    stderr.writeln(
+    problems.add(
       'a local prebuilt is in $local: the hook bundled it instead of the '
       'release archive the evidence would name. Remove it and run again, or '
       'pass --allow-local-prebuilt if it is byte for byte that archive',
     );
-    return 1;
   }
   final slug = device
       .toLowerCase()
@@ -385,9 +404,11 @@ int _evidence(
 /// alone. It reaches every app on a published adapter without an adapter
 /// release, so: nothing uncommitted, the generated files current, the pin
 /// naming the workspace litertlm_dart and its native build (`pin
-/// litertlm_dart`), every critical cell run on that litertlm_dart, and every
-/// published adapter that allows it resolving, analyzing and passing its
-/// tests against it (network). Exit code.
+/// litertlm_dart`), every critical cell of the packages that run it verified
+/// as the site judges it ([ranOnShippedEngine]: natively on its engine
+/// version), the cells that stand on runs of other native bytes listed, and
+/// every published adapter and speech version that allows it resolving,
+/// analyzing and passing its tests against it (network). Exit code.
 Future<int> _releaseCheckRuntime(
   Directory registry,
   String repoRoot,
@@ -415,11 +436,14 @@ Future<int> _releaseCheckRuntime(
   }
   final ws = workspaceLitertlmDart(repoRoot);
   if (ws == null) {
-    stderr.writeln('the workspace has no packages/$runtimePackage');
+    stderr.writeln(
+      'the workspace has no packages/$runtimePackage with a version',
+    );
     return 64;
   }
   final version = ws.version;
   final pin = site.pin;
+  final consumers = {for (final c in runtimeConsumers) c.package};
   final reasons = <String>[
     for (final path in uncommittedUnder(repoRoot, [
       'model_registry',
@@ -436,12 +460,14 @@ Future<int> _releaseCheckRuntime(
       'model_registry/$pinFile names $runtimePackage ${pin.litertlmDart} '
           '(${pin.nativeRelease}), not $version (${ws.tag}): run `dart run '
           'bin/registry.dart pin $runtimePackage`, then generate',
-    // Judged as the site judges (ranOnShippedEngine): a run on any release
-    // of this engine version holds, so the cells of every package count.
-    for (final (c, status) in unverified(site, entries, critical, null))
+    // Judged as the site judges (ranOnShippedEngine): natively a run on any
+    // release of this engine version holds.
+    for (final (c, status) in unverified(site, entries, critical, consumers))
       '${c.variant} on ${c.host} ${c.backend} (${c.package}) is $status, not '
-          'verified on engine ${engineVersion(version)} (${c.what})',
+          'verified on what the pin ships (${c.what})',
   ];
+  final other = onOtherBytes(site, critical, consumers);
+  _printOtherBytes(site, other);
   // A pinned consumer that pub.dev lists and whose workspace constraint (at
   // its pinned version) allows this litertlm_dart must be checked: pub.dev
   // data that hides it is a reason, not an empty pass.
@@ -467,7 +493,9 @@ Future<int> _releaseCheckRuntime(
               '${compat.checked.join(', ')}',
   );
   if (reasons.isEmpty) {
-    stdout.writeln('$runtimePackage $version: ready to publish');
+    stdout.writeln(
+      '$runtimePackage $version: ready to publish${_otherBytesNote(other)}',
+    );
     return 0;
   }
   reasons.forEach(stdout.writeln);
@@ -491,6 +519,28 @@ bool _workspaceAllows(
   if ('${yaml['version']}' != version) return false;
   return litertlmDartConstraint(yaml)?.allows(Version.parse(runtime)) ?? false;
 }
+
+/// The [onOtherBytes] cells, one line each with the runs they stand on.
+void _printOtherBytes(
+  SiteInputs site,
+  List<(CriticalCell, List<EvidenceRun>)> other,
+) {
+  for (final (c, runs) in other) {
+    stdout.writeln(
+      'ON OTHER BYTES ${c.variant} on ${c.host} ${c.backend} (${c.package}): '
+      'no run of the archive the pin ships '
+      '(${site.pin?.nativeRelease ?? 'the workspace build'}); verified on '
+      '${runs.map((r) => 'evidence/${r.file} (litertlm_dart '
+          '${r.packages[runtimePackage] ?? 'not recorded'})').join(', ')}',
+    );
+  }
+}
+
+String _otherBytesNote(List<(CriticalCell, List<EvidenceRun>)> other) =>
+    other.isEmpty
+    ? ''
+    : ', ${other.length} critical cell(s) on runs of other native bytes '
+          '(ON OTHER BYTES above)';
 
 bool _sameArchives(Map<String, String> a, Map<String, String> b) =>
     a.length == b.length && a.entries.every((e) => b[e.key] == e.value);

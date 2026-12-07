@@ -13,10 +13,9 @@
 // (packages/flutter_edge_ai/example/integration_test/registry_evidence.dart).
 // `registry.dart evidence` reads a run's log and writes one
 // model_registry/evidence/<date>_<host>_<device>.json. A cell is verified
-// while the run's engine version (natively; on the web the adapter and
-// litertlm_dart versions)
-// is the one the package ships for that host, and stale after it moves
-// (site.dart, `ranOnShippedEngine`).
+// while what the run ran is what the packages ship for that host (natively
+// the engine version, on the web the adapter and litertlm_dart versions),
+// and stale after it moves (site.dart, `ranOnShippedEngine`).
 
 import 'dart:convert';
 import 'dart:io';

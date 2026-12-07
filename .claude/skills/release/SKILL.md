@@ -152,8 +152,9 @@ silently do the other thing.
         reaches every app on a published adapter without an adapter release):
         the critical cells verified on its engine version (a run on any
         release of that upstream version holds, native-v<engine>-<x>
-        rebuilds included; registry README "What pub.dev ships"), then `pin litertlm_dart` (refused unless the workspace
-        adapter is the pinned one) and `generate`, then
+        rebuilds included; registry README "What pub.dev ships"), then
+        `pin litertlm_dart` (refused unless the workspace adapter is the
+        pinned one) and `generate`, then
         `dart run bin/registry.dart release-check litertlm_dart` must print
         "litertlm_dart <version>: ready to publish": nothing uncommitted, the
         pin on the workspace litertlm_dart and native build, every critical
@@ -162,7 +163,11 @@ silently do the other thing.
         analyzing its lib with pub.dev's dependencies and passing its tests
         (VM and browser, from its publish commit, with that commit's siblings)
         against it. Needs the network; pass `--scratch ~/Work/.scratch/<dir>`
-        (the unpacked trees and builds are large)
+        (the unpacked trees and builds are large). Quote its `ON OTHER BYTES`
+        lines (critical cells standing on runs of another native archive) in
+        the release PR body. Web cells are judged by the exact adapter and
+        litertlm_dart versions, so every one turns stale when the pin moves:
+        record the 8w drive suites' logs with `registry.dart evidence`
 [ ] 10a  litertlm or speech published? → `(cd tool/model_registry && dart run
         bin/registry.dart pub-check)` must say pub_dev.yaml matches pub.dev
 [ ] 10b  after publishing: pub.dev actually SERVES the new versions (its API

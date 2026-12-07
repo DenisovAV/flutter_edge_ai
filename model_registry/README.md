@@ -285,8 +285,9 @@ dart run bin/registry.dart generate
 A run is one host. The file records the commit, the package versions (core,
 the catalog packages and `litertlm_dart`), the log's sha256 (and `--log-url`
 when the log is published) and the native build: the sha256 of the host's
-archive in `litertlm_dart/hook/build.dart`, or on the web the litertlm
-version. When the log bytes cannot be copied from the machine that retains
+archive in `litertlm_dart/hook/build.dart`, or on the web the adapter and
+`litertlm_dart` versions (`flutter_edge_ai_litertlm@<v>+litertlm_dart@<v>`).
+When the log bytes cannot be copied from the machine that retains
 them, `log_sha256` is null and `log_location` names that machine; never
 substitute a hash of a report or copied evidence lines. A cell is verified
 while the packages ship the same engine version and the variant's package is
@@ -298,8 +299,8 @@ version is not on its native release's engine version (`0.20.1+1` on
 `native-v0.20.1-a` is; a hook moved to `native-v0.21.0` before the version
 bump is not), for a native run; a web run is judged by its exact adapter and
 `litertlm_dart` versions.
-Only `evidence` refuses that; `check` refuses a moved hook only while the
-workspace `litertlm_dart` is the pinned version (below).
+Only `evidence` and `pin` refuse that; `check` refuses a moved hook only while
+the workspace `litertlm_dart` is the pinned version (below).
 
 ## What pub.dev ships
 

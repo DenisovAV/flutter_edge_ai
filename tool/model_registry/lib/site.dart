@@ -321,8 +321,12 @@ final class SiteInputs {
             Problem(
               'hosts.yaml',
               host.id,
-              'the native build it runs cannot be named from the hook: every '
-                  'run there would read as stale',
+              isWebHost(host.id)
+                  ? 'the build it runs cannot be named: the adapter or the '
+                        'workspace litertlm_dart has no version (webBuildKey); '
+                        'every run there would read as stale'
+                  : 'the native build it runs cannot be named from the hook: '
+                        'every run there would read as stale',
             ),
           );
         }
@@ -605,10 +609,7 @@ Cell? _proven(
         run,
   ]..sort((a, b) => b.date.compareTo(a.date));
   if (passed.isEmpty) return null;
-  String? minor(String? v) => v?.split('.').take(2).join('.');
-  bool current(EvidenceRun run) =>
-      ranOnShippedEngine(inputs, run) &&
-      minor(run.packages[package]) == minor(inputs.shipped[package]);
+  bool current(EvidenceRun run) => countsFor(inputs, run, package);
   final run = passed.firstWhere(current, orElse: () => passed.first);
   return Cell(
     current(run) ? 'verified' : 'stale',
@@ -616,6 +617,14 @@ Cell? _proven(
     note: runNote(inputs, run, package),
     log: run.logUrl,
   );
+}
+
+/// Whether [run] verifies a cell of [package]: it ran on what pub.dev ships
+/// ([ranOnShippedEngine]) with [package] on the minor version pub.dev ships.
+bool countsFor(SiteInputs inputs, EvidenceRun run, String package) {
+  String? minor(String? v) => v?.split('.').take(2).join('.');
+  return ranOnShippedEngine(inputs, run) &&
+      minor(run.packages[package]) == minor(inputs.shipped[package]);
 }
 
 /// Whether [run] ran on the engine the packages on pub.dev run on its host.

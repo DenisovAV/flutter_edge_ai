@@ -42,11 +42,6 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 final _fixtureBytes = Uint8List(1024 * 1024 + 16);
 
 void main() {
-  // Copies core shares between records, and records of a later release:
-  // the 2.8 path, which fromFile, bundled and adopted installs still take.
-  // The uninstall of an install storage v2 install is held in
-  // lifecycle_lane_race_test.dart and test/core/storage/.
-  ServiceRegistry.debugInstallStorageV2 = false;
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory documents;

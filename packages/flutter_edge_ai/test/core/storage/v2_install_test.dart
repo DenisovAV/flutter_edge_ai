@@ -321,7 +321,7 @@ void main() {
     EmbeddingModelSpec emb(String model) => EmbeddingModelSpec(
       name: model,
       modelSource: ModelSource.network('https://example.com/$model.tflite'),
-      tokenizerSource: ModelSource.network('https://example.com/t.model'),
+      tokenizerSource: ModelSource.network('https://example.com/$model.model'),
       tokenizerFilename: 'shared_tok.model',
     );
     await installer.install(InstallationDraft.of(emb('a')));

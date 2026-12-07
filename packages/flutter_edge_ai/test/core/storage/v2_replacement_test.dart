@@ -114,6 +114,14 @@ void main() {
       path: 'shared_tok.json',
       displayName: 'e',
     ));
+    // The same companion from the same source is a share, not a clash
+    // (7.5): each installation keeps its own copy.
+    final c = _emb(
+      'https://c.example/c.tflite',
+      'https://a.example/tok.json',
+      tokName: 'shared_tok.json',
+    );
+    expect(companionClash(c, [_installed(a)]), isNull);
     // Its own replacement is not a clash.
     final a2 = _emb(
       'https://a2.example/a.tflite',

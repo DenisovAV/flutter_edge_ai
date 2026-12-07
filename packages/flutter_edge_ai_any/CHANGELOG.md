@@ -3,7 +3,7 @@
 - `AnySyncAccount.deleteLocation` deletes the documents this device has, then the location.
 - Editor bodies are off by default: `AnySyncAccount.open(writeDisplayBody: true)` turns them on.
 - LAN discovery on Android (own mDNS, Wi-Fi multicast lock) and Apple (dns_sd).
-- Breaking: `AnySyncP2p.lan(serviceName:)` must be a DNS-SD type `_name._tcp` (1-15 characters).
+- Breaking: `AnySyncP2p.lan(serviceName:)` must be a DNS-SD type `_name._tcp` (1-15 characters, no edge hyphen).
 - `AnySyncLifecycle(onFailure:)` reports failed suspends and resumes; retryable resumes are retried.
 - `AnySyncAccount.resume()` waits for the open locations' spaces to load, as opening does.
 

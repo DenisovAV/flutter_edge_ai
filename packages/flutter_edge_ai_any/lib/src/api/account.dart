@@ -1,8 +1,9 @@
 part of 'any_sync.dart';
 
 // The DNS-SD service type rule (RFC 6335 §5.1 length, the subset Apple's
-// dns_sd accepts and the shim checks on Apple).
-final _serviceType = RegExp(r'^_[a-z0-9-]{1,15}\._tcp$');
+// dns_sd accepts: it refuses a hyphen first or last, measured on macOS;
+// the shim's own check on Apple is looser and runs after this one).
+final _serviceType = RegExp(r'^_[a-z0-9](?:[a-z0-9-]{0,13}[a-z0-9])?\._tcp$');
 
 /// One any-sync account on this device: its SDK instance, its local index
 /// files, and every location this process opened in it (design §1, §4).
@@ -99,8 +100,9 @@ final class AnySyncAccount {
       throw ArgumentError.value(
         service,
         'serviceName',
-        'must be a DNS-SD service type: "_" + 1-15 of a-z, 0-9, "-" + '
-            '"._tcp" (Apple refuses any other, so such a device could not '
+        'must be a DNS-SD service type: "_" + 1-15 of a-z, 0-9, "-", '
+            'not starting or ending with "-", + "._tcp" (Apple refuses any '
+            'other, so such a device could not '
             "see the account's iPhones and Macs)",
       );
     }

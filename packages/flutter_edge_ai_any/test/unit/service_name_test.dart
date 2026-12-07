@@ -21,6 +21,10 @@ void main() {
     '_any_x._tcp',
     '_abcdefghijklmnop._tcp', // 16 characters
     '_any._tcp.local.',
+    // dns_sd refuses a hyphen first or last (-65540, measured on macOS).
+    '_-ab._tcp',
+    '_ab-._tcp',
+    '_-._tcp',
   ]) {
     test('refuses serviceName "$bad"', () async {
       await expectLater(

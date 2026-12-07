@@ -216,7 +216,8 @@ in one process on macOS (local runs) and Linux x64 (CI, where it must
 find the peer).
 Between two phones it has not been run. On every platform a custom
 `AnySyncP2p.lan(serviceName:)` must be a DNS-SD service type,
-`_<1-15 characters of a-z, 0-9, ->._tcp`, or `AnySyncAccount.open` throws
+`_<1-15 characters of a-z, 0-9, -, not starting or ending with ->._tcp`,
+or `AnySyncAccount.open` throws
 `ArgumentError`: Apple's discovery accepts nothing else, so a device using
 another name could not find the account's iPhones and Macs. What an app
 needs for it:

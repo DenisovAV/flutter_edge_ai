@@ -1022,8 +1022,8 @@ final class AnySyncAccount {
           if (deleted == before && sameRoots) break;
           if (pass == 4) {
             failures.add(
-              'documents of ${location.indexName}: still deleting after 5 '
-              'passes',
+              'documents of ${location.indexName}: not settled after 5 '
+              'passes (still deleting, or the roots or winner moving)',
             );
             break;
           }
@@ -1431,13 +1431,10 @@ final class AnySyncAccount {
 
   /// Loads [spaceId] in the background until it is loaded, in this native
   /// account (a suspend or close ends it) while a location of it is open;
-  /// then watches it and wakes its followers (a pending follower retry is
-  /// dropped). A round still loading after `spaceOpenWait` is reported on
-  /// the space's running followers and followed by the next round; a
-  /// round that fails ([AnySyncException]) is reported and tried again
-  /// with backoff (1 s doubling to 60 s), sooner when another open or an
-  /// app's pull needs the space. Any other error ends the load: the space
-  /// then gets no change events until a location of it is opened again.
+  /// then watches it and wakes its followers. A round still loading after
+  /// `spaceOpenWait`, or failing with any error, is reported on the
+  /// space's running followers and tried again with backoff (1 s doubling
+  /// to 60 s), sooner when another open or an app's pull needs the space.
   /// Completes when the first round has settled; never fails.
   Future<void> _loadSpace(String spaceId) {
     final running = _spaceLoads[spaceId];
@@ -1492,16 +1489,15 @@ final class AnySyncAccount {
           loaded = true;
           return;
         }
-        if (failure == null) {
-          // The resolve itself waited: the next round goes on at once.
-          report(
-            'the space is still loading after '
-            '${(load.elapsed.elapsedMilliseconds / 1000).toStringAsFixed(1)} s',
-          );
-          continue;
-        }
-        report('loading the space failed: $failure');
-        if (failure is! AnySyncException) return;
+        report(
+          failure == null
+              ? 'the space is still loading after '
+                    '${(load.elapsed.elapsedMilliseconds / 1000).toStringAsFixed(1)} s'
+              : 'loading the space failed: $failure',
+        );
+        // Still loading or failed: the next round after a backoff, so a
+        // space that does not load keeps neither the SDK worker busy nor
+        // the followers' events coming.
         await load.sleep(_backoff(++failures));
       }
     } finally {

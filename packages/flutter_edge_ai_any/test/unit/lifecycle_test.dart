@@ -375,13 +375,10 @@ void main() {
     expect(await t.a.resume(), AnySyncAccountState.open);
     await eventually(() => t.events.isNotEmpty, 'a follower event');
     expect(t.events.first.error, contains('worker gone'));
-    // Not an AnySyncException: no retry would fix it, so the load stops
-    // (a reopen tries again).
-    final sdk = w.runtimeOf('a').sdkImpl;
-    final starts = sdk.resolveStarts;
-    await Future<void>.delayed(const Duration(milliseconds: 2500));
-    expect(sdk.resolveStarts, starts);
+    // Tried again like any failure: a load never ends without the space
+    // loading, so the location is not left unwatched.
     t.d.loadFailures.clear();
+    await eventually(() => t.d.watched.contains(t.loc.spaceId), 'watched');
     await t.sub.cancel();
     await t.i.dispose();
     await t.a.close();
@@ -436,45 +433,6 @@ void main() {
     }
   });
 
-  test(
-    'a follower whose retry is pending pulls as soon as the load ends',
-    () async {
-      final base = debugFollowerBackoffBase;
-      debugFollowerBackoffBase = const Duration(seconds: 60);
-      try {
-        final a = await w.open('a');
-        final s = await a.createSpace('s');
-        final loc = AnySyncLocation(spaceId: s.id, indexName: 'n');
-        final i = await openVectors(a, loc);
-        final events = <AnySyncFollowerEvent>[];
-        final sub = a.followerEvents().listen(events.add);
-        final d = w.device('a');
-        // A follower pull fails: its retry is 60 s away.
-        d.loadFailures[s.id] = () =>
-            AnyShimException('fake', AnyShimStatus.io.code, 'disk gone');
-        d.emit({'kind': 'overflow'});
-        await eventually(() => events.isNotEmpty, 'the follower failed');
-        d.loadFailures.clear();
-        expect(await a.suspend(), AnySyncAccountState.suspended);
-        d.loading.add(s.id);
-        final resumed = a.resume();
-        await eventually(() => d.isOpen, 'the SDK reopened');
-        d.loading.remove(s.id);
-        expect(await resumed, AnySyncAccountState.open);
-        // The load ended: the follower pulls now, not in 60 s.
-        await eventually(
-          () => events.last.error == null,
-          'the follower recovered',
-        );
-        await sub.cancel();
-        await i.dispose();
-        await a.close();
-      } finally {
-        debugFollowerBackoffBase = base;
-      }
-    },
-  );
-
   test('a sync status event while a failed load waits to retry starts no '
       'watch', () async {
     final base = debugEventsBackoffBase;
@@ -526,6 +484,71 @@ void main() {
     await t.sub.cancel();
     await t.i.dispose();
     await t.a.close();
+  });
+
+  test(
+    'a space that stays loading is not resolved round after round',
+    () async {
+      final base = debugEventsBackoffBase;
+      debugEventsBackoffBase = const Duration(seconds: 1);
+      try {
+        final t = await suspendedLoading(
+          spaceOpenWait: const Duration(milliseconds: 300),
+        );
+        final sdk = w.runtimeOf('a').sdkImpl;
+        final starts = sdk.resolveStarts;
+        expect(await t.a.resume(), AnySyncAccountState.open);
+        await Future<void>.delayed(const Duration(seconds: 3));
+        // Rounds back off (1 s, 2 s, ...): not one resolve per 300 ms, which
+        // kept the SDK worker busy and sent an event per round.
+        expect(sdk.resolveStarts - starts, lessThanOrEqualTo(3));
+        expect(t.events.length, lessThanOrEqualTo(3));
+        t.d.loading.remove(t.loc.spaceId);
+        await t.sub.cancel();
+        await t.i.dispose();
+        await t.a.close();
+      } finally {
+        debugEventsBackoffBase = base;
+      }
+    },
+  );
+
+  test('opening another location of a loaded space keeps a failing '
+      'follower\'s backoff', () async {
+    final base = debugFollowerBackoffBase;
+    debugFollowerBackoffBase = const Duration(seconds: 60);
+    try {
+      final a = await w.open('a');
+      final s = await a.createSpace('s');
+      final i = await openVectors(
+        a,
+        AnySyncLocation(spaceId: s.id, indexName: 'n'),
+      );
+      final events = <AnySyncFollowerEvent>[];
+      final sub = a.followerEvents().listen(events.add);
+      final d = w.device('a');
+      d.loadFailures[s.id] = () =>
+          AnyShimException('fake', AnyShimStatus.io.code, 'disk gone');
+      d.emit({'kind': 'overflow'});
+      await eventually(() => events.isNotEmpty, 'the follower failed');
+      d.loadFailures.clear();
+      final j = await openVectors(
+        a,
+        AnySyncLocation(spaceId: s.id, indexName: 'm'),
+      );
+      await Future<void>.delayed(const Duration(seconds: 1));
+      // Its retry is 60 s away: the other open did not pull it early.
+      expect(
+        events.where((e) => e.location?.indexName == 'n').last.error,
+        isNotNull,
+      );
+      await j.dispose();
+      await sub.cancel();
+      await i.dispose();
+      await a.close();
+    } finally {
+      debugFollowerBackoffBase = base;
+    }
   });
 
   test('an open that fails on its space\'s load reports no follower '

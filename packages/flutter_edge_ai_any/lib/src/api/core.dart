@@ -923,13 +923,10 @@ final class _LocationCore {
     _retry = null;
   }
 
-  /// Its space has loaded: a retry pending from the load's time is dropped
-  /// (it would only answer later), and the follower pulls.
+  /// Its space has loaded: the follower pulls (a backoff of its own, from a
+  /// failure before the load, is kept).
   void _wakeAfterLoad() {
     if (!_following || _closed) return;
-    _retry?.cancel();
-    _retry = null;
-    _failures = 0;
     onChange();
   }
 

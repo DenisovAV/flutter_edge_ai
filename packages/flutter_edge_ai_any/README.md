@@ -151,8 +151,7 @@ reports it as corrupt). Locations written by 0.1 are refused with an
   change watch start when it does. A load that outlasts `spaceOpenWait`
   ("still loading") or fails is reported on `followerEvents()` and tried
   again with backoff (1 s doubling to 60 s) while the location is open; the
-  location's calls answer `loading` or the load's error. An error no retry
-  fixes ends the load until the location is opened again. On Android a
+  location's calls answer `loading` or the load's error. On Android a
   suspend cancels what is in flight at once, space loads included (a load
   that ignores the cancel gets at most 10 s): nothing keeps a backgrounded
   app running there, and a frozen app would keep its discovery and Wi-Fi

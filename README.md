@@ -48,6 +48,12 @@ Which package you need for which task, and how they fit together:
 [Packages](https://flutteredge.ai/docs/packages) and
 [Capabilities](https://flutteredge.ai/docs/capabilities).
 
+## Your own model
+
+[litetune](https://litetune.dev) fine-tunes Gemma, Qwen and other small models
+on your data and writes the `.litertlm` file `flutter_edge_ai_litertlm` loads,
+or an ONNX Runtime GenAI folder for `flutter_edge_ai_onnx`.
+
 ## Maintainers
 
 | Maintainer | Looks after |

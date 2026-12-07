@@ -1041,7 +1041,8 @@ void main() {
 
     test('backendFallback: false refuses the NPU with the reason', () async {
       const notEnabled =
-          'this app was built without the NVIDIA TensorRT-RTX stack';
+          'this app was built without the NVIDIA TensorRT-RTX stack. Add '
+          'nvidia_npu: true and rebuild';
       host = nvidiaHost(nvidia: const NpuStackCheck.missing(notEnabled));
       _install(host);
       await expectLater(
@@ -1055,6 +1056,30 @@ void main() {
             (e) => e.message,
             'message',
             allOf(contains(notEnabled), contains('nvidia_npu')),
+          ),
+        ),
+      );
+      expect(host.attempts, isEmpty);
+    });
+
+    test('backendFallback: false on a device NVIDIA refuses names the '
+        'device, and does not advise the define the app already set', () async {
+      host = nvidiaHost(npuShips: false);
+      _install(host);
+      await expectLater(
+        load(
+          write('generic.litertlm', _bundle()),
+          preferredBackend: PreferredBackend.npu,
+          backendFallback: false,
+        ),
+        throwsA(
+          isA<LiteRtLmBundleException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('the fake host has no NPU'),
+              isNot(contains('nvidia_npu: true')),
+            ),
           ),
         ),
       );

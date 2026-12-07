@@ -9,6 +9,8 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:litertlm_dart/src/runtime/host_native_library.dart';
+import 'package:litertlm_dart/src/ffi/litert_bindings.dart'
+    show liteRtLmHostLibraryCandidates;
 import 'package:litertlm_dart/src/ffi/macos_load_error.dart';
 import 'package:litertlm_dart/src/ffi/native_asset_dir.dart';
 import 'package:test/test.dart';
@@ -731,11 +733,7 @@ void main() {
     });
   });
 
-  final cached = firstExistingPath(
-    hostNativeLibraryCandidates(
-      libFileName: hostNativeLibraryFileName('LiteRtLm'),
-    ),
-  );
+  final cached = firstExistingPath(liteRtLmHostLibraryCandidates());
   test(
     'the libLiteRtLm the hook bundles links no constraint provider',
     () {

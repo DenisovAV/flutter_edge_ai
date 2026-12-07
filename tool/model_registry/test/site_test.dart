@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:model_registry/check.dart';
 import 'package:model_registry/evidence.dart';
+import 'package:model_registry/pub_dev.dart' show webBuildKey;
 import 'package:model_registry/release.dart';
 import 'package:model_registry/site.dart';
 import 'package:path/path.dart' as p;
@@ -198,6 +199,14 @@ const _docClaim = '''
   );
   if (!withoutPin) write('model_registry/pub_dev.yaml', pin ?? _pin);
   extraFiles.forEach(write);
+  // The web build key names the workspace litertlm_dart; a version the pin
+  // does not name keeps the pin's archive checks out of these tests.
+  // Skipped when a test writes any litertlm_dart file (its pubspec,
+  // native_release.dart or hook), so the test's own files stand.
+  if (hook &&
+      !extraFiles.keys.any((k) => k.startsWith('packages/litertlm_dart/'))) {
+    _workspaceRuntime('0.0.9', '0.0.9').forEach(write);
+  }
   if (hook)
     write(
       'packages/litertlm_dart/hook/build.dart',
@@ -240,12 +249,21 @@ String _pinYaml({
 packages:
   flutter_edge_ai_litertlm: $adapter
 litertlm_dart: $litertlmDart
-native_release: native-v0.1.0
+native_release: native-v${litertlmDart.split('+').first}
 archives:
   android_arm64: ${'b' * 64}
   macos_arm64: ${macos ?? _macNative}
   linux_arm64: ${'f' * 64}
 ''';
+
+/// A workspace litertlm_dart at [version] whose native release is
+/// native-v[tag].
+Map<String, String> _workspaceRuntime(String version, String tag) => {
+  'packages/litertlm_dart/pubspec.yaml':
+      'name: litertlm_dart\nversion: $version\n',
+  'packages/litertlm_dart/lib/src/runtime/native_release.dart':
+      "const liteRtLmNativeVersion = '$tag';\n",
+};
 
 /// The fixture hook's macOS archive.
 final _macNative = 'a' * 64;
@@ -827,6 +845,286 @@ void main() {
       );
     });
 
+    group('a run holds within one engine version', () {
+      // pub.dev ships litertlm_dart [pinned] with [macos] as its macOS
+      // archive; [run] is the one recorded run.
+      Cell cell(
+        String pinned,
+        Map<String, Object?> run, {
+        String? macos,
+        String adapter = '1.16.1',
+        String host = 'macos_arm64',
+      }) {
+        final problems = <Problem>[];
+        final all = cells(
+          _repo(
+            '[]',
+            problems,
+            pin: _pinYaml(
+              adapter: adapter,
+              litertlmDart: pinned,
+              macos: macos ?? 'e' * 64,
+            ),
+            evidence: [run],
+          ).$1,
+          [_llm()],
+        );
+        expect(problems, isEmpty);
+        return all['tiny/generic']![host]!['gpu']!;
+      }
+
+      String status(String pinned, Map<String, Object?> run, {String? macos}) =>
+          cell(pinned, run, macos: macos).status;
+
+      test('a rebuild of the same engine (new archive bytes) holds', () {
+        expect(status('0.1.0+1', _run(litertlmDart: '0.1.0')), 'verified');
+        expect(status('0.1.0+1', _run(litertlmDart: '0.1.0+2')), 'verified');
+        expect(status('0.1.0', _run(litertlmDart: '0.1.0+1')), 'verified');
+      });
+
+      test('another engine version is stale, even on the same bytes', () {
+        for (final pinned in ['0.1.1', '0.2.0', '1.1.0']) {
+          expect(
+            status(pinned, _run(litertlmDart: '0.1.0'), macos: _macNative),
+            'stale',
+            reason: pinned,
+          );
+        }
+      });
+
+      test("the package's minor version still decides too", () {
+        expect(
+          status('0.1.0+1', _run(litertlmDart: '0.1.0', version: '1.15.0')),
+          'stale',
+        );
+      });
+
+      test('a run that recorded no litertlm_dart: the archive decides', () {
+        expect(status('0.1.0+1', _run()), 'stale');
+        expect(status('0.1.0+1', _run(native: 'e' * 64)), 'verified');
+      });
+
+      test('the web keeps its exact build: the adapter and the litertlm_dart '
+          "an app resolves, not litertlm_dart's engine version", () {
+        Map<String, Object?> web(String adapter, String litertlmDart) => {
+          ..._run(
+            host: 'web',
+            native: webBuildKey(adapter, litertlmDart),
+            litertlmDart: litertlmDart,
+            cells: const {
+              'tiny/web': {
+                'gpu': ['text'],
+              },
+            },
+          ),
+          'file_check': webFileCheck,
+        };
+        String webStatus(
+          String adapter,
+          String litertlmDart,
+          Map<String, Object?> run,
+        ) {
+          final problems = <Problem>[];
+          final all = cells(
+            _repo(
+              '[]',
+              problems,
+              pin: _pinYaml(adapter: adapter, litertlmDart: litertlmDart),
+              evidence: [run],
+            ).$1,
+            [_llm()],
+          );
+          expect(problems, isEmpty);
+          return all['tiny/web']!['web']!['gpu']!.status;
+        }
+
+        expect(
+          webStatus('1.16.1', '0.1.0', web('1.16.1', '0.1.0')),
+          'verified',
+        );
+        // Same litertlm_dart, an adapter patch that moved its JavaScript.
+        expect(webStatus('1.16.2', '0.1.0', web('1.16.1', '0.1.0')), 'stale');
+        // Same adapter and engine version, a litertlm_dart release that may
+        // move the page's @litert-lm/core pin, which lives in litertlm_dart.
+        expect(webStatus('1.16.1', '0.1.0+1', web('1.16.1', '0.1.0')), 'stale');
+      });
+
+      test('the note says what ran: an archive no release here names '
+          'gets no tag', () {
+        expect(
+          cell('0.1.0+1', _run(litertlmDart: '0.1.0', native: '9' * 64)).note,
+          'Test Mac, 2026-10-20, litertlm_dart 0.1.0',
+        );
+      });
+
+      test('with no pin, the workspace litertlm_dart is what ships', () {
+        final problems = <Problem>[];
+        final inputs = _repo(
+          '[]',
+          problems,
+          withoutPin: true,
+          evidence: [_run(litertlmDart: '0.1.0', native: '9' * 64)],
+          extraFiles: _workspaceRuntime('0.1.0+3', '0.1.0-b'),
+        ).$1;
+        expect(
+          [for (final x in problems) '$x'],
+          [contains('pub_dev.yaml: -: missing')],
+        );
+        expect(inputs.workspaceRuntime?.version, '0.1.0+3');
+        expect(
+          cells(inputs, [
+            _llm(),
+          ])['tiny/generic']!['macos_arm64']!['gpu']!.status,
+          'verified',
+        );
+      });
+    });
+
+    test('a workspace litertlm_dart with no version is none; a pin with a '
+        'malformed one is refused', () {
+      final problems = <Problem>[];
+      final inputs = _repo(
+        '[]',
+        problems,
+        extraFiles: {
+          'packages/litertlm_dart/pubspec.yaml': 'name: litertlm_dart\n',
+        },
+      ).$1;
+      // The web build is the adapter with the litertlm_dart an app resolves
+      // (webBuildKey): without a litertlm_dart version it has no name.
+      expect(problems.map((x) => '$x'), [
+        'hosts.yaml: web: the build it runs cannot be named: the adapter or '
+            'the workspace litertlm_dart has no version, and the web build '
+            'is named by both; every run there would read as stale',
+      ]);
+      expect(inputs.workspaceRuntime, isNull);
+      expect(inputs.recordedVersions.containsKey('litertlm_dart'), isFalse);
+      for (final malformed in ['0.20', "'^0.1.0'", "'0.1.0-dev'"]) {
+        final bad = <Problem>[];
+        _repo('[]', bad, pin: _pinYaml(litertlmDart: malformed));
+        expect(
+          bad.map((x) => '$x'),
+          contains(contains('litertlm_dart: a version')),
+          reason: malformed,
+        );
+      }
+    });
+
+    test('evidence records the workspace litertlm_dart; a malformed one '
+        'is refused', () {
+      final problems = <Problem>[];
+      final inputs = _repo(
+        '[]',
+        problems,
+        extraFiles: _workspaceRuntime('0.1.0+1', '0.1.0-a'),
+      ).$1;
+      expect(problems, isEmpty);
+      expect(inputs.recordedVersions['litertlm_dart'], '0.1.0+1');
+      expect(
+        inputs.recordedVersions['flutter_edge_ai_litertlm'],
+        inputs.versions['flutter_edge_ai_litertlm'],
+      );
+      final bad = <Problem>[];
+      checkEvidence(
+        inputs,
+        [_llm()],
+        bad,
+        runs: [
+          EvidenceRun.fromJson(
+            'bad.json',
+            _run(litertlmDart: '0.1.0-dev'),
+            fail,
+          )!,
+        ],
+      );
+      expect(bad.map((x) => '$x'), [
+        contains('packages.litertlm_dart: "0.1.0-dev"'),
+      ]);
+    });
+
+    test("evidence refuses a workspace litertlm_dart that is not on its "
+        "native release's engine: a hook moved without a bump", () {
+      String? refusal(Map<String, String> files) {
+        final found = <Problem>[];
+        final inputs = _repo('[]', found, extraFiles: files).$1;
+        expect(found, isEmpty);
+        return inputs.evidenceRefusal('macos_arm64');
+      }
+
+      // Versions other than the pinned 0.1.0, so checkPin stays out of it;
+      // and `check` itself does not refuse (expect(found, isEmpty)).
+      expect(refusal(_workspaceRuntime('0.1.0+1', '0.1.0')), isNull);
+      expect(refusal(_workspaceRuntime('0.1.0+4', '0.1.0-a')), isNull);
+      expect(
+        refusal(_workspaceRuntime('0.1.0+1', '0.2.0')),
+        contains(
+          'litertlm_dart 0.1.0+1 in the workspace, but its native '
+          'release is native-v0.2.0',
+        ),
+      );
+      expect(
+        refusal(_workspaceRuntime('0.1.0+1', '0.1.0-ab')),
+        contains('its native release is native-v0.1.0-ab:'),
+      );
+      expect(
+        refusal(_workspaceRuntime('0.1.0+1', '0.1.1')),
+        contains('its native release is native-v0.1.1:'),
+      );
+      // A hook whose native release cannot be read names no engine.
+      expect(
+        refusal({
+          'packages/litertlm_dart/pubspec.yaml':
+              'name: litertlm_dart\nversion: 0.1.0+1\n',
+        }),
+        contains('its native release is not named'),
+      );
+      // The fixture's own workspace litertlm_dart, on its engine.
+      expect(refusal(const {}), isNull);
+      // A web run is judged by the adapter version, not the native build.
+      final found = <Problem>[];
+      expect(
+        _repo(
+          '[]',
+          found,
+          extraFiles: _workspaceRuntime('0.1.0+1', '0.2.0'),
+        ).$1.evidenceRefusal('web'),
+        isNull,
+      );
+    });
+
+    test("a web cell's note names the adapter and litertlm_dart, which "
+        'decide it', () {
+      final problems = <Problem>[];
+      final note = cells(
+        _repo(
+          '[]',
+          problems,
+          evidence: [
+            {
+              ..._run(
+                host: 'web',
+                native: webBuildKey('1.16.1', '0.1.0'),
+                litertlmDart: '0.1.0',
+                cells: const {
+                  'tiny/web': {
+                    'gpu': ['text'],
+                  },
+                },
+              ),
+              'file_check': webFileCheck,
+            },
+          ],
+        ).$1,
+        [_llm()],
+      )['tiny/web']!['web']!['gpu']!.note;
+      expect(problems, isEmpty);
+      expect(
+        note,
+        'Test Mac, 2026-10-20, flutter_edge_ai_litertlm 1.16.1, '
+        'litertlm_dart 0.1.0',
+      );
+    });
+
     test("a cell's note names the run's litertlm_dart and its native "
         'release when the run recorded litertlm_dart, else the package', () {
       Cell cell(List<Map<String, Object?>> runs) {
@@ -1300,7 +1598,7 @@ flutter_edge_ai_litertlm:
           _inputs('[]', problems, evidence: evidence),
           [_llm()],
           cells,
-          'flutter_edge_ai_litertlm',
+          {'flutter_edge_ai_litertlm'},
         ))
           '${c.host} $status',
       ].join(', ');
@@ -1310,7 +1608,226 @@ flutter_edge_ai_litertlm:
         missing([_run(native: 'e' * 64)]),
         'macos_arm64 stale, android_arm64 untested',
       );
+      // Another archive of the pinned engine version holds.
+      expect(
+        missing([_run(native: 'e' * 64, litertlmDart: '0.1.0')]),
+        'android_arm64 untested',
+      );
       expect(problems, isEmpty);
+    });
+
+    test('release-check litertlm_dart waits for the critical cells of the '
+        'packages it names, judged by engine version', () {
+      final problems = <Problem>[];
+      // The fixture's one variant, listed as the adapter's, speech's and a
+      // package that does not run litertlm_dart: status is per cell.
+      final cells = [
+        for (final package in [
+          'flutter_edge_ai_litertlm',
+          'flutter_edge_ai_speech',
+          'flutter_edge_ai_onnx',
+        ])
+          (
+            package: package,
+            what: 'the default',
+            variant: 'tiny/generic',
+            host: 'macos_arm64',
+            backend: 'gpu',
+          ),
+      ];
+      String missing(List<Map<String, Object?>> evidence) => [
+        for (final (c, status) in unverified(
+          _inputs('[]', problems, evidence: evidence),
+          [_llm()],
+          cells,
+          {'flutter_edge_ai_litertlm', 'flutter_edge_ai_speech'},
+        ))
+          '${c.package} $status',
+      ].join(', ');
+      expect(
+        missing([]),
+        'flutter_edge_ai_litertlm untested, flutter_edge_ai_speech untested',
+      );
+      // A run on an earlier or later release of the same engine version
+      // stands for the litertlm_dart released; another engine does not.
+      expect(missing([_run(native: 'e' * 64, litertlmDart: '0.1.0+3')]), '');
+      expect(
+        missing([_run(native: 'e' * 64, litertlmDart: '0.2.0')]),
+        'flutter_edge_ai_litertlm stale, flutter_edge_ai_speech stale',
+      );
+      expect(problems, isEmpty);
+    });
+
+    test('a verified cell is listed with the checks no run of the shipped '
+        'archive passed, and the runs that did', () {
+      final problems = <Problem>[];
+      // The adapter's macOS gpu cell, the same cell on cpu, and the gpu cell
+      // listed as speech's: only the named packages are judged.
+      final cells = [
+        for (final (package, backend) in [
+          ('flutter_edge_ai_litertlm', 'gpu'),
+          ('flutter_edge_ai_litertlm', 'cpu'),
+          ('flutter_edge_ai_speech', 'gpu'),
+        ])
+          (
+            package: package,
+            what: 'the default',
+            variant: 'tiny/generic',
+            host: 'macos_arm64',
+            backend: backend,
+          ),
+      ];
+      Map<String, Object?> run({
+        String? native,
+        String version = '1.16.1',
+        Map<String, Object?> checks = const {
+          'gpu': ['text'],
+        },
+      }) => _run(
+        native: native,
+        version: version,
+        litertlmDart: native == null ? '0.1.0' : '0.1.0+3',
+        cells: {'tiny/generic': checks},
+      );
+      List<String> other(
+        List<Map<String, Object?>> evidence, {
+        String claims = '[]',
+      }) => [
+        for (final o in onOtherBytes(
+          _inputs(claims, problems, evidence: evidence),
+          [_llm()],
+          cells,
+          {'flutter_edge_ai_litertlm'},
+        ))
+          '${o.cell.backend} ${o.checks.join('+')}: '
+              '${o.runs.map((r) => r.native.substring(0, 1)).join(' ')}',
+      ];
+      // The shipped archive (the pin's macOS one) ran: nothing to list.
+      expect(other([run()]), isEmpty);
+      // Only another archive of the engine version ran: listed with its run.
+      expect(other([run(native: 'e' * 64)]), ['gpu text: e']);
+      final inputs = _inputs('[]', problems, evidence: [run(native: 'e' * 64)]);
+      final listed = onOtherBytes(
+        inputs,
+        [_llm()],
+        cells,
+        {'flutter_edge_ai_litertlm'},
+      ).single;
+      expect(
+        otherBytesLine(inputs, listed),
+        'ON OTHER BYTES tiny/generic on macos_arm64 gpu '
+        '(flutter_edge_ai_litertlm): text not run on the archive of '
+        'native-v0.1.0; passed on evidence/${listed.runs.single.file} '
+        '(litertlm_dart 0.1.0+3)',
+      );
+      // Both archives passed the same check: the shipped one stands.
+      expect(other([run(), run(native: 'e' * 64)]), isEmpty);
+      // The shipped archive passed one check, another archive a second one.
+      expect(
+        other([
+          run(
+            checks: {
+              'gpu': ['text'],
+            },
+          ),
+          run(
+            native: 'e' * 64,
+            checks: {
+              'gpu': ['text', 'vision'],
+            },
+          ),
+        ]),
+        ['gpu vision: e'],
+      );
+      // Another backend's run on the shipped archive does not stand for it.
+      expect(
+        other([
+          run(
+            checks: {
+              'cpu': ['text'],
+            },
+          ),
+          run(native: 'e' * 64),
+        ]),
+        ['gpu text: e'],
+      );
+      // Not verified (another engine, another adapter minor): unverified's
+      // business, not listed here.
+      expect(other([_run(native: 'e' * 64, litertlmDart: '0.2.0')]), isEmpty);
+      expect(other([run(native: 'e' * 64, version: '1.15.0')]), isEmpty);
+      // A broken claim overrides the runs: the cell is not verified.
+      expect(
+        other(
+          [run(native: 'e' * 64)],
+          claims: '''
+- what: Tiny breaks on the GPU
+  variants: [tiny/generic]
+  hosts: [macos_arm64]
+  backends: [gpu]
+  status: broken
+  source: "PR #1"
+  issue: https://x/3
+''',
+        ),
+        isEmpty,
+      );
+      expect(problems, isEmpty);
+      expect(
+        () => onOtherBytes(_inputs('[]', problems), [_llm()], cells, {}),
+        throwsArgumentError,
+      );
+      expect(
+        () => unverified(_inputs('[]', problems), [_llm()], cells, {}),
+        throwsArgumentError,
+      );
+    });
+
+    test('a critical package that runs litertlm_dart but is not judged by '
+        'release-check litertlm_dart is named', () {
+      final root = Directory.systemTemp.createTempSync('consumers');
+      addTearDown(() => root.deleteSync(recursive: true));
+      void pubspec(String package, {bool runtime = false}) =>
+          File(p.join(root.path, 'packages', package, 'pubspec.yaml'))
+            ..createSync(recursive: true)
+            ..writeAsStringSync(
+              'name: $package\nversion: 1.0.0\n'
+              '${runtime ? 'dependencies:\n  litertlm_dart: ^0.1.0\n' : ''}',
+            );
+      pubspec('flutter_edge_ai_litertlm', runtime: true);
+      pubspec('flutter_edge_ai_speech', runtime: true);
+      pubspec('flutter_edge_ai_onnx');
+      CriticalCell cell(String package) => (
+        package: package,
+        what: 'x',
+        variant: 'tiny/generic',
+        host: 'macos_arm64',
+        backend: 'gpu',
+      );
+      final critical = [
+        cell('flutter_edge_ai_litertlm'),
+        cell('flutter_edge_ai_speech'),
+        cell('flutter_edge_ai_onnx'),
+      ];
+      expect(
+        unjudgedRuntimeUsers(root.path, critical, {
+          'flutter_edge_ai_litertlm',
+          'flutter_edge_ai_speech',
+        }),
+        isEmpty,
+      );
+      expect(
+        unjudgedRuntimeUsers(root.path, critical, {'flutter_edge_ai_litertlm'}),
+        [startsWith('flutter_edge_ai_speech has critical cells and depends')],
+      );
+      // No pubspec: it cannot be told apart, so it is named.
+      expect(
+        unjudgedRuntimeUsers(
+          root.path,
+          [...critical, cell('flutter_edge_ai_moved')],
+          {'flutter_edge_ai_litertlm', 'flutter_edge_ai_speech'},
+        ),
+        [contains('no packages/flutter_edge_ai_moved/pubspec.yaml')],
+      );
     });
 
     test('the frozen fields of what the catalog offers', () {

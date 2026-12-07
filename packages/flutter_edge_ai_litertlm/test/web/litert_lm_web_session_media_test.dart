@@ -77,7 +77,7 @@ Matcher _refused(String flags) => throwsA(
   isA<UnsupportedError>().having(
     (e) => e.message,
     'message',
-    allOf(contains('was loaded without'), contains(flags)),
+    allOf(contains('session takes no'), contains(flags)),
   ),
 );
 

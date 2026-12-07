@@ -177,16 +177,17 @@ if [ "$gpu_names" != "GPU OpenCL" ] || [ -n "$gl_switch" ]; then
   exit 1
 fi
 echo "  GPU accelerator: OpenCL only"
-# Section 34 compiled in: the program-cache key suffix and the create retry.
+# Section 34 compiled in: the program-cache key suffix, the engine create retry
+# and the LiteRtCreateCompiledModel retry (native-v0.20.1-a).
 # The positive test on the file itself (no pipe: SIGPIPE under pipefail): a
 # missing or unreadable file fails it too.
-for marker in '|wgcheck2' 'Creating the engine again'; do
+for marker in '|wgcheck2' 'Creating the engine again' 'Creating it again (attempt'; do
   if ! LC_ALL=C grep -q -a -F "$marker" "$PREBUILT_DIR/libLiteRtLm.so"; then
     echo "ERROR: libLiteRtLm.so lacks '$marker': patch_c_api.sh section 34 did not compile in" >&2
     exit 1
   fi
 done
-echo "  section 34: work-group check, cap and create retry compiled in"
+echo "  section 34: work-group check, cap and both create retries compiled in"
 
 # Google Tensor NPU dispatch bridge. The target's sources and BUILD file in the
 # pinned LiteRT tree carry Apache-2.0 headers. It is built from the exact LiteRT

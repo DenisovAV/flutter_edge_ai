@@ -185,14 +185,17 @@ class LiteRtRankedTensorTypeView {
 /// tests sat red under that misreading. So: walk UP to the workspace root
 /// instead of assuming it.
 ///
-/// The ordering rules — cache before local build, walk up rather than assume —
+/// The ordering rules — the hook's order (a local prebuilt before its cache),
+/// walk up rather than assume —
 /// and the incidents behind them now live in ONE place, the runtime's
 /// host_native_library.dart (a copy of core's), because this search had been written three times
 /// (here, and twice in rag_sqlite's tests) and the copies had drifted.
 /// Where a host-side test or tool finds this release's libLiteRtLm outside an
-/// app bundle: [envOverride] first, then the hook's cache for this release tag,
-/// then a local `native/litert_lm/prebuilt/` build. Empty on a host this
-/// package has no prebuilt for.
+/// app bundle: [envOverride] first, then a local `native/litert_lm/prebuilt/`
+/// build, then the hook's cache for this release tag: the order in which
+/// hook/build.dart picks what it bundles, so a host test loads the bytes an
+/// app built from this tree ships. Empty on a host this package has no
+/// prebuilt for.
 List<String> liteRtLmHostLibraryCandidates({String? envOverride}) => [
   if (envOverride != null && envOverride.isNotEmpty) envOverride,
   ..._devLiteRtLmCandidates(),

@@ -10,6 +10,8 @@ import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import 'check.dart';
+import 'evidence.dart';
+import 'pub_dev.dart';
 import 'site.dart';
 
 typedef CriticalCell = ({
@@ -113,21 +115,129 @@ void checkCritical(
   }
 }
 
-/// The critical cells of [package] that are not verified, with their status.
+/// The critical cells of [packages] that are not verified, with their
+/// status: one package for `release-check <package>`, the packages that run
+/// litertlm_dart for `release-check litertlm_dart` (released alone, it
+/// reaches every app on a published adapter). Verified is the site's rule
+/// ([ranOnShippedEngine]).
 List<(CriticalCell, String)> unverified(
   SiteInputs inputs,
   List<Entry> entries,
   List<CriticalCell> critical,
-  String package,
+  Set<String> packages,
 ) {
+  if (packages.isEmpty) throw ArgumentError.value(packages, 'packages');
   final all = cells(inputs, entries);
   return [
     for (final c in critical)
-      if (c.package == package)
+      if (packages.contains(c.package))
         if (all[c.variant]?[c.host]?[c.backend]?.status case final s
             when s != 'verified')
           (c, s ?? 'n/a'),
   ];
+}
+
+/// A verified critical cell with checks no run of the archive pub.dev ships
+/// for its host passed: those [checks], and the [runs] of other archives
+/// that passed them.
+typedef OnOtherBytes = ({
+  CriticalCell cell,
+  Set<String> checks,
+  List<EvidenceRun> runs,
+});
+
+/// The critical cells of [packages] the site shows verified ([cells]) with a
+/// check that only runs of another native archive than the one pub.dev ships
+/// for the host ([SiteInputs.natives]) passed: the engine version rule
+/// ([ranOnShippedEngine]) holds a run across native rebuilds, and a release
+/// says which checks it takes on that rule rather than on its own bytes. A
+/// host with no shipped archive is left out (`check` refuses such a pin).
+List<OnOtherBytes> onOtherBytes(
+  SiteInputs inputs,
+  List<Entry> entries,
+  List<CriticalCell> critical,
+  Set<String> packages,
+) {
+  if (packages.isEmpty) throw ArgumentError.value(packages, 'packages');
+  final all = cells(inputs, entries);
+  final out = <OnOtherBytes>[];
+  for (final c in critical) {
+    if (!packages.contains(c.package)) continue;
+    final shipped = inputs.natives[c.host];
+    if (shipped == null) continue;
+    if (all[c.variant]?[c.host]?[c.backend]?.status != 'verified') continue;
+    final counting = [
+      for (final run in inputs.evidence)
+        if (run.host == c.host &&
+            (run.cells[c.variant]?.containsKey(c.backend) ?? false) &&
+            countsFor(inputs, run, c.package))
+          run,
+    ];
+    Set<String> checksOf(EvidenceRun run) =>
+        run.cells[c.variant]![c.backend]!.toSet();
+    final onShipped = {
+      for (final run in counting)
+        if (run.native == shipped) ...checksOf(run),
+    };
+    final elsewhere = [
+      for (final run in counting)
+        if (run.native != shipped && !checksOf(run).every(onShipped.contains))
+          run,
+    ];
+    if (elsewhere.isEmpty) continue;
+    out.add((
+      cell: c,
+      checks: {
+        for (final run in elsewhere) ...checksOf(run).difference(onShipped),
+      },
+      runs: elsewhere,
+    ));
+  }
+  return out;
+}
+
+/// Why `release-check litertlm_dart` cannot vouch for the critical cells of
+/// a package outside [judged]: its workspace pubspec depends on
+/// litertlm_dart (its cells would be skipped without a word), or there is no
+/// pubspec to tell. Empty when every such package is judged or does not run
+/// litertlm_dart.
+List<String> unjudgedRuntimeUsers(
+  String repoRoot,
+  List<CriticalCell> critical,
+  Set<String> judged,
+) {
+  final out = <String>[];
+  for (final package in {for (final c in critical) c.package}) {
+    if (judged.contains(package)) continue;
+    final path = p.join('packages', package, 'pubspec.yaml');
+    final file = File(p.join(repoRoot, path));
+    if (!file.existsSync()) {
+      out.add(
+        '$package has critical cells but no $path: cannot tell whether it '
+        'runs $runtimePackage',
+      );
+    } else if (loadYaml(file.readAsStringSync()) case final Map yaml
+        when dependsOnLitertlmDart(yaml)) {
+      out.add(
+        '$package has critical cells and depends on $runtimePackage, but '
+        'release-check $runtimePackage does not judge it: add it to '
+        'runtimeConsumers (lib/compat.dart)',
+      );
+    }
+  }
+  return out;
+}
+
+/// One `release-check` line for [o]: the cell, the checks, the shipped
+/// native release, and the runs of other archives that passed them.
+String otherBytesLine(SiteInputs inputs, OnOtherBytes o) {
+  final c = o.cell;
+  final shipped = inputs.pin?.nativeRelease ?? 'the workspace hook';
+  return 'ON OTHER BYTES ${c.variant} on ${c.host} ${c.backend} '
+      '(${c.package}): ${(o.checks.toList()..sort()).join(', ')} not run on '
+      'the archive of $shipped; passed on '
+      '${o.runs.map((r) => 'evidence/${r.file} ($runtimePackage '
+          '${r.packages[runtimePackage] ?? 'not recorded'})').join(', ')}';
 }
 
 /// The frozen fields [package] ships at [version]: every variant its catalog

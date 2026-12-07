@@ -502,8 +502,11 @@ Future<String> prepareNpuDispatchDir(
 /// installer extracted them and it holds no other dispatch or compiler plugin,
 /// else a copy taken from the base APK or its config split (a Play install).
 /// A core from before that rule returns nativeLibraryDir whatever else it
-/// holds, so the release that adds a second Android vendor must raise this
-/// package's flutter_edge_ai floor to the first core with it. The list comes
+/// holds, so adding a second Android vendor needs a core with that rule. This
+/// package does not depend on core, and flutter_edge_ai_litertlm takes every
+/// litertlm_dart 0.20.x, so a new adapter with a raised core floor would not
+/// reach apps on a published one: such a change cannot ship as a 0.20.x
+/// release. The list comes
 /// from here because the build decides it; [platform] asks the core plugin
 /// (`FlutterNpuPlatform.prepareAndroidDispatchDir`).
 Future<String> prepareAndroidNpuDispatchDir(

@@ -24,6 +24,7 @@ import 'package:flutter_local_ai/flutter_local_ai.dart'
         LocalAiModel,
         LocalAiTool,
         LocalAiContextOverflowEvent,
+        LocalAiHostEvent,
         debugLocalAiHost;
 import 'package:flutter_local_ai/testing.dart' show FakeLocalAiHost;
 import 'package:flutter_test/flutter_test.dart';
@@ -87,6 +88,20 @@ void main() {
       },
     );
 
+    test('an overflow stream error makes the window unknown', () async {
+      await host.dispose();
+      final errorHost = _OverflowErrorHost();
+      host = errorHost;
+      debugLocalAiHost = errorHost;
+      final model = await newModel();
+      final session = await model.openSession();
+
+      expect(web.contextWindowStart(session, coreStart: 0), 0);
+      errorHost.emitStreamError(StateError('overflow stream failed'));
+      await pumpEventQueue();
+      expect(web.contextWindowStart(session, coreStart: 0), isNull);
+    });
+
     test('a failed close keeps overflow monitoring alive', () async {
       final model = await newModel();
       final session = await model.openSession();
@@ -148,6 +163,10 @@ void main() {
         await reply;
         final oldId = host.sessions.last.id;
         await overflow(oldId);
+        expect(
+          web.contextWindowStart(model.sessions.single, coreStart: 0),
+          isNull,
+        );
         host.countTokensResult = 600;
         await chat.addQuery(const Message(text: 'next', isUser: true));
         expect(host.sessions.last.id, isNot(oldId));
@@ -551,6 +570,21 @@ void main() {
       expect(notified, isTrue);
     });
   });
+}
+
+class _OverflowErrorHost extends FakeLocalAiHost {
+  final _stream = StreamController<LocalAiHostEvent>.broadcast();
+
+  @override
+  Stream<LocalAiHostEvent> get events => _stream.stream;
+
+  void emitStreamError(Object error) => _stream.addError(error);
+
+  @override
+  Future<void> dispose() async {
+    await _stream.close();
+    await super.dispose();
+  }
 }
 
 class _ReplayOverflowHost extends FakeLocalAiHost {

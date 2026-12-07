@@ -35,16 +35,18 @@ class BuiltInAiSession extends InferenceModelSession {
     this.maxNumImages,
   }) {
     // Subscribe before any generation, including through the escape hatch.
-    _overflowSubscription = _session.contextOverflows.listen((_) {
-      _hasContextOverflowed = true;
-    });
+    _overflowSubscription = _session.contextOverflows.listen(
+      (_) => _hasContextOverflowed = true,
+      // After a stream error we cannot know whether the browser evicted context.
+      onError: (Object _) => _hasContextOverflowed = true,
+    );
   }
 
   late final StreamSubscription<LocalAiContextOverflowEvent>
   _overflowSubscription;
   bool _hasContextOverflowed = false;
 
-  /// Whether this session has lost context; only a new session resets it.
+  /// Whether the context start is unknown; only a new session resets it.
   @internal
   bool get hasContextOverflowed => _hasContextOverflowed;
 

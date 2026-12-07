@@ -44,6 +44,23 @@ void main() {
     expect(await held(task: () async => null), isFalse);
   });
 
+  test('a downloader that fails to answer, or a task id that cannot be '
+      'derived, is no answer, not a failed recovery', () async {
+    expect(
+      await held(task: () async => throw StateError('no task store')),
+      isNull,
+    );
+    expect(
+      await downloaderHoldsPart(
+        part,
+        taskIdFor: (_) async => throw StateError('no path_provider'),
+        holds: (_) => false,
+        taskForId: (_) async => null,
+      ),
+      isNull,
+    );
+  });
+
   test('a downloader that never answers is no answer after 5 s', () {
     FakeAsync().run((async) {
       var done = false;

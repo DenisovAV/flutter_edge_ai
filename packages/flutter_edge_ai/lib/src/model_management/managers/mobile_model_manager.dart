@@ -229,6 +229,9 @@ class MobileModelManager extends ModelFileManager
             );
         }
       } catch (e) {
+        // Fail closed: a record not decided keeps its temp from the sweep
+        // (deriving the current scheme's id reads path_provider).
+        keep.add(r.tempFilepath);
         edgeAiLog('Reclaim: skipped record ${r.task.taskId} ($e) (#383)');
         continue;
       }

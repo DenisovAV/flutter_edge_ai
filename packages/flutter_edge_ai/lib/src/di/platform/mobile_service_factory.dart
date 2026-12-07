@@ -28,6 +28,7 @@ import '../../services/completed_downloads.dart';
 import '../../services/download_service.dart';
 import '../../services/file_system_service.dart';
 import '../../services/remote_size_probe.dart';
+import '../../utils/edge_ai_log.dart' show warnInRelease;
 
 /// Creates the default DownloadService for mobile platforms
 ///
@@ -111,7 +112,8 @@ V2Storage? createV2Storage({
 /// Whether core's downloader holds the part at [part]: a completion of its
 /// task kept for the next install ([holds]), or a task the downloader still
 /// has ([taskForId]). Null when the downloader does not answer within
-/// [timeout]: the recovery then keeps the part and asks no more.
+/// [timeout], or fails to (its task store, the task id's path): the
+/// recovery then keeps the part and asks no more.
 @visibleForTesting
 Future<bool?> downloaderHoldsPart(
   String part, {
@@ -120,11 +122,17 @@ Future<bool?> downloaderHoldsPart(
   required Future<Object?> Function(String taskId) taskForId,
   Duration timeout = const Duration(seconds: 5),
 }) async {
-  final taskId = await taskIdFor(part);
-  if (holds(taskId)) return true;
   try {
+    final taskId = await taskIdFor(part);
+    if (holds(taskId)) return true;
     return await taskForId(taskId).timeout(timeout) != null;
-  } on TimeoutException {
+  } on Object catch (e) {
+    if (e is! TimeoutException) {
+      warnInRelease(
+        'Install storage: the downloader could not say if it '
+        'holds $part ($e).',
+      );
+    }
     return null;
   }
 }

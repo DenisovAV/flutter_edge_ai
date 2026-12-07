@@ -19,7 +19,9 @@ import 'package:path/path.dart' as path;
 ///
 /// A large asset is streamed by the native copy, which writes only under the
 /// app's documents directory: it is copied to a temporary name there, then
-/// moved to [targetPath]; the temporary file never outlives the call.
+/// moved to [targetPath]; the call deletes the temporary file on every
+/// path it returns or throws through. A process killed during the copy
+/// leaves it (`.fea_v2_*` in the documents directory): a known limit.
 /// Without the native side the asset is read through the Flutter bundle.
 /// [onProgress] gets percentages, 100 last; [cancelToken] is checked before
 /// and after the copy, which itself cannot be stopped.

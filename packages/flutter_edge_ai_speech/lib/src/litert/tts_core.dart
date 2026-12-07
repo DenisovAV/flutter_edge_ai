@@ -151,8 +151,6 @@ class TtsCore {
     required this._g2pEnd,
     required this._g2pMaxT,
     required this._g2pNPhonemes,
-    required this._accelerator,
-    required this._profile,
   });
 
   final LiteRtBindings _bindings;
@@ -182,11 +180,6 @@ class TtsCore {
   final int _g2pEnd;
   final int _g2pMaxT;
   final int _g2pNPhonemes;
-
-  /// The accelerator the text encoder, decoder and vocoder run on, and the
-  /// profile naming their files: both name a non-finite output.
-  final int _accelerator;
-  final MatchaProfile _profile;
 
   bool _disposed = false;
 
@@ -328,8 +321,6 @@ class TtsCore {
         g2pEnd: g2pEnd,
         g2pMaxT: g2pMaxT,
         g2pNPhonemes: g2pNPhonemes,
-        accelerator: accelerator,
-        profile: profile,
       );
     } catch (_) {
       destroyGraphs(bindings, loadedGraphs);
@@ -435,15 +426,17 @@ class TtsCore {
     final mu = teOut[0]; // feat-major [nFeats*maxText]: mu[f*maxText+pos]
     final logw = teOut[1]; // [maxText]
     // A NaN or infinite log-duration would pass the window planning as a
-    // full window of noise; the real slots (mask 1) must be finite.
-    checkFiniteOutput(
-      [
+    // full window of noise, and a NaN in mu would reach the decoder; the
+    // real slots (mask 1) must be finite.
+    _textEncoder.checkFinite([
+      for (var t = 0; t < _maxText; t++)
+        if (input.textMask[t] != 0.0) logw[t],
+    ]);
+    _textEncoder.checkFinite([
+      for (var f = 0; f < _nFeats; f++)
         for (var t = 0; t < _maxText; t++)
-          if (input.textMask[t] != 0.0) logw[t],
-      ],
-      graph: _profile.textEncoderFile,
-      accelerator: _accelerator,
-    );
+          if (input.textMask[t] != 0.0) mu[f * _maxText + t],
+    ]);
 
     // --- duration + Glow-TTS-style length regulator ---
     // w = ceil(exp(logw) * textMask) * lengthScale (verbatim).
@@ -452,6 +445,8 @@ class TtsCore {
       w[t] =
           (math.exp(logw[t]) * input.textMask[t]).ceilToDouble() * _lengthScale;
     }
+    // A finite but large log-duration overflows exp() to infinity.
+    _textEncoder.checkFinite(w);
 
     // real phoneme count = highest t with textMask!=0, +1 (mask zeroes
     // padding past the real slot run; w is 0 there too since
@@ -570,11 +565,11 @@ class TtsCore {
         ],
       );
       final v = decOut[0];
-      checkFiniteOutput(
-        v,
-        graph: _profile.decoderFile,
-        accelerator: _accelerator,
-      );
+      // The window's frames only: past them the mask is 0.
+      _decoder.checkFinite([
+        for (var f = 0; f < _nFeats; f++)
+          for (var t = 0; t < winFrames; t++) v[f * _maxMel + t],
+      ]);
       for (var i = 0; i < x.length; i++) {
         x[i] += v[i] / _nTimesteps;
       }
@@ -602,12 +597,7 @@ class TtsCore {
     );
     final wav = vocOut[0];
     final numSamples = winFrames * _hop;
-    checkFiniteOutput(
-      wav,
-      graph: _profile.vocoderFile,
-      accelerator: _accelerator,
-      count: numSamples,
-    );
+    _vocoder.checkFinite(wav, count: numSamples);
     final pcm = Uint8List(numSamples * 2);
     final pcmView = ByteData.sublistView(pcm);
     for (var i = 0; i < numSamples; i++) {

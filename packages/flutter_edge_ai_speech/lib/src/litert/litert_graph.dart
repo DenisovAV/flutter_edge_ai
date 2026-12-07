@@ -65,7 +65,8 @@ const int liteRtDelegatePrecisionFp32 = 2;
 /// the GPU for every model it ships. For speech-to-text measured on Adreno 740
 /// only; for Inflect on macOS Metal, where fp16 compute drifted to corr 0.996
 /// against the same graphs on the CPU and this payload gave the CPU's audio
-/// (corr 1.00000).
+/// (corr 1.00000); for Matcha on macOS Metal, where at fp16 its decoder gave
+/// NaN and with this payload its audio matched the CPU's (corr 1.00000).
 /// WebGPU, Mali and the iPhone's Metal are not measured.
 ///
 /// No `enable_constant_tensors_sharing`: moonshine-tiny f32 aborted the process
@@ -348,10 +349,30 @@ void destroyGraphs(LiteRtBindings bindings, Iterable<LoadedGraph> graphs) {
 /// together by the owner's dispose or by [loadLiteRtGraph]'s caller's
 /// partial-failure cleanup. Was `TtsCore`'s private `_LoadedGraph`.
 class LoadedGraph {
-  LoadedGraph(this.model, this.options, this.compiledModel);
+  LoadedGraph(
+    this.model,
+    this.options,
+    this.compiledModel, {
+    required this.name,
+    required this.accelerator,
+  });
   final LiteRtModel model;
   final LiteRtOptions options;
   final LiteRtCompiledModel compiledModel;
+
+  /// The graph's file name, as errors name it.
+  final String name;
+
+  /// The accelerator the graph was compiled for.
+  final int accelerator;
+
+  /// [checkFiniteOutput] on this graph's output [values].
+  void checkFinite(List<double> values, {int? count}) => checkFiniteOutput(
+    values,
+    graph: name,
+    accelerator: accelerator,
+    count: count,
+  );
 }
 
 /// Loads + compiles one `.tflite` graph at [path], mirroring the
@@ -363,9 +384,8 @@ class LoadedGraph {
 /// graphs + the shared environment. Was `TtsCore`'s private `_loadGraph`.
 ///
 /// Text-to-speech graphs keep LiteRT's GPU defaults unless [fp32OnGpu] asks
-/// for the fp32 GPU options ([sttGpuOptionsToml]); Inflect's static GPU
-/// graphs do (in fp16 compute their audio drifted from the CPU's, corr 0.996
-/// on macOS Metal).
+/// for the fp32 GPU options ([sttGpuOptionsToml]); Matcha's text encoder,
+/// decoder and vocoder and Inflect's static GPU graphs do.
 LoadedGraph loadLiteRtGraph(
   LiteRtBindings bindings,
   LiteRtEnvironment environment,
@@ -417,7 +437,13 @@ LoadedGraph loadLiteRtGraph(
       accelerator: accelerator,
     );
 
-    return LoadedGraph(model, options, compiled);
+    return LoadedGraph(
+      model,
+      options,
+      compiled,
+      name: path.split(RegExp(r'[/\\]')).last,
+      accelerator: accelerator,
+    );
   } catch (_) {
     if (compiled != null) bindings.destroyCompiledModel(compiled);
     if (options != null) bindings.destroyOptions(options);

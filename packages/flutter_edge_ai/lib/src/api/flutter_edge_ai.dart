@@ -1253,8 +1253,10 @@ class FlutterEdgeAi {
   /// - [preferredBackend]: CPU or GPU preference (optional). With
   ///   `flutter_edge_ai_speech`, a GPU load still runs Matcha's and
   ///   Inflect's neural G2P (the fallback for words missing from their
-  ///   dictionary) on the CPU: the Metal and Adreno GPU delegates refuse
-  ///   its graph.
+  ///   dictionary) on the CPU: the Metal and Adreno 740 GPU delegates
+  ///   refuse its graph. Inflect runs on the GPU only from its fixed-length
+  ///   graphs, which the catalog's bundle does not list yet: an install
+  ///   without them is refused on the GPU.
   /// - [language]: TTS-only (Qwen3; ignored by Matcha, whose locale comes
   ///   from its bundle instead) — one of `flutter_edge_ai_speech`'s
   ///   `qwen3SupportedLanguages`, or `'auto'`; defaults to `'english'` when

@@ -135,15 +135,21 @@ window, steady state over repeated transcriptions
   load of Matcha before). Measured on macOS Metal only, on
   `native-v0.20.1-a`: the same audio as the CPU (corr 1.00000), five
   sentences in 0.17–0.34 s against 1.9–3.8 s; at LiteRT's default (fp16) the
-  decoder gave NaN there. With an older version run Matcha on the CPU:
-  6.9–8.0 s for a sentence of 3.4 s over three runs on the phone above.
+  decoder gave NaN there. Not run on an Android GPU, an iPhone or the iOS
+  simulator. A NaN or an infinity in a GPU graph's output fails the
+  synthesis with a `StateError` naming the graph, instead of reaching the
+  audio. With an older version run Matcha on the CPU: 6.9–8.0 s for a
+  sentence of 3.4 s over three runs on a Galaxy S23's CPU.
 - Inflect-Nano-v2 runs on the GPU only from its fixed-length graphs (#923): a
   GPU delegate refuses the pair that takes any length. An install without
   them is refused on the GPU, naming the files; on the CPU it runs as before.
   On the GPU its neural G2P (Matcha's) still runs on the CPU, and a clause
   longer than the GPU text encoder takes (512 token ids, about 40 words
   without punctuation) is spoken in parts split at word boundaries, each part
-  normalized on its own.
+  normalized on its own. Measured on macOS Metal only (the same audio as the
+  CPU, corr 0.9987–0.9999). The catalog's `inflectNanoV2.bundle` does not
+  list the fixed-length files yet, so an install from it runs Inflect on the
+  CPU only.
 - On an Adreno 610 (Galaxy A05s) a GPU speech model loads from
   `litertlm_dart` 0.20.1+1 after one retry with a lower OpenCL work-group
   limit (its `flash_sdpa` kernel at 32 work items), with one WARNING in the

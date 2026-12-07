@@ -38,15 +38,35 @@ void main() {
     expect(plan.decoderLength, same(profile.staticDecoderLength));
   });
 
-  test('a GPU plan needs an encoder', () {
-    expect(
-      () => InflectGpuGraphs(
-        encoders: const {},
-        decoder: 'd',
-        decoderLength: profile.staticDecoderLength,
-      ),
-      throwsA(isA<StateError>()),
+  test('a GPU plan needs an encoder of a positive token count', () {
+    for (final encoders in [
+      <int, String>{},
+      {0: 'e'},
+      {64: 'e', -1: 'f'},
+    ]) {
+      expect(
+        () => InflectGpuGraphs(
+          encoders: encoders,
+          decoder: 'd',
+          decoderLength: profile.staticDecoderLength,
+        ),
+        throwsA(isA<ArgumentError>()),
+        reason: '$encoders',
+      );
+    }
+  });
+
+  test('a GPU plan keeps its own copy of the encoders', () {
+    final encoders = {64: 'a', 128: 'b'};
+    final plan = InflectGpuGraphs(
+      encoders: encoders,
+      decoder: 'd',
+      decoderLength: profile.staticDecoderLength,
     );
+    encoders[512] = 'c';
+    expect(plan.encoders.keys, [64, 128]);
+    expect(plan.maxTokenIds, 128);
+    expect(() => plan.encoders[256] = 'x', throwsUnsupportedError);
   });
 
   test(
@@ -167,15 +187,18 @@ void main() {
       }
     });
 
-    test('refuses a single word longer than the limit', () {
+    test('refuses a single word longer than the limit, without its text', () {
       expect(
         () => inflectEncodeWithin('abcdef', encode, limit: 4),
         throwsA(
-          isA<ArgumentError>().having(
-            (e) => e.message,
-            'message',
-            contains('PreferredBackend.cpu'),
-          ),
+          isA<ArgumentError>()
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(contains('PreferredBackend.cpu'), contains('12')),
+              )
+              .having((e) => e.invalidValue, 'invalidValue', 12)
+              .having((e) => '$e', 'toString', isNot(contains('abcdef'))),
         ),
       );
     });

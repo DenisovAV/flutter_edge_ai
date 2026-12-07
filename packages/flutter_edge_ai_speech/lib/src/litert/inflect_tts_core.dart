@@ -482,9 +482,10 @@ class InflectTtsCore {
       );
     }
     final length = inflectEncoderLength(_staticEncoders.keys, n);
+    final encoder = _staticEncoders[length]!;
     final out = runLiteRtGraph(
       _bindings,
-      _staticEncoders[length]!.compiledModel,
+      encoder.compiledModel,
       0,
       [
         I32Input([1, length], FixedLength(length).padInts(ids)),
@@ -496,11 +497,18 @@ class InflectTtsCore {
         [1, length, 1],
       ],
     );
-    return [
+    final kept = [
       Float32List.sublistView(out[0], 0, n * 128),
       Float32List.sublistView(out[1], 0, n * 128),
       Float32List.sublistView(out[2], 0, n),
     ];
+    // On the fixed-length set (the GPU's) a NaN or an infinity is the
+    // accelerator's, not the text's: refused rather than clamped to a
+    // duration or mapped to silence below, which hides it.
+    for (final values in kept) {
+      encoder.checkFinite(values);
+    }
+    return kept;
   }
 
   /// The waveform `[frames * 256]` of [zp] (`[frames, 128]`): in one run of
@@ -520,7 +528,7 @@ class InflectTtsCore {
         ],
       )[0];
     }
-    return length.runChunked(
+    final wav = length.runChunked(
       zp,
       width: 128,
       run: (input, mask) => runLiteRtGraph(
@@ -536,6 +544,8 @@ class InflectTtsCore {
         ],
       )[0],
     );
+    _decoder.checkFinite(wav);
+    return wav;
   }
 
   /// Destroys the compiled graphs' handles + the shared environment.

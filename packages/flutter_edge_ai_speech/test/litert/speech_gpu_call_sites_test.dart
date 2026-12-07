@@ -4,8 +4,8 @@
 // their source to the rules that the GPU-options tests rely on (#747): every
 // set of compilation options gets its accelerator through
 // configureSpeechAccelerator (which adds the fp32 GPU options for
-// speech-to-text only), never through
-// a direct setOptionsHardwareAccelerators call, every compile failure is
+// speech-to-text, for Matcha's text encoder, decoder and vocoder and for
+// Inflect's fixed-length set), never through a direct setOptionsHardwareAccelerators call, every compile failure is
 // taken through takeCompiledModel, and the seq2seq decoder is runGreedyDecode
 // over a native step that only copies its output row, unlocked on every path.
 @TestOn('vm')
@@ -101,10 +101,12 @@ void main() {
     );
   });
 
-  test('speech-to-text and Inflect on the GPU ask for the fp32 GPU options', () {
+  test('speech-to-text, Matcha and Inflect on the GPU ask for the fp32 GPU '
+      'options', () {
     // SttCore.load compiles the speech-to-text graph; loadLiteRtGraph compiles
     // every text-to-speech graph, which keeps LiteRT's GPU defaults unless its
-    // caller asks: only InflectTtsCore does, for its fixed-length GPU set.
+    // caller asks: TtsCore (Matcha) does for three graphs, InflectTtsCore for
+    // its fixed-length GPU set.
     expect(
       _count(
         sources['lib/src/litert/stt_core.dart']!,
@@ -165,20 +167,38 @@ void main() {
       1,
     );
     expect(_count(matcha, r'loadLiteRtGraph\('), 4);
-    expect(_count(matcha, r'checkFiniteOutput\('), 3);
     // Each GPU graph's output is checked for NaN and infinities before it is
-    // used, naming the graph and the backend.
-    for (final file in ['textEncoderFile', 'decoderFile', 'vocoderFile']) {
-      expect(
-        _count(
-          matcha,
-          'graph: _profile\\.$file,\\s*'
-          'accelerator: _accelerator,',
-        ),
-        1,
-        reason: file,
-      );
-    }
+    // used, by the loaded graph, which names itself and its backend: the text
+    // encoder's logw, mu and durations, each decoder step, the vocoder's wav.
+    expect(_count(matcha, r'checkFiniteOutput\('), 0);
+    expect(_count(matcha, r'_textEncoder\.checkFinite\('), 3);
+    expect(_count(matcha, r'_decoder\.checkFinite\('), 1);
+    // Only the window's frames: past them the mask is 0 and the values are
+    // not used.
+    expect(
+      _count(
+        matcha,
+        r'_decoder\.checkFinite\(\[\s*for \(var f = 0; f < _nFeats; f\+\+\)\s*'
+        r'for \(var t = 0; t < winFrames; t\+\+\) v\[',
+      ),
+      1,
+    );
+    expect(
+      _count(matcha, r'_vocoder\.checkFinite\(wav, count: numSamples\)'),
+      1,
+    );
+    // Inflect's fixed-length set: every encoder output and the decoded wav.
+    final inflect = sources['lib/src/litert/inflect_tts_core.dart']!;
+    expect(_count(inflect, r'encoder\.checkFinite\(values\)'), 1);
+    expect(_count(inflect, r'_decoder\.checkFinite\(wav\)'), 1);
+    final graphSource = sources['lib/src/litert/litert_graph.dart']!;
+    expect(
+      _count(
+        graphSource,
+        r'name: path\.split\([^;]*\.last,\s*accelerator: accelerator,',
+      ),
+      1,
+    );
     expect(
       _count(
         sources['lib/src/litert/inflect_tts_core.dart']!,

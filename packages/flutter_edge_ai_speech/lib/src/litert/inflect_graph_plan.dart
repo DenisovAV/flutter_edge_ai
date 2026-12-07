@@ -35,17 +35,34 @@ final class InflectCpuGraphs extends InflectGraphPlan {
 /// The fixed-length set, on the GPU with the fp32 GPU options; the neural
 /// G2P on the CPU.
 final class InflectGpuGraphs extends InflectGraphPlan {
+  /// Throws [ArgumentError] when [encoders] is empty or has a token count
+  /// that is not positive.
   InflectGpuGraphs({
-    required this.encoders,
+    required Map<int, String> encoders,
     required this.decoder,
     required this.decoderLength,
-  }) {
+  }) : encoders = Map.unmodifiable(encoders),
+       maxTokenIds = _maxTokenIds(encoders);
+
+  static int _maxTokenIds(Map<int, String> encoders) {
     if (encoders.isEmpty) {
-      throw StateError('a GPU Inflect plan needs at least one text encoder');
+      throw ArgumentError.value(
+        encoders,
+        'encoders',
+        'a GPU Inflect plan needs at least one text encoder',
+      );
     }
+    if (encoders.keys.any((k) => k <= 0)) {
+      throw ArgumentError.value(
+        encoders.keys.toList(),
+        'encoders',
+        'token counts must be positive',
+      );
+    }
+    return encoders.keys.reduce((a, b) => a > b ? a : b);
   }
 
-  /// The text encoder files by the token count each takes.
+  /// The text encoder files by the token count each takes (unmodifiable).
   final Map<int, String> encoders;
 
   @override
@@ -55,7 +72,7 @@ final class InflectGpuGraphs extends InflectGraphPlan {
   final FixedLength decoderLength;
 
   /// The most token ids one encoder run takes.
-  int get maxTokenIds => encoders.keys.reduce((a, b) => a > b ? a : b);
+  final int maxTokenIds;
 }
 
 /// The graphs an Inflect load compiles for [gpu] with the bundle files
@@ -137,8 +154,8 @@ List<List<int>> inflectEncodeWithin(
   final words = clause.trim().split(RegExp(r'\s+'));
   if (words.length < 2) {
     throw ArgumentError.value(
-      clause,
-      'clause',
+      ids.length,
+      'token ids',
       'one word of ${ids.length} token ids, more than the GPU text encoder '
           'takes ($limit); use PreferredBackend.cpu',
     );

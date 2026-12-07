@@ -76,16 +76,37 @@ func TestVersionInfoNamesAbiAndTag(t *testing.T) {
 	// version go.mod requires (a go.work `use` shows as (devel), a replace
 	// adds " => ..."), and no dependency replaced at all, as release.py
 	// checks every library's `go version -m`.
+	// The versions come from require directives only (single or block),
+	// each module required exactly once, as release.py's go_mod_requires.
+	required := map[string][]string{}
+	inBlock := false
+	for _, l := range code {
+		l = strings.TrimSpace(l)
+		var req string
+		switch {
+		case inBlock && l == ")":
+			inBlock = false
+			continue
+		case inBlock:
+			req = l
+		case regexp.MustCompile(`^require\s*\($`).MatchString(l):
+			inBlock = true
+			continue
+		case strings.HasPrefix(l, "require "):
+			req = strings.TrimSpace(strings.TrimPrefix(l, "require "))
+		default:
+			continue
+		}
+		if f := strings.Fields(req); len(f) == 2 && strings.HasPrefix(f[1], "v") {
+			required[f[0]] = append(required[f[0]], f[1])
+		}
+	}
 	mods, _ := v["modules"].(map[string]string)
 	for _, m := range []string{"github.com/anyproto/any-sync-sdk", "github.com/anyproto/any-sync", "github.com/anyproto/any-store/v2"} {
-		req := regexp.MustCompile(`(?m)^\s*(?:require\s+)?` + regexp.QuoteMeta(m) + `\s+(v\S+)\s*$`)
-		var want string
-		for _, l := range code {
-			if r := req.FindStringSubmatch(l); r != nil {
-				want = r[1]
-			}
+		if len(required[m]) != 1 {
+			t.Fatalf("go.mod does not require %s exactly once: %q", m, required[m])
 		}
-		if want == "" || mods[m] != want {
+		if want := required[m][0]; mods[m] != want {
 			t.Fatalf("build info module %s = %q, go.mod requires %q", m, mods[m], want)
 		}
 	}

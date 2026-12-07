@@ -211,11 +211,43 @@ void main() {
     );
   });
 
+  test(
+    'a part that appears after the downloader was asked (a background '
+    'download moved into place meanwhile) is kept, with its directory',
+    () async {
+      await publish(draft, {'a.task': 8});
+      put('${draft.digest}/a.task');
+      put('fedcba9876543210/b.task.part');
+      var moved = false;
+      await recoverV2Installs(
+        store: store,
+        lane: lane,
+        root: () async => temp.path,
+        replay: () async => true,
+        partIsHeld: (part) async {
+          if (!moved) {
+            moved = true;
+            put('0123456789abcdef/c.task.part');
+            put('${draft.digest}/a2.task.part');
+          }
+          return false;
+        },
+      );
+      expect(left()..sort(), [
+        p.join('0123456789abcdef', 'c.task.part'),
+        p.join(draft.digest, 'a.task'),
+        p.join(draft.digest, 'a2.task.part'),
+      ]);
+    },
+  );
+
   test('a downloader that does not answer is asked no more: every part not '
       'asked is kept, and the sweep goes on', () async {
     await store.put(rootSentinelKey, rootSentinelValue);
-    unanswered.add(put('1111111111111111/a.task.part').path);
-    put('2222222222222222/b.task.part');
+    // Both unanswered: which one the listing gives first does not matter.
+    unanswered
+      ..add(put('1111111111111111/a.task.part').path)
+      ..add(put('2222222222222222/b.task.part').path);
     put('3333333333333333/x');
 
     await recover();

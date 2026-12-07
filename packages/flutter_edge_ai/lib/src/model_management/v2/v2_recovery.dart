@@ -31,16 +31,18 @@ import 'package:path/path.dart' as p;
 ///    cancelled or reset: a download that still runs keeps running.
 /// 2. [partIsHeld] is asked for every part: a live download or a held
 ///    completion keeps it. Null (the downloader did not answer) keeps it and
-///    every part not asked yet, said once in release builds.
+///    every part not asked yet, said once in release builds. Only a part it
+///    answered false for is deleted below: one that appears after the asking
+///    (a background download moved into place) is kept.
 /// 3. In one step of [lane]:
 ///    - an installed manifest whose required file is missing or of another
 ///      size is deleted, as uninstalled: a backup restore (Android Auto
 ///      Backup, iCloud) brings the store back without the files;
 ///    - every directory no stored manifest names (own, a later release's
 ///      or one this release cannot read) is deleted, unless a part in it is
-///      held;
+///      kept;
 ///    - in an own manifest's directory, every file it does not name is
-///      deleted, a held part excepted; a later release's or a corrupt
+///      deleted, a kept part excepted; a later release's or a corrupt
 ///      manifest's directory keeps its files, its unheld parts excepted.
 ///
 ///    The directories of the installs that run then ([installing],
@@ -85,8 +87,10 @@ Future<void> recoverV2Installs({
   // no installs/: nothing to sweep, but its manifests are dropped below.
   final swept = await installs.exists();
 
-  // Outside the lane: the downloader's answers.
-  final held = <String>{};
+  // Outside the lane: the downloader's answers. Only a part it said it
+  // does not hold is deleted; one first seen in the lane step (a download
+  // moved into place meanwhile) is kept, as an unasked one is.
+  final unheld = <String>{};
   var asking = true;
   var unchecked = 0;
   await for (final f
@@ -95,18 +99,16 @@ Future<void> recoverV2Installs({
           : const Stream<FileSystemEntity>.empty()) {
     if (f is! File || !f.path.endsWith('.part')) continue;
     if (!asking) {
-      held.add(f.path);
       unchecked++;
       continue;
     }
     switch (await partIsHeld(f.path)) {
       case true:
-        held.add(f.path);
-      case false:
         break;
+      case false:
+        unheld.add(f.path);
       case null:
         asking = false;
-        held.add(f.path);
         unchecked++;
     }
   }
@@ -160,14 +162,16 @@ Future<void> recoverV2Installs({
                 if (f is File) f.path,
             ]
           : const <String>[];
-      final keeps = files.any(held.contains);
+      bool kept(String path) =>
+          path.endsWith('.part') && !unheld.contains(path);
+      final keeps = files.any(kept);
       if (!named.contains(name)) {
         if (!keeps) await _delete(entry);
         continue;
       }
       final own = ownFiles[name];
       for (final path in files) {
-        if (held.contains(path)) continue;
+        if (kept(path)) continue;
         final isPart = path.endsWith('.part');
         if (isPart || (own != null && !own.contains(p.normalize(path)))) {
           await _delete(File(path));

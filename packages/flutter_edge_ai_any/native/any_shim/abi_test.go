@@ -30,12 +30,17 @@ func TestAbiVersionMatchesHeader(t *testing.T) {
 	}
 }
 
-// any_shim_version() names the ABI and the native tag's version: ABI 5 is
-// native-any-v0.8.3.
+// any_shim_version() names the ABI (5, native-any-v0.8.3) and the tree's
+// shimVersion: the SDK version, a letter per later build, and -dev between
+// releases (0.8.3, 0.8.3-a, 0.8.3-a-dev), so moving to -dev after a release
+// does not touch this test.
 func TestVersionInfoNamesAbiAndTag(t *testing.T) {
 	v := versionInfo()
-	if v["abi"] != 5 || v["shim"] != "0.8.3" {
-		t.Fatalf("version: abi %v shim %v, want 5 and 0.8.3", v["abi"], v["shim"])
+	if v["abi"] != 5 || v["shim"] != shimVersion {
+		t.Fatalf("version: abi %v shim %v, want 5 and %s", v["abi"], v["shim"], shimVersion)
+	}
+	if !regexp.MustCompile(`^\d+\.\d+\.\d+(-[a-z])?(-dev)?$`).MatchString(shimVersion) {
+		t.Fatalf("shimVersion %q is not <sdk version>[-<letter>][-dev]", shimVersion)
 	}
 }
 

@@ -19,6 +19,7 @@ import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
     show excludeFromBackup, v2FilePath;
 import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
+import 'package:path/path.dart' as p;
 
 /// [V2Storage] over [store] and the 2.8 records in [legacy].
 final class NativeV2Storage implements V2Storage {
@@ -183,6 +184,26 @@ final class NativeV2Storage implements V2Storage {
     lane: _lane,
     replay: _replay,
     partIsHeld: _partIsHeld,
+    ownsRoot: _ownRoot,
     installing: () => _installer?.installingDigests ?? const {},
   );
+
+  /// The roots this process holds the lock of, kept open for its life: an
+  /// exclusive lock on `<root>/.lock` says no other running instance of the
+  /// app sweeps it.
+  static final _locks = <String, RandomAccessFile>{};
+
+  Future<bool> _ownRoot() async {
+    final root = await _rootPath();
+    if (_locks.containsKey(root)) return true;
+    final file = await File(p.join(root, '.lock')).open(mode: FileMode.append);
+    try {
+      await file.lock(FileLock.exclusive);
+    } on FileSystemException {
+      await file.close();
+      return false;
+    }
+    _locks[root] = file;
+    return true;
+  }
 }

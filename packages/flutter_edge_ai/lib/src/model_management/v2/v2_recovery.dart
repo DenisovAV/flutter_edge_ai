@@ -22,6 +22,8 @@ import 'package:path/path.dart' as p;
 /// 0. Without the root sentinel the store does not speak for `installs/`
 ///    (no install wrote it, or it reads empty, as iOS `UserDefaults` does
 ///    before the first unlock after a restart): nothing is swept this run.
+///    Nor when [ownsRoot] says another running instance of the app holds
+///    the root (desktop): its store may not show what it installed.
 /// 1. [replay] brings back the downloads that finished while the app was
 ///    dead (Android's `resumeFromBackground()`, through core's
 ///    `BackgroundCompletions`, #873); one that fails sweeps nothing, since
@@ -53,12 +55,20 @@ Future<void> recoverV2Installs({
   required LifecycleLane lane,
   required Future<bool> Function() replay,
   required Future<bool?> Function(String partPath) partIsHeld,
+  Future<bool> Function()? ownsRoot,
   Set<String> Function()? installing,
 }) async {
   if (await store.read(rootSentinelKey) == null) {
     edgeAiLog(
       'Install storage: the stored state does not name its installs '
       '(no $rootSentinelKey); nothing is swept this run.',
+    );
+    return;
+  }
+  if (ownsRoot != null && !await ownsRoot()) {
+    edgeAiLog(
+      'Install storage: another running instance of the app holds the '
+      'install root; nothing is swept this run.',
     );
     return;
   }

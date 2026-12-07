@@ -174,4 +174,33 @@ void main() {
     expect(await v2.filesOf(next), isNotNull);
     expect(await v2.filesOf(other), isNotNull);
   });
+
+  test('another running instance of the app holding the root: the startup '
+      'sweep deletes nothing; once it is gone, the sweep runs', () async {
+    if (Platform.isWindows) return; // the helper locks with POSIX fcntl
+    await store.put('root', '{"schema":1}');
+    final stray = Directory(p.join(root.path, 'installs', '0123456789abcdef'))
+      ..createSync(recursive: true);
+    File(p.join(stray.path, 'x.task.part')).writeAsStringSync('x');
+
+    final other = await Process.start('python3', [
+      '-c',
+      'import fcntl,sys,time\n'
+          'f=open(sys.argv[1],"a")\n'
+          'fcntl.lockf(f,fcntl.LOCK_EX)\n'
+          'print("locked",flush=True)\n'
+          'time.sleep(60)',
+      p.join(root.path, '.lock'),
+    ]);
+    addTearDown(other.kill);
+    await other.stdout.first;
+
+    await v2.recover();
+    expect(stray.existsSync(), isTrue, reason: 'not this instance\'s to sweep');
+
+    other.kill();
+    await other.exitCode;
+    await v2.recover();
+    expect(stray.existsSync(), isFalse);
+  });
 }

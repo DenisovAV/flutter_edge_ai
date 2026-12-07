@@ -171,6 +171,31 @@ void main() {
       });
     }
 
+    test('linux: anything else in the stage directory is removed, so '
+        'LiteRT\'s scan finds only the staged dispatch and plugin', () {
+      bundle('linux');
+      final stage = '${root.path}/stage';
+      Directory(stage).createSync();
+      File('$stage/libLiteRtDispatch_Planted.so').writeAsStringSync('x');
+      File('$stage/libLiteRtCompilerPlugin_Planted.so').writeAsStringSync('x');
+      prepareNvidiaDispatchDir(
+        lib.path,
+        operatingSystem: 'linux',
+        stageDir: stage,
+        open: (_) {},
+      );
+      expect(
+        Directory(stage)
+            .listSync(followLinks: false)
+            .map((e) => e.path.split('/').last)
+            .toSet(),
+        {
+          'lib$nvidiaStagedDispatchName.so',
+          'lib$nvidiaStagedCompilerPluginName.so',
+        },
+      );
+    });
+
     test('a runtime that does not load is NpuDispatchUnavailableException '
         'naming it', () {
       bundle('linux');
@@ -203,6 +228,50 @@ void main() {
     }
     expect(nvidiaStagedDispatchName, 'LiteRtDispatch_Nvidia');
     expect(nvidiaStagedCompilerPluginName, 'LiteRtCompilerPlugin_Nvidia');
+  });
+
+  group('nvidiaStageDir is one of the user\'s own directories', () {
+    test('linux: XDG_CACHE_HOME, else HOME/.cache, never /tmp', () {
+      expect(
+        nvidiaStageDir(
+          'linux',
+          'k',
+          environment: {'XDG_CACHE_HOME': '/x/cache', 'HOME': '/home/u'},
+        ),
+        '/x/cache/litertlm_dart/npu/nvidia-k',
+      );
+      expect(
+        nvidiaStageDir('linux', 'k', environment: {'HOME': '/home/u'}),
+        '/home/u/.cache/litertlm_dart/npu/nvidia-k',
+      );
+      expect(
+        nvidiaStageDir(
+          'linux',
+          'k',
+          environment: {'XDG_CACHE_HOME': 'relative', 'HOME': '/home/u'},
+        ),
+        '/home/u/.cache/litertlm_dart/npu/nvidia-k',
+      );
+      expect(
+        () => nvidiaStageDir('linux', 'k', environment: {}),
+        throwsA(isA<NpuDispatchUnavailableException>()),
+      );
+    });
+
+    test('windows: LOCALAPPDATA, else refused', () {
+      expect(
+        nvidiaStageDir(
+          'windows',
+          'k',
+          environment: {'LOCALAPPDATA': r'C:\Users\u\AppData\Local'},
+        ),
+        r'C:\Users\u\AppData\Local\litertlm_dart\npu\nvidia-k',
+      );
+      expect(
+        () => nvidiaStageDir('windows', 'k', environment: {}),
+        throwsA(isA<NpuDispatchUnavailableException>()),
+      );
+    });
   });
 
   test('the driver library is the system one', () {

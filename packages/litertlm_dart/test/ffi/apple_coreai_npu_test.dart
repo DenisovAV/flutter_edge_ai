@@ -93,6 +93,16 @@ void main() {
       expect(Link(link.path).targetSync(), binary.path);
     });
 
+    test('the default directory is per app binary: two apps never clear '
+        'each other\'s link', () {
+      const app1 = '/Applications/One.app/Contents/Frameworks/x.framework/x';
+      const app2 = '/Applications/Two.app/Contents/Frameworks/x.framework/x';
+      final one = appleCoreAiStageDir('/tmp/u', app1);
+      expect(one, startsWith('/tmp/u/litertlm_dart_npu/apple_coreai-'));
+      expect(appleCoreAiStageDir('/tmp/u', app1), one);
+      expect(appleCoreAiStageDir('/tmp/u', app2), isNot(one));
+    });
+
     test('a link to another binary is replaced', () {
       final a = File('${root.path}/a')..writeAsStringSync('a');
       final b = File('${root.path}/b')..writeAsStringSync('b');

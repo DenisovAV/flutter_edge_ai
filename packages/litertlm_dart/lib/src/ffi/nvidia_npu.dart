@@ -198,14 +198,38 @@ String? nvidiaHostRefusal(String operatingSystem) {
 }
 
 /// The directory NVIDIA's dispatch and compiler plugin are staged into for
-/// sources of [key] (their sizes and modification times): under
-/// `%LOCALAPPDATA%\litertlm_dart\npu` on Windows, the system temp directory
-/// elsewhere (symlinks only, remade at every load).
-String nvidiaStageDir(String operatingSystem, String key) {
-  final local = Platform.environment['LOCALAPPDATA'];
-  final base = operatingSystem == 'windows' && local != null
-      ? '$local\\litertlm_dart\\npu'
-      : '${Directory.systemTemp.path}/litertlm_dart_npu';
+/// sources of [key] (their sizes and modification times), always one of the
+/// user's own: `%LOCALAPPDATA%\litertlm_dart\npu` on Windows,
+/// `$XDG_CACHE_HOME/litertlm_dart/npu` (else `$HOME/.cache/…`) on Linux,
+/// never the shared `/tmp`, where another user could plant a dispatch.
+/// Throws [NpuDispatchUnavailableException] when [environment] (by default
+/// the process's) names none of them.
+String nvidiaStageDir(
+  String operatingSystem,
+  String key, {
+  Map<String, String>? environment,
+}) {
+  final env = environment ?? Platform.environment;
+  final String? base;
+  if (operatingSystem == 'windows') {
+    final local = env['LOCALAPPDATA'];
+    base = local == null || local.isEmpty ? null : '$local\\litertlm_dart\\npu';
+  } else {
+    final xdg = env['XDG_CACHE_HOME'];
+    final home = env['HOME'];
+    base = xdg != null && xdg.startsWith('/')
+        ? '$xdg/litertlm_dart/npu'
+        : home != null && home.isNotEmpty
+        ? '$home/.cache/litertlm_dart/npu'
+        : null;
+  }
+  if (base == null) {
+    throw NpuDispatchUnavailableException(
+      'no per-user directory to stage the NVIDIA dispatch in ('
+      '${operatingSystem == 'windows' ? 'LOCALAPPDATA' : 'XDG_CACHE_HOME and HOME'} '
+      'unset)',
+    );
+  }
   final sep = operatingSystem == 'windows' ? r'\' : '/';
   return '$base${sep}nvidia-$key';
 }
@@ -267,7 +291,14 @@ String prepareNvidiaDispatchDir(
   ].join('-');
   final dir = stageDir ?? nvidiaStageDir(operatingSystem, key);
   try {
-    Directory(dir).createSync(recursive: true);
+    final directory = Directory(dir)..createSync(recursive: true);
+    // Only the two staged files: LiteRT scans the directory for dispatch
+    // libraries and compiler plugins and loads what it finds.
+    for (final entry in directory.listSync(followLinks: false)) {
+      if (!sources.containsKey(entry.path.split(RegExp(r'[\\/]')).last)) {
+        entry.deleteSync(recursive: true);
+      }
+    }
     for (final MapEntry(key: name, value: source) in sources.entries) {
       _stage(source, '$dir$sep$name', operatingSystem);
     }

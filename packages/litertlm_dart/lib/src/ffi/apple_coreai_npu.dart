@@ -107,8 +107,10 @@ NpuStackCheck checkAppleCoreAiStack(String binary) => File(binary).existsSync()
 
 /// The `dispatch_lib_dir` for Core AI: the code assets' directory in a plain
 /// Dart program (it holds [appleCoreAiDispatchFileName] and no other
-/// dispatch), else [stageDir] (by default under the system temp directory,
-/// which is inside the container of a sandboxed app) holding one symlink,
+/// dispatch), else [stageDir] (by default [appleCoreAiStageDir]: under the
+/// user's temp directory, which is inside the container of a sandboxed app,
+/// one directory per app binary, so that two apps never share one) holding
+/// one symlink,
 /// [appleCoreAiDispatchFileName], to the app's framework binary. Throws
 /// [NpuDispatchUnavailableException] when the binary is missing or the link
 /// cannot be made.
@@ -121,10 +123,23 @@ String prepareAppleCoreAiDispatchDir(NpuPlatform platform, {String? stageDir}) {
   }
   if (liteRtLmOutsideFlutter) return File(binary).parent.path;
   return stageDispatchLink(
-    stageDir ?? '${Directory.systemTemp.path}/litertlm_dart_npu/apple_coreai',
+    stageDir ?? appleCoreAiStageDir(Directory.systemTemp.path, binary),
     linkName: appleCoreAiDispatchFileName,
     target: binary,
   );
+}
+
+/// The default Core AI stage directory under [tempDir] for the dispatch at
+/// [target]: `litertlm_dart_npu/apple_coreai-<FNV-1a 32 of target's path>`.
+/// macOS's temp directory is per user; the key keeps two unsandboxed apps of
+/// one user apart, since [stageDispatchLink] clears its directory.
+String appleCoreAiStageDir(String tempDir, String target) {
+  var hash = 0x811c9dc5;
+  for (final unit in target.codeUnits) {
+    hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+  }
+  return '$tempDir/litertlm_dart_npu/apple_coreai-'
+      '${hash.toRadixString(16).padLeft(8, '0')}';
 }
 
 /// Makes [dir] hold exactly one entry, a symlink [linkName] to [target],

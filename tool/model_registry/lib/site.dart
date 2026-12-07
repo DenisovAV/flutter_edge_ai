@@ -332,14 +332,14 @@ final class SiteInputs {
   }
 
   /// Why `registry.dart evidence` must not record a run on [host], or null.
-  /// The
-  /// engine version a run records is the workspace litertlm_dart's
+  /// The engine version a run records is the workspace litertlm_dart's
   /// ([recordedVersions]): it must be the one its hook's native release is
   /// built on, or a run on a hook moved to a new engine before the version
-  /// bump would count for the old engine. Only `evidence` asks: a native
-  /// pull request may move the hook ahead of the release that bumps the
-  /// version. A web run is judged by the adapter version
-  /// ([ranOnShippedEngine]), so it is never refused here.
+  /// bump would count for the old engine. `check` does not raise this (it
+  /// refuses a moved hook only through checkPin, while the workspace version
+  /// is the pinned one), so a native pull request whose version already
+  /// differs from the pin stays green. A web run is judged by the adapter
+  /// version ([ranOnShippedEngine]), so it is never refused here.
   String? evidenceRefusal(String host) {
     final ws = workspaceRuntime;
     if (ws == null || isWebHost(host)) return null;

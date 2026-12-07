@@ -297,8 +297,8 @@ package's snapshot does not run there, and a workspace `litertlm_dart` whose
 version is not on its native release's engine version (`0.20.1+1` on
 `native-v0.20.1-a` is; a hook moved to `native-v0.21.0` before the version
 bump is not), for a native run; a web run is judged by the adapter version.
-Only `evidence` refuses that: a native pull request may move the hook ahead of
-the release that bumps the version, and `check` stays green.
+Only `evidence` refuses that; `check` refuses a moved hook only while the
+workspace `litertlm_dart` is the pinned version (below).
 
 ## What pub.dev ships
 

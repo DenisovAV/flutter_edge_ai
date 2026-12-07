@@ -328,27 +328,28 @@ final class SiteInputs {
         }
       }
     }
-    // The engine version a run records is the workspace litertlm_dart's
-    // (recordedVersions): it must be the one its hook's native release is
-    // built on, or a run on a moved hook would count for the old engine.
-    if (inputs.workspaceRuntime case final ws?
-        when !_tagIsOn(ws.tag, engineVersion(ws.version))) {
-      problems.add(
-        Problem(
-          'packages/litertlm_dart',
-          '-',
-          'version ${ws.version}, but its native release is '
-              '${ws.tag ?? 'not named'}: bump the version with the native '
-              'build, before any device run',
-        ),
-      );
-    }
     return inputs;
   }
 
-  static bool _tagIsOn(String? tag, String engine) =>
-      tag != null &&
-      RegExp('^native-v${RegExp.escape(engine)}(-[a-z])?\$').hasMatch(tag);
+  /// Why `registry.dart evidence` must not record a run here, or null. The
+  /// engine version a run records is the workspace litertlm_dart's
+  /// ([recordedVersions]): it must be the one its hook's native release is
+  /// built on, or a run on a hook moved to a new engine before the version
+  /// bump would count for the old engine. Only `evidence` asks: a native
+  /// pull request may move the hook ahead of the release that bumps the
+  /// version.
+  String? get evidenceRefusal {
+    final ws = workspaceRuntime;
+    if (ws == null) return null;
+    final tag = ws.tag;
+    final engine = RegExp.escape(engineVersion(ws.version));
+    if (tag != null && RegExp('^native-v$engine(-[a-z])?\$').hasMatch(tag)) {
+      return null;
+    }
+    return 'litertlm_dart ${ws.version} in the workspace, but its native '
+        'release is ${tag ?? 'not named'}: bump the version with the native '
+        'build, before any device run';
+  }
 
   final _pages = <String, List<String>?>{};
 
@@ -815,7 +816,7 @@ String _url(Map<String, Object?> a) =>
 const _legend = {
   'verified': (
     '✅',
-    'Passed on that host and backend on the engine version of the packages on pub.dev (on the web, their version)',
+    'Passed on that host and backend on the engine version of the packages on pub.dev (on the web, the adapter version)',
   ),
   'stale': (
     '🕓',

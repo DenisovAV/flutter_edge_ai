@@ -14,8 +14,8 @@
 // `registry.dart evidence` reads a run's log and writes one
 // model_registry/evidence/<date>_<host>_<device>.json. A cell is verified
 // while the run's engine version (natively; on the web the adapter version)
-// is the one the package ships for that host,
-// and stale after it moves (site.dart, `ranOnShippedEngine`).
+// is the one the package ships for that host, and stale after it moves
+// (site.dart, `ranOnShippedEngine`).
 
 import 'dart:convert';
 import 'dart:io';

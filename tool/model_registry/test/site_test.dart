@@ -1017,35 +1017,44 @@ void main() {
       ]);
     });
 
-    test("the workspace litertlm_dart's version must be its native "
-        "release's engine: a hook moved without a bump is a problem", () {
-      List<String> problems(String version, String tag) {
+    test("evidence refuses a workspace litertlm_dart that is not on its "
+        "native release's engine: a hook moved without a bump", () {
+      String? refusal(Map<String, String> files) {
         final found = <Problem>[];
-        _repo('[]', found, extraFiles: _workspaceRuntime(version, tag));
-        return [for (final x in found) '$x'];
+        final inputs = _repo('[]', found, extraFiles: files).$1;
+        expect(found, isEmpty);
+        return inputs.evidenceRefusal;
       }
 
-      expect(problems('0.1.0', '0.1.0'), isEmpty);
-      expect(problems('0.1.0+4', '0.1.0-a'), isEmpty);
-      expect(problems('0.1.0+1', '0.2.0'), [
-        contains('version 0.1.0+1, but its native release is native-v0.2.0'),
-      ]);
-      // Versions other than the pinned 0.1.0, so checkPin stays out of it.
-      expect(problems('0.1.0+1', '0.1.0-ab'), hasLength(1));
-      expect(problems('0.1.0+1', '0.1.1'), hasLength(1));
+      // Versions other than the pinned 0.1.0, so checkPin stays out of it;
+      // and `check` itself does not refuse (expect(found, isEmpty)).
+      expect(refusal(_workspaceRuntime('0.1.0+1', '0.1.0')), isNull);
+      expect(refusal(_workspaceRuntime('0.1.0+4', '0.1.0-a')), isNull);
+      expect(
+        refusal(_workspaceRuntime('0.1.0+1', '0.2.0')),
+        contains(
+          'litertlm_dart 0.1.0+1 in the workspace, but its native '
+          'release is native-v0.2.0',
+        ),
+      );
+      expect(
+        refusal(_workspaceRuntime('0.1.0+1', '0.1.0-ab')),
+        contains('its native release is native-v0.1.0-ab:'),
+      );
+      expect(
+        refusal(_workspaceRuntime('0.1.0+1', '0.1.1')),
+        contains('its native release is native-v0.1.1:'),
+      );
       // A hook whose native release cannot be read names no engine.
-      final noTag = <Problem>[];
-      _repo(
-        '[]',
-        noTag,
-        extraFiles: {
+      expect(
+        refusal({
           'packages/litertlm_dart/pubspec.yaml':
               'name: litertlm_dart\nversion: 0.1.0+1\n',
-        },
-      );
-      expect(noTag.map((x) => '$x'), [
+        }),
         contains('its native release is not named'),
-      ]);
+      );
+      // No workspace litertlm_dart: nothing to refuse.
+      expect(refusal(const {}), isNull);
     });
 
     test("a web cell's note names the adapter, which decides it", () {

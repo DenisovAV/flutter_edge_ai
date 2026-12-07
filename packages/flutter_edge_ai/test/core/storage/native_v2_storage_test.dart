@@ -431,6 +431,31 @@ void main() {
       );
     });
 
+    test('an installation that no longer lists every file of the spec (a '
+        '2.8 install took a name) names no active model', () async {
+      await installed(a, DateTime.utc(2026, 12, 1));
+      await v2.release({'shared.json'});
+      expect(await v2.installationOf(a), isNull);
+    });
+
+    test('an installation not installed names no active model, and gives no '
+        'sources', () async {
+      final d = InstallationDraft.of(a);
+      await store.put(
+        'inst_${d.installationId}',
+        d
+            .manifest(
+              sizes: {for (final f in d.files) f.path: 1},
+              installedAt: DateTime.utc(2026),
+            )
+            .encode()
+            .replaceFirst('"state":"installed"', '"state":"damaged"'),
+      );
+      expect(store.snapshot['inst_${d.installationId}'], contains('"damaged"'));
+      expect(await v2.installationOf(a), isNull);
+      expect(await v2.sourcesOfInstallation(d.installationId), isNull);
+    });
+
     test('an uninstall of a model install storage v2 does not hold opens '
         'nothing: a root that cannot open does not fail it', () async {
       final storage = NativeV2Storage(

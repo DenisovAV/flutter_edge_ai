@@ -377,8 +377,8 @@ class MobileModelManager extends ModelFileManager
     // is another model's.
     if (record.v2Path != null) {
       restoreNotice(
-        '[ModelManager] active model restore: $filename is another '
-        'installed model\'s file',
+        '[ModelManager] active model restore: $filename is now held by an '
+        'install storage v2 installation the active identity does not name',
       );
       return null;
     }
@@ -466,8 +466,9 @@ class MobileModelManager extends ModelFileManager
     }
     if (!members.containsKey(primaryFilename)) {
       restoreNotice(
-        '[ModelManager] active directory model restore: no primary record '
-        '"$primaryFilename" — skipping',
+        '[ModelManager] active directory model restore: "$primaryFilename" '
+        'is not ${installationId == null ? 'recorded' : 'in its installation'} '
+        '— skipping',
       );
       return;
     }
@@ -477,8 +478,8 @@ class MobileModelManager extends ModelFileManager
       final p = await _activeFileLocation(name, installationId);
       if (p == null || !File(p).existsSync()) {
         restoreNotice(
-          '[ModelManager] active directory model restore: $name is missing '
-          '— skipping',
+          '[ModelManager] active directory model restore: $name cannot be '
+          'used (above) — skipping',
         );
         return;
       }
@@ -1376,7 +1377,8 @@ class MobileModelManager extends ModelFileManager
           'Install storage: ${othersNames.join(', ')} of ${spec.name} '
           '${othersNames.length == 1 ? 'is' : 'are'} held by an '
           'installation that is not this model\'s, and stay; uninstall that '
-          'model, or the name, to remove ${othersNames.length == 1 ? 'it' : 'them'}.',
+          'model, or call FlutterEdgeAi.uninstallModel with the name, to '
+          'remove ${othersNames.length == 1 ? 'it' : 'them'}.',
         );
       }
 

@@ -481,6 +481,29 @@ void main() {
     expect((record.source as NetworkSource).url, contains('/rev2/'));
   });
 
+  test('a directory model the 2.8 path installed (an identity with no '
+      'installation) is restored from its records', () async {
+    ServiceRegistry.debugInstallStorageV2 = false;
+    addTearDown(() => ServiceRegistry.debugInstallStorageV2 = true);
+    await ServiceRegistry.initialize(downloadService: download);
+    HuggingFaceResolverRegistry.instance.registerAll([
+      _ScriptedResolver(ModelFileType.onnx, _dirModel),
+    ]);
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.general,
+      fileType: ModelFileType.onnx,
+    ).fromHuggingFace('org/repo').install();
+
+    final fresh = MobileModelManager();
+    await fresh.initialize();
+    final active = fresh.activeInferenceModel as InferenceModelSpec?;
+    expect(active?.directoryFiles, hasLength(3));
+    final paths = await fresh.getModelFilePaths(active!);
+    for (final path in paths!.values) {
+      expect(p.isWithin(p.join(await storageDir(), _modelId), path), isTrue);
+    }
+  });
+
   group('uninstallModel and a member another role reads', () {
     // Two roles' records of one file name read one file only on the 2.8
     // path (fromFile, bundled and adopted installs); an install storage v2

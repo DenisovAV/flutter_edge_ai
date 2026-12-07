@@ -775,7 +775,8 @@ void main() {
       final fetched = fetch.parts.length;
       // Another size than published: it transfers again.
       second = installer.install(embedder, expectedSizes: {'emb.tflite': 1200});
-      while (fetch.parts.length == fetched) {
+      for (var i = 0; fetch.parts.length == fetched; i++) {
+        expect(i, lessThan(400), reason: 'the second install never fetched');
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
     };

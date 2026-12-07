@@ -170,7 +170,13 @@ final class NativeV2Storage implements V2Storage {
         ManifestStore(_store),
         byRecords: false,
       )) {
-        final manifest? when manifest.state == InstallationState.installed =>
+        final manifest?
+            when manifest.state == InstallationState.installed &&
+                // Every file of it: a 2.8 install of some of its names may
+                // be about to take them (`releaseV2FilesOf`).
+                spec.files.every(
+                  (f) => manifest.files.any((m) => m.path == f.filename),
+                ) =>
           manifest.installationId,
         _ => null,
       };
@@ -297,7 +303,10 @@ final class NativeV2Storage implements V2Storage {
     try {
       root = await _rootPath();
     } on Object catch (e) {
-      edgeAiLog('Install storage: no root ($e), so none of its files');
+      warnInRelease(
+        'Install storage: the install root could not be opened ($e); the '
+        'files of ${spec.name} there are not found this time.',
+      );
       return null;
     }
     final installs = p.join(root, 'installs');

@@ -98,7 +98,7 @@ enum NpuStack {
   ),
 
   /// NVIDIA RTX GPUs through TensorRT for RTX, in apps that opt in with
-  /// [nvidiaTensorRtRtxUserDefine]. LiteRT runs it as an NPU vendor
+  /// [nvidiaNpuUserDefine]. LiteRT runs it as an NPU vendor
   /// (`Backend.npu()`); the device is a GPU. Unlike every other vendor it
   /// compiles a generic bundle on the device ([compilesGenericBundles]):
   /// LiteRT's NVIDIA compiler plugin builds a TensorRT engine for each
@@ -413,22 +413,34 @@ const appleCoreAiDispatchLib = 'LiteRtDispatch_AppleCoreAI';
 /// is the system's framework (`/System/Library/Frameworks/CoreAI.framework`).
 const appleCoreAiNpuLibs = [appleCoreAiDispatchLib];
 
-/// The user_define that bundles NVIDIA's TensorRT for RTX runtime and
-/// LiteRT's NVIDIA dispatch and compiler plugin into a Linux x64 or Windows
-/// x64 build. Opt-in: the runtime is NVIDIA's code under NVIDIA's licence,
-/// and the libraries add about 390 MB to an app. In this pre-release the hook
-/// refuses it (`lib/src/hook/nvidia_runtime.dart`): NVIDIA's licence terms
-/// are under review, and nothing is fetched.
-const nvidiaTensorRtRtxUserDefine = 'nvidia_tensorrt_rtx';
+/// The user_define that bundles NVIDIA's TensorRT for RTX and CUDA runtimes
+/// and LiteRT's NVIDIA dispatch and compiler plugin into a Linux x64 or
+/// Windows x64 build. Opt-in, as for Qualcomm: the runtimes are NVIDIA's code
+/// under NVIDIA's licences, which let them reach users only inside an
+/// application, so the hook fetches them from NVIDIA's PyPI wheels at build
+/// time (`lib/src/hook/nvidia_runtime.dart`); and the four libraries add
+/// about 390 MB to an app. Setting it means accepting NVIDIA's terms.
+const nvidiaNpuUserDefine = 'nvidia_npu';
+
+/// Optional PyPI file host to fetch the NVIDIA wheels from instead of
+/// files.pythonhosted.org (a mirror that keeps its `packages/…` paths). The
+/// pinned checksums are verified either way.
+const nvidiaNpuPypiUrlUserDefine = 'nvidia_npu_pypi_url';
+
+/// Optional path to a directory holding the pre-downloaded NVIDIA wheels
+/// under their PyPI names, resolved against the pubspec that declares it —
+/// for offline or air-gapped builds and for mirrors that need credentials.
+const nvidiaNpuWheelsUserDefine = 'nvidia_npu_wheels';
 
 /// LiteRT's NVIDIA dispatch, as a CodeAsset name. It is bundled under this
 /// name, which LiteRT's dispatch scan (a file name holding `LiteRtDispatch`)
 /// never matches, so that it never sits beside Intel's `LiteRtDispatch.dll`
 /// where LiteRT would load whichever sorts first. At load it is staged into
 /// a directory of its own as [nvidiaStagedDispatchName]
-/// (`prepareNvidiaDispatchDir`). Where the library comes from — our CI build
-/// from the LiteRT pin or Google's nightly prebuilt — is not decided
-/// ([npuDispatchInNativeTarball] is false until then).
+/// (`prepareNvidiaDispatchDir`). Built from the LiteRT pin
+/// (`//litert/vendors/nvidia/dispatch:dispatch_api_so`), it ships in the
+/// Linux x64 and Windows x64 native tarballs and is bundled only with
+/// [nvidiaNpuUserDefine]: without NVIDIA's runtimes it cannot load.
 const nvidiaDispatchLib = 'LiteRtNvidiaDispatch';
 
 /// LiteRT's NVIDIA compiler plugin, as a CodeAsset name, bundled and staged
@@ -489,7 +501,7 @@ String? npuUserDefine(NpuStack vendor) => switch (vendor) {
   NpuStack.mediatek => mediatekNpuUserDefine,
   NpuStack.intel => null,
   NpuStack.appleCoreAi => null,
-  NpuStack.nvidiaTensorRtRtx => nvidiaTensorRtRtxUserDefine,
+  NpuStack.nvidiaTensorRtRtx => nvidiaNpuUserDefine,
 };
 
 /// [vendor]'s dispatch library, as a CodeAsset name: what LiteRT finds in the
@@ -507,26 +519,21 @@ String npuDispatchLib(NpuStack vendor) => switch (vendor) {
 
 /// Whether [vendor]'s dispatch ([npuDispatchLib]) ships in this package's
 /// native tarball, rather than being fetched by the build hook from the
-/// vendor's own publication. Qualcomm's, Tensor's, Intel's and Apple Core
-/// AI's are built from the LiteRT pin, and MediaTek's is our adapter over
-/// Google's AAR build ([mediatekLegacyDispatchLib]), which the hook fetches
-/// because building it needs MediaTek's NeuroPilot SDK, which may not be
-/// redistributed on its own.
-///
-/// NVIDIA's is not in the tarball yet. TODO: decide where its dispatch and
-/// compiler plugin come from — built from the LiteRT pin in CI
-/// (`//litert/vendors/nvidia/dispatch:dispatch_api_so` and the compiler
-/// plugin, against CUDA 12.9 and the TensorRT-RTX 1.7.1.116 SDK; then true
-/// here and both REQUIRED in the Linux x64 and Windows x64 archives) or
-/// Google's nightly `litert_prebuilts_<date>.zip` fetched by the hook. Until
-/// then the release gate forbids them in the archives.
+/// vendor's own publication. Qualcomm's, Tensor's, Intel's, Apple Core AI's
+/// and NVIDIA's (with its compiler plugin, against CUDA 12.9 and the
+/// TensorRT-RTX 1.7.1.116 SDK, which are used at link time only) are built
+/// from the LiteRT pin, and MediaTek's is our adapter over Google's AAR build
+/// ([mediatekLegacyDispatchLib]), which the hook fetches because building it
+/// needs MediaTek's NeuroPilot SDK, which may not be redistributed on its
+/// own. NVIDIA's runtimes are never in the tarball: the hook fetches them
+/// (`lib/src/hook/nvidia_runtime.dart`).
 bool npuDispatchInNativeTarball(NpuStack vendor) => switch (vendor) {
   NpuStack.qualcomm => true,
   NpuStack.googleTensor => true,
   NpuStack.mediatek => true,
   NpuStack.intel => true,
   NpuStack.appleCoreAi => true,
-  NpuStack.nvidiaTensorRtRtx => false,
+  NpuStack.nvidiaTensorRtRtx => true,
 };
 
 /// Every library of [vendor]'s stack on [operatingSystem]

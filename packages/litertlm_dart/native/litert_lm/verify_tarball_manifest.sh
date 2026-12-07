@@ -337,24 +337,34 @@ FORBIDDEN=(
   "linux_x86_64:*GemmaModelConstraintProvider*"
   "linux_arm64:*GemmaModelConstraintProvider*"
   "windows_x86_64:*GemmaModelConstraintProvider*"
-  # NVIDIA TensorRT-RTX (NpuStack.nvidiaTensorRtRtx): NVIDIA's runtimes reach
-  # users only inside an app that sets `nvidia_tensorrt_rtx` (fetched by the
-  # hook from NVIDIA's wheels), never in this release.
-  "linux_x86_64:libtensorrt_rtx*"
-  "linux_x86_64:libcudart*"
-  "windows_x86_64:tensorrt_rtx*"
-  "windows_x86_64:cudart*"
-  # LiteRT's NVIDIA dispatch and compiler plugin: where they come from is not
-  # decided yet (npuDispatchInNativeTarball in npu_stacks.dart), so no archive
-  # carries them. Under LiteRT's own names they must never sit beside Intel's
-  # LiteRtDispatch.dll: LiteRT loads the first dispatch it finds, and the
-  # runtime stages NVIDIA's into a directory of its own.
-  "linux_x86_64:libLiteRtNvidiaDispatch.so"
-  "linux_x86_64:libLiteRtNvidiaCompiler.so"
+  # NVIDIA TensorRT-RTX (NpuStack.nvidiaTensorRtRtx): NVIDIA's TensorRT for
+  # RTX and CUDA runtimes reach users only inside an app that sets
+  # `nvidia_npu` (the hook fetches them from NVIDIA's PyPI wheels: the
+  # TensorRT-RTX SLA and the CUDA EULA allow distribution only as
+  # incorporated into an application), never in any archive of this release.
+  "android_arm64:*tensorrt_rtx*"
+  "android_arm64:*cudart*"
+  "ios_arm64:*tensorrt_rtx*"
+  "ios_arm64:*cudart*"
+  "ios_sim_arm64:*tensorrt_rtx*"
+  "ios_sim_arm64:*cudart*"
+  "macos_arm64:*tensorrt_rtx*"
+  "macos_arm64:*cudart*"
+  "linux_x86_64:*tensorrt_rtx*"
+  "linux_x86_64:*cudart*"
+  "linux_arm64:*tensorrt_rtx*"
+  "linux_arm64:*cudart*"
+  "windows_x86_64:*tensorrt_rtx*"
+  "windows_x86_64:*cudart*"
+  # LiteRT's NVIDIA dispatch and compiler plugin ship (REQUIRED below) as
+  # libLiteRtNvidiaDispatch / LiteRtNvidiaDispatch.dll and
+  # libLiteRtNvidiaCompiler / LiteRtNvidiaCompiler.dll. Under LiteRT's own
+  # names they must never sit beside Intel's LiteRtDispatch.dll: LiteRT
+  # loads the first dispatch it finds, and the runtime stages NVIDIA's into
+  # a directory of its own (prepareNvidiaDispatchDir). CI builds them under
+  # those names (trt-rtx-dispatch-trial.yml); the archive renames them.
   "linux_x86_64:libLiteRtDispatch_Nvidia*"
   "linux_x86_64:libLiteRtCompilerPlugin_Nvidia*"
-  "windows_x86_64:LiteRtNvidiaDispatch.dll"
-  "windows_x86_64:LiteRtNvidiaCompiler.dll"
   "windows_x86_64:*LiteRtDispatch_Nvidia*"
   "windows_x86_64:*LiteRtCompilerPlugin_Nvidia*"
 )
@@ -406,6 +416,14 @@ REQUIRED=(
   # macOS arm64 build. check_embedding_exports.py holds it to the versioned
   # dispatch ABI.
   "macos_arm64:libLiteRtDispatch_AppleCoreAI.dylib"
+  # native-v0.21.0: LiteRT's NVIDIA TensorRT-RTX dispatch and compiler plugin
+  # (NpuStack.nvidiaTensorRtRtx; Apache-2.0, built from the LiteRT pin against
+  # CUDA 12.9 and the TensorRT-RTX 1.7.1.116 SDK, which stay out of the
+  # archive), bundled into an app only with `nvidia_npu`.
+  "linux_x86_64:libLiteRtNvidiaDispatch.so"
+  "linux_x86_64:libLiteRtNvidiaCompiler.so"
+  "windows_x86_64:LiteRtNvidiaDispatch.dll"
+  "windows_x86_64:LiteRtNvidiaCompiler.dll"
 )
 echo
 echo "==> Checking files that must, and must not, ship"

@@ -25,8 +25,8 @@
 // the dispatch's own directory, not the executable's; on Linux Google's
 // dispatch has no $ORIGIN RPATH. A loaded module satisfies the import by name.
 //
-// None of this has run on NVIDIA hardware: this pre-release's hook refuses
-// nvidia_tensorrt_rtx (lib/src/hook/nvidia_runtime.dart).
+// None of this has run on NVIDIA hardware yet. The stack is in the build only
+// with nvidia_npu (lib/src/hook/nvidia_runtime.dart fetches the runtimes).
 //
 // Package-private.
 
@@ -38,7 +38,7 @@ import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../runtime/load_errors.dart' show NpuDispatchUnavailableException;
 import '../runtime/npu_stacks.dart';
-import 'npu_stack_manifest.dart' show nvidiaTensorRtRtxNotEnabledReason;
+import 'npu_stack_manifest.dart' show nvidiaNpuNotEnabledReason;
 
 /// The CUDA driver API version the bundled CUDA runtime (12.9.79) needs, as
 /// `cuDriverGetVersion` reports it (1000 × major + 10 × minor).
@@ -260,7 +260,7 @@ String prepareNvidiaDispatchDir(
   if (missing.isNotEmpty) {
     throw NpuDispatchUnavailableException(
       'the NVIDIA TensorRT-RTX stack is not in $libDir (missing '
-      '${missing.join(', ')}); $nvidiaTensorRtRtxNotEnabledReason',
+      '${missing.join(', ')}); $nvidiaNpuNotEnabledReason',
     );
   }
   final load = open ?? (String path) => DynamicLibrary.open(path);

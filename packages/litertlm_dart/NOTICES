@@ -45377,6 +45377,32 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 --------------------------------------------------------------------------------
+LiteRtNvidiaDispatch, LiteRtNvidiaCompiler (nvidia_npu only)
+
+Applies only to apps built with `nvidia_npu: true` in their pubspec's hooks: user_defines. LiteRT's NVIDIA dispatch and compiler plugin (litert/vendors/nvidia, built from LiteRT's source) are under the LiteRT licence above. Both contain litert/vendors/nvidia/trtllm/int2_gemv.cu (Copyright 2026 Google LLC; Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES; Apache License 2.0), adapted from TensorRT Edge-LLM's CUDA GEMV kernel, which is derived from MIT-HAN Lab's LLM-AWQ GEMV:
+
+Copyright (c) 2023 MIT-HAN Lab
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+NVIDIA's TensorRT for RTX and CUDA runtimes, which the build hook of such an app downloads from NVIDIA's PyPI wheels, are not part of this package; their licences come with them (tensorrt_rtx/LICENSE.txt and cuda_runtime/License.txt in the hook's cache) and are NVIDIA's terms, not open-source licences.
+--------------------------------------------------------------------------------
 LiteRtLmArtisan (gpu_artisan only)
 
 Applies only to apps built with `gpu_artisan: true` in their pubspec's hooks: user_defines. The build hook of such an app fetches Google's prebuilt LiteRT-LM v0.20.1 library (litert_lm_c_api-1.1.0.zip and, on iOS, CLiteRTLM.xcframework.zip from the LiteRT-LM v0.20.1 GitHub release) and bundles it into the app as LiteRtLmArtisan. Its licence and the notices Google ships for its 221 third-party components are in those zips; 181 of the component texts are already above word for word, the other 40 follow the licence.

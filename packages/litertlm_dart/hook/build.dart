@@ -972,10 +972,22 @@ Future<void> _processBundle({
         );
       case NpuStack.appleCoreAi:
         throw StateError('NpuStack.appleCoreAi has no stack for $targetAbi');
-      // Opt-in; refused before anything is fetched in this pre-release
-      // (nvidia_runtime.dart).
+      // Opt-in: LiteRT's dispatch and compiler plugin from the native
+      // bundle, NVIDIA's runtimes from NVIDIA's PyPI wheels (see
+      // nvidia_runtime.dart for why).
+      case NpuStack.nvidiaTensorRtRtx when os == OS.linux || os == OS.windows:
+        await _registerNvidiaNpu(
+          input: input,
+          output: output,
+          os: os,
+          targetAbi: targetAbi,
+          prebuiltDir: prebuiltDir,
+          stage: stage,
+        );
       case NpuStack.nvidiaTensorRtRtx:
-        refuseNvidiaTensorRtRtx(targetAbi);
+        throw StateError(
+          'NpuStack.nvidiaTensorRtRtx has no stack for $targetAbi',
+        );
     }
   }
 
@@ -1290,6 +1302,114 @@ Future<Directory> _ensureMediatekRuntime(
 }
 
 // ============================================================================
+// Opt-in NVIDIA TensorRT-RTX stack (Linux x64, Windows x64)
+// ============================================================================
+
+/// Registers the NVIDIA TensorRT-RTX stack, for an app that set `nvidia_npu`
+/// (checked by the caller's vendor loop, from the table, which also says on
+/// the other ABIs of the OS that there is nothing to bundle): LiteRT's
+/// dispatch and compiler plugin from the native archive, NVIDIA's TensorRT
+/// for RTX and CUDA runtimes from NVIDIA's PyPI wheels via the cache, under
+/// NVIDIA's file names (the dispatch imports them by those names).
+Future<void> _registerNvidiaNpu({
+  required BuildInput input,
+  required BuildOutputBuilder output,
+  required OS os,
+  required String targetAbi,
+  required Uri prebuiltDir,
+  required Uri Function(Uri) stage,
+}) async {
+  final operatingSystem = os == OS.windows ? 'windows' : 'linux';
+  final files = <String, Uri>{};
+  // Ours, from the native bundle. Enabled and missing is a release whose
+  // archive does not carry them, not a reason to ship NVIDIA's runtimes
+  // without what loads them.
+  for (final name in const [nvidiaDispatchLib, nvidiaCompilerPluginLib]) {
+    final fileName = _dylibFileName(os, name);
+    final file = prebuiltDir.resolve(fileName);
+    if (!File.fromUri(file).existsSync()) {
+      throw StateError(
+        '[$_packageName] $nvidiaNpuUserDefine: $fileName is not in this '
+        "release's $targetAbi native bundle; NVIDIA TensorRT-RTX needs a "
+        '$_packageName release whose native bundle carries it. Remove '
+        '$nvidiaNpuUserDefine until then.',
+      );
+    }
+    files[name] = file;
+  }
+
+  final dir = await _ensureNvidiaRuntime(input, output, targetAbi);
+  for (final pin in nvidiaRuntimeFilesFor(targetAbi)) {
+    if (pin.fileName != nvidiaRuntimeFileName(pin.lib, operatingSystem)) {
+      throw StateError(
+        'NVIDIA: ${pin.fileName} is not the name the runtime loads '
+        '${pin.lib} by',
+      );
+    }
+    files[pin.lib] = dir.uri.resolve(pin.fileName);
+  }
+  final stack = npuStackLibs(NpuStack.nvidiaTensorRtRtx, operatingSystem);
+  if (files.length != stack.length || !stack.every(files.containsKey)) {
+    throw StateError(
+      'NVIDIA: the hook registers ${files.keys}, the stack is $stack',
+    );
+  }
+  for (final MapEntry(key: name, value: file) in files.entries) {
+    output.assets.code.add(
+      CodeAsset(
+        package: _packageName,
+        name: 'src/native/$name',
+        linkMode: DynamicLoadingBundled(),
+        file: stage(file),
+      ),
+    );
+  }
+  // Said once per hook run (the hook is cached, so not on every build): the
+  // runtimes are NVIDIA's, and their licences travel with them.
+  stderr.writeln(
+    '[$_packageName] $nvidiaNpuUserDefine: bundling NVIDIA TensorRT for RTX '
+    '$nvidiaTensorRtRtxVersion and the CUDA runtime $nvidiaCudaRuntimeVersion '
+    "from NVIDIA's PyPI wheels (NVIDIA's licences; "
+    '$nvidiaTensorRtLicenseFile and $nvidiaCudaRuntimeLicenseFile in '
+    '${dir.path}). They may be used only by this application, on systems '
+    'with an NVIDIA GPU.',
+  );
+}
+
+/// Returns the cache directory holding [abi]'s NVIDIA runtimes, fetching and
+/// preparing them first if needed: from the app's directory of wheels
+/// ([nvidiaNpuWheelsUserDefine]) when it names one, else from PyPI or the
+/// app's mirror ([nvidiaNpuPypiUrlUserDefine]).
+Future<Directory> _ensureNvidiaRuntime(
+  BuildInput input,
+  BuildOutputBuilder output,
+  String abi,
+) async {
+  final rawWheels = _defines[nvidiaNpuWheelsUserDefine];
+  if (rawWheels != null && rawWheels is! String) {
+    throw FormatException(
+      'hooks.user_defines.${_defines.packageOf(nvidiaNpuWheelsUserDefine)}.$nvidiaNpuWheelsUserDefine must be a path string',
+    );
+  }
+  final localWheels = _defines.path(nvidiaNpuWheelsUserDefine);
+  if (localWheels != null) output.dependencies.add(localWheels);
+
+  final mirror = _defines[nvidiaNpuPypiUrlUserDefine];
+  if (mirror != null && mirror is! String) {
+    throw FormatException(
+      'hooks.user_defines.${_defines.packageOf(nvidiaNpuPypiUrlUserDefine)}.$nvidiaNpuPypiUrlUserDefine must '
+      'be a URL string',
+    );
+  }
+  return ensureNvidiaRuntimeCache(
+    abi: abi,
+    entryRoot: _npuCacheRoot(input, 'nvidia', abi),
+    localWheels: localWheels == null ? null : Directory.fromUri(localWheels),
+    filesBase: (mirror as String?) ?? nvidiaDefaultPypiFilesBase,
+  );
+}
+
+// ============================================================================
 // Opt-in Qualcomm NPU stack (Android)
 // ============================================================================
 
@@ -1413,7 +1533,8 @@ Future<Directory> _ensureQnnRuntime(
 Directory _qnnCacheRoot(BuildInput input, [String target = 'android_arm64']) =>
     _npuCacheRoot(input, 'qnn', target);
 
-/// Where a vendor's prepared NPU libraries ([name]: `qnn`, `mediatek`) for
+/// Where a vendor's prepared NPU libraries ([name]: `qnn`, `mediatek`,
+/// `nvidia`, `gpu_artisan`) for
 /// [target] are cached: beside the native bundles, or — when that is not
 /// writable — in the hook's shared output directory for this project.
 Directory _npuCacheRoot(BuildInput input, String name, String target) {
@@ -1555,6 +1676,11 @@ void main(List<String> args) async {
       current: (key) => input.userDefines[key],
       currentPath: input.userDefines.path,
     );
+    // Renamed to nvidia_npu: failed, never ignored (nvidia_runtime.dart).
+    final renamed = nvidiaRenamedUserDefineRefusal(
+      _defines[nvidiaRenamedUserDefine],
+    );
+    if (renamed != null) throw StateError(renamed);
 
     final codeConfig = input.config.code;
     final os = codeConfig.targetOS;

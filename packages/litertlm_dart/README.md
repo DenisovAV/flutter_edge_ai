@@ -910,7 +910,7 @@ GPU. LiteRT's NPU dispatch is process-wide: one process uses one NPU vendor.
 | MediaTek | Android arm64 | `…_MediaTek_<SoC>` | `mediatek_npu: true` |
 | Intel | Windows x64 (Lunar Lake, Panther Lake) | `…_Intel_PTL` | every build |
 | Apple Core AI (experimental) | macOS 27 and later on Apple silicon | compiled for Core AI (`Apple` / `APPLE_SILICON`) | every macOS arm64 build |
-| NVIDIA TensorRT-RTX | Linux x64, Windows x64 | generic bundles, compiled on the device | `nvidia_tensorrt_rtx: true` (refused in this pre-release) |
+| NVIDIA TensorRT-RTX | Linux x64, Windows x64 | generic bundles, compiled on the device | `nvidia_npu: true` |
 
 **Apple Core AI is experimental.** The dispatch
 (`libLiteRtDispatch_AppleCoreAI.dylib`, built from LiteRT's source) ships in
@@ -938,9 +938,54 @@ compute capability 8.6–8.9 or 12.x (RTX 30, 40, 50, L4, L40; not a T4, A100
 or H100: LiteRT's NVIDIA kernels are built for sm_86 and sm_120 only). On
 Windows x64, NVIDIA's dispatch is kept apart from Intel's in a directory of
 its own, and a process that loaded one vendor's dispatch refuses the other.
-In this pre-release the build refuses `nvidia_tensorrt_rtx: true`: NVIDIA's
-licence terms for its runtime are under review, and nothing is fetched. Not
-run on NVIDIA hardware.
+Not run on NVIDIA hardware yet.
+
+With `nvidia_npu: true` the build bundles four libraries into a Linux x64 or
+Windows x64 app, about 390 MB: LiteRT's NVIDIA dispatch and compiler plugin
+(Apache-2.0, built from LiteRT's source and shipped in this package's native
+archives as `LiteRtNvidiaDispatch` and `LiteRtNvidiaCompiler`), and NVIDIA's
+TensorRT for RTX 1.7.1.116 (`libtensorrt_rtx.so.1`, `tensorrt_rtx_1_7.dll`)
+and CUDA runtime 12.9.79 (`libcudart.so.12`, `cudart64_12.dll`). NVIDIA's two
+are not in this package or its archives. The app's own build downloads them
+from NVIDIA's publication on PyPI (the `tensorrt-rtx-cu12-libs` and
+`nvidia-cuda-runtime-cu12` wheels on files.pythonhosted.org), checks each
+wheel's sha256 and then each library's, and bundles the libraries unmodified
+under NVIDIA's file names, which the dispatch imports them by; they are loaded
+by full path, before the dispatch. Each wheel's licence is kept beside the
+cached library (`tensorrt_rtx/LICENSE.txt`, `cuda_runtime/License.txt`), and
+the build prints where.
+
+Setting the define means the app's developer accepts NVIDIA's terms: the
+NVIDIA TensorRT for RTX SLA
+(https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/reference/sla.html)
+and the CUDA Toolkit EULA (https://docs.nvidia.com/cuda/eula/index.html). The
+SLA (§1.1) lets a developer "distribute the Software as incorporated into a
+software application", provided "The distributable portions of the Software
+shall only be accessed by your application", and licenses it "only for use in
+systems with NVIDIA GPU". The EULA's Attachment A lists the CUDA Runtime
+(`cudart.dll` on Windows, `libcudart.so` on Linux, "including certain
+variations of these files that have version number or architecture specific
+information embedded in the file name") among the files that "may be
+distributed with applications developed by you", and its §2.3 allows Linux
+files only if "the object code files are not modified in any way". Read
+together: the runtimes are incorporated into the software application that
+sets `nvidia_npu`, accessed only by that application, and for use in systems
+with NVIDIA GPUs, which the probe enforces; they are downloaded by that
+application's build from NVIDIA's own publication, not redistributed by this
+package. The `tensorrt-rtx-cu12-libs` 1.7.1.116 wheel ships an older licence
+text, the "Software License Agreement (SLA) for NVIDIA TensorRT", whose
+distribution supplement names the `libnvinfer` libraries only; the TensorRT
+for RTX SLA above is the product's own. NVIDIA's terms also say that the
+app's own terms must be consistent with them, and the TensorRT for RTX SLA
+(§2.13) forbids disclosing to third parties output that reveals performance
+or benchmarking data relating to the Software or NVIDIA GPUs without NVIDIA's
+prior written permission.
+
+On Windows, LiteRT's NVIDIA libraries are a /MD build (the CUDA archives they
+link are): they need the Visual C++ 2015-2022 runtime (`MSVCP140.dll`,
+`VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`), as the Intel NPU stack does, and
+`tensorrt_rtx_1_7.dll` does not load without the NVIDIA driver's
+`nvcuda.dll`.
 
 ### In a plain Dart program
 
@@ -1002,8 +1047,7 @@ hooks:
       google_tensor_npu: true  # Google Tensor G5/G6
       mediatek_npu: true       # MediaTek Dimensity
       gpu_artisan: true        # Google's prebuilt LiteRT-LM, for GPU_ARTISAN bundles
-      # nvidia_tensorrt_rtx: true  # NVIDIA TensorRT-RTX (Linux x64, Windows x64);
-      #                            # refused in this pre-release (licence review)
+      nvidia_npu: true         # NVIDIA TensorRT-RTX (Linux x64, Windows x64)
 ```
 
 `gpu_artisan` bundles Google's prebuilt LiteRT-LM 0.20.1 library from the
@@ -1057,6 +1101,16 @@ name when the new one does not fit; it is on Flutter's master since
 the define (`gpu_artisan: false`). `flutter run`, `flutter build macos`,
 `flutter test integration_test/… -d macos` and plain Dart programs are not
 affected.
+
+`nvidia_npu` fetches NVIDIA's two wheels for the target from
+files.pythonhosted.org (see [NPU vendors](#npu-vendors)); on another OS or
+architecture it bundles nothing and says so. `nvidia_npu_pypi_url: <url>`
+fetches them from a mirror of files.pythonhosted.org that keeps its
+`packages/…` paths, and `nvidia_npu_wheels: <directory>` builds offline from
+a directory holding the two wheels under their PyPI names; the pinned sha256s
+are checked either way. `nvidia_tensorrt_rtx`, the name documented in
+`0.21.0-dev.20261205` (which refused it), fails the build with the line to
+move it to `nvidia_npu`.
 
 `macos_companions`, read up to litertlm_dart 0.19.1+4, is obsolete and
 ignored, with a warning. A define under the old key, which 0.19.x still read

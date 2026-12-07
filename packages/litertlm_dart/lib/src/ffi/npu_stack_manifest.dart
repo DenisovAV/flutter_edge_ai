@@ -125,16 +125,21 @@ String npuNotBundledReason(NpuStack vendor) => switch (vendor) {
     'this build carries no Apple Core AI dispatch '
         '(libLiteRtDispatch_AppleCoreAI.dylib); use a litertlm_dart whose '
         'native release bundles it and rebuild',
-  NpuStack.nvidiaTensorRtRtx => nvidiaTensorRtRtxNotEnabledReason,
+  NpuStack.nvidiaTensorRtRtx => nvidiaNpuNotEnabledReason,
 };
 
 /// What an app that did not opt in to NVIDIA TensorRT-RTX sees when it asks
 /// for npu.
-const nvidiaTensorRtRtxNotEnabledReason =
-    'this app was built without the NVIDIA TensorRT-RTX stack, and this '
-    'pre-release cannot build one: the TensorRT for RTX and CUDA runtimes are '
-    "NVIDIA's code under NVIDIA's licence, whose terms are under review, so "
-    'the build refuses $nvidiaTensorRtRtxUserDefine. Use the GPU or the CPU';
+const nvidiaNpuNotEnabledReason =
+    'this app was built without the NVIDIA TensorRT-RTX stack. It is opt-in, '
+    'because the TensorRT for RTX and CUDA runtimes are NVIDIA\'s code under '
+    "NVIDIA's licences: the build fetches them from NVIDIA's PyPI wheels. Add\n"
+    '  hooks:\n'
+    '    user_defines:\n'
+    '      litertlm_dart:\n'
+    '        $nvidiaNpuUserDefine: true\n'
+    "to the app's pubspec.yaml (the workspace root pubspec if the app is a "
+    'pub workspace member) and rebuild.';
 
 /// What an app that did not opt in to Google Tensor sees when it asks for npu.
 const googleTensorNpuNotEnabledReason =

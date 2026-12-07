@@ -8,6 +8,7 @@
 import 'dart:io';
 
 import 'package:litertlm_dart/src/ffi/npu_stack_manifest.dart';
+import 'package:litertlm_dart/src/hook/nvidia_runtime.dart';
 import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 import 'package:test/test.dart';
 
@@ -170,14 +171,6 @@ void main() {
       final reason = npuNotBundledReason(vendor);
       if (define == null) {
         expect(reason, isNot(contains('user_defines')), reason: vendor.name);
-      } else if (vendor == NpuStack.nvidiaTensorRtRtx) {
-        // This pre-release's hook refuses the define (licence review): the
-        // refusal names it without advising it.
-        expect(
-          reason,
-          allOf(contains('refuses $define'), isNot(contains('$define: true'))),
-          reason: vendor.name,
-        );
       } else {
         expect(reason, contains('$define: true'), reason: vendor.name);
       }
@@ -214,21 +207,41 @@ void main() {
     );
   });
 
-  test("NVIDIA's runtimes never ship in the native release, and LiteRT's "
-      'NVIDIA libraries never under a name LiteRT scans for', () {
+  test("NVIDIA's runtimes are forbidden in every native tarball, under "
+      "every name either OS gives them; LiteRT's NVIDIA libraries are "
+      "required in their ABIs' tarballs and never under a name LiteRT scans "
+      'for', () {
     final forbidden = _tarballRules('FORBIDDEN');
-    for (final abi in NpuStack.nvidiaTensorRtRtx.abis) {
-      final tarball = _tarballOf(abi);
-      final os = _osOf(abi);
-      for (final lib in [nvidiaTensorRtLib, nvidiaCudaRuntimeLib]) {
-        final file = nvidiaRuntimeFileName(lib, os);
-        final rule = forbidden.where((r) => r.startsWith('$tarball:')).any((r) {
+    final required = _tarballRules('REQUIRED');
+    final hook = File('hook/build.dart').readAsStringSync();
+    final tarballs = {
+      for (final m in RegExp(r"'litertlm-(\w+)\.tar\.gz'").allMatches(hook))
+        m.group(1)!,
+    };
+    expect(tarballs, hasLength(7));
+    bool forbids(String tarball, String file) =>
+        forbidden.where((r) => r.startsWith('$tarball:')).any((r) {
           final glob = r.substring(tarball.length + 1);
           return RegExp(
             '^${RegExp.escape(glob).replaceAll(r'\*', '.*')}\$',
           ).hasMatch(file);
         });
-        expect(rule, isTrue, reason: '$tarball:$file');
+    for (final tarball in tarballs) {
+      for (final os in ['linux', 'windows']) {
+        for (final lib in [nvidiaTensorRtLib, nvidiaCudaRuntimeLib]) {
+          final file = nvidiaRuntimeFileName(lib, os);
+          expect(forbids(tarball, file), isTrue, reason: '$tarball:$file');
+        }
+      }
+    }
+    for (final abi in NpuStack.nvidiaTensorRtRtx.abis) {
+      final tarball = _tarballOf(abi);
+      final os = _osOf(abi);
+      for (final lib in [nvidiaDispatchLib, nvidiaCompilerPluginLib]) {
+        final file = nvidiaRuntimeFileName(lib, os);
+        expect(file, _fileOf(lib, os));
+        expect(required, contains('$tarball:$file'));
+        expect(forbids(tarball, file), isFalse, reason: '$tarball:$file');
       }
       for (final name in [
         nvidiaStagedDispatchName,
@@ -241,6 +254,54 @@ void main() {
         );
       }
     }
+  });
+
+  test('the pinned NVIDIA runtime is complete per ABI of the stack: one '
+      'TensorRT-RTX and one CUDA runtime, under the names the dispatch '
+      'imports them by, each with its own wheel and licence', () {
+    expect({
+      for (final f in nvidiaRuntimeFiles) f.abi,
+    }, NpuStack.nvidiaTensorRtRtx.abis);
+    for (final abi in NpuStack.nvidiaTensorRtRtx.abis) {
+      final os = _osOf(abi);
+      final files = nvidiaRuntimeFilesFor(abi);
+      expect([for (final f in files) f.lib]..sort(), [
+        nvidiaCudaRuntimeLib,
+        nvidiaTensorRtLib,
+      ], reason: abi);
+      // The runtime libraries of the stack are exactly the pinned ones.
+      expect(npuStackLibs(NpuStack.nvidiaTensorRtRtx, os).toSet(), {
+        nvidiaDispatchLib,
+        nvidiaCompilerPluginLib,
+        for (final f in files) f.lib,
+      }, reason: abi);
+      for (final f in files) {
+        expect(f.fileName, nvidiaRuntimeFileName(f.lib, os), reason: f.wheel);
+        expect(f.member, endsWith('/${f.fileName}'), reason: f.wheel);
+        expect(f.wheelPath, startsWith('packages/'), reason: f.wheel);
+        expect(f.wheelPath, endsWith('/${f.wheel}'), reason: f.wheel);
+        expect(
+          f.wheel,
+          endsWith(os == 'windows' ? '_amd64.whl' : '_x86_64.whl'),
+        );
+        expect(f.wheelSha256, matches(RegExp(r'^[0-9a-f]{64}$')));
+        expect(f.fileSha256, matches(RegExp(r'^[0-9a-f]{64}$')));
+        expect(
+          f.licenseFile,
+          f.lib == nvidiaTensorRtLib
+              ? nvidiaTensorRtLicenseFile
+              : nvidiaCudaRuntimeLicenseFile,
+        );
+      }
+      expect({for (final f in files) f.wheel}, hasLength(files.length));
+    }
+    expect(
+      nvidiaWheelUrl(
+        nvidiaRuntimeFiles.first,
+        nvidiaDefaultPypiFilesBase,
+      ).toString(),
+      startsWith('https://files.pythonhosted.org/packages/'),
+    );
   });
 
   test('the OpenVINO DLLs the Windows workflows put in the tarball are the '

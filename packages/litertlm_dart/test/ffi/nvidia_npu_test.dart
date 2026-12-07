@@ -123,7 +123,7 @@ void main() {
             'message',
             allOf(
               contains('libtensorrt_rtx.so.1'),
-              contains('the build refuses $nvidiaTensorRtRtxUserDefine'),
+              contains('$nvidiaNpuUserDefine: true'),
             ),
           ),
         ),

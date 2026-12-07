@@ -211,10 +211,27 @@ def go_mod_sdk():
     return found[0].group(1), None
 
 
-def build_info_problems(lib_bytes, target, sdk):
+def go_mod_requires():
+    """The version go.mod requires of each reported module ({} when go.mod
+    has a problem, which go_mod_sdk reports)."""
+    if go_mod_sdk()[1]:
+        return {}
+    code = [l.split("//", 1)[0] for l in open(os.path.join(HERE, "go.mod")).read().splitlines()]
+    want = {}
+    for m in REPORTED_MODULES:
+        for l in code:
+            r = re.fullmatch(r"\s*(?:require\s+)?" + re.escape(m) + r"\s+(v\S+)\s*", l)
+            if r:
+                want[m] = r.group(1)
+    return want
+
+
+def build_info_problems(lib_bytes, target, want):
     """Problems in the Go build info the library carries (`go version -m`,
-    readable for every target on any host): a replaced module, or another
-    any-sync-sdk than go.mod requires. None when no go is on PATH."""
+    readable for every target on any host): a replaced module anywhere, or a
+    reported module (any-sync-sdk, any-sync, any-store/v2) at another version
+    than go.mod requires ([want]; a go.work `use` shows as (devel)). None
+    when no go is on PATH."""
     go = shutil.which("go")
     if not go:
         return None
@@ -224,18 +241,22 @@ def build_info_problems(lib_bytes, target, sdk):
         open(path, "wb").write(lib_bytes)
         # Outside the module, with the local toolchain: go.mod's toolchain
         # line must not make go fetch another one to read build info.
-        r = subprocess.run([go, "version", "-m", path], capture_output=True, text=True, errors="replace",
-                           timeout=60, cwd=tmp_dir, env={**os.environ, "GOTOOLCHAIN": "local", "GOWORK": "off"})
+        try:
+            r = subprocess.run([go, "version", "-m", path], capture_output=True, text=True, errors="replace",
+                               timeout=60, cwd=tmp_dir, env={**os.environ, "GOTOOLCHAIN": "local", "GOWORK": "off"})
+        except subprocess.TimeoutExpired:
+            return [f"{target}: go version -m took over 60 s"]
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
     if r.returncode != 0:
-        return [f"{target}: go version -m failed (not a Go library?): {(r.stdout + r.stderr).strip()}"]
+        return [f"{target}: go version -m read no build info (exit {r.returncode}): {(r.stdout + r.stderr).strip()}"]
     problems = []
     if "=>" in r.stdout:
         problems.append(f"{target}: the library's build info has a replaced module")
-    dep = re.search(r"^\s*dep\s+github\.com/anyproto/any-sync-sdk\s+(\S+)", r.stdout, re.M)
-    if sdk and (not dep or dep.group(1) != f"v{sdk}"):
-        problems.append(f"{target}: the library's build info names any-sync-sdk {dep.group(1) if dep else None!r}, go.mod requires v{sdk}")
+    for m, v in want.items():
+        dep = re.search(r"^\s*dep\s+" + re.escape(m) + r"\s+(\S+)", r.stdout, re.M)
+        if not dep or dep.group(1) != v:
+            problems.append(f"{target}: the library's build info names {m} {dep.group(1) if dep else None!r}, go.mod requires {v}")
     return problems
 
 
@@ -346,6 +367,7 @@ def verify(release_dir, version, hook=None, partial=False, dev=False, require_pi
             load = False
             print("note: the hook pins other bytes: no library is loaded")
     self_checked, loaded = [], []
+    want = go_mod_requires()
     for target, entry in sorted(man["targets"].items()):
         path = os.path.join(release_dir, entry["archive"])
         blob = open(path, "rb").read()
@@ -368,21 +390,20 @@ def verify(release_dir, version, hook=None, partial=False, dev=False, require_pi
                 said = (report["abi"], report["version"].get("shim"))
                 modules = report["version"].get("modules") or {}
                 sdk_said = modules.get(SDK)
-                sdk, _ = go_mod_sdk()
                 if said != (man.get("abi"), version):
                     problems.append(f"{target}: the library says ABI {said[0]}, shim {said[1]!r}; "
                                     f"the manifest says ABI {man.get('abi')}, shim {version!r}")
-                elif any(m not in modules or "=>" in str(modules[m]) for m in REPORTED_MODULES):
-                    problems.append(f"{target}: the library reports modules {modules}: one is missing or replaced")
-                elif sdk_said != f"v{sdk}":
-                    problems.append(f"{target}: the library is built on any-sync-sdk {sdk_said!r}, go.mod requires v{sdk}")
+                elif want and any(modules.get(m) != v for m, v in want.items()):
+                    problems.append(f"{target}: the library reports modules {modules}; go.mod requires {want}")
                 else:
                     self_checked.append(target)
                     print(f"ok   {target}: the library itself says ABI {said[0]}, shim {said[1]}, any-sync-sdk {sdk_said}")
         if load and target not in self_checked:
             print(f"note {target}: its own ABI and version were not checked on this host")
-        info = build_info_problems(lib, target, go_mod_sdk()[0])
-        if info is None:
+        info = build_info_problems(lib, target, want)
+        if info is None and not dev and not partial:
+            problems.append(f"{target}: no go on PATH: a release verify reads every library's build info")
+        elif info is None:
             print(f"note {target}: no go on PATH: its build info (modules, replaces) was not read")
         else:
             problems.extend(info)

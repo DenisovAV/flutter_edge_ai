@@ -161,22 +161,43 @@ final class V2Install {
       () => _plan(draft, expectedSizes: expectedSizes, active: active),
     );
     if (plan.joined case final first?) {
-      return _join(
-        first,
-        expectedSizes: expectedSizes,
-        cancelToken: cancelToken,
-        progress: progress,
-      );
-    }
-    // A file installed intact already is done.
-    for (final (i, file) in draft.files.indexed) {
-      if (!plan.toWrite.contains(file) && i < progress.length) {
-        progress[i]?.call(100);
+      try {
+        return await _join(
+          first,
+          expectedSizes: expectedSizes,
+          cancelToken: cancelToken,
+          progress: progress,
+        );
+      } on DownloadCancelledException {
+        // The first install's caller cancelled it, not this one's: this
+        // install runs on its own.
+        if (cancelToken?.isCancelled ?? false) rethrow;
+        return install(
+          draft,
+          expectedSizes: expectedSizes,
+          active: active,
+          cancelToken: cancelToken,
+          progress: progress,
+        );
       }
     }
-    if (plan.toWrite.isEmpty) return plan.previous!;
+    // A file installed intact already is done.
+    void reportInstalled() {
+      for (final (i, file) in draft.files.indexed) {
+        if (!plan.toWrite.contains(file) && i < progress.length) {
+          progress[i]?.call(100);
+        }
+      }
+    }
+
+    if (plan.toWrite.isEmpty) {
+      reportInstalled();
+      return plan.previous!;
+    }
     final ended = _inFlight[draft.installationId]!;
     try {
+      // Inside: a callback that throws still ends this install.
+      reportInstalled();
       final manifest = await _transferAndPublish(
         draft,
         plan,

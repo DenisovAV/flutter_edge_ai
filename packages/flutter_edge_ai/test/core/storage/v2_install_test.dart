@@ -610,6 +610,45 @@ void main() {
     });
   });
 
+  test('a progress callback that throws does not leave the installation '
+      'held: the next install of it runs', () async {
+    await installer.install(embedder);
+    File(finalOf(embedder, 'emb__t.model')).deleteSync();
+    await expectLater(
+      installer.install(
+        embedder,
+        progress: [(_) => throw StateError('disposed'), null],
+      ),
+      throwsStateError,
+    );
+    final again = await installer
+        .install(embedder)
+        .timeout(const Duration(seconds: 5));
+    expect(again.rev, 2);
+  });
+
+  test('a second install joined to one its caller cancels installs '
+      'again', () async {
+    final hold = Completer<void>();
+    final started = Completer<void>();
+    fetch.onFetch = (_) {
+      fetch.waitFor = hold.future;
+      if (!started.isCompleted) started.complete();
+    };
+    final token = CancelToken();
+    final first = installer.install(embedder, cancelToken: token);
+    await started.future;
+    fetch.onFetch = null;
+    final second = installer.install(embedder);
+    await pumpEventQueue();
+    token.cancel();
+    hold.complete();
+    await expectLater(first, throwsA(isA<DownloadCancelledException>()));
+    final manifest = await second.timeout(const Duration(seconds: 5));
+    expect(manifest.rev, 1);
+    expect(await manifestOf(embedder), isNotNull);
+  });
+
   test('a failed install lets the next one of it run', () async {
     fetch.failing = 'https://example.com/t.model';
     await expectLater(installer.install(embedder), throwsA(anything));

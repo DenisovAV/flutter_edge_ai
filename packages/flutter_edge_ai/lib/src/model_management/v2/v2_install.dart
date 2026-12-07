@@ -35,6 +35,7 @@ import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
 import 'package:flutter_edge_ai/src/model_management/v2/replacement.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
     show v2FilePath;
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:path/path.dart' as p;
 
 /// Writes [source]'s bytes to [partPath] (`NetworkSourceHandler.fetchTo`,
@@ -272,8 +273,10 @@ final class V2Install {
         if (!plan.toWrite.contains(file)) continue;
         final part = '${finalPathOf(draft, file)}.part';
         final onProgress = i < progress.length ? progress[i] : null;
+        final expected = expectedSizes[file.path];
         if (_finished[part] case final done?
-            when await _sizeOf(part) == done.sizeBytes) {
+            when await _sizeOf(part) == done.sizeBytes &&
+                (expected == null || expected == done.sizeBytes)) {
           fetched[file] = done;
           onProgress?.call(100);
           continue;
@@ -308,9 +311,19 @@ final class V2Install {
       }
       rethrow;
     }
-    // Published: nothing after this point is rolled back.
+    // Published: nothing after this point is rolled back, nor fails the
+    // install (decision J). A completion not used up only stays held for a
+    // part that is gone.
     for (final file in fetched.values) {
-      await file.recorded();
+      try {
+        await file.recorded();
+      } on Object catch (e) {
+        warnInRelease(
+          'Install storage: ${draft.displayName} is installed, but a '
+          'download that finished while the app was closed could not be '
+          'marked as used ($e).',
+        );
+      }
     }
     return manifest;
   }

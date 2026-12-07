@@ -240,6 +240,23 @@ void main() {
     expect(await manifestOf(embedder), isNull);
   });
 
+  test('a kept part of another size than the next install expects is '
+      'transferred again, not published and refused', () async {
+    fetch.failing = 'https://example.com/t.model';
+    await expectLater(installer.install(embedder), throwsA(anything));
+    fetch.failing = null;
+    fetch.sizes['https://example.com/emb.tflite'] = 1200;
+    fetch.parts.clear();
+
+    final manifest = await installer.install(
+      embedder,
+      expectedSizes: {'emb.tflite': 1200},
+    );
+
+    expect(fetch.parts, hasLength(2));
+    expect(manifest.files.first.sizeBytes, 1200);
+  });
+
   test('a part that finished before the install was stopped is used by the '
       'next install of it, which transfers only the others', () async {
     fetch.failing = 'https://example.com/t.model';
@@ -338,16 +355,22 @@ void main() {
   });
 
   group('nothing published is deleted', () {
-    test(
-      'when a held completion fails to be used up after the manifest',
-      () async {
-        fetch.recordedFails = true;
-        await expectLater(installer.install(embedder), throwsA(anything));
-        expect(await manifestOf(embedder), isNotNull);
-        expect(File(finalOf(embedder, 'emb.tflite')).existsSync(), isTrue);
-        expect(File(finalOf(embedder, 'emb__t.model')).existsSync(), isTrue);
-      },
-    );
+    test('when a held completion fails to be used up after the manifest: the '
+        'install is complete (decision J), and the failure is said', () async {
+      fetch.recordedFails = true;
+      final printed = <String>[];
+      await runZoned(
+        () => installer.install(embedder),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+      expect(printed, hasLength(2)); // one per file
+      expect(printed, everyElement(contains('consume failed')));
+      expect(await manifestOf(embedder), isNotNull);
+      expect(File(finalOf(embedder, 'emb.tflite')).existsSync(), isTrue);
+      expect(File(finalOf(embedder, 'emb__t.model')).existsSync(), isTrue);
+    });
 
     test('when the backup flag fails: nothing is renamed, and the finished '
         'parts stay for the next install', () async {
@@ -358,11 +381,9 @@ void main() {
         'emb.tflite.part',
         'emb__t.model.part',
       ]);
-      expect(
-        installer.installingDigests,
-        {embedder.digest},
-        reason: 'the recovery at start does not sweep parts kept for reuse',
-      );
+      expect(installer.installingDigests, {
+        embedder.digest,
+      }, reason: 'the recovery at start does not sweep parts kept for reuse');
       flagFails = false;
       fetch.parts.clear();
       await installer.install(embedder);

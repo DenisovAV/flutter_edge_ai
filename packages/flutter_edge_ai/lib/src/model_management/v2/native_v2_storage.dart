@@ -4,7 +4,7 @@ library;
 
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show TargetPlatform;
+import 'package:flutter/foundation.dart' show TargetPlatform, visibleForTesting;
 
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
@@ -307,11 +307,33 @@ final class NativeV2Storage implements V2Storage {
     final file = await File(p.join(root, '.lock')).open(mode: FileMode.append);
     try {
       await file.lock(FileLock.exclusive);
-    } on FileSystemException {
+    } on FileSystemException catch (e) {
       await file.close();
+      if (!lockHeldElsewhere(e, platform: _platform)) {
+        warnInRelease(
+          'Install storage: the lock on ${file.path} could not be taken ($e); '
+          'nothing is swept this run.',
+        );
+      }
       return false;
     }
     _locks[root] = file;
     return true;
   }
+}
+
+/// Whether [error], from a non-blocking lock, says another process holds
+/// the lock (Windows `ERROR_LOCK_VIOLATION`; POSIX `EAGAIN` or `EACCES`),
+/// not that locking failed (`ENOLCK` on a network home, a refusal).
+@visibleForTesting
+bool lockHeldElsewhere(
+  FileSystemException error, {
+  required TargetPlatform platform,
+}) {
+  final code = error.osError?.errorCode;
+  return switch (platform) {
+    TargetPlatform.windows => code == 33,
+    TargetPlatform.macOS || TargetPlatform.iOS => code == 35 || code == 13,
+    _ => code == 11 || code == 13,
+  };
 }

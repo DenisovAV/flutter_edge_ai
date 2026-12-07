@@ -402,13 +402,51 @@ void main() {
     addTearDown(other.kill);
     await other.stdout.first;
 
-    await v2.recover();
+    final printed = <String>[];
+    await runZoned(
+      v2.recover,
+      zoneSpecification: ZoneSpecification(
+        print: (_, _, _, line) => printed.add(line),
+      ),
+    );
     expect(stray.existsSync(), isTrue, reason: 'not this instance\'s to sweep');
+    expect(
+      printed.where((l) => l.contains('WARNING')),
+      isEmpty,
+      reason: 'a lock another process holds is no failure',
+    );
 
     other.kill();
     await other.exitCode;
     await v2.recover();
     expect(stray.existsSync(), isFalse);
+  });
+
+  test('only a lock another process holds reads as held; any other lock '
+      'error (no lock support on the file system, a refusal) is said', () {
+    FileSystemException error(int code) =>
+        FileSystemException('lock', '/r/.lock', OSError('', code));
+    for (final (platform, held, other) in [
+      (TargetPlatform.windows, 33, 5), // ERROR_LOCK_VIOLATION; access denied
+      (TargetPlatform.linux, 11, 37), // EAGAIN; ENOLCK
+      (TargetPlatform.android, 11, 37),
+      (TargetPlatform.macOS, 35, 77), // EAGAIN; ENOLCK
+      (TargetPlatform.iOS, 35, 77),
+    ]) {
+      expect(lockHeldElsewhere(error(held), platform: platform), isTrue);
+      expect(
+        lockHeldElsewhere(error(13), platform: platform),
+        platform != TargetPlatform.windows,
+      );
+      expect(lockHeldElsewhere(error(other), platform: platform), isFalse);
+    }
+    expect(
+      lockHeldElsewhere(
+        const FileSystemException('lock'),
+        platform: TargetPlatform.linux,
+      ),
+      isFalse,
+    );
   });
 
   test('on Windows a spec whose longest v2 path with .part reaches 260 '

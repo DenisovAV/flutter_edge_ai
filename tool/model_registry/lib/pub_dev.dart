@@ -2,7 +2,8 @@
 // versions and the native build they bundle (model_registry/pub_dev.yaml).
 //
 // The site describes what a user installs, not the workspace: a cell is
-// verified when a run passed on the native build of the published packages.
+// verified when a run passed on the engine version of the published packages
+// (litertlm_dart's version without its `+N`; see `ranOnShippedEngine`).
 // flutter_edge_ai_litertlm pins litertlm_dart exactly, and litertlm_dart's
 // hook names one native release and one archive per host, so the published
 // adapter version decides the native build. The pin is committed, so
@@ -36,6 +37,23 @@ const hostArchives = {
 };
 
 final _sha256 = RegExp(r'^[0-9a-f]{64}$');
+
+/// A litertlm_dart version as its releases name them: the upstream
+/// LiteRT-LM version, then `+N` for a later release on it.
+final litertlmDartVersion = RegExp(r'^\d+\.\d+\.\d+(\+\d+)?$');
+
+/// The upstream LiteRT-LM version a litertlm_dart [version] runs: the
+/// version without its `+N` build suffix.
+String engineVersion(String version) => version.split('+').first;
+
+/// Whether the native release [tag] is built on the engine litertlm_dart
+/// [version] names: `native-v<engine>`, or a rebuild `native-v<engine>-<x>`
+/// (`0.20.1+1` on `native-v0.20.1-a`).
+bool tagIsOnEngine(String? tag, String version) =>
+    tag != null &&
+    RegExp(
+      '^native-v${RegExp.escape(engineVersion(version))}(-[a-z])?\$',
+    ).hasMatch(tag);
 
 /// Host → archive sha256 named by a litertlm_dart hook's source.
 Map<String, String> hookArchives(String hookSource) => {
@@ -89,8 +107,9 @@ final class PubDevPin {
     final out = StringBuffer()
       ..writeln('# What an app that resolves the catalog packages from pub.dev')
       ..writeln('# bundles today. The site (registry.md, models.json) counts a')
-      ..writeln('# run as verified only on this native build and these minor')
-      ..writeln('# versions. Written by `dart run bin/registry.dart pin')
+      ..writeln('# run as verified only on this engine version (litertlm_dart')
+      ..writeln('# without +N) and these minor versions. Written by')
+      ..writeln('# `dart run bin/registry.dart pin')
       ..writeln('# <package>` in the release commit of that package; never by')
       ..writeln(
         '# hand. `dart run bin/registry.dart pub-check` compares it with',
@@ -162,29 +181,44 @@ PubDevPin? readPin(Directory registryDir, List<Problem> problems) {
   final archives = strings('archives', values: _sha256);
   final litertlmDart = doc['litertlm_dart'];
   final tag = doc['native_release'];
-  if (litertlmDart == null) error('litertlm_dart', 'required');
+  if (litertlmDart is! String || !litertlmDartVersion.hasMatch(litertlmDart)) {
+    error('litertlm_dart', 'a version, <major>.<minor>.<patch>[+N]');
+  }
   if (tag is! String || !tag.startsWith('native-v')) {
     error('native_release', 'a native-v<version> tag');
+  }
+  if (litertlmDart is String &&
+      tag is String &&
+      litertlmDartVersion.hasMatch(litertlmDart) &&
+      !tagIsOnEngine(tag, litertlmDart)) {
+    // Evidence is judged by litertlm_dart's engine version: a pin whose
+    // native build is another engine would count runs it never had.
+    error(
+      'native_release',
+      '$tag is not litertlm_dart $litertlmDart\'s engine',
+    );
   }
   if (packages != null && !packages.containsKey(adapterPackage)) {
     error('packages', 'needs $adapterPackage: it pins the native build');
   }
   if (packages == null ||
       archives == null ||
-      litertlmDart == null ||
+      litertlmDart is! String ||
+      !litertlmDartVersion.hasMatch(litertlmDart) ||
       tag is! String) {
     return null;
   }
   return PubDevPin(
     packages: packages,
-    litertlmDart: '$litertlmDart',
+    litertlmDart: litertlmDart,
     nativeRelease: tag,
     archives: archives,
   );
 }
 
 /// What the workspace's litertlm_dart names: its version, native tag and
-/// archives. Null when the workspace has no litertlm_dart.
+/// archives. Null when the workspace has no litertlm_dart or its pubspec
+/// names no version.
 ({String version, String? tag, Map<String, String> archives})?
 workspaceLitertlmDart(String repoRoot) {
   final dir = p.join(repoRoot, 'packages', 'litertlm_dart');
@@ -194,8 +228,10 @@ workspaceLitertlmDart(String repoRoot) {
   final release = File(
     p.join(dir, 'lib', 'src', 'runtime', 'native_release.dart'),
   );
+  final version = (loadYaml(pubspec.readAsStringSync()) as YamlMap)['version'];
+  if (version == null) return null;
   return (
-    version: '${(loadYaml(pubspec.readAsStringSync()) as YamlMap)['version']}',
+    version: '$version',
     tag: release.existsSync()
         ? nativeReleaseTag(release.readAsStringSync())
         : null,
@@ -270,7 +306,7 @@ PubDevPin movePin(PubDevPin? pin, String repoRoot, String package) {
     );
   }
   final dep = (yaml['dependencies'] as YamlMap?)?['litertlm_dart'];
-  if (dep is! String || !RegExp(r'^\d+\.\d+\.\d+(\+\d+)?$').hasMatch(dep)) {
+  if (dep is! String || !litertlmDartVersion.hasMatch(dep)) {
     throw StateError(
       '$package must pin litertlm_dart to one version, not "$dep"',
     );
@@ -280,6 +316,12 @@ PubDevPin movePin(PubDevPin? pin, String repoRoot, String package) {
     throw StateError(
       '$package pins litertlm_dart $dep, but the workspace has '
       '${ws?.version ?? 'none'}: release litertlm_dart $dep first',
+    );
+  }
+  if (!tagIsOnEngine(ws.tag, dep)) {
+    throw StateError(
+      'litertlm_dart $dep names ${ws.tag}, another engine: bump its version '
+      'with the native build',
     );
   }
   return PubDevPin(

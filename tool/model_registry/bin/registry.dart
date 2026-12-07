@@ -297,6 +297,7 @@ int _evidence(
       option('--date') ??
       DateTime.now().toUtc().toIso8601String().substring(0, 10);
   final host = lines.isEmpty ? 'none' : lines.first.host;
+  if (site.evidenceRefusal(host) case final refusal?) problems.add(refusal);
   final slug = device
       .toLowerCase()
       .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
@@ -315,7 +316,7 @@ int _evidence(
     date: date,
     device: device,
     commit: git(['rev-parse', 'HEAD']),
-    packages: site.versions,
+    packages: site.recordedVersions,
     native: nativeKey(repoRoot, host, site.versions),
     logSha256: sha256Hex(bytes),
     logUrl: option('--log-url'),

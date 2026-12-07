@@ -171,15 +171,36 @@ void main() {
     // used, by the loaded graph, which names itself and its backend: the text
     // encoder's logw, mu and durations, each decoder step, the vocoder's wav.
     expect(_count(matcha, r'checkFiniteOutput\('), 0);
-    expect(_count(matcha, r'_textEncoder\.checkFinite\('), 3);
-    expect(_count(matcha, r'_decoder\.checkFinite\('), 1);
-    // Only the window's frames: past them the mask is 0 and the values are
-    // not used.
+    // logw and the durations over the real (mask 1) slots only, mu by row
+    // over the real slots, in place.
+    expect(_count(matcha, r'_textEncoder\.checkFinite\('), 2);
+    expect(
+      _count(matcha, r'if \(input\.textMask\[t\] != 0\.0\) logw\[t\],\s*\]\);'),
+      1,
+    );
+    expect(
+      _count(matcha, r'if \(input\.textMask\[t\] != 0\.0\) w\[t\],\s*\]\);'),
+      1,
+    );
     expect(
       _count(
         matcha,
-        r'_decoder\.checkFinite\(\[\s*for \(var f = 0; f < _nFeats; f\+\+\)\s*'
-        r'for \(var t = 0; t < winFrames; t\+\+\) v\[',
+        r'_textEncoder\.checkFiniteFrames\(\s*mu,\s*rows: _nFeats,\s*'
+        r'stride: _maxText,\s*frames: realCount,',
+      ),
+      1,
+    );
+    // Each decoder step over the window's frames only, and only those frames
+    // are integrated: past them the mask is 0 and nothing reads them.
+    expect(_count(matcha, r'_decoder\.checkFinite'), 1);
+    expect(
+      _count(
+        matcha,
+        r'_decoder\.checkFiniteFrames\(\s*v,\s*rows: _nFeats,\s*'
+        r'stride: _maxMel,\s*frames: winFrames,\s*\);\s*'
+        r'for \(var f = 0; f < _nFeats; f\+\+\) \{\s*'
+        r'for \(var t = 0; t < winFrames; t\+\+\) \{\s*'
+        r'final i = f \* _maxMel \+ t;\s*x\[i\] \+= v\[i\] / _nTimesteps;',
       ),
       1,
     );
@@ -187,9 +208,32 @@ void main() {
       _count(matcha, r'_vocoder\.checkFinite\(wav, count: numSamples\)'),
       1,
     );
-    // Inflect's fixed-length set: every encoder output and the decoded wav.
+    // Inflect's fixed-length set: every encoder output, the exp() of its
+    // log-durations and log-scales, and the decoded wav.
     final inflect = sources['lib/src/litert/inflect_tts_core.dart']!;
-    expect(_count(inflect, r'encoder\.checkFinite\(values\)'), 1);
+    expect(
+      _count(
+        inflect,
+        r'for \(final values in kept\) \{\s*encoder\.checkFinite\(values\);',
+      ),
+      1,
+    );
+    expect(
+      _count(
+        inflect,
+        r'(?<![\w.])encoder\.checkFinite\(\[for \(final l in kept\[2\]\) '
+        r'math\.exp\(l\)\]\);',
+      ),
+      1,
+    );
+    expect(
+      _count(
+        inflect,
+        r'(?<![\w.])encoder\.checkFinite\(\[for \(final l in kept\[1\]\) '
+        r'math\.exp\(l\)\]\);',
+      ),
+      1,
+    );
     expect(_count(inflect, r'_decoder\.checkFinite\(wav\)'), 1);
     final graphSource = sources['lib/src/litert/litert_graph.dart']!;
     expect(

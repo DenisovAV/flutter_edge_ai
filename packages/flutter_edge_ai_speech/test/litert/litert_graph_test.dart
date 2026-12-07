@@ -10,7 +10,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai_speech/src/litert/litert_graph.dart'
-    show F32Input, GraphInput, I32Input, checkFiniteOutput;
+    show F32Input, GraphInput, I32Input, checkFiniteFramesOf, checkFiniteOutput;
 import 'package:litertlm_dart/litert_bindings.dart'
     show kLiteRtHwAcceleratorCpu, kLiteRtHwAcceleratorGpu;
 import 'package:flutter_test/flutter_test.dart';
@@ -108,6 +108,57 @@ void main() {
         graph: 'g',
         accelerator: kLiteRtHwAcceleratorGpu,
         count: 1,
+      );
+    });
+  });
+
+  group('checkFiniteFramesOf', () {
+    // Two rows of stride 4, three real frames each: the last column is
+    // padding.
+    Float32List rows(double pad, {double? at, int index = 0}) {
+      final v = Float32List.fromList([1, 2, 3, pad, 4, 5, 6, pad]);
+      if (at != null) v[index] = at;
+      return v;
+    }
+
+    void check(Float32List v) => checkFiniteFramesOf(
+      v,
+      graph: 'g.tflite',
+      accelerator: kLiteRtHwAcceleratorGpu,
+      rows: 2,
+      stride: 4,
+      frames: 3,
+    );
+
+    test('ignores the columns past the real frames', () {
+      check(rows(double.nan));
+      check(rows(double.infinity));
+    });
+
+    test('names the row and the frame of a non-finite value', () {
+      expect(
+        () => check(rows(0, at: double.nan, index: 6)),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('g.tflite'),
+              contains('row 1, frame 2'),
+              contains('PreferredBackend.cpu'),
+            ),
+          ),
+        ),
+      );
+      expect(
+        () => check(rows(0, at: double.negativeInfinity, index: 0)),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('row 0, frame 0'),
+          ),
+        ),
       );
     });
   });

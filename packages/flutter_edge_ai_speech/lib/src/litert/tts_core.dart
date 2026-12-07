@@ -432,11 +432,19 @@ class TtsCore {
       for (var t = 0; t < _maxText; t++)
         if (input.textMask[t] != 0.0) logw[t],
     ]);
-    _textEncoder.checkFinite([
-      for (var f = 0; f < _nFeats; f++)
-        for (var t = 0; t < _maxText; t++)
-          if (input.textMask[t] != 0.0) mu[f * _maxText + t],
-    ]);
+    // real phoneme count = highest t with textMask!=0, +1 (mask zeroes
+    // padding past the real slot run; w is 0 there too since
+    // textMask[t]==0 zeroes the exp(logw) term).
+    var realCount = 0;
+    for (var t = 0; t < _maxText; t++) {
+      if (input.textMask[t] != 0.0) realCount = t + 1;
+    }
+    _textEncoder.checkFiniteFrames(
+      mu,
+      rows: _nFeats,
+      stride: _maxText,
+      frames: realCount,
+    );
 
     // --- duration + Glow-TTS-style length regulator ---
     // w = ceil(exp(logw) * textMask) * lengthScale (verbatim).
@@ -445,16 +453,13 @@ class TtsCore {
       w[t] =
           (math.exp(logw[t]) * input.textMask[t]).ceilToDouble() * _lengthScale;
     }
-    // A finite but large log-duration overflows exp() to infinity.
-    _textEncoder.checkFinite(w);
-
-    // real phoneme count = highest t with textMask!=0, +1 (mask zeroes
-    // padding past the real slot run; w is 0 there too since
-    // textMask[t]==0 zeroes the exp(logw) term).
-    var realCount = 0;
-    for (var t = 0; t < _maxText; t++) {
-      if (input.textMask[t] != 0.0) realCount = t + 1;
-    }
+    // A finite but large log-duration overflows exp() to infinity. The
+    // padding slots are left out as above: there exp(logw) * 0 may be NaN,
+    // and nothing reads them.
+    _textEncoder.checkFinite([
+      for (var t = 0; t < _maxText; t++)
+        if (input.textMask[t] != 0.0) w[t],
+    ]);
 
     final windows = planMelWindows(w, realCount, _maxMel);
     if (windows.isEmpty) {
@@ -565,13 +570,21 @@ class TtsCore {
         ],
       );
       final v = decOut[0];
-      // The window's frames only: past them the mask is 0.
-      _decoder.checkFinite([
-        for (var f = 0; f < _nFeats; f++)
-          for (var t = 0; t < winFrames; t++) v[f * _maxMel + t],
-      ]);
-      for (var i = 0; i < x.length; i++) {
-        x[i] += v[i] / _nTimesteps;
+      // The window's frames only, checked and integrated: past them the mask
+      // is 0, x stays 0 as it started, and nothing reads them. Adding v there
+      // too would feed whatever a GPU wrote past the window (NaN * 0 is NaN)
+      // back into the next step.
+      _decoder.checkFiniteFrames(
+        v,
+        rows: _nFeats,
+        stride: _maxMel,
+        frames: winFrames,
+      );
+      for (var f = 0; f < _nFeats; f++) {
+        for (var t = 0; t < winFrames; t++) {
+          final i = f * _maxMel + t;
+          x[i] += v[i] / _nTimesteps;
+        }
       }
     }
 

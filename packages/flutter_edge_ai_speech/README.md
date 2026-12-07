@@ -132,13 +132,16 @@ window, steady state over repeated transcriptions
   G2P (`dp_g2p_matcha_fp16.tflite`, the fallback for words missing from its
   dictionary) always on the CPU: the Metal and Adreno 740 GPU delegates
   refuse that graph's INT64 ops (LiteRT status 504, which failed every GPU
-  load of Matcha before). Measured on macOS Metal only, on
-  `native-v0.20.1-a`: the same audio as the CPU (corr 1.00000), five
-  sentences in 0.17–0.34 s against 1.9–3.8 s; at LiteRT's default (fp16) the
-  decoder gave NaN there. Not run on an Android GPU, an iPhone or the iOS
-  simulator. A NaN or an infinity in a GPU graph's output fails the
-  synthesis with a `StateError` naming the graph, instead of reaching the
-  audio. With an older version run Matcha on the CPU: 6.9–8.0 s for a
+  load of Matcha before). Measured on `native-v0.20.1-a`: on macOS Metal the
+  same audio as the CPU (corr 1.00000), five sentences in 0.17–0.34 s against
+  1.9–3.8 s, while at LiteRT's default (fp16) the decoder gave NaN there; on
+  the GPU of a Galaxy A05s (Adreno 610), a Galaxy S25 Ultra (Adreno 830) and
+  a Pixel 8a (Mali-G715), the CPU's audio (correlation 1.0000). Not run on an
+  iPhone or the iOS simulator. On any backend, a NaN or an infinity in
+  Matcha's graph outputs fails the synthesis with a `StateError` naming the
+  graph, instead of reaching the audio; wrong finite values are not
+  detected, so on a GPU family not listed here compare the audio with
+  `PreferredBackend.cpu`. With an older version run Matcha on the CPU: 6.9–8.0 s for a
   sentence of 3.4 s over three runs on a Galaxy S23's CPU.
 - Inflect-Nano-v2 runs on the GPU only from its fixed-length graphs (#923): a
   GPU delegate refuses the pair that takes any length. An install without
@@ -146,10 +149,13 @@ window, steady state over repeated transcriptions
   On the GPU its neural G2P (Matcha's) still runs on the CPU, and a clause
   longer than the GPU text encoder takes (512 token ids, about 40 words
   without punctuation) is spoken in parts split at word boundaries, each part
-  normalized on its own. Measured on macOS Metal only (the same audio as the
+  normalized on its own. On the GPU a NaN or an infinity in its graph
+  outputs fails the synthesis with a `StateError` naming the graph; on the
+  CPU it keeps its old handling (an out-of-range duration is clamped, a NaN
+  sample is silence). Measured on macOS Metal only (the same audio as the
   CPU, corr 0.9987–0.9999). The catalog's `inflectNanoV2.bundle` does not
-  list the fixed-length files yet, so an install from it runs Inflect on the
-  CPU only.
+  list the fixed-length files yet, so an install from it is refused on the
+  GPU and runs on the CPU.
 - On an Adreno 610 (Galaxy A05s) a GPU speech model loads from
   `litertlm_dart` 0.20.1+1 after one retry with a lower OpenCL work-group
   limit (its `flash_sdpa` kernel at 32 work items), with one WARNING in the

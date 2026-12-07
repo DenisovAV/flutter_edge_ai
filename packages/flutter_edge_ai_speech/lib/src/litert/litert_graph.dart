@@ -66,8 +66,10 @@ const int liteRtDelegatePrecisionFp32 = 2;
 /// only; for Inflect on macOS Metal, where fp16 compute drifted to corr 0.996
 /// against the same graphs on the CPU and this payload gave the CPU's audio
 /// (corr 1.00000); for Matcha on macOS Metal, where at fp16 its decoder gave
-/// NaN and with this payload its audio matched the CPU's (corr 1.00000).
-/// WebGPU, Mali and the iPhone's Metal are not measured.
+/// NaN and with this payload its audio matched the CPU's (corr 1.00000), and
+/// with this payload on Adreno 610, Adreno 830 and Mali-G715 (the CPU's
+/// audio, correlation 1.0000). The fp16-against-fp32 comparison was not run on
+/// Mali, WebGPU or the iPhone's Metal.
 ///
 /// No `enable_constant_tensors_sharing`: moonshine-tiny f32 aborted the process
 /// inside the accelerator (`EMBEDDING_LOOKUP: Unsupported external weights
@@ -175,6 +177,32 @@ void checkFiniteOutput(
         '${acceleratorName(accelerator)}, so its output is not usable'
         '${accelerator == kLiteRtHwAcceleratorGpu ? '; use PreferredBackend.cpu' : ''}',
       );
+    }
+  }
+}
+
+/// Like [checkFiniteOutput], over the first [frames] columns of each of [rows] rows
+/// of [values], laid out row-major with [stride] values per row: a
+/// `[rows, stride]` output of which only [frames] steps are real. Reads in
+/// place and names the row and the frame.
+void checkFiniteFramesOf(
+  List<double> values, {
+  required String graph,
+  required int accelerator,
+  required int rows,
+  required int stride,
+  required int frames,
+}) {
+  for (var r = 0; r < rows; r++) {
+    for (var t = 0; t < frames; t++) {
+      final value = values[r * stride + t];
+      if (!value.isFinite) {
+        throw StateError(
+          '$graph returned $value at row $r, frame $t on the '
+          '${acceleratorName(accelerator)}, so its output is not usable'
+          '${accelerator == kLiteRtHwAcceleratorGpu ? '; use PreferredBackend.cpu' : ''}',
+        );
+      }
     }
   }
 }
@@ -372,6 +400,21 @@ class LoadedGraph {
     graph: name,
     accelerator: accelerator,
     count: count,
+  );
+
+  /// [checkFiniteFramesOf] on this graph's output [values].
+  void checkFiniteFrames(
+    List<double> values, {
+    required int rows,
+    required int stride,
+    required int frames,
+  }) => checkFiniteFramesOf(
+    values,
+    graph: name,
+    accelerator: accelerator,
+    rows: rows,
+    stride: stride,
+    frames: frames,
   );
 }
 

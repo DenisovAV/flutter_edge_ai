@@ -155,7 +155,7 @@ List<List<int>> inflectEncodeWithin(
   if (words.length < 2) {
     throw ArgumentError.value(
       ids.length,
-      'token ids',
+      'clause',
       'one word of ${ids.length} token ids, more than the GPU text encoder '
           'takes ($limit); use PreferredBackend.cpu',
     );

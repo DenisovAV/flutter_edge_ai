@@ -318,13 +318,15 @@ Future<bool> _hasRecordedSize(repo.ModelInfo record, String filePath) async {
       stamp.size == record.sizeBytes;
 }
 
-/// Where core's own copy of [record]'s file is — what an uninstall deletes —
+/// Where core's own copy of [record]'s file is — what an uninstall deletes,
+/// its file under the v2 root for a file of an installed manifest —
 /// or null when the record is not a copy core made: the app's file, a
 /// resource read in place from the iOS bundle, or any model on web. Android's
 /// copy of a bundled resource is under the resource's name, which a
 /// namespaced record id is not.
 Future<String?> coreCopyLocation(repo.ModelInfo record) async {
   if (kIsWeb) return null;
+  if (record.v2Path case final v2Path?) return v2Path;
   final fs = ServiceRegistry.instance.fileSystemService;
   return switch (record.source) {
     FileSource() => null,

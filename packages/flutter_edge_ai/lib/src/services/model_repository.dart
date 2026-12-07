@@ -84,6 +84,10 @@ class ModelInfo {
   final ModelType type;
   final bool hasLoraWeights;
 
+  /// Where the file is under the install storage v2 root, for a file of an
+  /// installed manifest; null for a 2.8 record. Not stored with the record.
+  final String? v2Path;
+
   const ModelInfo({
     required this.id,
     required this.source,
@@ -91,6 +95,7 @@ class ModelInfo {
     required this.sizeBytes,
     required this.type,
     required this.hasLoraWeights,
+    this.v2Path,
   });
 
   Map<String, dynamic> toJson() => {

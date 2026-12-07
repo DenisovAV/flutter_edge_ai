@@ -1,0 +1,100 @@
+/// The records core reads on a native platform from 2.9: every file of an
+/// installed manifest, then the 2.8 records (design C6 of PR 2; the 2.8
+/// fallback goes in 2c).
+library;
+
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
+    show manifestSources;
+import 'package:flutter_edge_ai/src/services/model_repository.dart';
+import 'package:path/path.dart' as p;
+
+/// A [ModelRepository] whose reads answer first from the installed
+/// manifests in [store], each file as a [ModelInfo] with its [ModelInfo.v2Path]
+/// under [root], and otherwise from [legacy]. Of two manifests naming one
+/// file, the later install answers. Writes and foreign records are
+/// [legacy]'s: an install storage v2 install writes its manifest itself.
+final class ManifestModelRepository implements ModelRepository {
+  ManifestModelRepository({
+    required ModelRepository legacy,
+    required InstallStateStore store,
+    required String root,
+  }) : _legacy = legacy,
+       _manifests = ManifestStore(store),
+       _root = root;
+
+  final ModelRepository _legacy;
+  final ManifestStore _manifests;
+  final String _root;
+
+  /// The file of each installed manifest by path, the later install's when
+  /// two name one path.
+  Future<Map<String, ModelInfo>> _installedFiles() async {
+    final byPath = <String, ModelInfo>{};
+    for (final stored in await _manifests.readAll()) {
+      if (stored is! OwnManifest) continue;
+      final manifest = stored.manifest;
+      if (manifest.state != InstallationState.installed) continue;
+      final sources = manifestSources(manifest);
+      for (final file in manifest.files) {
+        final earlier = byPath[file.path];
+        if (earlier != null &&
+            !manifest.installedAt.isAfter(earlier.installedAt)) {
+          continue;
+        }
+        byPath[file.path] = ModelInfo(
+          id: file.path,
+          source: sources[file.path]!,
+          installedAt: manifest.installedAt,
+          sizeBytes: file.sizeBytes,
+          type: ModelType.values.byName(manifest.role),
+          hasLoraWeights: false,
+          v2Path: p.joinAll([
+            _root,
+            'installs',
+            ...file.artifact.substring(3).split('/'),
+          ]),
+        );
+      }
+    }
+    return byPath;
+  }
+
+  @override
+  Future<ModelInfo?> loadModel(String id) async =>
+      (await _installedFiles())[id] ?? await _legacy.loadModel(id);
+
+  @override
+  Future<bool> isInstalled(String id) async =>
+      (await _installedFiles()).containsKey(id) ||
+      await _legacy.isInstalled(id);
+
+  @override
+  Future<List<ModelInfo>> listInstalled() async {
+    final installed = await _installedFiles();
+    return [
+      ...installed.values,
+      for (final record in await _legacy.listInstalled())
+        if (!installed.containsKey(record.id)) record,
+    ];
+  }
+
+  @override
+  Future<void> saveModel(ModelInfo info) => _legacy.saveModel(info);
+
+  @override
+  Future<void> deleteModel(String id) => _legacy.deleteModel(id);
+
+  @override
+  Future<List<String>> listUnknownRecordFileNames() =>
+      _legacy.listUnknownRecordFileNames();
+
+  @override
+  Future<List<String>> listUnknownRecordOwnedFileNames() =>
+      _legacy.listUnknownRecordOwnedFileNames();
+
+  @override
+  Future<bool> isUnknownRecord(String id) => _legacy.isUnknownRecord(id);
+}

@@ -132,8 +132,8 @@ final class InstallationDraft {
 /// manifest's files, not from its type's file list.
 ModelSpec specOfManifest(InstallationManifest manifest) {
   final identity = manifest.identity ?? const {};
-  ModelSource sourceOf(ManifestFile f) =>
-      recordSourceFromJson(Map<String, dynamic>.from(f.source));
+  final sources = manifestSources(manifest);
+  ModelSource sourceOf(ManifestFile f) => sources[f.path]!;
   List<ManifestFile> withRole(String role) => [
     for (final f in manifest.files)
       if (f.role == role) f,
@@ -221,6 +221,12 @@ ModelSpec specOfManifest(InstallationManifest manifest) {
   }
   throw ArgumentError.value(manifest.role, 'manifest', 'not a role of 2.9');
 }
+
+/// The source each file of [manifest] was installed from, by path.
+Map<String, ModelSource> manifestSources(InstallationManifest manifest) => {
+  for (final f in manifest.files)
+    f.path: recordSourceFromJson(Map<String, dynamic>.from(f.source)),
+};
 
 String _roleOf(ModelSpec spec) => switch (spec.type) {
   ModelManagementType.inference => 'inference',

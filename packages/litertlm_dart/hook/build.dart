@@ -169,13 +169,24 @@ final _litertlmBundle = _NativeBundle(
   releaseTagPrefix: 'native-v',
   archivePrefix: 'litertlm',
   mainLibName: 'LiteRtLm',
-  // One directory per release tag (`<cacheBase>/native-v0.20.1/<platform>`),
+  // One directory per release tag (`<cacheBase>/native-v<version>/<platform>`),
   // so two tags never share files. Up to litertlm_dart 0.19.1+4 the hook also
   // mirrored the macOS companions and their stager into the old flat
   // `flutter_gemma/native/macos_arm64` for the Podfile block apps pasted;
   // from native-v0.20.0 there is no macOS companion, and nothing is put
   // there.
   useFlatLayout: true,
+  // 0.21.0-dev.20261205: a pre-release from LiteRT-LM main 20a7fbbf (the
+  // 0.21.0-nightly.20261205 tree; LiteRT a5d835ce, ML Drift e818dd26, C API
+  // 1.2), all seven archives rebuilt (Linux and Windows: CI run 47759251553;
+  // Apple and Android locally). Upstream turns rewinding off on every
+  // backend, so section 16 checkpoints with SaveContext/RestoreContext;
+  // section 41 initializes ML Drift's WeightsDescription (EmbeddingGemma 2 on
+  // M5 Metal failed at random); the macOS archive adds our Apple Core AI
+  // dispatch (experimental). Intel NPU on OpenVINO 2026.5.0 (release); the
+  // Qualcomm dispatch on QAIRT 2.52.0.261104 for Android (the Maven runtime)
+  // and 2.52.1.261105 for Linux arm64.
+  //
   // 0.20.1: LiteRT-LM v0.20.1 (12e5b654, LiteRT 28e1e805 = v2.4.1, ML Drift
   // 1b18771f), C API 1.1, all seven archives rebuilt (Linux and Windows: CI
   // run 47339557664; Apple and Android: local builds of the same commit).
@@ -347,19 +358,19 @@ final _litertlmBundle = _NativeBundle(
   // while debugging a mismatch (#316).
   checksums: {
     'litertlm-linux_x86_64.tar.gz':
-        'd233e35a2d99524b8bebc76321d85a894547f22f6a2805641006ba61a31e6dc2',
+        'c36e494ef946ceb8e8ca790f393c59aeccc8f88a1d1c6c948612a41902d67286',
     'litertlm-linux_arm64.tar.gz':
-        'f3cf1dbbfd9a7ddf3ec6d963fef2efa566f622f23e40c564e1a8263dd0d72b92',
+        '1f86cb753a15add54440047271bb18239bcce2313695c62cce84e37502d3b739',
     'litertlm-windows_x86_64.tar.gz':
-        '4667ca8f09903bb9f85ff53590176ada78f9956a88d666adae181b9963c2cc2d',
+        '5296c98e42874095216e87fe327b3d0ea8c815fd09339da84f0eb6ce221923e1',
     'litertlm-macos_arm64.tar.gz':
-        'ef016f63cdfb921edfa4f050d60a677fcfd1a48780620e579750778733a3d46c',
+        'ce05e1981351b903f4f3641a3b2000c06c805372bc0eca5f5b5207caa669da5f',
     'litertlm-ios_arm64.tar.gz':
-        'dbdd89307c9b75133ccc07599a586be06247a36ee53d518d55d8b57f1db6415a',
+        'afe82ba86df107e99f9ef4ca792a80d36485d91404d1f5d8c0ee4a3b500acbc4',
     'litertlm-ios_sim_arm64.tar.gz':
-        '17bb52fef4e065451bbf756cb247809ec7c2b1c19b9c673c97b855e8d898f27d',
+        'bbe401e7b3270f3411b0e85a2d88803e15476dc71b8aa2439ed6468ac661a1e3',
     'litertlm-android_arm64.tar.gz':
-        'f8d74db846faddaf9a08327e946427f0a9d983d857de99a10e71691aad6f216c',
+        'd3c9e7a8cbc6eb80ca94fbcf5846533ca940d3d12c5613e9c3bd2cb7a687fc43',
   },
   // Up to native-v0.19.1 also Google's prebuilt GemmaModelConstraintProvider
   // (every platform) and, on Apple, the Metal accelerator as

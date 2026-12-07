@@ -1,5 +1,11 @@
 # litertlm_dart
 
+> **Pre-release.** `0.21.0-dev.20261205` is built from LiteRT-LM's main branch
+> (commit `20a7fbbf`, the tree of upstream's `0.21.0-nightly.20261205`), not
+> from a LiteRT-LM release. Use `0.20.1` for production; this version exists
+> to try LiteRT-LM 0.21's features (Qwen4, the Apple Core AI and NVIDIA
+> TensorRT-RTX NPUs) before Google tags 0.21.0.
+
 [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) in pure Dart, with
 no Flutter dependency: `dart:ffi` over LiteRT-LM's C API, with the native
 libraries fetched and bundled by a build hook, and on the web the same API over

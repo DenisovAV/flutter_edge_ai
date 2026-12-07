@@ -1,4 +1,9 @@
-## Unreleased
+## 0.21.0-dev.20261205
+- Pre-release on LiteRT-LM main `20a7fbbf` (its 0.21.0 nightly of 2026-12-05), `native-v0.21.0-dev.20261205`, C API 1.2.
+- Qwen4 bundles run on CPU and GPU; a tool choice other than auto is refused for them.
+- A stopped turn is restored exactly on models with sliding-window or recurrent state.
+- EmbeddingGemma 2 on Apple M5 GPUs no longer fails to load at random.
+- Experimental NPU vendors: Apple Core AI on macOS 27, NVIDIA TensorRT-RTX (runtime fetch not enabled yet).
 - A conversation refuses an image or audio its engine loaded no encoder for, before sending.
 - Web: no sampler warning; each conversation gets its own sampler on `@litert-lm/core` 0.20.0.
 

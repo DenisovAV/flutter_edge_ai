@@ -38,6 +38,7 @@ import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../runtime/load_errors.dart' show NpuDispatchUnavailableException;
 import '../runtime/npu_stacks.dart';
+import 'npu_stack_manifest.dart' show nvidiaTensorRtRtxNotEnabledReason;
 
 /// The CUDA driver API version the bundled CUDA runtime (12.9.79) needs, as
 /// `cuDriverGetVersion` reports it (1000 × major + 10 × minor).
@@ -259,8 +260,7 @@ String prepareNvidiaDispatchDir(
   if (missing.isNotEmpty) {
     throw NpuDispatchUnavailableException(
       'the NVIDIA TensorRT-RTX stack is not in $libDir (missing '
-      '${missing.join(', ')}); build the app with '
-      'hooks.user_defines.litertlm_dart.$nvidiaTensorRtRtxUserDefine: true',
+      '${missing.join(', ')}); $nvidiaTensorRtRtxNotEnabledReason',
     );
   }
   final load = open ?? (String path) => DynamicLibrary.open(path);

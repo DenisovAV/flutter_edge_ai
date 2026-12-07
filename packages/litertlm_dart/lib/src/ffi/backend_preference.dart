@@ -412,9 +412,9 @@ String whereNpuRuns(NpuStack vendor) => switch (vendor) {
         'bundle compiled for Apple Core AI',
   NpuStack.nvidiaTensorRtRtx =>
     'NVIDIA RTX GPUs (compute capability 8.6-8.9 or 12.x) on Linux x64 and '
-        'Windows x64 (in apps built with '
-        'hooks.user_defines.litertlm_dart.$nvidiaTensorRtRtxUserDefine: '
-        'true)',
+        'Windows x64 (not enabled in this pre-release: the build refuses '
+        '$nvidiaTensorRtRtxUserDefine while NVIDIA\'s licence terms are under '
+        'review)',
 };
 
 /// The backends to try, in order, for a [preferredBackend] request, the NPU

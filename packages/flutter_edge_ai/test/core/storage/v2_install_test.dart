@@ -769,19 +769,26 @@ void main() {
       'leaves that one in flight', () async {
     final hold = Completer<void>();
     Future<InstallationManifest>? second;
+    var neverFetched = false;
     fetch.onRecorded = () async {
       if (second != null) return;
       fetch.waitFor = hold.future;
       final fetched = fetch.parts.length;
       // Another size than published: it transfers again.
       second = installer.install(embedder, expectedSizes: {'emb.tflite': 1200});
+      // Bounded: a failure here would be caught by the installer's
+      // recorded() and only printed, so it is reported after the install.
       for (var i = 0; fetch.parts.length == fetched; i++) {
-        expect(i, lessThan(400), reason: 'the second install never fetched');
+        if (i == 400) {
+          neverFetched = true;
+          break;
+        }
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
     };
     await installer.install(embedder);
 
+    expect(neverFetched, isFalse, reason: 'the second install never fetched');
     expect(installer.inFlightDigests, {embedder.digest});
     hold.complete();
     await expectLater(second, throwsA(isA<ModelValidationException>()));

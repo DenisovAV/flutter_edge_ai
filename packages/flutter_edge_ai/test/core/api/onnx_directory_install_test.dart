@@ -494,6 +494,11 @@ void main() {
       fileType: ModelFileType.onnx,
     ).fromHuggingFace('org/repo').install();
 
+    // The upgrade: 2.9 starts with install storage v2 on, its records over
+    // the 2.8 ones.
+    ServiceRegistry.reset();
+    ServiceRegistry.debugInstallStorageV2 = true;
+    await ServiceRegistry.initialize(downloadService: download);
     final fresh = MobileModelManager();
     await fresh.initialize();
     final active = fresh.activeInferenceModel as InferenceModelSpec?;

@@ -371,24 +371,34 @@ class MobileModelManager extends ModelFileManager
     final record = await ServiceRegistry.instance.modelRepository.loadModel(
       filename,
     );
-    if (record == null) return null;
+    if (record == null) {
+      restoreNotice(
+        '[ModelManager] active model restore: $filename has no install record',
+      );
+      return null;
+    }
     // An identity that names no installation (2.8's, or a model the 2.8 path
     // installed) names 2.8 files: one of an install storage v2 installation
     // is another model's.
     if (record.v2Path != null) {
       restoreNotice(
         '[ModelManager] active model restore: $filename is now held by an '
-        'install storage v2 installation the active identity does not name',
+        'install storage v2 installation the active identity does not name '
+        '(or a 2.8 install of the name did not finish)',
       );
       return null;
     }
     final location = await restoredFileLocation(record);
-    return location != null &&
-            await ServiceRegistry.instance.fileSystemService.fileExists(
-              location,
-            )
-        ? location
-        : null;
+    if (location == null ||
+        !await ServiceRegistry.instance.fileSystemService.fileExists(
+          location,
+        )) {
+      restoreNotice(
+        '[ModelManager] active model restore: $filename is not on disk',
+      );
+      return null;
+    }
+    return location;
   }
 
   /// Where the active model's file [name] is: in its installation

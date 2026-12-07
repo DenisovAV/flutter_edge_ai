@@ -1,3 +1,6 @@
+## Unreleased
+- Web: `openChat`/`createChat` take the model's `supportImage`, `supportAudio` and model type, as natively.
+
 ## 1.23.0
 - Requires `litertlm_dart` 0.20.1 (LiteRT-LM 0.20.1, `native-v0.20.1`).
 - GPU_ARTISAN `*-gpu.litertlm` run with `gpu_artisan: true`: new `gemma4_26bA4bIt`; E2B/E4B `.gpu` no longer withheld.

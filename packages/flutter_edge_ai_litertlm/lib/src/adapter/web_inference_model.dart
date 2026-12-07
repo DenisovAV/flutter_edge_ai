@@ -207,6 +207,31 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     maxOutputTokens: maxOutputTokens,
   );
 
+  /// [openChat]'s unset values are this model's own, as [createChat] fills
+  /// them and as natively.
+  @override
+  ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
+      ResolvedChatRequest(
+        modelType: request.modelType ?? modelType,
+        supportImage: request.supportImage ?? supportImage,
+        supportAudio: request.supportAudio ?? supportAudio,
+        supportsFunctionCalls: request.supportsFunctionCalls ?? false,
+        tools: request.tools,
+        maxFunctionBufferLength:
+            request.maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,
+        temperature: request.temperature,
+        randomSeed: request.randomSeed,
+        topK: request.topK,
+        topP: request.topP,
+        tokenBuffer: request.tokenBuffer,
+        loraPath: request.loraPath,
+        enableThinking: request.enableThinking,
+        toolChoice: request.toolChoice,
+        systemInstruction: request.systemInstruction,
+        maxOutputTokens: request.maxOutputTokens,
+        responseFormat: request.responseFormat,
+      );
+
   /// Core's legacy [createChat], with its [toolChoice] reaching the session
   /// as [openEngineSession] takes it.
   @override
@@ -235,8 +260,8 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
         topK: topK,
         topP: topP,
         loraPath: loraPath,
-        enableVisionModality: supportImage ?? false,
-        enableAudioModality: supportAudio ?? false,
+        enableVisionModality: supportImage ?? this.supportImage,
+        enableAudioModality: supportAudio ?? this.supportAudio,
         systemInstruction: systemInstruction,
         enableThinking: enableThinking,
         tools: tools,
@@ -245,14 +270,14 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
       ),
       maxTokens: maxTokens,
       tokenBuffer: tokenBuffer,
-      supportImage: supportImage ?? false,
-      supportAudio: supportAudio ?? false,
+      supportImage: supportImage ?? this.supportImage,
+      supportAudio: supportAudio ?? this.supportAudio,
       supportsFunctionCalls: supportsFunctionCalls ?? false,
       maxFunctionBufferLength:
           maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,
       tools: tools,
       enableThinking: enableThinking,
-      modelType: modelType ?? ModelType.gemmaIt,
+      modelType: modelType ?? this.modelType,
       fileType: fileType,
       toolChoice: toolChoice,
       systemInstruction: systemInstruction,

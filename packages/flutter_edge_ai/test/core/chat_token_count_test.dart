@@ -1786,6 +1786,126 @@ void main() {
       });
     });
   });
+
+  // A message the session refuses (a .litertlm model loaded without the
+  // encoder its media needs) must leave the chat as it was: the trim it set
+  // off, the tools prompt sent ahead of it and the take-back point all undone.
+  group('a message the session refuses changes nothing', () {
+    const tool = Tool(name: 'get_time', description: 'Tells the time');
+    bool refusesImages(Message m) => m.hasImage;
+
+    test('with nothing sent ahead of it', () async {
+      final (chat, sessions) = await _chat(maxTokens: 1000);
+      await chat.addQuery(const Message(text: 'a', isUser: true));
+      await _reply(chat);
+      _addFails = refusesImages;
+      await expectLater(
+        chat.addQuery(Message(text: 'look', imageBytes: _image, isUser: true)),
+        throwsStateError,
+      );
+      expect(sessions, hasLength(1));
+      expect(_texts(sessions.single), ['a']);
+      expect(chat.currentTokens, 3);
+      expect(chat.fullHistory, hasLength(2));
+
+      // The next turn's take-back point is the next message's.
+      _addFails = null;
+      await chat.addQuery(const Message(text: 'c', isUser: true));
+      sessions.single.failWith = StateError('turn failed');
+      await expectLater(_reply(chat), throwsStateError);
+      expect(chat.fullHistory, hasLength(2));
+      expect(chat.currentTokens, 3);
+    });
+
+    test('the tools prompt sent ahead of it is taken back', () async {
+      final (chat, sessions) = await _chat(maxTokens: 100000, tools: [tool]);
+      final prompt = chat.createToolsPrompt();
+      _addFails = refusesImages;
+      await expectLater(
+        chat.addQuery(Message(text: 'look', imageBytes: _image, isUser: true)),
+        throwsStateError,
+      );
+      expect(chat.currentTokens, 0);
+      expect(chat.fullHistory, isEmpty);
+      expect(
+        _texts(sessions.last),
+        isEmpty,
+        reason: 'the session holding the prompt was replaced by an empty one',
+      );
+      expect(sessions.first.closed, isTrue);
+
+      _addFails = null;
+      await chat.addQuery(const Message(text: 'hi', isUser: true));
+      expect(_texts(sessions.last), [prompt, 'hi']);
+      expect(chat.currentTokens, prompt.length + 2);
+    });
+
+    test('the trim it set off is undone, with no event', () async {
+      // 'a' and its image (258) and the reply 'bb' (2) hold 260 of 300.
+      final (chat, sessions) = await _chat(maxTokens: 300);
+      await chat.addQuery(Message(text: 'a', imageBytes: _image, isUser: true));
+      await _reply(chat);
+      await _settle();
+      final long = 'c' * 40;
+      _addFails = (m) => m.text == long;
+      await expectLater(
+        chat.addQuery(Message(text: long, isUser: true)),
+        throwsStateError,
+      );
+      await _settle();
+      expect(_watchOf(chat).events, isEmpty);
+      expect(chat.contextWindow.start, 0);
+      expect(chat.currentTokens, 260);
+      expect(chat.fullHistory, hasLength(2));
+      expect(sessions, hasLength(3), reason: 'trimmed, then rebuilt as it was');
+      expect(_texts(sessions.last), ['a', 'bb']);
+      expect(sessions.last.staged.first.imageBytes, _image);
+
+      // A failed turn takes back to the next message, not to the trim's
+      // take-back point.
+      _addFails = null;
+      await chat.addQuery(const Message(text: 'd', isUser: true));
+      sessions.last.failWith = StateError('turn failed');
+      await expectLater(_reply(chat), throwsStateError);
+      expect(chat.currentTokens, 260);
+      expect(chat.fullHistory, hasLength(2));
+      expect(chat.contextWindow.start, 0);
+
+      // Accepted, the same message trims as before.
+      await chat.addQuery(Message(text: long, isUser: true));
+      expect(_texts(sessions.last), ['bb', long]);
+      expect(chat.currentTokens, 2 + 40);
+      await _settle();
+      final event = _watchOf(chat).events.single;
+      expect(event.kind, ChatContextWindowChangeKind.trimmed);
+      expect([for (final m in event.messages!) m.text], ['bb']);
+    });
+
+    test('during a streamed turn the session is rebuilt when the next turn '
+        'starts', () async {
+      final (chat, sessions) = await _chat(maxTokens: 100000, tools: [tool]);
+      final prompt = chat.createToolsPrompt();
+      // No tools prompt with the first message.
+      await chat.addQueryChunk(const Message(text: 'q', isUser: true), true);
+      await for (final _ in chat.generateChatResponseAsync()) {
+        _addFails = refusesImages;
+        await expectLater(
+          chat.addQuery(
+            Message(text: 'look', imageBytes: _image, isUser: true),
+          ),
+          throwsStateError,
+        );
+        expect(sessions, hasLength(1), reason: 'the stream reads it');
+      }
+      expect(chat.currentTokens, 3);
+      _addFails = null;
+      await chat.addQuery(const Message(text: 'hi', isUser: true));
+      await _reply(chat);
+      expect(sessions, hasLength(2));
+      expect(_texts(sessions.last), [prompt, 'q', 'bb', 'hi']);
+      expect(chat.fullHistory, hasLength(4));
+    });
+  });
 }
 
 /// Hooks that queue a message the engine's way, as llama's do.

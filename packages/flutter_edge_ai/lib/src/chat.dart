@@ -432,6 +432,13 @@ class InferenceChat {
   /// ordinary one, kept at its position, counted, trimmed and replayed in
   /// order. Context that must outlive a trim goes in `openChat`'s
   /// `systemInstruction`.
+  ///
+  /// A message the session refuses (an image for a model loaded without its
+  /// vision encoder) throws the session's error and leaves the chat as it
+  /// was: a trim it set off and a tools prompt sent ahead of it are undone,
+  /// the session rebuilt from the history when it had changed (at the next
+  /// turn, when a streamed turn is still reading it), and no
+  /// [contextWindowChanges] event is sent.
   Future<void> addQueryChunk(
     Message message, [
     bool noTool = false,
@@ -495,13 +502,30 @@ class InferenceChat {
         ? 0
         : await _tokensOf(toolsPromptMessage);
     final size = await _tokensOf(messageToSend);
+
+    // What a message the session refuses (an image for a model loaded
+    // without its vision encoder) puts back: the trim it set off and the
+    // tools prompt sent ahead of it are undone, so the chat is as it was.
+    final before = (
+      model: List<Message>.of(_modelHistory),
+      prefixes: _prefixes.length,
+      tokens: _currentTokens,
+      toolsInstructionSent: _toolsInstructionSent,
+      stagedFrom: _stagedFrom,
+      trimDeferred: _trimDeferred,
+    );
+
     // A message queued while a streamed turn is still running (an app that
     // answers a call inside its `await for`) must not rebuild the session
     // that stream reads: the trim waits for the next turn.
+    var trimmed = false;
     if (_streaming) {
       _trimDeferred = true;
     } else {
-      await _trimBeforeTurn(messageToSend, incoming: toolsSize + size);
+      trimmed = await _trimBeforeTurn(
+        messageToSend,
+        incoming: toolsSize + size,
+      );
     }
 
     _stagedFrom ??= (
@@ -512,20 +536,51 @@ class InferenceChat {
       toolsInstructionSent: _toolsInstructionSent,
     );
 
-    if (toolsPromptMessage != null) {
-      await session.addQueryChunk(toolsPromptMessage);
-      // Stored in _prefixes for replay, and counted, once it was sent.
-      _prefixes.add(toolsPromptMessage);
-      _currentTokens += toolsSize;
-      _toolsInstructionSent = true;
-    } else if (!supportsFunctionCalls && tools.isNotEmpty && !noTool) {
-      // Log warning if model doesn't support function calls but tools are provided
-      edgeAiLog(
-        'WARNING: Model does not support function calls, but tools were provided. Tools will be ignored.',
-      );
+    // Whether the session differs from the one the chat had: rebuilt by the
+    // trim, or given the tools prompt.
+    var sessionChanged = trimmed;
+    try {
+      if (toolsPromptMessage != null) {
+        await session.addQueryChunk(toolsPromptMessage);
+        sessionChanged = true;
+        // Stored in _prefixes for replay, and counted, once it was sent.
+        _prefixes.add(toolsPromptMessage);
+        _currentTokens += toolsSize;
+        _toolsInstructionSent = true;
+      } else if (!supportsFunctionCalls && tools.isNotEmpty && !noTool) {
+        // Log warning if model doesn't support function calls but tools are provided
+        edgeAiLog(
+          'WARNING: Model does not support function calls, but tools were provided. Tools will be ignored.',
+        );
+      }
+      _logQueuedMessage(messageToSend);
+      await session.addQueryChunk(messageToSend);
+    } catch (error, stack) {
+      _modelHistory
+        ..clear()
+        ..addAll(before.model);
+      _prefixes.length = before.prefixes;
+      _currentTokens = before.tokens;
+      _toolsInstructionSent = before.toolsInstructionSent;
+      _stagedFrom = before.stagedFrom;
+      _trimDeferred = before.trimDeferred;
+      if (sessionChanged) await _rebuildAfterRefusal();
+      Error.throwWithStackTrace(error, stack);
     }
+    // Sent only now, so a refused message moves no window; the snapshot is
+    // still the trim's (the message joins the histories below).
+    if (trimmed) _windowChanged(ChatContextWindowChangeKind.trimmed);
 
-    // --- DETAILED LOGGING ---
+    // The app's history keeps the caller's message; the replay lists keep
+    // what the model received, so a rebuilt session gets the same input.
+    _fullHistory.add(message);
+    _modelHistory.add(messageToSend);
+
+    _currentTokens += size;
+  }
+
+  /// Logs [messageToSend] and the history it follows, in debug builds.
+  void _logQueuedMessage(Message messageToSend) {
     if (kDebugMode) {
       final historyForLogging = _modelHistory.map((m) => m.text).join('\n');
       edgeAiLog('--- Sending to Native ---');
@@ -536,16 +591,22 @@ class InferenceChat {
       );
       edgeAiLog('-------------------------');
     }
-    // --- END LOGGING ---
+  }
 
-    await session.addQueryChunk(messageToSend);
-
-    // The app's history keeps the caller's message; the replay lists keep
-    // what the model received, so a rebuilt session gets the same input.
-    _fullHistory.add(message);
-    _modelHistory.add(messageToSend);
-
-    _currentTokens += size;
+  /// After a refused message whose trim or tools prompt changed the session:
+  /// a session rebuilt from the restored history, now, or when the next turn
+  /// starts if a streamed turn reads the current one. A rebuild that fails
+  /// is thrown by every later call, as a failed trim is.
+  Future<void> _rebuildAfterRefusal() async {
+    if (_streaming) {
+      _rebuildDeferred = true;
+      return;
+    }
+    try {
+      await _replayIntoNewSession();
+    } catch (error, stack) {
+      _failedRebuild = (error: error, stack: stack);
+    }
   }
 
   /// Runs one generation and returns its answer: text or the tool call(s).
@@ -1046,6 +1107,10 @@ class InferenceChat {
   /// A trim that a message queued during a streamed turn put off.
   bool _trimDeferred = false;
 
+  /// A rebuild that a message refused during a streamed turn put off: the
+  /// tools prompt sent ahead of it is in the session that stream reads.
+  bool _rebuildDeferred = false;
+
   /// One streamed turn, [body], run after any trim a message queued during
   /// the previous stream put off, and marked as running until it ends (by
   /// completing, failing or being cancelled).
@@ -1065,11 +1130,21 @@ class InferenceChat {
   /// has ended, so the messages queued since (a tool response with its call
   /// among them) are kept and replayed together.
   Future<void> _runDeferredTrim() async {
+    if (_rebuildDeferred) {
+      try {
+        await _replayIntoNewSession();
+      } catch (error, stack) {
+        _failedRebuild = (error: error, stack: stack);
+        rethrow;
+      }
+      _rebuildDeferred = false;
+    }
     if (!_trimDeferred) return;
     // Cleared only once the trim ran: a count that throws leaves it for the
     // retry, which must not send the queued messages over the limit.
-    await _trimBeforeTurn(null, incoming: 0);
+    final trimmed = await _trimBeforeTurn(null, incoming: 0);
     _trimDeferred = false;
+    if (trimmed) _windowChanged(ChatContextWindowChangeKind.trimmed);
   }
 
   void _throwIfRebuildFailed() {
@@ -1927,19 +2002,21 @@ class InferenceChat {
   /// and rebuilds the session from the rest. Nothing is dropped when even
   /// dropping all of it would not make room: the engine then refuses the
   /// turn and the history stays. A rebuild that fails is thrown by every
-  /// later call, as after a reply, until [clearHistory].
-  Future<void> _trimBeforeTurn(
+  /// later call, as after a reply, until [clearHistory]. Returns whether it
+  /// trimmed; the caller sends the [ChatContextWindowChangeKind.trimmed]
+  /// event.
+  Future<bool> _trimBeforeTurn(
     Message? message, {
     required int incoming,
   }) async {
     final used = _hooks.tokenCount(_engine(session)) ?? _currentTokens;
-    if (used + incoming < maxTokens - tokenBuffer) return;
+    if (used + incoming < maxTokens - tokenBuffer) return false;
     // A session that keeps the transcript itself owns what fits.
-    if (_hooks.history(_engine(session)) != null) return;
+    if (_hooks.history(_engine(session)) != null) return false;
     final keep = _keepFrom(message);
-    if (keep == 0) return;
+    if (keep == 0) return false;
     final plan = await _planDrop(incoming: incoming, keep: keep, mustFit: true);
-    if (plan == null || plan.count == 0) return;
+    if (plan == null || plan.count == 0) return false;
     edgeAiLog('InferenceChat: Token limit reached before a turn, trimming...');
     _drop(plan.count, plan.tokens);
     try {
@@ -1948,7 +2025,7 @@ class InferenceChat {
       _failedRebuild = (error: error, stack: stack);
       rethrow;
     }
-    _windowChanged(ChatContextWindowChangeKind.trimmed);
+    return true;
   }
 
   /// Rebuilds the session after a reply took the count to
@@ -1980,6 +2057,7 @@ class InferenceChat {
   void _resetHistory() {
     _stagedFrom = null;
     _trimDeferred = false;
+    _rebuildDeferred = false;
     _fullHistory.clear();
     _prefixes.clear();
     _modelHistory.clear();

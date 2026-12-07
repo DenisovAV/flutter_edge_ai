@@ -81,6 +81,16 @@ func TestReadIfTableOnHost(t *testing.T) {
 }
 
 func TestMDNSProbeOnHost(t *testing.T) {
+	for v, p := range map[mdns.Verdict]sdkp2p.Possibility{
+		mdns.Possible:     sdkp2p.PossibilityPossible,
+		mdns.NoInterfaces: sdkp2p.PossibilityNoInterfaces,
+		mdns.Restricted:   sdkp2p.PossibilityRestricted,
+		mdns.Unknown:      sdkp2p.PossibilityUnknown,
+	} {
+		if possibilityOf(v) != p {
+			t.Fatalf("%v → %v", v, possibilityOf(v))
+		}
+	}
 	table, err := readIfTable()
 	if err != nil {
 		t.Fatalf("interface table: %v", err)
@@ -94,22 +104,46 @@ func TestMDNSProbeOnHost(t *testing.T) {
 	}
 	if got := mdnsProbe(context.Background(), 0); got != want {
 		e, _ := mdnsDiscoveryInfo()["driverError"].(string)
-		if want == sdkp2p.PossibilityPossible && got == sdkp2p.PossibilityUnknown && !requireLAN() {
-			// A CI runner whose network carries no multicast (a VM's
-			// en0): the probe says so, which is right.
-			t.Skipf("probe %v (%s): multicast does not work on this host; skipped unless ANY_REQUIRE_LAN is set", got, e)
+		if multicastBlockedOnCI(want, got, e) {
+			t.Skipf("probe %v (%s): multicast does not work on this CI runner; skipped unless ANY_REQUIRE_LAN is set", got, e)
 		}
 		t.Fatalf("probe %v (%s), want %v", got, e, want)
 	}
-	for v, p := range map[mdns.Verdict]sdkp2p.Possibility{
-		mdns.Possible:     sdkp2p.PossibilityPossible,
-		mdns.NoInterfaces: sdkp2p.PossibilityNoInterfaces,
-		mdns.Restricted:   sdkp2p.PossibilityRestricted,
-		mdns.Unknown:      sdkp2p.PossibilityUnknown,
-	} {
-		if possibilityOf(v) != p {
-			t.Fatalf("%v → %v", v, possibilityOf(v))
-		}
+}
+
+// multicastBlockedOnCI is a probe that found a usable interface but could
+// join or send on none, on a CI runner that does not require LAN (a VM's
+// en0 with no multicast): skipped there, as requireLANPeer does. Anywhere
+// else, or for any other failure (a socket that does not open), it fails.
+func multicastBlockedOnCI(want, got sdkp2p.Possibility, driverError string) bool {
+	return os.Getenv("CI") != "" && !requireLAN() &&
+		want == sdkp2p.PossibilityPossible && got == sdkp2p.PossibilityUnknown &&
+		(strings.Contains(driverError, "join ") || strings.Contains(driverError, "send on "))
+}
+
+// The skip of TestMDNSProbeOnHost is narrow: only on CI without
+// ANY_REQUIRE_LAN, only for a multicast join or send failure.
+func TestMulticastBlockedOnCIIsNarrow(t *testing.T) {
+	const blocked = "mdns probe: join en0 (#7): setsockopt: no such device; send on en0 (#7): sendto: network is unreachable"
+	u, p := sdkp2p.PossibilityUnknown, sdkp2p.PossibilityPossible
+	t.Setenv("ANY_REQUIRE_LAN", "")
+	t.Setenv("CI", "")
+	if multicastBlockedOnCI(p, u, blocked) {
+		t.Fatal("skipped off CI")
+	}
+	t.Setenv("CI", "true")
+	if !multicastBlockedOnCI(p, u, blocked) {
+		t.Fatal("not skipped on CI for a blocked join/send")
+	}
+	if multicastBlockedOnCI(p, u, "mdns probe: listen udp4 0.0.0.0:5353: socket: too many open files") {
+		t.Fatal("skipped a socket that did not open")
+	}
+	if multicastBlockedOnCI(p, sdkp2p.PossibilityRestricted, blocked) {
+		t.Fatal("skipped a restricted probe")
+	}
+	t.Setenv("ANY_REQUIRE_LAN", "1")
+	if multicastBlockedOnCI(p, u, blocked) {
+		t.Fatal("skipped with ANY_REQUIRE_LAN set")
 	}
 }
 

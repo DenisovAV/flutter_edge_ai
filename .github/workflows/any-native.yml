@@ -147,7 +147,9 @@ jobs:
           test "$(grep -c '^func Test' $files | awk -F: '{n += $2} END {print n}')" = "$(echo "$tests" | tr '|' '\n' | wc -l | tr -d ' ')"
           echo "anymdns tests: $tests"
           go test -count=1 -v -tags anymdns -run "^($tests)\$" . > "$RUNNER_TEMP/mdns_test.log" 2>&1 || status=$?
-          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(discovery_mdns|lan_mdns)_test\.go:' "$RUNNER_TEMP/mdns_test.log"
+          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(discovery_mdns|lan_mdns)_test\.go:' "$RUNNER_TEMP/mdns_test.log" || true
+          # A failure prints the whole log: a build error is not in the filter.
+          if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/mdns_test.log"; fi
           exit $status
 
       # The Apple discovery backend (the dns_sd driver over mDNSResponder)
@@ -166,7 +168,9 @@ jobs:
           set +o pipefail
           status=0
           go test -count=1 -v -run '^(TestDnssd.*|TestEvq.*|TestTwoAccountsOverDnssd|TestOpenRefusesBadServiceNameOnApple)$' . > "$RUNNER_TEMP/dnssd_test.log" 2>&1 || status=$?
-          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|discovery_darwin(_lan)?_test\.go:' "$RUNNER_TEMP/dnssd_test.log"
+          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|discovery_darwin(_lan)?_test\.go:' "$RUNNER_TEMP/dnssd_test.log" || true
+          # A failure prints the whole log: a build error is not in the filter.
+          if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/dnssd_test.log"; fi
           exit $status
 
       - name: Build ${{ matrix.target }}

@@ -217,9 +217,10 @@ window, steady state over repeated transcriptions
   outputs, a phoneme of more than 1024 frames or of none, a part of more
   than 8192 frames, or a scale or mean that would overflow the float32
   latent fails the synthesis with a `StateError` naming the graph. On the
-  CPU, as before, a NaN sample becomes silence, a phoneme's finite duration
-  is clamped to 1024 frames (a non-finite one is 1 frame) and a clause is
-  cut at 8192 (about 87 s). Wrong finite values are not detected. Measured on macOS Metal only: audio at corr
+  CPU, as before, a NaN sample becomes silence, a phoneme's duration is
+  clamped to 1024 frames (one that overflows is 1 frame, one that underflows
+  is dropped) and a clause is cut at 8192 frames (about 87 s). Wrong finite
+  values are not detected. Measured on macOS Metal only: audio at corr
   0.9987–0.9999 to the CPU's (the CPU's pair and the GPU's set are separate
   fp16 exports; the same fixed-length graphs give corr 1.00000 on both). No
   install in 0.7.2 has the fixed-length files: neither the catalog's

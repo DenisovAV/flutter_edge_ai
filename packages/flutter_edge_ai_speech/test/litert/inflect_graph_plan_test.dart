@@ -237,8 +237,9 @@ void main() {
     });
 
     test('passes the bounds themselves', () {
-      // ln(1024) = 6.9315: exactly 1024 frames is what the CPU keeps.
-      check([math.log(1024) - 1e-4], [80], [1e37]);
+      // Just under 1024 frames, a scale just under 1e36 (ln = 82.89) and a
+      // mean just under 1e37 pass.
+      check([math.log(1024) - 1e-4], [82.8], [9.9e36]);
       // 8 x 1024 = 8192 frames.
       check(List.filled(8, math.log(1023.9)), [0]);
     });
@@ -268,7 +269,11 @@ void main() {
       // exp(84) = 3.0e36 > 1e36; exp(80) = 5.5e34 passed above.
       expect(() => check([1], [0, 84]), refusal('log-scale 84.0 at 1'));
       expect(() => check([1], [double.infinity]), refusal('log-scale'));
-      expect(() => check([1], [0], [0, -2e37]), refusal('mean'));
+      // -2^125 = -4.25e37, exact in float32.
+      expect(
+        () => check([1], [0], [0, -math.pow(2.0, 125).toDouble()]),
+        refusal('mean -4.253529586511731e+37 at 1'),
+      );
     });
   });
 }

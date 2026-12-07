@@ -172,8 +172,8 @@ List<List<int>> inflectEncodeWithin(
 
 /// The largest noise scale `exp(logs_p)` and the largest mean `|m_p|` whose
 /// sum `z_p = m_p + noise * exp(logs_p) * 0.667` stays finite in float32 (max
-/// 3.4e38) for any noise draw of `InflectTtsCore.synthesize` (at most about
-/// 8.6), with a margin.
+/// 3.4e38) for any noise draw of `InflectTtsCore.synthesize` (below 8.6),
+/// with a margin.
 const double _maxInflectNoiseScale = 1e36;
 const double _maxInflectMean = 1e37;
 

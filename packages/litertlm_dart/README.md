@@ -338,6 +338,11 @@ the native libraries this package fetches carry a backport of LiteRT-LM PR
 libLiteRtLm built without it is refused with an `UnsupportedError` that says
 so.
 
+[litetune](https://litetune.dev) fine-tunes a small model and writes both
+files: a `.litertlm` base with LoRA inputs and `.lora.tflite` adapters for it.
+Its LoRA files were measured through litertlm_dart 0.20.1 on a Mac's CPU and on
+a Galaxy S25 Ultra's CPU and GPU.
+
 ## Multimodality
 
 A multimodal model (Gemma 4, Gemma 3n) takes images and audio once their

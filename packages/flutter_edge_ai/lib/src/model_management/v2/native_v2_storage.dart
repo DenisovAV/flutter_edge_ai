@@ -21,7 +21,8 @@ import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
     show excludeFromBackup, hostPlatform, v2FilePath;
 import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
-import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart'
+    show edgeAiLog, warnInRelease;
 import 'package:path/path.dart' as p;
 
 /// [V2Storage] over [store] and the 2.8 records in [legacy].
@@ -99,7 +100,13 @@ final class NativeV2Storage implements V2Storage {
           file.path,
           context: p.windows,
         );
-        if ('$path.part'.length >= 260) return null;
+        if ('$path.part'.length >= 260) {
+          edgeAiLog(
+            'Install storage: ${spec.name} stays on the 2.8 path: '
+            '$path.part is ${'$path.part'.length} characters (MAX_PATH).',
+          );
+          return null;
+        }
       }
     }
     for (final file in draft.files) {

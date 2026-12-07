@@ -527,8 +527,14 @@ Future<int?> _sizeOf(String path) async {
 Future<void> _deleteIfThere(String path) async {
   try {
     await File(path).delete();
-  } on FileSystemException {
-    // Gone already, or held open (Windows): the sweep at the next start
-    // deletes bytes no manifest names.
+  } on PathNotFoundException {
+    // Gone already.
+  } on FileSystemException catch (e) {
+    // Held open (Windows): the sweep at the next start deletes bytes no
+    // manifest names.
+    warnInRelease(
+      'Install storage: $path could not be deleted ($e); the next start '
+      'deletes it.',
+    );
   }
 }

@@ -36,8 +36,8 @@ public class FlutterEdgeAiPlugin: NSObject, FlutterPlugin {
 }
 
 /// Install storage v2: flags a directory as excluded from backup (iCloud and
-/// Finder backups). File operations can reset the flag, so core flags each
-/// installation's directory again once written.
+/// Finder backups); what it holds, files renamed into it later included, is
+/// excluded with it. Core flags the root and each installation's directory.
 func setExcludedFromBackup(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
   guard let args = call.arguments as? [String: Any],
         let path = args["path"] as? String else {

@@ -602,7 +602,11 @@ final class Engine {
       declaredRead: declared.read,
       backend: kind,
       abi: abi,
-      genericBundle: genericOnNpu,
+      // A vendor that compiles the model on the device (NVIDIA) gets the
+      // CPU/GPU floor whether the bundle was read as generic or not read.
+      genericBundle:
+          genericOnNpu ||
+          (npu is NpuChosen && npu.vendor.compilesGenericBundles),
     );
     final maxTokens = resolved.context;
 

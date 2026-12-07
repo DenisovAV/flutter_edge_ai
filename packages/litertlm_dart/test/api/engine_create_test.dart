@@ -395,6 +395,18 @@ void main() {
       expect(npu.maxNumTokens, 1024);
       expect(host.creates.single.maxTokens, 1024);
       await npu.close();
+
+      // A file the reader cannot read goes to NVIDIA as well, and gets the
+      // same floor.
+      final unread = write('m.task', Uint8List.fromList(List.filled(64, 7)));
+      final npu2 = await create(
+        unread,
+        backend: Backend.npu(),
+        maxNumTokens: 512,
+      );
+      expect(host.prepared.last, NpuStack.nvidiaTensorRtRtx);
+      expect(host.creates.last.maxTokens, 1024);
+      await npu2.close();
     },
   );
 

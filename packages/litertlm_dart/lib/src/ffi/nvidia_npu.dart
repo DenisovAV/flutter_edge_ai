@@ -293,9 +293,13 @@ String prepareNvidiaDispatchDir(
   try {
     final directory = Directory(dir)..createSync(recursive: true);
     // Only the two staged files: LiteRT scans the directory for dispatch
-    // libraries and compiler plugins and loads what it finds.
+    // libraries and compiler plugins and loads what it finds. A `*.tmp` is
+    // another process's copy in flight (_stage on Windows), which LiteRT's
+    // scan does not match; it is left alone.
+    final separators = RegExp(operatingSystem == 'windows' ? r'[\\/]' : '/');
     for (final entry in directory.listSync(followLinks: false)) {
-      if (!sources.containsKey(entry.path.split(RegExp(r'[\\/]')).last)) {
+      final name = entry.path.split(separators).last;
+      if (!sources.containsKey(name) && !name.endsWith('.tmp')) {
         entry.deleteSync(recursive: true);
       }
     }

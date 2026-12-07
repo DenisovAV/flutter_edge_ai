@@ -178,6 +178,10 @@ void main() {
       Directory(stage).createSync();
       File('$stage/libLiteRtDispatch_Planted.so').writeAsStringSync('x');
       File('$stage/libLiteRtCompilerPlugin_Planted.so').writeAsStringSync('x');
+      // Another process's copy in flight stays.
+      File(
+        '$stage/libLiteRtDispatch_Nvidia.dll.4242.tmp',
+      ).writeAsStringSync('');
       prepareNvidiaDispatchDir(
         lib.path,
         operatingSystem: 'linux',
@@ -192,6 +196,7 @@ void main() {
         {
           'lib$nvidiaStagedDispatchName.so',
           'lib$nvidiaStagedCompilerPluginName.so',
+          'libLiteRtDispatch_Nvidia.dll.4242.tmp',
         },
       );
     });

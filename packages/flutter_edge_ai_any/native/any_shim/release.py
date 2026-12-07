@@ -24,23 +24,24 @@
       --partial (a local check of the targets one machine can build).
       shim.go must say shimVersion = <version> (a -dev build is never a
       release), of the form <sdk>[-<letter>][-dev] where <sdk> is the one
-      plain any-sync-sdk version go.mod requires (no replace), and
-      abiVersion = the header's ANY_SHIM_ABI_VERSION; the
-      manifest records the ABI. The library of the host's target (macOS
-      arm64, Linux x86_64/arm64, Windows x86_64, with a native Python) is
-      loaded and must report that ABI, <version> and go.mod's any-sync-sdk:
-      the other targets'
-      own ABI is not checked here, and each is named; a release verify
-      (not --dev or --partial) that loads no library fails. With --hook
-      pins that differ, nothing is loaded. --dev (CI between releases)
-      checks a -dev tree's layout under its own -dev version and never
-      compares hook pins.
+      plain any-sync-sdk version go.mod requires, go.mod has no replace,
+      and abiVersion = the header's ANY_SHIM_ABI_VERSION; the manifest
+      records the ABI. Every library's Go build info (`go version -m`, any
+      host, when go is on PATH) must name that any-sync-sdk and no replaced
+      module. The library of the host's target (macOS arm64, Linux
+      x86_64/arm64, Windows x86_64, with a native Python) is also loaded and
+      must report that ABI, <version>, go.mod's any-sync-sdk and no replaced
+      module: the other targets' own ABI is not checked here, and each is
+      named; a release verify (not --dev or --partial) that loads no library
+      fails. With --hook pins that differ, nothing is loaded. --dev (CI
+      between releases) checks a -dev tree's layout under its own -dev
+      version and never compares hook pins.
 
 A tag a published package pins never changes: a rebuild goes out under
 the next letter (0.8.3-a), never by re-uploading assets. A tag no published
 package pins yet may have its assets replaced, all of them together
 (archives, checksums and manifest), with the maintainer's approval, as
-native-any-v0.8.3's ABI 4 assets were by ABI 5 (README, Releasing).
+native-any-v0.8.3's ABI 4 assets are replaced by ABI 5 (README, Releasing).
 """
 import argparse
 import gzip
@@ -174,6 +175,8 @@ def check_shim_versions(version, dev=False):
             problems.append(f"--dev needs the tree's -dev version {shim!r}, got {version!r}")
     elif shim != version:
         problems.append(f"shim.go says shimVersion {shim!r}, the release is {version!r}")
+    elif version.endswith("-dev"):
+        problems.append(f"{version!r} is a -dev version: a release never is (--dev checks a -dev tree)")
     if abi != hdr:
         problems.append(f"shim.go abiVersion {abi} differs from the header's ANY_SHIM_ABI_VERSION {hdr}")
     if not re.fullmatch(r"\d+\.\d+\.\d+(-[a-z])?(-dev)?", shim):
@@ -186,18 +189,51 @@ def check_shim_versions(version, dev=False):
     return problems
 
 
+SDK = "github.com/anyproto/any-sync-sdk"
+# The modules any_shim_version() reports (shim.go versionInfo).
+REPORTED_MODULES = (SDK, "github.com/anyproto/any-sync", "github.com/anyproto/any-store/v2")
+
+
 def go_mod_sdk():
     """The any-sync-sdk release go.mod requires, as (version, None), or
-    (None, problem): the version names it, so it must be one plain vX.Y.Z
-    requirement with no replace."""
-    mod = open(os.path.join(HERE, "go.mod")).read()
-    lines = [l for l in mod.splitlines() if re.search(r"\bgithub\.com/anyproto/any-sync-sdk\b", l)]
-    if any(re.match(r"\s*replace\b", l) or "=>" in l for l in lines):
-        return None, f"go.mod replaces github.com/anyproto/any-sync-sdk: {lines}"
+    (None, problem): the version names it, so go.mod has no replace at all
+    (any module's would build another source under these names) and one
+    plain vX.Y.Z requirement of the SDK. Comments are not read; abi_test.go
+    applies the same rules."""
+    code = [l.split("//", 1)[0] for l in open(os.path.join(HERE, "go.mod")).read().splitlines()]
+    replaces = [l.strip() for l in code if re.match(r"\s*replace\b", l) or "=>" in l]
+    if replaces:
+        return None, f"go.mod has a replace: {replaces}"
+    lines = [l for l in code if re.search(r"(^|\s)github\.com/anyproto/any-sync-sdk(\s|$)", l)]
     found = [re.fullmatch(r"\s*(?:require\s+)?github\.com/anyproto/any-sync-sdk v(\d+\.\d+\.\d+)\s*", l) for l in lines]
     if len(lines) != 1 or not found[0]:
-        return None, f"go.mod's any-sync-sdk requirement is not one plain vX.Y.Z release: {lines}"
+        return None, f"go.mod's any-sync-sdk requirement is not one plain vX.Y.Z release: {[l.strip() for l in lines]}"
     return found[0].group(1), None
+
+
+def build_info_problems(lib_bytes, target, sdk):
+    """Problems in the Go build info the library carries (`go version -m`,
+    readable for every target on any host): a replaced module, or another
+    any-sync-sdk than go.mod requires. None when no go is on PATH."""
+    go = shutil.which("go")
+    if not go:
+        return None
+    tmp_dir = tempfile.mkdtemp(prefix="any-shim-buildinfo-")
+    try:
+        path = os.path.join(tmp_dir, f"buildinfo-{target}-{TARGETS[target]}")
+        open(path, "wb").write(lib_bytes)
+        r = subprocess.run([go, "version", "-m", path], capture_output=True, text=True, errors="replace", timeout=60)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    if r.returncode != 0:
+        return [f"{target}: go version -m failed: {r.stderr.strip()}"]
+    problems = []
+    if "=>" in r.stdout:
+        problems.append(f"{target}: the library's build info has a replaced module")
+    dep = re.search(r"^\s*dep\s+github\.com/anyproto/any-sync-sdk\s+(\S+)", r.stdout, re.M)
+    if sdk and (not dep or dep.group(1) != f"v{sdk}"):
+        problems.append(f"{target}: the library's build info names any-sync-sdk {dep.group(1) if dep else None!r}, go.mod requires v{sdk}")
+    return problems
 
 
 # The target whose library this machine can load, if any.
@@ -272,6 +308,8 @@ def library_self_report(lib_bytes, target):
 def verify(release_dir, version, hook=None, partial=False, dev=False, require_pins=False):
     if dev and hook:
         raise SystemExit("FAIL --dev checks a development tree; it never compares hook pins")
+    if dev and partial:
+        raise SystemExit("FAIL --dev and --partial do not go together")
     if partial and hook:
         raise SystemExit("FAIL --partial checks some targets; the hook pins all of them")
     problems = check_shim_versions(version, dev)
@@ -325,18 +363,26 @@ def verify(release_dir, version, hook=None, partial=False, dev=False, require_pi
                 problems.append(problem)
             else:
                 said = (report["abi"], report["version"].get("shim"))
-                sdk_said = (report["version"].get("modules") or {}).get("github.com/anyproto/any-sync-sdk")
+                modules = report["version"].get("modules") or {}
+                sdk_said = modules.get(SDK)
                 sdk, _ = go_mod_sdk()
                 if said != (man.get("abi"), version):
                     problems.append(f"{target}: the library says ABI {said[0]}, shim {said[1]!r}; "
                                     f"the manifest says ABI {man.get('abi')}, shim {version!r}")
-                elif sdk and sdk_said != f"v{sdk}":
+                elif any(m not in modules or "=>" in str(modules[m]) for m in REPORTED_MODULES):
+                    problems.append(f"{target}: the library reports modules {modules}: one is missing or replaced")
+                elif sdk_said != f"v{sdk}":
                     problems.append(f"{target}: the library is built on any-sync-sdk {sdk_said!r}, go.mod requires v{sdk}")
                 else:
                     self_checked.append(target)
-                    print(f"ok   {target}: the library itself says ABI {said[0]}, shim {said[1]}")
+                    print(f"ok   {target}: the library itself says ABI {said[0]}, shim {said[1]}, any-sync-sdk {sdk_said}")
         if load and target not in self_checked:
             print(f"note {target}: its own ABI and version were not checked on this host")
+        info = build_info_problems(lib, target, go_mod_sdk()[0])
+        if info is None:
+            print(f"note {target}: no go on PATH: its build info (modules, replaces) was not read")
+        else:
+            problems.extend(info)
         tmp = os.path.join(release_dir, f".verify-{target}-{TARGETS[target]}")
         open(tmp, "wb").write(lib)
         try:

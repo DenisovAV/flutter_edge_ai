@@ -297,6 +297,67 @@ void main() {
       expect(await storage.filesOf(a), isNotNull);
     });
 
+    /// [a] installed, then a repair of it that keeps its model's part and
+    /// fails on its tokenizer: a part kept for reuse, no install running.
+    Future<NativeV2Storage> withKeptPart() async {
+      var failing = false;
+      final storage = NativeV2Storage(
+        store: store,
+        legacy: legacy,
+        lane: LifecycleLane(),
+        fetch: (source, part, {cancelToken, onProgress}) async {
+          if (failing && part.endsWith('shared.json.part')) {
+            throw const HttpException('refused');
+          }
+          File(part).writeAsBytesSync(List.filled(4, 1));
+          return FetchedFile(4);
+        },
+        openRoot: () async => root.path,
+        replay: () async => true,
+        partIsHeld: (_) async => false,
+      );
+      await storage.install(InstallationDraft.of(a));
+      File(fileOf(a, 'a.tflite')).deleteSync();
+      File(fileOf(a, 'shared.json')).deleteSync();
+      failing = true;
+      await expectLater(
+        storage.install(InstallationDraft.of(a)),
+        throwsA(isA<HttpException>()),
+      );
+      expect(File('${fileOf(a, 'a.tflite')}.part').existsSync(), isTrue);
+      return storage;
+    }
+
+    test('a part kept for reuse is no install running: the uninstall takes '
+        'the directory, the part included', () async {
+      final storage = await withKeptPart();
+
+      await storage.uninstall(a);
+
+      expect(Directory(p.dirname(fileOf(a, 'a.tflite'))).existsSync(), isFalse);
+    });
+
+    test(
+      'a part kept for reuse does not keep a replaced installation',
+      () async {
+        final storage = await withKeptPart();
+        final newer = EmbeddingModelSpec(
+          name: 'a.tflite',
+          modelSource: ModelSource.network('https://other.example/a.tflite'),
+          tokenizerSource: ModelSource.network('https://e.example/tok.json'),
+          tokenizerFilename: 'shared.json',
+        );
+
+        await storage.removeReplaced(InstallationDraft.of(newer));
+
+        expect(await storage.filesOf(a), isNull);
+        expect(
+          Directory(p.dirname(fileOf(a, 'a.tflite'))).existsSync(),
+          isFalse,
+        );
+      },
+    );
+
     test('a record deleted by name waits for the lane', () async {
       final lane = LifecycleLane();
       final storage = NativeV2Storage(

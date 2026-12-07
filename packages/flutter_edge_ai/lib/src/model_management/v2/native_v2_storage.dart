@@ -176,10 +176,10 @@ final class NativeV2Storage implements V2Storage {
         ) when manifest.state == InstallationState.installed)
           manifest,
     ];
-    final busy = _installer?.installingDigests ?? const <String>{};
     for (final id in replacedInstallations(draft, installed)) {
+      final digest = id.substring(id.indexOf(':') + 1);
       // An install of it that runs now publishes again.
-      if (busy.contains(id.substring(id.indexOf(':') + 1))) continue;
+      if (_busy.contains(digest)) continue;
       await manifests.delete(id);
       // A file still open (Windows) stays: the sweep at the next start
       // deletes a directory no manifest names.
@@ -260,7 +260,9 @@ final class NativeV2Storage implements V2Storage {
     return null;
   }
 
-  Set<String> get _busy => _installer?.installingDigests ?? const <String>{};
+  /// The installations an install writes now: their bytes stay, as it
+  /// publishes them again. A part kept for reuse is not one.
+  Set<String> get _busy => _installer?.inFlightDigests ?? const <String>{};
 
   /// In a lane step: every installed own manifest listing [name] loses that
   /// file, its bytes there with it, and keeps every other (design 9.3 (a));

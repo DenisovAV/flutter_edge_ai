@@ -297,6 +297,17 @@ void main() {
     expect(fetch.parts, ['${finalOf(embedder, 'emb.tflite')}.part']);
   });
 
+  test('a part refused at publish is not kept for reuse: its directory is '
+      'not left by the recovery as an install that runs', () async {
+    final draft = _inference('one');
+    await expectLater(
+      installer.install(draft, expectedSizes: {'one.task': 999}),
+      throwsA(isA<ModelValidationException>()),
+    );
+    expect(installer.keptDigests, isEmpty);
+    expect(installer.installingDigests, isEmpty);
+  });
+
   test('a part that is not the one this process finished is transferred '
       'again', () async {
     fetch.failing = 'https://example.com/t.model';

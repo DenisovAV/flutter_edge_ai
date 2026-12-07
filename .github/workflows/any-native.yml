@@ -242,6 +242,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      # release.py reads every library's Go build info (`go version -m`); a
+      # release verify without go fails.
+      - name: Go version from go.mod
+        id: go
+        run: echo "version=$(sed -n 's/^toolchain go//p' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          cache: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'

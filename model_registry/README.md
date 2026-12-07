@@ -283,18 +283,20 @@ dart run bin/registry.dart generate
 ```
 
 A run is one host. The file records the commit, the package versions (core,
-the catalog packages and `litertlm_dart`), the log's
-sha256 (and `--log-url` when the log is published) and the native build: the
-sha256 of the host's archive in `litertlm_dart/hook/build.dart`, or
-on the web the litertlm version. When the log bytes cannot be copied from the
-machine that retains them, `log_sha256` is null and `log_location` names that
-machine; never substitute a hash of a report or copied evidence lines. A cell
-is verified while the packages ship the same engine version and the variant's
-package is on the same minor version; after either moves it is stale until the
-next run. `evidence` refuses
-a log from more than one host or from a simulator, uncommitted changes under
-`packages/*/lib`, `hook` or `native`, and a cell the package's snapshot does
-not run there.
+the catalog packages and `litertlm_dart`), the log's sha256 (and `--log-url`
+when the log is published) and the native build: the sha256 of the host's
+archive in `litertlm_dart/hook/build.dart`, or on the web the litertlm
+version. When the log bytes cannot be copied from the machine that retains
+them, `log_sha256` is null and `log_location` names that machine; never
+substitute a hash of a report or copied evidence lines. A cell is verified
+while the packages ship the same engine version and the variant's package is
+on the same minor version; after either moves it is stale until the next run.
+`evidence` refuses a log from more than one host or from a simulator,
+uncommitted changes under `packages/*/lib`, `hook` or `native`, a cell the
+package's snapshot does not run there, and (through `check`) a workspace
+`litertlm_dart` whose version is not on its native release's engine version
+(`0.20.1+1` on `native-v0.20.1-a` is; a hook moved to `native-v0.21.0`
+before the version bump is not).
 
 ## What pub.dev ships
 

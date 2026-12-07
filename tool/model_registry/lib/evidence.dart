@@ -13,7 +13,8 @@
 // (packages/flutter_edge_ai/example/integration_test/registry_evidence.dart).
 // `registry.dart evidence` reads a run's log and writes one
 // model_registry/evidence/<date>_<host>_<device>.json. A cell is verified
-// while the run's engine version is the one the package ships for that host,
+// while the run's engine version (natively; on the web the adapter version)
+// is the one the package ships for that host,
 // and stale after it moves (site.dart, `ranOnShippedEngine`).
 
 import 'dart:convert';
@@ -221,9 +222,6 @@ final class EvidenceRun {
     if (packages is! Map<String, Object?> ||
         packages.values.any((v) => v is! String)) {
       error('packages: a map of package to version');
-    } else if (packages['litertlm_dart'] case final String v
-        when !litertlmDartVersion.hasMatch(v)) {
-      error('packages.litertlm_dart: "$v" is not <major>.<minor>.<patch>[+N]');
     }
     final cells = <String, Map<String, List<String>>>{};
     final rawCells = json['cells'];

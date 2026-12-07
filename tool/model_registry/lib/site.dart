@@ -328,8 +328,27 @@ final class SiteInputs {
         }
       }
     }
+    // The engine version a run records is the workspace litertlm_dart's
+    // (recordedVersions): it must be the one its hook's native release is
+    // built on, or a run on a moved hook would count for the old engine.
+    if (inputs.workspaceRuntime case final ws?
+        when !_tagIsOn(ws.tag, engineVersion(ws.version))) {
+      problems.add(
+        Problem(
+          'packages/litertlm_dart',
+          '-',
+          'version ${ws.version}, but its native release is '
+              '${ws.tag ?? 'not named'}: bump the version with the native '
+              'build, before any device run',
+        ),
+      );
+    }
     return inputs;
   }
+
+  static bool _tagIsOn(String? tag, String engine) =>
+      tag != null &&
+      RegExp('^native-v${RegExp.escape(engine)}(-[a-z])?\$').hasMatch(tag);
 
   final _pages = <String, List<String>?>{};
 
@@ -630,7 +649,8 @@ String engineVersion(String version) => version.split('+').first;
 /// or the workspace's) is left out rather than guessed.
 String runNote(SiteInputs inputs, EvidenceRun run, String package) {
   final runtime = run.packages['litertlm_dart'];
-  if (runtime == null) {
+  // The web is judged by the adapter version (ranOnShippedEngine): name it.
+  if (runtime == null || isWebHost(run.host)) {
     return '${run.device}, ${run.date}, $package ${run.packages[package]}';
   }
   final pin = inputs.pin;
@@ -683,6 +703,13 @@ void _checkRun(
   if (!hostIds.contains(run.host)) {
     error('unknown host "${run.host}"');
     return;
+  }
+  // Checked here, not when the file is read: `evidence` checks the run it is
+  // about to write through this too, so a workspace on a version the site
+  // cannot compare is refused before a file exists.
+  if (run.packages['litertlm_dart'] case final v?
+      when !litertlmDartVersion.hasMatch(v)) {
+    error('packages.litertlm_dart: "$v" is not <major>.<minor>.<patch>[+N]');
   }
   for (final MapEntry(key: id, value: byBackend) in run.cells.entries) {
     final found = variants[id];
@@ -788,11 +815,11 @@ String _url(Map<String, Object?> a) =>
 const _legend = {
   'verified': (
     '✅',
-    'Passed on that host and backend on the engine version of the packages on pub.dev',
+    'Passed on that host and backend on the engine version of the packages on pub.dev (on the web, their version)',
   ),
   'stale': (
     '🕓',
-    'Passed there on another engine version; not run on the one on pub.dev',
+    'Passed there on another engine or package version; not run on the one on pub.dev',
   ),
   'documented': (
     '📝',

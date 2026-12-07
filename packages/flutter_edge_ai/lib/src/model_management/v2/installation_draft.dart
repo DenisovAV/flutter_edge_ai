@@ -1,5 +1,4 @@
-/// What a spec installs as under install storage v2 (design 4.3, 4.4, 22),
-/// and the spec an installation's manifest gives back.
+/// What a spec installs as under install storage v2 (design 4.3, 4.4, 22).
 ///
 /// Pure: no storage, no file system. In PR 2 an installation is one of the
 /// four old roles with every file from a native network or asset source
@@ -8,12 +7,10 @@ library;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
-import 'package:flutter_edge_ai/src/model.dart' show ModelFileType, ModelType;
+import 'package:flutter_edge_ai/src/model.dart' show ModelFileType;
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
-import 'package:flutter_edge_ai/src/utils/file_names.dart'
-    show isSelfContainedEmbeddingFilename;
 import 'package:flutter_edge_ai/src/services/model_repository.dart'
     show recordSourceFromJson, recordSourceToJson;
 
@@ -125,101 +122,6 @@ final class InstallationDraft {
         ),
     ],
   );
-}
-
-/// The spec [manifest] installed, rebuilt from its identity and files with
-/// the sources they were installed from. A synthesizer is rebuilt from the
-/// manifest's files, not from its type's file list.
-ModelSpec specOfManifest(InstallationManifest manifest) {
-  final identity = manifest.identity ?? const {};
-  final sources = manifestSources(manifest);
-  ModelSource sourceOf(ManifestFile f) => sources[f.path]!;
-  List<ManifestFile> withRole(String role) => [
-    for (final f in manifest.files)
-      if (f.role == role) f,
-  ];
-
-  switch (manifest.role) {
-    case 'inference':
-      final modelType = ModelType.values.byName(identity['family'] as String);
-      final fileType = ModelFileType.values.byName(
-        identity['fileType'] as String,
-      );
-      final members = withRole('member');
-      if (members.isNotEmpty) {
-        final modelId = identity['directory'] as String;
-        final primary = members.first.path.substring(modelId.length + 1);
-        return InferenceModelSpec(
-          name: manifest.displayName,
-          modelSource: sourceOf(members.first),
-          modelType: modelType,
-          fileType: fileType,
-          directoryFiles: [
-            for (final m in members)
-              DirectoryBundleFile.member(
-                modelId: modelId,
-                bareName: m.path.substring(modelId.length + 1),
-                primaryName: primary,
-                source: sourceOf(m),
-              ),
-          ],
-        );
-      }
-      final model = withRole('model').single;
-      final lora = withRole('lora');
-      final source = sourceOf(model);
-      return InferenceModelSpec(
-        name: manifest.displayName,
-        modelSource: source,
-        loraSource: lora.isEmpty ? null : sourceOf(lora.single),
-        modelType: modelType,
-        fileType: fileType,
-        filename: InferenceModelFile.fromSource(source).filename == model.path
-            ? null
-            : model.path,
-      );
-    case 'embedding':
-      final model = withRole('model').single;
-      final tokenizer = withRole('tokenizer');
-      final explicitModel = identity['explicitModel'] == true;
-      if (tokenizer.isEmpty && isSelfContainedEmbeddingFilename(model.path)) {
-        return EmbeddingModelSpec(
-          name: manifest.displayName,
-          modelSource: sourceOf(model),
-          modelFilename: explicitModel ? model.path : null,
-        );
-      }
-      if (tokenizer.isEmpty) {
-        return embeddingSpecWithoutTokenizerFile(
-          name: manifest.displayName,
-          modelSource: sourceOf(model),
-          modelFilename: explicitModel ? model.path : null,
-        );
-      }
-      return EmbeddingModelSpec(
-        name: manifest.displayName,
-        modelSource: sourceOf(model),
-        tokenizerSource: sourceOf(tokenizer.single),
-        modelFilename: explicitModel ? model.path : null,
-        tokenizerFilename: identity['explicitTokenizer'] == true
-            ? tokenizer.single.path
-            : null,
-      );
-    case 'stt':
-      return SttModelSpec(
-        name: manifest.displayName,
-        modelSource: sourceOf(withRole('model').single),
-        tokenizerSource: sourceOf(withRole('tokenizer').single),
-        sttModelType: SttModelType.values.byName(identity['family'] as String),
-      );
-    case 'tts':
-      return TtsModelSpec(
-        name: manifest.displayName,
-        sources: [for (final f in withRole('bundle')) sourceOf(f)],
-        ttsModelType: TtsModelType.values.byName(identity['family'] as String),
-      );
-  }
-  throw ArgumentError.value(manifest.role, 'manifest', 'not a role of 2.9');
 }
 
 /// The source each file of [manifest] was installed from, by path.

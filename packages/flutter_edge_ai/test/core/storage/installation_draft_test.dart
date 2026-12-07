@@ -1,5 +1,4 @@
-// Install storage v2, PR 2: what a spec installs as (InstallationDraft) and
-// the spec its manifest gives back.
+// Install storage v2, PR 2: what a spec installs as (InstallationDraft).
 //
 // Run: flutter test test/core/storage/installation_draft_test.dart
 
@@ -10,20 +9,6 @@ import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
-
-/// The draft's manifest, with every file one byte, read back as a spec.
-ModelSpec roundTrip(ModelSpec spec) {
-  final draft = InstallationDraft.of(spec);
-  final manifest = draft.manifest(
-    sizes: {for (final f in draft.files) f.path: 1},
-    installedAt: DateTime.utc(2026, 12, 6),
-  );
-  return specOfManifest(manifest);
-}
-
-List<(String, ModelSource)> filesOf(ModelSpec spec) => [
-  for (final f in spec.files) (f.filename, f.source),
-];
 
 void main() {
   const host = 'https://example.com/m';
@@ -118,127 +103,6 @@ void main() {
         draftFrom('$host/gemma.task').installationId,
         isNot(draftFrom('https://other.example/gemma.task').installationId),
       );
-    });
-  });
-
-  group('specOfManifest gives back the spec, with the same id', () {
-    final specs = <String, ModelSpec>{
-      'inference': InferenceModelSpec(
-        name: 'gemma',
-        modelSource: ModelSource.network('$host/gemma.task'),
-        modelType: ModelType.gemmaIt,
-      ),
-      'inference with LoRA': InferenceModelSpec(
-        name: 'gemma',
-        modelSource: ModelSource.network('$host/gemma.task'),
-        loraSource: ModelSource.network('$host/adapter.bin'),
-        modelType: ModelType.gemmaIt,
-      ),
-      'inference under an explicit name': InferenceModelSpec(
-        name: 'mine',
-        modelSource: ModelSource.network('$host/gemma.task'),
-        modelType: ModelType.gemmaIt,
-        filename: 'mine.task',
-      ),
-      'inference from an asset': InferenceModelSpec(
-        name: 'gemma',
-        modelSource: ModelSource.asset('assets/models/gemma.task'),
-        modelType: ModelType.gemmaIt,
-      ),
-      'a directory model': InferenceModelSpec(
-        name: 'org__repo',
-        modelSource: ModelSource.network('$host/genai_config.json'),
-        modelType: ModelType.general,
-        fileType: ModelFileType.onnx,
-        directoryFiles: [
-          for (final bare in ['genai_config.json', 'model.onnx', 'tok.json'])
-            DirectoryBundleFile.member(
-              modelId: 'org__repo',
-              bareName: bare,
-              primaryName: 'genai_config.json',
-              source: ModelSource.network('$host/$bare'),
-            ),
-        ],
-      ),
-      'an embedder': EmbeddingModelSpec(
-        name: 'emb',
-        modelSource: ModelSource.network('$host/emb.tflite'),
-        tokenizerSource: ModelSource.network('$host/tokenizer.model'),
-      ),
-      'an embedder under explicit names': EmbeddingModelSpec(
-        name: 'emb',
-        modelSource: ModelSource.network('$host/emb.tflite'),
-        tokenizerSource: ModelSource.network('$host/tokenizer.model'),
-        modelFilename: 'mine.tflite',
-        tokenizerFilename: 'mine_tok.model',
-      ),
-      'a self-contained embedder': EmbeddingModelSpec(
-        name: 'eg2',
-        modelSource: ModelSource.network('$host/eg2.litertlm'),
-      ),
-      'an embedder its backend says needs no tokenizer file':
-          embeddingSpecWithoutTokenizerFile(
-            name: 'minilm',
-            modelSource: ModelSource.network('$host/minilm.onnx'),
-          ),
-      'a speech recognizer': SttModelSpec(
-        name: 'moonshine',
-        modelSource: ModelSource.network('$host/moonshine.tflite'),
-        tokenizerSource: ModelSource.network('$host/tokenizer.json'),
-        sttModelType: SttModelType.moonshine,
-      ),
-      'a synthesizer bundle': TtsModelSpec.fromManifest(
-        name: 'matcha',
-        ttsModelType: TtsModelType.matcha,
-        sourceFor: (f) => ModelSource.network('$host/matcha/$f'),
-      ),
-    };
-
-    for (final MapEntry(key: label, value: spec) in specs.entries) {
-      test(label, () {
-        final back = roundTrip(spec);
-
-        expect(back.runtimeType, spec.runtimeType);
-        expect(back.type, spec.type);
-        expect(back.name, spec.name);
-        expect(filesOf(back), filesOf(spec));
-        expect(
-          InstallationDraft.of(back).installationId,
-          InstallationDraft.of(spec).installationId,
-        );
-        expect(
-          [for (final f in back.files) f.prefsKey],
-          [for (final f in spec.files) f.prefsKey],
-          reason: 'the restore and the engines read files by key',
-        );
-      });
-    }
-
-    test('an inference model keeps its family and file type', () {
-      final back =
-          roundTrip(
-                InferenceModelSpec(
-                  name: 'qwen',
-                  modelSource: ModelSource.network('$host/qwen.litertlm'),
-                  modelType: ModelType.qwen,
-                  fileType: ModelFileType.litertlm,
-                ),
-              )
-              as InferenceModelSpec;
-      expect(back.modelType, ModelType.qwen);
-      expect(back.fileType, ModelFileType.litertlm);
-    });
-
-    test('a synthesizer is rebuilt from the manifest\'s files, not from its '
-        'type\'s list', () {
-      final spec = TtsModelSpec(
-        name: 'matcha',
-        ttsModelType: TtsModelType.matcha,
-        sources: [ModelSource.network('$host/matcha/only.tflite')],
-      );
-      final back = roundTrip(spec) as TtsModelSpec;
-      expect(back.ttsModelType, TtsModelType.matcha);
-      expect(back.sources, spec.sources);
     });
   });
 

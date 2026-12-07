@@ -11,6 +11,9 @@ class _SessionWithInstruction implements InferenceModelSession {
   @override
   EngineTurn startTurn() => EngineTurn(text: getResponseAsync(), end: null);
 
+  @override
+  void validateMessage(Message message) {}
+
   final List<Message> addedMessages = [];
   final String? systemInstruction;
   bool _systemInstructionSent = false;

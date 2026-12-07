@@ -306,6 +306,7 @@ void main() {
     expect(transcript(), isEmpty);
     await chat.addQuery(const Message(text: 'hi', isUser: true));
     expect(prompt.allMatches(transcript()), hasLength(1));
+    await chat.close();
   });
 
   group('escape hatch', () {

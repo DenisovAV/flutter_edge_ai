@@ -75,7 +75,11 @@ void main() {
       );
       await expectLater(
         session.addQueryChunk(
-          const Message(text: '{"result": 7}', type: MessageType.toolResponse),
+          const Message(
+            text: '{"result": 7}',
+            type: MessageType.toolResponse,
+            isUser: true,
+          ),
         ),
         throwsArgumentError,
       );

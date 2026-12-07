@@ -209,6 +209,7 @@ void main() {
             const Message(
               text: '{"result": 7}',
               type: MessageType.toolResponse,
+              isUser: true,
             ),
           ),
           throwsArgumentError,
@@ -219,6 +220,7 @@ void main() {
         final sent = [...handle.sentTexts, ...handle.sentMessages].join();
         expect(sent, contains('hi'));
         expect(sent, isNot(contains('result')));
+        await session.close();
       });
     }
 

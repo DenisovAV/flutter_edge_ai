@@ -17,6 +17,9 @@ class _ScriptedSession implements InferenceModelSession {
   @override
   EngineTurn startTurn() => EngineTurn(text: getResponseAsync(), end: null);
 
+  @override
+  void validateMessage(Message message) {}
+
   _ScriptedSession(this.tokens);
 
   final List<String> tokens;

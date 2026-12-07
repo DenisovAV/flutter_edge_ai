@@ -142,8 +142,8 @@ void main() {
     expect((plain.session as LiteRtLmWebSession).supportAudio, isFalse);
   });
 
-  test('a Gemma 4 openChat with tools leaves them to the runtime: no tools '
-      'prompt from core, the conversation declares them', () async {
+  test('a Gemma 4 openChat with tools leaves them to the runtime: the '
+      'conversation declares them', () async {
     final options = <Object?>[];
     final chat = await _model(options).openChat(
       tools: const [Tool(name: 'get_weather', description: 'The weather')],

@@ -1027,9 +1027,14 @@ abstract class InferenceModelSession {
   /// session that refuses messages (an image for a model loaded without its
   /// vision encoder) overrides it with that check and calls it from its own
   /// [addQueryChunk] too, before anything is staged, so a caller of the
-  /// session gets the same error there. Check the message itself, never
-  /// stage it: a failure while staging (an image the runtime cannot decode)
-  /// is the engine's error, not a refusal.
+  /// session gets the same error there. Check the message against what the
+  /// session was opened with, never stage it and never depend on per-turn
+  /// state: a failure while staging (an image the runtime cannot decode) is
+  /// the engine's error, not a refusal, and whether the session is still
+  /// open is [addQueryChunk]'s to check.
+  ///
+  /// `implements` does not inherit the default body, so such an
+  /// implementation has to declare it.
   @protected
   void validateMessage(Message message) {}
 

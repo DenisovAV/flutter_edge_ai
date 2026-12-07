@@ -1,4 +1,5 @@
 ## Unreleased
+- Web: an image or audio refused without `supportImage`/`supportAudio` leaves the chat unchanged (`validateMessage`); needs core 2.9.0.
 - Android: depends on `tasks-core` instead of `tasks-vision-image-generator`; about 39 MB less per arm64 APK.
 
 ## 1.3.1

@@ -436,7 +436,9 @@ class InferenceChat {
   /// A message the session refuses
   /// ([InferenceModelSession.validateMessage]: an image for a model loaded
   /// without its vision encoder, for one) throws the session's error before
-  /// the chat changes anything for it, so the chat is as it was.
+  /// the chat changes anything for it, so the chat is as it was (in a
+  /// [clearHistory] replay, the chat then starts over, as for any replay
+  /// that throws).
   Future<void> addQueryChunk(
     Message message, [
     bool noTool = false,

@@ -681,10 +681,6 @@ class LiteRtLmWebSession extends InferenceModelSession
     if (_isClosed) throw StateError('Session is closed');
   }
 
-  /// Stages [message] for the next generation. Throws [UnsupportedError] for
-  /// a message with an image or audio, before anything is staged, so the
-  /// rejected message leaves the next turn unchanged.
-
   /// Whether [message] goes to the runtime as a tool result: a tool
   /// response on a conversation that declares its tools.
   bool _sendsToolResult(Message message) =>

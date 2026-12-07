@@ -209,8 +209,29 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     maxOutputTokens: maxOutputTokens,
   );
 
+  /// Whether the engine loaded the vision, audio encoder: the model was
+  /// loaded with it (the web engine refuses a load whose requested encoder
+  /// the runtime does not report).
+  bool get _imageLoaded => supportImage;
+  bool get _audioLoaded => supportAudio;
+
+  /// Whether a chat or session opened with [asked] takes images (audio):
+  /// [sessionTakesMedium] over this model's default and the loaded encoder,
+  /// the one rule every chat and session of this model goes by.
+  bool _takesImage(bool? asked) => sessionTakesMedium(
+    openedWith: asked,
+    modelDefault: supportImage,
+    loaded: _imageLoaded,
+  );
+  bool _takesAudio(bool? asked) => sessionTakesMedium(
+    openedWith: asked,
+    modelDefault: supportAudio,
+    loaded: _audioLoaded,
+  );
+
   /// [openChat]'s unset values are this model's own, as [createChat] fills
-  /// them and as natively.
+  /// them; images and audio only where the engine loaded that encoder
+  /// ([sessionTakesMedium]), so the chat reports what its session takes.
   @override
   ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
       resolveLiteRtLmChatRequest(
@@ -218,6 +239,8 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
         modelType: modelType,
         supportImage: supportImage,
         supportAudio: supportAudio,
+        imageLoaded: _imageLoaded,
+        audioLoaded: _audioLoaded,
       );
 
   /// Core's legacy [createChat], with its [toolChoice] reaching the session
@@ -258,8 +281,9 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
       ),
       maxTokens: maxTokens,
       tokenBuffer: tokenBuffer,
-      supportImage: supportImage ?? this.supportImage,
-      supportAudio: supportAudio ?? this.supportAudio,
+      // What the chat's session takes, as resolveChatRequest reports it.
+      supportImage: _takesImage(supportImage),
+      supportAudio: _takesAudio(supportAudio),
       supportsFunctionCalls: supportsFunctionCalls ?? false,
       maxFunctionBufferLength:
           maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,
@@ -356,16 +380,8 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
         fileType: fileType,
         generationMutex: generationMutex,
         maxOutputTokens: maxOutputTokens,
-        supportImage: sessionTakesMedium(
-          openedWith: enableVisionModality,
-          modelDefault: supportImage,
-          loaded: supportImage,
-        ),
-        supportAudio: sessionTakesMedium(
-          openedWith: enableAudioModality,
-          modelDefault: supportAudio,
-          loaded: supportAudio,
-        ),
+        supportImage: _takesImage(enableVisionModality),
+        supportAudio: _takesAudio(enableAudioModality),
         multimodalOrder: multimodalOrder,
         // Identity-guarded: a late close of a replaced session must not
         // forget the newer one.
@@ -474,16 +490,8 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
       fileType: fileType,
       generationMutex: generationMutex,
       maxOutputTokens: maxOutputTokens,
-      supportImage: sessionTakesMedium(
-        openedWith: enableVisionModality,
-        modelDefault: supportImage,
-        loaded: supportImage,
-      ),
-      supportAudio: sessionTakesMedium(
-        openedWith: enableAudioModality,
-        modelDefault: supportAudio,
-        loaded: supportAudio,
-      ),
+      supportImage: _takesImage(enableVisionModality),
+      supportAudio: _takesAudio(enableAudioModality),
       multimodalOrder: multimodalOrder,
       onClose: () => _openSessions.remove(session),
     );

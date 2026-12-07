@@ -1,4 +1,5 @@
 ## Unreleased
+- Web: a chat reports the model's image and audio support, which its session follows; needs core 2.9.0.
 - Web: an image or audio refused without `supportImage`/`supportAudio` leaves the chat unchanged (`validateMessage`); needs core 2.9.0.
 - Android: depends on `tasks-core` instead of `tasks-vision-image-generator`; about 39 MB less per arm64 APK.
 

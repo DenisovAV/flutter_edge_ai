@@ -504,13 +504,13 @@ class ChatScreenState extends State<ChatScreen> {
                     if (_error != null) _buildErrorBanner(_error!),
                     if (chat?.supportsImages == true && _messages.isEmpty)
                       _buildImageSupportInfo(),
-                    if (widget.model.supportAudio && _messages.isEmpty)
+                    if (chat?.supportAudio == true && _messages.isEmpty)
                       _buildAudioSupportInfo(),
                     Expanded(
                       child: ChatListWidget(
                         chat: chat,
                         useSyncMode: _useSyncMode,
-                        supportsAudio: widget.model.supportAudio,
+                        supportsAudio: chat?.supportAudio == true,
                         gemmaHandler: _handleGemmaResponse,
                         messageHandler: (message) {
                           // Handles all message additions to history

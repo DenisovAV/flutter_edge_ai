@@ -1,4 +1,5 @@
 ## Unreleased
+- A chat reports images and audio only where its engine loaded the encoder.
 - A refused message leaves the chat unchanged (`validateMessage`); needs core 2.9.0.
 - Web: `openChat`/`createChat` take the model's `supportImage`, `supportAudio` and model type, as natively.
 

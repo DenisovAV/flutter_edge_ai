@@ -543,16 +543,8 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
         thinkingTokenBudget: thinkingTokenBudget,
         modelType: modelType,
         fileType: fileType,
-        supportImage: sessionTakesMedium(
-          openedWith: enableVisionModality,
-          modelDefault: supportImage,
-          loaded: engine.visionBackend != null,
-        ),
-        supportAudio: sessionTakesMedium(
-          openedWith: enableAudioModality,
-          modelDefault: supportAudio,
-          loaded: engine.audioBackend != null,
-        ),
+        supportImage: _takesImage(enableVisionModality),
+        supportAudio: _takesAudio(enableAudioModality),
         enableThinking: enableThinking,
         maxOutputTokens: maxOutputTokens,
         // Identity-guarded so a late close of a superseded session can't
@@ -675,16 +667,8 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
       thinkingTokenBudget: thinkingTokenBudget,
       modelType: modelType,
       fileType: fileType,
-      supportImage: sessionTakesMedium(
-        openedWith: enableVisionModality,
-        modelDefault: supportImage,
-        loaded: engine.visionBackend != null,
-      ),
-      supportAudio: sessionTakesMedium(
-        openedWith: enableAudioModality,
-        modelDefault: supportAudio,
-        loaded: engine.audioBackend != null,
-      ),
+      supportImage: _takesImage(enableVisionModality),
+      supportAudio: _takesAudio(enableAudioModality),
       enableThinking: enableThinking,
       maxOutputTokens: maxOutputTokens,
       userTurnToolChoice: userTurnToolChoice,
@@ -694,8 +678,28 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
     return session;
   }
 
+  /// Whether the engine loaded the vision, audio encoder, as the engine
+  /// reports it.
+  bool get _imageLoaded => engine.visionBackend != null;
+  bool get _audioLoaded => engine.audioBackend != null;
+
+  /// Whether a chat or session opened with [asked] takes images (audio):
+  /// [sessionTakesMedium] over this model's default and the loaded encoder,
+  /// the one rule every chat and session of this model goes by.
+  bool _takesImage(bool? asked) => sessionTakesMedium(
+    openedWith: asked,
+    modelDefault: supportImage,
+    loaded: _imageLoaded,
+  );
+  bool _takesAudio(bool? asked) => sessionTakesMedium(
+    openedWith: asked,
+    modelDefault: supportAudio,
+    loaded: _audioLoaded,
+  );
+
   /// [openChat]'s unset values are this model's own, as [createChat] fills
-  /// them.
+  /// them; images and audio only where the engine loaded that encoder
+  /// ([sessionTakesMedium]), so the chat reports what its session takes.
   @override
   ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
       resolveLiteRtLmChatRequest(
@@ -703,6 +707,8 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
         modelType: modelType,
         supportImage: supportImage,
         supportAudio: supportAudio,
+        imageLoaded: _imageLoaded,
+        audioLoaded: _audioLoaded,
       );
 
   @override
@@ -746,8 +752,9 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
       ),
       maxTokens: maxTokens,
       tokenBuffer: tokenBuffer,
-      supportImage: supportImage ?? this.supportImage,
-      supportAudio: supportAudio ?? this.supportAudio,
+      // What the chat's session takes, as resolveChatRequest reports it.
+      supportImage: _takesImage(supportImage),
+      supportAudio: _takesAudio(supportAudio),
       supportsFunctionCalls: supportsFunctionCalls ?? false,
       maxFunctionBufferLength:
           maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,

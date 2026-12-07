@@ -92,14 +92,16 @@ class WebInferenceModel extends InferenceModel with CloseNotifier {
     ..._openSessions,
   ];
 
-  /// [openChat]'s unset model type, image and audio support are this
-  /// model's own (D8); the rest keeps core's defaults.
+  /// [openChat]'s unset model type is this model's own (D8); image and audio
+  /// support are what the chat's session takes, the model's own whatever
+  /// was asked (a web session reads the model's flags only); the rest keeps
+  /// core's defaults.
   @override
   ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
       ResolvedChatRequest(
         modelType: request.modelType ?? modelType,
-        supportImage: request.supportImage ?? supportImage,
-        supportAudio: request.supportAudio ?? supportAudio,
+        supportImage: supportImage,
+        supportAudio: supportAudio,
         supportsFunctionCalls: request.supportsFunctionCalls ?? false,
         tools: request.tools,
         maxFunctionBufferLength:

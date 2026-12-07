@@ -268,7 +268,7 @@ upload.
 1. Run `any-native.yml` on the release commit. `release-layout` passes (with
    no pins it only notes them) and uploads `any-shim-release-layout`: all
    archives, the checksums and the manifest, verified, the `linux_x86_64`
-   library's own ABI and version checked. Pin the hook's `_checksums` from
+   library's own ABI, version and any-sync-sdk checked. Pin the hook's `_checksums` from
    that artifact's checksums file, in a commit kept local until step 3. The
    Apple and Windows bytes depend on the runner image (Xcode SDK, MinGW), and
    the Linux ones on its gcc, so upload that run's artifact, not a later
@@ -277,7 +277,10 @@ upload.
    under the same version, so `release-layout` fails and uploads nothing:
    take that run's seven `any-shim-<target>` artifacts, copy their archives
    into one directory, run `release.py manifest <dir> <version>`, and pin
-   from the checksums it writes.
+   from the checksums it writes. Then push the pin commit and wait for its
+   `release-layout` run to pass (it rebuilds every target and compares the
+   pins): for a replacement that proof comes before the upload, since the
+   branch builds fail the checksum either way until the upload.
 2. Before the upload, on macOS arm64 with a native arm64 Python, run
    `release.py verify <dir> <version> --hook <pins> --require-pins` from the
    pin commit's tree (its `release.py` carries the checks; `shim.go` and
@@ -285,36 +288,40 @@ upload.
    (`git show <pin commit>:packages/flutter_edge_ai_any/hook/build.dart
    > $TMPDIR/hook.dart`): it checks that the pins name exactly these files
    (a hook that pins nothing fails), loads the macOS library and checks the
-   ABI, version and any-sync-sdk it reports (a release verify that loads no
-   library fails), and checks every target's layout and exports. The
-   release commit is the head of the `any-native.yml` run whose artifacts
-   are uploaded (`gh run view <run> --json headSha`). For a new tag,
+   ABI, version and modules it reports (a release verify that loads no
+   library fails), reads every library's Go build info (`go version -m`:
+   go.mod's any-sync-sdk, no replaced module), and checks every target's
+   layout and exports. The release commit is the head of the
+   `any-native.yml` run whose artifacts are uploaded
+   (`gh run view <run> --json headSha`). The release notes name that run,
+   the release commit, the ABI, the SHA256 of each archive and the runner
+   image version of each build job (its "Set up job" step). For a new tag,
    `git ls-remote --exit-code --tags origin refs/tags/native-any-v<version>`
-   must fail (no such tag); push the tag to the release commit, then
-   `gh release create native-any-v<version> --verify-tag <dir>/*`, with the
-   runner image version of each build job (its "Set up job" step) in the
-   notes; never `--clobber`.
+   must exit 2 (no such tag; another code is an error); push the tag to the
+   release commit, then `gh release create native-any-v<version>
+   --verify-tag --notes-file <notes> <dir>/*`; never `--clobber`.
    The one exception is a tag no published package's hook pins yet (check
    every published version's `_bundleVersion`), with the maintainer's
    approval, its three parts done back to back: the nine assets are replaced
    together with `gh release upload native-any-v<version> <dir>/* --clobber`
    (until the last one is up, the hook refuses a mixed set by checksum), the
-   release notes are edited to the new ABI, build, runner images and
-   checksums (`gh release edit`), and the tag is moved to the release commit
-   (`git tag -f`, then a force push of that tag; other clones need
-   `git fetch --force --tags`), so it names the source of the bytes it
+   release notes are rewritten as above (`gh release edit
+   native-any-v<version> --notes-file <notes>`), and the tag is moved to the
+   release commit (`git tag -f native-any-v<version> <release commit>`, then
+   `git push --force origin refs/tags/native-any-v<version>`; other clones
+   need `git fetch --force --tags`), so it names the source of the bytes it
    carries. The exception is spent once all three are done: a later change
    takes the next letter. native-any-v0.8.3's ABI 4 assets are replaced so,
    by ABI 5.
 3. Download the assets back into an empty directory and run the same
    `release.py verify <dir> <version> --hook <pins> --require-pins`, from
    the same tree (a release is verified from a tree whose `shim.go` says
-   `shimVersion = <version>`, not from a later `-dev` tree). Push the pin
-   commit right after. For a new tag, builds of the branch carry no library
-   from the release commit until then; for a replacement, they fail the
-   checksum from the upload until then. The pin commit's `release-layout`
-   run, which rebuilds every target and compares the pins, is the evidence
-   the bytes come from the source.
+   `shimVersion = <version>`, not from a later `-dev` tree). For a new tag,
+   push the pin commit right after: builds of the branch carry no library
+   from the release commit until then. Its `release-layout` run, which
+   rebuilds every target and compares the pins (a replacement ran it in
+   step 1), is the evidence the bytes come from the source; judged by
+   step 4's runner image rule.
 4. While the release's change is in review, keep `shimVersion` as released:
    once the pins are pushed, `release-layout` catches a Go change, and a Go
    change after the pins needs the next letter, never the same tag. The

@@ -689,8 +689,12 @@ final class FakeSdk implements AnySdk {
     });
   }
 
+  /// Calls of space_resolve_start, for tests.
+  int resolveStarts = 0;
+
   @override
   int spaceResolveStart(String spaceId) {
+    resolveStarts++;
     final d = _d;
     final s = d.known(spaceId);
     return _start(() {

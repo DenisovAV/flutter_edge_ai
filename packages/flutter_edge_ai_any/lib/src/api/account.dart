@@ -907,14 +907,22 @@ final class AnySyncAccount {
       // Before anything is deleted: a space whose manifests have not synced
       // fails here (not ready), not halfway.
       await sdk(ragManifestsJob(sid, location.indexName));
-      final failures = <String>[];
-      // By id: a later pass meets the same object again.
+      // By object id: a later pass meets the same object again, and an
+      // object deleted then is no longer not here or failed.
       final notHereIds = <String>{};
+      final failedIds = <String, String>{};
+      // Failures that are no object's (the pass limit, the manifests, the
+      // local files).
+      final failures = <String>[];
+      bool clean() =>
+          failedIds.isEmpty && failures.isEmpty && notHereIds.isEmpty;
       var deleted = 0;
       Future<void> delete(String id) async {
         try {
           await _sdk(deleteObjectJob(sid, id), spaceId: sid);
           deleted++;
+          notHereIds.remove(id);
+          failedIds.remove(id);
         } on AnySyncReadOnlyException {
           rethrow;
         } on AnySyncSuspendedException {
@@ -924,13 +932,16 @@ final class AnySyncAccount {
         } on AnySyncException catch (e) {
           final c = e.cause;
           if (c is AnyShimException && c.status == AnyShimStatus.deleted) {
-            return; // gone already (another device, or a concurrent call)
+            // Gone already (another device, or a concurrent call).
+            notHereIds.remove(id);
+            failedIds.remove(id);
+            return;
           }
           if (c is AnyShimException && c.status == AnyShimStatus.notFound) {
             notHereIds.add(id); // its tree is not on this device: not deleted
             return;
           }
-          failures.add('$id: ${e.message}');
+          failedIds[id] = '$id: ${e.message}';
         }
       }
 
@@ -946,6 +957,8 @@ final class AnySyncAccount {
               notHereIds.add(o['id']! as String);
               continue;
             }
+            // Its doc is here now: not "not here" any more.
+            notHereIds.remove(o['id']! as String);
             if (DocValue.parse(props['doc']).loc != location.indexName) {
               continue;
             }
@@ -987,7 +1000,7 @@ final class AnySyncAccount {
             break;
           }
         }
-        if (failures.isEmpty && notHereIds.isEmpty) {
+        if (clean()) {
           // Every document of the location this device knows is gone: the
           // manifests, then the local files. Otherwise both stay, so a later
           // call finds the location again. The manifests are listed now, not
@@ -1003,7 +1016,7 @@ final class AnySyncAccount {
               for (final m in (mans['manifests'] as List? ?? const []))
                 (m as Map)['id']! as String,
             ];
-            if (ids.isEmpty || failures.isNotEmpty || notHereIds.isNotEmpty) {
+            if (ids.isEmpty || !clean()) {
               break;
             }
             if (round == 5) {
@@ -1019,7 +1032,7 @@ final class AnySyncAccount {
           }
           // A manifest whose tree is not here (NOT_FOUND) was not deleted
           // either: the location is not gone, the local files stay.
-          if (failures.isEmpty && notHereIds.isEmpty) {
+          if (clean()) {
             try {
               deleteDirectory(_indexDir(location));
               complete = true;
@@ -1035,8 +1048,8 @@ final class AnySyncAccount {
         reachedPeer: reached,
         deleted: deleted,
         notHere: notHereIds.length,
-        failed: failures.length,
-        firstFailure: failures.isEmpty ? null : failures.first,
+        failed: failedIds.length + failures.length,
+        firstFailure: [...failedIds.values, ...failures].firstOrNull,
         complete: complete,
       );
     } finally {
@@ -1385,7 +1398,11 @@ final class AnySyncAccount {
     Future<void> run() async {
       Object? failure;
       try {
-        while (epoch == _epoch && _state == AnySyncAccountState.open) {
+        // Until it loads, while this native account runs and a location
+        // of the space is open (a failed open leaves none).
+        while (epoch == _epoch &&
+            _state == AnySyncAccountState.open &&
+            _cores.values.any((c) => c.location.spaceId == spaceId)) {
           final r = await _sdk(
             spaceResolveJob(spaceId, _spaceOpenWait.inMilliseconds),
             spaceId: spaceId,

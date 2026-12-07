@@ -1046,6 +1046,38 @@ void main() {
       await j.dispose();
     });
 
+    test('an object not here in one pass and deleted in a later one does not '
+        'keep the deletion incomplete', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      // Listed with its vectors, its doc not here yet.
+      final half = FakeObject('zzz-half', docRoot)
+        ..leaves['vecs'] = {'p': FakeVal(<String, Object?>{})};
+      s.objects[half.id] = half;
+      var first = true;
+      s.onTypePage = (_) {
+        if (!first) return;
+        first = false;
+        // Its doc arrives during the first pass.
+        half.scalars['doc'] = FakeVal(
+          jsonEncode({
+            'fmt': 1,
+            'loc': 'n',
+            'key': 'h',
+            'rev': 1,
+            'mod': 'text',
+            'content': 'H',
+            'meta': null,
+          }),
+        );
+      };
+      final r = await a.deleteLocation(loc);
+      expect((r.notHere, r.failed, r.complete), (0, 0, true));
+      expect(half.deleted, isTrue);
+    });
+
     test(
       'an open of the location while it is being deleted is refused',
       () async {

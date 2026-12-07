@@ -352,6 +352,12 @@ void main() {
       openVectors(a, AnySyncLocation(spaceId: s.id, indexName: 'n')),
       notReady(AnySyncNotReadyReason.loading),
     );
+    // The failed open leaves no load running in the background: no
+    // location of the space is open.
+    final sdk = w.runtimeOf('a').sdkImpl;
+    final starts = sdk.resolveStarts;
+    await Future<void>.delayed(const Duration(milliseconds: 1000));
+    expect(sdk.resolveStarts, starts);
     w.device('a').loading.remove(s.id);
     // The failed open's background load ends with no location of the
     // space open: nothing is watched for it.

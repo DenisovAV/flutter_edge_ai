@@ -15,8 +15,9 @@ String hostTarget() {
 }
 
 /// The skip reason for a library of another ABI. CI (any-native.yml) greps
-/// the Dart test log for its prefix, `libany_shim implements ABI`, and fails
-/// a run whose native suites skipped.
+/// the Dart test log for its prefix, `libany_shim implements ABI`, and for
+/// the "not built" reason's, `libany_shim is not built`, and fails a run
+/// whose native suites skipped: keep both prefixes.
 String abiMismatchSkipReason(int abi) =>
     'libany_shim implements ABI $abi, these bindings need '
     '$anyShimAbiVersion: run native/any_shim/build.sh ${hostTarget()}';

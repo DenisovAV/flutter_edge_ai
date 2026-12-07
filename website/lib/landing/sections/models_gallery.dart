@@ -126,7 +126,12 @@ class ModelsGallery extends StatelessComponent {
           ),
           p(classes: 'models-tune', [
             Component.text('Your own model: '),
-            a(href: 'https://litetune.dev', classes: 'models-lead-link', [Component.text('LiteTune')]),
+            a(
+              href: 'https://litetune.dev',
+              classes: 'models-lead-link',
+              attributes: const {'target': '_blank', 'rel': 'noopener'},
+              [Component.text('litetune')],
+            ),
             Component.text(
               ' fine-tunes Gemma, Qwen and other small models on your data and writes the '
               '.litertlm file or ONNX folder these engines load.',

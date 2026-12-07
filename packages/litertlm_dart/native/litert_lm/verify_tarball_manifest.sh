@@ -741,7 +741,16 @@ for new in "$DIST_DIR"/litertlm-nvidia-*.tar.gz; do
     nvidia_fail=1
   fi
 done
-[[ $nvidia_seen -eq 1 ]] || echo "  [skip] no litertlm-nvidia-*.tar.gz in $DIST_DIR"
+# Every release from native-v0.21.0-dev.20261205-a carries both: the hook
+# pins one per target (nvidiaLiteRtArchives), and a missing asset fails every
+# nvidia_npu build of that target at download.
+for plat in linux_x86_64 windows_x86_64; do
+  if [[ ! -e "$DIST_DIR/litertlm-nvidia-$plat.tar.gz" ]]; then
+    echo "  [FAIL] litertlm-nvidia-$plat.tar.gz is not in $DIST_DIR — the hook"
+    echo "         pins it for nvidia_npu builds of $plat."
+    nvidia_fail=1
+  fi
+done
 if [[ $nvidia_fail -eq 1 ]]; then
   echo
   echo "❌ NVIDIA ASSET CHECK FAILED — the [FAIL] lines above say what."

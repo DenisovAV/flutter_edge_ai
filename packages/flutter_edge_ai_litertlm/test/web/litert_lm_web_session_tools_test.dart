@@ -13,6 +13,7 @@ import 'dart:js_interop_unsafe';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 
 import 'web_session_fixture.dart';
 
@@ -60,6 +61,29 @@ void main() {
       expect(sent, contains('<tool_response>'));
       expect(sent, contains('multiply'));
       expect(sent, isNot(contains('"role":"tool"')));
+    });
+  }
+
+  for (final modelType in [ModelType.gemma4, ModelType.functionGemma]) {
+    test('$modelType: a tool response without toolName is refused before '
+        'anything is staged', () async {
+      final stub = _stubConversation();
+      final session = webSessionOver(
+        stub.conversation,
+        modelType: modelType,
+        tools: [lm.Tool(name: 'multiply')],
+      );
+      await expectLater(
+        session.addQueryChunk(
+          const Message(text: '{"result": 7}', type: MessageType.toolResponse),
+        ),
+        throwsArgumentError,
+      );
+      await session.addQueryChunk(const Message(text: 'hi', isUser: true));
+      await session.getResponse();
+      final sent = jsonEncode(stub.sent.single.dartify());
+      expect(sent, contains('hi'));
+      expect(sent, isNot(contains('result')));
     });
   }
 }

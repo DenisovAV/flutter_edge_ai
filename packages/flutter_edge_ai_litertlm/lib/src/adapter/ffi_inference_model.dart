@@ -32,6 +32,7 @@ import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 import '../litertlm_decision_section.dart';
 import '../option_scoring_self_check.dart';
 import '../reported_engine_turn.dart';
+import 'chat_request.dart';
 import 'runtime_log_binding.dart';
 import 'turn_errors.dart';
 
@@ -675,25 +676,11 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
   /// them.
   @override
   ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
-      ResolvedChatRequest(
-        modelType: request.modelType ?? modelType,
-        supportImage: request.supportImage ?? supportImage,
-        supportAudio: request.supportAudio ?? supportAudio,
-        supportsFunctionCalls: request.supportsFunctionCalls ?? false,
-        tools: request.tools,
-        maxFunctionBufferLength:
-            request.maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,
-        temperature: request.temperature,
-        randomSeed: request.randomSeed,
-        topK: request.topK,
-        topP: request.topP,
-        tokenBuffer: request.tokenBuffer,
-        loraPath: request.loraPath,
-        enableThinking: request.enableThinking,
-        toolChoice: request.toolChoice,
-        systemInstruction: request.systemInstruction,
-        maxOutputTokens: request.maxOutputTokens,
-        responseFormat: request.responseFormat,
+      resolveLiteRtLmChatRequest(
+        request,
+        modelType: modelType,
+        supportImage: supportImage,
+        supportAudio: supportAudio,
       );
 
   @override
@@ -978,22 +965,26 @@ class FfiInferenceModelSession extends InferenceModelSession
       type: modelType,
       fileType: fileType,
     );
+    // Checked before anything is staged, so a refused message leaves the
+    // next turn unchanged.
+    final toolResponseName =
+        _nativeTools &&
+            declaresTools &&
+            message.type == MessageType.toolResponse
+        ? (message.toolName ??
+              (throw ArgumentError.value(
+                message,
+                'message',
+                'A tool response needs toolName: the runtime formats the result '
+                    'as response:NAME{...}, and without a name it answers no '
+                    'call',
+              )))
+        : null;
     _queryBuffer.write(prompt);
 
-    if (_nativeTools &&
-        declaresTools &&
-        message.type == MessageType.toolResponse) {
-      final name = message.toolName;
-      if (name == null) {
-        throw ArgumentError.value(
-          message,
-          'message',
-          'A tool response needs toolName: the runtime formats the result as '
-              'response:NAME{...}, and without a name it answers no call',
-        );
-      }
+    if (toolResponseName != null) {
       _pendingToolResponses.add((
-        name: name,
+        name: toolResponseName,
         response: SdkResponseParser.toolResponsePayload(message.text),
       ));
     } else if (prompt.isNotEmpty || message.hasImage || message.hasAudio) {

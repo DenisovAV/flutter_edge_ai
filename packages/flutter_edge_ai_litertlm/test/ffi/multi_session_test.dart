@@ -199,6 +199,30 @@ void main() {
     );
 
     for (final modelType in [ModelType.functionGemma, ModelType.gemma4]) {
+      test('$modelType: a tool response without toolName is refused before '
+          'anything is staged', () async {
+        final handle = _FakeConversationHandle(['ok']);
+        final session = nativeToolSession(handle, modelType: modelType);
+
+        await expectLater(
+          session.addQueryChunk(
+            const Message(
+              text: '{"result": 7}',
+              type: MessageType.toolResponse,
+            ),
+          ),
+          throwsArgumentError,
+        );
+        await session.addQueryChunk(const Message(text: 'hi', isUser: true));
+        await session.getResponse();
+
+        final sent = [...handle.sentTexts, ...handle.sentMessages].join();
+        expect(sent, contains('hi'));
+        expect(sent, isNot(contains('result')));
+      });
+    }
+
+    for (final modelType in [ModelType.functionGemma, ModelType.gemma4]) {
       test(
         '$modelType: a turn of tool results goes back as one role-tool message',
         () async {

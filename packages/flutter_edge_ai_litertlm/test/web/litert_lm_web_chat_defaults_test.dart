@@ -56,23 +56,33 @@ JSObject _conversation() => JSObject()
   ..['clone'] = (() => Future.value(JSObject()).toJS).toJS
   ..['delete'] = (() => Future<void>.value().toJS).toJS;
 
-/// A model over a stub runtime, loaded with both encoders.
-LiteRtLmWebInferenceModel _model() {
+/// A model over a stub runtime, loaded with both encoders as 0.20.0 places
+/// them (vision on the GPU, audio on the CPU); [options] collects each
+/// conversation's create options.
+LiteRtLmWebInferenceModel _model([List<Object?>? options]) {
   final engine = JSObject()
     ..['settings'] = {
       'backend': 3,
+      'visionBackend': 3,
+      'audioBackend': 2,
       'mainExecutorSettings': {'maxNumTokens': 4096},
     }.jsify()
-    ..['createConversation'] = ((JSAny? options) => Future<JSObject>.value(
-      _conversation(),
-    ).toJS).toJS
+    ..['createConversation'] = ((JSAny? o) {
+      options?.add(o.dartify());
+      return Future<JSObject>.value(_conversation()).toJS;
+    }).toJS
     ..['delete'] = (() => Future<void>.value().toJS).toJS;
   globalContext['litertLmReady'] = Future<void>.value().toJS;
   globalContext['litertLm'] = JSObject()
     ..['Engine'] = _engineConstructor(engine)
     ..['Backend'] = {'GPU_ARTISAN': 1, 'CPU': 2, 'GPU': 3}.jsify();
   final model = LiteRtLmWebInferenceModel(
-    createEngine: () => createLiteRtLmWebEngine(_Resolver(), maxTokens: 1024),
+    createEngine: () => createLiteRtLmWebEngine(
+      _Resolver(),
+      maxTokens: 1024,
+      supportImage: true,
+      supportAudio: true,
+    ),
     maxTokens: 1024,
     modelType: ModelType.gemma4,
     supportImage: true,
@@ -114,6 +124,7 @@ void main() {
     final model = _model();
     // ignore: deprecated_member_use
     final chat = await model.createChat();
+    addTearDown(chat.close);
     expect(chat.supportImage, isTrue);
     expect(chat.supportAudio, isTrue);
     expect(chat.modelType, ModelType.gemma4);
@@ -126,7 +137,21 @@ void main() {
       supportImage: false,
       supportAudio: false,
     );
+    addTearDown(plain.close);
     expect(plain.supportImage, isFalse);
     expect((plain.session as LiteRtLmWebSession).supportAudio, isFalse);
+  });
+
+  test('a Gemma 4 openChat with tools leaves them to the runtime: no tools '
+      'prompt from core, the conversation declares them', () async {
+    final options = <Object?>[];
+    final chat = await _model(options).openChat(
+      tools: const [Tool(name: 'get_weather', description: 'The weather')],
+      supportsFunctionCalls: true,
+    );
+    addTearDown(chat.close);
+    expect(chat.runtimeInjectsToolDeclarations, isTrue);
+    final preface = (options.single! as Map)['preface'] as Map;
+    expect(preface['tools'], hasLength(1));
   });
 }

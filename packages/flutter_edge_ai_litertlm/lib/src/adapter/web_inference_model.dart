@@ -26,6 +26,7 @@ import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 import 'package:mutex/mutex.dart';
 
 import '../reported_engine_turn.dart';
+import 'chat_request.dart';
 import 'core_hints.dart';
 import 'turn_errors.dart';
 import 'user_message.dart';
@@ -211,25 +212,11 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
   /// them and as natively.
   @override
   ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
-      ResolvedChatRequest(
-        modelType: request.modelType ?? modelType,
-        supportImage: request.supportImage ?? supportImage,
-        supportAudio: request.supportAudio ?? supportAudio,
-        supportsFunctionCalls: request.supportsFunctionCalls ?? false,
-        tools: request.tools,
-        maxFunctionBufferLength:
-            request.maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,
-        temperature: request.temperature,
-        randomSeed: request.randomSeed,
-        topK: request.topK,
-        topP: request.topP,
-        tokenBuffer: request.tokenBuffer,
-        loraPath: request.loraPath,
-        enableThinking: request.enableThinking,
-        toolChoice: request.toolChoice,
-        systemInstruction: request.systemInstruction,
-        maxOutputTokens: request.maxOutputTokens,
-        responseFormat: request.responseFormat,
+      resolveLiteRtLmChatRequest(
+        request,
+        modelType: modelType,
+        supportImage: supportImage,
+        supportAudio: supportAudio,
       );
 
   /// Core's legacy [createChat], with its [toolChoice] reaching the session
@@ -694,7 +681,7 @@ class LiteRtLmWebSession extends InferenceModelSession
   }
 
   /// The error for an image or audio message a session cannot send: its
-  /// engine loaded no such encoder. Dropping the bytes instead would let the
+  /// engine loaded no such encoder, or the session was opened without it. Dropping the bytes instead would let the
   /// model answer about media it never received.
   static UnsupportedError _unsupportedMedia(Message message) {
     final kinds = [
@@ -702,9 +689,9 @@ class LiteRtLmWebSession extends InferenceModelSession
       if (message.hasAudio) 'audio',
     ].join(' and ');
     return UnsupportedError(
-      'This web .litertlm model was loaded without $kinds input: load it with '
+      'This web .litertlm session takes no $kinds input: load the model with '
       '${[if (message.hasImage) 'supportImage: true', if (message.hasAudio) 'supportAudio: true'].join(' and ')} '
-      'to send it.',
+      'and do not set it to false on openChat, createChat or openSession.',
     );
   }
 
@@ -722,21 +709,25 @@ class LiteRtLmWebSession extends InferenceModelSession
       type: modelType,
       fileType: fileType,
     );
+    // Checked before anything is staged, so a refused message leaves the
+    // next turn unchanged.
+    final toolResponseName =
+        _nativeTools &&
+            declaresTools &&
+            message.type == MessageType.toolResponse
+        ? (message.toolName ??
+              (throw ArgumentError.value(
+                message,
+                'message',
+                'A tool response needs toolName: the runtime formats the result '
+                    'as response:NAME{...}, and without a name it answers no '
+                    'call',
+              )))
+        : null;
     _queryBuffer.write(prompt);
-    if (_nativeTools &&
-        declaresTools &&
-        message.type == MessageType.toolResponse) {
-      final name = message.toolName;
-      if (name == null) {
-        throw ArgumentError.value(
-          message,
-          'message',
-          'A tool response needs toolName: the runtime formats the result as '
-              'response:NAME{...}, and without a name it answers no call',
-        );
-      }
+    if (toolResponseName != null) {
       _pendingToolResponses.add((
-        name: name,
+        name: toolResponseName,
         response: SdkResponseParser.toolResponsePayload(message.text),
       ));
     } else if (prompt.isNotEmpty || message.hasImage || message.hasAudio) {

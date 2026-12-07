@@ -8,7 +8,7 @@ description: Use when adding litertlm_dart to a Flutter app or a plain Dart prog
 ## Rules
 
 1. Import `package:litertlm_dart/litertlm_dart.dart` only.
-2. This is the pre-release `0.21.0-dev.20261205` (LiteRT-LM main `20a7fbbf`). Depend on it exactly (`litertlm_dart: 0.21.0-dev.20261205`): pub never picks a pre-release for `^0.20.1+1`, and the next pre-release or 0.21.0 may change the Dart API. Production stays on `^0.20.1+1`.
+2. This is the pre-release `0.21.0-dev.20261205.1` (LiteRT-LM main `20a7fbbf`). Depend on it exactly (`litertlm_dart: 0.21.0-dev.20261205.1`): pub never picks a pre-release for `^0.20.1+1`, and the next pre-release or 0.21.0 may change the Dart API. Production stays on `^0.20.1+1`.
 3. The build hook downloads and bundles the native libraries for the target: nothing to install by hand on any platform, and no define for the CPU and the GPU except GPU_ARTISAN bundles (`*-gpu.litertlm`, `gpu_artisan: true`).
 4. Build options go under `hooks: user_defines: litertlm_dart:` in the pubspec of the app or program you build — the workspace root's if it is a workspace member.
 5. One `libLiteRtLm` per app: another package that bundles its own through a build hook leaves which build runs undefined.
@@ -18,12 +18,12 @@ description: Use when adding litertlm_dart to a Flutter app or a plain Dart prog
 
 ```yaml
 dependencies:
-  litertlm_dart: 0.21.0-dev.20261205
+  litertlm_dart: 0.21.0-dev.20261205.1
 ```
 
 | Release | Runs |
 |---|---|
-| Native | LiteRT-LM main `20a7fbbf` (C API 1.2), the package's own build `native-v0.21.0-dev.20261205` |
+| Native | LiteRT-LM main `20a7fbbf` (C API 1.2), the package's own build `native-v0.21.0-dev.20261205-a` |
 | Web | `@litert-lm/core` 0.20.0 (see litertlm-dart-web; Qwen4 and the new NPU vendors are native only) |
 
 The package version is the upstream LiteRT-LM version it is built from: `0.20.1`, then `0.20.1+1`, `0.20.1+2`; a pre-release on upstream's main branch carries the nightly's date (`0.21.0-dev.20261205`). Within one released line the Dart API stays compatible.

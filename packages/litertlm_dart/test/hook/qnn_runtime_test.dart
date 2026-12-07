@@ -333,6 +333,7 @@ void main() {
         // is built against the QAIRT 2.52.0.261104 SDK (LITERT_QAIRT_SDK), the
         // release of the Maven 2.52.0 runtime the hook fetches.
         '0.21.0-dev.20261205': '2.52.0',
+        '0.21.0-dev.20261205-a': '2.52.0',
       };
       const bundle = liteRtLmNativeVersion;
       expect(

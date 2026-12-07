@@ -11,7 +11,7 @@ description: "LiteRT-LM in pure Dart for Flutter apps and plain Dart programs (C
 # upstream version change (and EmbeddingEngineConfig.cacheDir became String?
 # in 0.19.1+2).
 # 0.21.0-dev.20261205 is a pre-release on LiteRT-LM main, outside that line.
-version: 0.21.0-dev.20261205
+version: 0.21.0-dev.20261205.1
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/litertlm_dart
 topics: [litert, llm, ffi, on-device, gemma]

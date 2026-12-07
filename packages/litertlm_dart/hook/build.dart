@@ -176,6 +176,15 @@ final _litertlmBundle = _NativeBundle(
   // from native-v0.20.0 there is no macOS companion, and nothing is put
   // there.
   useFlatLayout: true,
+  // 0.21.0-dev.20261205-a: 0.21.0-dev.20261205 with the Linux x64 and
+  // Windows x64 archives changed alone: each adds LiteRT's NVIDIA
+  // TensorRT-RTX dispatch and compiler plugin (LiteRtNvidiaDispatch,
+  // LiteRtNvidiaCompiler; Apache-2.0), built from the LiteRT a5d835ce pin in
+  // the LiteRT-LM 20a7fbbf tree (CI run 47759249449), bundled only with
+  // nvidia_npu. NVIDIA's own runtime is never in an archive: the app's build
+  // fetches it (nvidia_runtime.dart). Every other file, and the five other
+  // archives, are byte-identical to 0.21.0-dev.20261205.
+  //
   // 0.21.0-dev.20261205: a pre-release from LiteRT-LM main 20a7fbbf (the
   // 0.21.0-nightly.20261205 tree; LiteRT a5d835ce, ML Drift e818dd26, C API
   // 1.2), all seven archives rebuilt (Linux and Windows: CI run 47759251553;
@@ -371,11 +380,11 @@ final _litertlmBundle = _NativeBundle(
   // while debugging a mismatch (#316).
   checksums: {
     'litertlm-linux_x86_64.tar.gz':
-        'c36e494ef946ceb8e8ca790f393c59aeccc8f88a1d1c6c948612a41902d67286',
+        'e654416a8e82fe9efeded8fe4ab397dab02caee25bba60cdc3389f0448564a15',
     'litertlm-linux_arm64.tar.gz':
         '1f86cb753a15add54440047271bb18239bcce2313695c62cce84e37502d3b739',
     'litertlm-windows_x86_64.tar.gz':
-        '5296c98e42874095216e87fe327b3d0ea8c815fd09339da84f0eb6ce221923e1',
+        '13f89f2ced6f36294827eb142404bae7f9203395a08f998e7d033f2197f2c744',
     'litertlm-macos_arm64.tar.gz':
         'ce05e1981351b903f4f3641a3b2000c06c805372bc0eca5f5b5207caa669da5f',
     'litertlm-ios_arm64.tar.gz':

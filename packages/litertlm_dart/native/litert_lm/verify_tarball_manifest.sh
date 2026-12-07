@@ -1039,6 +1039,16 @@ for path in dlls:
 
 clean = len(dlls) - len(crt)
 print(f"    {len(dlls)} DLL(s): {clean} import no C++ runtime, {len(crt)} do")
+# What an app gets without an opt-in define: NVIDIA's LiteRT dispatch and
+# compiler plugin are bundled only with nvidia_npu (they cannot load without
+# NVIDIA's runtime, which that define fetches), so the docs' split counts the
+# bundle without them. Rules 1-3 still check every DLL in the tarball.
+OPT_IN = {"litertnvidiadispatch.dll", "litertnvidiacompiler.dll"}
+base_dlls = [p for p in dlls if os.path.basename(p).lower() not in OPT_IN]
+base_clean = len(base_dlls) - len([n for n in crt
+                                   if os.path.basename(n).lower() not in OPT_IN])
+print(f"    without the opt-in NVIDIA DLLs: {len(base_dlls)}, {base_clean} import"
+      " no C++ runtime")
 
 # 1. The libraries we build must carry their own runtime: LiteRtLm.dll, and
 #    from v0.20.0 libLiteRt.dll (and its LiteRt.dll copy) and the WebGPU
@@ -1103,10 +1113,10 @@ for rel in DOCS:
               " pass vacuously for it")
         fail = True
     for m in hits:
-        if (int(m.group(1)), int(m.group(2))) != (clean, len(dlls)):
+        if (int(m.group(1)), int(m.group(2))) != (base_clean, len(base_dlls)):
             line = text[:m.start()].count("\n") + 1
             print(f'  [FAIL] {rel}:{line} says "{m.group(0)}";'
-                  f" measured {clean} of {len(dlls)}")
+                  f" measured {base_clean} of {len(base_dlls)}")
             fail = True
     for sentence in re.split(r"(?<=[.!?])\s+|\n\n", text):
         if not re.search(r"redistributable", sentence, re.I):

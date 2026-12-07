@@ -1,6 +1,6 @@
 # litertlm_dart
 
-> **Pre-release.** `0.21.0-dev.20261205` is built from LiteRT-LM's main branch
+> **Pre-release.** `0.21.0-dev.20261205.1` is built from LiteRT-LM's main branch
 > (commit `20a7fbbf`, the tree of upstream's `0.21.0-nightly.20261205`), not
 > from a LiteRT-LM release. Use `0.20.1` for production; this version exists
 > to try LiteRT-LM 0.21's features (Qwen4, the Apple Core AI and NVIDIA
@@ -40,7 +40,7 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: 0.21.0-dev.20261205
+  litertlm_dart: 0.21.0-dev.20261205.1
 ```
 
 A pre-release is pinned exactly: pub never picks it for `^0.20.1+1`, and the
@@ -57,7 +57,7 @@ This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM main `20a7fbbf` (C API 1.2), our build `native-v0.21.0-dev.20261205` |
+| Native | LiteRT-LM main `20a7fbbf` (C API 1.2), our build `native-v0.21.0-dev.20261205-a` |
 | Web | `@litert-lm/core` 0.20.0 (Qwen4 and the new NPU vendors are native only) |
 
 The build hook downloads our patched LiteRT-LM build (the `native-v*`

@@ -56,9 +56,11 @@ class VoiceSession {
   /// `chat.tools` after construction re-enters the unsupported state without
   /// this constructor catching it again.
   ///
-  /// A chat created with `supportAudio: true` also serves [runAudioTurn]: the
-  /// recording goes to the chat as a WAV (16 kHz mono 16-bit PCM), with no
-  /// speech-to-text. Without `supportAudio`, [runAudioTurn] throws.
+  /// A chat that takes audio (`chat.supportAudio`: opened with
+  /// `supportAudio: true` on a model loaded with its audio encoder) also
+  /// serves [runAudioTurn]: the recording goes to the chat as a WAV (16 kHz
+  /// mono 16-bit PCM), with no speech-to-text. Otherwise [runAudioTurn]
+  /// throws.
   factory VoiceSession.fromChat({
     required SpeechRecognizer recognizer,
     required InferenceChat chat,
@@ -249,8 +251,9 @@ class VoiceSession {
     if (respondToAudio == null) {
       throw StateError(
         'VoiceSession.runAudioTurn needs a responder with respondToAudio. '
-        'For VoiceSession.fromChat, create the chat with supportAudio: true, '
-        'on a model that hears audio.',
+        'For VoiceSession.fromChat, the chat must take audio '
+        '(chat.supportAudio): open it with supportAudio: true on a model '
+        'loaded with its audio encoder (getActiveModel(supportAudio: true)).',
       );
     }
     return _startTurn('runAudioTurn', pcm16kMono, respondToAudio);

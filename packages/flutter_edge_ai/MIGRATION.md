@@ -3,14 +3,19 @@
 ## flutter_edge_ai (next minor): a chat reports the media its session takes
 
 **`InferenceChat.supportImage`, `supportAudio` and `supportsImages` report
-what the chat's session takes**, not only what the chat was opened with. The
-engine decides it in `resolveChatRequest`, for `openChat` and the legacy
-`createChat` alike. A chat opened with `supportImage: true` on a `.litertlm`
-model loaded without its vision encoder (or from a bundle that has none) now
-reads `false`; a MediaPipe web chat reads the model's own flags, which are
-what its session goes by. Code that shows an image or audio control from these
-flags shows it only where a message with that medium is taken; code that
-needs what it asked for should keep its own copy.
+what the chat's session takes**, not only what the chat was opened with. A
+chat opened with `supportImage: true` on a `.litertlm` model loaded without
+its vision encoder (or from a bundle that has none) now reads `false`; a
+MediaPipe web chat reads the model's own flags, which are what its session
+goes by, even when it was opened with `false`. Code that shows an image or
+audio control from these flags shows it only where a message with that
+medium is taken; code that needs what it asked for should keep its own copy.
+
+**Engine authors:** the image and audio support your `resolveChatRequest`
+returns are what the chat reports and what its session is opened with. Core's
+legacy `createChat` now calls it too, with its own arguments, and reads only
+those two fields from it. An engine that overrides `createChat` sets the
+chat's flags itself and should apply the same rule.
 
 ## flutter_edge_ai (next minor): nullable `EmbedderVariant.maxInputTokens`
 

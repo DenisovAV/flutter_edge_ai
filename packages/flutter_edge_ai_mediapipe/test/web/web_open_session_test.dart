@@ -14,6 +14,7 @@ import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai_mediapipe/src/web/web_model_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_media_pipe.dart';
@@ -323,6 +324,8 @@ void main() {
     // with, and the chat says so.
     expect(off.supportImage, isTrue);
     expect(off.supportAudio, isTrue);
+    // What the session itself takes.
+    expect((off.session as WebModelSession).supportImage, isTrue);
     await own.close();
     await off.close();
     await model.close();
@@ -336,6 +339,7 @@ void main() {
     expect(opened.supportImage, isFalse);
     expect(opened.supportAudio, isFalse);
     expect(opened.supportsImages, isFalse);
+    expect((opened.session as WebModelSession).supportImage, isFalse);
     final legacy = await model.createChat(
       supportImage: true,
       supportAudio: true,

@@ -38,11 +38,15 @@ class InferenceChat {
   final int maxTokens;
   final int tokenBuffer;
 
-  /// Whether this chat's session takes images, audio: what the chat was
-  /// opened with, as far as the engine's session accepts it (a `.litertlm`
-  /// model loaded without that encoder takes none, whatever the chat asked
-  /// for). The engine decides it ([InferenceModel.resolveChatRequest]).
+  /// Whether this chat's session takes images. A chat opened by a model
+  /// (`openChat`, `createChat`) reports what the engine resolves for it
+  /// ([InferenceModel.resolveChatRequest]), which can differ from what was
+  /// asked: a `.litertlm` model loaded without its vision encoder takes none
+  /// whatever was asked, and a MediaPipe web session follows the model's own
+  /// flags. A chat constructed directly reports what it was given.
   final bool supportImage;
+
+  /// Whether this chat's session takes audio, as [supportImage] for images.
   final bool supportAudio;
   final bool supportsFunctionCalls;
   final int maxFunctionBufferLength;
@@ -2057,7 +2061,7 @@ class InferenceChat {
     }
   }
 
-  /// [supportImage].
+  /// Same as [supportImage].
   bool get supportsImages => supportImage;
 
   int get imageMessageCount => fullHistory.where((msg) => msg.hasImage).length;

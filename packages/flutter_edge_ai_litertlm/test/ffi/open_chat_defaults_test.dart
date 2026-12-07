@@ -49,6 +49,12 @@ void main() {
     expect(model.sessions, [same(chat.session)]);
     await chat.close();
     expect(model.sessions, isEmpty);
+    // The legacy lane reports what its session takes too.
+    // ignore: deprecated_member_use
+    final legacy = await model.createChat(supportImage: true);
+    addTearDown(legacy.close);
+    expect(legacy.supportImage, isTrue);
+    expect(legacy.supportAudio, isTrue);
   });
 
   test('openChat keeps what the caller set', () async {

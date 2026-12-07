@@ -231,9 +231,10 @@ class AgentLoop {
           throw ArgumentError.value(
             chat,
             'chat',
-            'AgentLoop.run(imageBytes:) requires a chat created with '
-                'supportImage: true, backed by a multimodal model. Without it '
-                'the engine refuses the image or drops it.',
+            'AgentLoop.run(imageBytes:) requires a chat that takes images '
+                '(chat.supportsImages): opened with supportImage: true on a '
+                'model loaded with its vision encoder. Without it the engine '
+                'refuses the image or drops it.',
           );
         }
         if (imageBytes.isEmpty) {
@@ -249,9 +250,10 @@ class AgentLoop {
           throw ArgumentError.value(
             chat,
             'chat',
-            'AgentLoop.run(audioBytes:) requires a chat created with '
-                'supportAudio: true, backed by a model with an audio encoder. '
-                'Without it the engine refuses the audio or drops it.',
+            'AgentLoop.run(audioBytes:) requires a chat that takes audio '
+                '(chat.supportAudio): opened with supportAudio: true on a '
+                'model loaded with its audio encoder. Without it the engine '
+                'refuses the audio or drops it.',
           );
         }
         if (audioBytes.isEmpty) {

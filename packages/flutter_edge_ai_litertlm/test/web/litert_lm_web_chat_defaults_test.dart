@@ -201,5 +201,6 @@ void main() {
       throwsUnsupportedError,
     );
     expect(chat.supportsImages, isFalse);
+    expect(chat.supportAudio, isFalse);
   });
 }

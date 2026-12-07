@@ -600,9 +600,28 @@ abstract class InferenceModel {
     String? systemInstruction,
     int? maxOutputTokens, // Cap GENERATED tokens (see createSession)
   }) async {
-    // The chat reports the media its session takes, by the engine's rule.
+    // The chat and its session take the media the engine resolves, as on
+    // openChat; the rest of the legacy lane keeps its own defaults, so only
+    // the two media fields are read from the resolved request.
     final media = resolveChatRequest(
-      ChatRequest(supportImage: supportImage, supportAudio: supportAudio),
+      ChatRequest(
+        temperature: temperature,
+        randomSeed: randomSeed,
+        topK: topK,
+        topP: topP,
+        tokenBuffer: tokenBuffer,
+        loraPath: loraPath,
+        supportImage: supportImage,
+        supportAudio: supportAudio,
+        tools: tools,
+        supportsFunctionCalls: supportsFunctionCalls,
+        enableThinking: enableThinking,
+        modelType: modelType,
+        toolChoice: toolChoice,
+        maxFunctionBufferLength: maxFunctionBufferLength,
+        systemInstruction: systemInstruction,
+        maxOutputTokens: maxOutputTokens,
+      ),
     );
     chat = InferenceChat(
       sessionCreator: () => createSession(
@@ -611,8 +630,8 @@ abstract class InferenceModel {
         topK: topK,
         topP: topP,
         loraPath: loraPath,
-        enableVisionModality: supportImage ?? false,
-        enableAudioModality: supportAudio ?? false,
+        enableVisionModality: media.supportImage,
+        enableAudioModality: media.supportAudio,
         systemInstruction: systemInstruction,
         enableThinking: enableThinking,
         // Load-bearing, and it was missing: for a format whose
@@ -663,7 +682,8 @@ abstract class InferenceModel {
   /// [supportImage] / [supportAudio] ask for images, audio; the chat's own
   /// [InferenceChat.supportImage] / [InferenceChat.supportAudio] report what
   /// its session takes, which the engine decides in [resolveChatRequest]
-  /// (false on a model loaded without that encoder, whatever was asked).
+  /// (on a `.litertlm` model, for one, false where the model loaded no such
+  /// encoder, whatever was asked).
   ///
   /// [responseFormat] — what every reply must be, as on [openSession]: every
   /// session of the chat, its rebuilt ones too, is opened with it. A reply
@@ -781,6 +801,11 @@ abstract class InferenceModel {
   /// rules; throw [ArgumentError] for a request it cannot serve. Default:
   /// core's rules (modelType [ModelType.gemmaIt], no image or audio,
   /// supportsFunctionCalls false, [defaultMaxFunctionBufferLength]).
+  ///
+  /// The resolved image and audio support are what the chat and its session
+  /// take: [InferenceChat.supportImage] / [InferenceChat.supportAudio]
+  /// report them. Core's legacy [createChat] calls this too, with its own
+  /// arguments, and reads only those two.
   @protected
   ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
       resolveChatRequestDefaults(request);

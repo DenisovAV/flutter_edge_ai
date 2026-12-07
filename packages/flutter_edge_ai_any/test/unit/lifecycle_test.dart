@@ -278,7 +278,15 @@ void main() {
       t.i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y'),
       throwsA(isA<AnySyncException>()),
     );
+    expect(t.d.watched, isEmpty);
+    // The load is tried again: once it succeeds the space is watched and
+    // the follower recovers.
     t.d.loadFailures.clear();
+    await eventually(() => t.d.watched.contains(t.loc.spaceId), 'watched');
+    await eventually(
+      () => t.events.isNotEmpty && t.events.last.error == null,
+      'the follower recovered',
+    );
     await t.sub.cancel();
     await t.i.dispose();
     await t.a.close();

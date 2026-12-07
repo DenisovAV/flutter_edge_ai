@@ -1086,7 +1086,8 @@ final class AnySyncAccount {
   /// [AnySyncNotReadyException] with [AnySyncNotReadyReason.loading] until
   /// it ends, and its follower and change watch start when it does. A load
   /// that fails does not fail the resume: it is reported on
-  /// [followerEvents], and the location's calls report it. A [suspend] or
+  /// [followerEvents] and by the location's calls, and tried again with
+  /// backoff while the location is open. A [suspend] or
   /// [close] does not queue behind these loads (a suspend's native close
   /// still gives a load in flight at most 25 s, then ends it); resume then
   /// returns the state it left.
@@ -1386,9 +1387,10 @@ final class AnySyncAccount {
   bool _spaceLoading(String spaceId) => _spaceLoads[spaceId]?.epoch == _epoch;
 
   /// Loads [spaceId] in the background until it is loaded, in this native
-  /// account (a suspend or close ends it); then watches it and wakes its
-  /// followers. A failed load is reported once on its followers (their
-  /// calls report it again). Never fails.
+  /// account (a suspend or close ends it) while a location of it is open;
+  /// then watches it and wakes its followers. A failed load is reported on
+  /// its followers (their calls report it too) and tried again with
+  /// backoff. Never fails.
   Future<void> _loadSpace(String spaceId) {
     final epoch = _epoch;
     final running = _spaceLoads[spaceId];
@@ -1396,40 +1398,46 @@ final class AnySyncAccount {
     if (_state != AnySyncAccountState.open) return Future<void>.value();
     ({int epoch, Future<void> done})? entry;
     Future<void> run() async {
-      Object? failure;
+      bool here() =>
+          epoch == _epoch &&
+          _state == AnySyncAccountState.open &&
+          _cores.values.any((c) => c.location.spaceId == spaceId);
+      var loaded = false;
+      var failures = 0;
       try {
         // Until it loads, while this native account runs and a location
-        // of the space is open (a failed open leaves none).
-        while (epoch == _epoch &&
-            _state == AnySyncAccountState.open &&
-            _cores.values.any((c) => c.location.spaceId == spaceId)) {
-          final r = await _sdk(
-            spaceResolveJob(spaceId, _spaceOpenWait.inMilliseconds),
-            spaceId: spaceId,
-          );
-          if (r != 'loading') break;
+        // of the space is open (a failed open leaves none). A failed load
+        // is reported on the space's followers and tried again with
+        // backoff: the shim drops a failed load, so a later one can work.
+        while (here()) {
+          try {
+            final r = await _sdk(
+              spaceResolveJob(spaceId, _spaceOpenWait.inMilliseconds),
+              spaceId: spaceId,
+            );
+            if (r != 'loading') {
+              loaded = true;
+              break;
+            }
+          } on Object catch (e) {
+            if (!here()) break;
+            for (final c in _cores.values) {
+              if (c.location.spaceId == spaceId) {
+                c._recordError('loading the space failed: $e');
+              }
+            }
+            await Future<void>.delayed(_backoff(++failures));
+          }
         }
-      } on Object catch (e) {
-        failure = e;
       } finally {
         if (identical(_spaceLoads[spaceId], entry)) {
           _spaceLoads.remove(spaceId);
         }
       }
-      if (epoch != _epoch || _state != AnySyncAccountState.open) return;
-      final cores = [
-        for (final c in _cores.values)
-          if (c.location.spaceId == spaceId) c,
-      ];
-      if (failure != null) {
-        for (final c in cores) {
-          c._recordError('loading the space failed: $failure');
-        }
-        return;
-      }
+      if (!loaded || !here()) return;
       _watch(spaceId);
-      for (final c in cores) {
-        c.onChange();
+      for (final c in _cores.values) {
+        if (c.location.spaceId == spaceId) c.onChange();
       }
     }
 

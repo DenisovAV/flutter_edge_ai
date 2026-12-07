@@ -149,7 +149,8 @@ reports it as corrupt). Locations written by 0.1 are refused with an
   then goes on: that location's calls are
   `AnySyncNotReadyException(loading)` until it ends, and its follower and
   change watch start when it does; a failed load is reported on
-  `followerEvents()` and by the location's calls. A suspend waits for a
+  `followerEvents()` and by the location's calls, and tried again with
+  backoff (1 s doubling to 60 s) while the location is open. A suspend waits for a
   space load in flight for at most 25 s (on iOS less when iOS reports less
   background time, read after the close's own background task began; not
   yet measured on a device: the iOS simulator reports unlimited background

@@ -270,8 +270,11 @@ void main() {
     // 28e1e805, e824c17401): openvino_version.bzl names only
     // 2026.5.0.dev20261106; the build number 23816 is the one the windows
     // archive's runtime/version.txt carries (2026.5.0-23816-92096e1c255),
-    // which is what the workflows compare. Re-read both when the pin moves.
-    const pinRelease = '2026.5.0-23816';
+    // which is what the workflows compare; the 2026.5.0 release at the
+    // LiteRT-LM 0.21 pin (LiteRT a5d835ce: openvino_version.bzl names
+    // 2026.5.0.23836.73088206582, version.txt 2026.5.0-23836-73088206582-...).
+    // Re-read both when the pin moves.
+    const pinRelease = '2026.5.0-23836';
     for (final workflow in _windowsWorkflows) {
       expect(
         _workflow(workflow),

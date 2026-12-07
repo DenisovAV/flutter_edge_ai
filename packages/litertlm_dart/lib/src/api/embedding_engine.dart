@@ -203,6 +203,17 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
           'runs.',
         );
       }
+      // Apple Core AI and NVIDIA TensorRT-RTX have run LLMs only: an
+      // EmbeddingGemma 2 bundle there is refused until a run measures it, as
+      // an unmeasured GPU host is.
+      if (vendor == NpuStack.appleCoreAi ||
+          vendor == NpuStack.nvidiaTensorRtRtx) {
+        refuse(
+          '$file is compiled for the $target NPU. EmbeddingGemma 2 on the '
+          '${vendor.label} NPU has not been run, so it is refused rather than '
+          'run unmeasured; load the generic bundle on the CPU or the GPU.',
+        );
+      }
       npuTarget = target;
       // The stack and the device are checked as for Engine.create, a
       // prepared directory or not; the directory only replaces the one the

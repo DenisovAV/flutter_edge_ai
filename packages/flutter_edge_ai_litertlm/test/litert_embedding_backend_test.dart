@@ -502,10 +502,7 @@ void main() {
               contains(switch (Abi.current()) {
                 // A host with an NPU vendor of its own names it; the others
                 // name where EmbeddingGemma 2 runs on an NPU at all.
-                Abi.windowsX64 =>
-                  'runs Intel and NVIDIA TensorRT-RTX NPU bundles only',
-                Abi.macosArm64 => 'runs Apple Core AI NPU bundles only',
-                Abi.linuxX64 => 'runs NVIDIA TensorRT-RTX NPU bundles only',
+                Abi.windowsX64 => 'runs Intel NPU bundles only',
                 _ =>
                   'Qualcomm Android and Qualcomm Linux arm64, and on Google '
                       'Tensor G5/G6 Android devices, and on MediaTek Dimensity '

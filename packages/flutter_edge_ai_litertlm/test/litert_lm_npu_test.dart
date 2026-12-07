@@ -194,6 +194,10 @@ void main() {
       ('macos', 'macos_x64'),
       ('windows', 'windows_arm64'),
       ('android', 'android_x64'),
+      // Apple Core AI and NVIDIA TensorRT-RTX run LLMs only: no EmbeddingGemma
+      // 2 run, so these hosts have no EmbeddingGemma 2 NPU.
+      ('macos', 'macos_arm64'),
+      ('linux', 'linux_x64'),
     ]) {
       test('with npu on $abi is refused before anything is asked', () async {
         host
@@ -221,37 +225,28 @@ void main() {
       });
     }
 
-    for (final (os, abi, runs) in [
-      ('macos', 'macos_arm64', 'Apple Core AI'),
-      ('linux', 'linux_x64', 'NVIDIA TensorRT-RTX'),
-    ]) {
-      test('compiled for Qualcomm or Intel with npu on $abi, whose NPU is '
-          '$runs, is refused naming both, before anything is asked', () async {
-        host
-          ..operatingSystem = os
-          ..abi = abi;
-        for (final (target, vendor, where) in const [
-          (_sm8850, 'Qualcomm', 'android_arm64 and linux_arm64'),
-          (_ptl, 'Intel', 'windows_x64'),
-        ]) {
-          await expectLater(
-            place(target: target),
-            _refusal(
-              allOf(
-                contains('compiled for the $target NPU'),
-                contains(
-                  'on $os ($abi) flutter_edge_ai_litertlm runs $runs NPU '
-                  'bundles only; $vendor ones run on $where',
-                ),
-                contains('generic EmbeddingGemma 2 bundle'),
-              ),
+    test('an Apple Core AI or NVIDIA TensorRT-RTX bundle is refused as '
+        'unmeasured on a host whose vendors include it, before anything is '
+        'asked', () async {
+      host
+        ..operatingSystem = 'windows'
+        ..abi = 'windows_x64';
+      const nvidia = NpuStamp(vendor: 'NVIDIA', soc: 'tensorrt-rtx');
+      await expectLater(
+        place(target: nvidia),
+        _refusal(
+          allOf(
+            contains('compiled for the $nvidia NPU'),
+            contains(
+              'EmbeddingGemma 2 on the NVIDIA TensorRT-RTX NPU has not been '
+              'run',
             ),
-            reason: '$target',
-          );
-        }
-        expect(host.asked, isEmpty);
-      });
-    }
+            contains('generic EmbeddingGemma 2 bundle'),
+          ),
+        ),
+      );
+      expect(host.asked, isEmpty);
+    });
 
     test('compiled for another vendor is refused, on Android and on Windows '
         'alike', () async {
@@ -273,8 +268,7 @@ void main() {
               allOf(
                 contains('compiled for a ${target.vendor} NPU (${target.soc})'),
                 contains(
-                  'Qualcomm, Google Tensor, MediaTek, Intel, Apple Core AI and '
-                  'NVIDIA TensorRT-RTX NPUs only',
+                  'Qualcomm, Google Tensor, MediaTek and Intel NPUs only',
                 ),
               ),
             ),
@@ -304,7 +298,7 @@ void main() {
     });
 
     test('compiled for Qualcomm is refused on Windows x64, which runs Intel '
-        'and NVIDIA TensorRT-RTX bundles', () async {
+        'bundles', () async {
       host
         ..operatingSystem = 'windows'
         ..abi = 'windows_x64';
@@ -315,8 +309,8 @@ void main() {
             contains('compiled for the Qualcomm SM8850 NPU'),
             contains(
               'on windows (windows_x64) flutter_edge_ai_litertlm runs Intel '
-              'and NVIDIA TensorRT-RTX NPU bundles only; Qualcomm ones run on '
-              'android_arm64 and linux_arm64',
+              'NPU bundles only; Qualcomm ones run on android_arm64 and '
+              'linux_arm64',
             ),
             contains('generic EmbeddingGemma 2 bundle'),
           ),

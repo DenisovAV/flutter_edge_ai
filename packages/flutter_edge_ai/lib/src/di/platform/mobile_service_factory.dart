@@ -93,22 +93,22 @@ V2Storage? createV2Storage({
       !coreDownloader ||
       !Platform.isAndroid ||
       await SmartDownloader.backgroundCompletions.reconcile(),
-  partIsHeld: (part) async =>
-      coreDownloader &&
-      await downloaderHoldsPart(
-        part,
-        taskIdFor: SmartDownloader.taskIdFor,
-        holds: SmartDownloader.backgroundCompletions.holds,
-        taskForId: FileDownloader().taskForId,
-      ),
+  partIsHeld: (part) async => !coreDownloader
+      ? false
+      : await downloaderHoldsPart(
+          part,
+          taskIdFor: SmartDownloader.taskIdFor,
+          holds: SmartDownloader.backgroundCompletions.holds,
+          taskForId: FileDownloader().taskForId,
+        ),
 );
 
 /// Whether core's downloader holds the part at [part]: a completion of its
 /// task kept for the next install ([holds]), or a task the downloader still
-/// has ([taskForId]). A downloader that does not answer within [timeout]
-/// keeps the part: the next start asks again.
+/// has ([taskForId]). Null when the downloader does not answer within
+/// [timeout]: the recovery then keeps the part and asks no more.
 @visibleForTesting
-Future<bool> downloaderHoldsPart(
+Future<bool?> downloaderHoldsPart(
   String part, {
   required Future<String> Function(String partPath) taskIdFor,
   required bool Function(String taskId) holds,
@@ -120,6 +120,6 @@ Future<bool> downloaderHoldsPart(
   try {
     return await taskForId(taskId).timeout(timeout) != null;
   } on TimeoutException {
-    return true;
+    return null;
   }
 }

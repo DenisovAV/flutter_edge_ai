@@ -11,6 +11,7 @@ import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
     show manifestSources;
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
     show v2FilePath;
 
@@ -90,34 +91,32 @@ final class ManifestModelRepository implements ModelRepository {
   @override
   Future<void> saveModel(ModelInfo info) => _legacy.saveModel(info);
 
-  /// Removes the file record [id] (design 9.3 (a)): every installed
-  /// manifest listing it loses that file ([forgetFile]), and the 2.8 record
-  /// of [id] goes too. The file's bytes are the caller's to delete first.
+  /// Removes the file record [id] (design 9.3 (a)) from every installed
+  /// manifest listing it ([forgetFile]), and the 2.8 record of [id].
   @override
   Future<void> deleteModel(String id) async {
     await forgetFile(id);
     await _legacy.deleteModel(id);
   }
 
-  /// Every installed manifest listing [id] loses that file, with its `rev`
-  /// raised, and with [deleteBytes] its bytes in that installation go
-  /// first; a manifest left with no file is deleted, and so is its directory
-  /// once it holds no file. 2.8 records are not touched.
-  Future<void> forgetFile(String id, {bool deleteBytes = false}) async {
+  /// Every installed manifest listing [id] loses it, each with its own
+  /// bytes. An optional file (a LoRA) leaves its manifest, whose `rev` is
+  /// raised; a required one takes its whole installation, manifest and
+  /// directory. The manifest is written first; bytes that cannot be deleted
+  /// (Windows keeps an open file) are said in release builds and left for
+  /// the sweep at the next start. 2.8 records are not touched.
+  Future<void> forgetFile(String id) async {
     for (final stored in await _manifests.readAll()) {
       if (stored is! OwnManifest) continue;
       final manifest = stored.manifest;
-      if (!manifest.files.any((f) => f.path == id)) continue;
+      final file = manifest.files.where((f) => f.path == id).firstOrNull;
+      if (file == null) continue;
       final digest = _digestOf(manifest.installationId);
-      if (deleteBytes) {
-        final bytes = File(v2FilePath(await _root(), digest, id));
-        if (await bytes.exists()) await bytes.delete();
-      }
       final rest = [
         for (final f in manifest.files)
           if (f.path != id) f,
       ];
-      if (rest.isNotEmpty) {
+      if (!file.required && rest.isNotEmpty) {
         await _manifests.put(
           InstallationManifest(
             installationId: manifest.installationId,
@@ -130,14 +129,22 @@ final class ManifestModelRepository implements ModelRepository {
             files: rest,
           ),
         );
+        await _deleteBytes(File(v2FilePath(await _root(), digest, id)));
         continue;
       }
       await _manifests.delete(manifest.installationId);
-      final directory = Directory(v2FilePath(await _root(), digest, ''));
-      if (await directory.exists() &&
-          !await directory.list(recursive: true).any((e) => e is File)) {
-        await directory.delete(recursive: true);
-      }
+      await _deleteBytes(Directory(v2FilePath(await _root(), digest, '')));
+    }
+  }
+
+  static Future<void> _deleteBytes(FileSystemEntity entity) async {
+    try {
+      if (await entity.exists()) await entity.delete(recursive: true);
+    } on FileSystemException catch (e) {
+      warnInRelease(
+        'Install storage: ${entity.path} could not be deleted ($e); the next '
+        'start deletes it.',
+      );
     }
   }
 

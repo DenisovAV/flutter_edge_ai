@@ -49,6 +49,6 @@ abstract interface class V2Storage {
   /// install replaces the copy under its name. A lane step.
   Future<void> release(Set<String> names);
 
-  /// Recovery at start (`recoverV2Installs`), as a lane step.
+  /// Recovery at start (`recoverV2Installs`): its deletes are a lane step.
   Future<void> recover();
 }

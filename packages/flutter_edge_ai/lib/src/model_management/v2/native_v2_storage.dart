@@ -29,7 +29,7 @@ final class NativeV2Storage implements V2Storage {
     required PartFetch fetch,
     required Future<String> Function() openRoot,
     required Future<bool> Function() replay,
-    required Future<bool> Function(String partPath) partIsHeld,
+    required Future<bool?> Function(String partPath) partIsHeld,
   }) : _store = store,
        _legacy = legacy,
        _lane = lane,
@@ -44,7 +44,7 @@ final class NativeV2Storage implements V2Storage {
   final PartFetch _fetch;
   final Future<String> Function() _openRoot;
   final Future<bool> Function() _replay;
-  final Future<bool> Function(String partPath) _partIsHeld;
+  final Future<bool?> Function(String partPath) _partIsHeld;
 
   /// The root, once opened: a failure is not kept, the next use tries again.
   String? _root;
@@ -167,18 +167,17 @@ final class NativeV2Storage implements V2Storage {
   @override
   Future<void> release(Set<String> names) => _lane.runOrJoin(() async {
     for (final name in names) {
-      await records.forgetFile(name, deleteBytes: true);
+      await records.forgetFile(name);
     }
   });
 
   @override
-  Future<void> recover() => _lane.run(
-    () => recoverV2Installs(
-      store: _store,
-      root: _rootPath,
-      replay: _replay,
-      partIsHeld: _partIsHeld,
-      installing: _installer?.installingDigests ?? const {},
-    ),
+  Future<void> recover() => recoverV2Installs(
+    store: _store,
+    root: _rootPath,
+    lane: _lane,
+    replay: _replay,
+    partIsHeld: _partIsHeld,
+    installing: () => _installer?.installingDigests ?? const {},
   );
 }

@@ -1,15 +1,19 @@
 /// Recovery of install storage v2 at start (design 7.3, as cut down for
-/// PR 2: no journal). Native only; a step of the lifecycle lane that runs
-/// before any install of this run.
+/// PR 2: no journal). Native only. Its decisions and deletes are one step of
+/// the lifecycle lane; what it asks the platform (the replay, the
+/// downloader's tasks) is asked before, outside the lane.
 library;
 
 import 'dart:io';
 
+import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_install.dart'
     show rootSentinelKey;
+import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
+    show v2FilePath;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:path/path.dart' as p;
 
@@ -23,24 +27,33 @@ import 'package:path/path.dart' as p;
 ///    `BackgroundCompletions`, #873); one that fails sweeps nothing, since
 ///    the completions it would have held are not known. Nothing is
 ///    cancelled or reset: a download that still runs keeps running.
-/// 2. The sweep deletes, under `installs/` only, every directory no stored
-///    manifest names (own, a later release's or one this release cannot
-///    read), and every `.part` in a named one, except where a part is one
-///    [partIsHeld] says a live download or a held completion is for: that
-///    directory and that part stay for the next install of it. The
-///    directories of the installs that run now ([installing], digests) are
-///    not touched.
+/// 2. [partIsHeld] is asked for every part: a live download or a held
+///    completion keeps it. Null (the downloader did not answer) keeps it and
+///    every part not asked yet, said once in release builds.
+/// 3. In one step of [lane]:
+///    - an installed manifest whose required file is missing or of another
+///      size is deleted, as uninstalled: a backup restore (Android Auto
+///      Backup, iCloud) brings the store back without the files;
+///    - every directory no stored manifest names (own, a later release's
+///      or one this release cannot read) is deleted, unless a part in it is
+///      held;
+///    - in an own manifest's directory, every file it does not name is
+///      deleted, a held part excepted; a later release's or a corrupt
+///      manifest's directory keeps its files, its unheld parts excepted.
 ///
-/// [root] is opened only when the sentinel is there.
+///    The directories of the installs that run then ([installing],
+///    digests) are not touched.
 ///
-/// Never throws for a file it cannot delete (Windows keeps an open file):
-/// the next start tries again.
+/// [root] is opened only when the sentinel is there. Never throws for a
+/// file it cannot delete (Windows keeps an open file): it says so in release
+/// builds, and the next start tries again.
 Future<void> recoverV2Installs({
   required InstallStateStore store,
   required Future<String> Function() root,
+  required LifecycleLane lane,
   required Future<bool> Function() replay,
-  required Future<bool> Function(String partPath) partIsHeld,
-  Set<String> installing = const {},
+  required Future<bool?> Function(String partPath) partIsHeld,
+  Set<String> Function()? installing,
 }) async {
   if (await store.read(rootSentinelKey) == null) {
     edgeAiLog(
@@ -49,52 +62,119 @@ Future<void> recoverV2Installs({
     );
     return;
   }
-  final installs = Directory(p.join(await root(), 'installs'));
   if (!await replay()) {
-    edgeAiLog(
+    warnInRelease(
       'Install storage: the downloads that finished while the app was closed '
-      'could not be replayed; nothing under ${installs.path} is swept this '
-      'run.',
+      'could not be replayed; nothing is swept this run.',
     );
     return;
   }
+  final rootPath = await root();
+  final installs = Directory(p.join(rootPath, 'installs'));
   if (!await installs.exists()) return;
 
-  final named = <String>{};
-  for (final stored in await ManifestStore(store).readAll()) {
-    named.add(_digestOf(stored.installationId));
-    // A later release may name a file in another installation's directory;
-    // this release's manifests name only their own.
-    if (stored case ForeignManifest(:final artifacts)) {
-      for (final artifact in artifacts) {
-        if (artifact.startsWith('v2:')) {
-          named.add(artifact.substring(3).split('/').first);
+  // Outside the lane: the downloader's answers.
+  final held = <String>{};
+  var asking = true;
+  var unchecked = 0;
+  await for (final f in installs.list(recursive: true)) {
+    if (f is! File || !f.path.endsWith('.part')) continue;
+    if (!asking) {
+      held.add(f.path);
+      unchecked++;
+      continue;
+    }
+    switch (await partIsHeld(f.path)) {
+      case true:
+        held.add(f.path);
+      case false:
+        break;
+      case null:
+        asking = false;
+        held.add(f.path);
+        unchecked++;
+    }
+  }
+  if (unchecked > 0) {
+    warnInRelease(
+      'Install storage: the downloader did not answer; $unchecked partial '
+      'download(s) under ${installs.path} are kept unchecked until the next '
+      'start.',
+    );
+  }
+
+  await lane.run(() async {
+    final manifests = ManifestStore(store);
+    final busy = installing?.call() ?? const <String>{};
+    final ownFiles = <String, Set<String>>{};
+    final named = <String>{};
+    for (final stored in await manifests.readAll()) {
+      final digest = _digestOf(stored.installationId);
+      if (stored case OwnManifest(:final manifest)) {
+        if (manifest.state == InstallationState.installed &&
+            !busy.contains(digest) &&
+            !await _filesPresent(rootPath, digest, manifest)) {
+          // Not installed any more: its directory goes below, unnamed.
+          await manifests.delete(manifest.installationId);
+          continue;
+        }
+        ownFiles[digest] = {
+          for (final f in manifest.files)
+            p.normalize(v2FilePath(rootPath, digest, f.path)),
+        };
+      }
+      named.add(digest);
+      // A later release may name a file in another installation's
+      // directory; this release's manifests name only their own.
+      if (stored case ForeignManifest(:final artifacts)) {
+        for (final artifact in artifacts) {
+          if (artifact.startsWith('v2:')) {
+            named.add(artifact.substring(3).split('/').first);
+          }
         }
       }
     }
-  }
 
-  await for (final entry in installs.list()) {
-    final name = p.basename(entry.path);
-    if (installing.contains(name)) continue;
-    final parts = entry is Directory
-        ? [
-            await for (final f in entry.list(recursive: true))
-              if (f is File && f.path.endsWith('.part')) f.path,
-          ]
-        : const <String>[];
-    final kept = <String>{
-      for (final part in parts)
-        if (await partIsHeld(part)) part,
-    };
-    if (named.contains(name)) {
-      for (final part in parts) {
-        if (!kept.contains(part)) await _delete(File(part));
+    await for (final entry in installs.list()) {
+      final name = p.basename(entry.path);
+      if (busy.contains(name)) continue;
+      final files = entry is Directory
+          ? [
+              await for (final f in entry.list(recursive: true))
+                if (f is File) f.path,
+            ]
+          : const <String>[];
+      final keeps = files.any(held.contains);
+      if (!named.contains(name)) {
+        if (!keeps) await _delete(entry);
+        continue;
       }
-    } else if (kept.isEmpty) {
-      await _delete(entry);
+      final own = ownFiles[name];
+      for (final path in files) {
+        if (held.contains(path)) continue;
+        final isPart = path.endsWith('.part');
+        if (isPart || (own != null && !own.contains(p.normalize(path)))) {
+          await _delete(File(path));
+        }
+      }
+    }
+  });
+}
+
+/// Whether every required file of [manifest] is under [root] at its size.
+Future<bool> _filesPresent(
+  String root,
+  String digest,
+  InstallationManifest manifest,
+) async {
+  for (final f in manifest.files) {
+    if (!f.required) continue;
+    final file = File(v2FilePath(root, digest, f.path));
+    if (!await file.exists() || await file.length() != f.sizeBytes) {
+      return false;
     }
   }
+  return true;
 }
 
 String _digestOf(String installationId) =>
@@ -104,6 +184,9 @@ Future<void> _delete(FileSystemEntity entity) async {
   try {
     await entity.delete(recursive: true);
   } on FileSystemException catch (e) {
-    edgeAiLog('Install storage: could not delete ${entity.path} ($e).');
+    warnInRelease(
+      'Install storage: ${entity.path} could not be deleted ($e); the next '
+      'start tries again.',
+    );
   }
 }

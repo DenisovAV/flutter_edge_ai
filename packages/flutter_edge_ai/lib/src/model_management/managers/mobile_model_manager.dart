@@ -86,12 +86,13 @@ class MobileModelManager extends ModelFileManager
     Duration delay = const Duration(seconds: 5),
   }) async {
     try {
+      if (isAndroid ?? Platform.isAndroid) await Future<void>.delayed(delay);
+      // Read after the delay: a registry reset meanwhile has a new one.
       final v2 = ServiceRegistry.instance.v2Storage;
       if (v2 == null) return;
-      if (isAndroid ?? Platform.isAndroid) await Future<void>.delayed(delay);
       await v2.recover();
     } catch (e, st) {
-      edgeAiLog('Install storage recovery failed (non-fatal): $e\n$st');
+      warnInRelease('Install storage recovery failed: $e', st);
     }
   }
 

@@ -257,48 +257,85 @@ void main() {
     String installDir(InstallationDraft d) =>
         p.join(dir.path, 'installs', d.digest);
 
-    test(
-      'the manifest listing it loses that file, and raises its rev',
-      () async {
-        await publish(embedder);
-        await repository.deleteModel('emb.tflite');
+    /// Publishes [d] with every file on disk (1 byte each).
+    Future<void> installed(InstallationDraft d, {DateTime? at}) async {
+      await publish(d, at: at, size: 1);
+      for (final f in d.files) {
+        File(p.join(installDir(d), f.path))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('x');
+      }
+    }
 
-        expect(await repository.isInstalled('emb.tflite'), isFalse);
-        expect(await repository.isInstalled('emb__t.model'), isTrue);
-        final raw = store.snapshot['inst_${embedder.installationId}']!;
-        final manifest = (jsonDecode(raw) as Map<String, dynamic>);
-        expect(manifest['rev'], 2);
-        expect(
-          [for (final f in manifest['files'] as List) f['path']],
-          ['emb__t.model'],
-        );
-      },
+    final withLora = InstallationDraft.of(
+      InferenceModelSpec(
+        name: 'm',
+        modelSource: ModelSource.network('https://example.com/m.task'),
+        loraSource: ModelSource.network('https://example.com/l.bin'),
+        modelType: ModelType.gemmaIt,
+      ),
     );
 
-    test('its last file deletes the manifest and the installation\'s '
-        'directory, once it holds no file', () async {
-      await publish(embedder);
-      Directory(
-        p.join(installDir(embedder), 'empty_sub'),
-      ).createSync(recursive: true);
-      await repository.deleteModel('emb.tflite');
+    test('an optional file (a LoRA) leaves its manifest, which raises its '
+        'rev, and its bytes go', () async {
+      await installed(withLora);
+      final lora = withLora.files[1].path;
+      await repository.deleteModel(lora);
+
+      expect(await repository.isInstalled(lora), isFalse);
+      expect(await repository.isInstalled('m.task'), isTrue);
+      final manifest =
+          jsonDecode(store.snapshot['inst_${withLora.installationId}']!)
+              as Map<String, dynamic>;
+      expect(manifest['rev'], 2);
+      expect(File(p.join(installDir(withLora), lora)).existsSync(), isFalse);
+      expect(File(p.join(installDir(withLora), 'm.task')).existsSync(), isTrue);
+    });
+
+    test('a required file takes its whole installation: manifest and '
+        'directory, the other files included', () async {
+      await installed(embedder);
       await repository.deleteModel('emb__t.model');
 
       expect(
         store.snapshot.keys,
         isNot(contains('inst_${embedder.installationId}')),
       );
+      expect(await repository.isInstalled('emb.tflite'), isFalse);
       expect(Directory(installDir(embedder)).existsSync(), isFalse);
     });
 
-    test('a directory that still holds a file stays, for the sweep', () async {
-      await publish(_inference('https://example.com/a/m.task'));
-      final d = _inference('https://example.com/a/m.task');
-      File(p.join(installDir(d), 'stray'))
-        ..createSync(recursive: true)
-        ..writeAsStringSync('x');
+    test('every installation listing the name loses it, each its own '
+        'bytes', () async {
+      final a = _inference('https://example.com/a/m.task');
+      final b = _inference('https://example.com/b/m.task');
+      await installed(a, at: DateTime.utc(2026, 12, 1));
+      await installed(b, at: DateTime.utc(2026, 12, 2));
+
       await repository.deleteModel('m.task');
-      expect(Directory(installDir(d)).existsSync(), isTrue);
+
+      expect(Directory(installDir(a)).existsSync(), isFalse);
+      expect(Directory(installDir(b)).existsSync(), isFalse);
+      expect(await repository.listInstalled(), isEmpty);
+    });
+
+    test('the manifest goes first: bytes that cannot be deleted are left '
+        'for the next start, said in release builds, and nothing '
+        'throws', () async {
+      if (Platform.isWindows) return; // directory permissions differ
+      await installed(embedder);
+      Process.runSync('chmod', ['555', installDir(embedder)]);
+      addTearDown(
+        () => Process.runSync('chmod', ['755', installDir(embedder)]),
+      );
+
+      await repository.deleteModel('emb__t.model');
+
+      expect(await repository.isInstalled('emb.tflite'), isFalse);
+      expect(
+        File(p.join(installDir(embedder), 'emb.tflite')).existsSync(),
+        isTrue,
+      );
     });
 
     test('a 2.8 record of the name goes too', () async {

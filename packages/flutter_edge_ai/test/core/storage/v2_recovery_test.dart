@@ -5,6 +5,7 @@
 //
 // Run: flutter test test/core/storage/v2_recovery_test.dart
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -15,6 +16,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/handlers/network_source_handler.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/platform_file_system_service.dart';
+import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
@@ -29,11 +31,17 @@ void main() {
   late Set<String> held;
   late List<String> calls;
 
+  /// Parts the downloader does not answer for (null).
+  late Set<String> unanswered;
+  late LifecycleLane lane;
+
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('fea_v2_recovery_');
     store = InMemoryInstallStateStore();
     held = {};
     calls = [];
+    unanswered = {};
+    lane = LifecycleLane();
   });
 
   tearDown(() => temp.delete(recursive: true));
@@ -48,8 +56,9 @@ void main() {
     bool replayed = true,
     Set<String> installing = const {},
   }) => recoverV2Installs(
-    installing: installing,
+    installing: () => installing,
     store: store,
+    lane: lane,
     root: () async => temp.path,
     replay: () async {
       calls.add('replay');
@@ -57,6 +66,7 @@ void main() {
     },
     partIsHeld: (part) async {
       calls.add('held? ${p.relative(part, from: installs(''))}');
+      if (unanswered.contains(part)) return null;
       return held.contains(part);
     },
   );
@@ -108,6 +118,29 @@ void main() {
     expect(Directory(installs('fedcba9876543210')).existsSync(), isFalse);
   });
 
+  test('a file an own manifest\'s directory holds but the manifest does not '
+      'name (a byte delete that failed) is swept; a later release\'s '
+      'directory is not touched', () async {
+    await publish(draft, {'a.task': 8});
+    put('${draft.digest}/a.task');
+    put('${draft.digest}/old_lora.bin');
+    await store.put(
+      'inst_inference:0000000000000001',
+      '{"schema":2,"installationId":"inference:0000000000000001",'
+          '"role":"inference","files":[{"artifact":"v2:0000000000000001/x"}]}',
+    );
+    put('0000000000000001/x');
+    put('0000000000000001/y');
+
+    await recover();
+
+    expect(left()..sort(), [
+      p.join('0000000000000001', 'x'),
+      p.join('0000000000000001', 'y'),
+      p.join(draft.digest, 'a.task'),
+    ]);
+  });
+
   test('a part a live download or a held completion is for is kept, with its '
       'directory', () async {
     await publish(draft, {'a.task': 8});
@@ -133,6 +166,72 @@ void main() {
     put('0123456789abcdef/c.task.part');
     await recover(installing: {'fedcba9876543210'});
     expect(left(), [p.join('fedcba9876543210', 'b.task.part')]);
+  });
+
+  test('an installed manifest whose required file is missing or of another '
+      'size is dropped, as uninstalled (a backup restore brings the store '
+      'back without the files); an intact one stays', () async {
+    final b = InstallationDraft.of(
+      InferenceModelSpec(
+        name: 'b',
+        modelSource: ModelSource.network('https://example.com/b.task'),
+        modelType: ModelType.gemmaIt,
+      ),
+    );
+    final c = InstallationDraft.of(
+      InferenceModelSpec(
+        name: 'c',
+        modelSource: ModelSource.network('https://example.com/c.task'),
+        modelType: ModelType.gemmaIt,
+      ),
+    );
+    await publish(draft, {'a.task': 8});
+    put('${draft.digest}/a.task');
+    await publish(b, {'b.task': 8}); // missing
+    await publish(c, {'c.task': 8});
+    put('${c.digest}/c.task', 3); // another size
+
+    await recover();
+
+    expect(store.snapshot.keys, contains('inst_${draft.installationId}'));
+    expect(store.snapshot.keys, isNot(contains('inst_${b.installationId}')));
+    expect(store.snapshot.keys, isNot(contains('inst_${c.installationId}')));
+    expect(left(), [p.join(draft.digest, 'a.task')]);
+  });
+
+  test('a downloader that does not answer is asked no more: every part not '
+      'asked is kept, and the sweep goes on', () async {
+    await store.put(rootSentinelKey, rootSentinelValue);
+    unanswered.add(put('1111111111111111/a.task.part').path);
+    put('2222222222222222/b.task.part');
+    put('3333333333333333/x');
+
+    await recover();
+
+    expect(calls.where((c) => c.startsWith('held?')), hasLength(1));
+    expect(left()..sort(), [
+      p.join('1111111111111111', 'a.task.part'),
+      p.join('2222222222222222', 'b.task.part'),
+    ]);
+  });
+
+  test('the replay and the downloader\'s answers are had outside the lane; '
+      'only the deletes wait for it', () async {
+    await store.put(rootSentinelKey, rootSentinelValue);
+    put('fedcba9876543210/b.task.part');
+    final gate = Completer<void>();
+    unawaited(lane.run(() => gate.future));
+
+    final recovery = recover();
+    await pumpEventQueue();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(calls, contains('replay'));
+    expect(calls.where((c) => c.startsWith('held?')), hasLength(1));
+    expect(left(), hasLength(1), reason: 'the delete waits for the lane');
+
+    gate.complete();
+    await recovery;
+    expect(left(), isEmpty);
   });
 
   test('the replay runs before any part is looked up; a failed replay '

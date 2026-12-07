@@ -15,7 +15,7 @@ void main() {
   const part = '/root/installs/0123456789abcdef/m.task.part';
   final asked = <String>[];
 
-  Future<bool> held({
+  Future<bool?> held({
     bool completion = false,
     Future<Object?> Function()? task,
   }) => downloaderHoldsPart(
@@ -44,14 +44,19 @@ void main() {
     expect(await held(task: () async => null), isFalse);
   });
 
-  test('a downloader that never answers keeps the part after 5 s', () {
+  test('a downloader that never answers is no answer after 5 s', () {
     FakeAsync().run((async) {
-      bool? answer;
-      held(task: () => Completer<Object?>().future).then((v) => answer = v);
+      var done = false;
+      bool? answer = false;
+      held(task: () => Completer<Object?>().future).then((v) {
+        done = true;
+        answer = v;
+      });
       async.elapse(const Duration(seconds: 4));
-      expect(answer, isNull, reason: 'still waiting');
+      expect(done, isFalse, reason: 'still waiting');
       async.elapse(const Duration(seconds: 1));
-      expect(answer, isTrue);
+      expect(done, isTrue);
+      expect(answer, isNull);
     });
   });
 }

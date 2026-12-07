@@ -10,7 +10,7 @@ import 'dart:typed_data';
 import 'package:flutter_edge_ai_speech/src/litert/litert_speech_recognizer.dart'
     show pcm16LEToFloat32;
 import 'package:flutter_edge_ai_speech/src/litert/stt_core.dart'
-    show argmax, padOrTrimToWindow, shouldStopDecoding, sttDecodeEosId;
+    show argmax, shouldStopDecoding, sttDecodeEosId;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -32,25 +32,6 @@ void main() {
     test('drops a trailing odd byte', () {
       final bytes = Uint8List.fromList([0x00, 0x00, 0x2A]);
       expect(pcm16LEToFloat32(bytes).length, 1);
-    });
-  });
-
-  group('padOrTrimToWindow', () {
-    test('zero-pads a short clip', () {
-      final samples = Float32List.fromList([1.0, 2.0, 3.0]);
-      final windowed = padOrTrimToWindow(samples, 5);
-      expect(windowed, [1.0, 2.0, 3.0, 0.0, 0.0]);
-    });
-
-    test('trims a long clip to exactly windowSamples', () {
-      final samples = Float32List.fromList([1.0, 2.0, 3.0, 4.0, 5.0]);
-      final windowed = padOrTrimToWindow(samples, 3);
-      expect(windowed, [1.0, 2.0, 3.0]);
-    });
-
-    test('leaves an already-exact clip unchanged', () {
-      final samples = Float32List.fromList([1.0, 2.0]);
-      expect(padOrTrimToWindow(samples, 2), same(samples));
     });
   });
 

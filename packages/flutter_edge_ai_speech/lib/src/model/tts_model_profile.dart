@@ -16,6 +16,8 @@ library;
 
 import 'package:flutter_edge_ai/engine.dart' show TtsModelType;
 
+import '../litert/fixed_length.dart';
+
 /// Which end-to-end synthesis pipeline a TTS model family uses.
 enum TtsPipelineKind {
   /// Matcha-TTS: text-encoder (mu + logw duration predictor) → host-side
@@ -192,6 +194,33 @@ final class InflectProfile extends TtsModelProfile {
 
   /// VITS decoder model file (latents → 24 kHz waveform directly).
   final String decoderFile = 'inflect_decoder_fp16.tflite';
+
+  /// The text encoder exported for fixed token lengths, by length: what the
+  /// GPU runs. [textEncoderFile] and [decoderFile] take any length, which a
+  /// LiteRT GPU delegate refuses (#923), so they are the CPU's. Inputs:
+  /// token ids `[1, n]` padded with 0 and their count `[1]`; outputs as
+  /// [textEncoderFile]'s, padding rows included.
+  final Map<int, String> staticTextEncoderFiles = const {
+    64: 'inflect_text_encoder_static_n64_fp16.tflite',
+    128: 'inflect_text_encoder_static_n128_fp16.tflite',
+    256: 'inflect_text_encoder_static_n256_fp16.tflite',
+    512: 'inflect_text_encoder_static_n512_fp16.tflite',
+  };
+
+  /// The decoder exported for a fixed run of [staticDecoderLength] frames:
+  /// what the GPU runs. Inputs: `z_p [1, 320, 128]` and its frame mask
+  /// `[1, 320, 1]`; output `[1, 320 * 256]` samples.
+  final String staticDecoderFile = 'inflect_decoder_static_c256x32_fp16.tflite';
+
+  /// [staticDecoderFile]'s length: 256 new frames a run with 32 frames of
+  /// context on each side, 256 samples per frame. With 32 the chunked audio
+  /// equals one full-length decode of the same graph (corr 1.000000; 16 gave
+  /// 0.99).
+  final FixedLength staticDecoderLength = const FixedLength(
+    320,
+    context: 32,
+    outputPerStep: 256,
+  );
 
   /// Neural OOV G2P model file (Matcha's shared dp_g2p). Always DECLARED
   /// (non-null, like [MatchaProfile.g2pFile]) — the optionality is at the

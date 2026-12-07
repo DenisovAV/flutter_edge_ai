@@ -6,6 +6,8 @@ library;
 
 import 'dart:typed_data';
 
+import '../litert/fixed_length.dart';
+
 /// Turns PCM16 LE chunks into whole frames of [frameSamples] float samples.
 final class Pcm16Framer {
   Pcm16Framer(this.frameSamples) : _pending = Float32List(frameSamples);
@@ -63,7 +65,10 @@ final class Pcm16Framer {
   /// are left. A trailing odd byte (half a sample) is dropped.
   Float32List flushPadded() {
     if (_pendingCount == 0) return Float32List(0);
-    final out = Float32List(frameSamples)..setRange(0, _pendingCount, _pending);
+    // sublist copies: the result never aliases the reused pending buffer.
+    final out = FixedLength(
+      frameSamples,
+    ).pad(_pending.sublist(0, _pendingCount));
     _pendingCount = 0;
     _oddByte = null;
     return out;

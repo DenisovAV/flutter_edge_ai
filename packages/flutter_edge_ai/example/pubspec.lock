@@ -343,7 +343,7 @@ packages:
       path: "../../flutter_edge_ai_speech"
       relative: true
     source: path
-    version: "0.7.1"
+    version: "0.7.2"
   flutter_edge_ai_sqlite:
     dependency: "direct main"
     description:

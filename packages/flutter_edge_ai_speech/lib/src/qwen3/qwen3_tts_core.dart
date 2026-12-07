@@ -154,34 +154,9 @@ const int _codecLeftContext = 25;
 String _artifactPath(Map<String, String> artifactPaths, String file) =>
     artifactPath(artifactPaths, file, owner: 'Qwen3TtsCore');
 
-/// Reads one input tensor's full shape via the index-based
-/// `getInputTensorLayout` accessor — the only per-tensor introspection the
-/// bound LiteRT C API offers (see `TalkerLayout`'s file header for the same
-/// caveat re: no name-based or bulk-input accessor).
-List<int> _readInputShape(
-  LiteRtBindings bindings,
-  LiteRtCompiledModel graph,
-  int signatureIndex,
-  int inputIndex,
-  String label,
-) {
-  final layout = LiteRtLayoutView.calloc();
-  try {
-    bindings
-        .getInputTensorLayout(graph, signatureIndex, inputIndex, layout.pointer)
-        .check(
-          'LiteRtGetCompiledModelInputTensorLayout($label, '
-          'sig=$signatureIndex, in=$inputIndex)',
-        );
-    return [for (var i = 0; i < layout.rank; i++) layout.dimension(i)];
-  } finally {
-    layout.free();
-  }
-}
-
 /// Reads the first [count] output tensor shapes for [graph]'s
 /// [signatureIndex] via the BULK `LiteRtGetCompiledModelOutputTensorLayouts`
-/// accessor — unlike [_readInputShape]'s per-index `getInputTensorLayout`,
+/// accessor — unlike [readInputShape]'s per-index `getInputTensorLayout`,
 /// there is no per-output-index accessor (see `TalkerLayout`'s file header
 /// for the same gap on the talker graph): the C API always fills
 /// `num_layouts` entries starting at output 0, so reading output N's shape
@@ -390,7 +365,7 @@ class Qwen3TtsCore {
       // 3..58 (`kv_cache_{k,v}_{0..27}`, positional).
       final kvShapes = [
         for (var i = 0; i < TalkerLayout.numKvTensors; i++)
-          _readInputShape(
+          readInputShape(
             bindings,
             talker.compiledModel,
             TalkerLayout.decodeSig,
@@ -402,7 +377,7 @@ class Qwen3TtsCore {
       // MTP/codec are each single-signature graphs (signature index 0);
       // their inputs are positional `args_N` == input index N (recipe's
       // `Qwen3TtsPipeline.__init__`).
-      final mtpMaskShape = _readInputShape(
+      final mtpMaskShape = readInputShape(
         bindings,
         mtp.compiledModel,
         0,
@@ -410,7 +385,7 @@ class Qwen3TtsCore {
         'mtp.args_2 (mask)',
       );
       final mtpCacheLen = mtpMaskShape.last;
-      final mtpKvShape = _readInputShape(
+      final mtpKvShape = readInputShape(
         bindings,
         mtp.compiledModel,
         0,
@@ -482,7 +457,7 @@ class Qwen3TtsCore {
         );
       }
 
-      final codecInShape = _readInputShape(
+      final codecInShape = readInputShape(
         bindings,
         codec.compiledModel,
         0,
@@ -590,8 +565,9 @@ class Qwen3TtsCore {
     }
 
     // buf[1,32,1024]: right-padded prompt (qwen3_tts_pipeline.py Qwen3TtsPipeline._run_prefill).
-    final buf = Float32List(32 * TalkerLayout.embeddingDim);
-    buf.setRange(0, prefillEmb.length, prefillEmb);
+    final buf = const FixedLength(
+      32,
+    ).pad(prefillEmb, width: TalkerLayout.embeddingDim);
 
     // input_pos = arange(32) (qwen3_tts_pipeline.py Qwen3TtsPipeline._run_prefill).
     final inputPos = Int32List.fromList([for (var i = 0; i < 32; i++) i]);

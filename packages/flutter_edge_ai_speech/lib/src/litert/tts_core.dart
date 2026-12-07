@@ -183,9 +183,10 @@ class TtsCore {
 
   bool _disposed = false;
 
-  /// Loads `config.json` + `g2p_meta.json` and compiles the 4 Matcha graphs
-  /// (text-encoder, decoder, vocoder, dp_g2p) for [backend]. Heavy — call
-  /// once, from a background isolate. [artifactPaths] is filename ->
+  /// Loads `config.json` + `g2p_meta.json` and compiles the 4 Matcha graphs:
+  /// the text encoder, decoder and vocoder for [backend] (with the fp32 GPU
+  /// options on the GPU), the neural G2P (dp_g2p) on the CPU always. Heavy —
+  /// call once, from a background isolate. [artifactPaths] is filename ->
   /// on-disk-path for the model bundle (from `RuntimeConfig.artifactPaths`).
   static Future<TtsCore> load({
     required TtsModelProfile profile,
@@ -233,11 +234,16 @@ class TtsCore {
       environment = envPtr.value;
       calloc.free(envPtr);
 
+      // On the GPU the text encoder, decoder and vocoder take the fp32 GPU
+      // options: at LiteRT's fp16 default the decoder gave NaN (GroupNorm
+      // overflow) and the vocoder drifted to cos 0.996 (macOS Metal); at fp32
+      // they gave the CPU's output.
       final textEncoder = loadLiteRtGraph(
         bindings,
         environment,
         _artifactPath(artifactPaths, profile.textEncoderFile),
         accelerator,
+        fp32OnGpu: true,
       );
       loadedGraphs.add(textEncoder);
 
@@ -246,6 +252,7 @@ class TtsCore {
         environment,
         _artifactPath(artifactPaths, profile.decoderFile),
         accelerator,
+        fp32OnGpu: true,
       );
       loadedGraphs.add(decoder);
 
@@ -254,14 +261,18 @@ class TtsCore {
         environment,
         _artifactPath(artifactPaths, profile.vocoderFile),
         accelerator,
+        fp32OnGpu: true,
       );
       loadedGraphs.add(vocoder);
 
+      // The neural G2P always runs on the CPU: the Metal and Adreno GPU
+      // delegates refuse its INT64 ops (status 504), and it runs only for
+      // words missing from the dictionary.
       final dpG2p = loadLiteRtGraph(
         bindings,
         environment,
         _artifactPath(artifactPaths, profile.g2pFile),
-        accelerator,
+        kLiteRtHwAcceleratorCpu,
       );
       loadedGraphs.add(dpG2p);
 
@@ -281,7 +292,10 @@ class TtsCore {
       final g2pMaxT = (g2pMeta['MAXT'] as num).toInt();
       final g2pNPhonemes = (g2pMeta['n_phonemes'] as num).toInt();
 
-      edgeAiLog('[TtsCore] loaded: backend=$backend, 4 graphs compiled');
+      edgeAiLog(
+        '[TtsCore] loaded: backend=$backend, 4 graphs compiled (the neural '
+        'G2P on the cpu)',
+      );
 
       return TtsCore._(
         bindings: bindings,
@@ -411,6 +425,26 @@ class TtsCore {
     );
     final mu = teOut[0]; // feat-major [nFeats*maxText]: mu[f*maxText+pos]
     final logw = teOut[1]; // [maxText]
+    // A NaN or infinite log-duration would pass the window planning as a
+    // full window of noise, and a NaN in mu would reach the decoder; the
+    // real slots (mask 1) must be finite.
+    _textEncoder.checkFinite([
+      for (var t = 0; t < _maxText; t++)
+        if (input.textMask[t] != 0.0) logw[t],
+    ]);
+    // real phoneme count = highest t with textMask!=0, +1 (mask zeroes
+    // padding past the real slot run; w is 0 there too since
+    // textMask[t]==0 zeroes the exp(logw) term).
+    var realCount = 0;
+    for (var t = 0; t < _maxText; t++) {
+      if (input.textMask[t] != 0.0) realCount = t + 1;
+    }
+    _textEncoder.checkFiniteFrames(
+      mu,
+      rows: _nFeats,
+      stride: _maxText,
+      frames: realCount,
+    );
 
     // --- duration + Glow-TTS-style length regulator ---
     // w = ceil(exp(logw) * textMask) * lengthScale (verbatim).
@@ -419,14 +453,13 @@ class TtsCore {
       w[t] =
           (math.exp(logw[t]) * input.textMask[t]).ceilToDouble() * _lengthScale;
     }
-
-    // real phoneme count = highest t with textMask!=0, +1 (mask zeroes
-    // padding past the real slot run; w is 0 there too since
-    // textMask[t]==0 zeroes the exp(logw) term).
-    var realCount = 0;
-    for (var t = 0; t < _maxText; t++) {
-      if (input.textMask[t] != 0.0) realCount = t + 1;
-    }
+    // A finite but large log-duration overflows exp() to infinity. The
+    // padding slots are left out as above: there exp(logw) * 0 may be NaN,
+    // and nothing reads them.
+    _textEncoder.checkFinite([
+      for (var t = 0; t < _maxText; t++)
+        if (input.textMask[t] != 0.0) w[t],
+    ]);
 
     final windows = planMelWindows(w, realCount, _maxMel);
     if (windows.isEmpty) {
@@ -503,14 +536,13 @@ class TtsCore {
     // window-local output frame maps to (searchSorted on the LOCAL cum, then
     // offset by pStart). Identical to today for the single-window case.
     final muY = Float32List(_nFeats * _maxMel);
-    final ymask = Float32List(_maxMel);
+    final ymask = FixedLength(_maxMel).mask(winFrames);
     for (var t = 0; t < winFrames; t++) {
       var idx = pStart + searchSortedRight(localCum, t.toDouble());
       if (idx > _maxText - 1) idx = _maxText - 1;
       for (var f = 0; f < _nFeats; f++) {
         muY[f * _maxMel + t] = mu[f * _maxText + idx];
       }
-      ymask[t] = 1.0;
     }
 
     // Euler CFM ODE — seed-fixed Gaussian noise (byte-reproducible).
@@ -538,8 +570,21 @@ class TtsCore {
         ],
       );
       final v = decOut[0];
-      for (var i = 0; i < x.length; i++) {
-        x[i] += v[i] / _nTimesteps;
+      // The window's frames only, checked and integrated: past them the mask
+      // is 0, x stays 0 as it started, and nothing reads them. Adding v there
+      // too would feed whatever a GPU wrote past the window (NaN * 0 is NaN)
+      // back into the next step.
+      _decoder.checkFiniteFrames(
+        v,
+        rows: _nFeats,
+        stride: _maxMel,
+        frames: winFrames,
+      );
+      for (var f = 0; f < _nFeats; f++) {
+        for (var t = 0; t < winFrames; t++) {
+          final i = f * _maxMel + t;
+          x[i] += v[i] / _nTimesteps;
+        }
       }
     }
 
@@ -565,6 +610,7 @@ class TtsCore {
     );
     final wav = vocOut[0];
     final numSamples = winFrames * _hop;
+    _vocoder.checkFinite(wav, count: numSamples);
     final pcm = Uint8List(numSamples * 2);
     final pcmView = ByteData.sublistView(pcm);
     for (var i = 0; i < numSamples; i++) {

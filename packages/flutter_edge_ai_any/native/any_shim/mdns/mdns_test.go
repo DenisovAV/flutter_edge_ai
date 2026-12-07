@@ -171,9 +171,11 @@ func TestAnnounceThreeTimesThenGoodbye(t *testing.T) {
 	if len(ann) != 3 {
 		t.Fatalf("%d announcements, want 3", len(ann))
 	}
+	// A late tick only lengthens a gap, so the lower bound is exact (it
+	// fails gaps that do not grow); the upper one allows runner lateness.
 	for i, want := range tm.AnnounceGaps {
 		gap := ann[i+1].at.Sub(ann[i].at)
-		if gap < want-tm.Tick || gap > want+3*tm.Tick {
+		if gap < want-tm.Tick || gap > want+max(want/2, 40*time.Millisecond) {
 			t.Fatalf("gap %d = %v, want ~%v", i, gap, want)
 		}
 	}
@@ -329,10 +331,14 @@ func TestBrowseQueryBackoff(t *testing.T) {
 	if len(qs) < len(want)+1 {
 		t.Fatalf("%d queries", len(qs))
 	}
+	// A late tick only lengthens a gap (the next query is timed from the
+	// send), so the lower bound is exact: it fails a backoff that does not
+	// double. The upper bound only has to tell the cap from no cap (160
+	// against 320 ms): it allows max(w/2, 40 ms) of runner lateness.
 	for i, w := range want {
 		gap := qs[i+1].at.Sub(qs[i].at)
 		w *= time.Millisecond
-		if gap < w-tm.Tick || gap > w+3*tm.Tick {
+		if gap < w-tm.Tick || gap > w+max(w/2, 40*time.Millisecond) {
 			t.Fatalf("gap %d = %v, want ~%v", i, gap, w)
 		}
 	}
@@ -1292,15 +1298,18 @@ func TestBrowseBackoffResetsOnLost(t *testing.T) {
 	qs := n.sentBy("B", func(s sent) bool {
 		return !s.msg.Response && s.msg.Question[0].Qtype == dns.TypePTR && s.at.After(at)
 	})
+	// Before the lost the backoff is at QueryMax (160 ms); a reset makes
+	// the next query immediate and the one after it QueryMin (20 ms) later.
+	// Half of QueryMax separates the two and leaves runner lateness room.
 	tm := fastTiming()
-	if len(qs) == 0 || qs[0].at.Sub(at) > 2*tm.Tick {
+	if len(qs) == 0 || qs[0].at.Sub(at) > tm.QueryMax/2 {
 		var gap time.Duration
 		if len(qs) > 0 {
 			gap = qs[0].at.Sub(at)
 		}
-		t.Fatalf("first PTR query %v after the lost (%d queries), want within %v", gap, len(qs), 2*tm.Tick)
+		t.Fatalf("first PTR query %v after the lost (%d queries), want within %v", gap, len(qs), tm.QueryMax/2)
 	}
-	if len(qs) < 2 || qs[1].at.Sub(qs[0].at) > tm.QueryMin+2*tm.Tick {
+	if len(qs) < 2 || qs[1].at.Sub(qs[0].at) >= tm.QueryMax/2 {
 		t.Fatalf("PTR queries after the lost %v: backoff not reset", len(qs))
 	}
 }

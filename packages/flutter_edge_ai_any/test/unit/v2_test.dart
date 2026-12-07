@@ -986,6 +986,67 @@ void main() {
     );
 
     test(
+      'a forked type with a document of the location that arrives '
+      'during the pass is deleted too, before the deletion is complete',
+      () async {
+        final (a, loc, s) = await one();
+        final i = await openVectors(a, loc);
+        await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+        await i.dispose();
+        var first = true;
+        s.onTypePage = (_) {
+          if (!first) return;
+          first = false;
+          // A peer sync lands: a fork of the document type, with a document
+          // of this location, after the deletion read the roots.
+          s.claimLoser(doc: 'docloser2');
+          craftDoc(s, indexName: 'n', key: 'late', rev: 7, type: 'docloser2');
+        };
+        final r = await a.deleteLocation(loc);
+        expect(r.complete, isTrue);
+        // Every document object of the location, under any install of the
+        // type, is gone.
+        expect([
+          for (final o in s.objects.values)
+            if (!o.deleted && o.scalars['doc'] != null) o.typeId,
+        ], isEmpty);
+      },
+    );
+
+    test('a merge another location of the space runs during the deletion '
+        'waits until it is done', () async {
+      final (a, loc, s) = await one();
+      final other = AnySyncLocation(spaceId: loc.spaceId, indexName: 'm');
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      final j = await openVectors(a, other);
+      // A fork to merge: the other location's pull merges the space.
+      s.claimLoser(doc: 'docloser');
+      craftDoc(s, indexName: 'm', key: 'z', rev: 5, type: 'docloser');
+      var deleting = true;
+      var mergedWhileDeleting = false;
+      final sdk = w.runtimeOf('a').sdkImpl;
+      sdk.onMerge = () {
+        if (deleting) mergedWhileDeleting = true;
+      };
+      Future<AnySyncPull>? pulled;
+      var first = true;
+      s.onTypePage = (_) {
+        if (!first) return;
+        first = false;
+        pulled = a.pull(other);
+      };
+      final r = await a.deleteLocation(loc);
+      deleting = false;
+      await pulled;
+      expect(r.complete, isTrue);
+      expect(mergedWhileDeleting, isFalse);
+      expect(sdk.mergeCalls, greaterThan(0));
+      await j.dispose();
+    });
+
+    test(
       'an open of the location while it is being deleted is refused',
       () async {
         final (a, loc, _) = await one();

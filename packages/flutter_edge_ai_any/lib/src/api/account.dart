@@ -906,7 +906,8 @@ final class AnySyncAccount {
       // fails here (not ready), not halfway.
       await sdk(ragManifestsJob(sid, location.indexName));
       final failures = <String>[];
-      var notHere = 0;
+      // By id: a later pass meets the same object again.
+      final notHereIds = <String>{};
       var deleted = 0;
       Future<void> delete(String id) async {
         try {
@@ -924,7 +925,7 @@ final class AnySyncAccount {
             return; // gone already (another device, or a concurrent call)
           }
           if (c is AnyShimException && c.status == AnyShimStatus.notFound) {
-            notHere++; // its tree is not on this device: not deleted
+            notHereIds.add(id); // its tree is not on this device: not deleted
             return;
           }
           failures.add('$id: ${e.message}');
@@ -939,7 +940,8 @@ final class AnySyncAccount {
             final o = (item as Map).cast<String, Object?>();
             final props = (o['props'] as Map?) ?? const {};
             if (props['doc'] == null) {
-              notHere++; // its doc has not arrived: maybe this location's
+              // Its doc has not arrived: maybe this location's.
+              notHereIds.add(o['id']! as String);
               continue;
             }
             if (DocValue.parse(props['doc']).loc != location.indexName) {
@@ -951,62 +953,86 @@ final class AnySyncAccount {
         } while (after != null);
       }
 
-      final doc = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
-      final winner = (doc['winner'] as Map?)?['rootId'] as String?;
-      // Every root ever claimed, the losers first; then the winner, read
-      // again, since a merge may have moved documents into it meanwhile.
-      for (final root in (doc['roots'] as List? ?? const []).cast<String>()) {
-        if (root != winner) await deleteUnder(root);
+      // One pass: every root ever claimed, the losers first; then the
+      // winner, read again, since a merge may have moved documents into it
+      // meanwhile.
+      Future<void> documentPass() async {
+        final doc = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
+        final winner = (doc['winner'] as Map?)?['rootId'] as String?;
+        for (final root in (doc['roots'] as List? ?? const []).cast<String>()) {
+          if (root != winner) await deleteUnder(root);
+        }
+        final now = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
+        final w = (now['winner'] as Map?)?['rootId'] as String?;
+        if (w != null) await deleteUnder(w);
       }
-      final now = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
-      final w = (now['winner'] as Map?)?['rootId'] as String?;
-      if (w != null) await deleteUnder(w);
+
       var complete = false;
-      if (failures.isEmpty && notHere == 0) {
-        // Every document of the location this device knows is gone: the
-        // manifests, then the local files. Otherwise both stay, so a later
-        // call finds the location again. The manifests are listed now, not
-        // before the document pass: a merge another location's follower ran
-        // meanwhile may have written one. A 0.1 location of the same name is
-        // not refused here: its 0.2 documents and manifests are deleted, its
-        // 0.1 objects (which 0.2 does not read) stay.
-        // Listed again until none is left: between two deletes, a merge
-        // may make a new winner manifest out of one not deleted yet.
-        for (var round = 0; ; round++) {
-          final mans = await sdk(ragManifestsJob(sid, location.indexName));
-          final ids = [
-            for (final m in (mans['manifests'] as List? ?? const []))
-              (m as Map)['id']! as String,
-          ];
-          if (ids.isEmpty || failures.isNotEmpty || notHere > 0) break;
-          if (round == 5) {
+      // Under the space's merge lock: no merge of this process moves a
+      // document between two passes or after the last one.
+      await _mergeLock(sid).run(() async {
+        // Passes until one deletes nothing: a pass reads the roots again,
+        // so a fork that arrived during the previous one is read too.
+        for (var pass = 0; ; pass++) {
+          final before = deleted;
+          await documentPass();
+          if (deleted == before) break;
+          if (pass == 4) {
             failures.add(
-              'manifests of ${location.indexName}: still ${ids.length} '
-              'after 5 rounds of deletes',
+              'documents of ${location.indexName}: still deleting after 5 '
+              'passes',
             );
             break;
           }
-          for (final id in ids) {
-            await delete(id);
+        }
+        if (failures.isEmpty && notHereIds.isEmpty) {
+          // Every document of the location this device knows is gone: the
+          // manifests, then the local files. Otherwise both stay, so a later
+          // call finds the location again. The manifests are listed now, not
+          // before the document pass: a merge another location's follower ran
+          // meanwhile may have written one. A 0.1 location of the same name is
+          // not refused here: its 0.2 documents and manifests are deleted, its
+          // 0.1 objects (which 0.2 does not read) stay.
+          // Listed again until none is left: between two deletes, a merge
+          // may make a new winner manifest out of one not deleted yet.
+          for (var round = 0; ; round++) {
+            final mans = await sdk(ragManifestsJob(sid, location.indexName));
+            final ids = [
+              for (final m in (mans['manifests'] as List? ?? const []))
+                (m as Map)['id']! as String,
+            ];
+            if (ids.isEmpty || failures.isNotEmpty || notHereIds.isNotEmpty) {
+              break;
+            }
+            if (round == 5) {
+              failures.add(
+                'manifests of ${location.indexName}: still ${ids.length} '
+                'after 5 rounds of deletes',
+              );
+              break;
+            }
+            for (final id in ids) {
+              await delete(id);
+            }
+          }
+          // A manifest whose tree is not here (NOT_FOUND) was not deleted
+          // either: the location is not gone, the local files stay.
+          if (failures.isEmpty && notHereIds.isEmpty) {
+            try {
+              deleteDirectory(_indexDir(location));
+              complete = true;
+            } catch (e) {
+              // The space is done; the counts still go back, and a later call
+              // tries the files again.
+              failures.add('local index files: $e');
+            }
           }
         }
-        // A manifest whose tree is not here (NOT_FOUND) was not deleted
-        // either: the location is not gone, the local files stay.
-        if (failures.isEmpty && notHere == 0) {
-          try {
-            deleteDirectory(_indexDir(location));
-            complete = true;
-          } catch (e) {
-            // The space is done; the counts still go back, and a later call
-            // tries the files again.
-            failures.add('local index files: $e');
-          }
-        }
-      }
+      });
       return AnySyncLocationDeletion._(
         reachedPeer: reached,
         deleted: deleted,
-        notHere: notHere,
+        notHere: notHereIds.length,
         failed: failures.length,
         firstFailure: failures.isEmpty ? null : failures.first,
         complete: complete,
@@ -1327,6 +1353,13 @@ final class AnySyncAccount {
         ? 'the account state did not save: ${status.stateSaveError}'
         : 'no peer answered';
   }
+
+  final _mergeLocks = <String, _Mutex>{};
+
+  /// Serialises this process's merge calls on a space with a deletion of a
+  /// location of it ([deleteLocation]).
+  _Mutex _mergeLock(String spaceId) =>
+      _mergeLocks.putIfAbsent(spaceId, _Mutex.new);
 
   /// The background loads of spaces ([_loadSpace]) by space id, each with
   /// the epoch it runs in.

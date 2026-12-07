@@ -745,14 +745,18 @@ final class _LocationCore {
     var pending = 0, awaiting = 0;
     String? after;
     while (true) {
-      final r = await _sdk(
-        ragMergeJob(
-          spaceId,
-          maxMoves: _mergeMoves,
-          after: after,
-          resolve: resolve,
-        ),
-      );
+      final r = await account
+          ._mergeLock(spaceId)
+          .run(
+            () => _sdk(
+              ragMergeJob(
+                spaceId,
+                maxMoves: _mergeMoves,
+                after: after,
+                resolve: resolve,
+              ),
+            ),
+          );
       mergeCalls++;
       errors.addAll([
         for (final e in r['errors'] as List? ?? const [])

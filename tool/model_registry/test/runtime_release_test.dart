@@ -1,142 +1,18 @@
-// `release-check litertlm_dart`: the evidence it needs (runtimeUnverified)
-// and the published-adapter check (publishedAdapterCompat), with a fake
-// process runner and a local stand-in for pub.dev.
+// `release-check litertlm_dart`: the published-consumer check
+// (publishedConsumerCompat), with a fake process runner and a local stand-in
+// for pub.dev, and the helpers around it. The evidence it needs is the site's
+// rule (site_test.dart, `unverified` of every package).
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:model_registry/compat.dart';
 import 'package:model_registry/evidence.dart';
 import 'package:model_registry/pub_dev.dart';
-import 'package:model_registry/release.dart';
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 import 'package:test/test.dart';
 
-const _cell = (
-  package: adapterPackage,
-  what: 'the default model',
-  variant: 'gemma/generic',
-  host: 'macos_arm64',
-  backend: 'cpu',
-);
-
-EvidenceRun _run({
-  String runtime = '0.9.0+2',
-  String native = 'mac-sha',
-  String adapter = '1.3.1',
-  String backend = 'cpu',
-}) => EvidenceRun(
-  file: 'run.json',
-  date: '2026-12-06',
-  host: 'macos_arm64',
-  device: 'Test Mac',
-  commit: 'c' * 40,
-  packages: {adapterPackage: adapter, runtimePackage: runtime},
-  native: native,
-  logSha256: 'd' * 64,
-  logUrl: null,
-  cells: {
-    'gemma/generic': {
-      backend: ['text'],
-    },
-  },
-);
-
-List<CriticalCell> _unverified(
-  List<EvidenceRun> evidence, {
-  String? atCommit = '0.9.0+2',
-}) => runtimeUnverified(
-  runtimeAt: (commit) => commit == 'c' * 40 ? atCommit : null,
-  evidence: evidence,
-  natives: {'macos_arm64': 'mac-sha'},
-  shipped: {adapterPackage: '1.3.0'},
-  critical: [_cell],
-  version: '0.9.0+2',
-);
-
 void main() {
-  group('runtimeUnverified', () {
-    test('a run on the litertlm_dart being released counts', () {
-      expect(_unverified([_run()]), isEmpty);
-    });
-
-    test('a run whose commit has another litertlm_dart does not (a version '
-        'typed into an older run)', () {
-      expect(_unverified([_run()], atCommit: '0.9.0+1'), [_cell]);
-      expect(_unverified([_run()], atCommit: null), [_cell]);
-    });
-
-    test('a run on the previous litertlm_dart does not, even on the same '
-        'native build', () {
-      expect(_unverified([_run(runtime: '0.9.0+1')]), [_cell]);
-    });
-
-    test('another native build, another minor or another backend does not', () {
-      expect(_unverified([_run(native: 'other')]), [_cell]);
-      expect(_unverified([_run(adapter: '1.4.0')]), [_cell]);
-      expect(_unverified([_run(backend: 'gpu')]), [_cell]);
-      expect(_unverified([]), [_cell]);
-    });
-  });
-
-  group('waiveRuntimeCells', () {
-    ({
-      List<RuntimeWaiver> waived,
-      List<String> problems,
-      List<CriticalCell> left,
-    })
-    waive(
-      List<EvidenceRun> evidence, {
-      String tag = 'native-v0.9.0',
-      String atCommit = '0.9.0+1',
-    }) => waiveRuntimeCells(
-      cells: [_cell],
-      evidence: evidence,
-      shipped: {adapterPackage: '1.3.0'},
-      acceptFrom: '0.9.0+1',
-      family: 'native-v0.9.0',
-      runtimeAt: (commit) => atCommit,
-      nativeTagAt: (commit) => tag,
-    );
-
-    test('a run on the accepted version and native family waives the cell', () {
-      final result = waive([_run(runtime: '0.9.0+1', native: 'old-sha')]);
-      expect(result.waived.single.cell, _cell);
-      expect(result.waived.single.tag, 'native-v0.9.0');
-      expect(result.problems, isEmpty);
-      expect(result.left, isEmpty);
-      // A rebuild of the same upstream version is the same family.
-      expect(
-        waive([_run(runtime: '0.9.0+1')], tag: 'native-v0.9.0-a').waived,
-        hasLength(1),
-      );
-    });
-
-    test('another native family is a problem, not a waiver', () {
-      final result = waive([_run(runtime: '0.9.0+1')], tag: 'native-v0.8.0');
-      expect(result.waived, isEmpty);
-      expect(result.problems.single, contains('native-v0.8.0'));
-      expect(result.problems.single, contains('not the native-v0.9.0 family'));
-    });
-
-    test('no run on the accepted version leaves the cell', () {
-      final result = waive([_run(runtime: '0.9.0')]);
-      expect(result.waived, isEmpty);
-      expect(result.left, [_cell]);
-      expect(waive([_run(runtime: '0.9.0+1', adapter: '1.4.0')]).left, [_cell]);
-      // The file says the accepted version, its commit another one.
-      expect(waive([_run(runtime: '0.9.0+1')], atCommit: '0.9.0').left, [
-        _cell,
-      ]);
-    });
-
-    test('nativeFamily drops a rebuild letter only', () {
-      expect(nativeFamily('native-v0.20.1-a'), 'native-v0.20.1');
-      expect(nativeFamily('native-v0.20.1'), 'native-v0.20.1');
-      expect(nativeFamily('native-v0.19.1-d'), 'native-v0.19.1');
-    });
-  });
-
   group('localPrebuiltFor', () {
     test('a local prebuilt for the run\'s host is reported', () {
       final root = Directory.systemTemp.createTempSync('prebuilt_');

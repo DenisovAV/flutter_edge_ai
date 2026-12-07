@@ -1,5 +1,39 @@
+diff --git a/ml_drift_delegate/delegate/composite/sdpa_kernel.cc b/ml_drift_delegate/delegate/composite/sdpa_kernel.cc
+index acd778b6f..d0d70ce88 100644
+--- a/ml_drift_delegate/delegate/composite/sdpa_kernel.cc
++++ b/ml_drift_delegate/delegate/composite/sdpa_kernel.cc
+@@ -43,6 +43,11 @@
+ #include "ml_drift/common/task/tuning_type.h"  // from @ml_drift
+ #include "ml_drift/common/types.h"  // from @ml_drift
+ 
++// flutter_edge_ai (native-v0.20.1-a, patch_c_api.sh section 34): the work-group
++// limit this process set for one kind of kernel, 0 = none. Defined in
++// delegate_kernel.cc (litert_kernel_work_group_cap.patch), hidden.
++extern "C" int flutter_edge_ai_kernel_work_group_cap_for(const char* kernel);
++
+ namespace litert::ml_drift {
+ namespace {
+ 
+@@ -143,7 +148,16 @@ FlashSdpaConfig GetFlashSdpaConfig(const ::ml_drift::GpuInfo& gpu_info,
+   const bool q_in_local = gpu_info.IsMali();
+ 
+   int b_r = (s_splits == 4) ? 32 : std::max(1, 64 / s_splits);
+-  const int max_work_group_size = gpu_info.GetMaxWorkGroupTotalSize();
++  int max_work_group_size = gpu_info.GetMaxWorkGroupTotalSize();
++  // flutter_edge_ai: a lower limit for flash_sdpa alone, set when a compiled
++  // flash_sdpa kernel allowed fewer work items than it used (Adreno 610: 32).
++  const int flash_sdpa_cap =
++      flutter_edge_ai_kernel_work_group_cap_for("flash_sdpa");
++  if (flash_sdpa_cap > 0) {
++    max_work_group_size = max_work_group_size > 0
++                              ? std::min(max_work_group_size, flash_sdpa_cap)
++                              : flash_sdpa_cap;
++  }
+   if (max_work_group_size > 0) {
+     while (b_r > 1 && s_splits * b_r > max_work_group_size) {
+       b_r /= 2;
 diff --git a/ml_drift_delegate/delegate/delegate_kernel.cc b/ml_drift_delegate/delegate/delegate_kernel.cc
-index 2d6bdfab..eef78e0b 100644
+index 98f5625f9..af648c96a 100644
 --- a/ml_drift_delegate/delegate/delegate_kernel.cc
 +++ b/ml_drift_delegate/delegate/delegate_kernel.cc
 @@ -17,10 +17,13 @@
@@ -16,15 +50,16 @@ index 2d6bdfab..eef78e0b 100644
  #include <any>
  #include <cstdint>
  #include <cstring>
-@@ -36,6 +39,7 @@
+@@ -36,6 +39,8 @@
  #include "absl/status/status.h"  // from @com_google_absl
  #include "absl/status/status_macros.h"  // from @com_google_absl
  #include "absl/status/statusor.h"  // from @com_google_absl
 +#include "absl/strings/numbers.h"  // from @com_google_absl
++#include "absl/strings/str_split.h"  // from @com_google_absl
  #include "absl/strings/str_cat.h"  // from @com_google_absl
  #include "absl/strings/string_view.h"  // from @com_google_absl
  #include "absl/synchronization/blocking_counter.h"  // from @com_google_absl
-@@ -91,8 +95,184 @@
+@@ -91,8 +96,293 @@
  #include "tflite/kernels/kernel_util.h"
  #include "tflite/profiling/memory_latency_logger.h"  // IWYU pragma: keep
  
@@ -43,6 +78,26 @@ index 2d6bdfab..eef78e0b 100644
 +// it applies to every GpuModel built afterwards in the process, whichever
 +// engine, model or Dart isolate builds it, speech graphs on the GPU included.
 +std::atomic<int> g_kernel_work_group_cap{0};
++// Kernels that take their work group from GpuInfo's limit and can lay out a
++// smaller one than the process-wide floor (kMinKernelWorkGroupCap): their own
++// limit, lowered only for them, and the smallest each is lowered to.
++// flash_sdpa halves its query rows until they fit (GetFlashSdpaConfig in
++// composite/sdpa_kernel.cc), and 32 keeps the floor every kernel here is
++// known to compute right at (mean_stddev_normalization computes x = 0 below
++// 32). Adreno 610 compiles flash_sdpa for 32 work items: Moonshine's encoder
++// on the GPU (Galaxy A05s, 2026-12-06).
++// A reported limit matches an entry also inside a fused node name; the
++// kernel's own code looks its cap up by the bare name.
++struct KernelWorkGroupCap {
++  const char* kernel;
++  int floor;
++  std::atomic<int> cap;
++};
++KernelWorkGroupCap g_kernel_work_group_caps[] = {
++    {"flash_sdpa", 32, {0}},
++};
++// Counts every lowering of a limit above, the process-wide one included.
++std::atomic<int> g_kernel_work_group_cap_epoch{0};
 +// Program-cache entries (cache file, key) refused by that check in this
 +// process: a later build skips the restore and overwrites the entry (Insert
 +// updates a key), so an engine created again starts clean.
@@ -52,26 +107,28 @@ index 2d6bdfab..eef78e0b 100644
 +  static auto* keys = new absl::flat_hash_set<CacheEntryId>();
 +  return *keys;
 +}
-+// What this thread's current engine-create attempt found. Per thread, not per
++// What this thread's current create attempt found (an engine create, or a
++// LiteRtCreateCompiledModel through the C API). Per thread, not per
 +// process: litert_lm_engine_create creates the engine on the calling thread,
 +// and each Dart isolate calls it on its own thread, so creates on several
 +// isolates run at once and each reads only its own records. kLimitLowered =
-+// the limit is now below the one the attempt started with, whoever lowered
-+// it; kEntryRefused = a program-cache entry was refused. And the limit the
-+// attempt started with.
++// a limit (process-wide or one kernel's) was lowered since the attempt
++// started, whoever lowered it; kEntryRefused = a program-cache entry was
++// refused. And the lowering count the attempt started with.
 +// Bits of flutter_edge_ai_kernel_work_group_recorded(); c/engine.cc
 +// (patch_c_api.sh section 34) names the same values.
 +constexpr int kLimitLowered = 1 << 0;
 +constexpr int kEntryRefused = 1 << 1;
 +thread_local int t_kernel_work_group_recorded = 0;
-+thread_local int t_attempt_cap = 0;
++thread_local int t_attempt_epoch = 0;
 +// Entries refused during the current engine create (all its attempts): a
 +// refusal counts as progress only the first time, so the retry loop ends.
 +thread_local absl::flat_hash_set<CacheEntryId> t_refused_this_create;
 +}  // namespace
 +
-+// Called by litert_lm_engine_create around each attempt; linked into
-+// libLiteRtLm, hidden.
++// Called around each attempt by litert_lm_engine_create and by the exported
++// LiteRtCreateCompiledModel (litert_compiled_model_work_group_retry.patch);
++// linked into libLiteRtLm, hidden.
 +extern "C" FLUTTER_EDGE_AI_HIDDEN int flutter_edge_ai_kernel_work_group_cap() {
 +  return g_kernel_work_group_cap.load(std::memory_order_acquire);
 +}
@@ -82,7 +139,34 @@ index 2d6bdfab..eef78e0b 100644
 +extern "C" FLUTTER_EDGE_AI_HIDDEN void
 +flutter_edge_ai_kernel_work_group_begin_attempt() {
 +  t_kernel_work_group_recorded = 0;
-+  t_attempt_cap = g_kernel_work_group_cap.load(std::memory_order_acquire);
++  t_attempt_epoch =
++      g_kernel_work_group_cap_epoch.load(std::memory_order_acquire);
++}
++// The limit this process set for one kind of kernel
++// (g_kernel_work_group_caps), 0 = none; read by that kernel when it chooses
++// its work group.
++extern "C" FLUTTER_EDGE_AI_HIDDEN int flutter_edge_ai_kernel_work_group_cap_for(
++    const char* kernel) {
++  for (const auto& entry : g_kernel_work_group_caps) {
++    if (std::strcmp(entry.kernel, kernel) == 0) {
++      return entry.cap.load(std::memory_order_acquire);
++    }
++  }
++  return 0;
++}
++// The limits in force, for the retry messages: "256 work items",
++// "the device's limit; flash_sdpa 32 work items". Valid until the next call
++// on this thread.
++extern "C" FLUTTER_EDGE_AI_HIDDEN const char*
++flutter_edge_ai_kernel_work_group_caps_text() {
++  thread_local std::string text;
++  const int cap = g_kernel_work_group_cap.load(std::memory_order_acquire);
++  text = cap > 0 ? absl::StrCat(cap, " work items") : "the device's limit";
++  for (const auto& entry : g_kernel_work_group_caps) {
++    const int own = entry.cap.load(std::memory_order_acquire);
++    if (own > 0) absl::StrAppend(&text, "; ", entry.kernel, " ", own, " work items");
++  }
++  return text.c_str();
 +}
 +// kLimitLowered: the limit is now below the one the attempt started with;
 +// kEntryRefused: a program-cache entry not refused before in this create was
@@ -114,36 +198,96 @@ index 2d6bdfab..eef78e0b 100644
 +// smaller work group, mean_stddev_normalization computes x = 0 under 32). The
 +// GpuModel is not rebuilt here, since GraphToGpuModel cannot run twice on one
 +// graph; the engine is created once more (litert_lm_engine_create).
-+void RecordKernelWorkGroupLimit(const absl::Status& status) {
-+  constexpr int kMinKernelWorkGroupCap = 64;
-+  const int limit = KernelWorkGroupLimit(status);
-+  if (limit < kMinKernelWorkGroupCap) return;
-+  // The largest power of two not above limit; `cap <= limit / 2` cannot
-+  // overflow, where `cap * 2 <= limit` would for a limit near INT_MAX.
++// The largest power of two not above limit (>= 1); `cap <= limit / 2` cannot
++// overflow, where `cap * 2 <= limit` would for a limit near INT_MAX.
++int LargestPowerOfTwoAtMost(int limit) {
 +  int cap = 1;
 +  while (cap <= limit / 2) cap *= 2;
-+  int current = g_kernel_work_group_cap.load(std::memory_order_acquire);
-+  bool lowered_here = false;
++  return cap;
++}
++
++// Lowers `limit` to `cap` unless it is already at or below it; counts the
++// lowering in g_kernel_work_group_cap_epoch.
++void LowerKernelWorkGroupCap(std::atomic<int>& limit, int cap) {
++  int current = limit.load(std::memory_order_acquire);
 +  while (current == 0 || cap < current) {
-+    if (g_kernel_work_group_cap.compare_exchange_weak(
-+            current, cap, std::memory_order_acq_rel)) {
-+      lowered_here = true;
-+      break;
++    if (limit.compare_exchange_weak(current, cap, std::memory_order_acq_rel)) {
++      g_kernel_work_group_cap_epoch.fetch_add(1, std::memory_order_acq_rel);
++      return;
 +    }
 +  }
-+  // A concurrent create may have lowered it first: what matters is that the
-+  // limit is now below the one this attempt was built with.
-+  const int now = g_kernel_work_group_cap.load(std::memory_order_acquire);
-+  if (now > 0 && (t_attempt_cap == 0 || now < t_attempt_cap)) {
-+    t_kernel_work_group_recorded |= kLimitLowered;
++}
++
++// The kernels that did not fit, from kKernelWorkGroupLimitsPayload
++// ("name=limit;..."); empty when the status carries none.
++std::vector<std::pair<std::string, int>> KernelWorkGroupLimits(
++    const absl::Status& status) {
++  std::vector<std::pair<std::string, int>> limits;
++  const auto payload =
++      status.GetPayload(::ml_drift::kKernelWorkGroupLimitsPayload);
++  if (!payload.has_value()) return limits;
++  for (absl::string_view item :
++       absl::StrSplit(std::string(*payload), ';', absl::SkipEmpty())) {
++    const size_t eq = item.rfind('=');
++    int limit = 0;
++    if (eq == absl::string_view::npos ||
++        !absl::SimpleAtoi(item.substr(eq + 1), &limit)) {
++      continue;
++    }
++    limits.emplace_back(std::string(item.substr(0, eq)), limit);
 +  }
++  return limits;
++}
++
++// Whether a node name is `kernel`, alone or inside a fused name "a -> b".
++bool NodeNameHasKernel(absl::string_view name, absl::string_view kernel) {
++  for (absl::string_view part : absl::StrSplit(name, " -> ")) {
++    if (part == kernel) return true;
++  }
++  return false;
++}
++
++// Lowers the limits for the kernels that did not fit: a kernel of
++// g_kernel_work_group_caps gets its own limit (the largest power of two that
++// fits it, never below its floor); any other kernel lowers the process-wide
++// limit (never below 64: some ops cannot lay out a smaller work group). The
++// GpuModel is not rebuilt here, since GraphToGpuModel cannot run twice on one
++// graph; the caller creates the engine or compiled model once more.
++void RecordKernelWorkGroupLimit(const absl::Status& status) {
++  constexpr int kMinKernelWorkGroupCap = 64;
++  const int smallest = KernelWorkGroupLimit(status);
++  if (smallest <= 0) return;
++  auto limits = KernelWorkGroupLimits(status);
++  // A status without the per-kernel list counts as one kernel of no table.
++  if (limits.empty()) limits.emplace_back("", smallest);
++  int other_limit = 0;
++  for (const auto& [kernel, limit] : limits) {
++    KernelWorkGroupCap* own = nullptr;
++    for (auto& entry : g_kernel_work_group_caps) {
++      if (NodeNameHasKernel(kernel, entry.kernel)) own = &entry;
++    }
++    if (own == nullptr) {
++      other_limit = other_limit == 0 ? limit : std::min(other_limit, limit);
++    } else if (limit >= own->floor) {
++      LowerKernelWorkGroupCap(own->cap, LargestPowerOfTwoAtMost(limit));
++    }
++  }
++  if (other_limit >= kMinKernelWorkGroupCap) {
++    LowerKernelWorkGroupCap(g_kernel_work_group_cap,
++                            LargestPowerOfTwoAtMost(other_limit));
++  }
++  // A concurrent create may have lowered one first: what matters is that a
++  // limit is now below the one this attempt was built with.
++  const bool lowered =
++      g_kernel_work_group_cap_epoch.load(std::memory_order_acquire) !=
++      t_attempt_epoch;
++  if (lowered) t_kernel_work_group_recorded |= kLimitLowered;
 +  ABSL_LOG(WARNING) << status.message()
-+                    << (lowered_here
-+                            ? ". OpenCL work groups in this process are now "
-+                              "limited to "
-+                            : ". OpenCL work groups in this process are "
-+                              "already limited to ")
-+                    << now << " work items.";
++                    << (lowered ? ". OpenCL work groups in this process are "
++                                  "now limited to "
++                                : ". OpenCL work groups in this process stay "
++                                  "limited to ")
++                    << flutter_edge_ai_kernel_work_group_caps_text() << ".";
 +}
 +
 +bool RestoreSkipped(const CacheEntryId& entry) {
@@ -209,7 +353,7 @@ index 2d6bdfab..eef78e0b 100644
  
  // When Perfetto tracing is enabled, it may be desirable to also force the
  // commands to complete (CPU sync) so the time taken by each command on the GPU
-@@ -262,7 +442,7 @@ absl::Status DelegateKernel::InitializeGraphFloat32(
+@@ -262,7 +552,7 @@ absl::Status DelegateKernel::InitializeGraphFloat32(
    // Build GraphFloat32. Custom parsers may specialize the graph for the
    // target device (e.g. the SDPA parser only prunes the causal mask on Metal).
    ABSL_ASSIGN_OR_RETURN(const ::ml_drift::GpuInfo gpu_info,
@@ -218,7 +362,7 @@ index 2d6bdfab..eef78e0b 100644
    ::ml_drift::GraphFloat32 graph;
    CustomOperationParserFactory custom_parser_factory(&gpu_info);
    ABSL_RETURN_IF_ERROR(BuildFinalModel(
-@@ -429,7 +609,7 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
+@@ -429,7 +719,7 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
  #endif  // __EMSCRIPTEN__
    if (delegate_data_->options->convert_weights_on_gpu &&
        delegate_data_->options->enable_constant_tensors_sharing) {
@@ -227,7 +371,7 @@ index 2d6bdfab..eef78e0b 100644
      if (!::ml_drift::WeightsManager::IsGpuWeightsPreparationSupported(
              gpu_info)) {
        delegate_data_->options->convert_weights_on_gpu = false;
-@@ -491,7 +671,7 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
+@@ -491,7 +781,7 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
    // GPU tensors for weights.
    if (delegate_data_->options->convert_weights_on_gpu &&
        delegate_data_->options->enable_constant_tensors_sharing) {
@@ -236,7 +380,7 @@ index 2d6bdfab..eef78e0b 100644
      auto& buffer_map = GetBufferIdToSpatialTensorMap(*delegate_data_);
      auto& quant_map = GetQuantParamIdToSpatialTensorMap(*delegate_data_);
      // TODO: b/403337563 - Enable prepare_weights_in_batches with options.
-@@ -641,9 +821,13 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
+@@ -641,9 +931,13 @@ absl::Status DelegateKernel::InitializeExternalSharedConstantTensors(
                gpu_info, &gpu_weights_conversion_model, &io_mapping,
                &upload_weights_infos));
        if (!upload_weights_infos.empty()) {
@@ -253,7 +397,7 @@ index 2d6bdfab..eef78e0b 100644
          // The preferred number is picked based on the performance of Gemma3N
          // 4B running on Linux + Nvidia GTX 4090 with WebGPU backend. We
          // observed that the peak memory usage keeps dropping, as the
-@@ -858,6 +1042,10 @@ std::string DelegateKernel::ComputeOptionsFingerprint() const {
+@@ -862,6 +1156,10 @@ std::string DelegateKernel::ComputeOptionsFingerprint() const {
    // Keeps entries built for one backend from being restored by another; the
    // program cache file itself is keyed only by the model token.
    absl::StrAppend(&options_fingerprint, backend_->GetBackendName());
@@ -264,7 +408,7 @@ index 2d6bdfab..eef78e0b 100644
    return options_fingerprint;
  }
  
-@@ -870,6 +1058,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -874,6 +1172,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
  
    std::unique_ptr<tflite::delegates::SerializationEntry> data_key;
    std::unique_ptr<::ml_drift::SerializationProgramCache> program_cache;
@@ -274,7 +418,7 @@ index 2d6bdfab..eef78e0b 100644
    uint64_t fingerprint_key;
    ::ml_drift::MMapHandle program_data_handle;
    if (delegate_data_->options->program_cache_fd > 0) {
-@@ -886,7 +1077,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -890,7 +1191,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
          delegate_data_->model_token, options_fingerprint, context,
          delegate_params);
      auto program_data = program_cache->LookUpHandle(fingerprint_key);
@@ -283,7 +427,7 @@ index 2d6bdfab..eef78e0b 100644
        program_data_handle = std::move(program_data.value());
      }
    } else {
-@@ -896,7 +1087,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -900,7 +1201,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
          delegate_data_->model_token, options_fingerprint, context,
          delegate_params);
      auto program_data = program_cache->LookUpHandle(fingerprint_key);
@@ -292,7 +436,7 @@ index 2d6bdfab..eef78e0b 100644
        program_data_handle = std::move(program_data.value());
      }
    }
-@@ -930,6 +1121,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -934,6 +1235,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
        // rebuilt context overwrites the stale entry under the same key.
        ctx_.reset();
        ABSL_LOG(WARNING) << "Discarding stale program cache entry: " << validity;
@@ -302,7 +446,7 @@ index 2d6bdfab..eef78e0b 100644
      } else {
        ABSL_LOG(WARNING) << "Deserialization failed: " << res.status();
      }
-@@ -946,7 +1140,12 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -950,7 +1254,12 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
        absl::string_view(reinterpret_cast<const char*>(serialized_model.data()),
                          serialized_model.size()));
    if (!save_status.ok()) {
@@ -316,7 +460,7 @@ index 2d6bdfab..eef78e0b 100644
    }
    return absl::OkStatus();
  }
-@@ -955,7 +1154,7 @@ absl::Status DelegateKernel::GraphToGpuModelWithGpuConverters(
+@@ -959,7 +1268,7 @@ absl::Status DelegateKernel::GraphToGpuModelWithGpuConverters(
      const ::ml_drift::GraphFloat32& graph,
      ::ml_drift::CreateGpuModelInfo& create_info,
      ::ml_drift::GpuModel* gpu_model, LiteRtOpSelector& op_selector) {
@@ -325,7 +469,7 @@ index 2d6bdfab..eef78e0b 100644
    ::ml_drift::CreateGpuModelInfo create_info_for_conversion = create_info;
    ::ml_drift::GpuModel gpu_weights_conversion_model;
    absl::flat_hash_map<::ml_drift::ValueId, ::ml_drift::ValueId> weights_mapping;
-@@ -966,9 +1165,15 @@ absl::Status DelegateKernel::GraphToGpuModelWithGpuConverters(
+@@ -970,9 +1279,15 @@ absl::Status DelegateKernel::GraphToGpuModelWithGpuConverters(
        graph, create_info_for_conversion, gpu_info, gpu_model,
        &gpu_weights_conversion_model, &weights_mapping, &upload_weights_info,
        &op_selector));
@@ -344,7 +488,7 @@ index 2d6bdfab..eef78e0b 100644
  
    // this can be done in a separate thread. Need to sync then with
    // main.enqueue. Upload data should be alive until completion of all
-@@ -1006,7 +1211,7 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
+@@ -1010,7 +1325,7 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
      ::ml_drift::GraphFloat32* graph, LiteRtOpSelector& op_selector,
      std::vector<uint8_t>* serialized_model) {
    ::ml_drift::CreateGpuModelInfo create_info_main = create_info;
@@ -353,7 +497,7 @@ index 2d6bdfab..eef78e0b 100644
    ::ml_drift::GpuModel gpu_model;
    if (delegate_data_->options->convert_weights_on_gpu &&
        !delegate_data_->options->enable_constant_tensors_sharing &&
-@@ -1017,9 +1222,14 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
+@@ -1021,9 +1336,14 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
      ABSL_RETURN_IF_ERROR(::ml_drift::GraphToGpuModel(
          *graph, create_info, gpu_info, &gpu_model, &op_selector));
    }
@@ -371,7 +515,7 @@ index 2d6bdfab..eef78e0b 100644
    return absl::OkStatus();
  }
  
-@@ -1032,7 +1242,7 @@ absl::Status DelegateKernel::InitInferenceContext(
+@@ -1036,7 +1356,7 @@ absl::Status DelegateKernel::InitInferenceContext(
    logger.Start();
  #endif  // ML_DRIFT_MEM_STATS
  
@@ -380,7 +524,7 @@ index 2d6bdfab..eef78e0b 100644
    LiteRtOpSelector op_selector(&create_info, &gpu_info);
    if (ReadFromSerializedData()) {
      ABSL_LOG(INFO) << "Initializing " << backend_->GetBackendName()
-@@ -1170,7 +1380,7 @@ absl::Status DelegateKernel::InitializeIrModel(
+@@ -1174,7 +1494,7 @@ absl::Status DelegateKernel::InitializeIrModel(
    // Custom parsers may specialize the graph for the target device (e.g. the
    // SDPA parser only prunes the causal mask on Metal).
    ABSL_ASSIGN_OR_RETURN(const ::ml_drift::GpuInfo gpu_info,
@@ -389,7 +533,7 @@ index 2d6bdfab..eef78e0b 100644
    const ::litert::ml_drift::ir::IrModelBuilderOptions ir_options = {
        .enable_infinite_float_capping = options.enable_infinite_float_capping,
        .enable_reduced_precision = options.enable_reduced_precision,
-@@ -1368,7 +1578,7 @@ absl::Status DelegateKernel::IrModelToGpuModelWithGpuConverters(
+@@ -1372,7 +1692,7 @@ absl::Status DelegateKernel::IrModelToGpuModelWithGpuConverters(
      ::ml_drift::ir::IrModel* model, ::ml_drift::CreateGpuModelInfo& create_info,
      ::ml_drift::GpuModel* gpu_model,
      ::litert::ml_drift::ir::LiteRtOpSelector* op_selector) {
@@ -398,7 +542,7 @@ index 2d6bdfab..eef78e0b 100644
    ::ml_drift::CreateGpuModelInfo create_info_for_conversion = create_info;
    ::ml_drift::GpuModel gpu_weights_conversion_model;
    absl::flat_hash_map<::ml_drift::ValueId, ::ml_drift::ValueId> weights_mapping;
-@@ -1380,9 +1590,15 @@ absl::Status DelegateKernel::IrModelToGpuModelWithGpuConverters(
+@@ -1384,9 +1704,15 @@ absl::Status DelegateKernel::IrModelToGpuModelWithGpuConverters(
        &gpu_weights_conversion_model, &weights_mapping, &upload_weights_info,
        op_selector));
  
@@ -417,7 +561,7 @@ index 2d6bdfab..eef78e0b 100644
  
    // this can be done in a separate thread. Need to sync then with
    // main.enqueue. Upload data should be alive until completion of all
-@@ -1423,6 +1639,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -1427,6 +1753,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
  
    std::unique_ptr<tflite::delegates::SerializationEntry> data_key;
    std::unique_ptr<::ml_drift::SerializationProgramCache> program_cache;
@@ -427,7 +571,7 @@ index 2d6bdfab..eef78e0b 100644
    uint64_t fingerprint_key;
    ::ml_drift::MMapHandle program_data_handle;
    if (delegate_data_->options->program_cache_fd > 0) {
-@@ -1439,7 +1658,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -1443,7 +1772,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
          delegate_data_->model_token, options_fingerprint, context,
          delegate_params);
      auto program_data = program_cache->LookUpHandle(fingerprint_key);
@@ -436,7 +580,7 @@ index 2d6bdfab..eef78e0b 100644
        program_data_handle = std::move(program_data.value());
      }
    } else {
-@@ -1449,7 +1668,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -1453,7 +1782,7 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
          delegate_data_->model_token, options_fingerprint, context,
          delegate_params);
      auto program_data = program_cache->LookUpHandle(fingerprint_key);
@@ -445,7 +589,7 @@ index 2d6bdfab..eef78e0b 100644
        program_data_handle = std::move(program_data.value());
      }
    }
-@@ -1483,6 +1702,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -1487,6 +1816,9 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
        // rebuilt context overwrites the stale entry under the same key.
        ctx_.reset();
        ABSL_LOG(WARNING) << "Discarding stale program cache entry: " << validity;
@@ -455,7 +599,7 @@ index 2d6bdfab..eef78e0b 100644
      } else {
        ABSL_LOG(WARNING) << "Deserialization failed: " << res.status();
      }
-@@ -1499,7 +1721,12 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
+@@ -1503,7 +1835,12 @@ absl::Status DelegateKernel::InitInferenceContextFromSerializedData(
        absl::string_view(reinterpret_cast<const char*>(serialized_model.data()),
                          serialized_model.size()));
    if (!save_status.ok()) {
@@ -469,7 +613,7 @@ index 2d6bdfab..eef78e0b 100644
    }
    return absl::OkStatus();
  }
-@@ -1512,7 +1739,7 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
+@@ -1516,7 +1853,7 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
      ::litert::ml_drift::ir::LiteRtOpSelector* op_selector,
      std::vector<uint8_t>* serialized_model) {
    ::ml_drift::CreateGpuModelInfo create_info_main = create_info;
@@ -478,7 +622,7 @@ index 2d6bdfab..eef78e0b 100644
    ::ml_drift::GpuModel gpu_model;
    if (delegate_data_->options->convert_weights_on_gpu &&
        !delegate_data_->options->enable_constant_tensors_sharing &&
-@@ -1523,9 +1750,14 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
+@@ -1527,9 +1864,14 @@ absl::Status DelegateKernel::InitInferenceContextFromGraph(
      ABSL_RETURN_IF_ERROR(::ml_drift::ir::IrModelToGpuModel(
          *model, create_info, gpu_info, &gpu_model, op_selector));
    }
@@ -496,7 +640,7 @@ index 2d6bdfab..eef78e0b 100644
    return absl::OkStatus();
  }
  
-@@ -1538,7 +1770,7 @@ absl::Status DelegateKernel::InitInferenceContext(
+@@ -1542,7 +1884,7 @@ absl::Status DelegateKernel::InitInferenceContext(
    logger.Start();
  #endif  // ML_DRIFT_MEM_STATS
  

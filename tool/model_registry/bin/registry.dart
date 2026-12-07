@@ -70,7 +70,7 @@ Future<void> _main(List<String> args) async {
       'usage: dart run bin/registry.dart check|generate|live [--registry <dir>]\n'
       '       dart run bin/registry.dart freeze|release-check|pin <package>\n'
       '       dart run bin/registry.dart release-check litertlm_dart '
-      '--scratch <dir> [--accept-evidence-from <version> --reason <why>]\n'
+      '--scratch <dir>\n'
       '       dart run bin/registry.dart pub-check\n'
       '       dart run bin/registry.dart evidence --device <device> '
       '[--log-url <url>] [--date <yyyy-mm-dd>] [--allow-dirty] '
@@ -153,10 +153,9 @@ Future<void> _main(List<String> args) async {
         repoRoot,
         site,
         critical,
+        result.entries,
         stale,
         scratch: option('--scratch'),
-        acceptEvidenceFrom: option('--accept-evidence-from'),
-        acceptReason: option('--reason'),
       ),
     );
   }
@@ -322,6 +321,7 @@ int _evidence(
       option('--date') ??
       DateTime.now().toUtc().toIso8601String().substring(0, 10);
   final host = lines.isEmpty ? 'none' : lines.first.host;
+  if (site.evidenceRefusal(host) case final refusal?) problems.add(refusal);
   // The hook bundles a local prebuilt ahead of the release archive, and
   // nativeKey records the archive: a run on a local build would be recorded
   // as the release's.
@@ -352,13 +352,7 @@ int _evidence(
     date: date,
     device: device,
     commit: git(['rev-parse', 'HEAD']),
-    // litertlm_dart too: `release-check litertlm_dart` counts only runs on
-    // the version it releases, checked against the run's commit.
-    packages: {
-      ...site.versions,
-      if (workspaceLitertlmDart(repoRoot)?.version case final v?)
-        runtimePackage: v,
-    },
+    packages: site.recordedVersions,
     native: nativeKey(repoRoot, host, site.versions),
     logSha256: sha256Hex(bytes),
     logUrl: option('--log-url'),
@@ -399,16 +393,10 @@ Future<int> _releaseCheckRuntime(
   String repoRoot,
   SiteInputs site,
   List<CriticalCell> critical,
+  List<Entry> entries,
   int stale, {
   String? scratch,
-  String? acceptEvidenceFrom,
-  String? acceptReason,
 }) async {
-  if (acceptEvidenceFrom != null &&
-      (acceptReason == null || acceptReason.trim().isEmpty)) {
-    stderr.writeln('--accept-evidence-from needs --reason "<why>"');
-    return 64;
-  }
   // The compat run unpacks, resolves, builds and tests whole packages: a
   // disk with room, chosen on purpose, and outside this checkout (inside it
   // their host tests would walk up to this checkout's prebuilt).
@@ -432,49 +420,6 @@ Future<int> _releaseCheckRuntime(
   }
   final version = ws.version;
   final pin = site.pin;
-  final unverified = runtimeUnverified(
-    runtimeAt: (commit) => _runtimeAt(repoRoot, commit),
-    evidence: site.evidence,
-    natives: site.natives,
-    shipped: site.shipped,
-    critical: critical,
-    version: version,
-  );
-  // An explicit, recorded waiver: the cells with no run on this
-  // litertlm_dart stand on runs of [acceptEvidenceFrom] from the same native
-  // build family, each one listed.
-  if (acceptEvidenceFrom != null && ws.tag == null) {
-    stdout.writeln(
-      '--accept-evidence-from ignored: the workspace litertlm_dart names no '
-      'native release, so no native family to accept evidence from',
-    );
-  }
-  final waiver = acceptEvidenceFrom == null || ws.tag == null
-      ? (waived: <RuntimeWaiver>[], problems: <String>[], left: unverified)
-      : waiveRuntimeCells(
-          cells: unverified,
-          evidence: site.evidence,
-          shipped: site.shipped,
-          acceptFrom: acceptEvidenceFrom,
-          family: nativeFamily(ws.tag!),
-          runtimeAt: (commit) => _runtimeAt(repoRoot, commit),
-          nativeTagAt: (commit) => _nativeTagAt(repoRoot, commit),
-        );
-  final left = waiver.left;
-  if (waiver.waived.isNotEmpty) {
-    stdout.writeln(
-      'Waived on $runtimePackage $acceptEvidenceFrom evidence '
-      '(--accept-evidence-from, ${nativeFamily(ws.tag!)} family; this '
-      'release ships ${ws.tag}, and a run on another tag of the family ran '
-      'other native bytes): $acceptReason',
-    );
-  }
-  for (final w in waiver.waived) {
-    stdout.writeln(
-      '  WAIVED ${w.cell.variant} on ${w.cell.host} ${w.cell.backend} '
-      '(${w.cell.package}): evidence/${w.run.file}, ${w.tag}',
-    );
-  }
   final reasons = <String>[
     for (final path in uncommittedUnder(repoRoot, [
       'model_registry',
@@ -491,11 +436,11 @@ Future<int> _releaseCheckRuntime(
       'model_registry/$pinFile names $runtimePackage ${pin.litertlmDart} '
           '(${pin.nativeRelease}), not $version (${ws.tag}): run `dart run '
           'bin/registry.dart pin $runtimePackage`, then generate',
-    for (final c in left)
-      '${c.variant} on ${c.host} ${c.backend} (${c.package}) has no run on '
-          '$runtimePackage $version and the native build pub.dev bundles '
-          '(${c.what})',
-    ...waiver.problems,
+    // Judged as the site judges (ranOnShippedEngine): a run on any release
+    // of this engine version holds, so the cells of every package count.
+    for (final (c, status) in unverified(site, entries, critical, null))
+      '${c.variant} on ${c.host} ${c.backend} (${c.package}) is $status, not '
+          'verified on engine ${engineVersion(version)} (${c.what})',
   ];
   // A pinned consumer that pub.dev lists and whose workspace constraint (at
   // its pinned version) allows this litertlm_dart must be checked: pub.dev
@@ -522,13 +467,7 @@ Future<int> _releaseCheckRuntime(
               '${compat.checked.join(', ')}',
   );
   if (reasons.isEmpty) {
-    stdout.writeln(
-      waiver.waived.isEmpty
-          ? '$runtimePackage $version: ready to publish'
-          : '$runtimePackage $version: ready to publish, '
-                '${waiver.waived.length} cell(s) waived on $runtimePackage '
-                '$acceptEvidenceFrom evidence: $acceptReason',
-    );
+    stdout.writeln('$runtimePackage $version: ready to publish');
     return 0;
   }
   reasons.forEach(stdout.writeln);
@@ -552,32 +491,6 @@ bool _workspaceAllows(
   if ('${yaml['version']}' != version) return false;
   return litertlmDartConstraint(yaml)?.allows(Version.parse(runtime)) ?? false;
 }
-
-/// The native release tag litertlm_dart names at [commit]; null when git
-/// cannot say.
-String? _nativeTagAt(String repoRoot, String commit) {
-  final show = Process.runSync('git', [
-    'show',
-    '$commit:packages/$runtimePackage/lib/src/runtime/native_release.dart',
-  ], workingDirectory: repoRoot);
-  return show.exitCode == 0 ? nativeReleaseTag('${show.stdout}') : null;
-}
-
-/// The litertlm_dart version at [commit], from its pubspec; null when git
-/// cannot say.
-final _runtimeAtCache = <String, String?>{};
-String? _runtimeAt(String repoRoot, String commit) =>
-    _runtimeAtCache.putIfAbsent(commit, () {
-      final show = Process.runSync('git', [
-        'show',
-        '$commit:packages/$runtimePackage/pubspec.yaml',
-      ], workingDirectory: repoRoot);
-      if (show.exitCode != 0) return null;
-      return RegExp(
-        r'^version:\s*(\S+)',
-        multiLine: true,
-      ).firstMatch('${show.stdout}')?.group(1);
-    });
 
 bool _sameArchives(Map<String, String> a, Map<String, String> b) =>
     a.length == b.length && a.entries.every((e) => b[e.key] == e.value);

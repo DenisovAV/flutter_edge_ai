@@ -40,8 +40,8 @@ Generated from it, checked in, never edited by hand:
 
   | Status | From |
   |---|---|
-  | verified | a run under `evidence/` on the native build of the packages on pub.dev (`pub_dev.yaml`) |
-  | stale | the same, on another native build or minor version |
+  | verified | a run under `evidence/` on the engine version of the packages on pub.dev (`pub_dev.yaml`; see "What pub.dev ships") |
+  | stale | the same, on another engine version or minor version |
   | documented | a claim in `documented_claims.yaml` |
   | untested | the package's snapshot runs it there and nothing says more |
   | refused | the snapshot does not run it there: a native backend the package rules out, or an NPU build on its vendor's platform |
@@ -282,18 +282,24 @@ dart run bin/registry.dart evidence --device "MacBook Pro M4 Pro" /tmp/run.log
 dart run bin/registry.dart generate
 ```
 
-A run is one host. The file records the commit, the package versions, the log's
-sha256 (and `--log-url` when the log is published) and the native build: the
-sha256 of the host's archive in `litertlm_dart/hook/build.dart`, or
-on the web the litertlm version. When the log bytes cannot be copied from the
-machine that retains them, `log_sha256` is null and `log_location` names that
-machine; never substitute a hash of a report or copied evidence lines. A cell
-is verified while that is still the build the packages ship and the variant's
-package is on the same minor version; after either moves it is stale until the
-next run. `evidence` refuses
-a log from more than one host or from a simulator, uncommitted changes under
-`packages/*/lib`, `hook` or `native`, and a cell the package's snapshot does
-not run there.
+A run is one host. The file records the commit, the package versions (core,
+the catalog packages and `litertlm_dart`), the log's sha256 (and `--log-url`
+when the log is published) and the native build: the sha256 of the host's
+archive in `litertlm_dart/hook/build.dart`, or on the web the litertlm
+version. When the log bytes cannot be copied from the machine that retains
+them, `log_sha256` is null and `log_location` names that machine; never
+substitute a hash of a report or copied evidence lines. A cell is verified
+while the packages ship the same engine version and the variant's package is
+on the same minor version; after either moves it is stale until the next run.
+`evidence` refuses a log from more than one host or from a simulator,
+uncommitted changes under `packages/*/lib`, `hook` or `native`, a cell the
+package's snapshot does not run there, and a workspace `litertlm_dart` whose
+version is not on its native release's engine version (`0.20.1+1` on
+`native-v0.20.1-a` is; a hook moved to `native-v0.21.0` before the version
+bump is not), for a native run; a web run is judged by its exact adapter and
+`litertlm_dart` versions.
+Only `evidence` refuses that; `check` refuses a moved hook only while the
+workspace `litertlm_dart` is the pinned version (below).
 
 ## What pub.dev ships
 
@@ -315,14 +321,24 @@ archives:          # host: the sha256 of that litertlm_dart's archive
   macos_arm64: 698c48bc...
 ```
 
-A cell is verified when a run passed on `archives[host]` (on the web, on the
-pinned adapter version) and its package is on the pinned minor version. Runs
-on a newer workspace build are kept and read as stale until the release that
-ships that build moves the pin. `generate` and `check` read only this file,
+A cell is verified when a run passed on the pinned engine version and its
+package is on the pinned minor version. Natively the engine version is
+`litertlm_dart` without its `+N`: a run on 0.20.1, 0.20.1+1 or 0.20.1+2 holds
+for any of them, whichever archive each bundles, so a native rebuild (`-a`) on
+one engine version keeps its evidence. A run that recorded no `litertlm_dart`
+(files written before it was recorded) must match `archives[host]`, and a web
+run the pinned adapter and `litertlm_dart` versions both: the web runs
+`@litert-lm/core`, pinned in `litertlm_dart`, and the adapter's LiteRT.js, and
+from adapter 1.23.1 a `litertlm_dart` release reaches an app without an
+adapter release. Runs on another engine version are kept and
+read as stale until the release that ships it moves the pin. A cell's note
+names the run's `litertlm_dart`, and its native release when the pin or the
+workspace names that archive. `generate` and `check` read only this file,
 never the network. `check` refuses a pin without a version for a package with
-a catalog, without an archive for a native host, or, when the workspace's
-`litertlm_dart` is the pinned version, with a tag or archive its hook does not
-name.
+a catalog, without an archive for a native host, with a `native_release` not
+on its `litertlm_dart`'s engine version (`pin` refuses to write one), or, when
+the workspace's `litertlm_dart` is the pinned version, with a tag or archive
+its hook does not name.
 
 The pin moves in the release commit of the package, never by hand:
 
@@ -355,10 +371,10 @@ dart run bin/registry.dart release-check litertlm_dart --scratch <dir>   # needs
 It refuses while anything under `model_registry/`, `tool/model_registry/` or
 `packages/litertlm_dart/` is uncommitted, a generated file is stale, the pin
 does not name the workspace `litertlm_dart` and its native build, or a
-critical cell (the adapter's and speech's) has no run on that `litertlm_dart`:
-the run must record it (`evidence` does) and its commit must have it (a run on
-the previous one does not count, even on the same native build, and neither
-does a version typed into an older file). It then takes every version on
+critical cell (the adapter's and speech's) is not verified as the site judges
+it: natively a run on any `litertlm_dart` of the same engine version holds
+(0.20.1 for 0.20.1+1), on the web only one on the same adapter and
+`litertlm_dart`. It then takes every version on
 pub.dev of `flutter_edge_ai_litertlm` and `flutter_edge_ai_speech` whose
 constraint allows the new `litertlm_dart`: `dart pub unpack`, the workspace
 `litertlm_dart` as an override, `flutter analyze lib` with pub.dev's other
@@ -375,22 +391,6 @@ a disk with room. `evidence` refuses a run while a local
 `packages/litertlm_dart/native/litert_lm/prebuilt/<host>/` holds a file (the
 hook would have bundled it instead of the release archive the run is recorded
 against) unless `--allow-local-prebuilt` says it is that archive's content.
-
-When the maintainer decides that runs on an earlier `litertlm_dart` stand for
-this one, the waiver is explicit and recorded:
-
-```sh
-dart run bin/registry.dart release-check litertlm_dart --scratch <dir> \
-  --accept-evidence-from 0.20.1 --reason "<the decision, who, when>"
-```
-
-A critical cell with no run on the new `litertlm_dart` is then waived when a
-run passed it on the accepted version (its commit says so too), with its
-package at the minor pub.dev ships, and on a native build of the new one's
-family (`native-v0.20.1` and `native-v0.20.1-a` are one family). Every waived
-cell is printed (`WAIVED …`, with its evidence file and native tag) under the
-reason; a cell whose accepted runs are from another family is a reason not to
-publish; the release PR body quotes the output.
 
 ```sh
 dart run bin/registry.dart pub-check
@@ -502,11 +502,12 @@ snapshot pass, so litertlm and speech bumped together freeze in either order;
 one, never written again (and when git cannot say, it is treated as one). `release-check` passes when the registry and every
 generated file are current, the frozen fields are written, and every cell
 `release_critical.yaml` lists for the package is verified: a run under
-`evidence/` on the native build the moved pin names, since that build or the
-package's minor version last moved, `pub_dev.yaml` names the version, and nothing under `model_registry/`,
-`tool/model_registry/` or the package is uncommitted (an example app's
-`pubspec.lock`, which any `pub get` rewrites, aside). A patch on the same
-native build keeps its evidence. The release skill makes a green
+`evidence/` on the engine version the moved pin names (the rule above), since
+that version or the package's minor version last moved, `pub_dev.yaml` names
+the version, and nothing under `model_registry/`, `tool/model_registry/` or
+the package is uncommitted (an example app's `pubspec.lock`, which any
+`pub get` rewrites, aside). A patch or a native rebuild on the same engine
+version keeps its evidence. The release skill makes a green
 `release-check` at the HEAD being published a required step before
 `dart pub publish` of either package; nothing enforces it beyond that.
 

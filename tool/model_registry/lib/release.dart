@@ -10,8 +10,6 @@ import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import 'check.dart';
-import 'evidence.dart';
-import 'pub_dev.dart';
 import 'site.dart';
 
 typedef CriticalCell = ({
@@ -115,17 +113,20 @@ void checkCritical(
   }
 }
 
-/// The critical cells of [package] that are not verified, with their status.
+/// The critical cells of [package] that are not verified, with their status;
+/// of every package when [package] is null (`release-check litertlm_dart`:
+/// a litertlm_dart released alone reaches every app on a published adapter).
+/// Verified is the site's rule ([ranOnShippedEngine]).
 List<(CriticalCell, String)> unverified(
   SiteInputs inputs,
   List<Entry> entries,
   List<CriticalCell> critical,
-  String package,
+  String? package,
 ) {
   final all = cells(inputs, entries);
   return [
     for (final c in critical)
-      if (c.package == package)
+      if (package == null || c.package == package)
         if (all[c.variant]?[c.host]?[c.backend]?.status case final s
             when s != 'verified')
           (c, s ?? 'n/a'),
@@ -253,102 +254,4 @@ List<String> uncommittedPackageCode(String repoRoot, {String git = 'git'}) {
     for (final line in '${status.stdout}'.split('\n'))
       if (line.trim().isNotEmpty) line.substring(3),
   ];
-}
-
-/// The [critical] cells with no passing run on litertlm_dart [version]: a run
-/// counts when it recorded that litertlm_dart, ran the native build pub.dev
-/// bundles for its host ([SiteInputs.natives]) and its package at the minor
-/// version pub.dev ships ([natives] and [shipped] as in [SiteInputs]), and
-/// [runtimeAt] its commit says the same litertlm_dart: a version typed into
-/// an older run's file does not count. A
-/// litertlm_dart released alone reaches every app
-/// on a published adapter, so the adapter's cells verified on the previous
-/// litertlm_dart do not stand for it, even on the same native build.
-List<CriticalCell> runtimeUnverified({
-  required String? Function(String commit) runtimeAt,
-  required List<EvidenceRun> evidence,
-  required Map<String, String> natives,
-  required Map<String, String> shipped,
-  required List<CriticalCell> critical,
-  required String version,
-}) {
-  String? minor(String? v) => v?.split('.').take(2).join('.');
-  bool ran(CriticalCell c) => evidence.any(
-    (run) =>
-        run.host == c.host &&
-        (run.cells[c.variant]?.containsKey(c.backend) ?? false) &&
-        run.packages[runtimePackage] == version &&
-        runtimeAt(run.commit) == version &&
-        natives[c.host] != null &&
-        run.native == natives[c.host] &&
-        minor(run.packages[c.package]) == minor(shipped[c.package]),
-  );
-  return [
-    for (final c in critical)
-      if (!ran(c)) c,
-  ];
-}
-
-/// The native build family of a release tag: `native-v0.20.1-a` and
-/// `native-v0.20.1` are one family (rebuilds on one upstream version),
-/// `native-v0.20.0` another.
-String nativeFamily(String tag) => tag.replaceFirst(RegExp(r'-[a-z]$'), '');
-
-/// A critical cell `release-check litertlm_dart --accept-evidence-from`
-/// waives, with the run that stands in for it.
-typedef RuntimeWaiver = ({CriticalCell cell, EvidenceRun run, String tag});
-
-/// The explicit waiver of `release-check litertlm_dart`: each of [cells]
-/// (the ones with no run on the released litertlm_dart) is waived when a run
-/// passed it on litertlm_dart [acceptFrom], as its commit confirms
-/// ([runtimeAt]), with its package at the minor version pub.dev ships, and on
-/// a native build of the [family] stated ([nativeTagAt] the run's commit).
-/// A cell whose only [acceptFrom] runs are of another family is a problem;
-/// one with no [acceptFrom] run stays [left].
-({List<RuntimeWaiver> waived, List<String> problems, List<CriticalCell> left})
-waiveRuntimeCells({
-  required List<CriticalCell> cells,
-  required List<EvidenceRun> evidence,
-  required Map<String, String> shipped,
-  required String acceptFrom,
-  required String family,
-  required String? Function(String commit) runtimeAt,
-  required String? Function(String commit) nativeTagAt,
-}) {
-  String? minor(String? v) => v?.split('.').take(2).join('.');
-  final waived = <RuntimeWaiver>[];
-  final problems = <String>[];
-  final left = <CriticalCell>[];
-  for (final c in cells) {
-    final runs = [
-      for (final run in evidence)
-        if (run.host == c.host &&
-            (run.cells[c.variant]?.containsKey(c.backend) ?? false) &&
-            run.packages[runtimePackage] == acceptFrom &&
-            runtimeAt(run.commit) == acceptFrom &&
-            minor(run.packages[c.package]) == minor(shipped[c.package]))
-          run,
-    ];
-    if (runs.isEmpty) {
-      left.add(c);
-      continue;
-    }
-    final inFamily = [
-      for (final run in runs)
-        if (nativeTagAt(run.commit) case final tag?
-            when nativeFamily(tag) == family)
-          (run: run, tag: tag),
-    ];
-    if (inFamily.isEmpty) {
-      problems.add(
-        '${c.variant} on ${c.host} ${c.backend}: the $runtimePackage '
-        '$acceptFrom evidence is from '
-        '${runs.map((r) => nativeTagAt(r.commit) ?? 'an unknown build').toSet().join(', ')}, '
-        'not the $family family stated',
-      );
-      continue;
-    }
-    waived.add((cell: c, run: inFamily.last.run, tag: inFamily.last.tag));
-  }
-  return (waived: waived, problems: problems, left: left);
 }

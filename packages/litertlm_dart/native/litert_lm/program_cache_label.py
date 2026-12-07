@@ -17,9 +17,11 @@ What it covers, and why each input is there:
   - a hash over our patches that change generated GPU code or converted
     weights: every ML Drift patch of that build, and the LiteRT ones that
     reach the delegate's code generation (Adreno flash-decode keys, the Intel
-    no-dp4a guard) — on Android also section 34's two patches;
+    no-dp4a guard, sections 39 and 40's graph building) — on Android also
+    section 34's two delegate patches;
   - nothing else: patches that change loading, registration, the CRT or the
-    C API (gpu_registry_apple, libLiteRt_static_crt, the LiteRT-LM patches)
+    C API (gpu_registry_apple, libLiteRt_static_crt,
+    compiled_model_work_group_retry, the LiteRT-LM patches)
     do not change what a cache entry holds.
 A change to any input changes the label, and an app upgraded across it
 rebuilds its GPU caches once. Change this list when a patch starts or stops
@@ -42,6 +44,8 @@ CODEGEN_PATCHES = [
     "ml_drift_msvc_vulkan_info.patch",
     "litert_adreno_flash_decode_keys.patch",
     "litert_intel_webgpu_no_dp4a.patch",
+    "litert_fully_connected_output_reshape.patch",
+    "litert_elementwise_constant_rank_reshape.patch",
 ]
 # Section 34, Android only.
 ANDROID_CODEGEN_PATCHES = [

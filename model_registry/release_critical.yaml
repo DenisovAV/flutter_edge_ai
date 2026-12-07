@@ -2,9 +2,10 @@
 # generated catalog, the builds and hosts a broken native or catalog change
 # would hurt most. `registry.dart release-check <package>`, which the release
 # skill requires before a publish, refuses while any of
-# them is not verified on the native build the package ships, that is, has no
-# run under evidence/ since the native archive or the package's minor version
-# last moved. A patch release on the same native build keeps its evidence.
+# them is not verified on the engine version the package ships, that is, has
+# no run under evidence/ since litertlm_dart's version without +N or the
+# package's minor version last moved. A patch release or a native rebuild on
+# the same engine version keeps its evidence (README.md, "What pub.dev ships").
 #
 # Web is left out: the evidence helper runs where dart:io does, and the web
 # tests do not print evidence yet.

@@ -42,6 +42,19 @@ final _sha256 = RegExp(r'^[0-9a-f]{64}$');
 /// LiteRT-LM version, then `+N` for a later release on it.
 final litertlmDartVersion = RegExp(r'^\d+\.\d+\.\d+(\+\d+)?$');
 
+/// The upstream LiteRT-LM version a litertlm_dart [version] runs: the
+/// version without its `+N` build suffix.
+String engineVersion(String version) => version.split('+').first;
+
+/// Whether the native release [tag] is built on the engine litertlm_dart
+/// [version] names: `native-v<engine>`, or a rebuild `native-v<engine>-<x>`
+/// (`0.20.1+1` on `native-v0.20.1-a`).
+bool tagIsOnEngine(String? tag, String version) =>
+    tag != null &&
+    RegExp(
+      '^native-v${RegExp.escape(engineVersion(version))}(-[a-z])?\$',
+    ).hasMatch(tag);
+
 /// Host → archive sha256 named by a litertlm_dart hook's source.
 Map<String, String> hookArchives(String hookSource) => {
   for (final MapEntry(key: host, value: archive) in hostArchives.entries)
@@ -174,6 +187,17 @@ PubDevPin? readPin(Directory registryDir, List<Problem> problems) {
   if (tag is! String || !tag.startsWith('native-v')) {
     error('native_release', 'a native-v<version> tag');
   }
+  if (litertlmDart is String &&
+      tag is String &&
+      litertlmDartVersion.hasMatch(litertlmDart) &&
+      !tagIsOnEngine(tag, litertlmDart)) {
+    // Evidence is judged by litertlm_dart's engine version: a pin whose
+    // native build is another engine would count runs it never had.
+    error(
+      'native_release',
+      '$tag is not litertlm_dart $litertlmDart\'s engine',
+    );
+  }
   if (packages != null && !packages.containsKey(adapterPackage)) {
     error('packages', 'needs $adapterPackage: it pins the native build');
   }
@@ -292,6 +316,12 @@ PubDevPin movePin(PubDevPin? pin, String repoRoot, String package) {
     throw StateError(
       '$package pins litertlm_dart $dep, but the workspace has '
       '${ws?.version ?? 'none'}: release litertlm_dart $dep first',
+    );
+  }
+  if (!tagIsOnEngine(ws.tag, dep)) {
+    throw StateError(
+      'litertlm_dart $dep names ${ws.tag}, another engine: bump its version '
+      'with the native build',
     );
   }
   return PubDevPin(

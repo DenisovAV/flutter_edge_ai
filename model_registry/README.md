@@ -329,9 +329,10 @@ read as stale until the release that ships it moves the pin. A cell's note
 names the run's `litertlm_dart`, and its native release when the pin or the
 workspace names that archive. `generate` and `check` read only this file,
 never the network. `check` refuses a pin without a version for a package with
-a catalog, without an archive for a native host, or, when the workspace's
-`litertlm_dart` is the pinned version, with a tag or archive its hook does not
-name.
+a catalog, without an archive for a native host, with a `native_release` not
+on its `litertlm_dart`'s engine version (`pin` refuses to write one), or, when
+the workspace's `litertlm_dart` is the pinned version, with a tag or archive
+its hook does not name.
 
 The pin moves in the release commit of the package, never by hand:
 

@@ -240,7 +240,7 @@ String _pinYaml({
 packages:
   flutter_edge_ai_litertlm: $adapter
 litertlm_dart: $litertlmDart
-native_release: native-v0.1.0
+native_release: native-v${litertlmDart.split('+').first}
 archives:
   android_arm64: ${'b' * 64}
   macos_arm64: ${macos ?? _macNative}

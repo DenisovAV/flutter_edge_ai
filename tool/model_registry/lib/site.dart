@@ -341,13 +341,9 @@ final class SiteInputs {
   String? get evidenceRefusal {
     final ws = workspaceRuntime;
     if (ws == null) return null;
-    final tag = ws.tag;
-    final engine = RegExp.escape(engineVersion(ws.version));
-    if (tag != null && RegExp('^native-v$engine(-[a-z])?\$').hasMatch(tag)) {
-      return null;
-    }
+    if (tagIsOnEngine(ws.tag, ws.version)) return null;
     return 'litertlm_dart ${ws.version} in the workspace, but its native '
-        'release is ${tag ?? 'not named'}: bump the version with the native '
+        'release is ${ws.tag ?? 'not named'}: bump the version with the native '
         'build, before any device run';
   }
 
@@ -638,10 +634,6 @@ bool ranOnShippedEngine(SiteInputs inputs, EvidenceRun run) {
   }
   return engineVersion(runtime) == engineVersion(shipped);
 }
-
-/// The upstream LiteRT-LM version a litertlm_dart [version] runs: the
-/// version without its `+N` build suffix.
-String engineVersion(String version) => version.split('+').first;
 
 /// What a cell's note says a [run] ran: its device and date, then the
 /// runtime it ran on — the run's litertlm_dart and the native release whose

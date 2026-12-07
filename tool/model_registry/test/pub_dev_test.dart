@@ -152,6 +152,33 @@ void main() {
         throwsA(isA<StateError>()),
       );
     });
+
+    test('pin refuses a litertlm_dart whose native release is another '
+        'engine; readPin refuses such a pin', () {
+      workspace(dep: '0.8.0+2', lt: '0.8.0+2');
+      expect(
+        () => movePin(_pin(), root.path, adapterPackage),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('names native-v0.9.0-b, another engine'),
+          ),
+        ),
+      );
+      write(
+        'model_registry/$pinFile',
+        _pin().toYaml().replaceFirst('native-v0.9.0-a', 'native-v0.10.0'),
+      );
+      final problems = <Problem>[];
+      readPin(Directory(p.join(root.path, 'model_registry')), problems);
+      expect(problems.map((x) => '$x'), [
+        contains(
+          "native_release: native-v0.10.0 is not litertlm_dart 0.9.0+1's "
+          'engine',
+        ),
+      ]);
+    });
   });
 
   group('pub-check', () {

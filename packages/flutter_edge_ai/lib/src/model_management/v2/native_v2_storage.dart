@@ -27,22 +27,15 @@ import 'package:path/path.dart' as p;
 /// [V2Storage] over [store] and the 2.8 records in [legacy].
 final class NativeV2Storage implements V2Storage {
   NativeV2Storage({
-    required InstallStateStore store,
-    required ModelRepository legacy,
-    required LifecycleLane lane,
-    required PartFetch fetch,
-    required Future<String> Function() openRoot,
-    required Future<bool> Function() replay,
-    required Future<bool?> Function(String partPath) partIsHeld,
+    required this._store,
+    required this._legacy,
+    required this._lane,
+    required this._fetch,
+    required this._openRoot,
+    required this._replay,
+    required this._partIsHeld,
     TargetPlatform? platform,
-  }) : _platform = platform ?? hostPlatform(),
-       _store = store,
-       _legacy = legacy,
-       _lane = lane,
-       _fetch = fetch,
-       _openRoot = openRoot,
-       _replay = replay,
-       _partIsHeld = partIsHeld;
+  }) : _platform = platform ?? hostPlatform();
 
   final TargetPlatform _platform;
   final InstallStateStore _store;

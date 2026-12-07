@@ -118,8 +118,7 @@ Future<BundleProgress?> startBundleProgressOf(
       ],
       known: {
         ...?known,
-        for (final file in files)
-          if (ready[file.filename] case final size?) file.prefsKey: size,
+        for (final file in files) file.prefsKey: ?ready[file.filename],
       },
       cancelToken: cancelToken,
     ),

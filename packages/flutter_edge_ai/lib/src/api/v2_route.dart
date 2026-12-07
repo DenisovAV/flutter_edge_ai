@@ -31,8 +31,7 @@ Future<InstallationDraft?> installThroughV2(
   final draft = await v2.draftFor(spec);
   if (draft == null) return null;
   final expectedSizes = {
-    for (final MapEntry(key: name, value: e) in expected.entries)
-      if (e.size case final size?) name: size,
+    for (final MapEntry(key: name, value: e) in expected.entries) name: ?e.size,
   };
   if (beforeInstalling != null) {
     await beforeInstalling(

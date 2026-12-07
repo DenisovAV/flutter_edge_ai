@@ -57,17 +57,13 @@ const String rootSentinelValue = '{"schema":1}';
 final class V2Install {
   V2Install({
     required InstallStateStore store,
-    required String root,
-    required LifecycleLane lane,
-    required PartFetch fetch,
-    required Future<void> Function(String directory) excludeFromBackup,
+    required this._root,
+    required this._lane,
+    required this._fetch,
+    required this._excludeFromBackup,
     DateTime Function()? now,
   }) : _store = store,
-       _excludeFromBackup = excludeFromBackup,
        _manifests = ManifestStore(store),
-       _root = root,
-       _lane = lane,
-       _fetch = fetch,
        _now = now ?? DateTime.now;
 
   final InstallStateStore _store;

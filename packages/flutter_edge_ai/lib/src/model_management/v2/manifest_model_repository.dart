@@ -22,12 +22,10 @@ import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
 /// [legacy]'s: an install storage v2 install writes its manifest itself.
 final class ManifestModelRepository implements ModelRepository {
   ManifestModelRepository({
-    required ModelRepository legacy,
+    required this._legacy,
     required InstallStateStore store,
-    required Future<String> Function() root,
-  }) : _legacy = legacy,
-       _manifests = ManifestStore(store),
-       _root = root;
+    required this._root,
+  }) : _manifests = ManifestStore(store);
 
   final ModelRepository _legacy;
   final ManifestStore _manifests;

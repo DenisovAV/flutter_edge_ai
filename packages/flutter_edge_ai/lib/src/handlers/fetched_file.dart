@@ -1,8 +1,7 @@
 /// A file a handler has written to the path it was given, not yet recorded
 /// as installed (install storage v2 records it in a manifest).
 final class FetchedFile {
-  FetchedFile(this.sizeBytes, {Future<void> Function()? recorded})
-    : _recorded = recorded;
+  FetchedFile(this.sizeBytes, {this._recorded});
 
   /// The size of the file written.
   final int sizeBytes;

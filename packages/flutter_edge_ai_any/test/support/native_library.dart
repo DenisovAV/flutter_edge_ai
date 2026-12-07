@@ -22,6 +22,14 @@ String abiMismatchSkipReason(int abi) =>
     'libany_shim implements ABI $abi, these bindings need '
     '$anyShimAbiVersion: run native/any_shim/build.sh ${hostTarget()}';
 
+/// The skip reason when no library is built for [target] and no release
+/// pins one; CI greps its prefix, `libany_shim is not built`.
+String notBuiltSkipReason(String target, String loaderMessage) =>
+    'libany_shim is not built for $target and no native-any release '
+    'pins it yet; run native/any_shim/build.sh $target '
+    '(the hook then registers native/any_shim/prebuilt/$target). '
+    'Loader said: $loaderMessage';
+
 /// Null when libany_shim is loadable here. Otherwise the reason to skip the
 /// native suites, but only while no release pins an archive for this host:
 /// once hook/build.dart has a checksum for it, a missing library is a broken
@@ -38,10 +46,7 @@ String? nativeSkipReason() {
   } on ArgumentError catch (e) {
     final target = hostTarget();
     if (pinnedTargets().contains(target)) return null;
-    return 'libany_shim is not built for $target and no native-any release '
-        'pins it yet; run native/any_shim/build.sh $target '
-        '(the hook then registers native/any_shim/prebuilt/$target). '
-        'Loader said: ${e.message}';
+    return notBuiltSkipReason(target, '${e.message}');
   }
 }
 

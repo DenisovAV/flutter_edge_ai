@@ -128,6 +128,13 @@ void main() {
     expect(text, contains('prebuilt'));
   });
 
+  test('a skip for a missing library carries the prefix CI greps', () {
+    expect(
+      notBuiltSkipReason('macos_arm64', 'x'),
+      startsWith('libany_shim is not built'),
+    );
+  });
+
   test('a skip for a library of another ABI carries the prefix CI greps', () {
     // any-native.yml fails a run whose log has it: the native suites skipped.
     expect(

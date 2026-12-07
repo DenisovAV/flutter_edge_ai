@@ -277,14 +277,39 @@ void main() {
     expect(fetch.parts, hasLength(1));
   });
 
-  test('two installs of one installation run one after the other: the '
-      'second finds it installed', () async {
-    final both = await Future.wait([
+  test('a second install of an installation that is being installed is '
+      'refused at its plan, and runs once the first has ended', () async {
+    final hold = Completer<void>();
+    fetch.onFetch = (_) => fetch.waitFor = hold.future;
+    final first = installer.install(embedder);
+    await pumpEventQueue();
+    expect(fetch.parts, hasLength(1), reason: 'the first one transfers');
+
+    await expectLater(
       installer.install(embedder),
-      installer.install(embedder),
-    ]);
-    expect(fetch.parts, hasLength(2));
-    expect(both[1].encode(), both[0].encode());
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('emb is being installed already'),
+        ),
+      ),
+    );
+    expect(fetch.parts, hasLength(1), reason: 'the second transfers nothing');
+
+    fetch.onFetch = null;
+    hold.complete();
+    await first;
+    fetch.parts.clear();
+    expect((await installer.install(embedder)).rev, 1);
+    expect(fetch.parts, isEmpty, reason: 'installed intact by the first');
+  });
+
+  test('a failed install lets the next one of it run', () async {
+    fetch.failing = 'https://example.com/t.model';
+    await expectLater(installer.install(embedder), throwsA(anything));
+    fetch.failing = null;
+    expect((await installer.install(embedder)).rev, 1);
   });
 
   test('a skipped file that is gone by the publish fails the install, '
@@ -392,6 +417,7 @@ final class _Fetch {
   };
   String? failing;
   bool ignoresCancel = false;
+  Future<void>? waitFor;
   void Function(String part)? onFetch;
 
   Future<FetchedFile> call(
@@ -410,6 +436,10 @@ final class _Fetch {
     final size = sizes[key] ?? 64;
     File(part).writeAsBytesSync(Uint8List(size));
     onFetch?.call(part);
+    if (waitFor case final wait?) {
+      waitFor = null;
+      await wait;
+    }
     if (!ignoresCancel) cancelToken?.throwIfCancelled();
     if (key == failing) throw const HttpException('refused');
     onProgress?.call(100);

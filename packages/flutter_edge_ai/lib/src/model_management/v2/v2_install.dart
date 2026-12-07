@@ -14,7 +14,8 @@
 /// A failure or cancel before the manifest deletes what this attempt wrote
 /// (its parts, and the files it renamed); what an earlier install published
 /// stays. A process death leaves only bytes no manifest names, which the
-/// sweep at the next start deletes (7.3).
+/// sweep at the next start deletes (7.3). A second install of an
+/// installation that is being installed is refused at its plan.
 library;
 
 import 'dart:io';
@@ -24,7 +25,6 @@ import 'package:flutter_edge_ai/src/api/install_expectations.dart'
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/handlers/fetched_file.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
-import 'package:flutter_edge_ai/src/lifecycle/zone_safe_tail.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
@@ -72,10 +72,9 @@ final class V2Install {
   final PartFetch _fetch;
   final DateTime Function() _now;
 
-  /// One chain per installation id: two installs of one installation run
-  /// one after the other, so the second plans over what the first
-  /// published and never shares its parts.
-  final _running = <String, ZoneSafeTail>{};
+  /// The installations being installed: a second install of one of them
+  /// is refused at its plan, a lane step, until the first has ended.
+  final _installing = <String>{};
 
   /// The directory of [draft]'s installation.
   String directoryOf(InstallationDraft draft) =>
@@ -104,34 +103,30 @@ final class V2Install {
     CancelToken? cancelToken,
     List<void Function(int percent)?> progress = const [],
   }) async {
-    final tail = _running.putIfAbsent(draft.installationId, ZoneSafeTail.new);
-    final (previous, ended) = tail.push();
-    try {
-      await previous;
-      return await _install(
-        draft,
-        expectedSizes: expectedSizes,
-        active: active,
-        cancelToken: cancelToken,
-        progress: progress,
-      );
-    } finally {
-      ended.complete();
-    }
-  }
-
-  Future<InstallationManifest> _install(
-    InstallationDraft draft, {
-    required Map<String, int> expectedSizes,
-    required List<ModelSpec> active,
-    required CancelToken? cancelToken,
-    required List<void Function(int percent)?> progress,
-  }) async {
     final plan = await _lane.run(
       () => _plan(draft, expectedSizes: expectedSizes, active: active),
     );
     if (plan.toWrite.isEmpty) return plan.previous!;
+    try {
+      return await _transferAndPublish(
+        draft,
+        plan,
+        expectedSizes: expectedSizes,
+        cancelToken: cancelToken,
+        progress: progress,
+      );
+    } finally {
+      _installing.remove(draft.installationId);
+    }
+  }
 
+  Future<InstallationManifest> _transferAndPublish(
+    InstallationDraft draft,
+    _Plan plan, {
+    required Map<String, int> expectedSizes,
+    required CancelToken? cancelToken,
+    required List<void Function(int percent)?> progress,
+  }) async {
     // What this attempt created, deleted again unless the manifest is
     // written.
     final written = <String>[];
@@ -176,6 +171,12 @@ final class V2Install {
     required Map<String, int> expectedSizes,
     required List<ModelSpec> active,
   }) async {
+    if (_installing.contains(draft.installationId)) {
+      throw StateError(
+        '${draft.displayName} is being installed already; wait for that '
+        'install to end, then install it again if it failed.',
+      );
+    }
     final stored = await _manifests.read(draft.installationId);
     final previous = stored is OwnManifest ? stored.manifest : null;
     final toWrite = <DraftFile>[];
@@ -210,6 +211,7 @@ final class V2Install {
         p.dirname(finalPathOf(draft, file)),
       ).create(recursive: true);
     }
+    _installing.add(draft.installationId);
     return _Plan(previous, toWrite);
   }
 

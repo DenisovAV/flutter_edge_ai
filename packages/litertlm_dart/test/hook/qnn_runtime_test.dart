@@ -324,6 +324,10 @@ void main() {
         // against QAIRT 2.52.0.261104, the release of the Maven 2.52.0 runtime
         // the hook fetches.
         '0.20.1': '2.52.0',
+        // The 0.20.1 pins rebuilt (sections 39 and 40, Android work-group
+        // retry): libLiteRtDispatch_Qualcomm.so is byte-identical to
+        // 0.20.1's (sha256 c3863c96...).
+        '0.20.1-a': '2.52.0',
         // LiteRT-LM main 20a7fbbf (LiteRT a5d835ce pins QAIRT 2.52.1.261105,
         // which Maven does not publish as qnn-runtime): the Qualcomm dispatch
         // is built against the QAIRT 2.52.0.261104 SDK (LITERT_QAIRT_SDK), the

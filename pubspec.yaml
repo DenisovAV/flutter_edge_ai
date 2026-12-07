@@ -53,4 +53,3 @@ melos:
     test_dart:
       run: melos exec --dir-exists=test --no-flutter -- "dart test"
       description: Unit-test pure-Dart packages (no Flutter dependency).
-

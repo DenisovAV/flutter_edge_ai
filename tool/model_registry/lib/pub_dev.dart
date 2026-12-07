@@ -2,10 +2,13 @@
 // versions and the native build they bundle (model_registry/pub_dev.yaml).
 //
 // The site describes what a user installs, not the workspace: a cell is
-// verified when a run passed on the native build of the published packages.
-// flutter_edge_ai_litertlm pins litertlm_dart exactly, and litertlm_dart's
-// hook names one native release and one archive per host, so the published
-// adapter version decides the native build. The pin is committed, so
+// verified when a run passed on the engine version of the published packages
+// (litertlm_dart's version without its `+N`; see `ranOnShippedEngine`).
+// flutter_edge_ai_litertlm depends on litertlm_dart (exactly up to 1.23.0,
+// `^0.20.1+1` from 1.23.1), an app resolves the newest litertlm_dart that
+// constraint allows, and litertlm_dart's hook names one native release and one
+// archive per host, so the published adapter and the newest litertlm_dart it
+// allows decide the native build. The pin is committed, so
 // `generate` and `check` never reach the network; `registry.dart pin
 // <package>` moves it in a release commit, and `registry.dart pub-check`
 // (network, opt-in) compares it with what pub.dev serves.
@@ -14,14 +17,52 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart';
 import 'package:yaml/yaml.dart';
 
 import 'check.dart';
 
 const pinFile = 'pub_dev.yaml';
 
-/// The package that pins litertlm_dart, and so the native build.
+/// The package that depends on litertlm_dart, and so the native build.
 const adapterPackage = 'flutter_edge_ai_litertlm';
+
+/// The LiteRT-LM runtime the adapter depends on. Not a catalog package: its
+/// version is [PubDevPin.litertlmDart], and `pin litertlm_dart` moves it for
+/// a release of litertlm_dart alone.
+const runtimePackage = 'litertlm_dart';
+
+/// The litertlm_dart constraint in [pubspec]'s dependencies, or null when it
+/// is missing or not a version constraint.
+VersionConstraint? litertlmDartConstraint(Map<Object?, Object?> pubspec) =>
+    dependencyConstraint((pubspec['dependencies'] as Map?)?[runtimePackage]);
+
+/// The version constraint of one pubspec dependency: its string, or the
+/// `version` of a hosted map (`{hosted: ..., version: ...}` or a bare
+/// `{version: ...}`). Null for any other form (a git, path or sdk map, even
+/// with a `version`; a map without one) or one that does not parse.
+VersionConstraint? dependencyConstraint(Object? dep) {
+  final text = switch (dep) {
+    final String s => s,
+    final Map m
+        when m['version'] is String &&
+            !m.containsKey('git') &&
+            !m.containsKey('path') &&
+            !m.containsKey('sdk') =>
+      m['version'] as String,
+    _ => null,
+  };
+  if (text == null) return null;
+  try {
+    return VersionConstraint.parse(text);
+  } on FormatException {
+    return null;
+  }
+}
+
+/// Whether [pubspec] lists litertlm_dart among its dependencies.
+bool dependsOnLitertlmDart(Map<Object?, Object?> pubspec) =>
+    (pubspec['dependencies'] as Map?)?.containsKey(runtimePackage) ?? false;
 
 /// The LiteRT-LM archive each native host loads, as named in
 /// packages/litertlm_dart/hook/build.dart. The speech package loads the same
@@ -36,6 +77,28 @@ const hostArchives = {
 };
 
 final _sha256 = RegExp(r'^[0-9a-f]{64}$');
+
+/// What a web run ran against: the adapter version and the litertlm_dart
+/// version, whose web runtime and JavaScript pins ride with them.
+String webBuildKey(String adapter, String litertlmDart) =>
+    '$adapterPackage@$adapter+$runtimePackage@$litertlmDart';
+
+/// A litertlm_dart version as its releases name them: the upstream
+/// LiteRT-LM version, then `+N` for a later release on it.
+final litertlmDartVersion = RegExp(r'^\d+\.\d+\.\d+(\+\d+)?$');
+
+/// The upstream LiteRT-LM version a litertlm_dart [version] runs: the
+/// version without its `+N` build suffix.
+String engineVersion(String version) => version.split('+').first;
+
+/// Whether the native release [tag] is built on the engine litertlm_dart
+/// [version] names: `native-v<engine>`, or a rebuild `native-v<engine>-<x>`
+/// (`0.20.1+1` on `native-v0.20.1-a`).
+bool tagIsOnEngine(String? tag, String version) =>
+    tag != null &&
+    RegExp(
+      '^native-v${RegExp.escape(engineVersion(version))}(-[a-z])?\$',
+    ).hasMatch(tag);
 
 /// Host → archive sha256 named by a litertlm_dart hook's source.
 Map<String, String> hookArchives(String hookSource) => {
@@ -67,7 +130,8 @@ final class PubDevPin {
   /// Catalog package → its version on pub.dev.
   final Map<String, String> packages;
 
-  /// The litertlm_dart version the published adapter pins.
+  /// The litertlm_dart version an app resolves with the published adapter:
+  /// the newest on pub.dev its constraint allows.
   final String litertlmDart;
 
   /// That litertlm_dart's native release tag.
@@ -77,10 +141,12 @@ final class PubDevPin {
   final Map<String, String> archives;
 
   /// Host → the native build an app bundles there: the archive's sha256, or
-  /// on the web the adapter version, whose JavaScript pins ride with it.
+  /// on the web [webBuildKey] of the adapter and litertlm_dart versions (the
+  /// web runtime and its `@litert-lm/core` pin live in litertlm_dart, which
+  /// the adapter no longer pins exactly).
   String? nativeFor(String host) => host == 'web'
       ? switch (packages[adapterPackage]) {
-          final v? => '$adapterPackage@$v',
+          final v? => webBuildKey(v, litertlmDart),
           null => null,
         }
       : archives[host];
@@ -89,8 +155,12 @@ final class PubDevPin {
     final out = StringBuffer()
       ..writeln('# What an app that resolves the catalog packages from pub.dev')
       ..writeln('# bundles today. The site (registry.md, models.json) counts a')
-      ..writeln('# run as verified only on this native build and these minor')
-      ..writeln('# versions. Written by `dart run bin/registry.dart pin')
+      ..writeln('# run as verified only on this engine version (litertlm_dart')
+      ..writeln(
+        '# without +N; on the web, this exact adapter and litertlm_dart)',
+      )
+      ..writeln('# and these minor versions. Written by')
+      ..writeln('# `dart run bin/registry.dart pin')
       ..writeln('# <package>` in the release commit of that package; never by')
       ..writeln(
         '# hand. `dart run bin/registry.dart pub-check` compares it with',
@@ -162,29 +232,44 @@ PubDevPin? readPin(Directory registryDir, List<Problem> problems) {
   final archives = strings('archives', values: _sha256);
   final litertlmDart = doc['litertlm_dart'];
   final tag = doc['native_release'];
-  if (litertlmDart == null) error('litertlm_dart', 'required');
+  if (litertlmDart is! String || !litertlmDartVersion.hasMatch(litertlmDart)) {
+    error('litertlm_dart', 'a version, <major>.<minor>.<patch>[+N]');
+  }
   if (tag is! String || !tag.startsWith('native-v')) {
     error('native_release', 'a native-v<version> tag');
+  }
+  if (litertlmDart is String &&
+      tag is String &&
+      litertlmDartVersion.hasMatch(litertlmDart) &&
+      !tagIsOnEngine(tag, litertlmDart)) {
+    // Evidence is judged by litertlm_dart's engine version: a pin whose
+    // native build is another engine would count runs it never had.
+    error(
+      'native_release',
+      '$tag is not litertlm_dart $litertlmDart\'s engine',
+    );
   }
   if (packages != null && !packages.containsKey(adapterPackage)) {
     error('packages', 'needs $adapterPackage: it pins the native build');
   }
   if (packages == null ||
       archives == null ||
-      litertlmDart == null ||
+      litertlmDart is! String ||
+      !litertlmDartVersion.hasMatch(litertlmDart) ||
       tag is! String) {
     return null;
   }
   return PubDevPin(
     packages: packages,
-    litertlmDart: '$litertlmDart',
+    litertlmDart: litertlmDart,
     nativeRelease: tag,
     archives: archives,
   );
 }
 
 /// What the workspace's litertlm_dart names: its version, native tag and
-/// archives. Null when the workspace has no litertlm_dart.
+/// archives. Null when the workspace has no litertlm_dart or its pubspec
+/// names no version.
 ({String version, String? tag, Map<String, String> archives})?
 workspaceLitertlmDart(String repoRoot) {
   final dir = p.join(repoRoot, 'packages', 'litertlm_dart');
@@ -194,8 +279,10 @@ workspaceLitertlmDart(String repoRoot) {
   final release = File(
     p.join(dir, 'lib', 'src', 'runtime', 'native_release.dart'),
   );
+  final version = (loadYaml(pubspec.readAsStringSync()) as YamlMap)['version'];
+  if (version == null) return null;
   return (
-    version: '${(loadYaml(pubspec.readAsStringSync()) as YamlMap)['version']}',
+    version: '$version',
     tag: release.existsSync()
         ? nativeReleaseTag(release.readAsStringSync())
         : null,
@@ -251,17 +338,35 @@ void checkPin(
 }
 
 /// The pin after a release of [package] at the workspace's version. For the
-/// adapter, also the litertlm_dart it pins and that package's native build,
-/// which must be the workspace's. Throws [StateError] naming what is wrong.
+/// adapter, also the workspace's litertlm_dart and its native build; for
+/// litertlm_dart released alone ([runtimePackage]), the same, refused unless
+/// the workspace adapter is the pinned (published) one. Every pinned package
+/// that depends on litertlm_dart must allow the workspace's version, else an
+/// app with that package resolves another build. Throws [StateError] naming
+/// what is wrong.
 PubDevPin movePin(PubDevPin? pin, String repoRoot, String package) {
-  final pubspec = File(p.join(repoRoot, 'packages', package, 'pubspec.yaml'));
-  if (!pubspec.existsSync()) throw StateError('no packages/$package');
-  final yaml = loadYaml(pubspec.readAsStringSync()) as YamlMap;
+  if (package == runtimePackage) {
+    if (pin == null) {
+      throw StateError('no $pinFile yet: pin $adapterPackage first');
+    }
+    final pinned = pin.packages[adapterPackage];
+    final workspace = _pubspec(repoRoot, adapterPackage)['version'];
+    if (pinned == null || '$workspace' != pinned) {
+      throw StateError(
+        '$pinFile names $adapterPackage ${pinned ?? 'no version'}, the '
+        'workspace has $workspace: its litertlm_dart constraint is not the '
+        "published one's. Release and pin the adapter instead",
+      );
+    }
+    return _withWorkspaceRuntime(pin.packages, repoRoot);
+  }
+  final yaml = _pubspec(repoRoot, package);
   final packages = {...?pin?.packages, package: '${yaml['version']}'};
   if (package != adapterPackage) {
     if (pin == null) {
       throw StateError('no $pinFile yet: pin $adapterPackage first');
     }
+    _checkRuntimeAllowed(packages, repoRoot, pin.litertlmDart);
     return PubDevPin(
       packages: packages,
       litertlmDart: pin.litertlmDart,
@@ -269,31 +374,84 @@ PubDevPin movePin(PubDevPin? pin, String repoRoot, String package) {
       archives: pin.archives,
     );
   }
-  final dep = (yaml['dependencies'] as YamlMap?)?['litertlm_dart'];
-  if (dep is! String || !RegExp(r'^\d+\.\d+\.\d+(\+\d+)?$').hasMatch(dep)) {
-    throw StateError(
-      '$package must pin litertlm_dart to one version, not "$dep"',
-    );
+  return _withWorkspaceRuntime(packages, repoRoot);
+}
+
+YamlMap _pubspec(String repoRoot, String package) {
+  final file = File(p.join(repoRoot, 'packages', package, 'pubspec.yaml'));
+  if (!file.existsSync()) throw StateError('no packages/$package');
+  return loadYaml(file.readAsStringSync()) as YamlMap;
+}
+
+/// Throws unless every package of [packages] (name → pinned version) that
+/// depends on litertlm_dart allows [version]. Read from the workspace, so
+/// only a package whose workspace version is the pinned one is checked: an
+/// unreleased constraint says nothing about what pub.dev serves (pub-check
+/// asks pub.dev itself). The adapter must depend on litertlm_dart.
+void _checkRuntimeAllowed(
+  Map<String, String> packages,
+  String repoRoot,
+  String version,
+) {
+  for (final MapEntry(key: package, value: pinned) in packages.entries) {
+    final yaml = _pubspec(repoRoot, package);
+    if ('${yaml['version']}' != pinned) continue;
+    if (package != adapterPackage && !dependsOnLitertlmDart(yaml)) continue;
+    final constraint = litertlmDartConstraint(yaml);
+    if (constraint == null) {
+      throw StateError(
+        '$package has no litertlm_dart version constraint '
+        '(${(yaml['dependencies'] as Map?)?[runtimePackage]})',
+      );
+    }
+    if (!constraint.allows(Version.parse(version))) {
+      throw StateError(
+        '$package $pinned allows litertlm_dart $constraint, not $version: '
+        'an app with it would bundle another build. Release a $package '
+        'that allows it, or a litertlm_dart it allows',
+      );
+    }
   }
+}
+
+/// [packages] with the workspace's litertlm_dart and its native build, which
+/// every pinned package depending on litertlm_dart must allow.
+PubDevPin _withWorkspaceRuntime(Map<String, String> packages, String repoRoot) {
   final ws = workspaceLitertlmDart(repoRoot);
-  if (ws == null || ws.version != dep || ws.tag == null) {
+  if (ws == null || ws.tag == null) {
     throw StateError(
-      '$package pins litertlm_dart $dep, but the workspace has '
-      '${ws?.version ?? 'none'}: release litertlm_dart $dep first',
+      'the workspace has no litertlm_dart with a native release',
     );
   }
+  if (!litertlmDartVersion.hasMatch(ws.version)) {
+    throw StateError(
+      'litertlm_dart "${ws.version}" in the workspace is not '
+      '<major>.<minor>.<patch>[+N]',
+    );
+  }
+  // The engine before the constraints: a hook moved without a version bump
+  // is the cause a constraint error would only hint at.
+  if (!tagIsOnEngine(ws.tag, ws.version)) {
+    throw StateError(
+      'litertlm_dart ${ws.version} names ${ws.tag}, another engine: bump its '
+      'version with the native build',
+    );
+  }
+  _checkRuntimeAllowed(packages, repoRoot, ws.version);
   return PubDevPin(
     packages: packages,
-    litertlmDart: dep,
+    litertlmDart: ws.version,
     nativeRelease: ws.tag!,
     archives: ws.archives,
   );
 }
 
 /// `pub-check`: [pin] against pub.dev. Returns the disagreements; empty when
-/// every pinned package is pub.dev's latest, the latest adapter pins the
-/// pinned litertlm_dart, and that litertlm_dart's published hook names the
-/// pinned tag and archives.
+/// every pinned package is pub.dev's latest, the newest litertlm_dart on
+/// pub.dev (not retracted) that the latest adapter allows is the pinned one
+/// and every other pinned package that depends on litertlm_dart leads to the
+/// same one, and that litertlm_dart's published hook names the pinned tag and
+/// archives.
 Future<List<String>> pubCheck(
   PubDevPin pin, {
   Uri? base,
@@ -318,6 +476,7 @@ Future<List<String>> pubCheck(
           as Map<String, Object?>;
 
   final out = <String>[];
+  final constraints = <String, VersionConstraint>{};
   try {
     for (final MapEntry(key: package, value: version) in pin.packages.entries) {
       final latest =
@@ -326,14 +485,68 @@ Future<List<String>> pubCheck(
       if (latest['version'] != version) {
         out.add('$package: pinned $version, pub.dev has ${latest['version']}');
       }
-      if (package == adapterPackage) {
-        final dep =
-            ((latest['pubspec']! as Map)['dependencies']
-                as Map?)?['litertlm_dart'];
-        if ('$dep' != pin.litertlmDart) {
+      final constraint = litertlmDartConstraint(
+        (latest['pubspec'] as Map?) ?? const {},
+      );
+      if (package == adapterPackage && constraint == null) {
+        out.add(
+          '$package ${latest['version']} on pub.dev has no litertlm_dart '
+          'version constraint',
+        );
+      }
+      if (constraint != null) constraints[package] = constraint;
+      // An app with [package] resolves the adapter [package] allows: when
+      // that is not the pinned adapter, its litertlm_dart is another one.
+      final adapterDep =
+          ((latest['pubspec'] as Map?)?['dependencies']
+              as Map?)?[adapterPackage];
+      final pinnedAdapter = pin.packages[adapterPackage];
+      if (package != adapterPackage &&
+          adapterDep != null &&
+          pinnedAdapter != null) {
+        final allowed = dependencyConstraint(adapterDep);
+        if (allowed == null || !allowed.allows(Version.parse(pinnedAdapter))) {
           out.add(
-            '$package ${latest['version']} on pub.dev pins litertlm_dart '
-            '$dep, the pin says ${pin.litertlmDart}',
+            '$package ${latest['version']} on pub.dev allows $adapterPackage '
+            '$adapterDep, not the pinned $pinnedAdapter: an app with it '
+            'resolves another adapter and litertlm_dart',
+          );
+        }
+      }
+    }
+    if (!pin.packages.containsKey(adapterPackage)) {
+      out.add('$pinFile names no $adapterPackage version');
+    }
+    if (constraints.containsKey(adapterPackage)) {
+      final versions = [
+        for (final v
+            in (await json('/api/packages/$runtimePackage'))['versions']!
+                as List)
+          if ((v as Map)['retracted'] != true)
+            Version.parse(v['version']! as String),
+      ];
+      Version? newest(VersionConstraint c) {
+        final allowed = [...versions.where(c.allows)];
+        return allowed.isEmpty ? null : Version.primary(allowed);
+      }
+
+      final adapterAlone = newest(constraints[adapterPackage]!);
+      if ('$adapterAlone' != pin.litertlmDart) {
+        out.add(
+          '$adapterPackage on pub.dev allows litertlm_dart '
+          '${constraints[adapterPackage]}, whose newest on pub.dev is '
+          '${adapterAlone ?? 'no published version'}; the pin says '
+          '${pin.litertlmDart}',
+        );
+      }
+      for (final MapEntry(key: package, value: c) in constraints.entries) {
+        if (package == adapterPackage) continue;
+        final withIt = newest(c.intersect(constraints[adapterPackage]!));
+        if ('$withIt' != '$adapterAlone') {
+          out.add(
+            'an app with $package resolves litertlm_dart '
+            '${withIt ?? 'to nothing'} (it allows $c), one without it '
+            '$adapterAlone: the pin can name one build only',
           );
         }
       }

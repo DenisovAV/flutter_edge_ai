@@ -38,8 +38,8 @@ dependencies:
   flutter_edge_ai: ^2.8.0
   # The LiteRT C API bindings (litert_bindings.dart) and the native bundle
   # that carries libLiteRt / libLiteRtLm.
-  # native/v0.21.0 branch only (not published from it), as in the adapter.
-  litertlm_dart: '>=0.20.1 <=0.21.0-dev.20261205'
+  # native/v0.21.0 branch only (never published from it), as in the adapter.
+  litertlm_dart: 0.21.0-dev.20261205
   # LiteRtLmNpuTarget, the core NpuTarget the speech catalog names. 1.22.0 is
   # the first release on litertlm_dart 0.20.0; 1.21.x pin 0.19.1, which the
   # line above excludes. (The 1.20.x releases carry a build hook of their own,

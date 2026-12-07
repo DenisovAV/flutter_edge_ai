@@ -46,7 +46,7 @@ other engines (e.g. `MediaPipeEngine` from `flutter_edge_ai_mediapipe`) if your 
 uses both formats.
 
 Depend on both packages (`flutter_edge_ai: ^2.8.0`,
-`flutter_edge_ai_litertlm: ^1.23.0`) and install `.litertlm` files with
+`flutter_edge_ai_litertlm: ^1.23.1`) and install `.litertlm` files with
 `fileType: ModelFileType.litertlm`: `installModel` defaults to
 `ModelFileType.task`, which routes the file to MediaPipe.
 
@@ -1145,7 +1145,7 @@ Native platforms need no web setup.
 | Windows  | ✅ FFI on x64 (CPU + GPU via DirectX 12 + Intel NPU); ARM64 has no native archive, see [Troubleshooting](#windows-arm64-litert-lm-inference-is-not-available) |
 | Web      | ⚠️ early preview via `@litert-lm/core` 0.20.0 (CDN; LLM text, images and audio with Gemma 4 E2B's GPU export; EmbeddingGemma 2 text, images and audio on WebGPU) |
 
-The native library (`native-v0.20.1`, LiteRT-LM v0.20.1) is fetched at build
+The native library (`native-v0.20.1-a`, LiteRT-LM v0.20.1) is fetched at build
 time by `hook/build.dart` from a SHA256-verified GitHub release. The app still
 needs its platform setup: Android `minSdk 30`, iOS 15.0 and the memory
 entitlements, and macOS 14.0. Since 1.22.0 macOS needs no companion
@@ -1412,7 +1412,11 @@ The native E2B and E4B `.gpu` files have no vision or audio encoder; the 26B is
 `@litert-lm/core` runs Gemma 4's GPU exports itself, with no define, and the
 web E2B export (`gemma4E2bIt.webGpu`, 2.34 GB) has images and audio. On macOS a
 host `flutter test` (no `-d`) of an app with the define fails at the
-native-assets build (`install_name_tool`); run host tests without it. Google's
+native-assets build (`install_name_tool`) when the app's directory path is
+longer than 36 bytes (characters, for an ASCII path), until a Flutter release carries
+[flutter/flutter#194802](https://github.com/flutter/flutter/pull/194802) (on
+master since 2026-11-16, in no stable or beta yet): use a shorter path, a Linux
+host, or run host tests without the define. Google's
 licence and notices ship in `litertlm_dart`'s `NOTICES`. Details:
 [`litertlm_dart`'s README](https://pub.dev/packages/litertlm_dart#build-options),
 "Build options".
@@ -1865,7 +1869,7 @@ package's `LiteRtEmbeddingBackend` and `flutter_edge_ai_speech` both use it
 through `litertlm_dart`. A stale Native-Assets cache after a
 native version bump can leave the library unbundled, surfacing as an opaque
 `dlopen` "no such file" on the first inference. The hook caches each release
-under its own tag (`<cache>/litertlm_dart/native/native-v0.20.1/<platform>`).
+under its own tag (`<cache>/litertlm_dart/native/native-v0.20.1-a/<platform>`).
 Fix with a clean rebuild:
 
 ```bash

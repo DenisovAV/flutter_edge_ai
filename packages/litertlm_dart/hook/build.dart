@@ -187,6 +187,19 @@ final _litertlmBundle = _NativeBundle(
   // Qualcomm dispatch on QAIRT 2.52.0.261104 for Android (the Maven runtime)
   // and 2.52.1.261105 for Linux arm64.
   //
+  // 0.20.1-a: the 0.20.1 pins rebuilt, all seven archives (Linux and
+  // Windows: CI run 47650007986; Apple and Android: local builds of
+  // 33e2f67c5). Section 39: FULLY_CONNECTED with int8 or int4 weights
+  // reshapes its output as the float branches do (every int8 speech model
+  // failed on the GPU). Section 40: a float32 runtime input and a constant of
+  // another rank or layout broadcast through one frame (Matcha's decoder gave
+  // wrong values on the GPU). Android: the exported LiteRtCreateCompiledModel
+  // retries with a lower OpenCL work-group limit as litert_lm_engine_create
+  // does (a GPU speech model on Adreno 610 failed at create), and kernels such
+  // as flash_sdpa keep a lower limit of their own. Section 38's label covers
+  // 39 and 40 (other 57ede5e94929, android cab59d96b39b), so upgraded apps
+  // rebuild their GPU caches once.
+  //
   // 0.20.1: LiteRT-LM v0.20.1 (12e5b654, LiteRT 28e1e805 = v2.4.1, ML Drift
   // 1b18771f), C API 1.1, all seven archives rebuilt (Linux and Windows: CI
   // run 47339557664; Apple and Android: local builds of the same commit).

@@ -13,8 +13,9 @@
 // (packages/flutter_edge_ai/example/integration_test/registry_evidence.dart).
 // `registry.dart evidence` reads a run's log and writes one
 // model_registry/evidence/<date>_<host>_<device>.json. A cell is verified
-// while the run's native build is the one the package ships for that host,
-// and stale after it moves.
+// while what the run ran is what the packages ship for that host (natively
+// the engine version, on the web the adapter and litertlm_dart versions),
+// and stale after it moves (site.dart, `ranOnShippedEngine`).
 
 import 'dart:convert';
 import 'dart:io';
@@ -47,20 +48,47 @@ bool isWebHost(String host) => host == 'web';
 const evidenceSchemaVersion = 2;
 
 /// What a run of [host] ran against: the sha256 of the host's native archive
-/// in the workspace's litertlm_dart hook, or on the web the litertlm package
-/// version, whose JavaScript pins ride with it. Null when the hook does not
+/// in the workspace's litertlm_dart hook, or on the web [webBuildKey] of the
+/// adapter and litertlm_dart versions. Null when the hook does not
 /// name an archive for [host]. The site judges runs against the published
-/// build instead (pub_dev.dart).
+/// build (pub_dev.dart), natively by its engine version when the run
+/// recorded litertlm_dart.
 String? nativeKey(String repoRoot, String host, Map<String, String> versions) {
   if (host == 'web') {
-    final v = versions['flutter_edge_ai_litertlm'];
-    return v == null ? null : 'flutter_edge_ai_litertlm@$v';
+    final v = versions[adapterPackage];
+    final lt = workspaceLitertlmDart(repoRoot)?.version;
+    return v == null || lt == null ? null : webBuildKey(v, lt);
   }
   final hook = File(
     p.join(repoRoot, 'packages', 'litertlm_dart', 'hook', 'build.dart'),
   );
   if (!hook.existsSync()) return null;
   return hookArchives(hook.readAsStringSync())[host];
+}
+
+/// The local prebuilt directory litertlm_dart's hook would bundle on [host]
+/// instead of the release archive, when it holds any file; else null. Such a
+/// run did not run the archive [nativeKey] names, and the directory is
+/// gitignored, so no uncommitted-code check sees it.
+String? localPrebuiltFor(String repoRoot, String host) {
+  final archive = hostArchives[host];
+  if (archive == null) return null;
+  final dirName = archive
+      .replaceFirst('litertlm-', '')
+      .replaceFirst('.tar.gz', '');
+  final dir = Directory(
+    p.join(
+      repoRoot,
+      'packages',
+      'litertlm_dart',
+      'native',
+      'litert_lm',
+      'prebuilt',
+      dirName,
+    ),
+  );
+  if (!dir.existsSync()) return null;
+  return dir.listSync().whereType<File>().isEmpty ? null : dir.path;
 }
 
 /// One evidence file: a run on one host.

@@ -16,12 +16,15 @@
 // `live` asks Hugging Face for every pinned file (HF_TOKEN for gated ones)
 // and exits 1 when one is missing or differs. `freeze` writes the frozen
 // fields a release of <package> ships (published/<package>/<version>.json);
-// `release-check` says whether <package> may be published: the registry and
+// `release-check` says whether <package> may be published (`release-check
+// litertlm_dart`: see _releaseCheckRuntime): the registry and
 // every generated file are current, the frozen fields are written, and its
 // cells in release_critical.yaml are verified. `pin` records in
 // model_registry/pub_dev.yaml that <package> ships at its workspace version
-// (for flutter_edge_ai_litertlm also the litertlm_dart it pins and that
-// package's native build); the site judges evidence against that file.
+// (for flutter_edge_ai_litertlm also the workspace litertlm_dart, which every
+// pinned package depending on it must allow, and its native build; `pin
+// litertlm_dart` moves only those, for a litertlm_dart released alone); the
+// site judges evidence against that file.
 // `pub-check` compares the file with pub.dev (network).
 // See ../../model_registry/README.md.
 
@@ -29,6 +32,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:model_registry/check.dart';
+import 'package:model_registry/cli_args.dart';
+import 'package:model_registry/compat.dart';
 import 'package:model_registry/evidence.dart';
 import 'package:model_registry/generate.dart';
 import 'package:model_registry/live.dart';
@@ -36,6 +41,8 @@ import 'package:model_registry/pub_dev.dart';
 import 'package:model_registry/release.dart';
 import 'package:model_registry/site.dart';
 import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart';
+import 'package:yaml/yaml.dart';
 
 Future<void> main(List<String> args) async {
   try {
@@ -48,44 +55,36 @@ Future<void> main(List<String> args) async {
 }
 
 Future<void> _main(List<String> args) async {
-  final command = args.isEmpty ? null : args.first;
-  const commands = {
-    'check',
-    'generate',
-    'evidence',
-    'live',
-    'freeze',
-    'release-check',
-    'pin',
-    'pub-check',
-  };
-  if (!commands.contains(command)) {
+  final CliArgs cli;
+  try {
+    cli = parseCliArgs(args);
+  } on FormatException catch (e) {
+    stderr.writeln(e.message);
     stderr.writeln(
       'usage: dart run bin/registry.dart check|generate|live [--registry <dir>]\n'
       '       dart run bin/registry.dart freeze|release-check|pin <package>\n'
+      '       dart run bin/registry.dart release-check litertlm_dart '
+      '--scratch <dir>\n'
       '       dart run bin/registry.dart pub-check\n'
       '       dart run bin/registry.dart evidence --device <device> '
-      '[--log-url <url>] [--date <yyyy-mm-dd>] [--allow-dirty] <log>...',
+      '[--log-url <url>] [--date <yyyy-mm-dd>] [--allow-dirty] '
+      '[--allow-local-prebuilt] <log>...',
     );
     exit(64);
   }
-  String? option(String name) {
-    final at = args.indexOf(name);
-    return at >= 0 && at + 1 < args.length ? args[at + 1] : null;
-  }
+  final command = cli.command;
+  String? option(String name) => cli.values[name];
+  final package = cli.operands.isEmpty ? null : cli.operands.first;
 
-  // freeze and release-check name a package: without one, the usage, before
-  // anything the registry says.
-  if ((command == 'freeze' || command == 'release-check' || command == 'pin') &&
-      (args.length < 2 || args[1].startsWith('--'))) {
-    stderr.writeln('$command needs a package: $command <package>');
+  if (option('--scratch') != null && package != runtimePackage) {
+    stderr.writeln('--scratch is for release-check $runtimePackage only');
     exit(64);
   }
   final registry = Directory(option('--registry') ?? _defaultRegistry());
   final repoRoot = p.dirname(p.absolute(registry.path));
   // Before the rest of the registry is read: pin is how a stale pin is fixed,
   // and pub-check asks pub.dev, not the registry.
-  if (command == 'pin') exit(_pin(registry, repoRoot, args[1]));
+  if (command == 'pin') exit(_pin(registry, repoRoot, package!));
   if (command == 'pub-check') exit(await _pubCheck(registry));
   final result = checkRegistry(registry);
   final site = SiteInputs.read(registry, result.problems);
@@ -96,10 +95,10 @@ Future<void> _main(List<String> args) async {
   checkCritical(site, result.entries, critical, result.problems);
   // The release in progress: see releaseGate.
   final gate = releaseGate(
-    command!,
+    command,
     result.problems,
     site.versions,
-    package: args.length > 1 && !args[1].startsWith('--') ? args[1] : null,
+    package: package,
     everCommitted: (file) => everCommitted(
       repoRoot,
       p.join(p.relative(p.absolute(registry.path), from: repoRoot), file),
@@ -115,7 +114,7 @@ Future<void> _main(List<String> args) async {
     ..clear()
     ..addAll(gate.blocking);
   if (command == 'evidence') {
-    exit(_evidence(args, option, registry, repoRoot, site, result));
+    exit(_evidence(cli, registry, repoRoot, site, result));
   }
   if (command == 'live') {
     exit(await _live(result));
@@ -135,10 +134,20 @@ Future<void> _main(List<String> args) async {
     result,
     write: command == 'generate',
   );
+  if (command == 'release-check' && package == runtimePackage) {
+    exit(
+      await _releaseCheckRuntime(
+        registry,
+        repoRoot,
+        site,
+        critical,
+        result.entries,
+        stale,
+        scratch: option('--scratch'),
+      ),
+    );
+  }
   if (command == 'freeze' || command == 'release-check') {
-    final package = args.length > 1 && !args[1].startsWith('--')
-        ? args[1]
-        : null;
     final version = site.versions[package];
     // A package with no catalog (core) has nothing to freeze.
     if (package == null ||
@@ -176,17 +185,18 @@ Future<void> _main(List<String> args) async {
       if (!published.existsSync() || published.readAsStringSync() != snapshot)
         '${p.relative(published.path, from: repoRoot)} is not what '
             '`dart run bin/registry.dart freeze $package` writes',
-      for (final (c, status) in unverified(
-        site,
-        result.entries,
-        critical,
+      for (final (c, status) in unverified(site, result.entries, critical, {
         package,
-      ))
+      }))
         '${c.variant} on ${c.host} ${c.backend} is $status, not verified '
             '(${c.what})',
     ];
+    final other = onOtherBytes(site, result.entries, critical, {package});
+    _printOtherBytes(site, other);
     if (reasons.isEmpty) {
-      stdout.writeln('$package $version: ready to publish');
+      stdout.writeln(
+        '$package $version: ready to publish${_otherBytesNote(other)}',
+      );
       exit(0);
     }
     reasons.forEach(stdout.writeln);
@@ -241,8 +251,7 @@ Future<int> _generated(
 
 /// `evidence`: one run's log into one evidence file. Exit code.
 int _evidence(
-  List<String> args,
-  String? Function(String) option,
+  CliArgs cli,
   Directory registry,
   String repoRoot,
   SiteInputs site,
@@ -253,15 +262,8 @@ int _evidence(
     stdout.writeln('fix the registry first');
     return 1;
   }
-  const valued = {'--device', '--log-url', '--date', '--registry'};
-  final logs = <String>[];
-  for (var i = 1; i < args.length; i++) {
-    if (valued.contains(args[i])) {
-      i++;
-    } else if (!args[i].startsWith('--')) {
-      logs.add(args[i]);
-    }
-  }
+  String? option(String name) => cli.values[name];
+  final logs = cli.operands;
   final device = option('--device');
   if (device == null || logs.isEmpty) {
     stderr.writeln('evidence needs --device and at least one log');
@@ -275,18 +277,22 @@ int _evidence(
 
   // What ran is what the packages' code is at HEAD: an edit to it that is not
   // committed makes the commit a false record.
+  final bytes = <int>[];
+  final lines = <EvidenceLine>[];
+  // Every refusal about the run is collected here, so one try names them all.
+  final problems = <String>[];
   final dirty = uncommittedPackageCode(repoRoot);
-  if (dirty.isNotEmpty && !args.contains('--allow-dirty')) {
-    stderr.writeln(
+  if (dirty.isNotEmpty && !cli.switches.contains('--allow-dirty')) {
+    problems.add(
       'uncommitted changes under packages/; commit them first:\n'
       '${dirty.join('\n')}',
     );
-    return 1;
   }
-  final bytes = <int>[];
-  final lines = <EvidenceLine>[];
-  final problems = <String>[];
   for (final log in logs) {
+    if (!File(log).existsSync()) {
+      problems.add('$log: no such file');
+      continue;
+    }
     final text = File(log).readAsStringSync();
     bytes.addAll(utf8.encode(text));
     lines.addAll(
@@ -297,6 +303,18 @@ int _evidence(
       option('--date') ??
       DateTime.now().toUtc().toIso8601String().substring(0, 10);
   final host = lines.isEmpty ? 'none' : lines.first.host;
+  if (site.evidenceRefusal(host) case final refusal?) problems.add(refusal);
+  // The hook bundles a local prebuilt ahead of the release archive, and
+  // nativeKey records the archive: a run on a local build would be recorded
+  // as the release's.
+  if (localPrebuiltFor(repoRoot, host) case final local?
+      when !cli.switches.contains('--allow-local-prebuilt')) {
+    problems.add(
+      'a local prebuilt is in $local: the hook bundled it instead of the '
+      'release archive the evidence would name. Remove it and run again, or '
+      'pass --allow-local-prebuilt if it is byte for byte that archive',
+    );
+  }
   final slug = device
       .toLowerCase()
       .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
@@ -315,7 +333,7 @@ int _evidence(
     date: date,
     device: device,
     commit: git(['rev-parse', 'HEAD']),
-    packages: site.versions,
+    packages: site.recordedVersions,
     native: nativeKey(repoRoot, host, site.versions),
     logSha256: sha256Hex(bytes),
     logUrl: option('--log-url'),
@@ -344,6 +362,142 @@ int _evidence(
   return 0;
 }
 
+/// `release-check litertlm_dart`: whether litertlm_dart may be published
+/// alone. It reaches every app on a published adapter without an adapter
+/// release, so: nothing uncommitted, the generated files current, the pin
+/// naming the workspace litertlm_dart and its native build (`pin
+/// litertlm_dart`), every critical cell of the packages that run it verified
+/// as the site judges it ([ranOnShippedEngine]: natively on its engine
+/// version), the cells that stand on runs of other native bytes listed, and
+/// every published adapter and speech version that allows it resolving,
+/// analyzing and passing its tests against it (network). Exit code.
+Future<int> _releaseCheckRuntime(
+  Directory registry,
+  String repoRoot,
+  SiteInputs site,
+  List<CriticalCell> critical,
+  List<Entry> entries,
+  int stale, {
+  String? scratch,
+}) async {
+  // The compat run unpacks, resolves, builds and tests whole packages: a
+  // disk with room, chosen on purpose, and outside this checkout (inside it
+  // their host tests would walk up to this checkout's prebuilt).
+  if (scratch == null) {
+    stderr.writeln(
+      'release-check litertlm_dart needs --scratch <dir> on a disk with room '
+      '(the compat run builds and tests whole packages there)',
+    );
+    return 64;
+  }
+  final scratchPath = p.normalize(p.absolute(scratch));
+  final root = p.normalize(p.absolute(repoRoot));
+  if (p.equals(root, scratchPath) || p.isWithin(root, scratchPath)) {
+    stderr.writeln('--scratch must be outside the repository: $scratchPath');
+    return 64;
+  }
+  final ws = workspaceLitertlmDart(repoRoot);
+  if (ws == null) {
+    stderr.writeln(
+      'the workspace has no packages/$runtimePackage with a version',
+    );
+    return 64;
+  }
+  final version = ws.version;
+  final pin = site.pin;
+  final consumers = {for (final c in runtimeConsumers) c.package};
+  final reasons = <String>[
+    for (final path in uncommittedUnder(repoRoot, [
+      'model_registry',
+      'tool/model_registry',
+      'packages/$runtimePackage',
+    ]))
+      '$path is not committed: the check would not stand for HEAD',
+    if (stale > 0) '$stale generated file(s) not current',
+    if (pin == null)
+      'no model_registry/$pinFile'
+    else if (pin.litertlmDart != version ||
+        pin.nativeRelease != ws.tag ||
+        !_sameArchives(pin.archives, ws.archives))
+      'model_registry/$pinFile names $runtimePackage ${pin.litertlmDart} '
+          '(${pin.nativeRelease}), not $version (${ws.tag}): run `dart run '
+          'bin/registry.dart pin $runtimePackage`, then generate',
+    ...unjudgedRuntimeUsers(repoRoot, critical, consumers),
+    // Judged as the site judges (ranOnShippedEngine): natively a run on any
+    // release of this engine version holds.
+    for (final (c, status) in unverified(site, entries, critical, consumers))
+      '${c.variant} on ${c.host} ${c.backend} (${c.package}) is $status, not '
+          'verified on what the pin ships (${c.what})',
+  ];
+  final other = onOtherBytes(site, entries, critical, consumers);
+  _printOtherBytes(site, other);
+  // A pinned consumer that pub.dev lists and whose workspace constraint (at
+  // its pinned version) allows this litertlm_dart must be checked: pub.dev
+  // data that hides it is a reason, not an empty pass.
+  final expected = <String, String>{
+    for (final c in runtimeConsumers)
+      if (pin?.packages[c.package] case final pinned?)
+        if (_workspaceAllows(repoRoot, c.package, pinned, version))
+          c.package: pinned,
+  };
+  final scratchDir = Directory(scratchPath)..createSync(recursive: true);
+  final compat = await publishedConsumerCompat(
+    repoRoot: repoRoot,
+    runtimeVersion: version,
+    scratch: scratchDir,
+    expected: expected,
+  );
+  reasons.addAll(compat.problems);
+  stdout.writeln(
+    compat.checked.isEmpty
+        ? 'no published package that allows $runtimePackage $version was '
+              'checked against it'
+        : 'checked against $runtimePackage $version: '
+              '${compat.checked.join(', ')}',
+  );
+  if (reasons.isEmpty) {
+    stdout.writeln(
+      '$runtimePackage $version: ready to publish${_otherBytesNote(other)}',
+    );
+    return 0;
+  }
+  reasons.forEach(stdout.writeln);
+  stdout.writeln(
+    '$runtimePackage $version: ${reasons.length} reason(s) not to publish',
+  );
+  return 1;
+}
+
+/// Whether packages/[package] in the workspace is at [version] and its
+/// litertlm_dart constraint allows [runtime].
+bool _workspaceAllows(
+  String repoRoot,
+  String package,
+  String version,
+  String runtime,
+) {
+  final file = File(p.join(repoRoot, 'packages', package, 'pubspec.yaml'));
+  if (!file.existsSync()) return false;
+  final yaml = loadYaml(file.readAsStringSync()) as Map;
+  if ('${yaml['version']}' != version) return false;
+  return litertlmDartConstraint(yaml)?.allows(Version.parse(runtime)) ?? false;
+}
+
+/// The [onOtherBytes] cells, one line each.
+void _printOtherBytes(SiteInputs site, List<OnOtherBytes> other) {
+  for (final o in other) {
+    stdout.writeln(otherBytesLine(site, o));
+  }
+}
+
+String _otherBytesNote(List<OnOtherBytes> other) => other.isEmpty
+    ? ''
+    : ', ${other.length} critical cell(s) with checks only on other native '
+          'bytes (ON OTHER BYTES above)';
+
+bool _sameArchives(Map<String, String> a, Map<String, String> b) =>
+    a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+
 /// `pin`: [pinFile] moved to [package]'s workspace version. Exit code.
 int _pin(Directory registry, String repoRoot, String package) {
   final problems = <Problem>[];
@@ -361,9 +515,12 @@ int _pin(Directory registry, String repoRoot, String package) {
     return 1;
   }
   file.writeAsStringSync(pin.toYaml());
+  final moved = package == runtimePackage
+      ? ''
+      : '$package ${pin.packages[package]}, ';
   stdout.writeln(
-    'wrote model_registry/$pinFile: $package ${pin.packages[package]}, '
-    'litertlm_dart ${pin.litertlmDart}, ${pin.nativeRelease}; run '
+    'wrote model_registry/$pinFile: ${moved}litertlm_dart '
+    '${pin.litertlmDart}, ${pin.nativeRelease}; run '
     '`dart run bin/registry.dart generate`',
   );
   return 0;

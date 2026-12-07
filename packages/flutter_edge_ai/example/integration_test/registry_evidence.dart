@@ -24,6 +24,32 @@ import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+// The NPU vendor an engine chose: the adapter's model and litertlm_dart's
+// internal accessor (no public API names the vendor; core's InferenceModel
+// does not).
+// ignore: implementation_imports — the NPU vendor an evidence line names, which no public API exposes
+import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart'
+    show FfiInferenceModel;
+import 'package:litertlm_dart/internal.dart' show NpuStack;
+import 'package:litertlm_dart/internal_io.dart' show engineNpuVendor;
+
+/// The registry's name of [vendor] (`model_registry`'s `knownNpuVendors`),
+/// or null for none.
+String? registryNpuVendor(NpuStack? vendor) => switch (vendor) {
+  null => null,
+  NpuStack.qualcomm => 'qualcomm',
+  NpuStack.googleTensor => 'google-tensor',
+  NpuStack.mediatek => 'mediatek',
+  NpuStack.intel => 'intel',
+  NpuStack.appleCoreAi => 'apple-core-ai',
+  NpuStack.nvidiaTensorRtRtx => 'nvidia',
+};
+
+/// The registry's name of the NPU vendor [model]'s engine runs on, or null
+/// when it runs on no NPU or is not a native `.litertlm` model.
+String? npuVendorOf(InferenceModel? model) => model is FfiInferenceModel
+    ? registryNpuVendor(engineNpuVendor(model.engine))
+    : null;
 
 /// The variant of [models] whose first file is pinned to [hex], compared
 /// without regard to case, or null.
@@ -58,11 +84,16 @@ String pinnedRepoUrl(ModelArtifact file) =>
 /// [companions], the paths of the other files the test loaded, hold the
 /// pinned bytes of every other file of it; otherwise FEA_EVIDENCE_SKIP names
 /// the file that is missing or not pinned.
+///
+/// [npuVendor] (`npuVendorOf`) names the NPU vendor an [PreferredBackend.npu]
+/// check ran on; a generic build's NPU line needs it (the registry refuses
+/// one without it), an NPU build's has its target's.
 Future<void> recordEvidence({
   required String path,
   required PreferredBackend? backend,
   required String check,
   List<String> companions = const [],
+  String? npuVendor,
 }) async {
   final name = path.split(Platform.pathSeparator).last;
   void skip(String reason) => print(
@@ -89,7 +120,7 @@ Future<void> recordEvidence({
     skip(reason);
     return;
   }
-  _printEvidence(variant, backend: backend, check: check);
+  _printEvidence(variant, backend: backend, check: check, npuVendor: npuVendor);
 }
 
 /// Where core reads every file of [spec] (`FlutterEdgeAi.activeEmbedderSpec`,
@@ -173,6 +204,7 @@ Future<void> recordCatalogEvidence(
   CatalogVariant variant, {
   required PreferredBackend? backend,
   required String check,
+  String? npuVendor,
 }) async {
   if (backend == null) {
     print(
@@ -190,7 +222,7 @@ Future<void> recordCatalogEvidence(
       return;
     }
   }
-  _printEvidence(variant, backend: backend, check: check);
+  _printEvidence(variant, backend: backend, check: check, npuVendor: npuVendor);
 }
 
 /// Why the file at [path] is not [file]'s pinned bytes — not there, not
@@ -241,6 +273,7 @@ void _printEvidence(
   CatalogVariant variant, {
   required PreferredBackend backend,
   required String check,
+  String? npuVendor,
 }) {
   if (!variant.backendsHere.contains(backend)) {
     // A withheld variant (backendsHere is empty), or a backend this host is
@@ -260,16 +293,47 @@ void _printEvidence(
     );
     return;
   }
-  print(
-    'FEA_EVIDENCE v2 ${jsonEncode({
-      'variant': variant.id,
-      'host': '${Abi.current()}',
-      'backend': backend.name,
-      'check': check,
-      // A simulator or emulator reports the device's host but is not one.
-      if (simulator) 'simulator': true,
-    })}',
+  final line = evidenceLine(
+    variant,
+    host: '${Abi.current()}',
+    backend: backend,
+    check: check,
+    simulator: simulator,
+    npuVendor: npuVendor,
+    process: pid,
   );
+  print(
+    line == null
+        ? 'FEA_EVIDENCE_SKIP ${jsonEncode({'variant': variant.id, 'check': check, 'reason': 'a generic build ran on the NPU, and no NPU vendor was named (pass npuVendor: npuVendorOf(model))'})}'
+        : 'FEA_EVIDENCE v2 ${jsonEncode(line)}',
+  );
+}
+
+/// The JSON of one evidence line, or null for a generic build's NPU check
+/// that names no vendor (the registry refuses it). [npuVendor] goes on an
+/// NPU line only; [process] lets the registry refuse one process whose NPU
+/// lines name two vendors (LiteRT's dispatch is process-wide).
+Map<String, Object?>? evidenceLine(
+  CatalogVariant variant, {
+  required String host,
+  required PreferredBackend backend,
+  required String check,
+  required bool simulator,
+  required String? npuVendor,
+  required int process,
+}) {
+  final onNpu = backend == PreferredBackend.npu;
+  if (onNpu && npuVendor == null && variant.npuTarget == null) return null;
+  return {
+    'variant': variant.id,
+    'host': host,
+    'backend': backend.name,
+    'check': check,
+    // A simulator or emulator reports the device's host but is not one.
+    if (simulator) 'simulator': true,
+    if (onNpu && npuVendor != null) 'npu_vendor': npuVendor,
+    'process': process,
+  };
 }
 
 /// The iOS simulator, or an Android emulator (an arm64 one on an Apple

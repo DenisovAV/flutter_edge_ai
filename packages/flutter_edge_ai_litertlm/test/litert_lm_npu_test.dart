@@ -147,6 +147,27 @@ void main() {
         expect(host.asked, isEmpty);
       },
     );
+
+    for (final (os, abi) in [
+      ('linux', 'linux_x64'),
+      ('windows', 'windows_x64'),
+    ]) {
+      test(
+        'with npu on $abi, where NVIDIA would compile an LLM on the '
+        'device and its stack is bundled, is still refused, nothing asked',
+        () async {
+          host
+            ..operatingSystem = os
+            ..abi = abi
+            ..nvidia = const NpuStackCheck.bundled();
+          await expectLater(
+            place(target: null),
+            _refusal(contains('generic EmbeddingGemma 2 bundle')),
+          );
+          expect(host.asked, isEmpty);
+        },
+      );
+    }
   });
 
   group('a per-SoC bundle', () {
@@ -562,6 +583,10 @@ final class _FakeHost implements LiteRtLmNpuHost {
 
   NpuStackCheck intel = const NpuStackCheck.bundled();
 
+  NpuStackCheck nvidia = const NpuStackCheck.missing(
+    'NVIDIA TensorRT-RTX: not on this fake host',
+  );
+
   String dispatchDir = '/data/app/code_cache/npu';
 
   bool reachable = true;
@@ -584,8 +609,10 @@ final class _FakeHost implements LiteRtLmNpuHost {
       NpuStack.googleTensor => googleTensor,
       NpuStack.mediatek => mediatek,
       NpuStack.intel => intel,
-      NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx =>
-        NpuStackCheck.missing('${vendor.label}: not on this fake host'),
+      NpuStack.nvidiaTensorRtRtx => nvidia,
+      NpuStack.appleCoreAi => NpuStackCheck.missing(
+        '${vendor.label}: not on this fake host',
+      ),
     };
   }
 

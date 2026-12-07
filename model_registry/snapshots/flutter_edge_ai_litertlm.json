@@ -990,15 +990,13 @@
         "cpu"
       ],
       "linux_x64": [
-        "cpu",
-        "npu"
+        "cpu"
       ],
       "linux_arm64": [
         "cpu"
       ],
       "windows_x64": [
-        "cpu",
-        "npu"
+        "cpu"
       ],
       "web": []
     },
@@ -1013,15 +1011,13 @@
         "cpu"
       ],
       "linux_x64": [
-        "cpu",
-        "npu"
+        "cpu"
       ],
       "linux_arm64": [
         "cpu"
       ],
       "windows_x64": [
-        "cpu",
-        "npu"
+        "cpu"
       ],
       "web": []
     },
@@ -1036,15 +1032,13 @@
         "cpu"
       ],
       "linux_x64": [
-        "cpu",
-        "npu"
+        "cpu"
       ],
       "linux_arm64": [
         "cpu"
       ],
       "windows_x64": [
-        "cpu",
-        "npu"
+        "cpu"
       ],
       "web": []
     },

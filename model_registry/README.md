@@ -242,6 +242,23 @@ Speech reports no backend; its suites run on `--dart-define=SPEECH_BACKEND=cpu|g
   `tts_robustness_test.dart`, `inflect_public_test.dart` and
   `qwen3_tts_test.dart`.
 
+An `npu` line names the NPU vendor the engine chose
+(`"npu_vendor": "nvidia"`, from `npuVendorOf(model)` in
+`registry_evidence.dart`; the registry's names are `qualcomm`,
+`google-tensor`, `mediatek`, `intel`, `apple-core-ai` and `nvidia`), and the
+evidence file keeps it as `npu_vendors: {variant: vendor}`. A generic build's
+NPU cell must name one, and only a vendor that compiles a generic build on the
+device there (NVIDIA on Linux x64 and Windows x64); an NPU build's cell may
+name only its target's vendor. Every line also names its process
+(`"process": <pid>`): one evidence run is one host, not one process (it may
+join several logs, and one `flutter test` log may hold several app launches),
+and `evidence` refuses a process whose `npu` lines ran on two vendors (named,
+else the build's target), since LiteRT's NPU dispatch is process-wide. Lines
+written before `process` are not compared. The site marks a generic build's
+NPU cell there "NVIDIA, on-device compile" and shows it as its own NVIDIA
+column in the models table; no speed is shown (the TensorRT for RTX SLA §2.13
+restricts disclosing benchmark data).
+
 A vision or audio check that only asserts a non-empty answer records nothing,
 nor do benchmarks, memory and lifecycle suites, MediaPipe and ONNX runs.
 

@@ -339,6 +339,14 @@ int _evidence(
     logUrl: option('--log-url'),
     error: problems.add,
   );
+  final variants = variantsById(result.entries);
+  if (npuVendorConflict(lines, (id) {
+        final npu = variants[id]?.$2['npu'];
+        return npu is Map ? '${npu['vendor']}' : null;
+      })
+      case final conflict?) {
+    problems.add(conflict);
+  }
   if (run != null) {
     final found = <Problem>[];
     checkEvidence(site, result.entries, found, runs: [run]);

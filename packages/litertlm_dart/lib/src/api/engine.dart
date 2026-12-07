@@ -334,34 +334,43 @@ OnDeviceNpuCompile onDeviceNpuCompileOf(NpuChoice? npu) => (
   },
 );
 
-/// What [host] (by default the engine host's answers for [platform], as an
-/// [Engine.create] with `npuBackendOn(platform)` asks) answers about
-/// compiling [bundle] (at [path]) on the NPU of its ABI, for a load whose text model asks for [backend] with the encoders
-/// [supportImage] and [supportAudio] on: null where the rule does not apply
-/// ([liteRtLmGenericBundleOnNpu]), else the vendor choice for a generic
-/// bundle as [onDeviceNpuCompileOf]. The load plan's `onDeviceCompile`
-/// (`liteRtLmTextCandidates`, `planLiteRtLmLoad`): without it a generic
-/// bundle is never tried on the NPU.
+/// What [host] answers about compiling [bundle] (at [path]) on the NPU of
+/// its ABI, for a load whose text model asks for [backend] with the
+/// encoders [supportImage] and [supportAudio] on: null where the rule does
+/// not apply ([liteRtLmGenericBundleOnNpu]), else the vendor choice for a
+/// generic bundle as [onDeviceNpuCompileOf]. The load plan's
+/// `onDeviceCompile` (`liteRtLmTextCandidates`, `planLiteRtLmLoad`): without
+/// it a generic bundle is never tried on the NPU.
+///
+/// The checks that need nothing but the bundle's header run first, so on a
+/// host where no vendor compiles on the device (Android, Apple, Linux arm64)
+/// and for a bundle that is incomplete, compiled for an NPU or a
+/// GPU_ARTISAN build this reads nothing more and asks no vendor: the load
+/// plan then refuses or falls back with its own message, as before.
 Future<OnDeviceNpuCompile?> liteRtLmOnDeviceNpuCompile({
   required String path,
   required BundleInfo? bundle,
   required BackendKind? backend,
   required bool supportImage,
   required bool supportAudio,
-  LiteRtLmNpuHost? host,
-  NpuPlatform? platform,
+  required LiteRtLmNpuHost host,
 }) async {
-  final npuHost = host ?? currentEngineHost.npuHost(platform);
-  final abi = npuHost.abi;
-  final loadNpuTarget = backend == BackendKind.npu
-      ? liteRtLmLoadNpuTarget(
-          path: path,
-          bundle: bundle,
-          supportImage: supportImage,
-          supportAudio: supportAudio,
-          abi: abi,
-        )
-      : null;
+  final abi = host.abi;
+  if (backend != BackendKind.npu ||
+      bundle == null ||
+      !bundle.isComplete ||
+      bundle.isCompiledForNpu ||
+      bundleIsGpuArtisan(bundle) ||
+      !NpuStack.forAbi(abi).any((v) => v.compilesGenericBundles)) {
+    return null;
+  }
+  final loadNpuTarget = liteRtLmLoadNpuTarget(
+    path: path,
+    bundle: bundle,
+    supportImage: supportImage,
+    supportAudio: supportAudio,
+    abi: abi,
+  );
   if (!liteRtLmGenericBundleOnNpu(
     backend: backend,
     bundle: bundle,
@@ -371,7 +380,7 @@ Future<OnDeviceNpuCompile?> liteRtLmOnDeviceNpuCompile({
     return null;
   }
   return onDeviceNpuCompileOf(
-    await chooseNpuVendor(target: null, host: npuHost, genericBundle: true),
+    await chooseNpuVendor(target: null, host: host, genericBundle: true),
   );
 }
 

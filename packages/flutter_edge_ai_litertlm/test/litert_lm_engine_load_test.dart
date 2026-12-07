@@ -180,6 +180,9 @@ class _AdapterHost extends LiteRtLmEngineHost {
 
   @override
   AndroidGpuFamily? androidGpuFamily() => fake.androidGpuFamily();
+
+  @override
+  LiteRtLmNpuHost npuHost() => fake;
 }
 
 /// Puts [host] under both the adapter's load and litertlm_dart's.
@@ -1048,13 +1051,53 @@ void main() {
           backendFallback: false,
         ),
         throwsA(
-          predicate(
-            (Object e) => '$e'.contains(notEnabled),
-            'names why NVIDIA cannot run',
+          isA<LiteRtLmBundleException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(notEnabled), contains('nvidia_npu')),
           ),
         ),
       );
       expect(host.attempts, isEmpty);
+    });
+
+    test('every backend in order: npu, then gpu, then cpu', () async {
+      host = nvidiaHost(
+        failures: {
+          'npu': Exception('npu create failed'),
+          'gpu': Exception('gpu create failed'),
+        },
+      );
+      _install(host);
+      final model = await load(
+        write('generic.litertlm', _bundle()),
+        preferredBackend: PreferredBackend.npu,
+      );
+      expect(host.attempts.map((a) => a.backend), ['npu', 'gpu', 'cpu']);
+      await model.close();
+    });
+
+    test('a device NVIDIA cannot run on: npu dropped with the probe\'s '
+        'reason, nothing prepared', () async {
+      host = nvidiaHost(npuShips: false);
+      _install(host);
+      late InferenceModel model;
+      final printed = await printedBy(() async {
+        model = await load(
+          write('generic.litertlm', _bundle()),
+          preferredBackend: PreferredBackend.npu,
+        );
+      });
+      expect(host.attempts.map((a) => a.backend), ['gpu']);
+      expect(host.preparedFor, isEmpty);
+      expect(warnings(printed), [
+        allOf(
+          contains('npu was requested'),
+          contains('the fake host has no NPU'),
+          contains('trying gpu -> cpu'),
+        ),
+      ]);
+      await model.close();
     });
 
     test('a host whose vendors do not compile on the device keeps a generic '

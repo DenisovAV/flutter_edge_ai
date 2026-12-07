@@ -165,9 +165,19 @@ final class LiteRtLmVariant extends InferenceVariant {
   /// where Google's library is bundled ([gpuArtisanAbis]: Android arm64,
   /// iOS arm64, Linux x64 and arm64, macOS arm64, Windows x64), once the app
   /// sets the `gpu_artisan` define, which is known only at load too.
-  /// A withheld backend is in none of these answers.
+  /// A withheld backend is in none of these answers, and a GPU the registry
+  /// withholds takes the NVIDIA NPU with it.
   @override
-  Set<PreferredBackend> get backendsHere => _runsOn.difference(_withheld);
+  Set<PreferredBackend> get backendsHere {
+    final here = _runsOn.difference(_withheld);
+    final abi = _abi;
+    if (abi == null || npuTarget != null || isWebBundle || _gpuArtisan) {
+      return here;
+    }
+    // After the withheld backends: a GPU the registry withholds as broken
+    // offers no NPU through the GPU's on-device compile either.
+    return _withOnDeviceCompile(here, abi).difference(_withheld);
+  }
 
   Set<PreferredBackend> get _runsOn {
     final abi = _abi;
@@ -178,20 +188,19 @@ final class LiteRtLmVariant extends InferenceVariant {
     if (_gpuArtisan) {
       return gpuArtisanAbis.contains(abi) ? _textBackends : const {};
     }
-    return _npuRuns(npuTarget, abi) ??
-        withOnDeviceNpuCompile(_textBackends, abi);
+    return _npuRuns(npuTarget, abi) ?? _textBackends;
   }
 }
 
-/// [textBackends] of a generic LLM file (compiled for no NPU, not a
-/// GPU_ARTISAN build), plus the NPU where a vendor of [abi] compiles such a
+/// [textBackends] of a generic LLM file here (compiled for no NPU, not a
+/// GPU_ARTISAN build, withheld backends gone, so a GPU withheld as broken
+/// offers no NPU), plus the NPU where a vendor of [abi] compiles such a
 /// file on the device (NVIDIA TensorRT-RTX on Linux x64 and Windows x64,
 /// [NpuStack.compilesGenericBundles]) and the file lets its text model run
 /// on the GPU: the load plan's rule (`_textBackendsAllowed` with the compile
 /// reachable). Whether the app bundled that vendor's stack (`nvidia_npu`) is
 /// known only at load, as for the other opt-in vendors.
-@visibleForTesting
-Set<PreferredBackend> withOnDeviceNpuCompile(
+Set<PreferredBackend> _withOnDeviceCompile(
   Set<PreferredBackend> textBackends,
   String abi,
 ) =>

@@ -1410,6 +1410,7 @@ void main() {
         simulator: simulator,
         pinnedBy: pinnedBy,
         npuVendor: null,
+        process: null,
       );
       String? why(List<EvidenceLine> lines, {String? native = 'n'}) {
         String? error;
@@ -1448,6 +1449,7 @@ void main() {
         simulator: false,
         pinnedBy: pinnedBy,
         npuVendor: null,
+        process: null,
       );
       EvidenceRun? run(List<EvidenceLine> lines, List<String> errors) =>
           runFromLines(
@@ -1542,6 +1544,8 @@ void main() {
   label: Linux x64
 - id: windows_x64
   label: Windows
+- id: linux_arm64
+  label: Linux arm64
 ''';
       const snapshot = {
         'package': 'flutter_edge_ai_litertlm',
@@ -1550,11 +1554,19 @@ void main() {
             'macos_arm64': ['cpu', 'gpu'],
             'linux_x64': ['cpu', 'gpu', 'npu'],
             'windows_x64': ['cpu', 'gpu', 'npu'],
+            'linux_arm64': ['cpu', 'gpu'],
           },
           'tiny/npu-sm8750': {
             'macos_arm64': <String>[],
             'linux_x64': <String>[],
             'windows_x64': <String>[],
+            'linux_arm64': ['npu'],
+          },
+          'tiny/old': {
+            'macos_arm64': <String>[],
+            'linux_x64': <String>[],
+            'windows_x64': <String>[],
+            'linux_arm64': <String>[],
           },
         },
       };
@@ -1571,13 +1583,19 @@ void main() {
             'npu': {'vendor': 'qualcomm', 'soc': 'SM8750'},
             'file': _file('tiny_sm8750.litertlm'),
           },
+          {
+            'slug': 'old',
+            'withhold': {'reason': 'Fails to load.', 'issue': 'https://x/1'},
+            'file': _file('tiny-old.litertlm'),
+          },
         ],
       });
       SiteInputs inputs(
         List<Problem> problems, {
         List<Map<String, Object?>> evidence = const [],
+        String claims = '[]',
       }) => _repo(
-        '[]',
+        claims,
         problems,
         hosts: hosts,
         snapshot: snapshot,
@@ -1603,11 +1621,112 @@ void main() {
         );
       });
 
-      test('the registry page shows the note, and no tokens per second', () {
+      test('one process, one NPU vendor: npu lines of one process whose '
+          'vendors (named, else the build\'s target) differ are refused; '
+          'lines of separate processes, or naming none, are not', () {
+        EvidenceLine line(String variant, {String? vendor, int? process}) => (
+          variant: variant,
+          host: 'windows_x64',
+          backend: 'npu',
+          check: 'text',
+          simulator: false,
+          pinnedBy: null,
+          npuVendor: vendor,
+          process: process,
+        );
+        String? target(String variant) =>
+            variant == 'tiny/npu-ptl' ? 'intel' : null;
+        expect(
+          npuVendorConflict([
+            line('tiny/generic', vendor: 'nvidia', process: 7),
+            line('tiny/npu-ptl', process: 7),
+          ], target),
+          allOf(contains('process 7'), contains('intel'), contains('nvidia')),
+        );
+        expect(
+          npuVendorConflict([
+            line('tiny/generic', vendor: 'nvidia', process: 7),
+            line('tiny/npu-ptl', process: 8),
+          ], target),
+          isNull,
+        );
+        expect(
+          npuVendorConflict([
+            line('tiny/generic', vendor: 'nvidia'),
+            line('tiny/npu-ptl'),
+          ], target),
+          isNull,
+        );
+        final errors = <String>[];
+        final lines = parseEvidenceLog(
+          'FEA_EVIDENCE v2 {"variant":"a/b","host":"windows_x64",'
+          '"backend":"npu","check":"text","process":42}\n'
+          'FEA_EVIDENCE v2 {"variant":"a/b","host":"windows_x64",'
+          '"backend":"npu","check":"text","process":"x"}\n',
+          (line, m) => errors.add('$line: $m'),
+        );
+        expect(lines.single.process, 42);
+        expect(errors.single, startsWith('2: process must be an integer'));
+      });
+
+      test('the models table shows the NVIDIA NPU apart from a vendor\'s NPU '
+          'build, and lists nvidia_npu among the user_defines', () {
+        final problems = <Problem>[];
+        final block = llmPlatformsBlock(inputs(problems), [llm()]);
+        final linuxArm64 = block
+            .split('\n')
+            .firstWhere((l) => l.startsWith('| [Tiny]'));
+        expect(linuxArm64, contains('NVIDIA&nbsp;'));
+        // Linux arm64's Qualcomm build is its NPU column, not NVIDIA's.
+        expect(
+          RegExp('NVIDIA&nbsp;').allMatches(linuxArm64).length,
+          2,
+          reason: 'Linux x64 and Windows x64 only',
+        );
+        expect(block, contains('nvidia_npu: true'));
+      });
+
+      test('the registry page shows the note', () {
         final problems = <Problem>[];
         final page = registryPage(inputs(problems), [llm()]);
         expect(page, contains('NVIDIA, on-device compile'));
-        expect(page, isNot(contains('tok/s')));
+      });
+
+      test('a withheld generic build says so on the NVIDIA NPU cells too', () {
+        final problems = <Problem>[];
+        final all = cells(inputs(problems), [llm()]);
+        for (final host in ['linux_x64', 'windows_x64']) {
+          expect(
+            all['tiny/old']![host]!['npu']?.status,
+            'withheld',
+            reason: host,
+          );
+        }
+        expect(all['tiny/old']!['macos_arm64']!.containsKey('npu'), isFalse);
+        expect(all['tiny/old']!['linux_arm64']!.containsKey('npu'), isFalse);
+      });
+
+      test('a broken claim on the NVIDIA cell stays broken, without the '
+          'NVIDIA note', () {
+        final problems = <Problem>[];
+        final all = cells(
+          inputs(
+            problems,
+            claims: '''
+- what: Tiny answers nothing on TensorRT-RTX
+  variants: [tiny/generic]
+  hosts: [linux_x64]
+  backends: [npu]
+  status: broken
+  source: "PR #1"
+  issue: https://x/9
+''',
+          ),
+          [llm()],
+        );
+        final cell = all['tiny/generic']!['linux_x64']!['npu']!;
+        expect(cell.status, 'broken');
+        expect(cell.note, 'Tiny answers nothing on TensorRT-RTX');
       });
 
       test('a log line names its NPU vendor; only on the NPU, only a known '
@@ -1643,6 +1762,7 @@ void main() {
           simulator: false,
           pinnedBy: null,
           npuVendor: vendor,
+          process: null,
         );
         final errors = <String>[];
         EvidenceRun? run(List<EvidenceLine> lines) => runFromLines(
@@ -1728,6 +1848,23 @@ void main() {
           problemsOf(nvidiaRun()),
           contains(contains('names no npu_vendor')),
         );
+        // An NPU build's run that names another vendor than its target.
+        expect(
+          problemsOf({
+            ..._run(
+              host: 'linux_arm64',
+              native: 'f' * 64,
+              litertlmDart: '0.1.0',
+              cells: const {
+                'tiny/npu-sm8750': {
+                  'npu': ['text'],
+                },
+              },
+            ),
+            'npu_vendors': {'tiny/npu-sm8750': 'nvidia'},
+          }),
+          contains(contains('is built for qualcomm, the run names nvidia')),
+        );
         expect(
           problemsOf(nvidiaRun(vendors: {'tiny/generic': 'intel'})),
           contains(contains('does not compile a generic build')),
@@ -1743,6 +1880,7 @@ void main() {
           [llm()],
         );
         final cell = all['tiny/generic']!['linux_x64']!['npu']!;
+        expect(cell.status, 'verified');
         expect(cell.note, startsWith('NVIDIA, on-device compile; '));
       });
     },

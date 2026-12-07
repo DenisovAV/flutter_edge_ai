@@ -393,6 +393,12 @@ typedef EvidenceLine = ({
 
   /// The NPU vendor an `npu` line ran on ([knownNpuVendors]), when it names one.
   String? npuVendor,
+
+  /// The id of the process that printed the line, when it says
+  /// ([npuVendorConflict]). One evidence run is one host, not one process:
+  /// `registry.dart evidence` takes several logs, and one `flutter test`
+  /// log may hold several app launches.
+  int? process,
 });
 
 /// The FEA_EVIDENCE lines of [log]; a malformed one is reported by line.
@@ -433,6 +439,11 @@ List<EvidenceLine> parseEvidenceLog(
         error(i + 1, 'pinned_by must be a string, not ${jsonEncode(pinnedBy)}');
         continue;
       }
+      final process = json['process'];
+      if (json.containsKey('process') && process is! int) {
+        error(i + 1, 'process must be an integer, not ${jsonEncode(process)}');
+        continue;
+      }
       final npuVendor = json['npu_vendor'];
       if (json.containsKey('npu_vendor')) {
         if (npuVendor is! String) {
@@ -462,12 +473,44 @@ List<EvidenceLine> parseEvidenceLog(
         simulator: json['simulator'] == true,
         pinnedBy: pinnedBy as String?,
         npuVendor: npuVendor as String?,
+        process: process as int?,
       ));
     } else {
       error(i + 1, 'needs variant, host, backend and check');
     }
   }
   return out;
+}
+
+/// Why [lines] cannot be one run's: one process whose `npu` lines ran on
+/// more than one NPU vendor, each line's vendor being the one it names, else
+/// its build's target vendor ([targetVendor]; null for a generic build).
+/// LiteRT's NPU dispatch is process-wide (the first vendor loaded wins), so
+/// such a process ran at least one of them on the wrong vendor. Lines that
+/// name no process (written before the field) and lines of different
+/// processes are not compared: a run may join several processes. Null when
+/// nothing conflicts.
+String? npuVendorConflict(
+  List<EvidenceLine> lines,
+  String? Function(String variant) targetVendor,
+) {
+  final byProcess = <int, Map<String, String>>{};
+  for (final l in lines) {
+    final process = l.process;
+    if (l.backend != 'npu' || process == null) continue;
+    final vendor = l.npuVendor ?? targetVendor(l.variant);
+    if (vendor == null) continue;
+    byProcess.putIfAbsent(process, () => {})[vendor] = l.variant;
+  }
+  for (final MapEntry(key: process, value: vendors) in byProcess.entries) {
+    if (vendors.length > 1) {
+      return 'process $process ran npu lines on '
+          '${[for (final MapEntry(:key, :value) in vendors.entries) '$key ($value)'].join(' and ')}; '
+          "LiteRT's NPU dispatch is process-wide, so one of them did not run "
+          'on its vendor. Run them in separate processes';
+    }
+  }
+  return null;
 }
 
 /// sha256 of [bytes], hex.

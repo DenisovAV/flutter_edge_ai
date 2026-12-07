@@ -43,6 +43,10 @@ const _onDeviceCompileVendor = {'linux_x64': 'nvidia', 'windows_x64': 'nvidia'};
 /// restricts disclosing NVIDIA benchmark data, so the site shows none.
 const _onDeviceCompileNote = {'nvidia': 'NVIDIA, on-device compile'};
 
+/// The models table's column of such a cell, apart from the NPU column a
+/// vendor's NPU build fills on the same host (Intel on Windows x64).
+const _onDeviceCompileLabel = {'nvidia': 'NVIDIA'};
+
 /// [cell] with [note] in front of its own note.
 Cell _withNote(Cell cell, String note) => Cell(
   cell.status,
@@ -562,7 +566,8 @@ Map<String, Map<String, Map<String, Cell>>> cells(
               ? b == 'npu' && (natural?.contains(h) ?? false)
               : web
               ? h == 'web' && b == 'gpu'
-              : h != 'web' && b != 'npu';
+              : h != 'web' &&
+                    (b != 'npu' || _onDeviceCompileVendor.containsKey(h));
           if (wouldRun) {
             cell = Cell(
               'withheld',
@@ -1531,16 +1536,26 @@ String llmPlatformsBlock(SiteInputs inputs, List<Entry> entries) {
       for (final v in variants) {
         final byBackend = all['${e.id}/${v['slug']}']![host.id] ?? const {};
         for (final MapEntry(key: b, value: c) in byBackend.entries) {
-          final was = best[b];
+          // A generic build's NPU there is another vendor's than an NPU
+          // build's (NVIDIA's on-device compile, Intel's NPU on Windows
+          // x64): its own column, never merged into one status.
+          final key =
+              b == 'npu' &&
+                  v['npu'] == null &&
+                  _onDeviceCompileVendor[host.id] != null
+              ? _onDeviceCompileVendor[host.id]!
+              : b;
+          final was = best[key];
           if (was == null || _rank.indexOf(c.status) < _rank.indexOf(was)) {
-            best[b] = c.status;
+            best[key] = c.status;
           }
         }
       }
       final parts = [
-        for (final b in backends)
+        for (final b in [...backends, ..._onDeviceCompileLabel.keys])
           if (best[b] case final status? when status != 'refused')
-            '${b.toUpperCase()}&nbsp;${_legend[status]!.$1}',
+            '${_onDeviceCompileLabel[b] ?? b.toUpperCase()}'
+                '&nbsp;${_legend[status]!.$1}',
       ];
       row.write(' ${parts.join(' ')} |');
     }
@@ -1558,6 +1573,19 @@ String llmPlatformsBlock(SiteInputs inputs, List<Entry> entries) {
             '- [${e.data['display_name']}](/docs/registry#${e.id}) '
                 '`${v['slug']}`: ${needsUserDefine(define)}',
   ];
+  final onDevice = {
+    for (final row in all.values)
+      for (final MapEntry(key: host, value: byBackend) in row.entries)
+        if (byBackend.containsKey('npu'))
+          if (_onDeviceCompileVendor[host] case final vendor?) vendor,
+  };
+  if (onDevice.contains('nvidia')) {
+    needs.add(
+      '- Every generic build on the NVIDIA column (an NVIDIA RTX GPU through '
+      'TensorRT-RTX, which compiles it on the device at its first load; '
+      'Linux x64 and Windows x64): ${needsUserDefine('nvidia_npu')}',
+    );
+  }
   if (needs.isNotEmpty) {
     out
       ..writeln()

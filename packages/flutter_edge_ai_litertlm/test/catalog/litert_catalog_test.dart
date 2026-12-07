@@ -14,7 +14,7 @@ import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 import 'package:litertlm_dart/internal_io.dart'
     show textBackendsAllowedForTesting;
 import 'package:flutter_edge_ai_litertlm/src/catalog/litert_catalog.dart'
-    show debugLiteRtCatalogHost, withOnDeviceNpuCompile;
+    show debugLiteRtCatalogHost;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_edge_ai_litertlm/src/adapter/runtime_mapping.dart';
 
@@ -118,35 +118,31 @@ void main() {
           reason: abi,
         );
       }
-      // A backend the registry withholds stays withheld.
-      expect(_here(LiteRtLmModels.translategemma4bIt.int4, 'linux_x64'), {
-        PreferredBackend.cpu,
-        PreferredBackend.npu,
-      });
+      // The web never offers it.
+      expect(_here(gemma.generic, null), _none);
+      expect(_here(gemma.webGpu, null), _gpu);
     });
 
-    test('the NPU is added only to a text model the GPU may run, as the '
-        "load plan's rule", () {
-      expect(withOnDeviceNpuCompile(_cpu, 'linux_x64'), _cpu);
-      expect(withOnDeviceNpuCompile({...(_gpu)}, 'windows_x64'), {
-        PreferredBackend.gpu,
-        PreferredBackend.npu,
-      });
-      expect(withOnDeviceNpuCompile(_gpu, 'android_arm64'), _gpu);
-    });
-
-    test('an EmbeddingGemma 2 bundle never gains the NPU from NVIDIA', () {
-      for (final model in LiteRtEmbedders.all) {
-        for (final v in model.variants) {
-          if (v.npuTarget != null) continue;
-          for (final abi in ['linux_x64', 'windows_x64']) {
-            expect(
-              _here(v, abi),
-              isNot(contains(PreferredBackend.npu)),
-              reason: '${v.id} $abi',
-            );
-          }
+    test('a GPU the registry withholds as broken offers no NPU either: the '
+        'on-device compile is the GPU\'s', () {
+      for (final variant in [
+        LiteRtLmModels.translategemma4bIt.int4,
+        LiteRtLmModels.translategemma4bIt.int8,
+      ]) {
+        for (final abi in ['linux_x64', 'windows_x64']) {
+          expect(_here(variant, abi), _cpu, reason: '${variant.id} $abi');
         }
+      }
+    });
+
+    test('an EmbeddingGemma 2 bundle on Linux x64 and Windows x64 runs '
+        'exactly where its own rule says, never the LLM on-device compile', () {
+      final text = LiteRtEmbedders.embeddinggemma2Text270m.generic;
+      for (final abi in ['linux_x64', 'windows_x64']) {
+        expect(_here(text, abi), {
+          PreferredBackend.cpu,
+          PreferredBackend.gpu,
+        }, reason: abi);
       }
     });
 
@@ -329,10 +325,16 @@ void main() {
             ))
               b.toCore,
           };
+          final withheld = _withheld[v.id] ?? const <PreferredBackend>{};
           for (final abi in ['linux_x64', 'windows_x64']) {
             expect(
               _here(v, abi),
-              onDevice.difference(_withheld[v.id] ?? const {}),
+              onDevice.difference({
+                ...withheld,
+                // A withheld GPU takes the on-device compile with it.
+                if (withheld.contains(PreferredBackend.gpu))
+                  PreferredBackend.npu,
+              }),
               reason: '${v.id} on $abi',
             );
           }

@@ -1618,6 +1618,15 @@ refuses instead, with the same reason). The 1024-token CPU/GPU context floor
 applies. EmbeddingGemma 2 is not run there (a generic embedding bundle on `npu`
 is refused). Not run on NVIDIA hardware yet.
 
+On a Windows x64 PC with both an Intel NPU (Lunar Lake, Panther Lake) and an
+RTX GPU, `npu` means the RTX for a generic bundle and the Intel NPU for an
+`…_Intel_PTL` one. LiteRT's NPU dispatch is process-wide: one process uses one
+NPU vendor, whichever loads first. So an `_Intel_PTL` EmbeddingGemma 2 on the
+Intel NPU and an LLM on NVIDIA cannot share a process: the later LLM load
+falls back to the GPU with a warning (or is refused with
+`backendFallback: false`), and a later EmbeddingGemma 2 load on the NPU is
+refused.
+
 ## Troubleshooting
 
 ### Windows ARM64: LiteRT-LM inference is not available

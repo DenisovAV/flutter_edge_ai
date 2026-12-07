@@ -500,9 +500,17 @@ String _wrongTextBackend(
   // Set: with none asked, the text model runs on [runs].
   final asked = requested!;
   if (_noNpuGraphRulesOut(bundle, asked, onDeviceCompile: reachable)) {
+    // Where a vendor compiles it on the device, its opt-in is the other way.
+    final compileHint = onDeviceCompile == null
+        ? ''
+        : ', or ${npuSentenceList([for (final vendor in NpuStack.values)
+            if (vendor.compilesGenericBundles) '${switch (npuUserDefine(vendor)) {
+                final define? => 'build the app with $define: true',
+                null => 'bundle',
+              }} for ${vendor.label}'])}';
     return '${_textRulesOut(path, bundle, asked, onDeviceCompile)}. Load it '
         "$options; to run on the NPU, install the bundle compiled for this "
-        "device's NPU.";
+        "device's NPU$compileHint.";
   }
   return '${_textRulesOut(path, bundle, asked, onDeviceCompile)}, not on '
       '${asked.name}. Load it $options.';

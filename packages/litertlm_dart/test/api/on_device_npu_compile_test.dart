@@ -4,6 +4,8 @@
 import 'dart:io';
 
 import 'package:litertlm_dart/internal_io.dart';
+import 'package:litertlm_dart/src/api/engine.dart'
+    show liteRtLmGenericBundleOnNpu;
 import 'package:test/test.dart';
 
 import '../litertlm_container_fixture.dart';
@@ -38,7 +40,10 @@ void main() {
   setUp(() => root = Directory.systemTemp.createTempSync('on_device_'));
   tearDown(() => root.deleteSync(recursive: true));
 
-  Future<BundleInfo> bundle({(String, String)? stamp}) async {
+  Future<BundleInfo> bundle({
+    (String, String)? stamp,
+    bool truncated = false,
+  }) async {
     final file = File('${root.path}/m.litertlm')
       ..writeAsBytesSync(
         litertlmContainer([
@@ -51,6 +56,10 @@ void main() {
           ),
         ]),
       );
+    if (truncated) {
+      final bytes = file.readAsBytesSync();
+      file.writeAsBytesSync(bytes.sublist(0, bytes.length - 64));
+    }
     return readBundleInfo(file.path);
   }
 
@@ -129,6 +138,23 @@ void main() {
     );
     expect(refused?.reachable, isFalse);
     expect(refused?.reason, contains(missing));
+
+    // An incomplete download asks nothing: the plan keeps its own message.
+    final incomplete = await bundle(truncated: true);
+    expect(incomplete.isComplete, isFalse);
+    final asked = _Host('linux_x64');
+    expect(
+      await liteRtLmOnDeviceNpuCompile(
+        path: '${root.path}/m.litertlm',
+        bundle: incomplete,
+        backend: BackendKind.npu,
+        supportImage: false,
+        supportAudio: false,
+        host: asked,
+      ),
+      isNull,
+    );
+    expect(asked.asked, isEmpty);
 
     final none = _Host('android_arm64');
     expect(

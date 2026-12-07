@@ -16,7 +16,7 @@ on:
       litertlm_version:
         description: 'LiteRT-LM ref (tag, branch, or commit SHA)'
         required: true
-        default: '12e5b6543934ee7a8707dbf8b8093dd232ce52d9'
+        default: '20a7fbbfe72eba50c5e35d22b997f871c1543a06'
 
 jobs:
   build-windows-x86_64:
@@ -96,8 +96,15 @@ jobs:
           $env:PATH = "C:\Program Files\Git\usr\bin;$env:PATH"
           $env:BAZEL_SH = "C:\Program Files\Git\usr\bin\bash.exe"
           cd C:\LiteRT-LM
+          # --config=windows_x86_64: from LiteRT-LM fbcf97da (in the 0.21 pin)
+          # /arch:AVX2 lives in build:windows_x86_64, no longer in build:windows,
+          # and the Git Bash --shell_executable is gone from .bazelrc (BAZEL_SH
+          # above provides the genrule shell). Without the config the x64 build
+          # silently loses AVX2. Every Bazel invocation here passes it, so the
+          # dispatch build reuses the runtime's configuration.
           bazel --output_base="$env:BAZEL_OUTPUT_BASE" `
             build -c opt `
+            --config=windows_x86_64 `
             --linkopt=/OPT:REF --linkopt=/OPT:ICF `
             --build_tag_filters='-nowindows' `
             --features=compiler_param_file `
@@ -124,8 +131,15 @@ jobs:
           $env:PATH = "C:\Program Files\Git\usr\bin;$env:PATH"
           $env:BAZEL_SH = "C:\Program Files\Git\usr\bin\bash.exe"
           cd C:\LiteRT-LM
+          # --config=windows_x86_64: from LiteRT-LM fbcf97da (in the 0.21 pin)
+          # /arch:AVX2 lives in build:windows_x86_64, no longer in build:windows,
+          # and the Git Bash --shell_executable is gone from .bazelrc (BAZEL_SH
+          # above provides the genrule shell). Without the config the x64 build
+          # silently loses AVX2. Every Bazel invocation here passes it, so the
+          # dispatch build reuses the runtime's configuration.
           bazel --output_base="$env:BAZEL_OUTPUT_BASE" `
             build -c opt `
+            --config=windows_x86_64 `
             --linkopt=/OPT:REF --linkopt=/OPT:ICF `
             --build_tag_filters='-nowindows' `
             --features=compiler_param_file `
@@ -140,6 +154,7 @@ jobs:
             Write-Host "First pass exited $LASTEXITCODE — retrying against the warm cache"
             bazel --output_base="$env:BAZEL_OUTPUT_BASE" `
               build -c opt `
+              --config=windows_x86_64 `
               --linkopt=/OPT:REF --linkopt=/OPT:ICF `
               --build_tag_filters='-nowindows' `
               --features=compiler_param_file `
@@ -435,7 +450,7 @@ jobs:
           # The checks above prove the SDK agrees with itself; this is the release
           # LiteRT pin's openvino_version.bzl names (npu_build_consistency_test.dart
           # holds the two equal).
-          $ovRelease = '2026.5.0-23816'
+          $ovRelease = '2026.5.0-23836'
           if ($sdkRelease -ne $ovRelease) {
             throw "the OpenVino SDK Bazel fetched is $sdkRelease; the LiteRT pin names $ovRelease"
           }
@@ -458,16 +473,16 @@ jobs:
           # app); npu_build_consistency_test.dart holds them to intelNpuLibs.
           # Update both with $ovRelease.
           $ovSha256 = @{
-            'openvino.dll' = '1c4027f38b8d152a367fcba9be4237d2ee4b414c69a8a5876deb13d3b62557f3'
-            'openvino_intel_npu_compiler.dll' = '626bd5864f505d6d4250468c0d13508e8d0b720e053bc511bd2ace81e9f086c5'
-            'openvino_intel_npu_compiler_loader.dll' = 'a9a8d45fc0fc6655ba6ff25c829c1297c00bb01cb229602c87c198f3c1056988'
-            'openvino_intel_npu_plugin.dll' = '0720161a3929a4029ad6b90be681c0331ced1fbc5c0071ba9f4d688edaaa5e45'
-            'openvino_intel_npu_vm_runtime.dll' = '3f85a1572f803465c920ac4b5a09f8cd902b0a4baa5aebef9a8d2eb24786a609'
-            'openvino_tensorflow_lite_frontend.dll' = '21675b003e1e224c8e4a4fa037cbad4bc8244ba20dec4cba69eba89aa03dccf5'
-            'tbb12.dll' = '411d4bf7f30db5cdae57d8243735c5d15a461dd6965208afce20dcb8c0d6c67c'
-            'tbbbind_2_5.dll' = 'b19638acd76775910a9d347d27cef3c733a080fc98e7e65a409cd32de15fb9e2'
-            'tbbmalloc.dll' = 'd059279b79637b1ea27fee5f9349f8f0e9ef8fc0f1f9360b6088c80cca9e1f95'
-            'tbbmalloc_proxy.dll' = '24e362d1be6807df5c5abe894b81a451ca7d882e02f2322deadcb7458a3df31d'
+            'openvino.dll' = '42d47ad41020dab7cff4193693087ecc1dcd5e3f59e31cf2628223d87e275f35'
+            'openvino_intel_npu_compiler.dll' = '37c07a47e877c74fdf6b6f173e989fefb6b49b0bd1ca66eaacd2efad17041268'
+            'openvino_intel_npu_compiler_loader.dll' = '854df3d1ba8fcf1bd5d2f04298b93f8ef6d62545d127c3eab49e7451d2c7aa59'
+            'openvino_intel_npu_plugin.dll' = '947de71398b9e4216a4e95b87a45cc65f4a90a452e0bd46dc2fea43aedc0e3fd'
+            'openvino_intel_npu_vm_runtime.dll' = 'a79b794c73d66311ce7888c8ac7da63720f5e3978d647c04ecbfbd3893acb9bf'
+            'openvino_tensorflow_lite_frontend.dll' = '449e848a297e56d28d83d4394601fe225ae7a7e02e73a45333629b5811b2a9bb'
+            'tbb12.dll' = '6f3bfbd21b5893310c9221cca65cd4aad531f0d20b44f406300f4b9b1b2239a1'
+            'tbbbind_2_5.dll' = '46c18251e2bf22da017cbecc66eb6b08ccf57fb8a9379772079bae54ef340d23'
+            'tbbmalloc.dll' = '22bc723ed825056e9d1584c2eaadcf32e5b62ca6869a6a56318080f6f627b0be'
+            'tbbmalloc_proxy.dll' = 'ed9103b32a62b50173b9ab5c97759e5370827f065f225789a2ae72f6cb031245'
           }
           $staged = (@($ovDlls.Name | Sort-Object -Unique) -join ', ')
           $pinned = (@($ovSha256.Keys | Sort-Object) -join ', ')

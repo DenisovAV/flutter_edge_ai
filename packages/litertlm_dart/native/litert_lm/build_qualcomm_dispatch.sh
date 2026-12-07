@@ -12,7 +12,8 @@
 #   - Internet access (Bazel auto-downloads QAIRT SDK ~500MB on first run)
 #     OR set LITERT_QAIRT_SDK=/path/to/qairt/<version> to use local copy.
 #     The version is whatever LiteRT's third_party/qairt/workspace.bzl pins at
-#     the derived LITERT_REF (2.52.0.261104 at the v0.20.1 pin, 2.51.1.261002
+#     the derived LITERT_REF (2.52.1.261105 at the 0.21 pin a5d835ce,
+#     2.52.0.261104 at the v0.20.1 pin, 2.51.1.261002
 #     at v0.20.0, when Android built against a local 2.52.0 SDK). A local SDK
 #     must be the version the per-target check below names (the runtime the
 #     hook fetches from Maven, or the QAIRT zip it reads on Linux).

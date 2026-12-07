@@ -265,26 +265,34 @@ sets the hook's `_bundleVersion` to the same version and empties its
 hook's current pins instead: they name the bytes builds get until the
 upload.
 
-1. Run `any-native.yml` on the release commit. `release-layout` passes (with
-   no pins it only notes them) and uploads `any-shim-release-layout`: all
-   archives, the checksums and the manifest, verified, the `linux_x86_64`
-   library's own ABI, version and modules checked and every library's Go
-   build info read. Pin the hook's `_checksums` from that artifact's
-   checksums file, in a commit kept local until step 3. The Apple and
-   Windows bytes depend on the runner image (Xcode SDK, MinGW), and the
-   Linux ones on its gcc, so upload that run's artifact, not a later
-   rebuild.
-   To replace a tag's assets (step 2), the hook still pins the old bytes
-   under the same version, so the first run's `release-layout` fails and
-   uploads nothing: take its seven `any-shim-<target>` artifacts, copy their
-   archives into one directory, run `release.py manifest <dir> <version>`,
-   and pin from the checksums it writes. Then push the pin commit: its run
-   rebuilds every target, compares the pins and, when they match, uploads
-   `any-shim-release-layout`. That run is the release run for a replacement:
-   its artifact is uploaded and its head is the release commit, so the proof
-   comes before the upload. From the pin push until the upload, builds of
-   the branch fail the checksum (CHECKSUM MISMATCH: the pins are ahead of the
-   assets, nothing was tampered with).
+1. For a new tag, run `any-native.yml` on the release commit with
+   `gh workflow run any-native.yml --ref <branch>` (a dispatched run builds
+   the branch head itself; a pull_request run builds the merge with main).
+   `release-layout` passes (with no pins it only notes them) and uploads
+   `any-shim-release-layout`: all archives, the checksums and the manifest,
+   verified, the `linux_x86_64` library's own ABI, version and modules
+   checked and every library's Go build info read. Pin the hook's
+   `_checksums` from that artifact's checksums file, in a commit kept local
+   until step 3. The Apple and Windows bytes depend on the runner image
+   (Xcode SDK, MinGW), and the Linux ones on its gcc, so upload that run's
+   artifact, not a later rebuild.
+   To replace a tag's assets (step 2), ask the maintainer's approval first:
+   it covers the pin push below as well as the three parts of step 2 (if it
+   is refused after the push, revert the pin commit). The hook still pins
+   the old bytes under the same version, so a first dispatched run's
+   `release-layout` fails and uploads nothing: take its seven
+   `any-shim-<target>` artifacts, copy their archives into one directory,
+   run `release.py manifest <dir> <version>`, and pin from the checksums it
+   writes. Push the pin commit and dispatch a run on it: it rebuilds every
+   target, compares the pins and, when they match (so its bytes are the
+   pinned ones), uploads `any-shim-release-layout`. That run is the release
+   run: its artifact is uploaded and its head is the release commit, so the
+   proof comes before the upload. If it differs only on targets whose runner
+   image changed since the first run, pin from its own per-target artifacts
+   and dispatch again. Push nothing else to the branch until the
+   replacement is done (a push cancels the run in progress). From the pin
+   push until the upload, builds of the branch fail the checksum (CHECKSUM
+   MISMATCH: the pins are ahead of the assets, nothing was tampered with).
 2. Before the upload, on macOS arm64 with a native arm64 Python and Go on
    PATH (a release verify without go fails), run
    `release.py verify <dir> <version> --hook <pins> --require-pins` from the
@@ -308,7 +316,7 @@ upload.
    --verify-tag --notes-file <notes> <dir>/*`; never `--clobber`.
    The one exception is a tag no published package's hook pins yet (check
    every published version's `_bundleVersion`), with the maintainer's
-   approval, its three parts done back to back (first check that
+   approval (asked in step 1), its three parts done back to back (first check that
    `gh release view native-any-v<version> --json assets` lists exactly the
    nine names, since `--clobber` deletes nothing else): the nine assets are replaced
    together with `gh release upload native-any-v<version> <dir>/* --clobber`

@@ -6,6 +6,7 @@
 - Breaking: `AnySyncP2p.lan(serviceName:)` must be a DNS-SD type `_name._tcp` (1-15 characters, no edge hyphen).
 - `AnySyncLifecycle(onFailure:)` reports failed suspends and resumes; retryable resumes are retried.
 - `AnySyncAccount.resume()` waits for the open locations' spaces to load, as opening does.
+- On Android, `AnySyncAccount.suspend()` ends space loads in flight instead of waiting 25 s.
 
 ## 0.1.0
 - First release, experimental: a RAG vector-store provider over any-sync spaces, native only (#851).

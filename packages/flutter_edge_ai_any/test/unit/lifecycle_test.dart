@@ -1,7 +1,7 @@
 // Account lifecycle and readiness (design §1 exceptions, §2.1 gate, §4).
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
 import 'package:flutter_edge_ai_any/src/native/any_native.dart';
 import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
@@ -80,6 +80,25 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  for (final (platform, wait) in [
+    (TargetPlatform.android, 0),
+    (TargetPlatform.iOS, 25000),
+    (TargetPlatform.macOS, 25000),
+  ]) {
+    test('suspend on ${platform.name} gives space loads in flight '
+        '$wait ms', () async {
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        final a = await w.open('a');
+        expect(await a.suspend(), AnySyncAccountState.suspended);
+        expect(w.runtimeOf('a').sdkImpl.lastCloseWaitLoadsMs, wait);
+        await a.close();
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
 
   test('suspend: the SDK is closed, local search goes on; resume', () async {
     final a = await w.open('a');
@@ -226,22 +245,51 @@ void main() {
   });
 
   test('a suspend during resume\'s loads starts its close at once; the '
-      'suspended account then watches nothing', () async {
-    final t = await suspendedLoading();
-    final resumed = t.a.resume();
-    await eventually(() => t.d.isOpen, 'the SDK reopened');
-    final suspended = t.a.suspend();
-    // The native close has begun (it waits for the load natively).
-    await eventually(() => t.d.closing, 'the native close began');
-    t.d.loading.remove(t.loc.spaceId);
-    expect(await suspended, AnySyncAccountState.suspended);
-    expect(await resumed, AnySyncAccountState.suspended);
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(t.events.map((e) => e.error), isEmpty);
-    expect(t.d.watched, isEmpty);
-    await t.sub.cancel();
-    await t.i.dispose();
-    await t.a.close();
+      'suspended account then watches nothing (iOS: the close waits for '
+      'the load natively)', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      final t = await suspendedLoading();
+      final resumed = t.a.resume();
+      await eventually(() => t.d.isOpen, 'the SDK reopened');
+      final suspended = t.a.suspend();
+      // The native close has begun (it waits for the load natively).
+      await eventually(() => t.d.closing, 'the native close began');
+      t.d.loading.remove(t.loc.spaceId);
+      expect(await suspended, AnySyncAccountState.suspended);
+      expect(await resumed, AnySyncAccountState.suspended);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(t.events.map((e) => e.error), isEmpty);
+      expect(t.d.watched, isEmpty);
+      await t.sub.cancel();
+      await t.i.dispose();
+      await t.a.close();
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  test('on Android a suspend during resume\'s loads ends them: it '
+      'completes while the load never does', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      final t = await suspendedLoading();
+      final resumed = t.a.resume();
+      await eventually(() => t.d.isOpen, 'the SDK reopened');
+      expect(await t.a.suspend(), AnySyncAccountState.suspended);
+      expect(await resumed, AnySyncAccountState.suspended);
+      expect(t.d.isOpen, isFalse);
+      expect(t.d.loading, contains(t.loc.spaceId));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(t.events.map((e) => e.error), isEmpty);
+      expect(t.d.watched, isEmpty);
+      t.d.loading.remove(t.loc.spaceId);
+      await t.sub.cancel();
+      await t.i.dispose();
+      await t.a.close();
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   test('with a short spaceOpenWait a background load does not spin', () async {

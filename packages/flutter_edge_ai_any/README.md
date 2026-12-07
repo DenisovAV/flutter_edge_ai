@@ -150,8 +150,11 @@ reports it as corrupt). Locations written by 0.1 are refused with an
   `AnySyncNotReadyException(loading)` until it ends, and its follower and
   change watch start when it does; a failed load is reported on
   `followerEvents()` and by the location's calls, and tried again with
-  backoff (1 s doubling to 60 s) while the location is open. A suspend waits for a
-  space load in flight for at most 25 s (on iOS less when iOS reports less
+  backoff (1 s doubling to 60 s) while the location is open. On Android a
+  suspend ends a space load in flight at once (nothing keeps a
+  backgrounded app running there, and a frozen app would keep its
+  discovery and Wi-Fi multicast lock). Elsewhere it waits for the load
+  for at most 25 s (on iOS less when iOS reports less
   background time, read after the close's own background task began; not
   yet measured on a device: the iOS simulator reports unlimited background
   time, so there only the 25 s cap applies).

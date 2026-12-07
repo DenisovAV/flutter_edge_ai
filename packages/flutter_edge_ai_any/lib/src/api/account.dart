@@ -1077,12 +1077,17 @@ final class AnySyncAccount {
   /// Closes the SDK (stores keep searching their local index) and completes
   /// after it closed, returning the state then. A first space load in
   /// flight gets up to 25 s to finish first (the iOS background budget,
-  /// D9). Calls cancelled by it fail with [AnySyncSuspendedException].
+  /// D9), except on Android, where the close ends it at once: no background
+  /// task holds the app there, which may be frozen in the meantime with
+  /// its discovery and Wi-Fi multicast lock still held. Calls cancelled by
+  /// it fail with [AnySyncSuspendedException].
   Future<AnySyncAccountState> suspend() => _lifecycle.run(() async {
     if (_state != AnySyncAccountState.open) return _state;
     _state = AnySyncAccountState.suspended;
     _epoch++;
-    final failure = await _closeNative(waitLoadsMs: 25000);
+    final failure = await _closeNative(
+      waitLoadsMs: defaultTargetPlatform == TargetPlatform.android ? 0 : 25000,
+    );
     // Suspended either way; a failed native close is not hidden (D3-2).
     if (failure != null) _throwClose('suspend', failure);
     return _state;
@@ -1099,8 +1104,9 @@ final class AnySyncAccount {
   /// that fails does not fail the resume: it is reported on
   /// [followerEvents] and by the location's calls, and tried again with
   /// backoff while the location is open. A [suspend] or
-  /// [close] does not queue behind these loads (a suspend's native close
-  /// still gives a load in flight at most 25 s, then ends it); resume then
+  /// [close] does not queue behind these loads (off Android a suspend's
+  /// native close still gives a load in flight at most 25 s, then ends
+  /// it); resume then
   /// returns the state it left.
   Future<AnySyncAccountState> resume() async {
     final reopened = await _lifecycle.run(() async {
@@ -1166,9 +1172,10 @@ final class AnySyncAccount {
     if (failure != null) _throwClose('close', failure);
   });
 
-  /// Closes the native account. A close cancels what is in flight first;
-  /// a suspend does not (account_cancel is terminal, and the close op lets
-  /// space loads finish within [waitLoadsMs]).
+  /// Closes the native account. With no load wait (a close, a suspend on
+  /// Android) it cancels what is in flight first; a suspend elsewhere does
+  /// not (account_cancel is terminal, and the close op lets space loads
+  /// finish within [waitLoadsMs]).
   Future<Object?> _closeNative({int waitLoadsMs = 0}) async {
     final h = _handle;
     if (h == null) return null;

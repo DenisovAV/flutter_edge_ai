@@ -123,7 +123,7 @@ Future<bool?> downloaderHoldsPart(
   Duration timeout = const Duration(seconds: 5),
 }) async {
   try {
-    final taskId = await taskIdFor(part);
+    final taskId = await taskIdFor(part).timeout(timeout);
     if (holds(taskId)) return true;
     return await taskForId(taskId).timeout(timeout) != null;
   } on Object catch (e, st) {

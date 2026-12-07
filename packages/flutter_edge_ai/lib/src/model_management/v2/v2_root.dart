@@ -74,7 +74,8 @@ Future<String> openV2Root({@visibleForTesting TargetPlatform? platform}) async {
     );
   }
   // D3: no read depends on the root's flag; each installation's directory
-  // is flagged before anything is written into it.
+  // is flagged before anything is written into it. The root, once opened,
+  // is kept for the run: its flag is tried again at the next launch.
   try {
     await excludeFromBackup(root, platform: host);
   } on ModelStorageException catch (e) {

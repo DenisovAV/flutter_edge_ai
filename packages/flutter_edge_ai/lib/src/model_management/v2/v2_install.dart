@@ -409,7 +409,17 @@ final class V2Install {
     // D3: flagged before any file is written into it (the flag on a
     // directory covers what is renamed into it later); a flag that fails
     // refuses the install before it transfers anything.
-    if (toWrite.isNotEmpty) await _excludeFromBackup(directoryOf(draft));
+    try {
+      await _excludeFromBackup(directoryOf(draft));
+    } on Object catch (e) {
+      throw ModelStorageException(
+        '${draft.displayName} was not installed: its directory could not be '
+            'excluded from backup ($e). Nothing was downloaded; install it '
+            'again.',
+        e,
+        'v2BackupFlag',
+      );
+    }
     // Its error reaches each joiner; with none, it is the install's own.
     _inFlight[draft.installationId] = Completer<InstallationManifest>()
       ..future.ignore();
@@ -484,6 +494,10 @@ final class V2Install {
       rev: (plan.previous?.rev ?? 0) + 1,
     );
     await _manifests.put(manifest);
+    // Published: not an install that runs any more, in the same lane step
+    // (an uninstall after it takes it whole). Its joiners still wait for
+    // the end of [install].
+    _inFlight.remove(draft.installationId);
     return manifest;
   }
 }

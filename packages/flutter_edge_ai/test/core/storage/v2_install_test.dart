@@ -384,7 +384,22 @@ void main() {
     test('when the backup flag fails: the install refuses before it '
         'transfers anything, and nothing is published (D3)', () async {
       flagFails = true;
-      await expectLater(installer.install(embedder), throwsStateError);
+      await expectLater(
+        installer.install(embedder),
+        throwsA(
+          isA<ModelStorageException>()
+              .having((e) => e.operation, 'operation', 'v2BackupFlag')
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(
+                  contains('emb was not installed'),
+                  contains('flag refused'),
+                  contains('Nothing was downloaded'),
+                ),
+              ),
+        ),
+      );
       expect(fetch.parts, isEmpty);
       expect(await manifestOf(embedder), isNull);
       flagFails = false;
@@ -742,6 +757,14 @@ void main() {
     expect(flagged, [dirOf(embedder)], reason: 'no file, no second flag');
   });
 
+  test('once published, the install is not one that runs: an uninstall '
+      'then takes it whole', () async {
+    final during = <Set<String>>[];
+    fetch.onRecorded = () => during.add(installer.inFlightDigests);
+    await installer.install(embedder);
+    expect(during, [isEmpty, isEmpty]);
+  });
+
   test('a directory member lands under its own subdirectory', () async {
     final draft = InstallationDraft.of(
       InferenceModelSpec(
@@ -826,6 +849,7 @@ final class _Fetch {
   String? failing;
   bool ignoresCancel = false;
   bool recordedFails = false;
+  void Function()? onRecorded;
   Future<void>? waitFor;
   void Function(String part)? onFetch;
 
@@ -856,6 +880,7 @@ final class _Fetch {
       size,
       recorded: () async {
         if (recordedFails) throw StateError('consume failed');
+        onRecorded?.call();
         log.add('recorded $part');
       },
     );

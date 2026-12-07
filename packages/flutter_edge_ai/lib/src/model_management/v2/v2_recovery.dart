@@ -205,7 +205,13 @@ Future<void> dropUninstalledInstalls({
   Set<String> Function()? installing,
 }) async {
   if (await store.read(rootSentinelKey) == null) return;
-  if (ownsRoot != null && !await ownsRoot()) return;
+  if (ownsRoot != null && !await ownsRoot()) {
+    edgeAiLog(
+      'Install storage: this process does not hold the install root\'s '
+      'lock; installs are not checked this run.',
+    );
+    return;
+  }
   final rootPath = await root();
   await lane.run(() async {
     final manifests = ManifestStore(store);

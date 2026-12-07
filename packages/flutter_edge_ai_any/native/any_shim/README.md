@@ -157,10 +157,11 @@ key: bundle v2 cannot compact them either.
 
 **Frozen at `native-any-v0.2.0`:** ABI 2 and the `/v1` bundles. ABI 3
 (`native-any-v0.3.0`, a merge that kept loser roots and a merge mark) was
-never used by a published package; ABI 4 (`native-any-v0.8.3`) resolves
-losers; ABI 5 (`native-any-v0.8.3-a`) adds `ERR_NOT_SYNCED` and the
-discovery fields of `account_info`. All three read the `/v2` bundles and refuse `/v1`
-locations: 0.1 locations are refused, not migrated.
+never used by a published package; ABI 4 (the first `native-any-v0.8.3`
+assets) resolves losers; ABI 5 (`native-any-v0.8.3` since its assets were
+replaced, before a published package pinned them) adds `ERR_NOT_SYNCED` and
+the discovery fields of `account_info`. All three read the `/v2` bundles and
+refuse `/v1` locations: 0.1 locations are refused, not migrated.
 
 **Local index.** One any-store file per location: `meta` (format,
 fileId, active generation, bind config), `docs_<n>` (rows: `id`, `text`,
@@ -251,8 +252,8 @@ in `shim.go` and `_bundleVersion` in `../../hook/build.dart`.
 `litertlm_dart`'s native builds follow LiteRT-LM: the first build on an SDK
 version carries it bare (`native-any-v0.8.3` on any-sync-sdk v0.8.3), and
 every later build on the same SDK adds a letter (`0.8.3-a`, `0.8.3-b`), also
-for an ABI change. A tag, once published, never changes: different bytes
-go out under the next letter. `native-any-v0.2.0` (ABI 2, flutter_edge_ai_any
+for an ABI change. A tag a published package pins never changes: different
+bytes go out under the next letter. `native-any-v0.2.0` (ABI 2, flutter_edge_ai_any
 0.1.0) and `native-any-v0.3.0` (ABI 3, never used by a published package)
 predate the scheme and stay as uploaded.
 

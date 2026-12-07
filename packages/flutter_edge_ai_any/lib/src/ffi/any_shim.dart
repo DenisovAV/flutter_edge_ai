@@ -149,7 +149,7 @@ abstract final class AnyShim {
   /// were written for: an ABI 2 library (flutter_edge_ai_any 0.1) is
   /// refused, not driven with ABI 5 calls; so is an ABI 3 one
   /// (native-any-v0.3.0, whose merge kept loser roots) and an ABI 4 one
-  /// (native-any-v0.8.3).
+  /// (the first native-any-v0.8.3 assets, which ABI 5 replaced).
   static void verifyAbi(int found) {
     if (found != b.anyShimAbiVersion) {
       throw AnyShimAbiException(found, b.anyShimAbiVersion);

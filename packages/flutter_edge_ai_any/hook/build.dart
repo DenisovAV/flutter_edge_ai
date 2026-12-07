@@ -32,8 +32,8 @@ const _assetName = 'src/ffi/any_shim_bindings.dart';
 /// built on: the first build on an SDK version carries it bare (`0.8.3` on
 /// any-sync-sdk v0.8.3), every later build on it adds a letter (`0.8.3-a`,
 /// `0.8.3-b`), also for an ABI change; the any-store version is in go.mod
-/// and in `any_shim_version()`. Different bytes under a published tag are
-/// never uploaded.
+/// and in `any_shim_version()`. Different bytes under a tag a published
+/// package pins are never uploaded.
 const _bundleVersion = '0.8.3';
 
 const _releaseTag = 'native-any-v$_bundleVersion';

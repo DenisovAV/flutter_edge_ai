@@ -31,12 +31,11 @@ func TestAbiVersionMatchesHeader(t *testing.T) {
 }
 
 // any_shim_version() names the ABI and the native tag's version: ABI 5 is
-// the first later build on any-sync-sdk v0.8.3, native-any-v0.8.3-a; until
-// its release commit the tree says 0.8.3-a-dev (release.py --dev).
+// native-any-v0.8.3.
 func TestVersionInfoNamesAbiAndTag(t *testing.T) {
 	v := versionInfo()
-	if v["abi"] != 5 || v["shim"] != "0.8.3-a-dev" {
-		t.Fatalf("version: abi %v shim %v, want 5 and 0.8.3-a-dev", v["abi"], v["shim"])
+	if v["abi"] != 5 || v["shim"] != "0.8.3" {
+		t.Fatalf("version: abi %v shim %v, want 5 and 0.8.3", v["abi"], v["shim"])
 	}
 }
 

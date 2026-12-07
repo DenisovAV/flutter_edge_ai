@@ -337,7 +337,7 @@ periodic re-handshake.
 process. Its C API is `include/any_shim.h` (ABI 5); see
 [native/any_shim/README.md](native/any_shim/README.md). `hook/build.dart`
 registers a local build (`native/any_shim/prebuilt/<target>/`) or downloads
-the pinned release, `native-any-v0.8.3` (ABI 4), checking each archive's
+the pinned release, `native-any-v0.8.3` (ABI 5), checking each archive's
 SHA256. The `/v2` bundles install on created roots, so every manifest and
 document this package writes can be deleted. Two devices that install them
 while apart fork: the next open or pull merges the losing install's

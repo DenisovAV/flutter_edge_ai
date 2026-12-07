@@ -1026,6 +1026,10 @@ void main() {
       liteRtLmToolChoiceRefusal(LlmModelFamily.other),
       contains('drops it'),
     );
+    expect(
+      liteRtLmToolChoiceRefusal(LlmModelFamily.qwen4),
+      contains('refused for Qwen4'),
+    );
     expect(liteRtLmToolChoiceRefusal(null), contains('names no model'));
     expect(
       liteRtLmToolChoiceRefusal(LlmModelFamily.gemma4, readError: 'truncated'),

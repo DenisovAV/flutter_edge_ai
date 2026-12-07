@@ -290,7 +290,8 @@ upload.
    run: its artifact is uploaded and its head is the release commit, so the
    proof comes before the upload. If it differs only on targets whose runner
    image changed since the first run, pin from its own per-target artifacts
-   in a new pin commit, push it and dispatch a run on it: that run is the
+   (as above: its seven `any-shim-<target>` archives in one directory,
+   `release.py manifest`, the checksums it writes) in a new pin commit, push it and dispatch a run on it: that run is the
    release run. If a target differs on the same image, stop: the build is
    not reproducible, and nothing is uploaded until that is understood. Push
    nothing else to the branch until the replacement is done (a dispatch

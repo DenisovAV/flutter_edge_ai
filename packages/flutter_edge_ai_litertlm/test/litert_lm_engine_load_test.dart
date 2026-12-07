@@ -917,11 +917,16 @@ void main() {
     await model.close();
 
     const missing = r'LiteRtDispatch.dll is not beside the executable (C:\app)';
+    const nvidiaMissing =
+        'this app was built without the NVIDIA TensorRT-RTX stack';
     host = _FakeHost(
       os: 'windows',
       abiName: 'windows_x64',
       npuShips: true,
       stack: const NpuStackCheck.missing(missing),
+      stacks: const {
+        NpuStack.nvidiaTensorRtRtx: NpuStackCheck.missing(nvidiaMissing),
+      },
     );
     _install(host);
     late InferenceModel fallback;
@@ -931,8 +936,12 @@ void main() {
     expect(host.attempts.map((a) => a.backend), ['gpu']);
     expect(host.npuProbes, 0, reason: 'the build is asked before the device');
     expect(host.preparedFor, isEmpty);
+    // An unread file is offered to both Windows x64 vendors, Intel first.
+    expect(host.askedVendors, [NpuStack.intel, NpuStack.nvidiaTensorRtRtx]);
     expect(warnings(printed), [
-      contains('npu was requested, but $missing — trying gpu -> cpu'),
+      contains(
+        'npu was requested, but $missing; $nvidiaMissing — trying gpu -> cpu',
+      ),
     ]);
     await fallback.close();
   });
@@ -975,8 +984,7 @@ void main() {
   test('a host no vendor runs on drops the NPU naming its ABI, with nothing '
       'asked', () async {
     for (final (os, abi) in [
-      ('macos', 'macos_arm64'),
-      ('linux', 'linux_x64'),
+      ('macos', 'macos_x64'),
       ('android', 'android_x64'),
       ('windows', 'windows_arm64'),
     ]) {
@@ -997,6 +1005,29 @@ void main() {
       ], reason: abi);
       await model.close();
     }
+  });
+
+  test('an unread file on macOS arm64 drops the NPU naming Apple Core AI, '
+      'which runs only bundles compiled for it, with nothing asked', () async {
+    host = _FakeHost(os: 'macos', abiName: 'macos_arm64', npuShips: true);
+    _install(host);
+    late InferenceModel model;
+    final printed = await printedBy(() async {
+      model = await load(
+        writeUnread('unread_macos_arm64.task'),
+        preferredBackend: PreferredBackend.npu,
+      );
+    });
+    expect(host.attempts.map((a) => a.backend), ['gpu']);
+    expect(host.npuDispatches, [null]);
+    expect(host.askedVendors, isEmpty);
+    expect(warnings(printed), [
+      contains(
+        'npu was requested, but the NPU of macos_arm64 (Apple Core AI) runs '
+        'only bundles compiled for it, and this file could not be read to tell',
+      ),
+    ]);
+    await model.close();
   });
 
   test(

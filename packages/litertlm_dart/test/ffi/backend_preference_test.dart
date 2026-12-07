@@ -77,6 +77,32 @@ void main() {
       expect(missing.asked, ['androidMediaTekRuntime']);
     });
 
+    test('Apple Core AI asks only its macOS probe', () {
+      final probes = _FakeProbes();
+      expect(npuUnreachable(NpuStack.appleCoreAi, 'macos', probes), isNull);
+      expect(probes.asked, ['macosAppleCoreAi']);
+
+      final old = _FakeProbes(error: 'this is macOS 26');
+      expect(
+        npuUnreachable(NpuStack.appleCoreAi, 'macos', old),
+        'Apple Core AI cannot run here: this is macOS 26',
+      );
+    });
+
+    test('NVIDIA TensorRT-RTX asks only its driver probe, on Linux and '
+        'Windows', () {
+      for (final os in ['linux', 'windows']) {
+        final probes = _FakeProbes();
+        expect(npuUnreachable(NpuStack.nvidiaTensorRtRtx, os, probes), isNull);
+        expect(probes.asked, ['nvidiaTensorRtRtx'], reason: os);
+      }
+      final none = _FakeProbes(error: 'no driver');
+      expect(
+        npuUnreachable(NpuStack.nvidiaTensorRtRtx, 'linux', none),
+        'NVIDIA TensorRT-RTX cannot run here: no driver',
+      );
+    });
+
     test('MediaTek runs on LiteRT\'s devices only: Android 12+, a MediaTek or '
         'MTK SoC manufacturer', () {
       String? refusal(Map<String, String> props) =>
@@ -170,6 +196,10 @@ void main() {
         (NpuStack.mediatek, 'windows'),
         (NpuStack.intel, 'android'),
         (NpuStack.intel, 'linux'),
+        (NpuStack.appleCoreAi, 'ios'),
+        (NpuStack.appleCoreAi, 'linux'),
+        (NpuStack.nvidiaTensorRtRtx, 'macos'),
+        (NpuStack.nvidiaTensorRtRtx, 'android'),
       ]) {
         final probes = _FakeProbes();
         expect(
@@ -365,6 +395,18 @@ final class _FakeProbes implements NpuProbes {
   @override
   String? linuxQualcommNpu() {
     asked.add('linuxQualcommNpu');
+    return error;
+  }
+
+  @override
+  String? macosAppleCoreAi() {
+    asked.add('macosAppleCoreAi');
+    return error;
+  }
+
+  @override
+  String? nvidiaTensorRtRtx() {
+    asked.add('nvidiaTensorRtRtx');
     return error;
   }
 }

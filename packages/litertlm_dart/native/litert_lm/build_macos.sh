@@ -134,6 +134,52 @@ clang -shared -o "$PREBUILT_DIR/libStreamProxy.dylib" \
   -Wl,-headerpad_max_install_names \
   "$SCRIPT_DIR/stream_proxy.c"
 
+# 7b. Apple Core AI dispatch (NpuStack.appleCoreAi, experimental), from the
+# LiteRT revision this tree's WORKSPACE pins (LITERT_REF), built in this
+# tree's own `litert` external repository so that it carries the same LiteRT
+# patches as libLiteRtLm (patch_c_api.sh). LiteRT-LM links no Core AI dispatch
+# itself, and upstream ships none; the target exists from LiteRT a5d835ce.
+# - HERMETIC_PYTHON_VERSION: this tree's .bazelrc sets one (3.13 at
+#   20a7fbbf), which the target builds with; COREAI_HERMETIC_PYTHON overrides
+#   it (a standalone LiteRT checkout at a5d835ce needed 3.12, 2026-12-07).
+#   Overriding it here re-fetches Python and every pip repository.
+# - Exports: Bazel's dylib exports every global symbol (794 in that build,
+#   535 of them Abseil's, plus LiteRT's logger), any of which could interpose
+#   with libLiteRtLm's own. LiteRT loads a dispatch through
+#   LiteRtDispatchQueryInterface alone (litert/runtime/dispatch/
+#   litert_dispatch.cc at a5d835ce; it only looks up the legacy
+#   LiteRtDispatchInitialize to warn), so that is the one export
+#   (apple_coreai_dispatch.exports). Passed as --linkopt; the check below
+#   fails the build if the link did not take it.
+# - minos 27.0 comes from the target (minimum_os_version): it weak-links
+#   Core AI, which exists from macOS 27. An app with a lower deployment target
+#   carries it and loads it only after the device probe.
+# - -headerpad_max_install_names: Native Assets rewrites install names.
+COREAI_DISPATCH='libLiteRtDispatch_AppleCoreAI.dylib'
+COREAI_TARGET='@litert//litert/vendors/apple_coreai/dispatch:libLiteRtDispatch_AppleCoreAI_dylib'
+COREAI_EXPORTS="$SCRIPT_DIR/apple_coreai_dispatch.exports"
+LITERT_PIN="$(sed -n 's/^LITERT_REF = "\([0-9a-f]*\)".*/\1/p' WORKSPACE | head -1)"
+if [ -z "$LITERT_PIN" ]; then
+  echo "ERROR: LITERT_REF not found in $LITERT_LM_DIR/WORKSPACE" >&2
+  exit 1
+fi
+echo "Building the Apple Core AI dispatch from LiteRT $LITERT_PIN..."
+COREAI_FLAGS=(
+  -c opt --config=macos_arm64
+  ${COREAI_HERMETIC_PYTHON:+--repo_env=HERMETIC_PYTHON_VERSION="$COREAI_HERMETIC_PYTHON"}
+  "--linkopt=-Wl,-exported_symbols_list,$COREAI_EXPORTS"
+  --linkopt=-Wl,-headerpad_max_install_names
+)
+bazelisk build "${COREAI_FLAGS[@]}" "$COREAI_TARGET"
+BUILT_COREAI="$(bazelisk cquery "${COREAI_FLAGS[@]}" --output=files "$COREAI_TARGET" 2>/dev/null | grep -E "/$COREAI_DISPATCH\$" | head -1)"
+if [ -z "$BUILT_COREAI" ] || [ ! -f "$BUILT_COREAI" ]; then
+  echo "ERROR: Build output not found for $COREAI_TARGET" >&2
+  exit 1
+fi
+cp "$BUILT_COREAI" "$PREBUILT_DIR/$COREAI_DISPATCH"
+chmod +w "$PREBUILT_DIR/$COREAI_DISPATCH"
+install_name_tool -id "@rpath/$COREAI_DISPATCH" "$PREBUILT_DIR/$COREAI_DISPATCH"
+
 # 8. Verify
 echo ""
 echo "=== Verification ==="
@@ -216,9 +262,44 @@ check_no_constraint_provider() {
   fi
   echo "  constraints: no Gemma constraint provider linked or named (LLGuidance)"
 }
+# The Core AI dispatch: arm64, minos 27.0, install name @rpath/…, Core AI
+# weak-linked, no LiteRT library linked (the dispatch is self-contained),
+# LiteRtDispatchQueryInterface the one export, and room in its header for the
+# absolute install name Native Assets writes (a copy is renamed to a long
+# path, as Flutter's install_name_tool does).
+check_coreai_dispatch() {
+  local lib="$1/$COREAI_DISPATCH" archs minos id exports weak smoke
+  require_library "$lib"
+  archs="$(lipo -archs "$lib")"
+  [ "$archs" = "arm64" ] || { echo "ERROR: $COREAI_DISPATCH is built for '$archs', not arm64" >&2; exit 1; }
+  minos="$(otool -l "$lib" | awk '/LC_BUILD_VERSION/ { f = 1 } f && $1 == "minos" { print $2; exit }')"
+  [ "$minos" = "27.0" ] || { echo "ERROR: $COREAI_DISPATCH has minos '$minos', not 27.0" >&2; exit 1; }
+  id="$(otool -D "$lib" | tail -1)"
+  [ "$id" = "@rpath/$COREAI_DISPATCH" ] || { echo "ERROR: $COREAI_DISPATCH install name is '$id'" >&2; exit 1; }
+  weak="$(otool -l "$lib" | awk '/LC_LOAD_WEAK_DYLIB/ { f = 1 } f && $1 == "name" { print $2; f = 0 }' | grep -E '/CoreAI\.framework/' || true)"
+  [ -n "$weak" ] || { echo "ERROR: $COREAI_DISPATCH does not weak-link Core AI" >&2; exit 1; }
+  if otool -L "$lib" | tail -n +2 | grep -v "/$COREAI_DISPATCH " | grep -E 'libLiteRt' ; then
+    echo "ERROR: $COREAI_DISPATCH links a LiteRT library" >&2; exit 1
+  fi
+  exports="$(nm -gU "$lib" | awk '{ print $NF }' | sort -u | tr '\n' ' ')"
+  if [ "$exports" != "_LiteRtDispatchQueryInterface " ]; then
+    echo "ERROR: $COREAI_DISPATCH must export _LiteRtDispatchQueryInterface only; it exports: $exports" >&2
+    echo "       (did --linkopt reach the macos_dylib link? Otherwise add exported_symbols_lists to the target.)" >&2
+    exit 1
+  fi
+  smoke="$(mktemp -d)/$COREAI_DISPATCH"
+  cp "$lib" "$smoke"
+  if ! install_name_tool -id "$(dirname "$smoke")/$(printf 'x%.0s' $(seq 1 200))/$COREAI_DISPATCH" "$smoke"; then
+    echo "ERROR: $COREAI_DISPATCH has no header room for an absolute install name" >&2
+    exit 1
+  fi
+  rm -f "$smoke"; rmdir "$(dirname "$smoke")"
+  echo "  Core AI dispatch: arm64, minos 27.0, Core AI weak, exports LiteRtDispatchQueryInterface only (LiteRT $LITERT_PIN)"
+}
 check_static_gpu_accelerator "$PREBUILT_DIR"
 check_dlopened_frameworks "$PREBUILT_DIR"
 check_no_constraint_provider "$PREBUILT_DIR"
+check_coreai_dispatch "$PREBUILT_DIR"
 echo "Symbols:"
 nm -gU "$PREBUILT_DIR/libLiteRtLm.dylib" | grep "litert_lm_engine_create" | head -2
 echo ""

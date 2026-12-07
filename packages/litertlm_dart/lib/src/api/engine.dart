@@ -514,16 +514,30 @@ final class Engine {
           preferredVisionBackend: visionRequest,
           preferredAudioBackend: audioRequest,
         );
+    final loadNpuTarget = npuMayRun
+        ? liteRtLmLoadNpuTarget(
+            path: path,
+            bundle: bundle,
+            supportImage: supportImage,
+            supportAudio: supportAudio,
+            abi: abi,
+          )
+        : null;
+    // A generic bundle (read, compiled for no NPU) on the NPU: only a vendor
+    // that compiles it on the device may take it (NVIDIA TensorRT-RTX), and
+    // only where one serves this ABI; elsewhere the plan refuses it as before.
+    final genericOnNpu =
+        kind == BackendKind.npu &&
+        loadNpuTarget == null &&
+        bundle != null &&
+        !bundle.isCompiledForNpu &&
+        !bundleIsGpuArtisan(bundle) &&
+        NpuStack.forAbi(abi).any((v) => v.compilesGenericBundles);
     final npu = npuMayRun
         ? await chooseNpuVendor(
-            target: liteRtLmLoadNpuTarget(
-              path: path,
-              bundle: bundle,
-              supportImage: supportImage,
-              supportAudio: supportAudio,
-              abi: abi,
-            ),
+            target: loadNpuTarget,
             host: npuHost,
+            genericBundle: genericOnNpu,
           )
         : null;
     final plan = planLiteRtLmLoad(
@@ -541,6 +555,15 @@ final class Engine {
         _ => npuNoVendorReason(abi),
       },
       abi: abi,
+      onDeviceCompile: genericOnNpu
+          ? (
+              reachable: npu is NpuChosen,
+              reason: switch (npu) {
+                NpuRefused(:final reason) => reason,
+                _ => '',
+              },
+            )
+          : null,
     );
     final vendor = switch (npu) {
       NpuChosen(:final vendor) => vendor,

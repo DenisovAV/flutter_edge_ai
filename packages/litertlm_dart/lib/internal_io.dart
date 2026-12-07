@@ -24,6 +24,7 @@ export 'src/bundle/litertlm_flatbuffer.dart'
 export 'src/bundle/litertlm_load_plan.dart'
     show
         LiteRtLmLoadPlan,
+        OnDeviceNpuCompile,
         bundleIsGpuArtisan,
         liteRtLmEncoderOnNpu,
         liteRtLmLoadNpuTarget,

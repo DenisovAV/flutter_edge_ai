@@ -179,16 +179,19 @@ String liteRtLmGenericOnNpuRefusal(String file) =>
     '$file is the generic EmbeddingGemma 2 bundle: it has no NPU graph and '
     'runs on CPU only. To embed on the NPU, install the bundle compiled for '
     "this device's SoC (litert-community publishes "
-    '${npuSentenceList(NpuStack.values.map(_bundleNames))} '
+    '${npuSentenceList(NpuStack.values.map(_bundleNames).nonNulls)} '
     'beside it; which have run on which device: $liteRtLmRegistryUrl) and load '
     'it with PreferredBackend.npu. To run this bundle, omit preferredBackend.';
 
-/// The file names litert-community gives [vendor]'s EmbeddingGemma 2 bundles.
-String _bundleNames(NpuStack vendor) => switch (vendor) {
+/// The file names litert-community gives [vendor]'s EmbeddingGemma 2 bundles;
+/// null for a vendor it publishes none for (Apple Core AI, NVIDIA
+/// TensorRT-RTX).
+String? _bundleNames(NpuStack vendor) => switch (vendor) {
   NpuStack.qualcomm => '`<model>_Qualcomm_<SoC>.litertlm`',
   NpuStack.googleTensor => '`<model>_Google_Tensor_G5|G6.litertlm`',
   NpuStack.mediatek => '`<model>_MediaTek_<SoC>.litertlm`',
   NpuStack.intel => '`<model>_Intel_PTL.litertlm`',
+  NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx => null,
 };
 
 /// A per-SoC bundle asked to run anywhere but the NPU.

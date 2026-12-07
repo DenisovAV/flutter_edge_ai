@@ -11,6 +11,7 @@ import 'package:litertlm_dart/src/hook/legacy_user_defines.dart';
 import 'package:litertlm_dart/src/hook/macos_companions.dart';
 import 'package:litertlm_dart/src/hook/macos_stager_stub.dart';
 import 'package:litertlm_dart/src/hook/mediatek_runtime.dart';
+import 'package:litertlm_dart/src/hook/nvidia_runtime.dart';
 import 'package:litertlm_dart/src/hook/qairt_linux.dart';
 import 'package:litertlm_dart/src/hook/qnn_runtime.dart';
 import 'package:litertlm_dart/src/hook/unsupported_target.dart';
@@ -933,6 +934,24 @@ Future<void> _processBundle({
       // In every Windows x64 build, through windowsExtraLibs above.
       case NpuStack.intel:
         break;
+      // Experimental. In every macOS arm64 build, from the native archive.
+      case NpuStack.appleCoreAi when os == OS.macOS:
+        _registerAppleCoreAiDispatch(
+          output: output,
+          prebuiltDir: prebuiltDir,
+          localPrebuilt:
+              prebuiltDir ==
+              Directory.fromUri(
+                input.packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
+              ).uri,
+          stage: stage,
+        );
+      case NpuStack.appleCoreAi:
+        throw StateError('NpuStack.appleCoreAi has no stack for $targetAbi');
+      // Opt-in; refused before anything is fetched in this pre-release
+      // (nvidia_runtime.dart).
+      case NpuStack.nvidiaTensorRtRtx:
+        refuseNvidiaTensorRtRtx(targetAbi);
     }
   }
 
@@ -966,6 +985,51 @@ Future<void> _processBundle({
   );
   if (localDir.uri != prebuiltDir) {
     output.dependencies.add(_watchableAncestor(localDir).uri);
+  }
+}
+
+/// Registers the Apple Core AI dispatch (experimental), which every macOS
+/// arm64 build carries, from the native archive. The archive of this
+/// package's native release must hold it (verify_tarball_manifest.sh
+/// REQUIRED, from native-v0.21.0): a release archive without it fails the
+/// build rather than ship an `npu` that cannot load. A maintainer's
+/// [localPrebuilt] directory built before the dispatch step of
+/// build_macos.sh is said on stderr and built without it; an NPU load then
+/// fails at load naming the missing file (`checkAppleCoreAiStack`).
+void _registerAppleCoreAiDispatch({
+  required BuildOutputBuilder output,
+  required Uri prebuiltDir,
+  required bool localPrebuilt,
+  required Uri Function(Uri) stage,
+}) {
+  for (final name in npuStackLibs(NpuStack.appleCoreAi, 'macos')) {
+    final fileName = _dylibFileName(OS.macOS, name);
+    final file = prebuiltDir.resolve(fileName);
+    if (!File.fromUri(file).existsSync()) {
+      if (localPrebuilt) {
+        stderr.writeln(
+          '[$_packageName] $fileName is not in the local prebuilt '
+          '${prebuiltDir.toFilePath()}; building without Apple Core AI. '
+          'native/litert_lm/build_macos.sh builds it.',
+        );
+        continue;
+      }
+      throw StateError(
+        '[$_packageName] $fileName is not in ${prebuiltDir.toFilePath()}: '
+        'the macOS arm64 native archive of $liteRtLmNativeReleaseTag carries '
+        "it (Apple Core AI's dispatch). A local prebuilt/macos_arm64/ from "
+        'before it: run native/litert_lm/build_macos.sh again, or remove the '
+        'directory to use the release archive.',
+      );
+    }
+    output.assets.code.add(
+      CodeAsset(
+        package: _packageName,
+        name: 'src/native/$name',
+        linkMode: DynamicLoadingBundled(),
+        file: stage(file),
+      ),
+    );
   }
 }
 

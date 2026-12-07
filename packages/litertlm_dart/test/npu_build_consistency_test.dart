@@ -36,8 +36,11 @@ String _tarballOf(String abi) => abi.replaceFirst(RegExp(r'_x64$'), '_x86_64');
 String _osOf(String abi) => abi.split('_').first;
 
 /// [name] as a file on [os].
-String _fileOf(String name, String os) =>
-    os == 'windows' ? '$name.dll' : 'lib$name.so';
+String _fileOf(String name, String os) => switch (os) {
+  'windows' => '$name.dll',
+  'macos' => 'lib$name.dylib',
+  _ => 'lib$name.so',
+};
 
 /// A workflow file with CRLF folded: a Windows checkout may carry either.
 String _workflow(String name) => File(
@@ -169,6 +172,65 @@ void main() {
         expect(reason, isNot(contains('user_defines')), reason: vendor.name);
       } else {
         expect(reason, contains('$define: true'), reason: vendor.name);
+      }
+    }
+  });
+
+  test('the Apple Core AI dispatch is a required file of the macOS arm64 '
+      'tarball, and build_macos.sh builds it with one export', () {
+    expect(
+      _tarballRules('REQUIRED'),
+      contains('macos_arm64:libLiteRtDispatch_AppleCoreAI.dylib'),
+    );
+    final script = File(
+      'native/litert_lm/build_macos.sh',
+    ).readAsStringSync().replaceAll('\r\n', '\n');
+    expect(
+      script,
+      allOf(
+        contains(
+          "@litert//litert/vendors/apple_coreai/dispatch:"
+          "libLiteRtDispatch_AppleCoreAI_dylib",
+        ),
+        contains('--repo_env=HERMETIC_PYTHON_VERSION='),
+        contains('-exported_symbols_list'),
+        contains('-headerpad_max_install_names'),
+        contains('check_coreai_dispatch "\$PREBUILT_DIR"'),
+      ),
+    );
+    expect(
+      File(
+        'native/litert_lm/apple_coreai_dispatch.exports',
+      ).readAsLinesSync().where((l) => l.trim().isNotEmpty),
+      ['_LiteRtDispatchQueryInterface'],
+    );
+  });
+
+  test("NVIDIA's runtimes never ship in the native release, and LiteRT's "
+      'NVIDIA libraries never under a name LiteRT scans for', () {
+    final forbidden = _tarballRules('FORBIDDEN');
+    for (final abi in NpuStack.nvidiaTensorRtRtx.abis) {
+      final tarball = _tarballOf(abi);
+      final os = _osOf(abi);
+      for (final lib in [nvidiaTensorRtLib, nvidiaCudaRuntimeLib]) {
+        final file = nvidiaRuntimeFileName(lib, os);
+        final rule = forbidden.where((r) => r.startsWith('$tarball:')).any((r) {
+          final glob = r.substring(tarball.length + 1);
+          return RegExp(
+            '^${RegExp.escape(glob).replaceAll(r'\*', '.*')}\$',
+          ).hasMatch(file);
+        });
+        expect(rule, isTrue, reason: '$tarball:$file');
+      }
+      for (final name in [
+        nvidiaStagedDispatchName,
+        nvidiaStagedCompilerPluginName,
+      ]) {
+        expect(
+          forbidden.where((r) => r.startsWith('$tarball:') && r.contains(name)),
+          isNotEmpty,
+          reason: '$tarball:$name',
+        );
       }
     }
   });

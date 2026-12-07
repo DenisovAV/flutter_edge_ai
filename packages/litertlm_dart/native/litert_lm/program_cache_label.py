@@ -40,6 +40,7 @@ LITERTLM_REF = "20a7fbbfe72eba50c5e35d22b997f871c1543a06"
 # Our patches that change generated code or converted weights.
 CODEGEN_PATCHES = [
     "ml_drift_verifier_table_limit.patch",
+    "ml_drift_weights_description_init.patch",
     "litert_intel_webgpu_no_dp4a.patch",
     "litert_fully_connected_output_reshape.patch",
     "litert_elementwise_constant_rank_reshape.patch",

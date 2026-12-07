@@ -18,6 +18,7 @@ import '../bundle/litertlm_bundle_info.dart'
     show BundleInfo, NpuStamp, npuVendorOf;
 import '../runtime/load_errors.dart' show NpuDispatchUnavailableException;
 import '../runtime/npu_stacks.dart';
+import 'apple_coreai_npu.dart';
 import 'backend_preference.dart'
     show npuNoVendorReason, npuUnreachable, platformNpuProbes;
 import 'intel_weight_banks.dart';
@@ -25,6 +26,7 @@ import 'native_asset_dir.dart'
     show liteRtLmOutsideFlutter, requireNativeAssetDir;
 import '../runtime/runtime_log.dart';
 import 'npu_stack_manifest.dart';
+import 'nvidia_npu.dart' show prepareNvidiaDispatchDir;
 import '../runtime/npu_platform.dart';
 
 export '../runtime/npu_platform.dart';
@@ -101,15 +103,24 @@ final class _PreparedDirNpuHost implements LiteRtLmNpuHost {
   @override
   String get abi => _host.abi;
 
+  /// The stacks that are not opt-in are checked by their dispatch's file in
+  /// the directory given; an opt-in one by the build's manifest, as without
+  /// a directory.
   @override
   Future<NpuStackCheck> stack(NpuStack vendor) async {
-    if (vendor != NpuStack.intel) return _host.stack(vendor);
-    return File(
-          '$_dir${Platform.pathSeparator}$intelNpuDispatchLib',
-        ).existsSync()
+    final dispatch = switch (vendor) {
+      NpuStack.intel => intelNpuDispatchLib,
+      NpuStack.appleCoreAi => appleCoreAiDispatchFileName,
+      NpuStack.qualcomm ||
+      NpuStack.googleTensor ||
+      NpuStack.mediatek ||
+      NpuStack.nvidiaTensorRtRtx => null,
+    };
+    if (dispatch == null) return _host.stack(vendor);
+    return File('$_dir${Platform.pathSeparator}$dispatch').existsSync()
         ? const NpuStackCheck.bundled()
         : NpuStackCheck.missing(
-            '$intelNpuDispatchLib is not in the dispatch directory passed as '
+            '$dispatch is not in the dispatch directory passed as '
             'Backend.npu(dispatchDir: $_dir)',
           );
   }
@@ -141,9 +152,46 @@ final class LiteRtLmPlatformNpuHost implements LiteRtLmNpuHost {
   String? unreachable(NpuStack vendor) =>
       npuUnreachable(vendor, operatingSystem, platformNpuProbes);
 
+  /// [prepareNpuDispatchDir], refusing NVIDIA after another vendor's
+  /// dispatch directory was prepared in this isolate, and another vendor
+  /// after NVIDIA's ([npuOtherVendorRefusal]).
   @override
-  Future<String> prepareDispatchDir(NpuStack vendor) =>
-      prepareNpuDispatchDir(vendor, platform);
+  Future<String> prepareDispatchDir(NpuStack vendor) async {
+    if (npuOtherVendorRefusal(_preparedNpuVendor, vendor) case final reason?) {
+      throw NpuDispatchUnavailableException(reason);
+    }
+    final dir = await prepareNpuDispatchDir(vendor, platform);
+    _preparedNpuVendor ??= vendor;
+    return dir;
+  }
+}
+
+/// The vendor whose dispatch directory [LiteRtLmPlatformNpuHost] prepared
+/// first in this isolate.
+NpuStack? _preparedNpuVendor;
+
+/// Why [vendor]'s dispatch cannot be prepared in a process that prepared
+/// [first]'s, or null when it can.
+///
+/// LiteRT's dispatch is process-wide: the first NPU load that initializes it
+/// keeps its vendor, and a later load of another vendor's dispatch only logs
+/// "ignoring different requested library" and runs on the first. On Windows
+/// x64 that would put an Intel bundle on NVIDIA's dispatch or the reverse, so
+/// a load that would mix NVIDIA with another vendor is refused instead. Kept
+/// per isolate, which is where loads prepare their dispatch (the caller's);
+/// a prepared vendor whose engine then failed to create still counts, though
+/// LiteRT would not have kept it. The vendors that predate NVIDIA keep
+/// LiteRT's behaviour.
+@visibleForTesting
+String? npuOtherVendorRefusal(NpuStack? first, NpuStack vendor) {
+  if (first == null || first == vendor) return null;
+  if (first != NpuStack.nvidiaTensorRtRtx &&
+      vendor != NpuStack.nvidiaTensorRtRtx) {
+    return null;
+  }
+  return 'this process already prepared the ${first.label} NPU dispatch, and '
+      "LiteRT's NPU dispatch is process-wide: one process uses one NPU vendor. "
+      'Run the ${vendor.label} load in a new process';
 }
 
 /// Which vendor's NPU a load runs on ([NpuChosen]), or why none
@@ -170,7 +218,13 @@ final class NpuRefused extends NpuChoice {
 ///
 /// The candidates are the vendors of the host's ABI ([NpuStack.forAbi]): for a
 /// bundle compiled for an NPU ([target], its `LiteRtStamp`), only that vendor;
-/// otherwise each in [NpuStack] declaration order. The caller refuses a
+/// for a [genericBundle] (one that was read and is compiled for no NPU), only
+/// the vendors that compile a generic bundle on the device
+/// ([NpuStack.compilesGenericBundles]: NVIDIA TensorRT-RTX), since on any
+/// other LiteRT would run it on the CPU and report the NPU; otherwise (a file
+/// that could not be read) each that runs such a file
+/// ([NpuStack.runsUnreadBundles]: not Apple Core AI), in [NpuStack]
+/// declaration order. The caller refuses a
 /// stamped vendor this package or this host has no dispatch for before it
 /// asks, so that the refusal names the vendor rather than this host's stack.
 /// For each candidate the build is asked before the device: an app that did not
@@ -182,19 +236,36 @@ final class NpuRefused extends NpuChoice {
 Future<NpuChoice> chooseNpuVendor({
   required NpuStamp? target,
   required LiteRtLmNpuHost host,
+  bool genericBundle = false,
 }) async {
   final compiledFor = target == null ? null : npuVendorOf(target);
+  final generic = target == null && genericBundle;
   final candidates = [
     for (final vendor in NpuStack.forAbi(host.abi))
-      if (target == null || vendor == compiledFor) vendor,
+      if (target != null
+          ? vendor == compiledFor
+          : generic
+          ? vendor.compilesGenericBundles
+          : vendor.runsUnreadBundles)
+        vendor,
   ];
   if (candidates.isEmpty) {
+    final stampOnly = [
+      for (final vendor in NpuStack.forAbi(host.abi))
+        if (!vendor.runsUnreadBundles) vendor.label,
+    ];
     return NpuRefused(
-      target == null
-          ? npuNoVendorReason(host.abi)
+      target != null
           // The host may run another vendor: this one is what is missing.
-          : 'no ${compiledFor?.label ?? target.vendor} NPU dispatch stack '
-                'ships for ${host.abi}',
+          ? 'no ${compiledFor?.label ?? target.vendor} NPU dispatch stack '
+                'ships for ${host.abi}'
+          : generic
+          ? npuNoGenericCompilerReason(host.abi)
+          : stampOnly.isNotEmpty
+          ? 'the NPU of ${host.abi} (${npuSentenceList(stampOnly)}) runs only '
+                'bundles compiled for it, and this file could not be read to '
+                'tell'
+          : npuNoVendorReason(host.abi),
     );
   }
   final reasons = <String>[];
@@ -214,6 +285,19 @@ Future<NpuChoice> chooseNpuVendor({
     reasons.add(unreachable);
   }
   return NpuRefused(reasons.join('; '));
+}
+
+/// Why a generic bundle (compiled for no NPU) cannot run on an NPU on [abi]:
+/// no vendor there compiles one on the device
+/// ([NpuStack.compilesGenericBundles]).
+String npuNoGenericCompilerReason(String abi) {
+  final where = {
+    for (final vendor in NpuStack.values)
+      if (vendor.compilesGenericBundles) ...vendor.abis,
+  };
+  return 'no NPU stack for $abi compiles a bundle on the device (only '
+      '${npuSentenceList([for (final vendor in NpuStack.values)
+        if (vendor.compilesGenericBundles) vendor.label])} does, on ${npuSentenceList(where.toList()..sort())})';
 }
 
 /// What an NPU attempt hands LiteRT-LM: the `dispatch_lib_dir` its vendor
@@ -262,7 +346,13 @@ npuExecutorFlags = (neonGreedySampling: true, hwCacheUpdate: true, hwPle: true);
 /// Only an aux section stamped for the Panther Lake NPU, of a listed length,
 /// is hashed ([sha256OfRange], off the calling isolate by default); a hash
 /// that cannot be read is logged and counts as unlisted.
-Future<bool> npuHwMasking(
+///
+/// Apple Core AI and NVIDIA TensorRT-RTX: null, LiteRT-LM's own resolution
+/// (the bundle's NPU executor metadata, else off). The one Core AI run
+/// (2026-12-07, LiteRT-LM 0.21 nightly through its Python API) set nothing;
+/// NVIDIA's generic bundles take LiteRT-LM's compiled-model executor, which
+/// does not read the flag.
+Future<bool?> npuHwMasking(
   NpuStack vendor,
   BundleInfo? bundle, {
   required String path,
@@ -279,6 +369,8 @@ Future<bool> npuHwMasking(
     broken: broken,
     sha256OfRange: sha256OfRange,
   ),
+  NpuStack.appleCoreAi => null,
+  NpuStack.nvidiaTensorRtRtx => null,
 };
 
 Future<bool> _intelBrokenNpuMasks(
@@ -400,6 +492,8 @@ bool npuStagesWeightBanks(NpuStack vendor) => switch (vendor) {
   NpuStack.googleTensor => false,
   NpuStack.mediatek => false,
   NpuStack.intel => true,
+  NpuStack.appleCoreAi => false,
+  NpuStack.nvidiaTensorRtRtx => false,
 };
 
 /// Whether this build carries [vendor]'s NPU stack where LiteRT will load it:
@@ -419,6 +513,10 @@ Future<NpuStackCheck> npuStackOf(NpuStack vendor, NpuPlatform platform) async =>
       NpuStack.intel => checkIntelNpuStack(
         nativeLibraryDirOf('windows', platform),
       ),
+      NpuStack.appleCoreAi => checkAppleCoreAiStack(
+        appleCoreAiDispatchBinary(platform),
+      ),
+      NpuStack.nvidiaTensorRtRtx => await _checkManifest(vendor, platform),
     };
 
 Future<NpuStackCheck> _checkManifest(NpuStack vendor, NpuPlatform platform) =>
@@ -483,6 +581,22 @@ Future<String> prepareNpuDispatchDir(
     ),
     final os => throw StateError(
       'NpuStack.intel has no dispatch directory on $os',
+    ),
+  },
+  NpuStack.appleCoreAi => switch (operatingSystem ?? Platform.operatingSystem) {
+    'macos' => prepareAppleCoreAiDispatchDir(platform),
+    final os => throw StateError(
+      'NpuStack.appleCoreAi has no dispatch directory on $os',
+    ),
+  },
+  NpuStack.nvidiaTensorRtRtx => switch (operatingSystem ??
+      Platform.operatingSystem) {
+    final os && ('linux' || 'windows') => prepareNvidiaDispatchDir(
+      nativeLibraryDirOf(os, platform),
+      operatingSystem: os,
+    ),
+    final os => throw StateError(
+      'NpuStack.nvidiaTensorRtRtx has no dispatch directory on $os',
     ),
   },
 };

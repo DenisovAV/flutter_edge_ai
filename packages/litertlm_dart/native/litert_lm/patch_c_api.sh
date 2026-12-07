@@ -27,6 +27,8 @@
 # 40. ML Drift delegate: a binary op of a runtime input and a constant runs in
 #     right-aligned shapes when the input's layout differs from the constant's
 #     or the output's (#923)
+# 41. ML Drift: WeightsDescription initialized (an indeterminate layout broke
+#     Metal kernels on M5 at random: "No GPU object with name - weights_scale")
 #
 # native-v0.21.0-dev.20261205 (LiteRT-LM main 20a7fbbf, LiteRT a5d835ce, ML
 # Drift e818dd26): sections 30, 36 and 37 and the 95d3d567b backport are
@@ -1621,5 +1623,46 @@ if entry not in c[start:c.find('\n)', start)]:
 PYEOF
 cp "$VT_SRC_DIR/patches/ml_drift_verifier_table_limit.patch" \
   "$DIR/flutter_gemma_ml_drift_verifier_table_limit.patch"
+
+# ---------------------------------------------------------------------------
+# Section 41 (native-v0.21.0-dev, every platform): ML Drift's
+# WeightsDescription gets default member initializers
+# (patches/ml_drift_weights_description_init.patch, ml_drift archive). Kernels
+# keep one in their params that only the ExternalWeights creators set, and code
+# generation reads its layout and type: on an M5 (ConvWaveMatrixApple, Apple10+
+# with MSL 4.0) an indeterminate layout made a float-weight conv read
+# args.weights_scale, and EmbeddingGemma 2 failed to load on Metal at random
+# ("No GPU object with name - weights_scale"). Upstream main a575efa still has
+# it; drop the section once ML Drift initializes the fields. Joins the list
+# section 35 makes; changes generated code, so it is an input of section 38's
+# label.
+# ---------------------------------------------------------------------------
+python3 << 'PYEOF' || exit 1
+import os, re
+ws = os.environ['WORKSPACE_FILE']
+c = open(ws).read()
+def fail(msg):
+    raise SystemExit("  ERROR: section 41: " + msg)
+want = 'e818dd26a1a5e41b22f5cb40b38b48950f3e0628'
+m = re.search(r'^ML_DRIFT_COMMIT = "([0-9a-f]+)"', c, re.M)
+if not m or m.group(1) != want:
+    fail(f"ML_DRIFT_COMMIT is {m.group(1) if m else 'missing'}, the patch is written for {want}")
+anchor = '    name = "ml_drift",\n'
+entry = '"//:flutter_gemma_ml_drift_weights_description_init.patch"'
+start = c.index(anchor)
+end = c.find('\n)', start)
+block = c[start:end]
+if entry in block:
+    print("  SKIP: section 41: ml_drift archive already queues its patch")
+else:
+    pm = re.search(r'    patches = \[(.*?)\],\n', block, re.S)
+    if not pm or 'patch_args = ["-p1"]' not in block:
+        fail("the ml_drift archive has no -p1 patches list (section 35 makes one)")
+    c = c[:start] + block[:pm.end(1)] + ', ' + entry + block[pm.end(1):] + c[end:]
+    open(ws, 'w').write(c)
+    print("  OK: section 41: ml_drift archive applies patches/ml_drift_weights_description_init.patch")
+PYEOF
+cp "$VT_SRC_DIR/patches/ml_drift_weights_description_init.patch" \
+  "$DIR/flutter_gemma_ml_drift_weights_description_init.patch"
 
 echo "Patch complete."

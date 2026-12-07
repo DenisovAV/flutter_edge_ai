@@ -337,6 +337,26 @@ FORBIDDEN=(
   "linux_x86_64:*GemmaModelConstraintProvider*"
   "linux_arm64:*GemmaModelConstraintProvider*"
   "windows_x86_64:*GemmaModelConstraintProvider*"
+  # NVIDIA TensorRT-RTX (NpuStack.nvidiaTensorRtRtx): NVIDIA's runtimes reach
+  # users only inside an app that sets `nvidia_tensorrt_rtx` (fetched by the
+  # hook from NVIDIA's wheels), never in this release.
+  "linux_x86_64:libtensorrt_rtx*"
+  "linux_x86_64:libcudart*"
+  "windows_x86_64:tensorrt_rtx*"
+  "windows_x86_64:cudart*"
+  # LiteRT's NVIDIA dispatch and compiler plugin: where they come from is not
+  # decided yet (npuDispatchInNativeTarball in npu_stacks.dart), so no archive
+  # carries them. Under LiteRT's own names they must never sit beside Intel's
+  # LiteRtDispatch.dll: LiteRT loads the first dispatch it finds, and the
+  # runtime stages NVIDIA's into a directory of its own.
+  "linux_x86_64:libLiteRtNvidiaDispatch.so"
+  "linux_x86_64:libLiteRtNvidiaCompiler.so"
+  "linux_x86_64:libLiteRtDispatch_Nvidia*"
+  "linux_x86_64:libLiteRtCompilerPlugin_Nvidia*"
+  "windows_x86_64:LiteRtNvidiaDispatch.dll"
+  "windows_x86_64:LiteRtNvidiaCompiler.dll"
+  "windows_x86_64:*LiteRtDispatch_Nvidia*"
+  "windows_x86_64:*LiteRtCompilerPlugin_Nvidia*"
 )
 REQUIRED=(
   # Google Tensor G5/G6 AOT bundles use LiteRT's generic NPU executor plus
@@ -381,6 +401,11 @@ REQUIRED=(
   "windows_x86_64:webgpu_dawn.dll"
   "windows_x86_64:dxil.dll"
   "windows_x86_64:dxcompiler.dll"
+  # native-v0.21.0: Apple Core AI's dispatch (NpuStack.appleCoreAi,
+  # experimental), built from the LiteRT pin by build_macos.sh, in every
+  # macOS arm64 build. check_embedding_exports.py holds it to the versioned
+  # dispatch ABI.
+  "macos_arm64:libLiteRtDispatch_AppleCoreAI.dylib"
 )
 echo
 echo "==> Checking files that must, and must not, ship"

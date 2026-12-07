@@ -92,8 +92,10 @@ await engine.close();
   bundles bake). Unset, LiteRT-LM chooses, as in its Kotlin API: the bundle's
   `max_num_tokens`, else 4096 (at most 4096 on a GPU other than Apple's).
 - **`Backend.cpu(threadCount:)`**, **`Backend.gpu()`**, **`Backend.npu()`**.
-  The NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel) is read from the
-  bundle, which must be compiled for that NPU; `Backend.npu(dispatchDir:)`
+  The NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel, Apple Core AI) is
+  read from the bundle, which must be compiled for that NPU. The exception is
+  NVIDIA TensorRT-RTX (see [NPU vendors](#npu-vendors)), which compiles a
+  generic bundle on the device; `Backend.npu(dispatchDir:)`
   names a directory holding that vendor's dispatch libraries, and only that
   vendor's (unset: where the build puts them on Linux and Windows, beside
   an app's executable or among a plain Dart program's code assets). On Android see [Where it runs today](#where-it-runs-today).
@@ -881,6 +883,52 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
 - **One `libLiteRtLm` per app:** another package that bundles its own
   `libLiteRtLm` through a build hook leaves which build runs undefined.
 
+### NPU vendors
+
+`Backend.npu()` runs on the vendor the bundle's `LiteRtStamp` names, after
+that vendor's stack is found in the build and its device probe passes. A
+vendor that cannot run is refused by name; nothing is moved to the CPU or the
+GPU. LiteRT's NPU dispatch is process-wide: one process uses one NPU vendor.
+
+| Vendor | Where | Bundles | Build |
+|---|---|---|---|
+| Qualcomm | Android arm64, Linux arm64 | `…_qualcomm_<SoC>` | `qualcomm_npu: true` |
+| Google Tensor | Android arm64 (G5, G6) | `…_Google_Tensor_G5/G6` | `google_tensor_npu: true` |
+| MediaTek | Android arm64 | `…_MediaTek_<SoC>` | `mediatek_npu: true` |
+| Intel | Windows x64 (Lunar Lake, Panther Lake) | `…_Intel_PTL` | every build |
+| Apple Core AI (experimental) | macOS 27 and later on Apple silicon | compiled for Core AI (`Apple` / `APPLE_SILICON`) | every macOS arm64 build |
+| NVIDIA TensorRT-RTX | Linux x64, Windows x64 | generic bundles, compiled on the device | `nvidia_tensorrt_rtx: true` (refused in this pre-release) |
+
+**Apple Core AI is experimental.** The dispatch
+(`libLiteRtDispatch_AppleCoreAI.dylib`, built from LiteRT's source) ships in
+every macOS arm64 build; LiteRT-LM compiles its NPU backend out on iOS, so
+there is no Core AI on iOS. It runs only bundles compiled for Core AI by
+LiteRT's ahead-of-time compiler; no catalog model is one, and a file the
+bundle reader cannot read is never tried on it. The probe refuses macOS
+before 27, Intel Macs and a macOS without `CoreAI.framework`. Measured
+2026-12-07 on an M5 Pro (macOS 27.0.1) with Gemma 4 E2B compiled for Core
+AI from Google's `NPU_Uncompiled` export: decode about 2 tokens/s, against
+10–14 on the CPU; one of two answers had a wrong token; the first load took
+50 s, a cached one 12 s. Apple's compiler runs parts of the decode graph off
+the Neural Engine without saying so, and Core AI writes about 1 GB or more
+per model to `~/Library/Caches/coreai-cache`, whatever cache directory the
+engine is given.
+
+**NVIDIA TensorRT-RTX** runs as an NPU vendor on an NVIDIA GPU. It is the one
+vendor that takes a generic bundle: LiteRT's NVIDIA compiler plugin builds a
+TensorRT engine for the model when it loads. So with its stack in the build
+and its probe passed, `Backend.npu()` on a generic bundle runs there; without
+them a generic bundle is refused on `npu` as everywhere else, with the
+reason. The probe asks the CUDA driver (`libcuda.so.1`, `nvcuda.dll`): CUDA
+12.9 or later (driver 575.57.08 on Linux, 576.57 on Windows) and a GPU of
+compute capability 8.6–8.9 or 12.x (RTX 30, 40, 50, L4, L40; not a T4, A100
+or H100: LiteRT's NVIDIA kernels are built for sm_86 and sm_120 only). On
+Windows x64, NVIDIA's dispatch is kept apart from Intel's in a directory of
+its own, and a process that loaded one vendor's dispatch refuses the other.
+In this pre-release the build refuses `nvidia_tensorrt_rtx: true`: NVIDIA's
+licence terms for its runtime are under review, and nothing is fetched. Not
+run on NVIDIA hardware.
+
 ### In a plain Dart program
 
 `dart run`, `dart test` and `dart build cli` bundle the native libraries
@@ -941,6 +989,8 @@ hooks:
       google_tensor_npu: true  # Google Tensor G5/G6
       mediatek_npu: true       # MediaTek Dimensity
       gpu_artisan: true        # Google's prebuilt LiteRT-LM, for GPU_ARTISAN bundles
+      # nvidia_tensorrt_rtx: true  # NVIDIA TensorRT-RTX (Linux x64, Windows x64);
+      #                            # refused in this pre-release (licence review)
 ```
 
 `gpu_artisan` bundles Google's prebuilt LiteRT-LM 0.20.1 library from the

@@ -114,6 +114,7 @@ void main() {
     BackendKind? audioBackend,
     bool npuHere = true,
     String abi = 'android_arm64',
+    OnDeviceNpuCompile? onDeviceCompile,
   }) => planLiteRtLmLoad(
     path: 'model.litertlm',
     bundle: info,
@@ -129,6 +130,7 @@ void main() {
     },
     npuUnavailableReason: () => 'this device has no Qualcomm FastRPC',
     abi: abi,
+    onDeviceCompile: onDeviceCompile,
   );
 
   setUp(() => npuAsked = 0);
@@ -461,7 +463,8 @@ void main() {
         () => plan(info: samsung),
         refused(
           LiteRtLmBundleProblem.unsupportedNpu,
-          'Qualcomm, Google Tensor, MediaTek and Intel',
+          'Qualcomm, Google Tensor, MediaTek, Intel, Apple Core AI and NVIDIA '
+          'TensorRT-RTX',
         ),
       );
       expect(
@@ -729,8 +732,8 @@ void main() {
         refused(
           LiteRtLmBundleProblem.unsupportedNpu,
           "model.litertlm's audio encoder is compiled for the Samsung E9955 "
-          'NPU. litertlm_dart runs Qualcomm, Google Tensor, MediaTek and Intel '
-          'NPU bundles only; load it without its audio encoder (audioBackend: null), or install',
+          'NPU. litertlm_dart runs Qualcomm, Google Tensor, MediaTek, Intel, '
+          'Apple Core AI and NVIDIA TensorRT-RTX NPU bundles only; load it without its audio encoder (audioBackend: null), or install',
         ),
       );
     });
@@ -925,6 +928,162 @@ void main() {
       final p = plan(info: artisan, image: true, abi: 'macos_arm64');
       expect(p.textBackends, [gpu]);
       expect(p.visionBackend, cpu);
+    });
+  });
+
+  group('a generic bundle where a vendor compiles it on the device (NVIDIA '
+      'TensorRT-RTX)', () {
+    const nvidiaHere = (reachable: true, reason: '');
+    const noDriver = (
+      reachable: false,
+      reason:
+          'NVIDIA TensorRT-RTX cannot run here: NVIDIA TensorRT-RTX needs an '
+          'NVIDIA GPU driver',
+    );
+
+    test('with the stack bundled and its probe passed, npu is a backend of '
+        'the generic bundle', () {
+      for (final abi in ['linux_x64', 'windows_x64']) {
+        expect(
+          plan(
+            info: generic,
+            preferred: npu,
+            fallback: false,
+            abi: abi,
+            onDeviceCompile: nvidiaHere,
+          ).textBackends,
+          [npu],
+          reason: abi,
+        );
+        final withFallback = plan(
+          info: generic,
+          preferred: npu,
+          abi: abi,
+          onDeviceCompile: nvidiaHere,
+        );
+        expect(withFallback.textBackends, [npu, gpu, cpu], reason: abi);
+        expect(withFallback.dropped, isEmpty, reason: abi);
+        expect(withFallback.npuTarget, isNull, reason: abi);
+      }
+    });
+
+    test('never without a request: GPU, then CPU, as before', () {
+      expect(
+        plan(
+          info: generic,
+          abi: 'linux_x64',
+          onDeviceCompile: nvidiaHere,
+        ).textBackends,
+        [gpu, cpu],
+      );
+    });
+
+    test('without the stack or the device, npu is refused naming why, never '
+        'run on the CPU', () {
+      expect(
+        () => plan(
+          info: generic,
+          preferred: npu,
+          fallback: false,
+          abi: 'windows_x64',
+          onDeviceCompile: noDriver,
+        ),
+        refused(
+          LiteRtLmBundleProblem.wrongBackend,
+          'model.litertlm is not compiled for an NPU (its text model carries '
+          'no LiteRtStamp and there is no tf_lite_aux): only NVIDIA '
+          'TensorRT-RTX compiles it for the NPU on the device here, and '
+          '${noDriver.reason}',
+        ),
+      );
+      final dropped = plan(
+        info: generic,
+        preferred: npu,
+        abi: 'windows_x64',
+        onDeviceCompile: noDriver,
+      );
+      expect(dropped.textBackends, [gpu, cpu]);
+      expect(dropped.dropped[npu], contains(noDriver.reason));
+    });
+
+    test('a host with no such vendor keeps the rule: never the NPU', () {
+      expect(
+        () => plan(info: generic, preferred: npu, fallback: false),
+        refused(LiteRtLmBundleProblem.wrongBackend, noNpuGraph),
+      );
+    });
+
+    test('a generic bundle that declares only the CPU stays off it', () {
+      final cpuOnly = bundle(text: ('cpu', null));
+      expect(
+        () => plan(
+          info: cpuOnly,
+          preferred: npu,
+          fallback: false,
+          abi: 'linux_x64',
+          onDeviceCompile: nvidiaHere,
+        ),
+        refused(LiteRtLmBundleProblem.wrongBackend),
+      );
+      expect(textBackendsAllowedForTesting(generic, onDeviceCompile: true), {
+        gpu,
+        cpu,
+        npu,
+      });
+      expect(textBackendsAllowedForTesting(generic), {gpu, cpu});
+    });
+
+    test('a bundle compiled for another NPU is untouched by it', () {
+      expect(
+        plan(
+          info: officialSm8750,
+          abi: 'android_arm64',
+          onDeviceCompile: nvidiaHere,
+        ).textBackends,
+        [npu],
+      );
+    });
+  });
+
+  group('a bundle compiled for Apple Core AI', () {
+    const apple = NpuStamp(vendor: 'Apple', soc: 'APPLE_SILICON');
+    // Read from gemma-4-E2B-it_Apple_APPLE_SILICON.litertlm: text and aux
+    // compiled, the encoders plain.
+    final coreAi = bundle(text: (null, apple), auxTarget: apple);
+
+    test('runs on the NPU of an Apple silicon Mac', () {
+      final p = plan(info: coreAi, abi: 'macos_arm64');
+      expect(p.textBackends, [npu]);
+      expect(p.npuTarget, apple);
+      expect(npuVendorOf(apple), NpuStack.appleCoreAi);
+    });
+
+    test('is refused off macOS arm64, before the NPU is asked about', () {
+      for (final abi in [
+        'ios_arm64',
+        'linux_x64',
+        'windows_x64',
+        'android_arm64',
+        'macos_x64',
+      ]) {
+        expect(
+          () => plan(info: coreAi, abi: abi),
+          refused(
+            LiteRtLmBundleProblem.unsupportedNpu,
+            'model.litertlm is compiled for the Apple APPLE_SILICON NPU, '
+            'which runs on macos_arm64 only, and this is $abi',
+          ),
+          reason: abi,
+        );
+      }
+      expect(npuAsked, 0);
+    });
+
+    test('an unreachable Core AI is refused, never tried on the GPU', () {
+      expect(
+        () => plan(info: coreAi, abi: 'macos_arm64', npuHere: false),
+        npuUnreachable('compiled for the Apple APPLE_SILICON NPU'),
+      );
     });
   });
 }

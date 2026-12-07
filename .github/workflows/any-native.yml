@@ -20,6 +20,10 @@ concurrency:
   group: any-native-${{ github.ref }}
   cancel-in-progress: true
 
+# Only the module's go.mod chooses the dependencies (build.sh sets it too).
+env:
+  GOWORK: 'off'
+
 defaults:
   run:
     shell: bash
@@ -253,7 +257,12 @@ jobs:
           if [ "$shim" = "$version" ]; then
             # The release commit: shim.go and the hook agree; compare the pins.
             python release.py manifest "$RUNNER_TEMP/release" "$version"
-            python release.py verify "$RUNNER_TEMP/release" "$version" --hook ../../hook/build.dart
+            # Once the tag exists the hook must pin it: an emptied map fails.
+            # (ls-remote: 0 the tag exists, 2 it does not, anything else an error.)
+            require=""
+            git ls-remote --exit-code --tags origin "refs/tags/native-any-v$version" > /dev/null && require="--require-pins" || rc=$?
+            if [ -z "$require" ] && [ "${rc:-0}" != 2 ]; then echo "::error::git ls-remote failed ($rc)"; exit 1; fi
+            python release.py verify "$RUNNER_TEMP/release" "$version" --hook ../../hook/build.dart $require
           else
             # Between releases the hook still pins native-any-v$version; check
             # the layout of this tree under its own -dev version.

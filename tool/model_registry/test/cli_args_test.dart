@@ -73,6 +73,67 @@ void main() {
     );
   });
 
+  test('each command takes the operands it reads, no more', () {
+    expect(parseCliArgs(['check']).operands, isEmpty);
+    expect(
+      () => parseCliArgs(['check', 'x']),
+      refused('check takes no operand'),
+    );
+    expect(
+      () => parseCliArgs(['freeze', 'a', 'b']),
+      refused('freeze takes one operand'),
+    );
+    expect(
+      () => parseCliArgs(['release-check', 'a', 'b']),
+      refused('release-check takes one operand'),
+    );
+    expect(() => parseCliArgs(['pin']), refused('pin takes one operand'));
+    expect(
+      () => parseCliArgs(['evidence', '--device', 'x']),
+      refused('evidence takes at least one operand'),
+    );
+  });
+
+  test('the options each command reads', () {
+    expect(
+      parseCliArgs([
+        'release-check',
+        'litertlm_dart',
+        '--scratch',
+        'd',
+        '--registry',
+        'r',
+      ]).values,
+      {'--scratch': 'd', '--registry': 'r'},
+    );
+    for (final command in ['check', 'generate', 'live', 'pub-check']) {
+      expect(parseCliArgs([command, '--registry', 'r']).values, {
+        '--registry': 'r',
+      });
+    }
+    for (final command in ['freeze', 'pin']) {
+      expect(parseCliArgs([command, 'p', '--registry', 'r']).values, {
+        '--registry': 'r',
+      });
+    }
+    final e = parseCliArgs([
+      'evidence',
+      '--device',
+      'd',
+      '--log-url',
+      'https://x',
+      '--date',
+      '2026-12-07',
+      '--registry',
+      'r',
+      '--allow-dirty',
+      '--allow-local-prebuilt',
+      'l',
+    ]);
+    expect(e.values.keys, {'--device', '--log-url', '--date', '--registry'});
+    expect(e.switches, {'--allow-dirty', '--allow-local-prebuilt'});
+  });
+
   test('an unknown command is refused', () {
     expect(() => parseCliArgs(['nope']), refused('unknown command'));
     expect(() => parseCliArgs([]), refused('no command'));

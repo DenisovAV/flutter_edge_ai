@@ -76,13 +76,6 @@ Future<void> _main(List<String> args) async {
   String? option(String name) => cli.values[name];
   final package = cli.operands.isEmpty ? null : cli.operands.first;
 
-  // freeze and release-check name a package: without one, the usage, before
-  // anything the registry says.
-  if ((command == 'freeze' || command == 'release-check' || command == 'pin') &&
-      package == null) {
-    stderr.writeln('$command needs a package: $command <package>');
-    exit(64);
-  }
   if (option('--scratch') != null && package != runtimePackage) {
     stderr.writeln('--scratch is for release-check $runtimePackage only');
     exit(64);
@@ -296,6 +289,10 @@ int _evidence(
     );
   }
   for (final log in logs) {
+    if (!File(log).existsSync()) {
+      problems.add('$log: no such file');
+      continue;
+    }
     final text = File(log).readAsStringSync();
     bytes.addAll(utf8.encode(text));
     lines.addAll(
@@ -425,10 +422,7 @@ Future<int> _releaseCheckRuntime(
       'model_registry/$pinFile names $runtimePackage ${pin.litertlmDart} '
           '(${pin.nativeRelease}), not $version (${ws.tag}): run `dart run '
           'bin/registry.dart pin $runtimePackage`, then generate',
-    for (final package in unjudgedRuntimeUsers(repoRoot, critical, consumers))
-      '$package has critical cells and depends on $runtimePackage, but '
-          'release-check $runtimePackage does not judge it: add it to '
-          'runtimeConsumers (lib/compat.dart)',
+    ...unjudgedRuntimeUsers(repoRoot, critical, consumers),
     // Judged as the site judges (ranOnShippedEngine): natively a run on any
     // release of this engine version holds.
     for (final (c, status) in unverified(site, entries, critical, consumers))

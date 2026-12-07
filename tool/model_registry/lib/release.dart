@@ -196,21 +196,37 @@ List<OnOtherBytes> onOtherBytes(
   return out;
 }
 
-/// The packages with critical cells whose workspace pubspec depends on
-/// litertlm_dart but that are not among [judged]: `release-check
-/// litertlm_dart` would skip their cells without saying so.
+/// Why `release-check litertlm_dart` cannot vouch for the critical cells of
+/// a package outside [judged]: its workspace pubspec depends on
+/// litertlm_dart (its cells would be skipped without a word), or there is no
+/// pubspec to tell. Empty when every such package is judged or does not run
+/// litertlm_dart.
 List<String> unjudgedRuntimeUsers(
   String repoRoot,
   List<CriticalCell> critical,
   Set<String> judged,
-) => [
-  for (final package in {for (final c in critical) c.package})
-    if (!judged.contains(package))
-      if (File(p.join(repoRoot, 'packages', package, 'pubspec.yaml'))
-          case final f when f.existsSync())
-        if (dependsOnLitertlmDart(loadYaml(f.readAsStringSync()) as Map))
-          package,
-];
+) {
+  final out = <String>[];
+  for (final package in {for (final c in critical) c.package}) {
+    if (judged.contains(package)) continue;
+    final path = p.join('packages', package, 'pubspec.yaml');
+    final file = File(p.join(repoRoot, path));
+    if (!file.existsSync()) {
+      out.add(
+        '$package has critical cells but no $path: cannot tell whether it '
+        'runs $runtimePackage',
+      );
+    } else if (loadYaml(file.readAsStringSync()) case final Map yaml
+        when dependsOnLitertlmDart(yaml)) {
+      out.add(
+        '$package has critical cells and depends on $runtimePackage, but '
+        'release-check $runtimePackage does not judge it: add it to '
+        'runtimeConsumers (lib/compat.dart)',
+      );
+    }
+  }
+  return out;
+}
 
 /// One `release-check` line for [o]: the cell, the checks, the shipped
 /// native release, and the runs of other archives that passed them.
@@ -220,8 +236,8 @@ String otherBytesLine(SiteInputs inputs, OnOtherBytes o) {
   return 'ON OTHER BYTES ${c.variant} on ${c.host} ${c.backend} '
       '(${c.package}): ${(o.checks.toList()..sort()).join(', ')} not run on '
       'the archive of $shipped; passed on '
-      '${o.runs.map((r) => 'evidence/${r.file} (litertlm_dart '
-          '${r.packages['litertlm_dart']})').join(', ')}';
+      '${o.runs.map((r) => 'evidence/${r.file} ($runtimePackage '
+          '${r.packages[runtimePackage] ?? 'not recorded'})').join(', ')}';
 }
 
 /// The frozen fields [package] ships at [version]: every variant its catalog

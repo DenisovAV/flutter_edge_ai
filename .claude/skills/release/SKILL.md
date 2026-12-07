@@ -170,8 +170,9 @@ silently do the other thing.
         adapter and litertlm_dart versions, so every one turns stale when the
         pin moves (for the adapter too): record the web suites that print
         evidence (registry README, "Evidence": litertlm_web_test,
-        web_eg2_test, web_eg2_audio_test, web_litertjs_catalog_test; catalog
-        URLs only, no `*_MODEL_URL` override) with `registry.dart evidence`
+        web_eg2_test, web_eg2_audio_test, web_litertjs_catalog_test; the
+        first and the last are runs beyond 8w; catalog URLs only, no
+        `*_MODEL_URL` override) with `registry.dart evidence`.
 [ ] 10a  litertlm or speech published? → `(cd tool/model_registry && dart run
         bin/registry.dart pub-check)` must say pub_dev.yaml matches pub.dev
 [ ] 10b  after publishing: pub.dev actually SERVES the new versions (its API

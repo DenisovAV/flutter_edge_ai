@@ -2,8 +2,8 @@
   "schema_version": 2,
   "date": "2026-12-07",
   "host": "macos_arm64",
-  "device": "Mac mini M5 Pro (Mac17,16)",
-  "commit": "ba4684c2f7dc8d2947ddbcbffe59e6426e068e94",
+  "device": "Mac mini (M5 Pro, Mac17,16)",
+  "commit": "93c126a9c68cf3777ccd5f34e10635f1983c1945",
   "packages": {
     "flutter_edge_ai": "2.8.0",
     "flutter_edge_ai_litertlm": "1.23.1",

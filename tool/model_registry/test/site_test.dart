@@ -1776,6 +1776,10 @@ flutter_edge_ai_litertlm:
         () => onOtherBytes(_inputs('[]', problems), [_llm()], cells, {}),
         throwsArgumentError,
       );
+      expect(
+        () => unverified(_inputs('[]', problems), [_llm()], cells, {}),
+        throwsArgumentError,
+      );
     });
 
     test('a critical package that runs litertlm_dart but is not judged by '
@@ -1813,7 +1817,16 @@ flutter_edge_ai_litertlm:
       );
       expect(
         unjudgedRuntimeUsers(root.path, critical, {'flutter_edge_ai_litertlm'}),
-        ['flutter_edge_ai_speech'],
+        [startsWith('flutter_edge_ai_speech has critical cells and depends')],
+      );
+      // No pubspec: it cannot be told apart, so it is named.
+      expect(
+        unjudgedRuntimeUsers(
+          root.path,
+          [...critical, cell('flutter_edge_ai_moved')],
+          {'flutter_edge_ai_litertlm', 'flutter_edge_ai_speech'},
+        ),
+        [contains('no packages/flutter_edge_ai_moved/pubspec.yaml')],
       );
     });
 

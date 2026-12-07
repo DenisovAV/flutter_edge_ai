@@ -371,17 +371,18 @@ dart run bin/registry.dart release-check litertlm_dart --scratch <dir>   # needs
 
 It refuses while anything under `model_registry/`, `tool/model_registry/` or
 `packages/litertlm_dart/` is uncommitted, a generated file is stale, the pin
-does not name the workspace `litertlm_dart` and its native build, or a
-critical cell (the adapter's and speech's) is not verified as the site judges
-it: natively a run on any `litertlm_dart` of the same engine version holds
-(0.20.1 for 0.20.1+1), on the web only one on the same adapter and
-`litertlm_dart`; or a package with critical cells that depends on
-`litertlm_dart` is missing from `runtimeConsumers` (`lib/compat.dart`). Both
-`release-check` forms print an `ON OTHER BYTES` line for each verified
+does not name the workspace `litertlm_dart` and its native build, a package
+with critical cells that depends on `litertlm_dart` is missing from
+`runtimeConsumers` (`lib/compat.dart`), or a critical cell (the adapter's and
+speech's) is not verified as the site judges it: natively a run on any
+`litertlm_dart` of the same engine version holds (0.20.1 for 0.20.1+1), on the
+web only one on the same adapter and `litertlm_dart`. Both `release-check`
+forms print an `ON OTHER BYTES` line for each verified
 critical cell with a check that passed only on another native archive than
 the one the pin ships (a run on `native-v0.20.1` for `native-v0.20.1-a`),
 naming the checks and the runs, and count them on the "ready to publish"
-line; the release PR body quotes them. It then takes every version on
+line; the release PR body quotes them. `release-check litertlm_dart` then
+takes every version on
 pub.dev of `flutter_edge_ai_litertlm` and `flutter_edge_ai_speech` whose
 constraint allows the new `litertlm_dart`: `dart pub unpack`, the workspace
 `litertlm_dart` as an override, `flutter analyze lib` with pub.dev's other
@@ -410,10 +411,13 @@ any other pinned package that depends on `litertlm_dart` must resolve the same
 one, every pinned package that depends on the adapter must allow the pinned
 adapter, and that version's published hook must name the pinned tag and archives.
 
-Each command takes only its own options (`--scratch` only with
-`release-check litertlm_dart`, `--device`, `--log-url`, `--date`,
-`--allow-dirty` and `--allow-local-prebuilt` only with `evidence`); any other,
-or a valued option without its value, is refused with exit code 64.
+Each command takes only its own options (`--registry` with any, `--scratch`
+only with `release-check litertlm_dart`, `--device`, `--log-url`, `--date`,
+`--allow-dirty` and `--allow-local-prebuilt` only with `evidence`) and only
+its operands (none for `check`, `generate`, `live` and `pub-check`, one
+package for `freeze`, `pin` and `release-check`, one or more logs for
+`evidence`); anything else, a valued option without its value or an option
+given twice is refused with exit code 64.
 
 ## Check
 

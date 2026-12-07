@@ -39,6 +39,14 @@
 // A variable that cannot be set is a release-visible warning, never an error
 // of the engine's create; only what was set is recorded.
 //
+// Concurrency: the variables are read by LiteRT-LM during the create that
+// follows. Creates in one isolate run one at a time; NVIDIA loads in several
+// isolates of one process at once are not serialised here, and must be by
+// the app: a lock without native code is not process-wide (Dart's file
+// locks are fcntl locks on Linux, which a process holds once for all its
+// isolates). LiteRT-LM already requires models loaded at the same time on
+// NVIDIA to be the same file (its variables follow the last load).
+//
 // Package-private.
 
 import 'dart:convert';
@@ -82,6 +90,10 @@ const nvidiaCacheOwnerVariable = 'LITERTLM_DART_NVIDIA_CACHE_OWNED';
 /// Set once the app's own values were said, so that they are said once per
 /// process.
 const nvidiaCacheNoticeVariable = 'LITERTLM_DART_NVIDIA_CACHE_NOTICE';
+
+/// Set once a marker this package does not write was said.
+const nvidiaCacheMarkerNoticeVariable =
+    'LITERTLM_DART_NVIDIA_CACHE_MARKER_NOTICE';
 
 /// LiteRT-LM's names of the two cache folders it puts beside the model.
 const _upstreamAotDirName = 'litert_nvidia_tensorrt_aot_cache';
@@ -151,8 +163,16 @@ NvidiaCacheOutcome setNvidiaCacheLocationsIn(
   final windows = operatingSystem == 'windows';
   final sep = windows ? r'\' : '/';
   // What this package set and still holds, in any isolate.
+  final recorded = _readOwned(env);
+  if (recorded == null && env[nvidiaCacheMarkerNoticeVariable] == null) {
+    warn(
+      '[litertlm_dart] WARNING: $nvidiaCacheOwnerVariable is not what this '
+      'package writes there; it is read as owning nothing.',
+    );
+    env.set(nvidiaCacheMarkerNoticeVariable, '1');
+  }
   final owned = <String, String>{
-    for (final MapEntry(:key, :value) in _readOwned(env).entries)
+    for (final MapEntry(:key, :value) in (recorded ?? const {}).entries)
       if (env[key] == value) key: value,
   };
 
@@ -165,6 +185,14 @@ NvidiaCacheOutcome setNvidiaCacheLocationsIn(
     for (final MapEntry(key: name, value: value) in current.entries)
       if (owned[name] != value && !upstream.contains(name)) name,
   ];
+  if (apps.isEmpty && upstream.isNotEmpty && cacheDir != null) {
+    warn(
+      '[litertlm_dart] NVIDIA TensorRT-RTX: replacing the cache locations '
+      'LiteRT-LM set beside an earlier model loaded without a cacheDir '
+      '(${[for (final n in upstream) current[n]].join(', ')}) with ones under '
+      '$cacheDir.',
+    );
+  }
   if (apps.isNotEmpty) {
     final message =
         '[litertlm_dart] NVIDIA TensorRT-RTX: the environment sets '
@@ -196,7 +224,11 @@ NvidiaCacheOutcome setNvidiaCacheLocationsIn(
           '[litertlm_dart] WARNING: NVIDIA TensorRT-RTX: could not set $name '
           '($error); NVIDIA\'s libraries go without it.',
         );
-        owned.remove(name);
+        // A value of this package's left there would read as the app's:
+        // taken out, else kept as ours for the next call to clean.
+        if (owned.containsKey(name) && env.remove(name) == null) {
+          owned.remove(name);
+        }
       } else {
         owned[name] = value;
       }
@@ -227,9 +259,14 @@ NvidiaCacheOutcome setNvidiaCacheLocationsIn(
   }
 
   // Only this model's path (when it has a usable form): it keeps LiteRT-LM
-  // from choosing the model's folder, and alone it enables no cache.
+  // from choosing the model's folder, and alone it enables no cache. Spelt
+  // so that it never equals the plain path LiteRT-LM records for a load
+  // without a cacheDir ([nvidiaModelPathSpelling]).
   Map<String, String> modelOnly() => {
-    nvidiaAotModelPathVariable: ?usable(modelPath),
+    nvidiaAotModelPathVariable: ?switch (usable(modelPath)) {
+      final path? => nvidiaModelPathSpelling(path, sep),
+      null => null,
+    },
   };
 
   final aot = '$cacheDir${sep}nvidia${sep}tensorrt_aot';
@@ -270,19 +307,37 @@ NvidiaCacheOutcome setNvidiaCacheLocationsIn(
   return NvidiaCacheOutcome.set;
 }
 
-/// The values this package recorded ([nvidiaCacheOwnerVariable]); none when
-/// unset or unreadable.
-Map<String, String> _readOwned(NvidiaProcessEnvironment env) {
+/// The values this package recorded ([nvidiaCacheOwnerVariable]): none when
+/// unset, null when it holds something this package does not write.
+Map<String, String>? _readOwned(NvidiaProcessEnvironment env) {
   final raw = env[nvidiaCacheOwnerVariable];
   if (raw == null || raw.isEmpty) return const {};
   try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map || decoded.values.any((v) => v is! String)) {
+      return null;
+    }
     return {
-      for (final MapEntry(:key, :value) in (jsonDecode(raw) as Map).entries)
-        if (value is String) '$key': value,
+      for (final MapEntry(:key, :value) in decoded.entries) '$key': '$value',
     };
-  } on Object {
-    return const {};
+  } on FormatException {
+    return null;
   }
+}
+
+/// [path] spelt with a `.` segment before its file name (`/a/./m.litertlm`,
+/// `C:\a\.\m.litertlm`): the same file for NVIDIA's compiler plugin,
+/// which resolves it (`realpath`, on Windows `GetFinalPathNameByHandleA`,
+/// LiteRT a5d835ce `compiler_plugin.cc` BuildAotCacheKey, `windows_compat.h`),
+/// but never the string LiteRT-LM recorded for a load of the same file
+/// without a cacheDir, which its ClearDefaultCacheValues would otherwise
+/// unset (nvidia_mtp_drafter_support.cc) and leave the load with no model
+/// path: no AOT lookup, no weight store.
+String nvidiaModelPathSpelling(String path, String sep) {
+  final i = path.lastIndexOf(RegExp(r'[\\/]'));
+  return i < 0
+      ? '.$sep$path'
+      : '${path.substring(0, i + 1)}.${path[i]}${path.substring(i + 1)}';
 }
 
 /// The names among [current] whose values are LiteRT-LM's own defaults: a
@@ -299,15 +354,19 @@ Set<String> _upstreamDefaults(Map<String, String> current, String sep) {
   final aot = current[nvidiaAotCacheDirVariable];
   final runtime = current[nvidiaRuntimeCacheDirVariable];
   final model = current[nvidiaAotModelPathVariable];
-  final folders = {
-    if (named(aot, _upstreamAotDirName)) parentOf(aot!),
-    if (named(runtime, _upstreamRuntimeDirName)) parentOf(runtime!),
-  };
+  // LiteRT-LM sets the three together, for one model's folder: only that
+  // whole group is its own; a lone folder of its name is the app's.
+  if (model == null ||
+      !named(aot, _upstreamAotDirName) ||
+      !named(runtime, _upstreamRuntimeDirName) ||
+      parentOf(aot!) != parentOf(model) ||
+      parentOf(runtime!) != parentOf(model)) {
+    return const {};
+  }
   return {
-    if (named(aot, _upstreamAotDirName)) nvidiaAotCacheDirVariable,
-    if (named(runtime, _upstreamRuntimeDirName)) nvidiaRuntimeCacheDirVariable,
-    if (model != null && folders.contains(parentOf(model)))
-      nvidiaAotModelPathVariable,
+    nvidiaAotCacheDirVariable,
+    nvidiaRuntimeCacheDirVariable,
+    nvidiaAotModelPathVariable,
   };
 }
 
@@ -413,34 +472,65 @@ final class _WindowsEnvironment implements NvidiaProcessEnvironment {
             Int32 Function(Pointer<Utf16>, Pointer<Utf16>),
             int Function(Pointer<Utf16>, Pointer<Utf16>)
           >('SetEnvironmentVariableW');
-      return using((arena) {
-        final wideName = name.toNativeUtf16(allocator: arena);
-        final wideValue = value == null
-            ? nullptr
-            : value.toNativeUtf16(allocator: arena);
-        if (setVariable(wideName, wideValue) == 0) {
-          return 'SetEnvironmentVariableW failed';
-        }
-        final DynamicLibrary ucrt;
-        try {
-          ucrt = DynamicLibrary.open('ucrtbase.dll');
-        } on Object catch (e) {
-          // One copy only would read as the app's to a later load: undone.
-          if (value != null) setVariable(wideName, nullptr);
-          return 'ucrtbase.dll did not open ($e), so the copy of the '
-              "environment NVIDIA's libraries read cannot be changed";
-        }
-        final putenv = ucrt
-            .lookupFunction<
-              Int32 Function(Pointer<Utf16>, Pointer<Utf16>),
-              int Function(Pointer<Utf16>, Pointer<Utf16>)
-            >('_wputenv_s');
-        // An empty value takes the variable out of the C runtime's copy.
-        final ucrtValue = (value ?? '').toNativeUtf16(allocator: arena);
-        return putenv(wideName, ucrtValue) == 0 ? null : '_wputenv_s failed';
-      });
+      return using(
+        (arena) => nvidiaWindowsWrite(
+          name,
+          value,
+          previous: this[name],
+          setBlock: (n, v) =>
+              setVariable(
+                n.toNativeUtf16(allocator: arena),
+                v == null ? nullptr : v.toNativeUtf16(allocator: arena),
+              ) !=
+              0,
+          putUcrt: (n, v) {
+            final DynamicLibrary ucrt;
+            try {
+              ucrt = DynamicLibrary.open('ucrtbase.dll');
+            } on Object catch (e) {
+              return 'ucrtbase.dll did not open ($e), so the copy of the '
+                  "environment NVIDIA's libraries read cannot be changed";
+            }
+            final putenv = ucrt
+                .lookupFunction<
+                  Int32 Function(Pointer<Utf16>, Pointer<Utf16>),
+                  int Function(Pointer<Utf16>, Pointer<Utf16>)
+                >('_wputenv_s');
+            // An empty value takes the variable out of the C runtime's copy.
+            return putenv(
+                      n.toNativeUtf16(allocator: arena),
+                      (v ?? '').toNativeUtf16(allocator: arena),
+                    ) ==
+                    0
+                ? null
+                : '_wputenv_s failed';
+          },
+        ),
+      );
     } on Object catch (e) {
       return '$e';
     }
   }
+}
+
+/// Writes [value] (null: takes [name] out) to the Windows process block
+/// ([setBlock]) and then to the C runtime copy DLLs share ([putUcrt]); null
+/// when both took it. When the C runtime copy fails, the process block goes
+/// back to [previous], its value before: one copy only would read as the
+/// app's to a later load.
+@visibleForTesting
+String? nvidiaWindowsWrite(
+  String name,
+  String? value, {
+  required String? previous,
+  required bool Function(String name, String? value) setBlock,
+  required String? Function(String name, String? value) putUcrt,
+}) {
+  if (!setBlock(name, value)) return 'SetEnvironmentVariableW failed';
+  final error = putUcrt(name, value);
+  if (error == null) return null;
+  if (!setBlock(name, previous)) {
+    return '$error, and the process block could not be set back';
+  }
+  return error;
 }

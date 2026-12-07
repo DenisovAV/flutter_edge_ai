@@ -951,7 +951,9 @@ variables (`LITERT_NVIDIA_TENSORRT_AOT_MODEL_PATH`,
 `LITERT_NVIDIA_DISPATCH_RUNTIME_CACHE_DIR`), which this package sets right
 before an NVIDIA engine is created: the last NVIDIA load's cacheDir holds for
 every NVIDIA engine of the process, so two models with different cacheDirs in
-one process share the later one's. An app that sets any of them (or the older
+one process share the later one's, and NVIDIA loads in several isolates at
+once must be serialised by the app (creates in one isolate already run one at
+a time). An app that sets any of them (or the older
 `G4MODEL`, `LITERT_NVIDIA_TENSORRT_RUNTIME_CACHE_DIR`) keeps its own. Without a
 cacheDir, LiteRT-LM writes the caches next to the model file. On Windows the
 paths must be ASCII (NVIDIA's libraries open them in the ANSI code page): one

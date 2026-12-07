@@ -418,8 +418,9 @@ final class EngineConfig {
   /// On the NVIDIA TensorRT-RTX NPU it also holds NVIDIA's engine caches, in
   /// `nvidia/tensorrt_aot` and `nvidia/dispatch_runtime`: they are named
   /// through process environment variables, so the last NVIDIA load's
-  /// cacheDir holds for every NVIDIA engine of the process. An app that sets
-  /// those variables itself keeps its own. Null leaves the choice to
+  /// cacheDir holds for every NVIDIA engine of the process, and NVIDIA loads
+  /// in several isolates at once must be serialised by the app. An app that
+  /// sets those variables itself keeps its own. Null leaves the choice to
   /// LiteRT-LM, which writes them next to the model file.
   final String? cacheDir;
 

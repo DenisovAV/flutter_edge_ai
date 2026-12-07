@@ -38,6 +38,12 @@ abstract interface class V2Storage {
     List<void Function(int percent)?> progress,
   });
 
+  /// After [draft] is published, and made active when asked: the
+  /// installations of its role it replaces (same main file, directory or
+  /// voice type, another source) go, manifest and files (7.5, new first). A
+  /// lane step.
+  Future<void> removeReplaced(InstallationDraft draft);
+
   /// After an install on the 2.8 path of files named [names]: every
   /// installation listing one loses it, bytes and reference, as a 2.8
   /// install replaces the copy under its name. A lane step.

@@ -32,6 +32,7 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/replacement.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
     show v2FilePath;
 import 'package:path/path.dart' as p;
@@ -294,6 +295,18 @@ final class V2Install {
     }
     final stored = await _manifests.read(draft.installationId);
     final previous = stored is OwnManifest ? stored.manifest : null;
+    // Another model of the role sharing only a companion's name (7.5).
+    if (companionClash(draft, [
+          for (final m in await _manifests.readAll())
+            if (m case OwnManifest(:final manifest)) manifest,
+        ])
+        case (:final path, :final displayName)) {
+      throw StateError(
+        '${draft.displayName} would share $path with $displayName, another '
+        'model of its kind installed from another source. Uninstall '
+        '$displayName first, or install under another file name.',
+      );
+    }
     final toWrite = <DraftFile>[];
     for (final file in draft.files) {
       final recorded = previous?.files

@@ -311,6 +311,27 @@ void main() {
     expect(await installer.readyFiles(other), {'emb.tflite': 64});
   });
 
+  test('an install whose only shared file with another model of its role is '
+      'a companion is refused before anything is transferred', () async {
+    EmbeddingModelSpec emb(String model) => EmbeddingModelSpec(
+      name: model,
+      modelSource: ModelSource.network('https://example.com/$model.tflite'),
+      tokenizerSource: ModelSource.network('https://example.com/t.model'),
+      tokenizerFilename: 'shared_tok.model',
+    );
+    await installer.install(InstallationDraft.of(emb('a')));
+    fetch.parts.clear();
+    await expectLater(
+      installer.install(InstallationDraft.of(emb('b'))),
+      throwsA(
+        isA<StateError>()
+            .having((e) => e.message, 'message', contains('shared_tok.model'))
+            .having((e) => e.message, 'message', contains('a')),
+      ),
+    );
+    expect(fetch.parts, isEmpty);
+  });
+
   test('a manifest write that fails deletes the files this attempt '
       'renamed', () async {
     store.failing = 'inst_${embedder.installationId}';

@@ -824,12 +824,15 @@ void main() {
         '$error',
         contains('m.task was installed again from another source'),
       );
-      expect(copy.existsSync(), isTrue);
       final record = (await records().loadModel('m.task'))!;
       expect(
         (record.source as NetworkSource).url,
         'https://b.example/m/m.task',
       );
+      // The new model's file is there; the old one went with the
+      // installation the new one replaced (7.5), not with this uninstall.
+      expect(File(record.v2Path!).existsSync(), isTrue);
+      expect(copy.existsSync(), isFalse);
       expect(
         FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
         isNotNull,

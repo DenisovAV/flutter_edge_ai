@@ -326,7 +326,7 @@ class SttInstallationBuilder {
     ];
 
     CopyRelease? release;
-    final installedV2 = await installedThroughV2(
+    final v2Draft = await installThroughV2(
       spec,
       expected: expected,
       active: activeBefore,
@@ -341,7 +341,7 @@ class SttInstallationBuilder {
       ),
       progress: perFileProgress(),
     );
-    if (!installedV2) {
+    if (v2Draft == null) {
       final steps = await planInstall(spec.files);
       refuseReplacingActive(steps, expected, activeBefore);
       progress = await startBundleProgress(
@@ -368,8 +368,13 @@ class SttInstallationBuilder {
     _cancelToken?.throwIfCancelled();
     await activateInstalledModel(manager, spec);
     await release?.run(manager, spec);
-    // A 2.8 install of a name a v2 installation listed takes the name.
-    if (!installedV2) await releaseV2FilesOf(spec);
+    if (v2Draft == null) {
+      // A 2.8 install of a name a v2 installation listed takes the name.
+      await releaseV2FilesOf(spec);
+    } else {
+      // The installations it replaces go once it is in place (7.5).
+      await removeReplacedBy(v2Draft);
+    }
     progress?.complete();
 
     edgeAiLog('✅ STT model installed and set as active: ${spec.name}');

@@ -2172,7 +2172,13 @@ class FlutterEdgeAi {
     if (now == null) return deleteFiles();
     final nowFiles = {for (final f in now.files) f.filename};
     if (!setEquals(files, nowFiles)) {
-      final left = files.difference(nowFiles);
+      // Those still installed: an install storage v2 install that replaced
+      // the model (7.5) removed its own.
+      final repository = ServiceRegistry.instance.modelRepository;
+      final left = [
+        for (final name in files.difference(nowFiles))
+          if (await repository.isInstalled(name)) name,
+      ];
       final kept = left.isEmpty
           ? ''
           : ' Files of ${spec.name} it does not read stay installed: '

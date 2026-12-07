@@ -294,7 +294,7 @@ class TtsInstallationBuilder {
     ];
     // Install storage v2 keeps the active voice until the new bundle is
     // published: each bundle is an installation of its own.
-    final installedV2 = await installedThroughV2(
+    final v2Draft = await installThroughV2(
       spec,
       expected: expected,
       active: activeBefore,
@@ -310,7 +310,7 @@ class TtsInstallationBuilder {
       progress: perFile,
     );
     CopyRelease? release;
-    if (!installedV2) {
+    if (v2Draft == null) {
       final steps = await planInstall(files);
       refuseReplacingActive(steps, expected, activeBefore);
       progress = await startBundleProgress(
@@ -347,8 +347,13 @@ class TtsInstallationBuilder {
     _cancelToken?.throwIfCancelled();
     await activateInstalledModel(manager, spec);
     await release?.run(manager, spec);
-    // A 2.8 install of a name a v2 installation listed takes the name.
-    if (!installedV2) await releaseV2FilesOf(spec);
+    if (v2Draft == null) {
+      // A 2.8 install of a name a v2 installation listed takes the name.
+      await releaseV2FilesOf(spec);
+    } else {
+      // The installations it replaces go once it is in place (7.5).
+      await removeReplacedBy(v2Draft);
+    }
     progress?.complete();
 
     edgeAiLog('✅ TTS model installed and set as active: ${spec.name}');

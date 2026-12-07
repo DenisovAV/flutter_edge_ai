@@ -92,6 +92,32 @@ void main() {
     expect(own.existsSync(), isTrue);
   });
 
+  test('an install of the name from another source replaces it once '
+      'active; a failed one keeps it', () async {
+    Future<InferenceInstallation> install(String url) =>
+        FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromNetwork(url).install();
+    await install('https://a.example/m.task');
+    final first = File(await FlutterEdgeAi.getModelPath('m.task'));
+
+    _Downloads.failing = true;
+    await expectLater(install('https://b.example/m.task'), throwsA(anything));
+    _Downloads.failing = false;
+    expect(first.existsSync(), isTrue, reason: 'a failed update keeps it');
+    expect(await FlutterEdgeAi.getModelPath('m.task'), first.path);
+
+    await install('https://b.example/m.task');
+    final second = File(await FlutterEdgeAi.getModelPath('m.task'));
+    expect(second.path, isNot(first.path));
+    expect(second.existsSync(), isTrue);
+    expect(first.parent.existsSync(), isFalse, reason: 'replaced');
+    expect(
+      [for (final m in await FlutterEdgeAi.listInstalledModels()) m],
+      ['m.task'],
+    );
+  });
+
   test('storage stats count the files under the v2 root', () async {
     final before = await FlutterEdgeAi.getStorageInfo();
     await FlutterEdgeAi.installModel(
@@ -104,6 +130,8 @@ void main() {
 }
 
 final class _Downloads implements DownloadService {
+  static bool failing = false;
+
   @override
   Future<void> download(
     String url,
@@ -121,6 +149,7 @@ final class _Downloads implements DownloadService {
     CancelToken? cancelToken,
     bool? foreground,
   }) async* {
+    if (failing) throw const HttpException('refused');
     await File(targetPath).writeAsBytes(_bytes);
     yield 100;
   }

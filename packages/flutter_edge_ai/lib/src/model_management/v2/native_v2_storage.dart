@@ -2,6 +2,8 @@
 /// first use), the installer, the recovery and the records.
 library;
 
+import 'dart:io';
+
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
@@ -10,6 +12,7 @@ import 'package:flutter_edge_ai/src/model_management/storage/install_state_store
 import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/manifest_model_repository.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/replacement.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_install.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_recovery.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
@@ -135,6 +138,31 @@ final class NativeV2Storage implements V2Storage {
     cancelToken: cancelToken,
     progress: progress,
   );
+
+  @override
+  Future<void> removeReplaced(InstallationDraft draft) => _lane.run(() async {
+    final manifests = ManifestStore(_store);
+    final installed = [
+      for (final m in await manifests.readAll())
+        if (m case OwnManifest(
+          :final manifest,
+        ) when manifest.state == InstallationState.installed)
+          manifest,
+    ];
+    for (final id in replacedInstallations(draft, installed)) {
+      await manifests.delete(id);
+      // A file still open (Windows) stays: the sweep at the next start
+      // deletes a directory no manifest names.
+      final dir = Directory(
+        v2FilePath(await _rootPath(), id.substring(id.indexOf(':') + 1), ''),
+      );
+      try {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      } on FileSystemException {
+        // Left for the sweep.
+      }
+    }
+  });
 
   @override
   Future<void> release(Set<String> names) => _lane.runOrJoin(() async {

@@ -141,4 +141,34 @@ void main() {
     expect(await v2.filesOf(older), isNull);
     expect((await v2.records.loadModel('m.task'))!.source, record.source);
   });
+
+  test('removeReplaced: the installations a new one replaces go, manifest '
+      'and directory; others stay', () async {
+    final old = llm('https://a.example/m.task');
+    final next = llm('https://b.example/m.task');
+    final other = llm('https://a.example/o.task');
+    for (final (spec, at) in [
+      (old, DateTime.utc(2026, 12, 1)),
+      (other, DateTime.utc(2026, 12, 1)),
+      (next, DateTime.utc(2026, 12, 2)),
+    ]) {
+      await publish(spec, at);
+      final d = InstallationDraft.of(spec);
+      File(p.join(root.path, 'installs', d.digest, d.files.first.path))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('x');
+    }
+
+    await v2.removeReplaced(InstallationDraft.of(next));
+
+    expect(await v2.filesOf(old), isNull);
+    expect(
+      Directory(
+        p.join(root.path, 'installs', InstallationDraft.of(old).digest),
+      ).existsSync(),
+      isFalse,
+    );
+    expect(await v2.filesOf(next), isNotNull);
+    expect(await v2.filesOf(other), isNotNull);
+  });
 }

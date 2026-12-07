@@ -33,6 +33,7 @@ import '../litertlm_decision_section.dart';
 import '../option_scoring_self_check.dart';
 import '../reported_engine_turn.dart';
 import 'runtime_log_binding.dart';
+import 'session_media.dart';
 import 'turn_errors.dart';
 
 export 'turn_errors.dart' show LiteRtLmSessionClosedError;
@@ -971,9 +972,22 @@ class FfiInferenceModelSession extends InferenceModelSession
     }
   }
 
+  /// Stages [message] for the next turn. Throws [UnsupportedError] for an
+  /// image without [supportImage] or audio without [supportAudio], before
+  /// anything is staged, so the refused message leaves the session's next
+  /// turn unchanged (as the web session does).
   @override
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
+    if (sessionMediaRefusal(
+          message,
+          supportImage: supportImage,
+          supportAudio: supportAudio,
+          web: false,
+        )
+        case final refusal?) {
+      throw refusal;
+    }
     final prompt = message.transformToChatPrompt(
       type: modelType,
       fileType: fileType,

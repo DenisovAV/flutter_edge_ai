@@ -124,6 +124,19 @@ class ModelsGallery extends StatelessComponent {
               for (final m in _models) _ModelCard(model: m),
             ],
           ),
+          p(classes: 'models-tune', [
+            Component.text('Your own model: '),
+            a(
+              href: 'https://litetune.dev',
+              classes: 'models-lead-link',
+              attributes: const {'target': '_blank', 'rel': 'noopener'},
+              [Component.text('litetune')],
+            ),
+            Component.text(
+              ' fine-tunes Gemma, Qwen and other small models on your data and writes the '
+              '.litertlm file or ONNX folder these engines load.',
+            ),
+          ]),
         ]),
       ],
     );
@@ -146,6 +159,13 @@ class ModelsGallery extends StatelessComponent {
       color: Brand.white70,
       textAlign: TextAlign.center,
       margin: Margin.only(bottom: 3.rem, top: 0.px),
+    ),
+    css('.models-tune').styles(
+      fontFamily: Brand.fontSans,
+      fontSize: 1.05.rem,
+      color: Brand.white70,
+      textAlign: TextAlign.center,
+      margin: Margin.only(top: 2.5.rem, bottom: 0.px),
     ),
     css('.models-lead-link').styles(
       color: Brand.blueLight,

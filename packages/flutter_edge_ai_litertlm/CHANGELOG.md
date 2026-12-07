@@ -1,3 +1,8 @@
+## 1.23.1
+- Takes any `litertlm_dart` 0.20.x from 0.20.1+1 (`^0.20.1+1`) instead of exactly 0.20.1.
+- Native: an image or audio a session or its model has no encoder for is refused before sending, as on web.
+- Web: no sampler warning; each session gets its own sampler on `@litert-lm/core` 0.20.0.
+
 ## 1.23.0
 - Requires `litertlm_dart` 0.20.1 (LiteRT-LM 0.20.1, `native-v0.20.1`).
 - GPU_ARTISAN `*-gpu.litertlm` run with `gpu_artisan: true`: new `gemma4_26bA4bIt`; E2B/E4B `.gpu` no longer withheld.

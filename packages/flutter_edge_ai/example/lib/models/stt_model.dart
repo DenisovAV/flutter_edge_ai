@@ -61,9 +61,10 @@ enum SttModel {
     displayName: 'Parakeet CTC 0.6B (int8, mobile)',
     size: '596MB',
     // Same transcript as the f32 file on a Galaxy S23, ~1.5 s per 5 s window on
-    // the CPU and a third of its memory (#747). CPU only: on Adreno 740 the int8
-    // files did not compile on the GPU without constant tensor sharing, which
-    // speech leaves off.
+    // the CPU and a third of its memory (#747). CPU only on phones: up to
+    // native-v0.20.1 the int8 files did not compile on the GPU (status 3), and
+    // on an earlier build of native-v0.20.1-a the low-memory killer stopped
+    // parakeet int8 on a Galaxy A05s (4 GB) and on a Galaxy S23's GPU (8 GB).
     isSupported: true,
   ),
 

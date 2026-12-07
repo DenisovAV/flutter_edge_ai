@@ -158,8 +158,9 @@ final canOpen = rag.canOpen(spec);
 (a MediaPipe chat on Android or iOS also needs `supportImage: true` on
 `openChat`, or the image is dropped).
 ONNX and Built-in AI throw `UnsupportedError` for image or audio input they
-cannot take, and so does LiteRT-LM on web for a model loaded without
-`supportImage`/`supportAudio`. LiteRT-LM on web takes images and audio with
+cannot take, and so does LiteRT-LM for a session without
+`supportImage`/`supportAudio` (on web from the start, natively from
+`flutter_edge_ai_litertlm` 1.23.1, which used to drop the media). LiteRT-LM on web takes images and audio with
 Gemma 4 E2B's GPU export.
 
 After a model loads, `InferenceModel.activeBackend` and

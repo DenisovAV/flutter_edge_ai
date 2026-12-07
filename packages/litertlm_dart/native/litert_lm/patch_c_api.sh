@@ -25,6 +25,16 @@
 # 36. ML Drift: VulkanInfo's initializers build with MSVC (6f429d3 backport)
 # 37. ML Drift: fixes between 1b18771f and e9229fa8 (v0.20.0's ML Drift)
 # 38. GPU program and weight caches keyed by a computed build label (every platform)
+# 39. ML Drift delegate: a FULLY_CONNECTED with int8 or int4 weights reshapes its
+#     output like the float one (one helper for every weight kind; #922)
+# 40. ML Drift delegate: a binary op of a runtime input and a constant runs in
+#     right-aligned shapes when the input's layout differs from the constant's
+#     or the output's (#923)
+#
+# native-v0.20.1-a: sections 39 and 40 (two LiteRT patches queued by section
+# 10b on every platform; both change generated GPU graphs, so section 38's
+# label changes on every platform); section 34 also retries
+# LiteRtCreateCompiledModel, the C API speech models load through (Android).
 #
 # v0.20.1 migration: the LiteRT pin 28e1e805 (v2.4.1) contains three of the
 # 10b backports (aa9e40cd5, 435efa884, 4be73079f) and upstream's own litert
@@ -442,6 +452,51 @@ fi
 #     (dp4a) FC/conv on an Intel GPU, whose outputs are corrupted on D3D12
 #     (Gemma 4 12B answered no text on Panther Lake, LiteRT-LM #4083). Drop it
 #     once the dp4a path is fixed upstream, not when the pin moves.
+#   - patches/litert_fully_connected_output_reshape.patch (ours, section 39,
+#     every platform): FullyConnectedOperationParser::Parse attached the
+#     output of an int8 (affine) or int4 (blockwise) FULLY_CONNECTED directly,
+#     without the RESHAPE the float and runtime-weights branches insert when
+#     the TFLite output has another shape than the node's (keep_num_dims =
+#     false, a rank-2 output of a rank-3 input: the node writes BHWC(1, 1, 64,
+#     288) into a tensor of BHWC(64, 1, 1, 288), and the GPU compile fails with
+#     "Unable to parse bc coord for BATCH axis", status 3). Every int8 speech
+#     model failed on the GPU that way (moonshine-tiny, whisper-tiny,
+#     whisper-base, parakeet-ctc; #922). The fix is one helper,
+#     AddFullyConnectedOutputs(), that attaches the output (and the RESHAPE
+#     when needed) for every weight kind; each branch of Parse only picks the
+#     operation and its attributes, and the CONV_2D-as-FC parser uses the same
+#     helper. A fused activation now goes after the RESHAPE (nodes run in the
+#     order they are created; before, on the float and runtime-weights paths,
+#     the activation was created after the RESHAPE that reads its output), and
+#     the weight type is read once, before the graph changes. The IR model
+#     builder (convert_fully_connected.cc, off
+#     unless use_ir_model) already had one tail for all kinds. LiteRT main
+#     42b31da7f (2026-12-06) has the same int8/int4 branches.
+#   - patches/litert_elementwise_constant_rank_reshape.patch (ours, section
+#     40, every platform): a binary op of a runtime input and a constant
+#     ([512, 1024] * [1, 1, 1024] -> [1, 512, 1024], Matcha's decoder) mapped
+#     the input left-aligned, BHWC(512, 1, 1, 1024), and the output BHWC(1,
+#     1, 512, 1024), so the op read the input in the output's layout (cosine
+#     0.87 to the CPU in float32; #923). Only two runtime inputs of different
+#     ranks were reshaped (IsBroadcastNeeded). Now the same path, with one
+#     AddReshape() helper, also takes one runtime input and a constant when
+#     the input's shape differs from the output's, or when the constant is
+#     read as a BHWC tensor (rank 2 or 3, placed right-aligned) and on some
+#     axis its placed size is neither 1 nor the input's size there, or when
+#     a linear constant's size is not the input's C ([8] + const [8]: the
+#     input is BHWC(8, 1, 1, 1); 0.07 off on Metal before) ([4, 8] +
+#     const [4, 8] took the constant's first row for every row, and so did
+#     [4, 8] + [4, 1] and [2, 4, 8] + [2, 1, 8]; measured on Metal with
+#     one-op models, on native-v0.20.1 as well; [A, B, C] + [B, C], already
+#     right, keeps the direct path). Only when the input and the output are
+#     float32 (the reshape path types the op's output like the TFLite output,
+#     int8 for a quantized one), the input is not broadcast itself (as
+#     many elements as the output) and the constant is read right-aligned (a
+#     scalar or float-convertible: ParseConstantInput(), split out of
+#     ParseInputsWithConstTensor()). Not fixed, and wrong on native-v0.20.1
+#     too: a runtime input that is broadcast itself ([1, 8] + [4, 1],
+#     [4, 1] * [1, 1, 8] on Metal). The IR builder's IsBroadcastNeeded has the
+#     same gap (not used here).
 # v0.20.1 (LiteRT 28e1e805 = v2.4.1) contains aa9e40cd5 (WebGPU prefill_8,
 # LiteRT-LM #4460), 435efa884 (Adreno 8xx FP32 watchdog) and 4be73079f
 # (Exynos OpenCL AHWB import, LiteRT-LM #4423), whose backports this list
@@ -459,6 +514,8 @@ LITERT_PATCHES=(
   litert_adreno_flash_decode_keys
   litert_intel_webgpu_no_dp4a
   litert_gpu_cache_build_label
+  litert_fully_connected_output_reshape
+  litert_elementwise_constant_rank_reshape
 )
 # Section 34's LiteRT half (the OpenCL work-group limit in the ML Drift
 # delegate) rides on this list, so a tree patched once queues exactly it. Only
@@ -467,7 +524,7 @@ LITERT_PATCHES=(
 # so Apple, Linux and Windows builds leave it out (section 38's label differs
 # between the two kinds of build for the same reason).
 if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" = "1" ]; then
-  LITERT_PATCHES+=(litert_kernel_work_group_cap)
+  LITERT_PATCHES+=(litert_kernel_work_group_cap litert_compiled_model_work_group_retry)
 fi
 export WORKSPACE_FILE="$DIR/WORKSPACE"
 # Upstream's own litert patch (v0.20.1), rewritten for -p1: every file header
@@ -1363,9 +1420,45 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # are hidden. The lowered limit stays for the life of the process and is
 # reported only by those WARNING lines in the native log (logcat): no C API
 # call returns it.
+# patches/litert_compiled_model_work_group_retry.patch (litert archive, queued
+# by section 10b with the cap patch; native-v0.20.1-a): the exported
+# LiteRtCreateCompiledModel, which apps call through the LiteRT C API (speech
+# models on the GPU), creates the compiled model again under the same rule,
+# with a WARNING per retry. Up to native-v0.20.1 only the engine create
+# retried: Moonshine on the GPU of an Adreno 610 (Galaxy A05s) failed at the
+# first create with status 3 (B128). LiteRT's in-process C++ API, which
+# LiteRT-LM's executors use, reaches the create through the runtime's function
+# table (kLiteRtRuntimeBuiltin), which the patch points at upstream's
+# one-attempt create (LiteRtCreateCompiledModelOnce, hidden): the engine path
+# is unchanged and its own retry rebuilds the whole engine. A failed attempt
+# can leave the caller's options holding the failed model's weight loader
+# (LiteRtCompiledModelT::Create publishes it there); every failed attempt
+# restores the pointer, and the loop stops when an attempt consumed a scoped
+# weight source. A request that includes the NPU creates once (its path can
+# rewrite the model); a GPU request for a model that carries NPU dispatch ops
+# is not told apart (no such model loads through this path today). The
+# delegate's entry points are strong references, so a library linked without
+# the delegate fails to link (libLiteRtLm links with -Wl,--no-undefined,
+# LiteRT-LM c/BUILD); build_android.sh and
+# verify_tarball_manifest.sh require the retry's WARNING text in
+# libLiteRtLm.so.
+# Per kernel (native-v0.20.1-a): the ML Drift check also reports every kernel
+# that did not fit with its CL_KERNEL_WORK_GROUP_SIZE
+# (kKernelWorkGroupLimitsPayload, "name=limit;..."). A kernel that takes its
+# work group from GpuInfo's limit and can lay out fewer work items than the
+# process-wide floor of 64 gets a limit of its own, never below its floor:
+# flash_sdpa, floor 32 (it halves its query rows until they fit, sdpa_kernel.cc
+# reads the limit; 32 is the floor every kernel is known to compute right at,
+# mean_stddev_normalization computes x = 0 below it). Other kernels keep the
+# process-wide limit with its floor of 64. Measured before this: Moonshine's
+# encoder on the GPU of a Galaxy A05s (Adreno 610), whose compiled flash_sdpa
+# allows 32 work items against the 64 it used, was below the floor, so nothing
+# was recorded and no create was retried. A lowering of any limit counts as
+# progress for both retries; their WARNING names every limit in force.
 # Not covered, and loud rather than silent: ops that ignore the limit (a
 # retry regenerates the same kernel and the error stands); GPU vision and
-# audio encoders loaded lazily after the create, which get no create retry.
+# audio encoders LiteRT-LM loads lazily after the engine create, which get no
+# create retry.
 # Only Android links the OpenCL delegate (section 19); Apple, Linux and
 # Windows compile the same sources and never see the payload.
 # The patches are written against ML Drift 1b18771f and LiteRT 28e1e805
@@ -1378,7 +1471,9 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # entry), and the check below proves its tree carries none of section 34.
 if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" != "1" ]; then
   wg_left=""
-  grep -q 'kernel_work_group' "$WORKSPACE_FILE" && wg_left="WORKSPACE"
+  # The three archive entries section 34 queues, by their exact labels.
+  grep -qE 'flutter_gemma_(ml_drift_kernel_work_group_limit|litert_kernel_work_group_cap|litert_compiled_model_work_group_retry)\.patch' \
+    "$WORKSPACE_FILE" && wg_left="WORKSPACE"
   grep -q 'flutter_edge_ai_kernel_work_group' "$DIR/c/engine.cc" && wg_left="$wg_left c/engine.cc"
   if [ -n "$wg_left" ]; then
     echo "  ERROR: section 34 is off (not an Android build), but $wg_left already carry it;" \
@@ -1405,7 +1500,8 @@ for name, want in pins.items():
     if m.group(1) != want:
         fail(f"{name} is {m.group(1)}, the patches are written for {want}; "
              "re-create patches/ml_drift_kernel_work_group_limit.patch and "
-             "patches/litert_kernel_work_group_cap.patch against the new pin")
+             "patches/litert_kernel_work_group_cap.patch and "
+             "patches/litert_compiled_model_work_group_retry.patch against the new pin")
 def block(name):
     anchor = '    name = "' + name + '",\n'
     if c.count(anchor) != 1:
@@ -1426,6 +1522,7 @@ else:
     print("  SKIP: section 34: ml_drift archive already queues its patch")
 # Post-check: each entry inside its own archive's block.
 for name, entry in (('litert', '"//:flutter_gemma_litert_kernel_work_group_cap.patch"'),
+                    ('litert', '"//:flutter_gemma_litert_compiled_model_work_group_retry.patch"'),
                     ('ml_drift', md_patch)):
     start, end = block(name)
     if entry not in c[start:end]:
@@ -1443,7 +1540,7 @@ else
   echo "  ERROR: $WG_RETRY_PATCH does not apply to this LiteRT-LM revision" >&2
   exit 1
 fi
-if ! grep -q 'flutter_edge_ai_kernel_work_group_cap()' "$DIR/c/engine.cc"; then
+if ! grep -q 'flutter_edge_ai_kernel_work_group_caps_text()' "$DIR/c/engine.cc"; then
   echo "  ERROR: section 34: litert_lm_engine_create has no work-group retry" >&2
   exit 1
 fi

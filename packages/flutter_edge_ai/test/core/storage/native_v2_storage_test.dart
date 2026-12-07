@@ -6,6 +6,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -202,5 +203,39 @@ void main() {
     await other.exitCode;
     await v2.recover();
     expect(stray.existsSync(), isFalse);
+  });
+
+  test('on Windows a spec whose longest v2 path with .part reaches 260 '
+      'characters stays on the 2.8 path', () async {
+    NativeV2Storage onWindows(String rootPath) => NativeV2Storage(
+      store: store,
+      legacy: legacy,
+      lane: LifecycleLane(),
+      fetch: (source, part, {cancelToken, onProgress}) =>
+          throw UnimplementedError(),
+      openRoot: () async => rootPath,
+      replay: () async => true,
+      partIsHeld: (_) async => false,
+      platform: TargetPlatform.windows,
+    );
+    // <root>\installs\<16 hex>\<name>.part: 9 + 1 + 16 + 1 + 5 around.
+    const root = r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\app';
+    String name(int length) => '${'n' * (length - 5)}.task';
+    final fits = 259 - (root.length + 1 + 8 + 1 + 16 + 1 + 5);
+    expect(
+      await onWindows(root).draftFor(llm('https://a.example/${name(fits)}')),
+      isNotNull,
+    );
+    expect(
+      await onWindows(
+        root,
+      ).draftFor(llm('https://a.example/${name(fits + 1)}')),
+      isNull,
+    );
+    // Elsewhere the length is not checked.
+    expect(
+      await v2.draftFor(llm('https://a.example/${name(fits + 1)}')),
+      isNotNull,
+    );
   });
 }

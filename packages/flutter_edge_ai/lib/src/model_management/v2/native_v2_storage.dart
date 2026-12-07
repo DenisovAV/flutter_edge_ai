@@ -4,6 +4,8 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show TargetPlatform;
+
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
@@ -16,7 +18,7 @@ import 'package:flutter_edge_ai/src/model_management/v2/replacement.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_install.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_recovery.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
-    show excludeFromBackup, v2FilePath;
+    show excludeFromBackup, hostPlatform, v2FilePath;
 import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
 import 'package:path/path.dart' as p;
@@ -31,7 +33,9 @@ final class NativeV2Storage implements V2Storage {
     required Future<String> Function() openRoot,
     required Future<bool> Function() replay,
     required Future<bool?> Function(String partPath) partIsHeld,
-  }) : _store = store,
+    TargetPlatform? platform,
+  }) : _platform = platform ?? hostPlatform(),
+       _store = store,
        _legacy = legacy,
        _lane = lane,
        _fetch = fetch,
@@ -39,6 +43,7 @@ final class NativeV2Storage implements V2Storage {
        _replay = replay,
        _partIsHeld = partIsHeld;
 
+  final TargetPlatform _platform;
   final InstallStateStore _store;
   final ModelRepository _legacy;
   final LifecycleLane _lane;
@@ -89,6 +94,19 @@ final class NativeV2Storage implements V2Storage {
     if (classifyManifest(probe.installationId, probe.encode())
         is! OwnManifest) {
       return null;
+    }
+    // Windows: a path the native loaders may not open (MAX_PATH).
+    if (_platform == TargetPlatform.windows) {
+      final root = await _rootPath();
+      for (final file in draft.files) {
+        final path = v2FilePath(
+          root,
+          draft.digest,
+          file.path,
+          context: p.windows,
+        );
+        if ('$path.part'.length >= 260) return null;
+      }
     }
     for (final file in draft.files) {
       // A name the recovery would take for a part.

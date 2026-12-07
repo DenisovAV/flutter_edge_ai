@@ -268,20 +268,25 @@ upload.
 1. Run `any-native.yml` on the release commit. `release-layout` passes (with
    no pins it only notes them) and uploads `any-shim-release-layout`: all
    archives, the checksums and the manifest, verified, the `linux_x86_64`
-   library's own ABI, version and any-sync-sdk checked. Pin the hook's `_checksums` from
-   that artifact's checksums file, in a commit kept local until step 3. The
-   Apple and Windows bytes depend on the runner image (Xcode SDK, MinGW), and
-   the Linux ones on its gcc, so upload that run's artifact, not a later
+   library's own ABI, version and modules checked and every library's Go
+   build info read. Pin the hook's `_checksums` from that artifact's
+   checksums file, in a commit kept local until step 3. The Apple and
+   Windows bytes depend on the runner image (Xcode SDK, MinGW), and the
+   Linux ones on its gcc, so upload that run's artifact, not a later
    rebuild.
    To replace a tag's assets (step 2), the hook still pins the old bytes
-   under the same version, so `release-layout` fails and uploads nothing:
-   take that run's seven `any-shim-<target>` artifacts, copy their archives
-   into one directory, run `release.py manifest <dir> <version>`, and pin
-   from the checksums it writes. Then push the pin commit and wait for its
-   `release-layout` run to pass (it rebuilds every target and compares the
-   pins): for a replacement that proof comes before the upload, since the
-   branch builds fail the checksum either way until the upload.
-2. Before the upload, on macOS arm64 with a native arm64 Python, run
+   under the same version, so the first run's `release-layout` fails and
+   uploads nothing: take its seven `any-shim-<target>` artifacts, copy their
+   archives into one directory, run `release.py manifest <dir> <version>`,
+   and pin from the checksums it writes. Then push the pin commit: its run
+   rebuilds every target, compares the pins and, when they match, uploads
+   `any-shim-release-layout`. That run is the release run for a replacement:
+   its artifact is uploaded and its head is the release commit, so the proof
+   comes before the upload. From the pin push until the upload, builds of
+   the branch fail the checksum (CHECKSUM MISMATCH: the pins are ahead of the
+   assets, nothing was tampered with).
+2. Before the upload, on macOS arm64 with a native arm64 Python and Go on
+   PATH (a release verify without go fails), run
    `release.py verify <dir> <version> --hook <pins> --require-pins` from the
    pin commit's tree (its `release.py` carries the checks; `shim.go` and
    `go.mod` there are the release's), where `<pins>` is that commit's hook
@@ -290,7 +295,8 @@ upload.
    (a hook that pins nothing fails), loads the macOS library and checks the
    ABI, version and modules it reports (a release verify that loads no
    library fails), reads every library's Go build info (`go version -m`:
-   go.mod's any-sync-sdk, no replaced module), and checks every target's
+   every reported module at go.mod's version, no replaced module), and
+   checks every target's
    layout and exports. The release commit is the head of the
    `any-native.yml` run whose artifacts are uploaded
    (`gh run view <run> --json headSha`). The release notes name that run,
@@ -302,7 +308,9 @@ upload.
    --verify-tag --notes-file <notes> <dir>/*`; never `--clobber`.
    The one exception is a tag no published package's hook pins yet (check
    every published version's `_bundleVersion`), with the maintainer's
-   approval, its three parts done back to back: the nine assets are replaced
+   approval, its three parts done back to back (first check that
+   `gh release view native-any-v<version> --json assets` lists exactly the
+   nine names, since `--clobber` deletes nothing else): the nine assets are replaced
    together with `gh release upload native-any-v<version> <dir>/* --clobber`
    (until the last one is up, the hook refuses a mixed set by checksum), the
    release notes are rewritten as above (`gh release edit

@@ -27,11 +27,13 @@
       plain any-sync-sdk version go.mod requires, go.mod has no replace,
       and abiVersion = the header's ANY_SHIM_ABI_VERSION; the manifest
       records the ABI. Every library's Go build info (`go version -m`, any
-      host, when go is on PATH) must name that any-sync-sdk and no replaced
-      module. The library of the host's target (macOS arm64, Linux
+      host) must name the three modules at go.mod's versions and no
+      replaced module; a release verify (not --dev or --partial) without go
+      on PATH fails. The library of the host's target (macOS arm64, Linux
       x86_64/arm64, Windows x86_64, with a native Python) is also loaded and
-      must report that ABI, <version>, go.mod's any-sync-sdk and no replaced
-      module: the other targets' own ABI is not checked here, and each is
+      must report that ABI, <version> and its three modules (any-sync-sdk,
+      any-sync, any-store/v2) at go.mod's versions, unreplaced: the other
+      targets' own ABI is not checked here, and each is
       named; a release verify (not --dev or --partial) that loads no library
       fails. With --hook pins that differ, nothing is loaded. --dev (CI
       between releases) checks a -dev tree's layout under its own -dev

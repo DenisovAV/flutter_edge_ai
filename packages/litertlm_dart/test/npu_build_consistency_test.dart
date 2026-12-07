@@ -170,6 +170,14 @@ void main() {
       final reason = npuNotBundledReason(vendor);
       if (define == null) {
         expect(reason, isNot(contains('user_defines')), reason: vendor.name);
+      } else if (vendor == NpuStack.nvidiaTensorRtRtx) {
+        // This pre-release's hook refuses the define (licence review): the
+        // refusal names it without advising it.
+        expect(
+          reason,
+          allOf(contains('refuses $define'), isNot(contains('$define: true'))),
+          reason: vendor.name,
+        );
       } else {
         expect(reason, contains('$define: true'), reason: vendor.name);
       }

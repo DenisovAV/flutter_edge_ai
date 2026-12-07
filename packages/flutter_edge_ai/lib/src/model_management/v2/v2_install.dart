@@ -237,8 +237,9 @@ final class V2Install {
     // written; a part whose transfer finished is kept for the next install
     // ([_finished]).
     final written = <String>[];
+    final fetched = <DraftFile, FetchedFile>{};
+    final InstallationManifest manifest;
     try {
-      final fetched = <DraftFile, FetchedFile>{};
       for (final (i, file) in draft.files.indexed) {
         if (!plan.toWrite.contains(file)) continue;
         final part = '${finalPathOf(draft, file)}.part';
@@ -264,7 +265,7 @@ final class V2Install {
       }
       // A transfer that ended as the install was cancelled is not published.
       cancelToken?.throwIfCancelled();
-      final manifest = await _lane.run(
+      manifest = await _lane.run(
         () => _publish(
           draft,
           plan,
@@ -273,16 +274,17 @@ final class V2Install {
           renamed: written,
         ),
       );
-      for (final file in fetched.values) {
-        await file.recorded();
-      }
-      return manifest;
     } on Object {
       for (final path in written.reversed) {
         if (!_finished.containsKey(path)) await _deleteIfThere(path);
       }
       rethrow;
     }
+    // Published: nothing after this point is rolled back.
+    for (final file in fetched.values) {
+      await file.recorded();
+    }
+    return manifest;
   }
 
   Future<_Plan> _plan(
@@ -410,13 +412,18 @@ final class V2Install {
       }
       sizes[file.path] = size!;
     }
+    // Before the renames: a failure leaves only parts, kept for the next
+    // install.
+    await _excludeFromBackup(directoryOf(draft));
     for (final file in plan.toWrite) {
       final target = finalPathOf(draft, file);
+      // A file the stored manifest names is replaced, never deleted: a
+      // failure after this leaves bytes of the size this install checked.
+      final existed = await File(target).exists();
       await File('$target.part').rename(target);
       _finished.remove('$target.part'); // published: nothing to reuse
-      renamed.add(target);
+      if (!existed) renamed.add(target);
     }
-    await _excludeFromBackup(directoryOf(draft));
     final manifest = draft.manifest(
       sizes: sizes,
       installedAt: _now(),

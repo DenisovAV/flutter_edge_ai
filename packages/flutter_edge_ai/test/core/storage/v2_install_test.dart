@@ -31,6 +31,7 @@ void main() {
   late _Fetch fetch;
   late V2Install installer;
   late List<String> flagged;
+  late bool flagFails;
 
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('fea_v2_install_');
@@ -38,12 +39,16 @@ void main() {
     lane = LifecycleLane();
     fetch = _Fetch(store);
     flagged = [];
+    flagFails = false;
     installer = V2Install(
       store: store,
       root: temp.path,
       lane: lane,
       fetch: fetch.call,
-      excludeFromBackup: (dir) async => flagged.add(dir),
+      excludeFromBackup: (dir) async {
+        if (flagFails) throw StateError('flag refused');
+        flagged.add(dir);
+      },
       now: () => DateTime.utc(2026, 12, 7),
     );
   });
@@ -330,6 +335,51 @@ void main() {
       ),
     );
     expect(fetch.parts, isEmpty);
+  });
+
+  group('nothing published is deleted', () {
+    test(
+      'when a held completion fails to be used up after the manifest',
+      () async {
+        fetch.recordedFails = true;
+        await expectLater(installer.install(embedder), throwsA(anything));
+        expect(await manifestOf(embedder), isNotNull);
+        expect(File(finalOf(embedder, 'emb.tflite')).existsSync(), isTrue);
+        expect(File(finalOf(embedder, 'emb__t.model')).existsSync(), isTrue);
+      },
+    );
+
+    test('when the backup flag fails: nothing is renamed, and the finished '
+        'parts stay for the next install', () async {
+      flagFails = true;
+      await expectLater(installer.install(embedder), throwsStateError);
+      expect(await manifestOf(embedder), isNull);
+      expect(filesUnder(dirOf(embedder))..sort(), [
+        'emb.tflite.part',
+        'emb__t.model.part',
+      ]);
+      flagFails = false;
+      fetch.parts.clear();
+      await installer.install(embedder);
+      expect(fetch.parts, isEmpty, reason: 'both parts reused');
+    });
+
+    test('when a repair\'s manifest write fails, the file it renamed over '
+        'one the stored manifest names stays', () async {
+      await installer.install(embedder);
+      File(finalOf(embedder, 'emb.tflite')).writeAsBytesSync(Uint8List(5));
+      store.failing = 'inst_${embedder.installationId}';
+      await expectLater(
+        installer.install(embedder),
+        throwsA(isA<InstallStateWriteException>()),
+      );
+      // The repaired bytes, of the size the stored manifest names.
+      expect(File(finalOf(embedder, 'emb.tflite')).lengthSync(), 1000);
+      store.failing = null;
+      fetch.parts.clear();
+      expect((await installer.install(embedder)).rev, 1);
+      expect(fetch.parts, isEmpty);
+    });
   });
 
   test('a manifest write that fails deletes the files this attempt '
@@ -673,6 +723,7 @@ final class _Fetch {
   };
   String? failing;
   bool ignoresCancel = false;
+  bool recordedFails = false;
   Future<void>? waitFor;
   void Function(String part)? onFetch;
 
@@ -699,6 +750,12 @@ final class _Fetch {
     if (!ignoresCancel) cancelToken?.throwIfCancelled();
     if (key == failing) throw const HttpException('refused');
     onProgress?.call(100);
-    return FetchedFile(size, recorded: () async => log.add('recorded $part'));
+    return FetchedFile(
+      size,
+      recorded: () async {
+        if (recordedFails) throw StateError('consume failed');
+        log.add('recorded $part');
+      },
+    );
   }
 }

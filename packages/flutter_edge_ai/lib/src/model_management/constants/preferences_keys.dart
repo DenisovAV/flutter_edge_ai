@@ -151,6 +151,11 @@ class PreferencesKeys {
   /// bundle filenames on restore, so only name + type need persisting.
   static const String activeTtsModelType = 'active_tts_model_type';
 
+  /// In the inference, STT and TTS identities: the install storage v2
+  /// installation the active model's files are restored from, and only from
+  /// (2.9). Absent for a model the 2.8 path installed; 2.8 ignores it.
+  static const String activeInstallationId = 'active_installation_id';
+
   // ============================================================================
   // One-key active identities. Each holds the per-field keys above as one JSON
   // object, written in one call, so a crash mid-write can no longer leave one

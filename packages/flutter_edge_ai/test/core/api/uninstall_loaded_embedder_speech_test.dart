@@ -22,6 +22,8 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_pass.dart';
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
@@ -661,6 +663,119 @@ void main() {
         expect(await installedPath('same.tflite'), embModel);
         expect(File(embModel).existsSync(), isTrue);
         expect(await repository.loadModel('same__emb_tok.json'), isNotNull);
+      });
+
+      /// Every file of the active [spec] is there.
+      Future<bool> loadable(ModelSpec? spec) async {
+        if (spec == null) return false;
+        final paths = await FlutterEdgeAiPlugin.instance.modelManager
+            .getModelFilePaths(spec);
+        return paths != null &&
+            paths.values.every((path) => File(path).existsSync());
+      }
+
+      Future<void> installSameUrlStt() => FlutterEdgeAi.installStt()
+          .modelFromNetwork('https://example.com/b89/same.tflite')
+          .tokenizerFromNetwork('https://example.com/b89/stt_tok.json')
+          .ofType(SttModelType.moonshine)
+          .install();
+      Future<void> installSameUrlEmbedder() => FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://example.com/b89/same.tflite')
+          .tokenizerFromNetwork('https://example.com/b89/emb_tok.json')
+          .install();
+
+      test('restore by installation: an active speech model restored after a '
+          'restart reads its own files, so uninstalling an embedder of the '
+          'same URL installed later leaves it loadable', () async {
+        await installSameUrlStt();
+        await installSameUrlEmbedder();
+
+        await restart();
+        await FlutterEdgeAi.uninstallEmbedder();
+
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        expect(await loadable(manager.activeSttModel), isTrue);
+      });
+
+      test('restore by installation: an active embedder restored after a '
+          'restart reads its own files, so uninstalling a speech model of '
+          'the same URL installed later leaves it loadable', () async {
+        await installSameUrlEmbedder();
+        await installSameUrlStt();
+
+        await restart();
+        await FlutterEdgeAi.uninstallStt();
+
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        expect(await loadable(manager.activeEmbeddingModel), isTrue);
+      });
+
+      test('restore by installation: an active inference model restored '
+          'after a restart reads its own file, so uninstalling an embedder of '
+          'the same URL installed later leaves it loadable', () async {
+        await FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromNetwork('https://example.com/b89/same.tflite').install();
+        await installSameUrlEmbedder();
+
+        await restart();
+        await FlutterEdgeAi.uninstallEmbedder();
+
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        expect(await loadable(manager.activeInferenceModel), isTrue);
+      });
+
+      test('restore by installation: an active TTS model is restored from its '
+          'installation', () async {
+        await _installTts();
+
+        await restart();
+
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        expect(await loadable(manager.activeTtsModel), isTrue);
+      });
+
+      test(
+        'restore by installation: an active model whose installation is '
+        'gone is not restored from another model\'s file of its name',
+        () async {
+          await FlutterEdgeAi.installModel(
+            modelType: ModelType.gemmaIt,
+          ).fromNetwork('https://example.com/b89/same.tflite').install();
+          final llmFile = await installedPath('same.tflite');
+          await installSameUrlEmbedder();
+          await FlutterEdgeAi.clearActiveEmbeddingIdentity();
+          // Gone behind the app's back: the start check drops it.
+          File(llmFile).deleteSync();
+
+          await restart();
+
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          expect(manager.activeInferenceModel, isNull);
+        },
+      );
+
+      test('an identity with no installation (a 2.8 one) is not restored '
+          'from a file of an install storage v2 installation', () async {
+        await installSameUrlEmbedder();
+        await FlutterEdgeAi.clearActiveEmbeddingIdentity();
+        await ActiveIdentityStore.write(
+          await SharedPreferences.getInstance(),
+          ActiveIdentityKind.inference,
+          {
+            PreferencesKeys.activeInferenceModelType: ModelType.gemmaIt.name,
+            PreferencesKeys.activeInferenceFileType: ModelFileType.task.name,
+            PreferencesKeys.activeInferenceFilename: 'same.tflite',
+            PreferencesKeys.activeInferenceSource: ModelSource.network(
+              'https://example.com/b89/same.tflite',
+            ).encode(),
+          },
+        );
+
+        await restart();
+
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        expect(manager.activeInferenceModel, isNull);
       });
 
       test('two uninstalls of one embedder at once leave a speech model of '

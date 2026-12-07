@@ -131,6 +131,13 @@ final class NativeV2Storage implements V2Storage {
     } on ArgumentError {
       return null;
     }
+    return filesOfInstallation(installationId);
+  }
+
+  @override
+  Future<Map<String, String>?> filesOfInstallation(
+    String installationId,
+  ) async {
     final stored = await ManifestStore(_store).read(installationId);
     if (stored is! OwnManifest ||
         stored.manifest.state != InstallationState.installed) {
@@ -143,6 +150,10 @@ final class NativeV2Storage implements V2Storage {
         f.path: v2FilePath(root, digest, f.path),
     };
   }
+
+  @override
+  Future<String?> installationOf(ModelSpec spec) async =>
+      (await _ownManifestOf(spec, ManifestStore(_store)))?.installationId;
 
   @override
   Future<Map<String, int>> readyFiles(

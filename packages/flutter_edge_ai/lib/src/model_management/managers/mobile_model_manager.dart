@@ -266,6 +266,7 @@ class MobileModelManager extends ModelFileManager
     final modelTypeName = identity?[PreferencesKeys.activeInferenceModelType];
     final fileTypeName = identity?[PreferencesKeys.activeInferenceFileType];
     final filename = identity?[PreferencesKeys.activeInferenceFilename];
+    final installationId = identity?[PreferencesKeys.activeInstallationId];
 
     if (modelTypeName == null || fileTypeName == null || filename == null) {
       return;
@@ -304,11 +305,16 @@ class MobileModelManager extends ModelFileManager
     // single-file path below) would re-derive a BARE leaf filename, missing the
     // subpath repo key, and `isModelInstalled` would be false every launch.
     if (fileType == ModelFileType.onnx && filename.contains('/')) {
-      await _restoreActiveInferenceDirectory(filename, modelType, fileType);
+      await _restoreActiveInferenceDirectory(
+        filename,
+        modelType,
+        fileType,
+        installationId,
+      );
       return;
     }
 
-    final filePath = await _installedFileLocation(filename);
+    final filePath = await _activeFileLocation(filename, installationId);
     if (filePath == null) {
       restoreNotice(
         '[ModelManager] active model restore: $filename is not installed or '
@@ -323,7 +329,7 @@ class MobileModelManager extends ModelFileManager
     final loraFilename = identity?[PreferencesKeys.activeInferenceLoraFilename];
     String? loraPath;
     if (loraFilename != null) {
-      loraPath = await _installedFileLocation(loraFilename);
+      loraPath = await _activeFileLocation(loraFilename, installationId);
       if (loraPath == null) {
         restoreNotice(
           '[ModelManager] active model restore: the LoRA of $filename '
@@ -366,12 +372,35 @@ class MobileModelManager extends ModelFileManager
       filename,
     );
     if (record == null) return null;
+    // An identity that names no installation (2.8's, or a model the 2.8 path
+    // installed) names 2.8 files: one of an install storage v2 installation
+    // is another model's.
+    if (record.v2Path != null) return null;
     final location = await restoredFileLocation(record);
     return location != null &&
             await ServiceRegistry.instance.fileSystemService.fileExists(
               location,
             )
         ? location
+        : null;
+  }
+
+  /// Where the active model's file [name] is: in its installation
+  /// [installationId] when its identity names one, and only there (null when
+  /// that installation, or the file, is gone: never another model's file of
+  /// the name); else by its record ([_installedFileLocation]).
+  Future<String?> _activeFileLocation(
+    String name,
+    String? installationId,
+  ) async {
+    if (installationId == null) return _installedFileLocation(name);
+    final files = await ServiceRegistry.instance.v2Storage?.filesOfInstallation(
+      installationId,
+    );
+    final path = files?[name];
+    return path != null &&
+            await ServiceRegistry.instance.fileSystemService.fileExists(path)
+        ? path
         : null;
   }
 
@@ -385,6 +414,7 @@ class MobileModelManager extends ModelFileManager
     String primaryFilename,
     ModelType modelType,
     ModelFileType fileType,
+    String? installationId,
   ) async {
     final slash = primaryFilename.indexOf('/');
     final modelId = primaryFilename.substring(0, slash);
@@ -402,10 +432,13 @@ class MobileModelManager extends ModelFileManager
       return;
     }
 
-    // Every member must be physically present, or the model cannot load.
+    // Every member must be physically present, or the model cannot load:
+    // in the model's own installation when its identity names one.
     for (final m in members) {
-      final p = await ModelFileSystemManager.getModelFilePath(m.id);
-      if (!File(p).existsSync()) {
+      final p = installationId == null
+          ? await ModelFileSystemManager.getModelFilePath(m.id)
+          : await _activeFileLocation(m.id, installationId);
+      if (p == null || !File(p).existsSync()) {
         restoreNotice(
           '[ModelManager] active directory model restore: missing file $p '
           '— skipping',
@@ -555,12 +588,16 @@ class MobileModelManager extends ModelFileManager
         // being there does not mean the embedder still is; its records do.
         // A record with no tokenizer file (schema v2, a container; schema v3,
         // a file its backend reads without one) has no tokenizer file to find.
-        final modelPath = await _installedFileLocation(record.modelFilename!);
+        final modelPath = await _activeFileLocation(
+          record.modelFilename!,
+          record.installationId,
+        );
         if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
         String? tokenizerPath;
         if (!record.isSelfContained) {
-          tokenizerPath = await _installedFileLocation(
+          tokenizerPath = await _activeFileLocation(
             record.tokenizerFilename!,
+            record.installationId,
           );
           if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) {
             return;
@@ -713,6 +750,7 @@ class MobileModelManager extends ModelFileManager
     final tokenizerFilename =
         identity?[PreferencesKeys.activeSttTokenizerFilename];
     final sttModelTypeName = identity?[PreferencesKeys.activeSttModelType];
+    final installationId = identity?[PreferencesKeys.activeInstallationId];
 
     if (modelFilename == null ||
         tokenizerFilename == null ||
@@ -755,8 +793,11 @@ class MobileModelManager extends ModelFileManager
         await ServiceRegistry.instance.modelRepository.isInstalled(namespaced)
         ? namespaced
         : tokenizerFilename;
-    final modelPath = await _installedFileLocation(modelFilename);
-    final tokenizerPath = await _installedFileLocation(tokenizerName);
+    final modelPath = await _activeFileLocation(modelFilename, installationId);
+    final tokenizerPath = await _activeFileLocation(
+      tokenizerName,
+      installationId,
+    );
     if (modelPath == null || tokenizerPath == null) {
       restoreNotice(
         '[ModelManager] active STT restore: $modelFilename or $tokenizerName '
@@ -789,6 +830,7 @@ class MobileModelManager extends ModelFileManager
     final identity = ActiveIdentityStore.read(prefs, ActiveIdentityKind.tts);
     final name = identity?[PreferencesKeys.activeTtsName];
     final typeName = identity?[PreferencesKeys.activeTtsModelType];
+    final installationId = identity?[PreferencesKeys.activeInstallationId];
     if (name == null || typeName == null) return;
 
     final TtsModelType ttsModelType;
@@ -809,17 +851,23 @@ class MobileModelManager extends ModelFileManager
       final String? p;
       try {
         // No record, not installed — whatever is left at its path.
-        final record = await repository.loadModel(namespacedFn);
-        // An install storage v2 file is where its record says.
-        p =
-            record?.v2Path ??
-            switch (record?.source) {
-              null => null,
-              FileSource(:final path) => await appFileLocationNow(path),
-              BundledSource(:final resourceName) =>
-                await fs.getBundledResourcePath(resourceName),
-              _ => await fs.getReadTargetPath(namespacedFn),
-            };
+        final record = installationId == null
+            ? await repository.loadModel(namespacedFn)
+            : null;
+        p = installationId != null
+            // In its own installation, and only there.
+            ? await _activeFileLocation(namespacedFn, installationId)
+            // An identity naming no installation names 2.8 files: an install
+            // storage v2 file of the name is another model's.
+            : record?.v2Path != null
+            ? null
+            : switch (record?.source) {
+                null => null,
+                FileSource(:final path) => await appFileLocationNow(path),
+                BundledSource(:final resourceName) =>
+                  await fs.getBundledResourcePath(resourceName),
+                _ => await fs.getReadTargetPath(namespacedFn),
+              };
       } catch (e) {
         restoreNotice(
           '[ModelManager] active TTS restore: cannot resolve $namespacedFn ($e) — skipping',
@@ -1697,7 +1745,9 @@ class MobileModelManager extends ModelFileManager
 
   @visibleForTesting
   Future<void> setActiveEmbeddingModel(EmbeddingModelSpec spec) async {
-    final mutation = _enqueueActiveEmbeddingIdentity(spec);
+    final installationId = await ServiceRegistry.instance.v2Storage
+        ?.installationOf(spec);
+    final mutation = _enqueueActiveEmbeddingIdentity(spec, installationId);
     final committed = await mutation.committed;
     if (committed) {
       _activeEmbeddingModel = spec;
@@ -1739,8 +1789,11 @@ class MobileModelManager extends ModelFileManager
       final lora = spec.files
           .where((f) => f.prefsKey == PreferencesKeys.installedLoraFileName)
           .firstOrNull;
+      final installationId = await ServiceRegistry.instance.v2Storage
+          ?.installationOf(spec);
       final prefs = await SharedPreferences.getInstance();
       await ActiveIdentityStore.write(prefs, ActiveIdentityKind.inference, {
+        PreferencesKeys.activeInstallationId: ?installationId,
         PreferencesKeys.activeInferenceModelType: spec.modelType.name,
         PreferencesKeys.activeInferenceFileType: spec.fileType.name,
         PreferencesKeys.activeInferenceFilename: filename,
@@ -1758,8 +1811,12 @@ class MobileModelManager extends ModelFileManager
 
   ActiveEmbeddingIdentityMutation _enqueueActiveEmbeddingIdentity(
     EmbeddingModelSpec spec,
+    String? installationId,
   ) => _activeEmbeddingIdentityCoordinator.enqueueOrThrow(
-    ActiveEmbeddingIdentityRecord.fromSpec(spec),
+    ActiveEmbeddingIdentityRecord.fromSpec(
+      spec,
+      installationId: installationId,
+    ),
   );
 
   Future<void> _persistActiveSttIdentity(SttModelSpec spec) async {
@@ -1770,8 +1827,11 @@ class MobileModelManager extends ModelFileManager
       final tokenizerFile = spec.files.firstWhere(
         (f) => f.prefsKey == PreferencesKeys.sttTokenizerFile,
       );
+      final installationId = await ServiceRegistry.instance.v2Storage
+          ?.installationOf(spec);
       final prefs = await SharedPreferences.getInstance();
       await ActiveIdentityStore.write(prefs, ActiveIdentityKind.stt, {
+        PreferencesKeys.activeInstallationId: ?installationId,
         PreferencesKeys.activeSttFilename: modelFile.filename,
         PreferencesKeys.activeSttTokenizerFilename: tokenizerFile.filename,
         PreferencesKeys.activeSttModelType: spec.sttModelType.name,
@@ -1786,8 +1846,11 @@ class MobileModelManager extends ModelFileManager
 
   Future<void> _persistActiveTtsIdentity(TtsModelSpec spec) async {
     try {
+      final installationId = await ServiceRegistry.instance.v2Storage
+          ?.installationOf(spec);
       final prefs = await SharedPreferences.getInstance();
       await ActiveIdentityStore.write(prefs, ActiveIdentityKind.tts, {
+        PreferencesKeys.activeInstallationId: ?installationId,
         PreferencesKeys.activeTtsName: spec.name,
         PreferencesKeys.activeTtsModelType: spec.ttsModelType.name,
       });

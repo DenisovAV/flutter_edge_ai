@@ -58,9 +58,15 @@ final class ActiveEmbeddingIdentityRecord {
     this.tokenizerFilename,
     this.modelFilenameExplicit,
     this.tokenizerFilenameExplicit,
+    this.installationId,
   });
 
-  factory ActiveEmbeddingIdentityRecord.fromSpec(EmbeddingModelSpec spec) {
+  /// [installationId]: the install storage v2 installation the files are
+  /// restored from, and only from; null for a model the 2.8 path installed.
+  factory ActiveEmbeddingIdentityRecord.fromSpec(
+    EmbeddingModelSpec spec, {
+    String? installationId,
+  }) {
     final files = spec.files;
     final tokenizerSource = spec.tokenizerSource;
     if (tokenizerSource == null) {
@@ -73,6 +79,7 @@ final class ActiveEmbeddingIdentityRecord {
         modelSource: spec.modelSource.encode(),
         modelFilename: files[0].filename,
         modelFilenameExplicit: spec.modelFilename != null,
+        installationId: installationId,
       );
     }
     return ActiveEmbeddingIdentityRecord._(
@@ -85,6 +92,7 @@ final class ActiveEmbeddingIdentityRecord {
       tokenizerFilename: files[1].filename,
       modelFilenameExplicit: spec.modelFilename != null,
       tokenizerFilenameExplicit: spec.tokenizerFilename != null,
+      installationId: installationId,
     );
   }
 
@@ -107,6 +115,11 @@ final class ActiveEmbeddingIdentityRecord {
   /// Null in a self-contained (v2, v3) record.
   final bool? tokenizerFilenameExplicit;
 
+  /// The install storage v2 installation the files are restored from, and
+  /// only from (2.9); null for a model the 2.8 path installed. An optional
+  /// field of every schema, which 2.8 ignores.
+  final String? installationId;
+
   /// Whether this record names a model with no tokenizer file (schema v2 or
   /// v3).
   bool get isSelfContained =>
@@ -121,6 +134,7 @@ final class ActiveEmbeddingIdentityRecord {
       'modelSource': modelSource,
       'modelFilename': modelFilename,
       'modelFilenameExplicit': modelFilenameExplicit,
+      'installationId': ?installationId,
     } else if (active) ...{
       'name': name,
       'modelSource': modelSource,
@@ -129,6 +143,7 @@ final class ActiveEmbeddingIdentityRecord {
       'tokenizerFilename': tokenizerFilename,
       'modelFilenameExplicit': modelFilenameExplicit,
       'tokenizerFilenameExplicit': tokenizerFilenameExplicit,
+      'installationId': ?installationId,
     },
   });
 
@@ -239,6 +254,7 @@ final class ActiveEmbeddingIdentityRecord {
           tokenizerFilename: tokenizerFilename,
           modelFilenameExplicit: modelFilenameExplicit,
           tokenizerFilenameExplicit: tokenizerFilenameExplicit,
+          installationId: _installationIdOf(value),
         ),
         rejection: null,
       );
@@ -323,6 +339,7 @@ final class ActiveEmbeddingIdentityRecord {
         modelSource: modelSource,
         modelFilename: modelFilename,
         modelFilenameExplicit: modelFilenameExplicit,
+        installationId: _installationIdOf(value),
       ),
       rejection: null,
     );
@@ -662,3 +679,11 @@ final class ActiveEmbeddingIdentityCoordinator {
   Future<bool> replace(ActiveEmbeddingIdentityRecord record) =>
       enqueueOrThrow(record).committed;
 }
+
+/// The optional `installationId` of a decoded record: a string, or none (a
+/// record 2.8 wrote, or a model the 2.8 path installed).
+String? _installationIdOf(Map<String, dynamic> value) =>
+    switch (value['installationId']) {
+      final String id when id.isNotEmpty => id,
+      _ => null,
+    };

@@ -3,7 +3,7 @@
  "packages": {
   "flutter_edge_ai": "2.8.0",
   "flutter_edge_ai_litertlm": "1.23.1",
-  "flutter_edge_ai_speech": "0.7.1"
+  "flutter_edge_ai_speech": "0.7.2"
  },
  "native_release": "native-v0.20.1-a",
  "hosts": [

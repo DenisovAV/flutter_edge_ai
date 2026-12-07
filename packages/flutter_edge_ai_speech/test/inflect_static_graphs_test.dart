@@ -42,7 +42,10 @@ const _profile = InflectProfile();
 
 Map<String, String>? _bundle() {
   final dir = Platform.environment['INFLECT_BUNDLE_DIR'];
-  if (dir == null || !Directory(dir).existsSync()) return null;
+  if (dir == null) return null;
+  if (!Directory(dir).existsSync()) {
+    throw StateError('INFLECT_BUNDLE_DIR=$dir does not exist');
+  }
   return {
     for (final f in Directory(dir).listSync().whereType<File>())
       f.uri.pathSegments.last: f.path,

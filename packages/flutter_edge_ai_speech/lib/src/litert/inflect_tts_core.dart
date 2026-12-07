@@ -255,6 +255,12 @@ class InflectTtsCore {
             ]);
             staticEncoders[key] = graph;
           }
+          if (length.outputPerStep != _hop) {
+            throw StateError(
+              '$decoderFile emits ${length.outputPerStep} samples per frame, '
+              'the core counts $_hop',
+            );
+          }
           decoder = compile(decoderFile);
           checkInputShapes(bindings, decoder.compiledModel, decoderFile, [
             [1, length.length, 128],
@@ -503,17 +509,21 @@ class InflectTtsCore {
       Float32List.sublistView(out[2], 0, n),
     ];
     // On the fixed-length set (the GPU's) a NaN or an infinity is the
-    // accelerator's, not the text's: refused rather than clamped to a
-    // duration or mapped to silence below, which hides it. So is a finite
-    // log-duration or log-scale whose exp() overflows a double: synthesize
-    // would clamp the first and turn the second into an infinite z_p. (A
-    // log-scale whose exp() overflows only float32 is refused by the
-    // decoder's check instead.)
+    // accelerator's, not the text's, and so is a duration or a scale that
+    // synthesize would clamp, truncate or turn into an infinite z_p: refused
+    // here rather than hidden in the audio. The CPU's pair keeps the old
+    // clamp-and-silence handling below.
     for (final values in kept) {
       encoder.checkFinite(values);
     }
-    encoder.checkFinite([for (final l in kept[2]) math.exp(l)]);
-    encoder.checkFinite([for (final l in kept[1]) math.exp(l)]);
+    checkInflectEncoderOutput(
+      kept[2],
+      kept[1],
+      graph: encoder.name,
+      backend: acceleratorName(encoder.accelerator),
+      maxFramesPerPhoneme: _maxFramesPerPhoneme,
+      maxTotalFrames: _maxTotalFrames,
+    );
     return kept;
   }
 

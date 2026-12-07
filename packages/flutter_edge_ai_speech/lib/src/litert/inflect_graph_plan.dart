@@ -8,6 +8,8 @@
 // made before the static set existed has only the first pair: it keeps
 // running on the CPU, and a GPU request for it is refused, naming the files.
 
+import 'dart:math' as math;
+
 import '../model/tts_model_profile.dart';
 import 'fixed_length.dart';
 
@@ -165,4 +167,50 @@ List<List<int>> inflectEncodeWithin(
     ...inflectEncodeWithin(words.take(half).join(' '), encode, limit: limit),
     ...inflectEncodeWithin(words.skip(half).join(' '), encode, limit: limit),
   ];
+}
+
+/// The largest noise scale `exp(logs_p)` whose `z_p` term stays finite in
+/// float32 (max 3.4e38) with the noise draws and the 0.667 factor of
+/// `InflectTtsCore.synthesize`, with a wide margin.
+const double _maxInflectNoiseScale = 1e36;
+
+/// Throws [StateError] naming [graph] and [backend] when the fixed-length
+/// encoder's log-durations [logw] or log-scales [logsP] are not usable: a
+/// duration of more than [maxFramesPerPhoneme] frames, a clause of more than
+/// [maxTotalFrames] frames, or a scale whose noise term overflows float32.
+/// On the CPU's pair `InflectTtsCore.synthesize` clamps and truncates such
+/// output, as before; on the fixed-length set (the GPU's) it comes from the
+/// accelerator, and audio built from it would hide that.
+void checkInflectEncoderOutput(
+  List<double> logw,
+  List<double> logsP, {
+  required String graph,
+  required String backend,
+  required int maxFramesPerPhoneme,
+  required int maxTotalFrames,
+}) {
+  Never refuse(String what) => throw StateError(
+    '$graph returned $what on the $backend, so its output is not usable; '
+    'use PreferredBackend.cpu',
+  );
+  var total = 0;
+  for (var i = 0; i < logw.length; i++) {
+    final frames = math.exp(logw[i]);
+    // NaN fails the comparison too.
+    if (!(frames <= maxFramesPerPhoneme)) {
+      refuse(
+        'log-duration ${logw[i]} at $i (more than $maxFramesPerPhoneme '
+        'frames)',
+      );
+    }
+    total += frames.ceil();
+    if (total > maxTotalFrames) {
+      refuse('durations of more than $maxTotalFrames frames in one clause');
+    }
+  }
+  for (var i = 0; i < logsP.length; i++) {
+    if (!(math.exp(logsP[i]) <= _maxInflectNoiseScale)) {
+      refuse('log-scale ${logsP[i]} at $i (its noise term overflows float32)');
+    }
+  }
 }

@@ -208,8 +208,8 @@ void main() {
       _count(matcha, r'_vocoder\.checkFinite\(wav, count: numSamples\)'),
       1,
     );
-    // Inflect's fixed-length set: every encoder output, the exp() of its
-    // log-durations and log-scales, and the decoded wav.
+    // Inflect's fixed-length set: every encoder output, its durations and
+    // scales, and the decoded wav.
     final inflect = sources['lib/src/litert/inflect_tts_core.dart']!;
     expect(
       _count(
@@ -221,19 +221,24 @@ void main() {
     expect(
       _count(
         inflect,
-        r'(?<![\w.])encoder\.checkFinite\(\[for \(final l in kept\[2\]\) '
-        r'math\.exp\(l\)\]\);',
+        r'checkInflectEncoderOutput\(\s*kept\[2\],\s*kept\[1\],\s*'
+        r'graph: encoder\.name,\s*'
+        r'backend: acceleratorName\(encoder\.accelerator\),',
       ),
       1,
     );
+    // The worker speaks a clause the GPU text encoder cannot take in parts.
     expect(
       _count(
-        inflect,
-        r'(?<![\w.])encoder\.checkFinite\(\[for \(final l in kept\[1\]\) '
-        r'math\.exp\(l\)\]\);',
+        sources['lib/src/litert/tts_worker.dart']!,
+        r'inflectEncodeWithin\(\s*unit,\s*frontend\.encode,\s*'
+        r'limit: core\.maxTokenIds,',
       ),
       1,
     );
+    // Its fixed-length decoder emits as many samples per frame as the core
+    // counts.
+    expect(_count(inflect, r'length\.outputPerStep != _hop'), 1);
     expect(_count(inflect, r'_decoder\.checkFinite\(wav\)'), 1);
     final graphSource = sources['lib/src/litert/litert_graph.dart']!;
     expect(

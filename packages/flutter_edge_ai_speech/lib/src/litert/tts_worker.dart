@@ -693,8 +693,10 @@ final class _MatchaEngine implements TtsWorkerEngine {
 /// clauses, phonemizing (dictionary + neural OOV), synthesizing per clause,
 /// and splicing with a short inter-clause silence — the same shape as
 /// [_MatchaEngine] minus the CFM-seed (Inflect's noise is a fixed-seed
-/// Gaussian inside `InflectTtsCore.synthesize`) and minus `encodeChunks` (the
-/// encoder/decoder are dynamic-length, no MAX_MEL cap to chunk under).
+/// Gaussian inside `InflectTtsCore.synthesize`) and minus `encodeChunks`: on
+/// the CPU the pair takes any length; on the GPU a clause longer than the
+/// fixed-length encoder takes is spoken in parts (`inflectEncodeWithin`) and
+/// the core decodes in fixed-length chunks.
 final class _InflectEngine implements TtsWorkerEngine {
   _InflectEngine(this._profile, this._artifactPaths, this._backend);
 

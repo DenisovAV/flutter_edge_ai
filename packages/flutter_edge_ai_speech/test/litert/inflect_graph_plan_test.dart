@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_edge_ai/engine.dart' show PreferredBackend;
 import 'package:flutter_edge_ai_speech/src/litert/inflect_graph_plan.dart';
 import 'package:flutter_edge_ai_speech/src/litert/inflect_tts_core.dart';
@@ -201,6 +203,51 @@ void main() {
               .having((e) => '$e', 'toString', isNot(contains('abcdef'))),
         ),
       );
+    });
+  });
+
+  group('checkInflectEncoderOutput', () {
+    void check(List<double> logw, List<double> logs) =>
+        checkInflectEncoderOutput(
+          Float32List.fromList(logw),
+          Float32List.fromList(logs),
+          graph: 'enc.tflite',
+          backend: 'gpu',
+          maxFramesPerPhoneme: 1024,
+          maxTotalFrames: 8192,
+        );
+
+    Matcher refusal(String what) => throwsA(
+      isA<StateError>().having(
+        (e) => e.message,
+        'message',
+        allOf(
+          contains('enc.tflite'),
+          contains('gpu'),
+          contains('PreferredBackend.cpu'),
+          contains(what),
+        ),
+      ),
+    );
+
+    test('passes durations and scales a real clause has', () {
+      check([0, 1.5, 2.3, -3], [-1, 0.5, -0.2]);
+    });
+
+    test('refuses a duration the CPU path would clamp', () {
+      // exp(7) = 1097 frames > 1024.
+      expect(() => check([1, 7], [0]), refusal('log-duration 7.0 at 1'));
+      expect(() => check([double.nan], [0]), refusal('log-duration NaN'));
+    });
+
+    test('refuses durations whose sum the CPU path would cut', () {
+      // 9 x ceil(exp(6.9)) = 9 x 993 frames > 8192.
+      expect(() => check(List.filled(9, 6.9), [0]), refusal('8192'));
+    });
+
+    test('refuses a log-scale whose noise term overflows float32', () {
+      expect(() => check([1], [0, 90]), refusal('log-scale 90.0 at 1'));
+      expect(() => check([1], [double.infinity]), refusal('log-scale'));
     });
   });
 }

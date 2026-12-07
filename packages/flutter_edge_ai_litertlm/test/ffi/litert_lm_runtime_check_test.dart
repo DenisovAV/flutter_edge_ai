@@ -142,6 +142,45 @@ void main() {
       }
     });
 
+    test('Google\'s GPU_ARTISAN library (LiteRT-LM 0.20.1, C API 1.1) has '
+        'its own floor: 1.1 passes there, 1.0 does not', () {
+      expect(
+        () => checkLiteRtLmCApiVersion(
+          all,
+          () => (code: 0, major: 1, minor: 1, patch: 0),
+          path: _iosPath,
+          minMinor: 1,
+        ),
+        returnsNormally,
+      );
+      expect(
+        () => checkLiteRtLmCApiVersion(
+          all,
+          () => (code: 0, major: 1, minor: 0, patch: 0),
+          path: _iosPath,
+          minMinor: 1,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('built against 1.1 or later'),
+          ),
+        ),
+      );
+      final check = File(
+        '../litertlm_dart/lib/src/ffi/litert_lm_runtime_check.dart',
+      ).readAsStringSync();
+      final artisan = check.substring(
+        check.indexOf('DynamicLibrary requireGpuArtisanBuild('),
+      );
+      expect(
+        artisan.substring(0, artisan.indexOf('\n}')),
+        contains('minMinor: liteRtLmGpuArtisanCApiMinMinor'),
+      );
+      expect(check, contains('const liteRtLmGpuArtisanCApiMinMinor = 1;'));
+    });
+
     test('the major and the oldest minor are the vendored headers\' ', () {
       final header = File(
         '../litertlm_dart/native/litert_lm/include/c/engine.h',

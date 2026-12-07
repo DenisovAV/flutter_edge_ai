@@ -70,6 +70,11 @@ const liteRtLmCApiMajor = 1;
 /// 1.1 library here is a stale prebuilt or cache, refused.
 const liteRtLmCApiMinMinor = 2;
 
+/// The oldest C API minor version accepted from Google's prebuilt GPU_ARTISAN
+/// library ([requireGpuArtisanBuild]): it is LiteRT-LM 0.20.1's C API 1.1
+/// (gpuArtisanLiteRtLmVersion), and the client calls nothing added in 1.2.
+const liteRtLmGpuArtisanCApiMinMinor = 1;
+
 /// Throws [StateError] unless the library opened as [path] reports a C API
 /// version [liteRtLmCApiMajor].x, x at least [liteRtLmCApiMinMinor], through
 /// `litert_lm_get_api_version` ([readVersion], called only when [provides]
@@ -85,6 +90,7 @@ void checkLiteRtLmCApiVersion(
   bool Function(String symbol) provides,
   ({int code, int major, int minor, int patch}) Function() readVersion, {
   required String path,
+  int minMinor = liteRtLmCApiMinMinor,
 }) {
   if (!provides('litert_lm_get_api_version')) {
     throw StateError(
@@ -104,11 +110,11 @@ void checkLiteRtLmCApiVersion(
       '$liteRtLmCApiMajor.x.',
     );
   }
-  if (minor < liteRtLmCApiMinMinor) {
+  if (minor < minMinor) {
     throw StateError(
       'The LiteRT-LM library at $path reports C API $major.$minor.$patch; '
       'this litertlm_dart release is built against '
-      '$liteRtLmCApiMajor.$liteRtLmCApiMinMinor or later (the LiteRT-LM 0.21 line). '
+      '$liteRtLmCApiMajor.$minMinor or later. '
       'A stale local prebuilt under native/litert_lm/prebuilt/ or in the '
       'native cache is the usual cause; run `flutter clean` once.',
     );
@@ -164,6 +170,7 @@ DynamicLibrary requireGpuArtisanBuild(DynamicLibrary library, String path) {
     library.providesSymbol,
     () => _readApiVersion(library),
     path: path,
+    minMinor: liteRtLmGpuArtisanCApiMinMinor,
   );
   return library;
 }

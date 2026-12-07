@@ -106,7 +106,9 @@ jobs:
           set +o pipefail
           status=0
           go test -count=1 -v -run '^TestTwoDevicesOverLAN$' . > "$RUNNER_TEMP/lan_test.log" 2>&1 || status=$?
-          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|net_test\.go:' "$RUNNER_TEMP/lan_test.log"
+          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|net_test\.go:' "$RUNNER_TEMP/lan_test.log" || true
+          # A failure prints the whole log: a build error is not in the filter.
+          if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/lan_test.log"; fi
           exit $status
 
       # The fork of two devices that installed the bundles apart, and its
@@ -120,7 +122,9 @@ jobs:
           set +o pipefail
           status=0
           go test -count=1 -v -run '^TestForkOverLAN$' . > "$RUNNER_TEMP/lan_fork_test.log" 2>&1 || status=$?
-          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(v2|net)_test\.go:' "$RUNNER_TEMP/lan_fork_test.log"
+          grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|ok|FAIL|PASS)|(v2|net)_test\.go:' "$RUNNER_TEMP/lan_fork_test.log" || true
+          # A failure prints the whole log: a build error is not in the filter.
+          if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/lan_fork_test.log"; fi
           exit $status
 
       # The Android discovery backend (our mDNS driver over the getifaddrs

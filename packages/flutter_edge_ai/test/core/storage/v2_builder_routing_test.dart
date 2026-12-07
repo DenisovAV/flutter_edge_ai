@@ -39,6 +39,7 @@ void main() {
   });
 
   tearDown(() {
+    _Downloads.sizes.clear();
     FlutterEdgeAiPlugin.instance = previous;
     ServiceRegistry.reset();
   });
@@ -124,6 +125,55 @@ void main() {
     }
   });
 
+  test('fromFile of the path core gave for an install storage v2 model is '
+      'that model: its files stay', () async {
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('https://a.example/m.task').install();
+    final at = await FlutterEdgeAi.getModelPath('m.task');
+
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromFile(at).install();
+
+    expect(File(at).existsSync(), isTrue);
+    final manager = FlutterEdgeAiPlugin.instance.modelManager;
+    final paths = await manager.getModelFilePaths(
+      manager.activeInferenceModel!,
+    );
+    for (final path in paths!.values) {
+      expect(File(path).existsSync(), isTrue, reason: path);
+    }
+  });
+
+  test('a 2.8-path install checks the copy it wrote, not the install storage '
+      'v2 copy of the name it takes', () async {
+    Future<EmbeddingInstallation> installX({int? tokenizerSize}) =>
+        FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://a.example/e.tflite')
+            .tokenizerFromNetwork(
+              'https://a.example/t.json',
+              filename: 'tok.json',
+              expectedSize: tokenizerSize,
+            )
+            .install();
+    await installX();
+    // The model's name taken by a 2.8 install: X keeps its tokenizer in v2.
+    final picked = await Directory.systemTemp.createTemp('fea_picked_');
+    addTearDown(() => picked.delete(recursive: true));
+    final own = File(p.join(picked.path, 'e.tflite'))..writeAsBytesSync(_bytes);
+    await FlutterEdgeAi.installEmbedder()
+        .modelFromFile(own.path)
+        .tokenizerFromNetwork('https://b.example/t.json', filename: 'tok2.json')
+        .install();
+    _Downloads.sizes['https://a.example/t.json'] = 3;
+
+    await expectLater(
+      installX(tokenizerSize: _bytes.length),
+      throwsA(isA<ModelValidationException>()),
+    );
+  });
+
   test('an install of the name from another source replaces it once '
       'active; a failed one keeps it', () async {
     Future<InferenceInstallation> install(String url) =>
@@ -195,13 +245,18 @@ final class _Downloads implements DownloadService {
   static bool failing = false;
   static void Function()? afterWrite;
 
+  /// The size a download of a URL writes, when not [_bytes]'.
+  static final sizes = <String, int>{};
+
   @override
   Future<void> download(
     String url,
     String targetPath, {
     String? token,
     CancelToken? cancelToken,
-  }) => File(targetPath).writeAsBytes(_bytes);
+  }) => File(
+    targetPath,
+  ).writeAsBytes(sizes.containsKey(url) ? Uint8List(sizes[url]!) : _bytes);
 
   @override
   Stream<int> downloadWithProgress(
@@ -213,7 +268,9 @@ final class _Downloads implements DownloadService {
     bool? foreground,
   }) async* {
     if (failing) throw const HttpException('refused');
-    await File(targetPath).writeAsBytes(_bytes);
+    await File(
+      targetPath,
+    ).writeAsBytes(sizes.containsKey(url) ? Uint8List(sizes[url]!) : _bytes);
     afterWrite?.call();
     yield 100;
   }

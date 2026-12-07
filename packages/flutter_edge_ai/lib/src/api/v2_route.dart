@@ -58,7 +58,5 @@ Future<void> removeReplacedBy(InstallationDraft draft) async =>
 /// installation that listed one of its file names loses it, bytes and
 /// reference, so the 2.8 record answers for the name, as a 2.8 install
 /// replaces the copy under its name.
-Future<void> releaseV2FilesOf(ModelSpec spec) async => ServiceRegistry
-    .instance
-    .v2Storage
-    ?.release({for (final file in spec.files) file.filename});
+Future<void> releaseV2FilesOf(ModelSpec spec) async =>
+    ServiceRegistry.instance.v2Storage?.releaseFilesOf(spec);

@@ -360,6 +360,9 @@ class SttInstallationBuilder {
         progress: perFileProgress(),
         onFileDone: (i) => progress?.report(i, 100),
       );
+      // A 2.8 install of a name a v2 installation listed takes it now, before
+      // its files are checked and made active: they are the copies it wrote.
+      await releaseV2FilesOf(spec);
       _cancelToken?.throwIfCancelled();
       await verifyInstalledFiles(spec, expected, active: activeBefore);
       // On the 2.8 path a cancel stops it before it is made active; a v2
@@ -370,10 +373,7 @@ class SttInstallationBuilder {
     // AUTO-SET as active STT model (even if already installed)
     await activateInstalledModel(manager, spec);
     await release?.run(manager, spec);
-    if (v2Draft == null) {
-      // A 2.8 install of a name a v2 installation listed takes the name.
-      await releaseV2FilesOf(spec);
-    } else {
+    if (v2Draft != null) {
       // The installations it replaces go once it is in place (7.5).
       await removeReplacedBy(v2Draft);
     }

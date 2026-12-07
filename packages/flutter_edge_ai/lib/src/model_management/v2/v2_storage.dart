@@ -54,6 +54,12 @@ abstract interface class V2Storage {
   /// install replaces the copy under its name. A lane step.
   Future<void> release(Set<String> names);
 
+  /// [release] of the names of [spec], installed on the 2.8 path, except a
+  /// file of it that is an install storage v2 installation's own (a
+  /// `fromFile` of the path core gave for it): that one is its
+  /// installation's, and stays.
+  Future<void> releaseFilesOf(ModelSpec spec);
+
   /// Uninstalls [spec]'s own installation, manifest and directory (its
   /// bytes are left while an install of it runs), and no other: the names
   /// of its files, empty when it has none. A lane step, joined from one.

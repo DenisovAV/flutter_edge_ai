@@ -554,6 +554,9 @@ class InferenceInstallationBuilder {
         cancelToken: _cancelToken,
         progress: progress,
       );
+      // A 2.8 install of a name a v2 installation listed takes it now, before
+      // its files are checked and made active: they are the copies it wrote.
+      await releaseV2FilesOf(spec);
       // A cancel that lands after the last download still stops the install
       // before the file is checked and made active.
       _cancelToken?.throwIfCancelled();
@@ -568,10 +571,7 @@ class InferenceInstallationBuilder {
       await activateInstalledModel(manager, spec);
       await release?.run(manager, spec);
     }
-    if (v2Draft == null) {
-      // A 2.8 install of a name a v2 installation listed takes the name.
-      await releaseV2FilesOf(spec);
-    } else {
+    if (v2Draft != null) {
       // The installations it replaces go once it is in place (7.5).
       await removeReplacedBy(v2Draft);
     }
@@ -815,6 +815,9 @@ class InferenceInstallationBuilder {
         progress: progress,
         onFileDone: (i) => report((i + 1) / total),
       );
+      // A 2.8 install of a name a v2 installation listed takes it now, before
+      // its files are checked and made active: they are the copies it wrote.
+      await releaseV2FilesOf(spec);
       _cancelToken?.throwIfCancelled();
       await verifyInstalledFiles(spec, expected, active: activeBefore);
       // On the 2.8 path a cancel stops it before it is made active; a v2
@@ -826,10 +829,7 @@ class InferenceInstallationBuilder {
       await activateInstalledModel(manager, spec);
       await release?.run(manager, spec);
     }
-    if (v2Draft == null) {
-      // A 2.8 install of a name a v2 installation listed takes the name.
-      await releaseV2FilesOf(spec);
-    } else {
+    if (v2Draft != null) {
       // The installations it replaces go once it is in place (7.5).
       await removeReplacedBy(v2Draft);
     }

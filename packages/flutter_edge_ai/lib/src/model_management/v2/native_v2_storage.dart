@@ -242,6 +242,24 @@ final class NativeV2Storage implements V2Storage {
   });
 
   @override
+  Future<void> releaseFilesOf(ModelSpec spec) async {
+    String? installs;
+    final names = <String>{};
+    for (final file in spec.files) {
+      if (file.source case FileSource(:final path)) {
+        try {
+          installs ??= p.join(await _rootPath(), 'installs');
+        } on Object {
+          // No root: no file of it is under it.
+        }
+        if (installs != null && p.isWithin(installs, path)) continue;
+      }
+      names.add(file.filename);
+    }
+    await release(names);
+  }
+
+  @override
   Future<Set<String>> uninstall(ModelSpec spec) => _lane.runOrJoin(() async {
     final manifests = ManifestStore(_store);
     final manifest = await _ownManifestOf(spec, manifests);
@@ -304,8 +322,10 @@ final class NativeV2Storage implements V2Storage {
       root = await _rootPath();
     } on Object catch (e) {
       warnInRelease(
-        'Install storage: the install root could not be opened ($e); the '
-        'files of ${spec.name} there are not found this time.',
+        'Install storage: the install root could not be opened ($e); files '
+        'of ${spec.name} there, if any, are not matched to their '
+        'installation this time (an activation names none, an uninstall '
+        'leaves them).',
       );
       return null;
     }

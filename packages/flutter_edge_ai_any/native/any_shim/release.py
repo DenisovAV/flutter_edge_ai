@@ -12,19 +12,24 @@
       `shasum -a 256 -c` reads) and manifest.json (per target: archive,
       archive size and sha256, library name, size and sha256).
 
-  release.py verify <release_dir> <version> [--hook <hook/build.dart>] [--partial] [--dev]
+  release.py verify <release_dir> <version> [--hook <hook/build.dart> [--require-pins]] [--partial | --dev]
       Every archive matches checksums_any_shim.txt and manifest.json, holds
       exactly its library under the expected name, and that library passes
       check_exports.py for its target. With --hook, the hook's _bundleVersion
       is <version> and its _checksums map equals the checksums file (an empty
-      map, as before the release, is reported, not failed).
+      map, as before the release, is reported, not failed; --require-pins
+      fails it, for the steps before and after the upload). --hook goes
+      with neither --partial nor --dev.
       All seven targets are required, in manifest and verify alike, unless
       --partial (a local check of the targets one machine can build).
       shim.go must say shimVersion = <version> (a -dev build is never a
-      release) and abiVersion = the header's ANY_SHIM_ABI_VERSION; the
+      release), of the form <sdk>[-<letter>][-dev] where <sdk> is the one
+      plain any-sync-sdk version go.mod requires (no replace), and
+      abiVersion = the header's ANY_SHIM_ABI_VERSION; the
       manifest records the ABI. The library of the host's target (macOS
       arm64, Linux x86_64/arm64, Windows x86_64, with a native Python) is
-      loaded and must report that ABI and <version>: the other targets'
+      loaded and must report that ABI, <version> and go.mod's any-sync-sdk:
+      the other targets'
       own ABI is not checked here, and each is named; a release verify
       (not --dev or --partial) that loads no library fails. With --hook
       pins that differ, nothing is loaded. --dev (CI between releases)
@@ -136,8 +141,11 @@ def manifest(release_dir, version, partial=False):
 
 def hook_pins(hook_path):
     src = open(hook_path).read()
-    version = re.search(r"const _bundleVersion = '([^']+)';", src).group(1)
-    block = re.search(r"const Map<String, String> _checksums = \{(.*?)\};", src, re.S).group(1)
+    version = re.search(r"const _bundleVersion = '([^']+)';", src)
+    block = re.search(r"const Map<String, String> _checksums = \{(.*?)\};", src, re.S)
+    if not version or not block:
+        raise SystemExit(f"FAIL {hook_path}: no _bundleVersion or _checksums (an empty or wrong file?)")
+    version, block = version.group(1), block.group(1)
     pins = dict((a, s) for a, s in re.findall(r"'(any-shim-[a-z0-9_]+\.tar\.gz)':\s*'([0-9a-f]{64})'", block))
     return version, pins
 
@@ -168,14 +176,28 @@ def check_shim_versions(version, dev=False):
         problems.append(f"shim.go says shimVersion {shim!r}, the release is {version!r}")
     if abi != hdr:
         problems.append(f"shim.go abiVersion {abi} differs from the header's ANY_SHIM_ABI_VERSION {hdr}")
-    # The version names the any-sync-sdk the library is built on (go.mod).
-    sdk = re.search(r"^\s*github\.com/anyproto/any-sync-sdk v(\d+\.\d+\.\d+)\s*$",
-                    open(os.path.join(HERE, "go.mod")).read(), re.M)
-    if not sdk:
-        problems.append("go.mod requires no github.com/anyproto/any-sync-sdk version")
-    elif shim != sdk.group(1) and not shim.startswith(sdk.group(1) + "-"):
-        problems.append(f"shimVersion {shim!r} is not built on any-sync-sdk v{sdk.group(1)} (go.mod)")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(-[a-z])?(-dev)?", shim):
+        problems.append(f"shimVersion {shim!r} is not <sdk version>[-<letter>][-dev]")
+    sdk, problem = go_mod_sdk()
+    if problem:
+        problems.append(problem)
+    elif shim != sdk and not shim.startswith(sdk + "-"):
+        problems.append(f"shimVersion {shim!r} is not built on any-sync-sdk v{sdk} (go.mod)")
     return problems
+
+
+def go_mod_sdk():
+    """The any-sync-sdk release go.mod requires, as (version, None), or
+    (None, problem): the version names it, so it must be one plain vX.Y.Z
+    requirement with no replace."""
+    mod = open(os.path.join(HERE, "go.mod")).read()
+    lines = [l for l in mod.splitlines() if re.search(r"\bgithub\.com/anyproto/any-sync-sdk\b", l)]
+    if any(re.match(r"\s*replace\b", l) or "=>" in l for l in lines):
+        return None, f"go.mod replaces github.com/anyproto/any-sync-sdk: {lines}"
+    found = [re.fullmatch(r"\s*(?:require\s+)?github\.com/anyproto/any-sync-sdk v(\d+\.\d+\.\d+)\s*", l) for l in lines]
+    if len(lines) != 1 or not found[0]:
+        return None, f"go.mod's any-sync-sdk requirement is not one plain vX.Y.Z release: {lines}"
+    return found[0].group(1), None
 
 
 # The target whose library this machine can load, if any.
@@ -216,8 +238,9 @@ def library_self_report(lib_bytes, target):
     # A name no local build has: dyld looks a library's leaf name up in
     # DYLD_LIBRARY_PATH first, and those variables are not passed on either.
     tmp = os.path.abspath(os.path.join(tmp_dir, f"selfreport-{target}-{TARGETS[target]}"))
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith("DYLD_") and k not in ("LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT")}
+    # LD_LIBRARY_PATH stays: a path with a slash does not search it, and some
+    # Pythons need it to start.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DYLD_") and k not in ("LD_PRELOAD", "LD_AUDIT")}
     try:
         open(tmp, "wb").write(lib_bytes)
         try:
@@ -231,7 +254,7 @@ def library_self_report(lib_bytes, target):
         try:
             report = json.loads(lines[-1])
             ok = (isinstance(report, dict) and isinstance(report.get("version"), dict)
-                  and isinstance(report.get("status"), int) and isinstance(report.get("abi"), int))
+                  and type(report.get("status")) is int and type(report.get("abi")) is int)
         except ValueError:
             ok = False
         if not ok:
@@ -246,7 +269,7 @@ def library_self_report(lib_bytes, target):
             print(f"note: could not remove {tmp_dir}: {e}")
 
 
-def verify(release_dir, version, hook=None, partial=False, dev=False):
+def verify(release_dir, version, hook=None, partial=False, dev=False, require_pins=False):
     if dev and hook:
         raise SystemExit("FAIL --dev checks a development tree; it never compares hook pins")
     if partial and hook:
@@ -273,6 +296,8 @@ def verify(release_dir, version, hook=None, partial=False, dev=False):
             problems.append(f"hook pins version {hv}, release is {version}")
         if not pins and "_checksums = {}" not in open(hook).read():
             problems.append(f"{hook} has checksum entries this script cannot read")
+        elif not pins and require_pins:
+            problems.append(f"{hook} pins no checksums (--require-pins: give the pin commit's hook)")
         elif not pins:
             print(f"note: {hook} pins no checksums yet (expected before the upload)")
         elif pins != sums:
@@ -300,9 +325,13 @@ def verify(release_dir, version, hook=None, partial=False, dev=False):
                 problems.append(problem)
             else:
                 said = (report["abi"], report["version"].get("shim"))
+                sdk_said = (report["version"].get("modules") or {}).get("github.com/anyproto/any-sync-sdk")
+                sdk, _ = go_mod_sdk()
                 if said != (man.get("abi"), version):
                     problems.append(f"{target}: the library says ABI {said[0]}, shim {said[1]!r}; "
                                     f"the manifest says ABI {man.get('abi')}, shim {version!r}")
+                elif sdk and sdk_said != f"v{sdk}":
+                    problems.append(f"{target}: the library is built on any-sync-sdk {sdk_said!r}, go.mod requires v{sdk}")
                 else:
                     self_checked.append(target)
                     print(f"ok   {target}: the library itself says ABI {said[0]}, shim {said[1]}")
@@ -346,6 +375,8 @@ def main(argv):
     v.add_argument("version")
     v.add_argument("--hook")
     v.add_argument("--partial", action="store_true")
+    v.add_argument("--require-pins", action="store_true",
+                   help="with --hook: a hook that pins nothing fails (the steps before and after the upload)")
     v.add_argument("--dev", action="store_true",
                    help="CI between releases: a -dev tree, no hook comparison")
     a = ap.parse_args(argv[1:])
@@ -355,7 +386,9 @@ def main(argv):
     if a.cmd == "manifest":
         manifest(a.release_dir, a.version, a.partial)
         return 0
-    return verify(a.release_dir, a.version, a.hook, a.partial, a.dev)
+    if a.require_pins and not a.hook:
+        raise SystemExit("FAIL --require-pins needs --hook")
+    return verify(a.release_dir, a.version, a.hook, a.partial, a.dev, a.require_pins)
 
 
 if __name__ == "__main__":

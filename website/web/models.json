@@ -8445,10 +8445,9 @@
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "ios_arm64": {
@@ -8488,10 +8487,9 @@
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "linux_arm64": {
@@ -8527,10 +8525,9 @@
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "ios_arm64": {
@@ -8559,16 +8556,14 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "linux_arm64": {
@@ -8596,16 +8591,14 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "ios_arm64": {
@@ -8634,16 +8627,14 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "linux_arm64": {
@@ -8683,16 +8674,14 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "ios_arm64": {
@@ -8721,16 +8710,14 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "linux_arm64": {
@@ -8761,10 +8748,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "ios_arm64": {
@@ -8793,16 +8779,14 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-11-29_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-11-29, flutter_edge_ai_litertlm 1.22.1",
-        "log": "https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+        "status": "verified",
+        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "linux_arm64": {

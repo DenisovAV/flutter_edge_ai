@@ -246,7 +246,10 @@ jobs:
       # release verify without go fails.
       - name: Go version from go.mod
         id: go
-        run: echo "version=$(sed -n 's/^toolchain go//p' go.mod)" >> "$GITHUB_OUTPUT"
+        run: |
+          v="$(sed -n 's/^toolchain go//p' go.mod)"
+          test -n "$v" || { echo "::error::go.mod has no toolchain line"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ steps.go.outputs.version }}

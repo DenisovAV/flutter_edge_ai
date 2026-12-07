@@ -8,7 +8,7 @@ description: Use when adding litertlm_dart to a Flutter app or a plain Dart prog
 ## Rules
 
 1. Import `package:litertlm_dart/litertlm_dart.dart` only.
-2. Depend on `litertlm_dart: ^0.20.1+1` (what `dart pub add` writes). The 0.20.x line is one compatibility line: no 0.20.x release breaks the Dart API, and a breaking change waits for 0.21.0. A later 0.20.x may follow a newer LiteRT-LM patch release with a new native build; `'>=0.20.1+1 <0.20.2'` stays on LiteRT-LM 0.20.1 (a later 0.20.1+N may still bring a rebuilt native build).
+2. This is the pre-release `0.21.0-dev.20261205` (LiteRT-LM main `20a7fbbf`). Depend on it exactly (`litertlm_dart: 0.21.0-dev.20261205`): pub never picks a pre-release for `^0.20.1+1`, and the next pre-release or 0.21.0 may change the Dart API. Production stays on `^0.20.1+1`.
 3. The build hook downloads and bundles the native libraries for the target: nothing to install by hand on any platform, and no define for the CPU and the GPU except GPU_ARTISAN bundles (`*-gpu.litertlm`, `gpu_artisan: true`).
 4. Build options go under `hooks: user_defines: litertlm_dart:` in the pubspec of the app or program you build — the workspace root's if it is a workspace member.
 5. One `libLiteRtLm` per app: another package that bundles its own through a build hook leaves which build runs undefined.
@@ -18,15 +18,15 @@ description: Use when adding litertlm_dart to a Flutter app or a plain Dart prog
 
 ```yaml
 dependencies:
-  litertlm_dart: ^0.20.1+1
+  litertlm_dart: 0.21.0-dev.20261205
 ```
 
 | Release | Runs |
 |---|---|
-| Native | LiteRT-LM 0.20.1, the package's own build `native-v0.20.1-a` |
-| Web | `@litert-lm/core` 0.20.0 (see litertlm-dart-web) |
+| Native | LiteRT-LM main `20a7fbbf` (C API 1.2), the package's own build `native-v0.21.0-dev.20261205` |
+| Web | `@litert-lm/core` 0.20.0 (see litertlm-dart-web; Qwen4 and the new NPU vendors are native only) |
 
-The package version is the upstream LiteRT-LM version it is built from: `0.20.1`, then `0.20.1+1`, `0.20.1+2`. Across the whole 0.20.x line the Dart API stays compatible.
+The package version is the upstream LiteRT-LM version it is built from: `0.20.1`, then `0.20.1+1`, `0.20.1+2`; a pre-release on upstream's main branch carries the nightly's date (`0.21.0-dev.20261205`). Within one released line the Dart API stays compatible.
 
 The hook fetches the build for Android arm64, iOS (devices and the Apple-silicon simulator), macOS arm64, Linux x64/arm64 and Windows x64 (SHA256-verified). Nothing else has a build: an Intel Mac, an x86_64 simulator or emulator and Windows ARM64 build green and then fail at the first load with `LiteRtLmLibraryException`. The hook caches the build per release under `~/Library/Caches/litertlm_dart/native/` (macOS), `~/.cache/litertlm_dart/native/` (Linux) or `%LOCALAPPDATA%\litertlm_dart\native\` (Windows).
 

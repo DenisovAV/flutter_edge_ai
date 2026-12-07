@@ -157,10 +157,11 @@ class AgentLoop {
   /// unsupported image means: the mobile-MediaPipe session drops it silently
   /// and answers text-only, while every other engine refuses it. A silent
   /// drop is the worse half — the model returns a confident answer to a photo
-  /// it never saw, and nothing in the event stream says so. Failing here makes the outcome identical on every platform. The
-  /// "multimodal model" half cannot be checked from Dart (no capability
-  /// introspection API): if the flag is set but the model is text-only, the
-  /// image reaches the engine and is dropped there — a caller precondition.
+  /// it never saw, and nothing in the event stream says so. Failing here
+  /// makes the outcome identical on every platform. The "multimodal model"
+  /// half is the engine's: with the flag set on a text-only model, a
+  /// `.litertlm` session refuses the image, while an engine that cannot tell
+  /// passes it on — a caller precondition.
   ///
   /// Pass [audioBytes] to ask with a recording — the spoken question, for a
   /// model with an audio encoder (Gemma 4 E2B or E4B as `.litertlm`, on a

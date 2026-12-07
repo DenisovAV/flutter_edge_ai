@@ -28,3 +28,14 @@ ResolvedChatRequest resolveLiteRtLmChatRequest(
   maxOutputTokens: request.maxOutputTokens,
   responseFormat: request.responseFormat,
 );
+
+/// Whether a session takes a medium (images, audio): opened with it
+/// ([openedWith]; unset: the model's [modelDefault]) and its engine loaded
+/// that encoder ([loaded]). A session is never handed media its engine
+/// cannot encode, whatever it was opened with, so validateMessage refuses
+/// them before a chat changes anything.
+bool sessionTakesMedium({
+  required bool? openedWith,
+  required bool modelDefault,
+  required bool loaded,
+}) => loaded && (openedWith ?? modelDefault);

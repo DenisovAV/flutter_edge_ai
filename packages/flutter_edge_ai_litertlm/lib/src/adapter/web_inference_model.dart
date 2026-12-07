@@ -356,10 +356,16 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
         fileType: fileType,
         generationMutex: generationMutex,
         maxOutputTokens: maxOutputTokens,
-        // Only what the engine loaded an encoder for, whatever the
-        // session was opened with.
-        supportImage: (enableVisionModality ?? supportImage) && supportImage,
-        supportAudio: (enableAudioModality ?? supportAudio) && supportAudio,
+        supportImage: sessionTakesMedium(
+          openedWith: enableVisionModality,
+          modelDefault: supportImage,
+          loaded: supportImage,
+        ),
+        supportAudio: sessionTakesMedium(
+          openedWith: enableAudioModality,
+          modelDefault: supportAudio,
+          loaded: supportAudio,
+        ),
         multimodalOrder: multimodalOrder,
         // Identity-guarded: a late close of a replaced session must not
         // forget the newer one.
@@ -468,10 +474,16 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
       fileType: fileType,
       generationMutex: generationMutex,
       maxOutputTokens: maxOutputTokens,
-      // Only what the engine loaded an encoder for, whatever the
-      // session was opened with.
-      supportImage: (enableVisionModality ?? supportImage) && supportImage,
-      supportAudio: (enableAudioModality ?? supportAudio) && supportAudio,
+      supportImage: sessionTakesMedium(
+        openedWith: enableVisionModality,
+        modelDefault: supportImage,
+        loaded: supportImage,
+      ),
+      supportAudio: sessionTakesMedium(
+        openedWith: enableAudioModality,
+        modelDefault: supportAudio,
+        loaded: supportAudio,
+      ),
       multimodalOrder: multimodalOrder,
       onClose: () => _openSessions.remove(session),
     );

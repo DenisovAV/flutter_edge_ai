@@ -58,12 +58,12 @@ JSObject _conversation() => JSObject()
   ..['delete'] = (() => Future<void>.value().toJS).toJS;
 
 /// A model over a stub runtime, loaded with both encoders as 0.20.0 places
-/// them (vision on the GPU, audio on the CPU); [options] collects each
-/// conversation's create options.
-LiteRtLmWebInferenceModel _model([
+/// them (vision on the GPU, audio on the CPU), or with none without
+/// [encoders]; [options] collects each conversation's create options.
+LiteRtLmWebInferenceModel _model({
   List<Object?>? options,
   bool encoders = true,
-]) {
+}) {
   final engine = JSObject()
     ..['settings'] = {
       'backend': 3,
@@ -149,7 +149,7 @@ void main() {
   test('a Gemma 4 openChat with tools leaves them to the runtime: the '
       'conversation declares them', () async {
     final options = <Object?>[];
-    final chat = await _model(options).openChat(
+    final chat = await _model(options: options).openChat(
       tools: const [Tool(name: 'get_weather', description: 'The weather')],
       supportsFunctionCalls: true,
     );
@@ -161,7 +161,7 @@ void main() {
 
   test('a model loaded without its encoders refuses their media in a chat '
       'opened with supportImage and supportAudio', () async {
-    final model = _model(null, false);
+    final model = _model(encoders: false);
     final chat = await model.openChat(supportImage: true, supportAudio: true);
     addTearDown(chat.close);
     for (final message in [
@@ -181,8 +181,9 @@ void main() {
     expect(chat.fullHistory, isEmpty);
   });
 
-  test('and in a legacy createChat opened with them', () async {
-    final model = _model(null, false);
+  test('a model loaded without its vision encoder refuses an image in a '
+      'legacy createChat opened with supportImage', () async {
+    final model = _model(encoders: false);
     // ignore: deprecated_member_use
     final chat = await model.createChat(supportImage: true);
     addTearDown(chat.close);

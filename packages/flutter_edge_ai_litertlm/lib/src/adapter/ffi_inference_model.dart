@@ -168,6 +168,11 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
   final PreferredBackend? activeVisionBackend;
   @override
   final PreferredBackend? activeAudioBackend;
+
+  /// Whether the model was loaded with images, audio (core's
+  /// `supportImage`, `supportAudio`): the default of a chat or session. A
+  /// bundle without that encoder loads none even so; a session takes only
+  /// what its engine loaded.
   final bool supportImage;
   final bool supportAudio;
 
@@ -538,10 +543,16 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
         thinkingTokenBudget: thinkingTokenBudget,
         modelType: modelType,
         fileType: fileType,
-        // Only what the engine loaded an encoder for, whatever the
-        // session was opened with.
-        supportImage: (enableVisionModality ?? supportImage) && supportImage,
-        supportAudio: (enableAudioModality ?? supportAudio) && supportAudio,
+        supportImage: sessionTakesMedium(
+          openedWith: enableVisionModality,
+          modelDefault: supportImage,
+          loaded: engine.visionBackend != null,
+        ),
+        supportAudio: sessionTakesMedium(
+          openedWith: enableAudioModality,
+          modelDefault: supportAudio,
+          loaded: engine.audioBackend != null,
+        ),
         enableThinking: enableThinking,
         maxOutputTokens: maxOutputTokens,
         // Identity-guarded so a late close of a superseded session can't
@@ -664,10 +675,16 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
       thinkingTokenBudget: thinkingTokenBudget,
       modelType: modelType,
       fileType: fileType,
-      // Only what the engine loaded an encoder for, whatever the
-      // session was opened with.
-      supportImage: (enableVisionModality ?? supportImage) && supportImage,
-      supportAudio: (enableAudioModality ?? supportAudio) && supportAudio,
+      supportImage: sessionTakesMedium(
+        openedWith: enableVisionModality,
+        modelDefault: supportImage,
+        loaded: engine.visionBackend != null,
+      ),
+      supportAudio: sessionTakesMedium(
+        openedWith: enableAudioModality,
+        modelDefault: supportAudio,
+        loaded: engine.audioBackend != null,
+      ),
       enableThinking: enableThinking,
       maxOutputTokens: maxOutputTokens,
       userTurnToolChoice: userTurnToolChoice,

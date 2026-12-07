@@ -1,6 +1,6 @@
 ## Unreleased
 - Native: an image or audio a session or its model has no encoder for is refused before sending, as on web.
-- Media the session or its model has no encoder for, or a nameless tool result, leaves the chat unchanged (`validateMessage`); needs core 2.9.0.
+- A refused message leaves the chat unchanged (`validateMessage`); needs core 2.9.0.
 - Web: `openChat`/`createChat` take the model's `supportImage`, `supportAudio` and model type, as natively.
 
 ## 1.23.0

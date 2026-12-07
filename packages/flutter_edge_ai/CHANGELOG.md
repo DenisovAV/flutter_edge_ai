@@ -11,6 +11,8 @@
 - `uninstallModel` leaves the active built-in model open when a file shares its carrier name.
 - Android: a model download that finished while the app was closed is not downloaded again (#873).
 - Activations no longer interleave with uninstalls; `dispose()` waits for one running; installs need `initialize()`.
+- Native installs go to a folder per model, outside backups; an update replaces it once active.
+- An uninstall keeps a model installed again under the same names while it closed.
 
 ## 2.8.0
 - **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.

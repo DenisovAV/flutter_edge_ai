@@ -55,19 +55,27 @@ export '../runtime/litert_lm_log_level.dart' show liteRtLmNativeLogLevel;
 /// the native KV-cache resize underflows and generation fails to allocate
 /// tensors (#318: 100, 256 and 512 crash on a Pixel 8a, 1024 works). An NPU
 /// bundle has one compiled cache length, which can be lower, so the NPU is
-/// left as asked.
+/// left as asked; a generic bundle compiled on the device for an NPU
+/// (NVIDIA TensorRT-RTX) bakes the CPU/GPU one and gets the floor.
 const minCpuGpuContextTokens = 1024;
 
 /// The context [maxNumTokens] is created with on [backend]: raised to
-/// [minCpuGpuContextTokens] on the CPU and the GPU, with a log line saying
+/// [minCpuGpuContextTokens] on the CPU and the GPU, and on the NPU for a
+/// [genericBundle] (one compiled on the device), with a log line saying
 /// that the context window is not the reply length.
-int contextTokensFor(int maxNumTokens, BackendKind backend) {
-  if (backend == BackendKind.npu || maxNumTokens >= minCpuGpuContextTokens) {
+int contextTokensFor(
+  int maxNumTokens,
+  BackendKind backend, {
+  bool genericBundle = false,
+}) {
+  if ((backend == BackendKind.npu && !genericBundle) ||
+      maxNumTokens >= minCpuGpuContextTokens) {
     return maxNumTokens;
   }
   runtimeLog(
     '[LiteRtLmEngine] maxNumTokens ($maxNumTokens) is below the minimum '
-    'context size for .litertlm models on the CPU and the GPU; clamping to '
+    'context size for .litertlm models on the CPU and the GPU (and a generic '
+    'bundle compiled on the device for the NPU); clamping to '
     '$minCpuGpuContextTokens. It is the CONTEXT WINDOW (KV-cache, input + '
     'output), not the reply length: ConversationConfig.maxOutputTokens caps '
     'how many tokens are generated.',
@@ -110,9 +118,14 @@ int liteRtLmDefaultContextTokens({
   bool declaredRead = true,
   required BackendKind backend,
   required String abi,
+  bool genericBundle = false,
 }) {
   if (asked != null) {
-    final context = contextTokensFor(asked, backend);
+    final context = contextTokensFor(
+      asked,
+      backend,
+      genericBundle: genericBundle,
+    );
     return (context: context, sent: context);
   }
   final native = liteRtLmDefaultContextTokens(
@@ -120,7 +133,11 @@ int liteRtLmDefaultContextTokens({
     backend: backend,
     abi: abi,
   );
-  final context = contextTokensFor(native, backend);
+  final context = contextTokensFor(
+    native,
+    backend,
+    genericBundle: genericBundle,
+  );
   final unknown = !declaredRead && backend != BackendKind.npu;
   return (
     context: context,
@@ -585,6 +602,7 @@ final class Engine {
       declaredRead: declared.read,
       backend: kind,
       abi: abi,
+      genericBundle: genericOnNpu,
     );
     final maxTokens = resolved.context;
 

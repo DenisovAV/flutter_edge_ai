@@ -380,6 +380,24 @@ void main() {
     },
   );
 
+  test(
+    'a generic bundle NVIDIA compiles on the device gets the CPU/GPU floor',
+    () async {
+      host = _Host(abiName: 'linux_x64', npuShips: true);
+      debugEngineHost = host;
+      final generic = write('g.litertlm', _bundle());
+      final npu = await create(
+        generic,
+        backend: Backend.npu(),
+        maxNumTokens: 512,
+      );
+      expect(host.prepared, [NpuStack.nvidiaTensorRtRtx]);
+      expect(npu.maxNumTokens, 1024);
+      expect(host.creates.single.maxTokens, 1024);
+      await npu.close();
+    },
+  );
+
   test('no maxNumTokens is left to LiteRT-LM: nothing is sent, and the '
       "engine's rules use the bundle's value, else 4096", () async {
     final declared = write('d.litertlm', _bundle(maxNumTokens: 2048));

@@ -83,12 +83,12 @@ class _FakeHost extends EngineHost implements LiteRtLmNpuHost {
   LiteRtLmNpuHost npuHost(NpuPlatform? platform) => this;
 
   /// Each `(modelPath, cacheDir)` NVIDIA's cache locations were set for.
-  final nvidiaCaches = <(String, String)>[];
+  final nvidiaCaches = <(String, String?)>[];
 
   @override
   void setNvidiaCacheLocations({
     required String modelPath,
-    required String cacheDir,
+    required String? cacheDir,
   }) => nvidiaCaches.add((modelPath, cacheDir));
 
   /// The adapter's view of this host.

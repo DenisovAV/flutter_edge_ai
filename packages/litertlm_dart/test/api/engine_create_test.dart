@@ -123,12 +123,12 @@ class _Host extends EngineHost implements LiteRtLmNpuHost {
   LiteRtLmNpuHost npuHost(NpuPlatform? platform) => this;
 
   /// Each `(modelPath, cacheDir)` NVIDIA's cache locations were set for.
-  final nvidiaCaches = <(String, String)>[];
+  final nvidiaCaches = <(String, String?)>[];
 
   @override
   void setNvidiaCacheLocations({
     required String modelPath,
-    required String cacheDir,
+    required String? cacheDir,
   }) => nvidiaCaches.add((modelPath, cacheDir));
 
   @override
@@ -435,13 +435,15 @@ void main() {
     expect(host.nvidiaCaches, [(generic, '/cache/app')]);
     await npu.close();
 
+    // Without a cacheDir it is asked too, to take this package's earlier
+    // values back out (LiteRT-LM's default applies).
     final noDir = await create(generic, backend: Backend.npu());
     final gpu = await create(
       generic,
       backend: Backend.gpu(),
       cacheDir: '/cache/app',
     );
-    expect(host.nvidiaCaches, hasLength(1));
+    expect(host.nvidiaCaches, [(generic, '/cache/app'), (generic, null)]);
     await noDir.close();
     await gpu.close();
 

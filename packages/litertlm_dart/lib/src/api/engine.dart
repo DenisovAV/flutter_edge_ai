@@ -223,10 +223,11 @@ class EngineHost {
 
   /// Points NVIDIA TensorRT-RTX's engine caches at [cacheDir] for an NPU
   /// load of [modelPath] on NVIDIA (nvidia_cache_env.dart): the process
-  /// environment LiteRT-LM would otherwise point at the model's folder.
+  /// environment LiteRT-LM would otherwise point at the model's folder; a
+  /// null [cacheDir] takes this package's earlier values back out.
   void setNvidiaCacheLocations({
     required String modelPath,
-    required String cacheDir,
+    required String? cacheDir,
   }) => nvidia_cache.setNvidiaCacheLocations(
     modelPath: modelPath,
     cacheDir: cacheDir,
@@ -793,12 +794,10 @@ final class Engine {
           };
     // NVIDIA's engine caches under cacheDir, not next to the model: set
     // before the create, which is where LiteRT-LM would choose the model's
-    // folder. Without a cacheDir LiteRT-LM's choice stands.
-    final cacheDir = config.cacheDir;
-    if (kind == BackendKind.npu &&
-        vendor == NpuStack.nvidiaTensorRtRtx &&
-        cacheDir != null) {
-      host.setNvidiaCacheLocations(modelPath: path, cacheDir: cacheDir);
+    // folder. Without a cacheDir this package's earlier values are taken
+    // out, and LiteRT-LM's own choice applies.
+    if (kind == BackendKind.npu && vendor == NpuStack.nvidiaTensorRtRtx) {
+      host.setNvidiaCacheLocations(modelPath: path, cacheDir: config.cacheDir);
     }
 
     final selected = config.selectedSignatures;

@@ -189,8 +189,8 @@ NvidiaCacheOutcome setNvidiaCacheLocationsIn(
     warn(
       '[litertlm_dart] NVIDIA TensorRT-RTX: replacing the cache locations '
       'LiteRT-LM set beside an earlier model loaded without a cacheDir '
-      '(${[for (final n in upstream) current[n]].join(', ')}) with ones under '
-      '$cacheDir.',
+      '(${[for (final n in upstream) current[n]].join(', ')}): this load '
+      'uses $cacheDir when it can, and keeps no engine cache otherwise.',
     );
   }
   if (apps.isNotEmpty) {
@@ -334,6 +334,9 @@ Map<String, String>? _readOwned(NvidiaProcessEnvironment env) {
 /// unset (nvidia_mtp_drafter_support.cc) and leave the load with no model
 /// path: no AOT lookup, no weight store.
 String nvidiaModelPathSpelling(String path, String sep) {
+  // Win32 does not normalise `.` in a `\\?\` path, so NVIDIA's resolution
+  // of the spelled path would fail: such a path is left as it is.
+  if (path.startsWith(r'\\?\')) return path;
   final i = path.lastIndexOf(RegExp(r'[\\/]'));
   return i < 0
       ? '.$sep$path'

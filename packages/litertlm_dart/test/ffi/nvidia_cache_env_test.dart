@@ -148,6 +148,11 @@ void main() {
       r'C:\m\.\x.litertlm',
     );
     expect(nvidiaModelPathSpelling('x.litertlm', '/'), './x.litertlm');
+    // A \\?\ path is not normalised by Win32: left as it is.
+    expect(
+      nvidiaModelPathSpelling(r'\\?\C:\m\x.litertlm', r'\'),
+      r'\\?\C:\m\x.litertlm',
+    );
   });
 
   test('a value only partly in LiteRT-LM\'s form (a lone folder of its name) '

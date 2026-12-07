@@ -278,7 +278,8 @@ upload.
    artifact, not a later rebuild.
    To replace a tag's assets (step 2), ask the maintainer's approval first:
    it covers the pin push below as well as the three parts of step 2 (if it
-   is refused after the push, revert the pin commit). The hook still pins
+   is withdrawn before step 2, revert the pin commit: the branch fails the
+   checksum until then). The hook still pins
    the old bytes under the same version, so a first dispatched run's
    `release-layout` fails and uploads nothing: take its seven
    `any-shim-<target>` artifacts, copy their archives into one directory,
@@ -289,8 +290,13 @@ upload.
    run: its artifact is uploaded and its head is the release commit, so the
    proof comes before the upload. If it differs only on targets whose runner
    image changed since the first run, pin from its own per-target artifacts
-   and dispatch again. Push nothing else to the branch until the
-   replacement is done (a push cancels the run in progress). From the pin
+   in a new pin commit, push it and dispatch a run on it: that run is the
+   release run. If a target differs on the same image, stop: the build is
+   not reproducible, and nothing is uploaded until that is understood. Push
+   nothing else to the branch until the replacement is done (a dispatch
+   builds whatever head the branch has then, so another commit would become
+   part of the release), and never dispatch again while a dispatched run is
+   in progress (the same concurrency group: it is cancelled). From the pin
    push until the upload, builds of the branch fail the checksum (CHECKSUM
    MISMATCH: the pins are ahead of the assets, nothing was tampered with).
 2. Before the upload, on macOS arm64 with a native arm64 Python and Go on
@@ -333,10 +339,12 @@ upload.
    `release.py verify <dir> <version> --hook <pins> --require-pins`, from
    the same tree (a release is verified from a tree whose `shim.go` says
    `shimVersion = <version>`, not from a later `-dev` tree). For a new tag,
-   push the pin commit right after: builds of the branch carry no library
-   from the release commit until then. Its `release-layout` run, which
-   rebuilds every target and compares the pins (a replacement ran it in
-   step 1), is the evidence the bytes come from the source; judged by
+   push the pin commit right after (builds of the branch carry no library
+   from the release commit until then) and dispatch a run on it
+   (`gh workflow run any-native.yml --ref <branch>`; the pull_request run a
+   push starts builds the merge with main). That run's `release-layout`,
+   which rebuilds every target and compares the pins (a replacement ran it
+   in step 1), is the evidence the bytes come from the source; judged by
    step 4's runner image rule.
 4. While the release's change is in review, keep `shimVersion` as released:
    once the pins are pushed, `release-layout` catches a Go change, and a Go

@@ -86,8 +86,13 @@ V2Storage? createV2Storage({
       assetLoader: assetLoader,
       fileSystem: fileSystem,
       onProgress: onProgress,
+      cancelToken: cancelToken,
     ),
-    _ => throw ArgumentError.value(source, 'source', 'not a v2 source'),
+    BundledSource() || FileSource() => throw ArgumentError.value(
+      source,
+      'source',
+      'not installed by install storage v2 in this release',
+    ),
   },
   replay: () async =>
       !coreDownloader ||

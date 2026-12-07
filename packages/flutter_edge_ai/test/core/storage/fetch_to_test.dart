@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/handlers/network_source_handler.dart';
+import 'package:flutter_edge_ai/src/infrastructure/flutter_asset_loader.dart';
 import 'package:flutter_edge_ai/src/infrastructure/platform_file_system_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
@@ -133,6 +134,66 @@ void main() {
     expect(fetched.sizeBytes, 2048);
     expect(progress, [100]);
   });
+
+  group('an asset the native side copies', () {
+    late Directory docs;
+    late PlatformFileSystemService fs;
+
+    setUp(() async {
+      fs = PlatformFileSystemService();
+      docs = Directory(p.dirname(await fs.getWriteTargetPath('x')));
+      await docs.create(recursive: true);
+    });
+
+    List<String> temporaries() => [
+      for (final e in docs.listSync())
+        if (p.basename(e.path).startsWith('.fea_v2_')) p.basename(e.path),
+    ];
+
+    test('a copy that fails leaves no temporary file', () async {
+      final assetPart = p.join(p.dirname(part), 'gemma.task.part');
+      await expectLater(
+        fetchAssetTo(
+          AssetSource('assets/models/gemma.task'),
+          assetPart,
+          assetLoader: _NativeCopy(fs, fails: true),
+          fileSystem: fs,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(temporaries(), isEmpty);
+      expect(File(assetPart).existsSync(), isFalse);
+    });
+
+    test('a cancel stops it, and leaves no temporary file', () async {
+      final assetPart = p.join(p.dirname(part), 'gemma.task.part');
+      final token = CancelToken();
+      await expectLater(
+        fetchAssetTo(
+          AssetSource('assets/models/gemma.task'),
+          assetPart,
+          assetLoader: _NativeCopy(fs, onCopied: token.cancel),
+          fileSystem: fs,
+          cancelToken: token,
+        ),
+        throwsA(isA<DownloadCancelledException>()),
+      );
+      expect(temporaries(), isEmpty);
+      expect(File(assetPart).existsSync(), isFalse);
+    });
+
+    test('a copy that ends is moved into the part', () async {
+      final assetPart = p.join(p.dirname(part), 'gemma.task.part');
+      final fetched = await fetchAssetTo(
+        AssetSource('assets/models/gemma.task'),
+        assetPart,
+        assetLoader: _NativeCopy(fs),
+        fileSystem: fs,
+      );
+      expect(fetched.sizeBytes, 2048);
+      expect(temporaries(), isEmpty);
+    });
+  });
 }
 
 final class _Downloads implements DownloadService {
@@ -216,4 +277,29 @@ final class _Assets implements AssetLoader {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The native copy: writes the asset under core's documents directory.
+final class _NativeCopy extends FlutterAssetLoader {
+  _NativeCopy(this._fs, {this.fails = false, this.onCopied});
+
+  final PlatformFileSystemService _fs;
+  final bool fails;
+  final void Function()? onCopied;
+
+  @override
+  bool get copiesIntoModelDirectory => true;
+
+  @override
+  Stream<int> copyAssetToFileWithProgress(
+    String assetPath,
+    String targetPath,
+  ) async* {
+    final target = await _fs.getWriteTargetPath(targetPath);
+    await File(target).writeAsBytes(Uint8List(2048));
+    yield 50;
+    if (fails) throw const FileSystemException('copy failed');
+    onCopied?.call();
+    yield 100;
+  }
 }

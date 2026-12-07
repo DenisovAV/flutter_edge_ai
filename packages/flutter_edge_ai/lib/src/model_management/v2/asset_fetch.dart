@@ -9,23 +9,29 @@ import 'package:flutter_edge_ai/src/handlers/fetched_file.dart';
 import 'package:flutter_edge_ai/src/handlers/source_handler.dart'
     show assertInstalledFilePresent;
 import 'package:flutter_edge_ai/src/infrastructure/flutter_asset_loader.dart';
+import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/services/asset_loader.dart';
 import 'package:flutter_edge_ai/src/services/file_system_service.dart';
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:path/path.dart' as path;
 
 /// Writes [source]'s bytes to [targetPath] and records nothing.
 ///
 /// A large asset is streamed by the native copy, which writes only under the
 /// app's documents directory: it is copied to a temporary name there, then
-/// moved to [targetPath]. Without the native side the asset is read through
-/// the Flutter bundle. [onProgress] gets percentages, 100 last.
+/// moved to [targetPath]; the temporary file never outlives the call.
+/// Without the native side the asset is read through the Flutter bundle.
+/// [onProgress] gets percentages, 100 last; [cancelToken] is checked before
+/// and after the copy, which itself cannot be stopped.
 Future<FetchedFile> fetchAssetTo(
   AssetSource source,
   String targetPath, {
   required AssetLoader assetLoader,
   required FileSystemService fileSystem,
   void Function(int percent)? onProgress,
+  CancelToken? cancelToken,
 }) async {
+  cancelToken?.throwIfCancelled();
   var written = false;
   if (assetLoader case final FlutterAssetLoader loader
       when loader.copiesIntoModelDirectory) {
@@ -34,6 +40,7 @@ Future<FetchedFile> fetchAssetTo(
     final temporary =
         '.fea_v2_${path.basename(path.dirname(targetPath))}_'
         '${path.basename(targetPath)}';
+    final temporaryPath = await fileSystem.getWriteTargetPath(temporary);
     try {
       await for (final progress in loader.copyAssetToFileWithProgress(
         source.pathForLookupKey,
@@ -41,10 +48,19 @@ Future<FetchedFile> fetchAssetTo(
       )) {
         onProgress?.call(progress);
       }
-      await _move(await fileSystem.getWriteTargetPath(temporary), targetPath);
+      cancelToken?.throwIfCancelled();
+      await _move(temporaryPath, targetPath);
       written = true;
     } on MissingPluginException {
       // No native side: read through the Flutter bundle below.
+    } finally {
+      // Outside installs/, where no sweep looks.
+      try {
+        final left = File(temporaryPath);
+        if (await left.exists()) await left.delete();
+      } on FileSystemException catch (e) {
+        warnInRelease('Install storage: $temporaryPath was not deleted ($e).');
+      }
     }
   }
   if (!written) {

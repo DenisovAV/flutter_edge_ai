@@ -12,7 +12,7 @@ no engine by default — you opt in by registering `LiteRtLmEngine()`.) It runs
 JVM, no gRPC — and it is the **primary desktop engine** (macOS, Windows, Linux);
 [ONNX Runtime](/docs/onnx) also runs on desktop, and macOS and Windows can additionally
 use [Built-in AI](/docs/builtin-ai). The native library is fetched at build time via
-**Native Assets** (SHA256-verified, from the `native-v0.20.1` GitHub release,
+**Native Assets** (SHA256-verified, from the `native-v0.20.1-a` GitHub release,
 containing LiteRT-LM 0.20.1), so there is no manual native setup.
 
 From 1.21.0 the runtime and the native build live in
@@ -346,7 +346,11 @@ The native E2B and E4B `.gpu` files have no vision or audio encoder; the 26B is
 `@litert-lm/core` runs Gemma 4's GPU exports itself, with no define, and the
 web E2B export (`gemma4E2bIt.webGpu`, 2.34 GB) has images and audio. On macOS a
 host `flutter test` (no `-d`) of an app with the define fails at the
-native-assets build (`install_name_tool`); run host tests without it. Google's
+native-assets build (`install_name_tool`) when the app's directory path is
+longer than 36 bytes (characters, for an ASCII path), until a Flutter release carries
+[flutter/flutter#194802](https://github.com/flutter/flutter/pull/194802) (on
+master since 2026-11-16, in no stable or beta yet): use a shorter path, a Linux
+host, or run host tests without the define. Google's
 licence and notices ship in `litertlm_dart`'s `NOTICES`. Details:
 [`litertlm_dart`'s README](https://pub.dev/packages/litertlm_dart#build-options),
 "Build options".

@@ -321,8 +321,13 @@ final class SiteInputs {
             Problem(
               'hosts.yaml',
               host.id,
-              'the native build it runs cannot be named from the hook: every '
-                  'run there would read as stale',
+              isWebHost(host.id)
+                  ? 'the build it runs cannot be named: the adapter or the '
+                        'workspace litertlm_dart has no version, and the web '
+                        'build is named by both; every run there would read '
+                        'as stale'
+                  : 'the native build it runs cannot be named from the hook: '
+                        'every run there would read as stale',
             ),
           );
         }
@@ -338,8 +343,8 @@ final class SiteInputs {
   /// bump would count for the old engine. `check` does not raise this (it
   /// refuses a moved hook only through checkPin, while the workspace version
   /// is the pinned one), so a native pull request whose version already
-  /// differs from the pin stays green. A web run is judged by the adapter
-  /// version ([ranOnShippedEngine]), so it is never refused here.
+  /// differs from the pin stays green. A web run is judged by its exact
+  /// build ([ranOnShippedEngine]), so it is never refused here.
   String? evidenceRefusal(String host) {
     final ws = workspaceRuntime;
     if (ws == null || isWebHost(host)) return null;
@@ -605,10 +610,7 @@ Cell? _proven(
         run,
   ]..sort((a, b) => b.date.compareTo(a.date));
   if (passed.isEmpty) return null;
-  String? minor(String? v) => v?.split('.').take(2).join('.');
-  bool current(EvidenceRun run) =>
-      ranOnShippedEngine(inputs, run) &&
-      minor(run.packages[package]) == minor(inputs.shipped[package]);
+  bool current(EvidenceRun run) => countsFor(inputs, run, package);
   final run = passed.firstWhere(current, orElse: () => passed.first);
   return Cell(
     current(run) ? 'verified' : 'stale',
@@ -618,6 +620,14 @@ Cell? _proven(
   );
 }
 
+/// Whether [run] verifies a cell of [package]: it ran on what pub.dev ships
+/// ([ranOnShippedEngine]) with [package] on the minor version pub.dev ships.
+bool countsFor(SiteInputs inputs, EvidenceRun run, String package) {
+  String? minor(String? v) => v?.split('.').take(2).join('.');
+  return ranOnShippedEngine(inputs, run) &&
+      minor(run.packages[package]) == minor(inputs.shipped[package]);
+}
+
 /// Whether [run] ran on the engine the packages on pub.dev run on its host.
 /// litertlm_dart's version is the upstream LiteRT-LM version, plus `+N` for
 /// a later release on it, so a native run that recorded litertlm_dart holds
@@ -625,8 +635,9 @@ Cell? _proven(
 /// whichever archive bytes each bundles: a native rebuild (`-a`) on one
 /// engine version keeps the evidence. A run that recorded none (an older
 /// schema) holds only on the archive pub.dev ships ([SiteInputs.natives]),
-/// and so does a web run: the web runs `@litert-lm/core` and the adapter's
-/// LiteRT.js, whose pins ride with the adapter version, not litertlm_dart's.
+/// and so does a web run, on its exact build ([webBuildKey]: the adapter and
+/// the litertlm_dart an app resolves): the web runs `@litert-lm/core`, pinned
+/// in litertlm_dart, and the adapter's LiteRT.js, not the native engine.
 /// The one rule the site and `release-check` judge evidence by.
 bool ranOnShippedEngine(SiteInputs inputs, EvidenceRun run) {
   final runtime = run.packages['litertlm_dart'];
@@ -644,9 +655,13 @@ bool ranOnShippedEngine(SiteInputs inputs, EvidenceRun run) {
 /// or the workspace's) is left out rather than guessed.
 String runNote(SiteInputs inputs, EvidenceRun run, String package) {
   final runtime = run.packages['litertlm_dart'];
-  // The web is judged by the adapter version (ranOnShippedEngine): name it.
-  if (runtime == null || isWebHost(run.host)) {
+  if (runtime == null) {
     return '${run.device}, ${run.date}, $package ${run.packages[package]}';
+  }
+  // The web is judged by its exact build (ranOnShippedEngine): name both.
+  if (isWebHost(run.host)) {
+    return '${run.device}, ${run.date}, $package ${run.packages[package]}, '
+        'litertlm_dart $runtime';
   }
   final pin = inputs.pin;
   final workspace = inputs.workspaceRuntime;
@@ -810,7 +825,7 @@ String _url(Map<String, Object?> a) =>
 const _legend = {
   'verified': (
     '✅',
-    'Passed on that host and backend on the engine version of the packages on pub.dev (on the web, the adapter version)',
+    'Passed on that host and backend on the engine version of the packages on pub.dev (on the web, the adapter and litertlm_dart versions)',
   ),
   'stale': (
     '🕓',

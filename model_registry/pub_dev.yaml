@@ -1,20 +1,21 @@
 # What an app that resolves the catalog packages from pub.dev
 # bundles today. The site (registry.md, models.json) counts a
 # run as verified only on this engine version (litertlm_dart
-# without +N) and these minor versions. Written by
+# without +N; on the web, this exact adapter and litertlm_dart)
+# and these minor versions. Written by
 # `dart run bin/registry.dart pin
 # <package>` in the release commit of that package; never by
 # hand. `dart run bin/registry.dart pub-check` compares it with
 # pub.dev. See README.md, "What pub.dev ships".
 packages:
-  flutter_edge_ai_litertlm: 1.23.0
+  flutter_edge_ai_litertlm: 1.23.1
   flutter_edge_ai_speech: 0.7.1
-litertlm_dart: 0.20.1
-native_release: native-v0.20.1
+litertlm_dart: 0.20.1+1
+native_release: native-v0.20.1-a
 archives:
-  android_arm64: f8d74db846faddaf9a08327e946427f0a9d983d857de99a10e71691aad6f216c
-  ios_arm64: dbdd89307c9b75133ccc07599a586be06247a36ee53d518d55d8b57f1db6415a
-  linux_arm64: f3cf1dbbfd9a7ddf3ec6d963fef2efa566f622f23e40c564e1a8263dd0d72b92
-  linux_x64: d233e35a2d99524b8bebc76321d85a894547f22f6a2805641006ba61a31e6dc2
-  macos_arm64: ef016f63cdfb921edfa4f050d60a677fcfd1a48780620e579750778733a3d46c
-  windows_x64: 4667ca8f09903bb9f85ff53590176ada78f9956a88d666adae181b9963c2cc2d
+  android_arm64: 15cc1e04801600936d97bc43bb96ca22092f37a514753c0df22e4e101ed1f23d
+  ios_arm64: f8d54ddfa8da97c61c87ed21973c43eb1848960b4b9c30cfa65a07e8f510c44e
+  linux_arm64: 12fa64ad844cb197fa8a90d3f89727632099d0068332c8e31db51112fbabbcf6
+  linux_x64: 94a11b7b1f2361cc853789c730e3472718fd0335a441ccc0d04167d29771ff14
+  macos_arm64: ac1b132e0856d0a2d6ce1a3f2b7073e1886b068f2138e9ec9088ac3ba057d128
+  windows_x64: f8e5a4124ecf09e0aa756252008bcf956a917d76a7af5e2b5762152827f56fe0

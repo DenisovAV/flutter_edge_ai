@@ -7,7 +7,7 @@ description: Use when running a .litertlm model (Gemma 4, Gemma 3n, FunctionGemm
 
 ## Rules
 
-1. Import `package:litertlm_dart/litertlm_dart.dart` only. `internal.dart`, `internal_io.dart` and `internal_web.dart` are internals with no compatibility promise; `bindings.dart` and `litert_bindings.dart` are raw native bindings outside it.
+1. Import `package:litertlm_dart/litertlm_dart.dart` only. `internal.dart`, `internal_io.dart` and `internal_web.dart` are internals for the packages built on this one, with no compatibility promise to apps; `bindings.dart` and `litert_bindings.dart` are raw native bindings outside it.
 2. `maxNumTokens` is the context window: prompt, history and every reply. Cap a reply with `ConversationConfig.maxOutputTokens`, or natively `maxOutputTokens:` on one `sendMessage`/`sendMessageStream` (the web refuses a per-message cap).
 3. `Engine.create` makes one attempt on the backend you name. Nothing falls back to another backend; catch the exception and decide yourself.
 4. One message at a time per conversation: a send while another reply is still being listened to is a `StateError`.

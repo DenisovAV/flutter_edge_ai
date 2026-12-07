@@ -113,22 +113,29 @@ window, steady state over repeated transcriptions
   with the request over two runs, ~4.7 s without it in one run on an
   experimental build. Measured on Adreno 740 only, not on Mali, Metal or
   WebGPU.
-- On Adreno 740 the int8 (`_i8`) files did not compile on the GPU without
-  constant tensor sharing, which speech leaves off: set together with four
-  other GPU options, it made moonshine f32 abort inside LiteRT
-  ([LiteRT-LM#3685](https://github.com/google-ai-edge/LiteRT-LM/issues/3685)).
-  Their GPU load fails with an error naming the file; run them on the CPU.
-- Matcha TTS does not load on the GPU of that phone: its neural G2P graph
-  (`dp_g2p_matcha_fp16.tflite`, the fallback for words missing from its
-  dictionary) is compiled when the voice loads and fails to compile there
-  (LiteRT status 504), as it did before #747, so the load fails whatever the
-  text. Run Matcha on the CPU: 6.9–8.0 s for a sentence of 3.4 s over three
-  runs.
-- On an Adreno 610 (Galaxy A05s) a GPU speech model, which loads through the
-  LiteRT C API, is refused at load with a
-  `StateError` (`LiteRtCreateCompiledModel … failed on the gpu`): its OpenCL
-  work-group check has no retry there yet. Use the CPU; the retry comes with
-  `native-v0.20.1-a`.
+- The int8 (`_i8`) files compile on the GPU from `litertlm_dart` 0.20.1+1
+  (`native-v0.20.1-a`, which `flutter_edge_ai_litertlm` 1.23.1 allows:
+  `flutter pub upgrade`); before it they failed there (LiteRT status 3).
+  Measured on macOS Metal (an M-series Mac): moonshine, whisper and parakeet
+  int8 transcribe word for word as on the CPU. On a Galaxy A05s (Adreno 610),
+  a Galaxy S25 Ultra (Adreno 830) and a Pixel 8a (Mali-G715), with this
+  package's next release: moonshine int8 gives the f32 model's transcript,
+  whisper tiny int8 is one split word and one substitution away from the
+  CPU's; parakeet int8 matched the CPU on the S25 Ultra and the Pixel 8a. On
+  an earlier build of `native-v0.20.1-a` Android's low-memory killer stopped
+  parakeet int8 on a Galaxy A05s (4 GB) and on the GPU of a Galaxy S23
+  (8 GB): on such a phone run it on the CPU. Not run on an iPhone.
+- Matcha TTS on the GPU needs `flutter_edge_ai_speech` 0.7.2 with
+  `litertlm_dart` 0.20.1+1: its neural G2P graph (`dp_g2p_matcha_fp16.tflite`,
+  the fallback for words missing from its dictionary) fails to compile on the
+  GPU (LiteRT status 504; Metal, Adreno 740), and up to `native-v0.20.1` its
+  decoder gave wrong values on the GPU. With an older version run Matcha on
+  the CPU: 6.9–8.0 s for a sentence of 3.4 s over three runs.
+- On an Adreno 610 (Galaxy A05s) a GPU speech model loads from
+  `litertlm_dart` 0.20.1+1 after one retry with a lower OpenCL work-group
+  limit (its `flash_sdpa` kernel at 32 work items), with one WARNING in the
+  native log. Before it the load failed with a `StateError`
+  (`LiteRtCreateCompiledModel … failed on the gpu`).
 
 ### Streaming speech-to-text (Parakeet)
 
@@ -148,31 +155,30 @@ await for (final update in recognizer.transcribeStream(microphonePcm16kMono)) {
 ```
 
 It runs the batch model over 5 s windows that overlap
-(`StreamingLatency.lowLatency`: a window every 1.25 s; `balanced`: every
-2.5 s) and merges their words by time, with the windowing and merging of
-LiteRT-LM Omni (`third_party/litert_lm_omni/`), with three changes to the
-merge measured on LibriSpeech. On 87 test-clean streams of about 60 s
-(93 min), fed in 100 ms chunks on a Mac CPU with
-`parakeet_ctc_0.6b_5s_i8.tflite`: 2.65% WER at `lowLatency` (0.13 s of
-compute per second of audio), 2.63% at `balanced` (0.08 s), against 5.33%
-for plain 5 s chunks. Those streams were used to tune the merge; on the
-next minute of each chapter (80 streams, 85 min), held out from it: 2.52%
-and 2.31%. Those numbers are the Mac CPU with the int8 build. On the Mac's
-Metal GPU the f32 build streams the example's 8.8 s clip in 0.66 s (int8
-does not load on the GPU, as on phones). `lowLatency` does four times the
-work of a batch transcription and `balanced` twice. On phone CPUs (int8,
-`example/integration_test/stt_streaming_realtime_test.dart`: 45 s fed at
-microphone pace) one 5 s window took 235 ms on a Galaxy S24 (SM8650) and
-661 ms on a Galaxy A34 (Dimensity 1080), and both presets kept up to the
-end, every sentence transcribed; a slower phone, or one throttled by heat,
-can fall behind at `lowLatency`, and the stream then ends with
-`SpeechStreamOverrunException`: `balanced` halves the work.
-Builds compiled for an NPU do not stream. One stream runs at a time;
-`transcribe` calls made meanwhile wait their turn. Audio that arrives faster
-than the model keeps up with is held up to
-`TranscribeStreamOptions.maxBufferedAudio` (10 s), then the stream fails with
-`SpeechStreamOverrunException`; raise it to stream a file faster than real
-time. Audio must already be 16 kHz mono (record at 16 kHz, or resample).
+(`StreamingLatency.lowLatency`: a window every 1.25 s; `balanced`: every 2.5
+s) and merges their words by time, with the windowing and merging of LiteRT-LM
+Omni (`third_party/litert_lm_omni/`), with three changes to the merge measured
+on LibriSpeech. On 87 test-clean streams of about 60 s (93 min), fed in 100 ms
+chunks on a Mac CPU with `parakeet_ctc_0.6b_5s_i8.tflite`: 2.65% WER at
+`lowLatency` (0.13 s of compute per second of audio), 2.63% at `balanced`
+(0.08 s), against 5.33% for plain 5 s chunks. Those streams were used to tune
+the merge; on the next minute of each chapter (80 streams, 85 min), held out
+from it: 2.52% and 2.31%. Those numbers are the Mac CPU with the int8 build.
+On the Mac's Metal GPU the f32 build streams the example's 8.8 s clip in 0.66
+s (int8 did not load on the GPU before `litertlm_dart` 0.20.1+1). `lowLatency`
+does four times the work of a batch transcription and `balanced` twice. On
+phone CPUs (int8, `example/integration_test/stt_streaming_realtime_test.dart`:
+45 s fed at microphone pace) one 5 s window took 235 ms on a Galaxy S24
+(SM8650) and 661 ms on a Galaxy A34 (Dimensity 1080), and both presets kept up
+to the end, every sentence transcribed; a slower phone, or one throttled by
+heat, can fall behind at `lowLatency`, and the stream then ends with
+`SpeechStreamOverrunException`: `balanced` halves the work. Builds compiled
+for an NPU do not stream. One stream runs at a time; `transcribe` calls made
+meanwhile wait their turn. Audio that arrives faster than the model keeps up
+with is held up to `TranscribeStreamOptions.maxBufferedAudio` (10 s), then the
+stream fails with `SpeechStreamOverrunException`; raise it to stream a file
+faster than real time. Audio must already be 16 kHz mono (record at 16 kHz, or
+resample).
 
 ### Speech-to-text output language (Whisper)
 

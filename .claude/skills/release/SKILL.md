@@ -139,13 +139,40 @@ silently do the other thing.
         `dart run bin/registry.dart freeze <package>`,
         `dart run bin/registry.dart pin <package>` (model_registry/pub_dev.yaml:
         the site shows what pub.dev ships, so the pin moves with the release;
-        for the adapter it also moves litertlm_dart and the native build),
+        for the adapter it also moves litertlm_dart and the native build,
+        refused unless every pinned package depending on litertlm_dart allows
+        it),
         `generate`, and commit the evidence, the snapshot, the pin and the
         generated files together. Then
         `dart run bin/registry.dart release-check <package>` must print
         "<package> <version>: ready to publish" on that commit, with nothing
         uncommitted. Nothing enforces this but this step: run it again after
-        any later commit, and never skip it
+        any later commit, and never skip it. Quote its `ON OTHER BYTES` lines
+        (critical checks that passed only on another native archive than the
+        one shipped) in the release PR body
+        litertlm_dart released ALONE (from adapter 1.23.1, `^0.20.1+1`, it
+        reaches every app on a published adapter without an adapter release):
+        the critical cells verified on its engine version (a run on any
+        release of that upstream version holds, native-v<engine>-<x>
+        rebuilds included; registry README "What pub.dev ships"), then
+        `pin litertlm_dart` (refused unless the workspace adapter is the
+        pinned one) and `generate`, then
+        `dart run bin/registry.dart release-check litertlm_dart` must print
+        "litertlm_dart <version>: ready to publish": nothing uncommitted, the
+        pin on the workspace litertlm_dart and native build, every critical
+        cell (adapter and speech) verified as the site says, and every
+        published adapter and speech version that allows it resolving and
+        analyzing its lib with pub.dev's dependencies and passing its tests
+        (VM and browser, from its publish commit, with that commit's siblings)
+        against it. Needs the network; pass `--scratch ~/Work/.scratch/<dir>`
+        (the unpacked trees and builds are large). Quote its `ON OTHER BYTES`
+        lines in the release PR body. Web cells are judged by the exact
+        adapter and litertlm_dart versions, so every one turns stale when the
+        pin moves (for the adapter too): record the web suites that print
+        evidence (registry README, "Evidence": litertlm_web_test,
+        web_eg2_test, web_eg2_audio_test, web_litertjs_catalog_test; the
+        first and the last are runs beyond 8w; catalog URLs only, no
+        `*_MODEL_URL` override) with `registry.dart evidence`.
 [ ] 10a  litertlm or speech published? → `(cd tool/model_registry && dart run
         bin/registry.dart pub-check)` must say pub_dev.yaml matches pub.dev
 [ ] 10b  after publishing: pub.dev actually SERVES the new versions (its API
@@ -248,7 +275,7 @@ and verify each prerequisite on pub.dev before its dependants; workspace
 resolution and dry-run do not prove the declared hosted floor exists.
 
 The same holds for LiteRT-LM: publish `litertlm_dart` → `flutter_edge_ai_litertlm`
-(pins it exactly) → `flutter_edge_ai_speech` (depends on both), each verified on
+(`litertlm_dart: ^0.20.1+1` from 1.23.1) → `flutter_edge_ai_speech` (depends on both), each verified on
 pub.dev before the next.
 
 If yes → bump pub plugin version, publish to pub.dev. Always true for a release.
@@ -447,8 +474,8 @@ later ones on it, not the native build):
 | File | Field |
 |------|-------|
 | `packages/litertlm_dart/pubspec.yaml` | the build number (`0.20.0` → `0.20.0+1` → `0.20.0+2`; a new upstream LiteRT-LM version starts bare: `0.20.1`). |
-| `packages/flutter_edge_ai_litertlm/pubspec.yaml` | the exact `litertlm_dart` pin, to that version: the adapter imports litertlm_dart's internal libraries (`internal.dart`, `internal_web.dart`), which carry no compatibility promise, so an adapter never publishes against an older litertlm_dart (one built on `0.19.1+2` does not compile against `0.19.1+1`, which has no `internal_web.dart`). |
-| `packages/litertlm_dart/README.md` | the `>=` version in its install line. |
+| `packages/flutter_edge_ai_litertlm/pubspec.yaml` | the `litertlm_dart` constraint: `^0.20.1+1` from adapter 1.23.1 (exact pins up to 1.23.0). The adapter imports litertlm_dart's internal libraries (`internal.dart`, `internal_io.dart`, `internal_web.dart`) and re-exports some of their names, so no litertlm_dart 0.20.x may break an adapter on pub.dev that allows it: those libraries, the public API it calls, the names it re-exports, the error texts its hints match, and what litertlm_dart needs from core's Android plugin (manifest entries, the NPU dispatch directory). A published adapter keeps resolving every later 0.20.x, so a new adapter with a raised floor does not repair a break; a change that cannot keep this must not be published as 0.20.x. Raise the floor when the adapter starts using something a newer litertlm_dart adds or lists a change only a newer one has (one built on `0.19.1+2` did not compile against `0.19.1+1`, which had no `internal_web.dart`). Before publishing a litertlm_dart, build every published adapter that allows it against it (a scratch app with a `dependency_overrides` path to the new litertlm_dart, `flutter analyze`). |
+| `packages/litertlm_dart/README.md` and `skills/litertlm-dart-setup/SKILL.md` | the caret floor in the install line (`^0.20.1+1`) and the `'>=… <next upstream patch'` stay-on-one-build line. |
 
 Publish order: `litertlm_dart` → `flutter_edge_ai_litertlm` → `flutter_edge_ai`
 (its package skills name the adapter's catalog and web setup) →

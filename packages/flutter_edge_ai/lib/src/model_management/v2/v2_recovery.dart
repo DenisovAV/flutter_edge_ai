@@ -69,8 +69,9 @@ Future<void> recoverV2Installs({
   }
   if (ownsRoot != null && !await ownsRoot()) {
     edgeAiLog(
-      'Install storage: another running instance of the app holds the '
-      'install root; nothing is swept this run.',
+      'Install storage: this process does not hold the install root\'s lock '
+      '(another running instance of the app, or a lock error said above); '
+      'nothing is swept this run.',
     );
     return;
   }
@@ -193,15 +194,18 @@ Future<void> recoverV2Installs({
 /// required file is missing or of another size is deleted, as uninstalled
 /// (a backup restore brings the store back without the files), each said in
 /// release builds. Its bytes are left to [recoverV2Installs]. Without the
-/// root sentinel nothing is read; the installs that run then ([installing])
-/// are left.
+/// root sentinel nothing is read, nor when [ownsRoot] says another running
+/// instance of the app holds the root (its store may show what it installs
+/// now); the installs that run then ([installing]) are left.
 Future<void> dropUninstalledInstalls({
   required InstallStateStore store,
   required Future<String> Function() root,
   required LifecycleLane lane,
+  Future<bool> Function()? ownsRoot,
   Set<String> Function()? installing,
 }) async {
   if (await store.read(rootSentinelKey) == null) return;
+  if (ownsRoot != null && !await ownsRoot()) return;
   final rootPath = await root();
   await lane.run(() async {
     final manifests = ManifestStore(store);

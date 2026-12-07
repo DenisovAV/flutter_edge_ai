@@ -290,7 +290,14 @@ void main() {
         isTrue,
         reason: 'a name-keyed delete leaves its bytes too',
       );
-      await storage.uninstall(a);
+      final printed = <String>[];
+      await runZoned(
+        () => storage.uninstall(a),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+      expect(printed, [contains('installs it again')]);
       expect(File('${fileOf(a, 'a.tflite')}.part').existsSync(), isTrue);
       gate.complete();
       await repair;
@@ -357,6 +364,23 @@ void main() {
         );
       },
     );
+
+    test('a spec whose own installation is gone is never taken for another '
+        'installation of the same names from another source', () async {
+      final other = EmbeddingModelSpec(
+        name: 'a.tflite',
+        modelSource: ModelSource.network('https://other.example/a.tflite'),
+        tokenizerSource: ModelSource.network('https://e.example/tok.json'),
+        tokenizerFilename: 'shared.json',
+      );
+      await installed(a, DateTime.utc(2026, 12, 1));
+      await installed(other, DateTime.utc(2026, 12, 2));
+      await store.remove('inst_${InstallationDraft.of(a).installationId}');
+
+      expect(await v2.uninstall(a), isEmpty);
+      expect(await v2.filesOf(other), isNotNull);
+      expect(File(fileOf(other, 'a.tflite')).existsSync(), isTrue);
+    });
 
     test('a record deleted by name waits for the lane', () async {
       final lane = LifecycleLane();
@@ -481,6 +505,33 @@ void main() {
     await other.exitCode;
     await v2.recover();
     expect(stray.existsSync(), isFalse);
+  });
+
+  test('another running instance holding the root: the start check drops '
+      'nothing either (its store may show what it installs now)', () async {
+    if (Platform.isWindows) return; // the helper locks with POSIX fcntl
+    await store.put('root', '{"schema":1}');
+    await publish(embedder, DateTime.utc(2026, 12, 1)); // its files missing
+
+    final other = await Process.start('python3', [
+      '-c',
+      'import fcntl,sys,time\n'
+          'f=open(sys.argv[1],"a")\n'
+          'fcntl.lockf(f,fcntl.LOCK_EX)\n'
+          'print("locked",flush=True)\n'
+          'time.sleep(60)',
+      p.join(root.path, '.lock'),
+    ]);
+    addTearDown(other.kill);
+    await other.stdout.first;
+
+    await v2.dropUninstalled();
+    expect(await v2.records.isInstalled('shared.task'), isTrue);
+
+    other.kill();
+    await other.exitCode;
+    await v2.dropUninstalled();
+    expect(await v2.records.isInstalled('shared.task'), isFalse);
   });
 
   test('only a lock another process holds reads as held; any other lock '

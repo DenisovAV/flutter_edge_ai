@@ -126,11 +126,12 @@ Future<bool?> downloaderHoldsPart(
     final taskId = await taskIdFor(part);
     if (holds(taskId)) return true;
     return await taskForId(taskId).timeout(timeout) != null;
-  } on Object catch (e) {
+  } on Object catch (e, st) {
     if (e is! TimeoutException) {
       warnInRelease(
         'Install storage: the downloader could not say if it '
         'holds $part ($e).',
+        st,
       );
     }
     return null;

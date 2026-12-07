@@ -9,6 +9,8 @@ import 'package:flutter/foundation.dart' show TargetPlatform, visibleForTesting;
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
+    show sameModelSource;
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
@@ -213,16 +215,23 @@ final class NativeV2Storage implements V2Storage {
     final id = manifest.installationId;
     await manifests.delete(id);
     final digest = id.substring(id.indexOf(':') + 1);
-    if (!_busy.contains(digest)) {
+    if (_busy.contains(digest)) {
+      warnInRelease(
+        'Install storage: ${manifest.displayName} was uninstalled while an '
+        'install of it runs; that install installs it again.',
+      );
+    } else {
       await _deleteBytes(Directory(v2FilePath(root, digest, '')));
     }
     return {for (final f in manifest.files) f.path};
   });
 
   /// [spec]'s own installed manifest: by the installation id its sources
-  /// give, or, for a spec restored from an installation's files (each a
-  /// [FileSource] under one installation's directory), by that directory
-  /// when its manifest is of [spec]'s role and lists every file of it.
+  /// give, or by where its files are, when they are all of one installation
+  /// of [spec]'s role, which lists every file of it: a spec restored from an
+  /// installation's files (each a [FileSource] in its directory), or one
+  /// rebuilt from the records (a directory model's uninstall), each file's
+  /// record from the same source as the spec's file.
   Future<InstallationManifest?> _ownManifestOf(
     ModelSpec spec,
     ManifestStore manifests,
@@ -240,10 +249,17 @@ final class NativeV2Storage implements V2Storage {
     String? digest;
     for (final file in spec.files) {
       final source = file.source;
-      if (source is! FileSource || !p.isWithin(installs, source.path)) {
-        return null;
+      final String? path;
+      if (source is FileSource) {
+        path = source.path;
+      } else {
+        final record = await records.loadModel(file.filename);
+        path = record != null && sameModelSource(record.source, source)
+            ? record.v2Path
+            : null;
       }
-      final at = p.split(p.relative(source.path, from: installs)).first;
+      if (path == null || !p.isWithin(installs, path)) return null;
+      final at = p.split(p.relative(path, from: installs)).first;
       if (digest != null && at != digest) return null;
       digest = at;
     }
@@ -322,6 +338,7 @@ final class NativeV2Storage implements V2Storage {
     store: _store,
     root: _rootPath,
     lane: _lane,
+    ownsRoot: _ownRoot,
     installing: () => _installer?.installingDigests ?? const {},
   );
 
@@ -338,7 +355,9 @@ final class NativeV2Storage implements V2Storage {
 
   /// The roots this process holds the lock of, kept open for its life: an
   /// exclusive lock on `<root>/.lock` says no other running instance of the
-  /// app sweeps it.
+  /// app sweeps it. Per isolate, while a POSIX lock is per process: a second
+  /// engine in one process (unsupported, Q11) would hold it too, and closing
+  /// its own descriptor of the file would release this one's.
   static final _locks = <String, RandomAccessFile>{};
 
   Future<bool> _ownRoot() async {

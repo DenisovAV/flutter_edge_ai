@@ -86,8 +86,9 @@ TargetPlatform hostPlatform() {
 }
 
 /// Flags [directory] as excluded from backup on iOS (iCloud and Finder
-/// backups); file operations can reset the flag, so an installation's
-/// directory is flagged again once written. Elsewhere it does nothing:
+/// backups), what it holds included, files renamed into it later too; core
+/// flags the root and each installation's directory. Elsewhere it does
+/// nothing:
 /// Android's no_backup is never backed up, and on macOS core's storage is
 /// not flagged, as in 2.8. Throws [ModelStorageException] with operation
 /// `v2BackupFlag`.

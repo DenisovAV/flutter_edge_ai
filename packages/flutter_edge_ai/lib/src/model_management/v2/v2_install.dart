@@ -329,9 +329,9 @@ final class V2Install {
         await file.recorded();
       } on Object catch (e) {
         warnInRelease(
-          'Install storage: ${draft.displayName} is installed, but a '
-          'download that finished while the app was closed could not be '
-          'marked as used ($e).',
+          'Install storage: ${draft.displayName} is installed, but its '
+          'downloader could not mark a finished download as used ($e); '
+          'nothing to do.',
         );
       }
     }

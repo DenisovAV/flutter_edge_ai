@@ -287,21 +287,30 @@ void main() {
       await publish(draft, {'a.task': 8});
       put('${draft.digest}/a.task');
       put('fedcba9876543210/b.task.part');
-      var moved = false;
-      await recoverV2Installs(
+      // The lane held until the asking is over: the parts appear after the
+      // listing that asks, before the step that deletes.
+      final hold = Completer<void>();
+      final held = lane.run(() => hold.future);
+      var asked = false;
+      final recovering = recoverV2Installs(
         store: store,
         lane: lane,
         root: () async => temp.path,
         replay: () async => true,
         partIsHeld: (part) async {
-          if (!moved) {
-            moved = true;
-            put('0123456789abcdef/c.task.part');
-            put('${draft.digest}/a2.task.part');
-          }
+          asked = true;
           return false;
         },
       );
+      while (!asked) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      put('0123456789abcdef/c.task.part');
+      put('${draft.digest}/a2.task.part');
+      hold.complete();
+      await held;
+      await recovering;
       expect(left()..sort(), [
         p.join('0123456789abcdef', 'c.task.part'),
         p.join(draft.digest, 'a.task'),

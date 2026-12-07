@@ -620,8 +620,10 @@ final class AnySyncLocationDeletion {
   /// cannot be told until it does.
   final int notHere;
 
-  /// Deletes that failed, the local index files' delete included, and the
-  /// first failure's message.
+  /// Deletes that failed (the local index files' delete included), plus a
+  /// limit reached (documents still being deleted after 5 passes, or
+  /// manifests after 5 rounds), and the first of them: an object's failure
+  /// before any other.
   final int failed;
   final String? firstFailure;
 

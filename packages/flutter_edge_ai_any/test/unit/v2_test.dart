@@ -1066,6 +1066,50 @@ void main() {
       ], isEmpty);
     });
 
+    test('a winner that changes during a pass, with no new root, does not '
+        'leave the old winner\'s documents', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      s.claimLoser(doc: 'docloser');
+      var first = true;
+      s.onTypePage = (_) {
+        if (!first) return;
+        first = false;
+        // The loser's page is read first; the registry's winner moves to it
+        // (a root the deletion already knows), away from the one holding x.
+        s.docClaims['docloser'] = -1;
+      };
+      final r = await a.deleteLocation(loc);
+      expect(r.complete, isTrue);
+      expect([
+        for (final o in s.objects.values)
+          if (!o.deleted && o.scalars['doc'] != null) o.typeId,
+      ], isEmpty);
+    });
+
+    test('an object not here in one pass and gone in the next does not keep '
+        'the deletion incomplete', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      // Listed with its vectors, its doc not here.
+      final half = FakeObject('zzz-half', docRoot)
+        ..leaves['vecs'] = {'p': FakeVal(<String, Object?>{})};
+      s.objects[half.id] = half;
+      var first = true;
+      s.onTypePage = (_) {
+        // Right after the first pass listed it: another device deletes it.
+        if (!first) return;
+        first = false;
+        half.deleted = true;
+      };
+      final r = await a.deleteLocation(loc);
+      expect((r.notHere, r.complete), (0, true));
+    });
+
     test('an object not here in one pass and deleted in a later one does not '
         'keep the deletion incomplete', () async {
       final (a, loc, s) = await one();

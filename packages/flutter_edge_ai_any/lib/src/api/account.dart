@@ -875,7 +875,13 @@ final class AnySyncAccount {
   /// stay, and a later call finds the location again. It throws only when
   /// the call itself fails (a closed or suspended account, a read-only
   /// member, a read that failed). A 0.1 location of the same name keeps its
-  /// 0.1 objects: only what 0.2 wrote is deleted.
+  /// 0.1 objects: only what 0.2 wrote is deleted. An object whose document
+  /// field cannot be read names no location, so it is neither deleted nor
+  /// counted.
+  ///
+  /// While it deletes, the space's merges in this process wait for it:
+  /// a pull, a follower or an open of another location of the space that
+  /// needs a merge waits too, and so does that store's close.
   Future<AnySyncLocationDeletion> deleteLocation(
     AnySyncLocation location,
   ) async {
@@ -976,9 +982,13 @@ final class AnySyncAccount {
         return {...(doc['roots'] as List? ?? const []).cast<String>()};
       }
 
-      // Returns whether the roots it read first were still all the roots
-      // after it.
+      // Returns whether the pass saw the space hold still: the roots it read
+      // first were still all the roots after it, and the winner did not
+      // move. Each pass counts what is not here or failed afresh: an object
+      // gone since the last one (another device deleted it) is not counted.
       Future<bool> documentPass() async {
+        notHereIds.clear();
+        failedIds.clear();
         final doc = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
         final winner = (doc['winner'] as Map?)?['rootId'] as String?;
         final read = {...(doc['roots'] as List? ?? const []).cast<String>()};
@@ -989,7 +999,9 @@ final class AnySyncAccount {
         final w = (now['winner'] as Map?)?['rootId'] as String?;
         if (w != null) await deleteUnder(w);
         final after = await roots();
-        return after.length == read.length && after.containsAll(read);
+        return w == winner &&
+            after.length == read.length &&
+            after.containsAll(read);
       }
 
       var complete = false;

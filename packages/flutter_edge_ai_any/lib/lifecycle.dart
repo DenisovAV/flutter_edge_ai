@@ -13,7 +13,8 @@ import 'flutter_edge_ai_any.dart';
 import 'src/native/any_native.dart' show debugLifecycleRetryBase;
 import 'src/lifecycle_report.dart';
 
-/// What [AnySyncLifecycle] was doing when it failed.
+/// What [AnySyncLifecycle] was doing when it failed. Values may be added:
+/// keep a default in a switch over it.
 @experimental
 enum AnySyncLifecycleOperation { suspend, resume }
 

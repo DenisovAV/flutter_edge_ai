@@ -34,8 +34,10 @@ const abiVersion = 5
 // shimVersion is the native tag's version (native-any-v<shimVersion>). It
 // follows the any-sync-sdk version the shim is built on: bare for the first
 // build on an SDK version, then a letter per later build (also for an ABI
-// change). ABI 5 is the first later build on v0.8.3.
-const shimVersion = "0.8.3-a"
+// change), with -dev between releases: the release commit drops it and
+// pins the hook to the same version (release.py). ABI 5 is the first later
+// build on v0.8.3.
+const shimVersion = "0.8.3-a-dev"
 
 //export any_shim_abi_version
 func any_shim_abi_version() C.uint32_t { return C.uint32_t(abiVersion) }

@@ -128,7 +128,8 @@ func multicastBlockedOnCI(want, got sdkp2p.Possibility, probeErr string) bool {
 // The skip of TestMDNSProbeOnHost is narrow: only on CI without
 // ANY_REQUIRE_LAN, only for a multicast join or send failure.
 func TestMulticastBlockedOnCIIsNarrow(t *testing.T) {
-	const blocked = "mdns probe: join en0 (#7): setsockopt: no such device; send on en0 (#7): sendto: network is unreachable"
+	// mdns.Probe's own error: its per-interface failures, joined (probe.go).
+	const blocked = "join en0 (#7): setsockopt: no such device; send on en0 (#7): sendto: network is unreachable"
 	u, p := sdkp2p.PossibilityUnknown, sdkp2p.PossibilityPossible
 	t.Setenv("ANY_REQUIRE_LAN", "")
 	t.Setenv("CI", "")

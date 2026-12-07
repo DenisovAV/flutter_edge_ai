@@ -251,10 +251,9 @@ final class AnySyncAccount {
     _pollerFailures = 0;
     _startPoller(handle);
     _watchSyncStatus(handle);
+    // The locations' watches: none on an open (no location yet); after a
+    // resume once their spaces have loaded (_afterResume).
     _watched.clear();
-    for (final core in _cores.values) {
-      _watch(core.location.spaceId);
-    }
   }
 
   /// Only the poller: native watches belong to the account handle and
@@ -1031,24 +1030,44 @@ final class AnySyncAccount {
   /// Reopens the SDK after [suspend]; returns the state when it completes.
   ///
   /// The reopened SDK loads the spaces of the open locations again: like
-  /// opening a location, resume waits for each load, at most
-  /// `spaceOpenWait`. A load that fails or is still running then does not
-  /// fail the resume: that location's calls report it
+  /// opening a location, resume waits for those loads, together at most
+  /// about `spaceOpenWait`. A load that fails or is still running then does
+  /// not fail the resume: that location's calls report it
   /// ([AnySyncNotReadyException] with [AnySyncNotReadyReason.loading] until
-  /// it loads).
-  Future<AnySyncAccountState> resume() => _lifecycle.run(() async {
-    if (_state != AnySyncAccountState.suspended) return _state;
-    await _openNative();
-    _state = AnySyncAccountState.open;
+  /// it loads). A [suspend] or [close] does not wait for these loads: it
+  /// ends them, and resume returns the state it left.
+  Future<AnySyncAccountState> resume() async {
+    final reopened = await _lifecycle.run(() async {
+      if (_state != AnySyncAccountState.suspended) return false;
+      await _openNative();
+      _state = AnySyncAccountState.open;
+      _resumeLoads = _afterResume(_epoch);
+      return true;
+    });
+    // A resume that found the account open waits for the loads of the
+    // resume that opened it, if they still run.
+    if (!reopened && _state != AnySyncAccountState.open) return _state;
+    await _resumeLoads;
+    return _state;
+  }
+
+  /// The loads a resume waits for (null when none ran).
+  Future<void>? _resumeLoads;
+
+  /// Outside the lifecycle lock, so a suspend or close is never held up by
+  /// a load: they bump [_epoch] and close the native account, and the
+  /// waits end with it. The watches come after the loads (a watch on a
+  /// loading space fails).
+  Future<void> _afterResume(int epoch) async {
     await _awaitSpaceLoads();
+    if (epoch != _epoch || _state != AnySyncAccountState.open) return;
     for (final core in _cores.values) {
       _watch(core.location.spaceId);
     }
     for (final core in _cores.values) {
       core.onChange();
     }
-    return _state;
-  });
+  }
 
   /// Closes the account. Stores opened from it keep their local index
   /// until they close; anything that needs the SDK fails with

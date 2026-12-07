@@ -144,7 +144,8 @@ reports it as corrupt). Locations written by 0.1 are refused with an
   process suspended holding a lock there is killed (`0xdead10cc`). Searches
   keep working while suspended; anything that needs the SDK fails with
   `AnySyncSuspendedException` until `resume()`, which waits for the open
-  locations' spaces to load (each at most `spaceOpenWait`; a load still
+  locations' spaces to load (together at most about `spaceOpenWait`, and
+  a suspend or close does not wait for them; a load still
   running after it leaves that location's calls
   `AnySyncNotReadyException(loading)` until it ends, and a failed one is
   reported by them). On iOS a suspend waits for a

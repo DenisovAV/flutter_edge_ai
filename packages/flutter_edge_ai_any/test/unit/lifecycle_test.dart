@@ -137,6 +137,84 @@ void main() {
     await a.close();
   });
 
+  test(
+    'a suspend during resume\'s space waits starts its close at once',
+    () async {
+      final a = await w.open('a', spaceOpenWait: const Duration(seconds: 10));
+      final s = await a.createSpace('s');
+      final i = await openVectors(
+        a,
+        AnySyncLocation(spaceId: s.id, indexName: 'n'),
+      );
+      final events = <AnySyncFollowerEvent>[];
+      final sub = a.followerEvents().listen(events.add);
+      expect(await a.suspend(), AnySyncAccountState.suspended);
+      final d = w.device('a')..loading.add(s.id);
+      final resumed = a.resume();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(d.isOpen, isTrue);
+      final suspended = a.suspend();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      // The native close has begun (it waits for the load natively).
+      expect(d.closing, isTrue);
+      d.loading.remove(s.id);
+      expect(await suspended, AnySyncAccountState.suspended);
+      expect(await resumed, AnySyncAccountState.suspended);
+      // The suspended account starts no watch and no follower pull.
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(events, isEmpty);
+      expect(d.watched, isEmpty);
+      await sub.cancel();
+      await i.dispose();
+      await a.close();
+    },
+  );
+
+  test('a second resume waits for the first one\'s space loads', () async {
+    final a = await w.open('a');
+    final s = await a.createSpace('s');
+    final i = await openVectors(
+      a,
+      AnySyncLocation(spaceId: s.id, indexName: 'n'),
+    );
+    expect(await a.suspend(), AnySyncAccountState.suspended);
+    final d = w.device('a')..loading.add(s.id);
+    final loaded = Timer(const Duration(milliseconds: 100), () {
+      d.loading.remove(s.id);
+    });
+    final first = a.resume();
+    expect(await a.resume(), AnySyncAccountState.open);
+    expect(d.loading, isEmpty);
+    await i.addVector(id: 'y', embedding: [1, 0, 0, 0], content: 'Y');
+    expect(await first, AnySyncAccountState.open);
+    loaded.cancel();
+    await i.dispose();
+    await a.close();
+  });
+
+  test('a resume whose space loads slowly reports no follower error', () async {
+    final a = await w.open('a');
+    final s = await a.createSpace('s');
+    final i = await openVectors(
+      a,
+      AnySyncLocation(spaceId: s.id, indexName: 'n'),
+    );
+    final events = <AnySyncFollowerEvent>[];
+    final sub = a.followerEvents().listen(events.add);
+    expect(await a.suspend(), AnySyncAccountState.suspended);
+    final d = w.device('a')..loading.add(s.id);
+    final loaded = Timer(const Duration(milliseconds: 100), () {
+      d.loading.remove(s.id);
+    });
+    expect(await a.resume(), AnySyncAccountState.open);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(events, isEmpty);
+    loaded.cancel();
+    await sub.cancel();
+    await i.dispose();
+    await a.close();
+  });
+
   test('a space still loading after spaceOpenWait does not fail resume; '
       'its calls are not ready until it loads', () async {
     final a = await w.open('a');

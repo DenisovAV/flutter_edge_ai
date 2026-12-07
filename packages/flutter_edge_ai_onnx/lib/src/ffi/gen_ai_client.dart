@@ -1166,7 +1166,8 @@ bool genAiArchiveHasGuidance(ffi.Abi abi) => const {
 /// - Linux x64: i5-12450H, Ubuntu 24.04, Phi-3.5-mini cpu-int4,
 ///   ORT-GenAI 0.20.0 + ONNX Runtime 1.32.0 (the hook's mirror), 2026-11-20,
 ///   8/8.
-/// Still to run: Windows ARM64 (the GitHub-hosted Windows 11 ARM64 runner).
+/// Still to run: Windows ARM64 (the GitHub-hosted Windows 11 ARM64 runner)
+/// and Android arm64 (`native-onnx-genai-v0.20.0-b` on a device).
 const _verifiedGuidanceAbis = {
   ffi.Abi.macosArm64,
   ffi.Abi.linuxX64,

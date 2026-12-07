@@ -152,7 +152,7 @@ void main() {
           reason: '$abi',
         );
       }
-      for (final abi in [Abi.windowsArm64]) {
+      for (final abi in [Abi.windowsArm64, Abi.androidArm64]) {
         expect(
           guidanceRefusalOf(model.client, abi: abi),
           allOf(contains('$abi'), contains('has not been run')),

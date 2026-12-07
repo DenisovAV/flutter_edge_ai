@@ -364,7 +364,7 @@ _OrtBundle? _archivesFor(OS os, Architecture arch, {IOSSdk? iOSSdk}) {
       // The zip keeps the AAR's `jni/arm64-v8a/` layout. The build is not
       // byte-reproducible across machines (the NDK version and the zip entry
       // times change the bytes), so a rebuild has a new sha256: this pin is
-      // the build published on this repository's release.
+      // the zip to be published as this repository's release (#859).
       genai: _Archive(
         urls: [
           'https://github.com/DenisovAV/flutter_edge_ai/releases/download/'

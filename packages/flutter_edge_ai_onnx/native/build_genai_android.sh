@@ -36,19 +36,21 @@
 #   NDK=... build_genai_android.sh --check LIB
 #
 # runs only the checks below on an existing library (NDK names the API 24
-# stubs the imports are checked against). Measured on the
-# 0.17.0 files: our library passes; Microsoft's AAR `libonnxruntime-genai.so`
-# fails the first two (it is 16 KB-aligned), and the third check alone fails
-# its 4 KB-aligned `libmat.so`; a copy of ours with "OneCollector" appended
-# fails the second. The old `strings | grep -q` form missed Microsoft's
-# library (pipe status 141).
+# stubs the imports are checked against). Measured: our 0.20.0-a and -b
+# libraries pass; Microsoft's 0.17.0 AAR `libonnxruntime-genai.so` fails the
+# libmat check (it is 16 KB-aligned, and the alignment check alone fails its
+# 4 KB-aligned `libmat.so`); a copy of ours with "OneCollector" appended fails
+# the 1DS check; NDK-built libraries fail the others: one also needing
+# libandroid.so, one importing getrandom strongly, one importing getentropy
+# (API 28). The old `strings | grep -q` form missed Microsoft's library (pipe
+# status 141).
 #
 # Built for API 24, the package's minSdk (0.17.0-a was built for 27).
 set -euo pipefail
 
 API=24
 
-# The three properties the hook and the review depend on. Each tool's output
+# The properties the hook and the review depend on. Each tool's output
 # is read whole before it is searched: under pipefail, `tool | grep -q` fails
 # with SIGPIPE (141) when grep stops at its first match, and the `if` then
 # reads a found string as "not found".
@@ -107,18 +109,24 @@ JOBS=${JOBS:-4}
 mkdir -p "$WORK" && cd "$WORK"
 
 # fetch_source URL SHA256 DIR: a pinned source archive, unpacked into DIR.
+# DIR is reused only when its stamp names this archive's SHA-256, so neither
+# an interrupted unpack nor an older run's git clone is built from.
 fetch_source() {
   local url=$1 sha=$2 dir=$3
-  [ -d "$dir" ] && return
-  curl -sfL -o "$dir.tar.gz" "$url"
+  [ "$(cat "$dir/.source-sha256" 2>/dev/null)" = "$sha" ] && return
+  rm -rf "$dir" "$dir.tmp"
+  curl -sfL -o "$dir.tar.gz" "$url" || {
+    echo "cannot download $url; set the matching *_SRC_URL" >&2; return 1; }
   echo "$sha  $dir.tar.gz" | sha256sum -c -
-  mkdir -p "$dir" && tar -xzf "$dir.tar.gz" -C "$dir" --strip-components=1
+  mkdir -p "$dir.tmp" && tar -xzf "$dir.tar.gz" -C "$dir.tmp" --strip-components=1
+  echo "$sha" > "$dir.tmp/.source-sha256" && mv "$dir.tmp" "$dir"
 }
 fetch_source "$GENAI_SRC_URL" "$GENAI_SRC_SHA256" src
 fetch_source "$EXT_SRC_URL" "$EXT_SRC_SHA256" onnxruntime-extensions
 
-rustc "+$RUST_TOOLCHAIN" --version >/dev/null || {
-  echo "install Rust $RUST_TOOLCHAIN: rustup toolchain install $RUST_TOOLCHAIN --target aarch64-linux-android" >&2; exit 1; }
+rustup target list --installed --toolchain "$RUST_TOOLCHAIN" 2>/dev/null |
+  grep -qx aarch64-linux-android || {
+  echo "install Rust $RUST_TOOLCHAIN with its Android target: rustup toolchain install $RUST_TOOLCHAIN --target aarch64-linux-android" >&2; exit 1; }
 export RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN
 
 # ORT 1.32.0 headers + library: the pin the package ships on every host.

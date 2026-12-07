@@ -3,7 +3,7 @@
 - `loraPath` loads ORT-GenAI `.onnx_adapter` LoRA adapters per session on native hosts (#944).
 - A local `native/onnx_genai/prebuilt/` override added after the first build is now used.
 - A local prebuilt override missing a library fails the build.
-- Android arm64's ORT-GenAI is built with guidance, ready for response formats (#859).
+- Android arm64's ORT-GenAI has guidance; formats are enabled after its device run (#859).
 - A refused image or audio message leaves the chat unchanged (`validateMessage`); needs core 2.9.0.
 - `OnnxEmbeddingBackend` declines an `.onnx` embedder without a tokenizer file.
 

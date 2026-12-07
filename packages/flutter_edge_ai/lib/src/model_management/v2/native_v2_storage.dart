@@ -152,8 +152,28 @@ final class NativeV2Storage implements V2Storage {
   }
 
   @override
+  Future<Map<String, ModelSource>?> sourcesOfInstallation(
+    String installationId,
+  ) async {
+    final stored = await ManifestStore(_store).read(installationId);
+    if (stored is! OwnManifest ||
+        stored.manifest.state != InstallationState.installed) {
+      return null;
+    }
+    return manifestSources(stored.manifest);
+  }
+
+  @override
   Future<String?> installationOf(ModelSpec spec) async =>
-      (await _ownManifestOf(spec, ManifestStore(_store)))?.installationId;
+      switch (await _ownManifestOf(
+        spec,
+        ManifestStore(_store),
+        byRecords: false,
+      )) {
+        final manifest? when manifest.state == InstallationState.installed =>
+          manifest.installationId,
+        _ => null,
+      };
 
   @override
   Future<Map<String, int>> readyFiles(
@@ -236,20 +256,27 @@ final class NativeV2Storage implements V2Storage {
     return {for (final f in manifest.files) f.path};
   });
 
-  /// [spec]'s own installed manifest: by the installation id its sources
-  /// give; else by where its files are (each a [FileSource], as a spec
-  /// restored after a restart has them, or the location of its record of
+  /// [spec]'s own manifest: by the installation id its sources give; else
+  /// by where its files are (each a [FileSource], as a spec restored after
+  /// a restart has them, or, with [byRecords], the location of its record of
   /// that name, as for a spec of another source or one rebuilt from the
   /// records): the one installation of [spec]'s role in one of those
   /// directories that lists every file of it. A restored file can be in
   /// another installation's directory (the record of a name is the later
   /// install's), so every directory is a candidate; one installation per
-  /// role holds a main file (7.5), so two are not. Null when none is,
-  /// without opening the root unless a file is somewhere.
+  /// role holds a main file (7.5), so two are not. Null when none is.
+  ///
+  /// [byRecords] is the uninstall's: an installation of the spec's names and
+  /// role is that model's slot, whatever its source, as a 2.8 file of the
+  /// name was. Not an activation's: a spec the 2.8 path installed (bundled,
+  /// the MAX_PATH rule) must not take the installation its install is about
+  /// to take the names from. The root is opened once the spec has a file
+  /// path or a record somewhere; one that cannot open is none.
   Future<InstallationManifest?> _ownManifestOf(
     ModelSpec spec,
-    ManifestStore manifests,
-  ) async {
+    ManifestStore manifests, {
+    bool byRecords = true,
+  }) async {
     try {
       final stored = await manifests.read(
         InstallationDraft.of(spec).installationId,
@@ -262,15 +289,16 @@ final class NativeV2Storage implements V2Storage {
       for (final file in spec.files)
         if (file.source case FileSource(:final path))
           path
-        else
+        else if (byRecords)
           ?(await records.loadModel(file.filename))?.v2Path,
     ];
     if (paths.isEmpty) return null;
     final String root;
     try {
       root = await _rootPath();
-    } on Object {
-      return null; // no root, so none of its files
+    } on Object catch (e) {
+      edgeAiLog('Install storage: no root ($e), so none of its files');
+      return null;
     }
     final installs = p.join(root, 'installs');
     final role = installationRoleOf(spec);

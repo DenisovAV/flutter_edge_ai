@@ -403,6 +403,34 @@ void main() {
       expect(await v2.filesOf(other), isNotNull);
     });
 
+    test('a spec of another source (bundled, or kept on the 2.8 path) has '
+        'no installation to restore from, though one of its names and role '
+        'is installed: its activation writes none', () async {
+      await installed(a, DateTime.utc(2026, 12, 1));
+      final bundled = EmbeddingModelSpec(
+        name: 'a.tflite',
+        modelSource: ModelSource.bundled('a.tflite'),
+        tokenizerSource: ModelSource.bundled('shared.json'),
+        tokenizerFilename: 'shared.json',
+      );
+      expect(await v2.installationOf(bundled), isNull);
+      expect(
+        await v2.installationOf(a),
+        InstallationDraft.of(a).installationId,
+      );
+      final restored = EmbeddingModelSpec(
+        name: 'a.tflite',
+        modelSource: ModelSource.file(fileOf(a, 'a.tflite')),
+        tokenizerSource: ModelSource.file(fileOf(a, 'shared.json')),
+        tokenizerFilename: 'shared.json',
+      );
+      expect(
+        await v2.installationOf(restored),
+        InstallationDraft.of(a).installationId,
+        reason: 'a spec restored from its files is that installation',
+      );
+    });
+
     test('an uninstall of a model install storage v2 does not hold opens '
         'nothing: a root that cannot open does not fail it', () async {
       final storage = NativeV2Storage(

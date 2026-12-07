@@ -157,10 +157,11 @@ reports it as corrupt). Locations written by 0.1 are refused with an
   that ignores the cancel gets at most 10 s): nothing keeps a backgrounded
   app running there, and a frozen app would keep its discovery and Wi-Fi
   multicast lock. Elsewhere it waits for a space load in flight for at
-  most 25 s, and a `resume()` meanwhile waits for that close (on iOS less when iOS reports less
+  most 25 s (on iOS less when iOS reports less
   background time, read after the close's own background task began; not
   yet measured on a device: the iOS simulator reports unlimited background
-  time, so there only the 25 s cap applies).
+  time, so there only the 25 s cap applies); a `resume()` meanwhile
+  waits for that close.
 - **Background sync errors** are reported, never thrown at you: see
   `locationStatus().lastFollowerError` (and `lastFollowerErrorAt`) and the
   `account.followerEvents()` stream (a failure, or `recovered` once a pull

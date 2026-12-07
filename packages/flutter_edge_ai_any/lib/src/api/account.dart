@@ -977,9 +977,12 @@ final class AnySyncAccount {
       // One pass: every root ever claimed, the losers first; then the
       // winner, read again, since a merge may have moved documents into it
       // meanwhile.
-      Future<Set<String>> roots() async {
+      Future<({Set<String> roots, String? winner})> bundle() async {
         final doc = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
-        return {...(doc['roots'] as List? ?? const []).cast<String>()};
+        return (
+          roots: {...(doc['roots'] as List? ?? const []).cast<String>()},
+          winner: (doc['winner'] as Map?)?['rootId'] as String?,
+        );
       }
 
       // Returns whether the pass saw the space hold still: the roots it read
@@ -998,19 +1001,21 @@ final class AnySyncAccount {
         final now = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
         final w = (now['winner'] as Map?)?['rootId'] as String?;
         if (w != null) await deleteUnder(w);
-        final after = await roots();
+        final after = await bundle();
         return w == winner &&
-            after.length == read.length &&
-            after.containsAll(read);
+            after.winner == w &&
+            after.roots.length == read.length &&
+            after.roots.containsAll(read);
       }
 
       var complete = false;
       // Under the space's merge lock: no merge of this process moves a
       // document between two passes or after the last one.
       await _mergeLock(sid).run(() async {
-        // Passes until one deletes nothing and no root arrived during it:
-        // a pass reads the roots again, so a fork that arrived during the
-        // previous one is read too.
+        // Passes until one deletes nothing while the space held still (no
+        // root arrived and the winner did not move during it): a pass reads
+        // the roots again, so a fork that arrived during the previous one
+        // is read too.
         for (var pass = 0; ; pass++) {
           final before = deleted;
           final sameRoots = await documentPass();
@@ -1411,24 +1416,29 @@ final class AnySyncAccount {
   /// The background loads of spaces ([_loadSpace]) by space id.
   final _spaceLoads = <String, _SpaceLoad>{};
 
-  /// A resolve of [spaceId] runs in this native account: its change watch
-  /// and its followers' wakes wait for it (on a loading space a watch is
-  /// refused and a pull is not ready). Between two rounds of a load they
-  /// run, and report what the space answers.
-  bool _spaceLoading(String spaceId) {
+  /// A load of [spaceId] runs in this native account: its change watch and
+  /// its followers' wakes wait for it (on a loading space a watch is refused
+  /// and a pull is not ready); the load reports what it meets, and starts
+  /// both when it ends.
+  bool _spaceLoading(String spaceId) => _spaceLoads[spaceId]?.epoch == _epoch;
+
+  /// Something loaded [spaceId] (an app's pull): a load waiting to try
+  /// again tries now.
+  void _spaceLoaded(String spaceId) {
     final l = _spaceLoads[spaceId];
-    return l != null && l.epoch == _epoch && l.resolving;
+    if (l != null && l.epoch == _epoch) l.wake();
   }
 
   /// Loads [spaceId] in the background until it is loaded, in this native
   /// account (a suspend or close ends it) while a location of it is open;
-  /// then watches it and wakes its followers. A round that fails, or ends
-  /// with the space still loading after `spaceOpenWait`, is reported on the
-  /// space's running followers and tried again with backoff (1 s doubling
-  /// to 60 s), sooner when another open needs the space; an error no
-  /// retry fixes (not an [AnySyncException], or not retryable) ends it,
-  /// and a reopen tries again. Completes when the first round has settled;
-  /// never fails.
+  /// then watches it and wakes its followers (a pending follower retry is
+  /// dropped). A round still loading after `spaceOpenWait` is reported on
+  /// the space's running followers and followed by the next round; a
+  /// round that fails ([AnySyncException]) is reported and tried again
+  /// with backoff (1 s doubling to 60 s), sooner when another open or an
+  /// app's pull needs the space. Any other error ends the load: the space
+  /// then gets no change events until a location of it is opened again.
+  /// Completes when the first round has settled; never fails.
   Future<void> _loadSpace(String spaceId) {
     final running = _spaceLoads[spaceId];
     if (running != null && running.epoch == _epoch) {
@@ -1463,44 +1473,47 @@ final class AnySyncAccount {
     final wait = _spaceOpenWait.inMilliseconds < 250
         ? 250
         : _spaceOpenWait.inMilliseconds;
-    var rounds = 0;
+    var failures = 0;
+    var loaded = false;
     try {
       while (here()) {
         String? r;
         Object? failure;
-        load.resolving = true;
         try {
           r = await _sdk(spaceResolveJob(spaceId, wait), spaceId: spaceId);
         } on AnySyncException catch (e) {
           failure = _notSyncedAsUnknown(e, spaceId);
         } on Object catch (e) {
           failure = e;
-        } finally {
-          load.resolving = false;
         }
         load.settled();
         if (!here()) return;
         if (failure == null && r != 'loading') {
-          _watch(spaceId);
-          for (final c in _cores.values) {
-            if (c.location.spaceId == spaceId) c.onChange();
-          }
+          loaded = true;
           return;
         }
-        if (failure != null) {
-          report('loading the space failed: $failure');
-          if (failure is! AnySyncException || !failure.retryable) return;
-        } else {
+        if (failure == null) {
+          // The resolve itself waited: the next round goes on at once.
           report(
             'the space is still loading after '
-            '${(wait * (rounds + 1) / 1000).toStringAsFixed(1)} s or more',
+            '${(load.elapsed.elapsedMilliseconds / 1000).toStringAsFixed(1)} s',
           );
+          continue;
         }
-        await load.sleep(_backoff(++rounds));
+        report('loading the space failed: $failure');
+        if (failure is! AnySyncException) return;
+        await load.sleep(_backoff(++failures));
       }
     } finally {
       load.settled();
       if (identical(_spaceLoads[spaceId], load)) _spaceLoads.remove(spaceId);
+      // After the entry is gone: the watch and the followers run again.
+      if (loaded && here()) {
+        _watch(spaceId);
+        for (final c in _cores.values) {
+          if (c.location.spaceId == spaceId) c._wakeAfterLoad();
+        }
+      }
     }
   }
 

@@ -923,6 +923,16 @@ final class _LocationCore {
     _retry = null;
   }
 
+  /// Its space has loaded: a retry pending from the load's time is dropped
+  /// (it would only answer later), and the follower pulls.
+  void _wakeAfterLoad() {
+    if (!_following || _closed) return;
+    _retry?.cancel();
+    _retry = null;
+    _failures = 0;
+    onChange();
+  }
+
   /// A change event: pull after 200 ms of quiet (design §4.1).
   void onChange() {
     // A failing follower waits for its backoff timer (D-R11).
@@ -969,9 +979,10 @@ final class _LocationCore {
       }
       _recordError('$e');
       _failures++;
-      final secs = _failures >= 7 ? 60 : 1 << (_failures - 1);
       _retry?.cancel();
-      _retry = Timer(Duration(seconds: secs), () {
+      final n = _failures > 7 ? 7 : _failures;
+      final ms = debugFollowerBackoffBase.inMilliseconds * (1 << (n - 1));
+      _retry = Timer(Duration(milliseconds: ms > 60000 ? 60000 : ms), () {
         _retry = null;
         if (account._state == AnySyncAccountState.open) _background();
       });
@@ -986,6 +997,8 @@ final class _LocationCore {
   /// clears the follower's error and backoff (D-R11).
   Future<AnySyncPull> manualPull() async {
     final r = await pull();
+    // The pull loaded the space: a background load waiting to retry goes.
+    account._spaceLoaded(spaceId);
     // A follower a 0.1 refusal stopped goes again once a pull succeeds.
     _startFollower();
     _failures = 0;

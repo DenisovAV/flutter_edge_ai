@@ -69,11 +69,11 @@ this process, synchronously in the start call: a claim of another token
 `<dataDir>/.shimlock` is held with `flock` / `LockFileEx` (`ERR_BUSY`;
 not `.lock`, any-store's sentinel name). The SDK opens in the op.
 `account_cancel` cancels every call and space load, never blocks, and is
-terminal. `account_close_start(h, wait_loads_ms)`: a suspend passes 25000
-(on Android 0, after an `account_cancel`) so a first space load in flight
-can finish (inside the iOS background task; clamped to 25 s, and on iOS to
-the background time left minus 5 s; `op_cancel` of the close op cuts it
-short) before the cancel; a close passes 0. The close takes the handle
+terminal. `account_close_start(h, wait_loads_ms)`: a suspend off Android
+passes 25000 so a first space load in flight can finish (inside the iOS
+background task; clamped to 25 s, and on iOS to the background time left
+minus 5 s; `op_cancel` of the close op cuts it short) before the cancel;
+a close, and a suspend on Android, call `account_cancel` and pass 0. The close takes the handle
 out of the table when it starts: an `account_cancel` after that finds no
 account. The close order is held by defers: whatever panics, the SDK
 closes before the lock and the claims are released. The SDK's close (and

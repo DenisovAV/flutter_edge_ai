@@ -1033,8 +1033,11 @@ void main() {
       };
       // The merge reached the lock while the deletion ran: the test would
       // pass trivially if it only started after.
+      // Armed once the deletion holds the lock (its first page), so only a
+      // merge that queued behind it counts.
+      var lockHeld = false;
       debugAnyBeforeMergeLock = () {
-        if (deleting) queuedWhileDeleting = true;
+        if (lockHeld && deleting) queuedWhileDeleting = true;
       };
       addTearDown(() => debugAnyBeforeMergeLock = null);
       Future<AnySyncPull>? pulled;
@@ -1042,6 +1045,7 @@ void main() {
       s.onTypePage = (_) {
         if (!first) return;
         first = false;
+        lockHeld = true;
         pulled = a.pull(other);
       };
       final r = await a.deleteLocation(loc);
@@ -1088,6 +1092,30 @@ void main() {
         // The loser's page is read first; the registry's winner moves to it
         // (a root the deletion already knows), away from the one holding x.
         s.docClaims['docloser'] = -1;
+      };
+      final r = await a.deleteLocation(loc);
+      expect(r.complete, isTrue);
+      expect([
+        for (final o in s.objects.values)
+          if (!o.deleted && o.scalars['doc'] != null) o.typeId,
+      ], isEmpty);
+    });
+
+    test('a winner that moves during the last pass\'s winner page is read '
+        'again', () async {
+      final (a, loc, s) = await one();
+      final i = await openVectors(a, loc);
+      await i.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'X');
+      await i.dispose();
+      s.claimLoser(doc: 'docloser');
+      var pages = 0;
+      s.onTypePage = (_) {
+        // Pages: pass 1 loser, pass 1 winner (x deleted), pass 2 loser,
+        // pass 2 winner: there a merge moves the winner to the loser root
+        // and a copy of this location's document lands in it.
+        if (++pages != 4) return;
+        s.docClaims['docloser'] = -1;
+        craftDoc(s, indexName: 'n', key: 'moved', rev: 9, type: 'docloser');
       };
       final r = await a.deleteLocation(loc);
       expect(r.complete, isTrue);

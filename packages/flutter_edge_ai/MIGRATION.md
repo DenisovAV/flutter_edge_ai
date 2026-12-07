@@ -14,7 +14,8 @@ medium is taken; code that needs what it asked for should keep its own copy.
 **Engine authors:** the image and audio support your `resolveChatRequest`
 returns are what the chat reports and what its session is opened with. Core's
 legacy `createChat` now calls it too, with its own arguments, and reads only
-those two fields from it. An engine that overrides `createChat` sets the
+those two fields from it; a request it refuses throws from `createChat` as
+from `openChat`. An engine that overrides `createChat` sets the
 chat's flags itself and should apply the same rule.
 
 ## flutter_edge_ai (next minor): nullable `EmbedderVariant.maxInputTokens`

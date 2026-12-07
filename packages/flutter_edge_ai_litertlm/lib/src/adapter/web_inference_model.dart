@@ -209,12 +209,15 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     maxOutputTokens: maxOutputTokens,
   );
 
-  /// Whether the engine loaded the vision, audio encoder: the model was loaded with it (the web engine refuses a load whose encoder is not reported).
+  /// Whether the engine loaded the vision, audio encoder: the model was
+  /// loaded with it (the web engine refuses a load whose requested encoder
+  /// the runtime does not report).
   bool get _imageLoaded => supportImage;
   bool get _audioLoaded => supportAudio;
 
-  /// What a chat or session asked for [asked] images, audio takes: the
-  /// one rule every chat and session of this model goes by.
+  /// Whether a chat or session opened with [asked] takes images (audio):
+  /// [sessionTakesMedium] over this model's default and the loaded encoder,
+  /// the one rule every chat and session of this model goes by.
   bool _takesImage(bool? asked) => sessionTakesMedium(
     openedWith: asked,
     modelDefault: supportImage,

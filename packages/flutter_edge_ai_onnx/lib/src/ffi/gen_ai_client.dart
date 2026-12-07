@@ -1142,16 +1142,18 @@ String genAiGuidanceSchema(JsonSchemaResponseFormat format) => jsonEncode({
 /// Whether ORT-GenAI 0.20.0's archive for [abi], as `hook/build.dart` bundles
 /// it, was built with guidance (llguidance). Read from the archives
 /// themselves: Microsoft's macOS arm64, Linux x64, Windows x64 and Windows
-/// ARM64 builds link llguidance in (its symbols and `GuidanceLogitsProcessor`
-/// are there); Microsoft's iOS xcframework and this repository's Android build
-/// (`build_genai_android.sh`) do not, and say "guidance is unavailable" when
-/// asked for it. Keep in step with the hook's pins.
+/// ARM64 builds and this repository's Android arm64 build
+/// (`build_genai_android.sh`, `native-onnx-genai-v0.20.0-b`) link llguidance
+/// in (its symbols and `GuidanceLogitsProcessor` are there); Microsoft's iOS
+/// xcframework does not, and says "guidance is unavailable" when asked for it.
+/// Keep in step with the hook's pins.
 @visibleForTesting
 bool genAiArchiveHasGuidance(ffi.Abi abi) => const {
   ffi.Abi.macosArm64,
   ffi.Abi.linuxX64,
   ffi.Abi.windowsX64,
   ffi.Abi.windowsArm64,
+  ffi.Abi.androidArm64,
 }.contains(abi);
 
 /// The hosts whose response-format run has passed: real ORT-GenAI guidance

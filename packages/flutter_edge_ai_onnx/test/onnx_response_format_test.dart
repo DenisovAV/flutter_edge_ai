@@ -126,21 +126,17 @@ void main() {
 
   group('which hosts take a format', () {
     test('ORT-GenAI 0.20.0 archives with guidance: the four Microsoft '
-        'desktop builds, not iOS or our Android build', () {
+        'desktop builds and our Android build, not iOS', () {
       for (final abi in [
         Abi.macosArm64,
         Abi.linuxX64,
         Abi.windowsX64,
         Abi.windowsArm64,
+        Abi.androidArm64,
       ]) {
         expect(genAiArchiveHasGuidance(abi), isTrue, reason: '$abi');
       }
-      for (final abi in [
-        Abi.androidArm64,
-        Abi.iosArm64,
-        Abi.linuxArm64,
-        Abi.macosX64,
-      ]) {
+      for (final abi in [Abi.iosArm64, Abi.linuxArm64, Abi.macosX64]) {
         expect(genAiArchiveHasGuidance(abi), isFalse, reason: '$abi');
       }
     });
@@ -168,8 +164,8 @@ void main() {
     test(
       'a host whose archive has no guidance is refused, naming it',
       () async {
-        final (model, _) = await loaded('android');
-        for (final abi in [Abi.androidArm64, Abi.iosArm64]) {
+        final (model, _) = await loaded('ios');
+        for (final abi in [Abi.iosArm64, Abi.linuxArm64]) {
           expect(
             guidanceRefusalOf(model.client, abi: abi),
             allOf(contains('$abi'), contains('without guidance')),

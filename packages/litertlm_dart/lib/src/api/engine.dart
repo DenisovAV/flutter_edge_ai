@@ -1645,14 +1645,14 @@ bool speculatesWith(SpeculativeDecodingConfig? speculative) =>
 
 /// Why a tool choice other than auto is refused for a model of [family]
 /// (null when the file names none; [readError] when it could not be read);
-/// null where LiteRT-LM 0.20.0 applies one. Only the Gemma 3 (and 3n), Gemma 4
+/// null where LiteRT-LM applies one. Only the Gemma 3 (and 3n), Gemma 4
 /// and FunctionGemma data processors build a constraint from a tool choice
 /// (`model_data_processor/{gemma3,gemma4,function_gemma}_data_processor.cc`);
 /// every other family's drops it and the reply runs as auto.
 String? liteRtLmToolChoiceRefusal(LlmModelFamily? family, {String? readError}) {
   const applies =
       'only Gemma 3, Gemma 3n, Gemma 4 and FunctionGemma bundles apply a tool '
-      'choice other than auto in LiteRT-LM 0.20.0; every other model family '
+      'choice other than auto in LiteRT-LM; every other model family '
       'drops it and answers as with auto';
   if (readError != null) {
     return 'A tool choice other than auto is refused: which model family this '
@@ -1663,6 +1663,11 @@ String? liteRtLmToolChoiceRefusal(LlmModelFamily? family, {String? readError}) {
     LlmModelFamily.gemma3n ||
     LlmModelFamily.gemma4 ||
     LlmModelFamily.functionGemma => null,
+    // Qwen4's data processor (LiteRT-LM 3c272308) parses tool calls with
+    // its regex parser and builds no constraint, so it drops the choice too.
+    LlmModelFamily.qwen4 =>
+      'A tool choice other than auto is refused for Qwen4: its LiteRT-LM data '
+          'processor builds no tool-call constraint and answers as with auto.',
     LlmModelFamily.other =>
       'A tool choice other than auto is refused for this model: $applies.',
     null =>

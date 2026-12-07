@@ -1,8 +1,8 @@
 diff --git a/ml_drift/cl/BUILD b/ml_drift/cl/BUILD
-index 06311e5..4b1274a 100644
+index 3463b42..7412b97 100644
 --- a/ml_drift/cl/BUILD
 +++ b/ml_drift/cl/BUILD
-@@ -499,6 +499,7 @@ cc_library(
+@@ -547,6 +547,7 @@ cc_library(
          "@com_google_absl//absl/status",
          "@com_google_absl//absl/status:status_macros",
          "@com_google_absl//absl/status:statusor",
@@ -28,7 +28,7 @@ index cb6a4ff..e476ba2 100644
  
    uint64_t GetConstArgsSize() const { return operation_->const_args_size_; }
 diff --git a/ml_drift/cl/inference_context.cc b/ml_drift/cl/inference_context.cc
-index bdf6d32..81aafde 100644
+index 45273c9..42f9c16 100644
 --- a/ml_drift/cl/inference_context.cc
 +++ b/ml_drift/cl/inference_context.cc
 @@ -19,6 +19,7 @@
@@ -39,7 +39,7 @@ index bdf6d32..81aafde 100644
  #include <memory>
  #include <set>
  #include <string>
-@@ -31,6 +32,7 @@
+@@ -32,6 +33,7 @@
  #include "absl/status/status.h"
  #include "absl/status/status_macros.h"
  #include "absl/status/statusor.h"
@@ -47,7 +47,7 @@ index bdf6d32..81aafde 100644
  #include "absl/strings/str_cat.h"
  #include "absl/time/time.h"
  #include "absl/types/span.h"
-@@ -261,6 +263,18 @@ absl::Status InferenceContext::InitFromGpuModel(
+@@ -270,6 +272,18 @@ absl::Status InferenceContext::InitFromGpuModel(
      }
    }
    ABSL_RETURN_IF_ERROR(Tune(tuning_type, gpu_info_, env->profiling_queue()));
@@ -66,7 +66,7 @@ index bdf6d32..81aafde 100644
    ABSL_RETURN_IF_ERROR(
        BuildExecutionPlan(env, create_info.options.allow_cl_khr_command_buffer));
  
-@@ -282,6 +296,50 @@ absl::Status InferenceContext::InitFromGpuModel(
+@@ -291,6 +305,50 @@ absl::Status InferenceContext::InitFromGpuModel(
    return absl::OkStatus();
  }
  
@@ -117,7 +117,7 @@ index bdf6d32..81aafde 100644
  absl::Status InferenceContext::AddToCommandBuffer(cl_command_buffer_khr cb) {
    for (auto& node : nodes_) {
      ABSL_RETURN_IF_ERROR(node.cl_operation.AddToCommandBuffer(cb));
-@@ -344,6 +402,16 @@ absl::Status InferenceContext::RestoreDeserialized(
+@@ -353,6 +411,16 @@ absl::Status InferenceContext::RestoreDeserialized(
          *env->program_cache(), fingerprint, env->GetDevicePtr()->GetInfo(),
          wg_size, &env->context()));
    }
@@ -135,7 +135,7 @@ index bdf6d32..81aafde 100644
    ABSL_RETURN_IF_ERROR(UpdateParams());
    ABSL_RETURN_IF_ERROR(BuildExecutionPlan(
 diff --git a/ml_drift/cl/inference_context.h b/ml_drift/cl/inference_context.h
-index 552867f..5e4e224 100644
+index 14231aa..5ed62f6 100644
 --- a/ml_drift/cl/inference_context.h
 +++ b/ml_drift/cl/inference_context.h
 @@ -168,6 +168,10 @@ class InferenceContext {
@@ -150,7 +150,7 @@ index 552867f..5e4e224 100644
        const CLDevice& device, const ProgramCache& program_cache,
        flatbuffers::Offset<ml_drift::data::GpuModel> gpu_model_fb,
 diff --git a/ml_drift/common/gpu_info.h b/ml_drift/common/gpu_info.h
-index f9c018e..49302f5 100644
+index 33bad9b..8477255 100644
 --- a/ml_drift/common/gpu_info.h
 +++ b/ml_drift/common/gpu_info.h
 @@ -26,6 +26,20 @@
@@ -175,11 +175,11 @@ index f9c018e..49302f5 100644
  enum class GpuVendor {
    // start
 diff --git a/ml_drift/common/kernels/fully_connected.cc b/ml_drift/common/kernels/fully_connected.cc
-index d7ec307..1c037b9 100644
+index 7cf9ae2..21c5d2b 100644
 --- a/ml_drift/common/kernels/fully_connected.cc
 +++ b/ml_drift/common/kernels/fully_connected.cc
-@@ -246,6 +246,13 @@ int3 GetWorkGroupSize(const FullyConnected::ConvParams& params,
-       wg_total_size = 128;
+@@ -275,6 +275,13 @@ int3 GetWorkGroupSize(const FullyConnected::ConvParams& params,
+       y_size_multiplier = 2;
      }
    }
 +  // The kernel is written for this work group (WG_SIZE_X/Y), so it must not
@@ -192,11 +192,11 @@ index d7ec307..1c037b9 100644
    int y_size = 8;
    if (is_quantized) {
      if (params.weights_type == DataType::kInt2) {
-@@ -295,6 +302,7 @@ int3 GetWorkGroupSize(const FullyConnected::ConvParams& params,
+@@ -328,6 +335,7 @@ int3 GetWorkGroupSize(const FullyConnected::ConvParams& params,
      y_size = 1;
    }
    y_size *= y_size_multiplier;
 +  y_size = std::min(y_size, wg_total_size);
    int x_size = wg_total_size / y_size;
-   if (dst_slices <= 64 && x_size >= 8) {
+   if (total_task_size <= 64 && x_size >= 8) {
      if (is_quantized) {

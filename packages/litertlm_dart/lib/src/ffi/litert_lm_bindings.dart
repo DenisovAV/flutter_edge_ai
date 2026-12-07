@@ -2214,6 +2214,34 @@ class LiteRtLmBindings {
             )
           >();
 
+  int litert_lm_benchmark_info_get_init_to_first_token_time_in_second(
+    ffi.Pointer<LiteRtLmBenchmarkInfo> benchmark_info,
+    ffi.Pointer<ffi.Double> out_seconds,
+  ) {
+    return _litert_lm_benchmark_info_get_init_to_first_token_time_in_second(
+      benchmark_info,
+      out_seconds,
+    );
+  }
+
+  late final _litert_lm_benchmark_info_get_init_to_first_token_time_in_secondPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.UnsignedInt Function(
+            ffi.Pointer<LiteRtLmBenchmarkInfo>,
+            ffi.Pointer<ffi.Double>,
+          )
+        >
+      >('litert_lm_benchmark_info_get_init_to_first_token_time_in_second');
+  late final _litert_lm_benchmark_info_get_init_to_first_token_time_in_second =
+      _litert_lm_benchmark_info_get_init_to_first_token_time_in_secondPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<LiteRtLmBenchmarkInfo>,
+              ffi.Pointer<ffi.Double>,
+            )
+          >();
+
   int litert_lm_benchmark_info_get_num_prefill_turns(
     ffi.Pointer<LiteRtLmBenchmarkInfo> benchmark_info,
     ffi.Pointer<ffi.Size> out_num_turns,
@@ -2498,6 +2526,31 @@ class LiteRtLmBindings {
             int Function(
               ffi.Pointer<LiteRtLmStreamChunk>,
               ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
+  int litert_lm_stream_chunk_get_status_code(
+    ffi.Pointer<LiteRtLmStreamChunk> chunk,
+    ffi.Pointer<ffi.UnsignedInt> out_status,
+  ) {
+    return _litert_lm_stream_chunk_get_status_code(chunk, out_status);
+  }
+
+  late final _litert_lm_stream_chunk_get_status_codePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.UnsignedInt Function(
+            ffi.Pointer<LiteRtLmStreamChunk>,
+            ffi.Pointer<ffi.UnsignedInt>,
+          )
+        >
+      >('litert_lm_stream_chunk_get_status_code');
+  late final _litert_lm_stream_chunk_get_status_code =
+      _litert_lm_stream_chunk_get_status_codePtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<LiteRtLmStreamChunk>,
+              ffi.Pointer<ffi.UnsignedInt>,
             )
           >();
 
@@ -3811,6 +3864,59 @@ class LiteRtLmBindings {
             )
           >();
 
+  int litert_lm_stream_chunk_get_finish_reason(
+    ffi.Pointer<LiteRtLmStreamChunk> chunk,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> out_finish_reason,
+  ) {
+    return _litert_lm_stream_chunk_get_finish_reason(chunk, out_finish_reason);
+  }
+
+  late final _litert_lm_stream_chunk_get_finish_reasonPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.UnsignedInt Function(
+            ffi.Pointer<LiteRtLmStreamChunk>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('litert_lm_stream_chunk_get_finish_reason');
+  late final _litert_lm_stream_chunk_get_finish_reason =
+      _litert_lm_stream_chunk_get_finish_reasonPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<LiteRtLmStreamChunk>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
+  int litert_lm_stream_chunk_get_executor_stats_json(
+    ffi.Pointer<LiteRtLmStreamChunk> chunk,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> out_executor_stats_json,
+  ) {
+    return _litert_lm_stream_chunk_get_executor_stats_json(
+      chunk,
+      out_executor_stats_json,
+    );
+  }
+
+  late final _litert_lm_stream_chunk_get_executor_stats_jsonPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.UnsignedInt Function(
+            ffi.Pointer<LiteRtLmStreamChunk>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('litert_lm_stream_chunk_get_executor_stats_json');
+  late final _litert_lm_stream_chunk_get_executor_stats_json =
+      _litert_lm_stream_chunk_get_executor_stats_jsonPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<LiteRtLmStreamChunk>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
   int litert_lm_conversation_render_message_to_string(
     ffi.Pointer<LiteRtLmConversation> conversation,
     ffi.Pointer<ffi.Char> message_json,
@@ -4429,6 +4535,6 @@ enum LiteRtLmTurnEnd {
 
 const int LITERT_LM_C_API_VERSION_MAJOR = 1;
 
-const int LITERT_LM_C_API_VERSION_MINOR = 1;
+const int LITERT_LM_C_API_VERSION_MINOR = 2;
 
 const int LITERT_LM_C_API_VERSION_PATCH = 0;

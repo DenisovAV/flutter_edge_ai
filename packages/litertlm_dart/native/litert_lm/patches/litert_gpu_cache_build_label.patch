@@ -11,12 +11,12 @@ first load after an upgrade, and one more set of entries in the append-only
 program-cache file.
 
 diff --git a/ml_drift_delegate/delegate/delegate_kernel.cc b/ml_drift_delegate/delegate/delegate_kernel.cc
-index 2d6bdfab..98f5625f 100644
+index f0566ce52..e60307ff0 100644
 --- a/ml_drift_delegate/delegate/delegate_kernel.cc
 +++ b/ml_drift_delegate/delegate/delegate_kernel.cc
-@@ -855,6 +855,10 @@ std::string DelegateKernel::ComputeOptionsFingerprint() const {
-        delegate_data_->options->litert_external_tensor_patterns) {
-     absl::StrAppend(&options_fingerprint, "|", pattern);
+@@ -885,6 +885,10 @@ std::string DelegateKernel::ComputeOptionsFingerprint() const {
+        delegate_data_->options->litert_buffer_storage_tensor_patterns) {
+     absl::StrAppend(&options_fingerprint, "|buf:", pattern);
    }
 +  // flutter_edge_ai (patch_c_api.sh section 38): the build that generated an
 +  // entry's kernels (ML Drift and LiteRT refs, the codegen patches on them).
@@ -26,7 +26,7 @@ index 2d6bdfab..98f5625f 100644
    // program cache file itself is keyed only by the model token.
    absl::StrAppend(&options_fingerprint, backend_->GetBackendName());
 diff --git a/ml_drift_delegate/delegate/serialization_weight_cache/serialization_weight_cache.cc b/ml_drift_delegate/delegate/serialization_weight_cache/serialization_weight_cache.cc
-index 53d3a3fc..6b8baafd 100644
+index 53d3a3fc2..6b8baafd5 100644
 --- a/ml_drift_delegate/delegate/serialization_weight_cache/serialization_weight_cache.cc
 +++ b/ml_drift_delegate/delegate/serialization_weight_cache/serialization_weight_cache.cc
 @@ -505,8 +505,11 @@ uint64_t SerializationWeightCache::GenerateUniqueModelIdentifier(

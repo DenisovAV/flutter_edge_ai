@@ -1,8 +1,8 @@
 diff --git a/c/conversation.cc b/c/conversation.cc
-index 42c2f74..3764c2f 100644
+index 7f0eb5b1..318947d2 100644
 --- a/c/conversation.cc
 +++ b/c/conversation.cc
-@@ -61,17 +61,58 @@ using ::litert::lm::c::RawEnumValue;
+@@ -63,17 +63,59 @@ using ::litert::lm::c::RawEnumValue;
  uint64_t BeginTurn(LiteRtLmConversation* conversation) {
    std::lock_guard<std::mutex> lock(conversation->turn_mutex);
    conversation->last_turn_end = kLiteRtLmTurnEndRunning;
@@ -24,10 +24,11 @@ index 42c2f74..3764c2f 100644
 +}
 +
 +// flutter_edge_ai section 23: the status as the caller sees it, without the
-+// context-window marker the turn end was read from (Status::ToString() would
-+// print it into the message).
++// payloads the turn end was read from (Status::ToString() would print them
++// into the message): upstream's context-limit and dependent-task markers.
 +absl::Status ForCaller(absl::Status status) {
-+  status.ErasePayload(litert::lm::kContextWindowFullPayload);
++  status.ErasePayload(litert::lm::kContextLimitReachedPayloadUrl);
++  status.ErasePayload(litert::lm::kDependentTaskFailedPayloadUrl);
 +  return status;
 +}
 +
@@ -49,7 +50,7 @@ index 42c2f74..3764c2f 100644
 +    }
 +  } else if (absl::IsCancelled(status)) {
 +    end = kLiteRtLmTurnEndCancelled;
-+  } else if (litert::lm::IsContextWindowFullStatus(status)) {
++  } else if (litert::lm::IsContextLimitReachedError(status)) {
 +    end = kLiteRtLmTurnEndContextFull;
 +  } else {
 +    end = kLiteRtLmTurnEndFailed;
@@ -65,16 +66,16 @@ index 42c2f74..3764c2f 100644
  }
  
  absl::AnyInvocable<void(absl::StatusOr<litert::lm::Message>)>
-@@ -87,7 +128,7 @@ CreateConversationCallback(LiteRtLmStreamCallback callback, void* user_data,
+@@ -89,7 +131,7 @@ CreateConversationCallback(LiteRtLmStreamCallback callback, void* user_data,
        EndTurn(conversation, turn, absl::OkStatus());
      }
      if (!message.ok()) {
 -      std::string error_str = message.status().ToString();
 +      std::string error_str = ForCaller(message.status()).ToString();
-       EmitStreamChunk(callback, user_data, /*text=*/nullptr, /*is_final=*/true,
-                       error_str.c_str());
-       return;
-@@ -725,9 +766,15 @@ LiteRtLmStatusCode litert_lm_conversation_send_message(
+       EmitStreamChunk(
+           callback, user_data, /*text=*/nullptr, /*is_final=*/true,
+           error_str.c_str(), /*finish_reason=*/nullptr,
+@@ -741,9 +783,15 @@ LiteRtLmStatusCode litert_lm_conversation_send_message(
    if (!IsValidConversation(conversation)) {
      return kLiteRtLmStatusInvalidArgument;
    }
@@ -93,7 +94,7 @@ index 42c2f74..3764c2f 100644
  
    OptionalArgs litert_lm_optional_args = CreateOptionalArgs(
        conversation->conversation.get(), extra_context, optional_args);
-@@ -735,9 +782,9 @@ LiteRtLmStatusCode litert_lm_conversation_send_message(
+@@ -751,9 +799,9 @@ LiteRtLmStatusCode litert_lm_conversation_send_message(
    const uint64_t turn = BeginTurn(conversation);
    absl::StatusOr<litert::lm::Message> response =
        conversation->conversation->SendMessage(
@@ -105,7 +106,7 @@ index 42c2f74..3764c2f 100644
    auto c_response = std::make_unique<LiteRtLmJsonResponse>();
    c_response->json_string = response->dump();
    *out_response = c_response.release();
-@@ -765,21 +812,27 @@ LiteRtLmStatusCode litert_lm_conversation_send_message_stream(
+@@ -781,21 +829,27 @@ LiteRtLmStatusCode litert_lm_conversation_send_message_stream(
    if (!IsValidConversation(conversation)) {
      return kLiteRtLmStatusInvalidArgument;
    }
@@ -139,7 +140,7 @@ index 42c2f74..3764c2f 100644
    return kLiteRtLmStatusOk;
  }
  
-@@ -827,6 +880,26 @@ LiteRtLmStatusCode litert_lm_conversation_cancel_process(
+@@ -863,6 +917,26 @@ LiteRtLmStatusCode litert_lm_conversation_cancel_process(
    return kLiteRtLmStatusOk;
  }
  
@@ -166,7 +167,7 @@ index 42c2f74..3764c2f 100644
  LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
      LiteRtLmConversation* conversation, const char* messages_json,
      const char* extra_context,
-@@ -858,8 +931,11 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
+@@ -894,8 +968,11 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
    bool ended_by_itself;
    {
      std::lock_guard<std::mutex> lock(conversation->turn_mutex);
@@ -180,7 +181,7 @@ index 42c2f74..3764c2f 100644
    }
    if (!ended_by_itself) conversation->conversation->CancelProcess();
    absl::Status waited = conversation->conversation->WaitUntilDone();
-@@ -870,10 +946,18 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
+@@ -906,10 +983,18 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
    }
    if (out_last_turn_end) *out_last_turn_end = end;
    LITERT_LM_C_RETURN_IF_ERROR(waited);
@@ -201,7 +202,7 @@ index 42c2f74..3764c2f 100644
      return litert::lm::c::ReturnError(
          absl::StatusCode::kInternal,
          "The last turn failed; the conversation cannot continue.");
-@@ -890,6 +974,7 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
+@@ -926,6 +1011,7 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
    {
      std::lock_guard<std::mutex> lock(conversation->turn_mutex);
      conversation->last_turn_end = kLiteRtLmTurnEndNone;
@@ -210,10 +211,10 @@ index 42c2f74..3764c2f 100644
    return kLiteRtLmStatusOk;
  }
 diff --git a/c/conversation.h b/c/conversation.h
-index ee3d2e5..3530727 100644
+index 76d76bd2..f425030d 100644
 --- a/c/conversation.h
 +++ b/c/conversation.h
-@@ -687,14 +687,47 @@ typedef enum {
+@@ -760,14 +760,47 @@ typedef enum {
    kLiteRtLmTurnEndCancelled = 2,  // cancelled; the conversation is poisoned
    kLiteRtLmTurnEndFailed = 3,     // ended with an error
    kLiteRtLmTurnEndRunning = 4,    // had not ended when the wait timed out
@@ -263,7 +264,7 @@ index ee3d2e5..3530727 100644
  //   prefill, which also undoes the poisoning, and when `messages_json` is not
  //   NULL those messages (a JSON array, for example the stopped message and the
 diff --git a/c/conversation_internal.h b/c/conversation_internal.h
-index 02f3714..8ec98ab 100644
+index 02f37142..8ec98abb 100644
 --- a/c/conversation_internal.h
 +++ b/c/conversation_internal.h
 @@ -57,6 +57,13 @@ struct LiteRtLmConversation {
@@ -281,22 +282,10 @@ index 02f3714..8ec98ab 100644
    // This field stores the result of the last call to
    // `litert_lm_conversation_render_message_to_string`. This ties the lifetime
 diff --git a/runtime/conversation/conversation.cc b/runtime/conversation/conversation.cc
-index ff9c107..2509841 100644
+index 9429cecf..37dce7c2 100644
 --- a/runtime/conversation/conversation.cc
 +++ b/runtime/conversation/conversation.cc
-@@ -106,8 +106,10 @@ absl::Status ContextWindowFullError(
-   if (!responses.ok()) {
-     return responses.status();
-   }
--  return absl::ResourceExhaustedError(
-+  absl::Status status = absl::ResourceExhaustedError(
-       "Max number of tokens reached, the context window is full.");
-+  status.SetPayload(kContextWindowFullPayload, absl::Cord());  // section 23
-+  return status;
- }
- 
- bool IsEmptyPreface(const Preface& preface) {
-@@ -785,6 +787,9 @@ absl::Status Conversation::SendMessageAsync(
+@@ -891,6 +891,9 @@ absl::Status Conversation::SendMessageAsync(
      turn_checkpoint_saved_ = false;
      turn_checkpoint_error_ = absl::OkStatus();
      last_turn_cancelled_ = false;
@@ -306,7 +295,7 @@ index ff9c107..2509841 100644
    }
    ABSL_ASSIGN_OR_RETURN(std::string single_turn_text,
                          GetSingleTurnText(message, optional_args));
-@@ -1004,7 +1009,9 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1121,7 +1124,9 @@ absl::Status Conversation::SendMessageAsync(
  
    if (session_inputs.empty()) {
      auto decode_task_controller = session_->RunDecodeAsync(
@@ -317,7 +306,7 @@ index ff9c107..2509841 100644
            (*callback)(responses);
          },
          decode_config);
-@@ -1049,6 +1056,14 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1174,6 +1179,14 @@ absl::Status Conversation::SendMessageAsync(
                // The input was not prefilled, so it is not part of the
                // conversation.
                remove_turn_from_history();
@@ -327,12 +316,12 @@ index ff9c107..2509841 100644
 +                absl::MutexLock lock(history_mutex_);
 +                last_turn_context_full_ =
 +                    responses.ok() ||
-+                    IsContextWindowFullStatus(responses.status());
++                    IsContextLimitReachedError(responses.status());
 +              }
                (*callback)(ContextWindowFullError(responses));
              } else if (!status.ok()) {
                // Scenario 1: Prefill failed with an unexpected error.
-@@ -1082,7 +1097,8 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1212,7 +1225,8 @@ absl::Status Conversation::SendMessageAsync(
  
                // Run decode.
                auto decode_task_controller = session_->RunDecodeAsync(
@@ -342,7 +331,7 @@ index ff9c107..2509841 100644
                      (*callback)(responses);
                    },
                    decode_config);
-@@ -1106,6 +1122,30 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1236,6 +1250,30 @@ absl::Status Conversation::SendMessageAsync(
    return absl::OkStatus();
  };
  
@@ -373,7 +362,7 @@ index ff9c107..2509841 100644
  absl::StatusOr<Responses> Conversation::RunTextScoring(
      const std::vector<absl::string_view>& target_text,
      OptionalArgs optional_args) {
-@@ -1143,7 +1183,9 @@ absl::Status Conversation::RewindCancelledTurn(
+@@ -1269,7 +1307,9 @@ absl::Status Conversation::RewindCancelledTurn(
    }
    {
      absl::MutexLock lock(history_mutex_);
@@ -384,39 +373,19 @@ index ff9c107..2509841 100644
        return absl::FailedPreconditionError("The last turn was not cancelled.");
      }
      if (!turn_checkpoint_saved_) {
-@@ -1156,6 +1198,7 @@ absl::Status Conversation::RewindCancelledTurn(
+@@ -1282,6 +1322,7 @@ absl::Status Conversation::RewindCancelledTurn(
      }
      // One rewind per cancelled turn.
      last_turn_cancelled_ = false;
 +    last_turn_context_full_ = false;
      turn_checkpoint_saved_ = false;
    }
-   ABSL_RETURN_IF_ERROR(session_->RewindToCheckpoint(kTurnStartCheckpoint));
+   ABSL_RETURN_IF_ERROR(config_.enable_rewinding()
 diff --git a/runtime/conversation/conversation.h b/runtime/conversation/conversation.h
-index aa3c48a..572f06f 100644
+index d4f19908..1a1d0433 100644
 --- a/runtime/conversation/conversation.h
 +++ b/runtime/conversation/conversation.h
-@@ -50,6 +50,19 @@
- 
- namespace litert::lm {
- 
-+// flutter_edge_ai (patch_c_api.sh section 23): the payload the context-window
-+// checks put on their RESOURCE_EXHAUSTED (runtime/core/tasks.cc and
-+// runtime/executor/litert_compiled_model_executor_utils.cc spell it out: they
-+// cannot include this header). An input that does not fit the window carries
-+// it; a RESOURCE_EXHAUSTED without it (a failed allocation) is an error.
-+inline constexpr absl::string_view kContextWindowFullPayload =
-+    "flutter_edge_ai/context_window_full";
-+
-+inline bool IsContextWindowFullStatus(const absl::Status& status) {
-+  return absl::IsResourceExhausted(status) &&
-+         status.GetPayload(kContextWindowFullPayload).has_value();
-+}
-+
- // Configuration for the Conversation instance. This class is used to initialize
- // the Conversation instance.
- //
-@@ -713,6 +726,18 @@ class Conversation {
+@@ -725,6 +725,18 @@ class Conversation {
        const std::optional<Message>& stopped_exchange,
        const OptionalArgs& optional_args = OptionalArgs());
  
@@ -435,7 +404,7 @@ index aa3c48a..572f06f 100644
    // Clones the conversation. The cloned conversation will be independent of the
    // original conversation, including the history, state, etc.
    //
-@@ -905,6 +930,16 @@ class Conversation {
+@@ -917,6 +929,16 @@ class Conversation {
    // Set by the last send's cancel callback, which has removed its messages
    // from the history.
    bool last_turn_cancelled_ ABSL_GUARDED_BY(history_mutex_) = false;
@@ -453,10 +422,10 @@ index aa3c48a..572f06f 100644
    // Declare the session after model_data_processor_ and other members it
    // depends on so that the session is destroyed before them. This is to avoid
 diff --git a/runtime/core/tasks.cc b/runtime/core/tasks.cc
-index bd7a1c0..d76fca7 100644
+index 26206399..97814e53 100644
 --- a/runtime/core/tasks.cc
 +++ b/runtime/core/tasks.cc
-@@ -671,6 +671,29 @@ absl::StatusOr<Responses> ScoreSingleTokenTargets(
+@@ -689,6 +689,29 @@ absl::StatusOr<Responses> ScoreSingleTokenTargets(
  
  }  // namespace
  
@@ -485,43 +454,8 @@ index bd7a1c0..d76fca7 100644
 +
  absl::StatusOr<Responses> Prefill(
      LlmExecutor& executor, ExecutorInputs& inputs, bool wait_for_completion,
-     std::optional<BenchmarkInfo>& benchmark_info) {
-@@ -681,10 +704,18 @@ absl::StatusOr<Responses> Prefill(
-                           text_data->GetTokenIds().TensorType());
-   auto num_tokens = token_id_tensor_type.Layout().Dimensions().back();
-   if (num_tokens >= max_num_tokens) {
--    return absl::InvalidArgumentError(absl::StrCat(
-+    // flutter_edge_ai section 23: the same condition as the check below (the
-+    // context window), so the same code: the conversation treats it as a full
-+    // context window and drops the turn, instead of failing on it.
-+    absl::Status status = absl::ResourceExhaustedError(absl::StrCat(
-         "Input token ids are too long. Exceeding the maximum number of tokens "
-         "allowed: ",
-         num_tokens, " >= ", max_num_tokens));
-+    // flutter_edge_ai section 23: tagged as the context window (see
-+    // kContextWindowFullPayload in runtime/conversation/conversation.h), so a
-+    // RESOURCE_EXHAUSTED from anywhere else is not read as one.
-+    status.SetPayload("flutter_edge_ai/context_window_full", absl::Cord());
-+    return status;
-   }
-   // The input is appended after the tokens already in the context (e.g.
-   // previous turns), so they count against the limit too. As above, at least
-@@ -693,10 +724,13 @@ absl::StatusOr<Responses> Prefill(
-   // past `max_num_tokens`.
-   if (auto current_step = executor.GetCurrentStep();
-       current_step.ok() && *current_step + num_tokens >= max_num_tokens) {
--    return absl::ResourceExhaustedError(absl::StrCat(
-+    absl::Status status = absl::ResourceExhaustedError(absl::StrCat(
-         "Not enough space left in the context window for the input: ",
-         *current_step, " tokens in the context + ", num_tokens,
-         " input tokens >= ", max_num_tokens, " max number of tokens."));
-+    // flutter_edge_ai section 23: tagged as the context window, as above.
-+    status.SetPayload("flutter_edge_ai/context_window_full", absl::Cord());
-+    return status;
-   }
-   size_t num_token_ids;
-   {
-@@ -714,6 +748,7 @@ absl::StatusOr<Responses> Prefill(
+     std::optional<BenchmarkInfo>& benchmark_info, RandomState& random_state,
+@@ -735,6 +758,7 @@ absl::StatusOr<Responses> Prefill(
    if (benchmark_info.has_value()) {
      ABSL_RETURN_IF_ERROR(benchmark_info->TimePrefillTurnStart());
    }
@@ -529,7 +463,7 @@ index bd7a1c0..d76fca7 100644
    ABSL_RETURN_IF_ERROR(executor.Prefill(inputs, params));
    if (benchmark_info.has_value()) {
      ABSL_RETURN_IF_ERROR(benchmark_info->TimePrefillTurnEnd(num_token_ids));
-@@ -793,6 +828,7 @@ absl::StatusOr<Responses> Decode(
+@@ -814,6 +838,7 @@ absl::StatusOr<Responses> Decode(
          benchmark_info->GetBenchmarkParams().num_decode_tokens();
      ABSL_RETURN_IF_ERROR(benchmark_info->TimeDecodeTurnStart());
    }
@@ -537,33 +471,34 @@ index bd7a1c0..d76fca7 100644
  
    // The final decoded texts for each candidate.
    std::vector<std::string> final_texts(num_output_candidates);
-@@ -857,6 +893,8 @@ absl::StatusOr<Responses> Decode(
-           std::move(no_repeat_ngram_config), std::move(suppress_tokens_config),
+@@ -880,6 +905,8 @@ absl::StatusOr<Responses> Decode(
            constraint, cancelled, speculative_decoding_config,
            std::vector<int>(draft_token_ids.begin(), draft_token_ids.end())));
+   bool first_decode_step_timed = false;
 +  // flutter_edge_ai section 23: whether the last step hit a stop token.
 +  bool hit_stop_tokens = false;
    while (true) {
      if (cancelled != nullptr && cancelled->load()) {
        if (benchmark_info.has_value()) {
-@@ -898,6 +936,7 @@ absl::StatusOr<Responses> Decode(
-     if (!all_done.ok()) {
-       return all_done.status();
+@@ -926,6 +953,7 @@ absl::StatusOr<Responses> Decode(
+       benchmark_info->TimeInitToFirstTokenEnd();
+       first_decode_step_timed = true;
      }
 +    hit_stop_tokens = *all_done;
      std::vector<std::string> step_texts;
      std::vector<std::vector<int>> step_token_ids;
      std::vector<float> step_scores;
-@@ -997,11 +1036,19 @@ absl::StatusOr<Responses> Decode(
-     ABSL_RETURN_IF_ERROR(PrefillLastSampledTokens(executor, *decoded_ids));
+@@ -1026,11 +1054,20 @@ absl::StatusOr<Responses> Decode(
+         PrefillLastSampledTokens(executor, *decoded_ids, random_state));
    }
  
 +  // flutter_edge_ai section 23: the same order of checks as ShouldStop: a stop
 +  // token wins, then the context window, then max_output_tokens.
++  ABSL_ASSIGN_OR_RETURN(const int step_after_decode, executor.GetCurrentStep());
 +  const bool max_output_tokens_reached =
 +      !hit_stop_tokens && benchmark_decode_token_count == 0 &&
-+      executor.GetCurrentStep().value() < max_num_tokens &&
-+      num_decode_steps >= max_output_tokens;
++      step_after_decode < max_num_tokens &&
++      step_after_decode - executor_step_before_decode >= max_output_tokens;
    if (is_streaming) {
      if (executor.GetCurrentStep().value() >= max_num_tokens) {
        return Responses(TaskState::kMaxNumTokensReached);
@@ -575,7 +510,7 @@ index bd7a1c0..d76fca7 100644
    }
  
    // Finalize scores for non-streaming custom sampling.
-@@ -1017,9 +1064,12 @@ absl::StatusOr<Responses> Decode(
+@@ -1046,9 +1083,12 @@ absl::StatusOr<Responses> Decode(
    TaskState task_state = executor.GetCurrentStep().value() >= max_num_tokens
                               ? TaskState::kMaxNumTokensReached
                               : TaskState::kDone;
@@ -592,7 +527,7 @@ index bd7a1c0..d76fca7 100644
  
  absl::StatusOr<Responses> Score(
 diff --git a/runtime/engine/io_types.cc b/runtime/engine/io_types.cc
-index cca0ca8..21f3c93 100644
+index bc238fd2..8daec077 100644
 --- a/runtime/engine/io_types.cc
 +++ b/runtime/engine/io_types.cc
 @@ -215,6 +215,14 @@ absl::Status BenchmarkInfo::TimePrefillTurnEnd(uint64_t num_prefill_tokens) {
@@ -611,12 +546,12 @@ index cca0ca8..21f3c93 100644
      int turn_index) const {
    if (turn_index < 0 ||
 diff --git a/runtime/engine/io_types.h b/runtime/engine/io_types.h
-index 2bd5649..15a8880 100644
+index f1d62a26..1d0ed975 100644
 --- a/runtime/engine/io_types.h
 +++ b/runtime/engine/io_types.h
-@@ -162,10 +162,20 @@ class Responses {
-     return token_scores_;
-   };
+@@ -177,10 +177,20 @@ class Responses {
+     executor_stats_ = std::move(executor_stats);
+   }
  
 +  // flutter_edge_ai (patch_c_api.sh section 23): a decode that ended because
 +  // it reached max_output_tokens, not a stop token. Its task state is still
@@ -635,10 +570,10 @@ index 2bd5649..15a8880 100644
    // The output vector of response tokens (as strings).
    std::vector<std::string> response_texts_;
  
-@@ -250,6 +260,12 @@ class BenchmarkInfo {
-   absl::Status TimePrefillTurnEnd(uint64_t num_prefill_tokens);
-   absl::Status TimeDecodeTurnStart();
-   absl::Status TimeDecodeTurnEnd(uint64_t num_decode_tokens);
+@@ -272,6 +282,12 @@ class BenchmarkInfo {
+   // completion of the first decode step. No-op if kTotal was not started or if
+   // already recorded.
+   void TimeInitToFirstTokenEnd();
 +  // flutter_edge_ai (patch_c_api.sh section 23): forget the start of the
 +  // current prefill/decode turn when it never reached its end, i.e. the turn
 +  // failed. Without it every later turn of the session fails with "already
@@ -648,78 +583,3 @@ index 2bd5649..15a8880 100644
    absl::Status TimeTextToTokenIdsStart();
    absl::Status TimeTextToTokenIdsEnd(uint64_t num_tokens);
    // Time the duration between two consecutive marks. Useful for profiling the
-diff --git a/runtime/executor/litert_compiled_model_executor_utils.cc b/runtime/executor/litert_compiled_model_executor_utils.cc
-index 1ad8dcc..19bcae9 100644
---- a/runtime/executor/litert_compiled_model_executor_utils.cc
-+++ b/runtime/executor/litert_compiled_model_executor_utils.cc
-@@ -572,9 +572,18 @@ GetOptimizedPrefillWorkGroups(
-       return pair.first > max_prefill_sequence_length.value();
-     });
-     if (available_runner_set.empty()) {
--      return absl::FailedPreconditionError(absl::StrCat(
-+      // flutter_edge_ai (patch_c_api.sh section 23): every prefill signature
-+      // is longer than what the context window has left, so the input cannot
-+      // be prefilled however short it is: the window is full for this graph.
-+      // RESOURCE_EXHAUSTED, as for an input that does not fit, so the
-+      // conversation drops the turn and can be rewound.
-+      absl::Status status = absl::ResourceExhaustedError(absl::StrCat(
-           "Chosen prefill work group size exceeds available state entries (",
-           max_prefill_sequence_length.value(), ")."));
-+      // Tagged as the context window (kContextWindowFullPayload in
-+      // runtime/conversation/conversation.h).
-+      status.SetPayload("flutter_edge_ai/context_window_full", absl::Cord());
-+      return status;
-     }
-   }
- 
-@@ -685,10 +694,14 @@ GetOptimizedPrefillWorkGroups(
-   }
- 
-   if (input_length > 0) {
--    return absl::FailedPreconditionError(
-+    // flutter_edge_ai section 23: the same, for an input the remaining chunks
-+    // cannot hold.
-+    absl::Status status = absl::ResourceExhaustedError(
-         absl::StrCat("Prefill input length exceeds available state entries "
-                      "(remaining capacity: ",
-                      max_prefill_sequence_length.value_or(0), ")."));
-+    status.SetPayload("flutter_edge_ai/context_window_full", absl::Cord());
-+    return status;
-   }
- 
-   return work_groups;
-diff --git a/runtime/executor/litert_compiled_model_executor_utils_test.cc b/runtime/executor/litert_compiled_model_executor_utils_test.cc
-index e20872d..039d91a 100644
---- a/runtime/executor/litert_compiled_model_executor_utils_test.cc
-+++ b/runtime/executor/litert_compiled_model_executor_utils_test.cc
-@@ -551,9 +551,27 @@ TEST(LlmLiteRTCompiledModelExecutorUtilsTest,
-   // input_length = 300, max_prefill_sequence_length = 256.
-   // 512 runner filtered out. 256 runner covers 256 tokens, remaining 44 tokens
-   // cannot fit in 0 capacity.
--  EXPECT_THAT(GetOptimizedPrefillWorkGroups(
--                  prefill_runner_set, 300, /*max_prefill_sequence_length=*/256),
--              StatusIs(absl::StatusCode::kFailedPrecondition));
-+  auto result = GetOptimizedPrefillWorkGroups(
-+      prefill_runner_set, 300, /*max_prefill_sequence_length=*/256);
-+  EXPECT_THAT(result, StatusIs(absl::StatusCode::kResourceExhausted));
-+  // flutter_edge_ai section 23: tagged as the context window.
-+  EXPECT_TRUE(result.status()
-+                  .GetPayload("flutter_edge_ai/context_window_full")
-+                  .has_value());
-+}
-+
-+// flutter_edge_ai section 23: every signature is longer than the positions
-+// left, so even a short input has no prefill: the window is full.
-+TEST(LlmLiteRTCompiledModelExecutorUtilsTest,
-+     GetOptimizedPrefillWorkGroups_NoSignatureFitsIsContextWindowFull) {
-+  SortedPrefillSignatureMap prefill_runner_set = {
-+      {512, "prefill_512"}, {256, "prefill_256"}, {128, "prefill_128"}};
-+  auto result = GetOptimizedPrefillWorkGroups(
-+      prefill_runner_set, 8, /*max_prefill_sequence_length=*/64);
-+  EXPECT_THAT(result, StatusIs(absl::StatusCode::kResourceExhausted));
-+  EXPECT_TRUE(result.status()
-+                  .GetPayload("flutter_edge_ai/context_window_full")
-+                  .has_value());
- }
- 
- TEST(LlmLiteRTCompiledModelExecutorUtilsTest, GetPrefillRunnerSetFromModel) {

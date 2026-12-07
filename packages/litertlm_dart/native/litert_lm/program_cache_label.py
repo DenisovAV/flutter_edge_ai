@@ -16,8 +16,8 @@ What it covers, and why each input is there:
     (third_party/litert/litert.patch, the WGSL `active` rename);
   - a hash over our patches that change generated GPU code or converted
     weights: every ML Drift patch of that build, and the LiteRT ones that
-    reach the delegate's code generation (Adreno flash-decode keys, the Intel
-    no-dp4a guard, sections 39 and 40's graph building) — on Android also
+    reach the delegate's code generation (the Intel no-dp4a guard, sections
+    39 and 40's graph building) — on Android also
     section 34's two delegate patches;
   - nothing else: patches that change loading, registration, the CRT or the
     C API (gpu_registry_apple, libLiteRt_static_crt,
@@ -33,16 +33,13 @@ import os
 import sys
 
 # The pins of the build. patch_c_api.sh fails when the tree it patches differs.
-ML_DRIFT_COMMIT = "1b18771f44c0be3d972847b31a80f6dc3d6964b5"
-LITERT_REF = "28e1e805d5abc7ecd1951f8cf0fbde739cd6f709"
-LITERTLM_REF = "12e5b6543934ee7a8707dbf8b8093dd232ce52d9"
+ML_DRIFT_COMMIT = "e818dd26a1a5e41b22f5cb40b38b48950f3e0628"
+LITERT_REF = "a5d835ce429311af17cb3fff831b8506841bc2da"
+LITERTLM_REF = "20a7fbbfe72eba50c5e35d22b997f871c1543a06"
 
 # Our patches that change generated code or converted weights.
 CODEGEN_PATCHES = [
-    "ml_drift_backports_e9229fa8.patch",
     "ml_drift_verifier_table_limit.patch",
-    "ml_drift_msvc_vulkan_info.patch",
-    "litert_adreno_flash_decode_keys.patch",
     "litert_intel_webgpu_no_dp4a.patch",
     "litert_fully_connected_output_reshape.patch",
     "litert_elementwise_constant_rank_reshape.patch",

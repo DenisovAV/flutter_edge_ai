@@ -9,97 +9,29 @@ the FST provider, family defaults 43/65 vs 54/65; dropped phone_number,
 swapped message/title, extra calls; macOS M5 Pro, 2026-11-25). This adds a
 declared-order mode to the FC grammar and turns it on for FunctionGemma only;
 Gemma 4 keeps alphabetical order.
+Ported to LiteRT-LM 20a7fbbf (43926220: GetFcConfig(options), StatusOr rules).
 
 diff --git a/runtime/components/constrained_decoding/llg_fc_tool_calls.cc b/runtime/components/constrained_decoding/llg_fc_tool_calls.cc
-index 9cf2468d..103a62c6 100644
+index 9e3f7aa8..da63e3a9 100644
 --- a/runtime/components/constrained_decoding/llg_fc_tool_calls.cc
 +++ b/runtime/components/constrained_decoding/llg_fc_tool_calls.cc
-@@ -36,6 +36,23 @@ namespace {
- std::string GenerateFcValueRule(const nlohmann::ordered_json& prop_schema,
-                                 bool is_req, absl::string_view rule_prefix,
-                                 std::vector<std::string>& tool_blocks);
-+std::string GenerateFcValueRuleDeclaredOrder(
-+    const nlohmann::ordered_json& prop_schema, bool is_req,
-+    absl::string_view rule_prefix, std::vector<std::string>& tool_blocks);
-+
-+// flutter_edge_ai (patch_c_api.sh section 31): FunctionGemma writes a tool
-+// call's arguments in the order the schema declares them, not sorted.
-+ToolFormatConfig GetFcConfigDeclaredOrder() {
-+  return ToolFormatConfig{
-+      .pair_separator = ":",
-+      .rule_suffix = "-object",
-+      .start_wrap = "{",
-+      .end_wrap = "}",
-+      .generate_value_rule = GenerateFcValueRuleDeclaredOrder,
-+      .alphabetical_properties = false,
-+      .declared_order_properties = true,
-+  };
-+}
- 
- ToolFormatConfig GetFcConfig() {
-   // See `SanitizeLarkRuleName` for why `-object` uses a hyphen separator.
-@@ -51,9 +68,10 @@ ToolFormatConfig GetFcConfig() {
+@@ -102,7 +102,10 @@ ToolFormatConfig GetFcConfig(const LlgConstraintsOptions& options) {
+                                        options, tool_blocks);
+           },
+       .format_key = FormatFcIdentifierKey,
+-      .alphabetical_properties = true,
++      // flutter_edge_ai (patch_c_api.sh section 31): FunctionGemma writes the
++      // arguments (and nested objects' properties) in the declared order.
++      .alphabetical_properties = !options.fc_declared_argument_order,
++      .declared_order_properties = options.fc_declared_argument_order,
    };
  }
  
--std::string GenerateFcValueRule(const nlohmann::ordered_json& prop_schema,
--                                bool /*is_req*/, absl::string_view rule_prefix,
--                                std::vector<std::string>& tool_blocks) {
-+std::string GenerateFcValueRuleWith(const ToolFormatConfig& config,
-+                                    const nlohmann::ordered_json& prop_schema,
-+                                    absl::string_view rule_prefix,
-+                                    std::vector<std::string>& tool_blocks) {
-   std::string rule;
-   if (prop_schema.contains("enum") && prop_schema["enum"].is_array()) {
-     std::vector<std::string> enum_vals;
-@@ -71,7 +89,7 @@ std::string GenerateFcValueRule(const nlohmann::ordered_json& prop_schema,
-   }
- 
-   if (rule.empty()) {
--    rule = AppendTypeOrUnionRules(prop_schema, rule_prefix, GetFcConfig(),
-+    rule = AppendTypeOrUnionRules(prop_schema, rule_prefix, config,
-                                   /*map_key=*/"IDENTIFIER",
-                                   /*fallback_rule=*/"json_value", tool_blocks);
-   }
-@@ -90,6 +108,20 @@ std::string GenerateFcValueRule(const nlohmann::ordered_json& prop_schema,
-   return rule;
- }
- 
-+std::string GenerateFcValueRule(const nlohmann::ordered_json& prop_schema,
-+                                bool /*is_req*/, absl::string_view rule_prefix,
-+                                std::vector<std::string>& tool_blocks) {
-+  return GenerateFcValueRuleWith(GetFcConfig(), prop_schema, rule_prefix,
-+                                 tool_blocks);
-+}
-+
-+std::string GenerateFcValueRuleDeclaredOrder(
-+    const nlohmann::ordered_json& prop_schema, bool /*is_req*/,
-+    absl::string_view rule_prefix, std::vector<std::string>& tool_blocks) {
-+  return GenerateFcValueRuleWith(GetFcConfigDeclaredOrder(), prop_schema,
-+                                 rule_prefix, tool_blocks);
-+}
-+
- std::string GetFcGrammar(const LlgConstraintsOptions& options) {
-   return absl::StrFormat(R"(
- fc_esc_open: %s
-@@ -143,7 +175,11 @@ absl::StatusOr<std::string> CreateLarkGrammarForFcToolCalls(
-     }
-     std::string tool_name = tool["name"].get<std::string>();
-     tool_names.push_back(tool_name);
--    AppendToolRules(tool, tool_name, GetFcConfig(), tool_blocks);
-+    AppendToolRules(tool, tool_name,
-+                    options.fc_declared_argument_order
-+                        ? GetFcConfigDeclaredOrder()
-+                        : GetFcConfig(),
-+                    tool_blocks);
-   }
- 
-   const std::vector<std::string>& allowed_names =
 diff --git a/runtime/components/constrained_decoding/llg_tool_call_utils.cc b/runtime/components/constrained_decoding/llg_tool_call_utils.cc
-index 8921eb7c..efe2aa21 100644
+index 281a1e86..7e0d1495 100644
 --- a/runtime/components/constrained_decoding/llg_tool_call_utils.cc
 +++ b/runtime/components/constrained_decoding/llg_tool_call_utils.cc
-@@ -177,7 +177,8 @@ namespace {
+@@ -229,7 +229,8 @@ namespace {
  std::string GetAlphabeticalPropertiesBody(
      const std::vector<std::string>& required_props,
      const std::vector<std::string>& optional_props,
@@ -109,7 +41,7 @@ index 8921eb7c..efe2aa21 100644
    struct Property {
      std::string sort_key;
      std::string name;
-@@ -207,9 +208,20 @@ std::string GetAlphabeticalPropertiesBody(
+@@ -259,9 +260,20 @@ std::string GetAlphabeticalPropertiesBody(
    }
    // Jinja's dictsort compares the names in lowercase. Names that are the same
    // in lowercase are compared as they are, so the order is always the same.
@@ -133,7 +65,7 @@ index 8921eb7c..efe2aa21 100644
  
    if (properties.empty()) {
      return R"("")";
-@@ -267,6 +279,16 @@ std::string AppendSchemaObjectRules(const nlohmann::ordered_json& schema,
+@@ -322,6 +334,16 @@ absl::StatusOr<std::string> AppendSchemaObjectRules(
    if (config.alphabetical_properties) {
      body = GetAlphabeticalPropertiesBody(required_props, optional_props,
                                           sanitized_prefix);
@@ -151,10 +83,10 @@ index 8921eb7c..efe2aa21 100644
      std::vector<std::string> sequence;
      AppendRequiredProperties(required_props, sanitized_prefix, sequence);
 diff --git a/runtime/components/constrained_decoding/llg_tool_call_utils.h b/runtime/components/constrained_decoding/llg_tool_call_utils.h
-index 26aa13e9..5774135c 100644
+index ac6d4716..a7002171 100644
 --- a/runtime/components/constrained_decoding/llg_tool_call_utils.h
 +++ b/runtime/components/constrained_decoding/llg_tool_call_utils.h
-@@ -64,6 +64,13 @@ struct ToolFormatConfig {
+@@ -82,6 +82,13 @@ struct ToolFormatConfig {
    // first, in the order of "required", followed by the optional ones in any
    // order.
    bool alphabetical_properties = false;
@@ -165,9 +97,9 @@ index 26aa13e9..5774135c 100644
 +  // a tool call's arguments with `.items()` (insertion order), and the model
 +  // writes them in the declared order.
 +  bool declared_order_properties = false;
-   bool quote_keys = false;
  };
  
+ absl::Status ExtractToolProperties(const nlohmann::ordered_json& tool,
 diff --git a/runtime/components/constrained_decoding/llguidance_schema_utils.h b/runtime/components/constrained_decoding/llguidance_schema_utils.h
 index a8698144..2a0d5ce3 100644
 --- a/runtime/components/constrained_decoding/llguidance_schema_utils.h
@@ -185,10 +117,10 @@ index a8698144..2a0d5ce3 100644
  
  // Converts tools to a Lark grammar string.
 diff --git a/runtime/conversation/model_data_processor/function_gemma_data_processor.cc b/runtime/conversation/model_data_processor/function_gemma_data_processor.cc
-index cb112988..eb703c16 100644
+index 4f814422..a2e7a407 100644
 --- a/runtime/conversation/model_data_processor/function_gemma_data_processor.cc
 +++ b/runtime/conversation/model_data_processor/function_gemma_data_processor.cc
-@@ -369,6 +369,9 @@ FunctionGemmaDataProcessor::CreateConstraint(
+@@ -368,6 +368,9 @@ FunctionGemmaDataProcessor::CreateConstraint(
  #else
    LlgConstraintsOptions options;
    options.funcall_format = FuncallFormat::kFc;

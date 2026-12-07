@@ -222,7 +222,10 @@ def build_info_problems(lib_bytes, target, sdk):
     try:
         path = os.path.join(tmp_dir, f"buildinfo-{target}-{TARGETS[target]}")
         open(path, "wb").write(lib_bytes)
-        r = subprocess.run([go, "version", "-m", path], capture_output=True, text=True, errors="replace", timeout=60)
+        # Outside the module, with the local toolchain: go.mod's toolchain
+        # line must not make go fetch another one to read build info.
+        r = subprocess.run([go, "version", "-m", path], capture_output=True, text=True, errors="replace",
+                           timeout=60, cwd=tmp_dir, env={**os.environ, "GOTOOLCHAIN": "local", "GOWORK": "off"})
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
     if r.returncode != 0:

@@ -22,14 +22,20 @@
       --partial (a local check of the targets one machine can build).
       shim.go must say shimVersion = <version> (a -dev build is never a
       release) and abiVersion = the header's ANY_SHIM_ABI_VERSION; the
-      manifest records the ABI. --dev (CI between releases) checks a -dev
-      tree's layout under its own -dev version and never compares hook pins.
+      manifest records the ABI. The library of the host's target (macOS
+      arm64, Linux x86_64/arm64, Windows x86_64, with a native Python) is
+      loaded and must report that ABI and <version>: the other targets'
+      own ABI is not checked here, and each is named; a release verify
+      (not --dev or --partial) that loads no library fails. With --hook
+      pins that differ, nothing is loaded. --dev (CI between releases)
+      checks a -dev tree's layout under its own -dev version and never
+      compares hook pins.
 
 A tag a published package pins never changes: a rebuild goes out under
 the next letter (0.8.3-a), never by re-uploading assets. A tag no published
 package pins yet may have its assets replaced, all of them together
-(archives, checksums and manifest), as native-any-v0.8.3's ABI 4 assets
-were by ABI 5.
+(archives, checksums and manifest), with the maintainer's approval, as
+native-any-v0.8.3's ABI 4 assets were by ABI 5 (README, Releasing).
 """
 import argparse
 import gzip

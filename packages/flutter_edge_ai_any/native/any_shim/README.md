@@ -257,28 +257,44 @@ bytes go out under the next letter. `native-any-v0.2.0` (ABI 2, flutter_edge_ai_
 0.1.0) and `native-any-v0.3.0` (ABI 3, never used by a published package)
 predate the scheme and stay as uploaded.
 
-1. Run `any-native.yml` on the commit; download the `any-shim-release-layout`
-   artifact (all archives, checksums and manifest, already verified). The
-   hook's `_checksums` are pinned from that same run, and `release-layout`
-   checks them: the Apple and Windows bytes depend on the runner image
-   (Xcode SDK, MinGW), so upload that run's artifact, not a later rebuild.
-   On the commit that first says `shimVersion = <version>` the hook does
-   not pin the bytes yet, so `release-layout` fails and uploads nothing:
+The release commit drops `-dev` from `shimVersion`, sets the hook's
+`_bundleVersion` to the same version and empties its `_checksums` (`{}`).
+
+1. Run `any-native.yml` on the release commit. `release-layout` passes (with
+   no pins it only notes them) and uploads `any-shim-release-layout`: all
+   archives, the checksums and the manifest, verified, the `linux_x86_64`
+   library's own ABI and version checked. Pin the hook's `_checksums` from
+   that artifact's checksums file, in a commit kept local until step 4. The
+   Apple and Windows bytes depend on the runner image (Xcode SDK, MinGW), so
+   upload that run's artifact, not a later rebuild.
+   To replace a tag's assets (step 3), the hook still pins the old bytes
+   under the same version, so `release-layout` fails and uploads nothing:
    take that run's seven `any-shim-<target>` artifacts, run
-   `release.py manifest <dir> <version>`, pin the hook from the checksums
-   it writes, and push the pins only after the upload (before it, the hook
-   finds other bytes under the tag).
+   `release.py manifest <dir> <version>`, and pin from the checksums it
+   writes.
 2. Regenerate `THIRD_PARTY_NOTICES.md` when `go.sum` changed (the
    modules `go list -deps -tags nographviz` reports for the seven targets,
    with their license texts).
-3. `gh release view native-any-v<version>` must fail (the tag must not
-   exist), then create the tag and upload the artifact's files with
-   `gh release create`; never `--clobber`. The one exception is a tag no
-   published package's hook pins yet (check every published version's
-   `_bundleVersion`): its assets may be replaced, all nine together, with
-   the maintainer's approval. native-any-v0.8.3's ABI 4 assets were
-   replaced so, by ABI 5.
-4. Download the assets back, `release.py verify <dir> <version>` (it also checks that `shim.go`
-   says `shimVersion = <version>`, so a `-dev` build is never released,
-   and that `abiVersion` equals the header's), then
-   `release.py verify <dir> <version> --hook ../../hook/build.dart`.
+3. Before the upload, `release.py verify <dir> <version>` on macOS arm64
+   with a native arm64 Python: it loads the macOS library and checks the ABI
+   and version it reports (a release verify that loads no library fails),
+   and checks every target's layout and exports. Then
+   `gh release view native-any-v<version>` must fail (the tag must not
+   exist); create it with `gh release create native-any-v<version> <dir>/*`,
+   never `--clobber`. The one exception is a tag no published package's hook
+   pins yet (check every published version's `_bundleVersion`): with the
+   maintainer's approval its nine assets are replaced together, with
+   `gh release upload native-any-v<version> <dir>/* --clobber` (until the
+   last one is up, the hook refuses a mixed set by checksum).
+   native-any-v0.8.3's ABI 4 assets were replaced so, by ABI 5.
+4. Download the assets back into an empty directory, `release.py verify
+   <dir> <version>` (it also checks that `shim.go` says
+   `shimVersion = <version>`, so a `-dev` build is never released, and that
+   `abiVersion` equals the header's), then
+   `release.py verify <dir> <version> --hook ../../hook/build.dart` with the
+   pin commit checked out. Push the pin commit only now: before the upload
+   the hook would find other bytes under the tag.
+5. The next commit sets `shimVersion` to the next letter with `-dev`
+   (`0.8.3-a-dev`) and leaves the hook as pinned. CI then checks the `-dev`
+   tree's layout instead of comparing every rebuild with the published bytes,
+   which a runner image update would change.

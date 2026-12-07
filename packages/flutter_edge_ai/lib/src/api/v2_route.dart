@@ -1,3 +1,6 @@
+// Web-safe: on the web the registry holds no install storage v2, and each
+// call here returns at once.
+
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show FileExpectation;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';

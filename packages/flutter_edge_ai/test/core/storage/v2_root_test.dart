@@ -113,6 +113,19 @@ void main() {
     },
   );
 
+  test('Android: no no_backup directory from the channel is a v2Root '
+      'failure that says so', () async {
+    answer = (_) => null;
+    await expectLater(
+      openV2Root(platform: TargetPlatform.android),
+      throwsA(
+        isA<ModelStorageException>()
+            .having((e) => e.operation, 'operation', 'v2Root')
+            .having((e) => e.message, 'message', contains('no_backup')),
+      ),
+    );
+  });
+
   test('iOS: Application Support, excluded from backup', () async {
     final root = await openV2Root(platform: TargetPlatform.iOS);
 

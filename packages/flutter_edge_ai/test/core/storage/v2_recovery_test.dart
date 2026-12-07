@@ -17,7 +17,6 @@ import 'package:flutter_edge_ai/src/handlers/network_source_handler.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/platform_file_system_service.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
-import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_install.dart';

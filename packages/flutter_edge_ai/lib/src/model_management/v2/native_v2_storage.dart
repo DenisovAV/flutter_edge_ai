@@ -21,6 +21,7 @@ import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
     show excludeFromBackup, hostPlatform, v2FilePath;
 import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:path/path.dart' as p;
 
 /// [V2Storage] over [store] and the 2.8 records in [legacy].
@@ -173,7 +174,10 @@ final class NativeV2Storage implements V2Storage {
         ) when manifest.state == InstallationState.installed)
           manifest,
     ];
+    final busy = _installer?.installingDigests ?? const <String>{};
     for (final id in replacedInstallations(draft, installed)) {
+      // An install of it that runs now publishes again.
+      if (busy.contains(id.substring(id.indexOf(':') + 1))) continue;
       await manifests.delete(id);
       // A file still open (Windows) stays: the sweep at the next start
       // deletes a directory no manifest names.
@@ -182,8 +186,11 @@ final class NativeV2Storage implements V2Storage {
       );
       try {
         if (await dir.exists()) await dir.delete(recursive: true);
-      } on FileSystemException {
-        // Left for the sweep.
+      } on FileSystemException catch (e) {
+        warnInRelease(
+          'Install storage: ${dir.path} could not be deleted ($e); the next '
+          'start deletes it.',
+        );
       }
     }
   });

@@ -52,7 +52,8 @@ Future<String> openV2Root({@visibleForTesting TargetPlatform? platform}) async {
   try {
     root = switch (host) {
       TargetPlatform.android => p.join(
-        (await _channel.invokeMethod<String>('getNoBackupFilesDir'))!,
+        await _channel.invokeMethod<String>('getNoBackupFilesDir') ??
+            (throw StateError('the platform gave no no_backup directory')),
         'flutter_edge_ai',
       ),
       TargetPlatform.windows => await _windowsRoot(),
@@ -62,6 +63,8 @@ Future<String> openV2Root({@visibleForTesting TargetPlatform? platform}) async {
       ),
     };
     await Directory(root).create(recursive: true);
+  } on ModelStorageException {
+    rethrow;
   } on Object catch (e) {
     throw ModelStorageException(
       'Cannot open the install storage directory: $e',

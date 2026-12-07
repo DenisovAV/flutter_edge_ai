@@ -4,6 +4,7 @@
 //
 // Run: flutter test test/core/storage/native_v2_storage_test.dart
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show TargetPlatform;
@@ -11,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai/src/handlers/fetched_file.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
@@ -235,6 +237,45 @@ void main() {
     // Elsewhere the length is not checked.
     expect(
       await v2.draftFor(llm('https://a.example/${name(fits + 1)}')),
+      isNotNull,
+    );
+  });
+
+  test('removeReplaced leaves an installation an install of it is writing '
+      'now: that install publishes it again', () async {
+    var gate = Completer<void>()..complete();
+    final fetching = <String>[];
+    final storage = NativeV2Storage(
+      store: store,
+      legacy: legacy,
+      lane: LifecycleLane(),
+      fetch: (source, part, {cancelToken, onProgress}) async {
+        fetching.add(part);
+        File(part).writeAsBytesSync(List.filled(4, 1));
+        await gate.future;
+        return FetchedFile(4);
+      },
+      openRoot: () async => root.path,
+      replay: () async => true,
+      partIsHeld: (_) async => false,
+    );
+    final old = InstallationDraft.of(llm('https://a.example/shared.task'));
+    await storage.install(old);
+    File(p.join(root.path, 'installs', old.digest, 'shared.task')).deleteSync();
+
+    gate = Completer<void>();
+    final repair = storage.install(old);
+    while (fetching.length < 2) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    await storage.removeReplaced(
+      InstallationDraft.of(llm('https://b.example/shared.task')),
+    );
+    gate.complete();
+    await repair;
+
+    expect(
+      await storage.filesOf(llm('https://a.example/shared.task')),
       isNotNull,
     );
   });

@@ -9,8 +9,6 @@ import 'package:flutter/foundation.dart' show TargetPlatform, visibleForTesting;
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
-import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
-    show sameModelSource;
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
@@ -208,10 +206,11 @@ final class NativeV2Storage implements V2Storage {
 
   @override
   Future<Set<String>> uninstall(ModelSpec spec) => _lane.runOrJoin(() async {
-    final root = await _rootPath();
     final manifests = ManifestStore(_store);
-    final manifest = await _ownManifestOf(spec, manifests, root);
+    final manifest = await _ownManifestOf(spec, manifests);
     if (manifest == null) return const <String>{};
+    // Before the manifest goes: a root that cannot open keeps it.
+    final root = await _rootPath();
     final id = manifest.installationId;
     await manifests.delete(id);
     final digest = id.substring(id.indexOf(':') + 1);
@@ -227,15 +226,18 @@ final class NativeV2Storage implements V2Storage {
   });
 
   /// [spec]'s own installed manifest: by the installation id its sources
-  /// give, or by where its files are, when they are all of one installation
-  /// of [spec]'s role, which lists every file of it: a spec restored from an
-  /// installation's files (each a [FileSource] in its directory), or one
-  /// rebuilt from the records (a directory model's uninstall), each file's
-  /// record from the same source as the spec's file.
+  /// give; else by where its files are (each a [FileSource], as a spec
+  /// restored after a restart has them, or the location of its record of
+  /// that name, as for a spec of another source or one rebuilt from the
+  /// records): the one installation of [spec]'s role in one of those
+  /// directories that lists every file of it. A restored file can be in
+  /// another installation's directory (the record of a name is the later
+  /// install's), so every directory is a candidate; one installation per
+  /// role holds a main file (7.5), so two are not. Null when none is,
+  /// without opening the root unless a file is somewhere.
   Future<InstallationManifest?> _ownManifestOf(
     ModelSpec spec,
     ManifestStore manifests,
-    String root,
   ) async {
     try {
       final stored = await manifests.read(
@@ -245,35 +247,37 @@ final class NativeV2Storage implements V2Storage {
     } on ArgumentError {
       // A source install storage v2 does not install from: maybe restored.
     }
+    final paths = <String>[
+      for (final file in spec.files)
+        if (file.source case FileSource(:final path))
+          path
+        else
+          ?(await records.loadModel(file.filename))?.v2Path,
+    ];
+    if (paths.isEmpty) return null;
+    final String root;
+    try {
+      root = await _rootPath();
+    } on Object {
+      return null; // no root, so none of its files
+    }
     final installs = p.join(root, 'installs');
-    String? digest;
-    for (final file in spec.files) {
-      final source = file.source;
-      final String? path;
-      if (source is FileSource) {
-        path = source.path;
-      } else {
-        final record = await records.loadModel(file.filename);
-        path = record != null && sameModelSource(record.source, source)
-            ? record.v2Path
-            : null;
-      }
-      if (path == null || !p.isWithin(installs, path)) return null;
-      final at = p.split(p.relative(path, from: installs)).first;
-      if (digest != null && at != digest) return null;
-      digest = at;
-    }
-    if (digest == null) return null;
-    for (final stored in await manifests.readAll()) {
-      if (stored case OwnManifest(:final manifest)
-          when manifest.installationId == '${spec.type.name}:$digest' &&
-              spec.files.every(
-                (f) => manifest.files.any((m) => m.path == f.filename),
-              )) {
-        return manifest;
-      }
-    }
-    return null;
+    final role = installationRoleOf(spec);
+    final ids = {
+      for (final path in paths)
+        if (p.isWithin(installs, path))
+          '$role:${p.split(p.relative(path, from: installs)).first}',
+    };
+    final candidates = [
+      for (final stored in await manifests.readAll())
+        if (stored case OwnManifest(:final manifest)
+            when ids.contains(manifest.installationId) &&
+                spec.files.every(
+                  (f) => manifest.files.any((m) => m.path == f.filename),
+                ))
+          manifest,
+    ];
+    return candidates.length == 1 ? candidates.single : null;
   }
 
   /// The installations an install writes now: their bytes stay, as it
@@ -371,7 +375,7 @@ final class NativeV2Storage implements V2Storage {
       if (!lockHeldElsewhere(e, platform: _platform)) {
         warnInRelease(
           'Install storage: the lock on ${file.path} could not be taken ($e); '
-          'nothing is swept this run.',
+          'installs are neither checked nor swept this run.',
         );
       }
       return false;

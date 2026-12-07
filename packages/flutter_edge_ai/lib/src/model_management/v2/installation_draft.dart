@@ -64,7 +64,7 @@ final class InstallationDraft {
         );
       }
     }
-    final role = _roleOf(spec);
+    final role = installationRoleOf(spec);
     final files = _filesOf(spec);
     final (:family, :fileType, :identity) = _identityOf(spec);
     return InstallationDraft._(
@@ -130,7 +130,8 @@ Map<String, ModelSource> manifestSources(InstallationManifest manifest) => {
     f.path: recordSourceFromJson(Map<String, dynamic>.from(f.source)),
 };
 
-String _roleOf(ModelSpec spec) => switch (spec.type) {
+/// The role [spec]'s installation has: the first part of its id.
+String installationRoleOf(ModelSpec spec) => switch (spec.type) {
   ModelManagementType.inference => 'inference',
   ModelManagementType.embedding => 'embedding',
   ModelManagementType.stt => 'stt',

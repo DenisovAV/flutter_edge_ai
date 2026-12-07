@@ -365,8 +365,24 @@ void main() {
       },
     );
 
-    test('a spec whose own installation is gone is never taken for another '
-        'installation of the same names from another source', () async {
+    test('a spec of another source than the installation of its names and '
+        'role (its URL changed since): that installation is its slot, as a '
+        '2.8 file of that name was, and goes', () async {
+      final moved = EmbeddingModelSpec(
+        name: 'a.tflite',
+        modelSource: ModelSource.network('https://moved.example/a.tflite'),
+        tokenizerSource: ModelSource.network('https://e.example/tok.json'),
+        tokenizerFilename: 'shared.json',
+      );
+      await installed(a, DateTime.utc(2026, 12, 1));
+
+      expect(await v2.uninstall(moved), {'a.tflite', 'shared.json'});
+      expect(await v2.filesOf(a), isNull);
+      expect(Directory(p.dirname(fileOf(a, 'a.tflite'))).existsSync(), isFalse);
+    });
+
+    test('a restored spec two installations of its role could be (one not '
+        'yet replaced by the other) takes neither', () async {
       final other = EmbeddingModelSpec(
         name: 'a.tflite',
         modelSource: ModelSource.network('https://other.example/a.tflite'),
@@ -375,11 +391,37 @@ void main() {
       );
       await installed(a, DateTime.utc(2026, 12, 1));
       await installed(other, DateTime.utc(2026, 12, 2));
-      await store.remove('inst_${InstallationDraft.of(a).installationId}');
+      final restored = EmbeddingModelSpec(
+        name: 'a.tflite',
+        modelSource: ModelSource.file(fileOf(a, 'a.tflite')),
+        tokenizerSource: ModelSource.file(fileOf(other, 'shared.json')),
+        tokenizerFilename: 'shared.json',
+      );
 
-      expect(await v2.uninstall(a), isEmpty);
+      expect(await v2.uninstall(restored), isEmpty);
+      expect(await v2.filesOf(a), isNotNull);
       expect(await v2.filesOf(other), isNotNull);
-      expect(File(fileOf(other, 'a.tflite')).existsSync(), isTrue);
+    });
+
+    test('an uninstall of a model install storage v2 does not hold opens '
+        'nothing: a root that cannot open does not fail it', () async {
+      final storage = NativeV2Storage(
+        store: store,
+        legacy: legacy,
+        lane: LifecycleLane(),
+        fetch: (source, part, {cancelToken, onProgress}) =>
+            throw UnimplementedError(),
+        openRoot: () async => throw StateError('no root'),
+        replay: () async => true,
+        partIsHeld: (_) async => false,
+      );
+      final ownFile = InferenceModelSpec(
+        name: 'mine',
+        modelSource: ModelSource.file('/user/mine.task'),
+        modelType: ModelType.gemmaIt,
+      );
+      expect(await storage.uninstall(ownFile), isEmpty);
+      expect(await storage.uninstall(llm('https://a.example/x.task')), isEmpty);
     });
 
     test('a record deleted by name waits for the lane', () async {
@@ -469,7 +511,8 @@ void main() {
 
   test('another running instance of the app holding the root: the startup '
       'sweep deletes nothing; once it is gone, the sweep runs', () async {
-    if (Platform.isWindows) return; // the helper locks with POSIX fcntl
+    // The helper locks with POSIX fcntl, through python3.
+    if (Platform.isWindows || !_hasPython3) return;
     await store.put('root', '{"schema":1}');
     final stray = Directory(p.join(root.path, 'installs', '0123456789abcdef'))
       ..createSync(recursive: true);
@@ -509,7 +552,8 @@ void main() {
 
   test('another running instance holding the root: the start check drops '
       'nothing either (its store may show what it installs now)', () async {
-    if (Platform.isWindows) return; // the helper locks with POSIX fcntl
+    // The helper locks with POSIX fcntl, through python3.
+    if (Platform.isWindows || !_hasPython3) return;
     await store.put('root', '{"schema":1}');
     await publish(embedder, DateTime.utc(2026, 12, 1)); // its files missing
 
@@ -634,3 +678,12 @@ void main() {
     );
   });
 }
+
+/// Whether python3, which the lock tests' other process runs, is here.
+final bool _hasPython3 = () {
+  try {
+    return Process.runSync('python3', ['--version']).exitCode == 0;
+  } on ProcessException {
+    return false;
+  }
+}();

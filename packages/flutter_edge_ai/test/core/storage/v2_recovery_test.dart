@@ -140,6 +140,26 @@ void main() {
     ]);
   });
 
+  test('a file a later release\'s manifest names in an own installation\'s '
+      'directory is kept', () async {
+    await publish(draft, {'a.task': 8});
+    put('${draft.digest}/a.task');
+    put('${draft.digest}/shared.bin');
+    await store.put(
+      'inst_inference:0000000000000001',
+      '{"schema":2,"installationId":"inference:0000000000000001",'
+          '"role":"inference","files":[{"artifact":"v2:${draft.digest}/'
+          'shared.bin"}]}',
+    );
+
+    await recover();
+
+    expect(left()..sort(), [
+      p.join(draft.digest, 'a.task'),
+      p.join(draft.digest, 'shared.bin'),
+    ]);
+  });
+
   test('a part a live download or a held completion is for is kept, with its '
       'directory', () async {
     await publish(draft, {'a.task': 8});
@@ -196,6 +216,55 @@ void main() {
     expect(store.snapshot.keys, isNot(contains('inst_${b.installationId}')));
     expect(store.snapshot.keys, isNot(contains('inst_${c.installationId}')));
     expect(left(), [p.join(draft.digest, 'a.task')]);
+  });
+
+  test('decision F alone, as the start runs it before the restore: drops '
+      'the installation whose file is missing, says so in release builds, '
+      'deletes no byte, and reads nothing without the sentinel', () async {
+    final b = InstallationDraft.of(
+      InferenceModelSpec(
+        name: 'b',
+        modelSource: ModelSource.network('https://example.com/b.task'),
+        modelType: ModelType.gemmaIt,
+      ),
+    );
+    await publish(draft, {'a.task': 8});
+    put('${draft.digest}/a.task');
+    put('${draft.digest}/stray');
+    await publish(b, {'b.task': 8}); // missing
+
+    final printed = <String>[];
+    Future<void> drop() => runZoned(
+      () => dropUninstalledInstalls(
+        store: store,
+        root: () async => temp.path,
+        lane: lane,
+      ),
+      zoneSpecification: ZoneSpecification(
+        print: (_, _, _, line) => printed.add(line),
+      ),
+    );
+    await drop();
+
+    expect(store.snapshot.keys, contains('inst_${draft.installationId}'));
+    expect(store.snapshot.keys, isNot(contains('inst_${b.installationId}')));
+    expect(printed, [
+      allOf(contains('WARNING'), contains('b is not installed any more')),
+    ]);
+    expect(left()..sort(), [
+      p.join(draft.digest, 'a.task'),
+      p.join(draft.digest, 'stray'),
+    ]);
+
+    store = InMemoryInstallStateStore();
+    await store.put(
+      'inst_${b.installationId}',
+      b
+          .manifest(sizes: {'b.task': 8}, installedAt: DateTime.utc(2026))
+          .encode(),
+    );
+    await drop();
+    expect(store.snapshot.keys, ['inst_${b.installationId}']);
   });
 
   test('a restore that brings back no installs/ at all (the whole root is '

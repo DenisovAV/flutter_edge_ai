@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
-import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 
 void main() {

@@ -12,6 +12,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
+import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
@@ -82,6 +84,34 @@ void main() {
     File(p.join(sttDir, 'shared.task')).deleteSync();
     expect(await manager.validateModel(llm), isTrue);
     expect(await manager.validateModel(stt), isFalse);
+  });
+
+  test('the start drops an installation whose file came back of another '
+      'size before it restores the active model from it', () async {
+    final llm = InferenceModelSpec(
+      name: 'restored',
+      modelSource: ModelSource.network('https://a.example/restored.task'),
+      modelType: ModelType.gemmaIt,
+    );
+    await SharedPreferencesInstallStateStore().put('root', '{"schema":1}');
+    final dir = await publish(llm, DateTime.utc(2026, 12, 1));
+    File(p.join(dir, 'restored.task')).writeAsBytesSync([1, 2, 3]);
+    await ActiveIdentityStore.write(
+      await SharedPreferences.getInstance(),
+      ActiveIdentityKind.inference,
+      {
+        PreferencesKeys.activeInferenceModelType: ModelType.gemmaIt.name,
+        PreferencesKeys.activeInferenceFileType: ModelFileType.task.name,
+        PreferencesKeys.activeInferenceFilename: 'restored.task',
+        PreferencesKeys.activeInferenceSource: llm.modelSource.encode(),
+      },
+    );
+
+    final manager = FlutterEdgeAiMobile().modelManager;
+    await manager.ensureInitialized();
+
+    expect(manager.activeInferenceModel, isNull);
+    expect(await manager.isModelInstalled(llm), isFalse);
   });
 
   test('the start, off Android, recovers before it ends: a directory no '

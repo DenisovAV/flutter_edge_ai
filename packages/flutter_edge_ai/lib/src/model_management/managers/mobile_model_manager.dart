@@ -38,6 +38,9 @@ class MobileModelManager extends ModelFileManager
     // Copies an earlier install replaced and could not delete yet; before any
     // restore, so none of them is in use. Never throws.
     await releasePendingCopies();
+    // Decision F: an installation a backup restore brought back without its
+    // files is uninstalled before any active model is restored from it.
+    await dropUninstalledV2Installs();
     // Restoring the previously-active models is best-effort, one kind at a
     // time: a failure in one (e.g. unreadable SharedPreferences, a record
     // core cannot read back) must not abort app startup, nor cost the other
@@ -71,6 +74,21 @@ class MobileModelManager extends ModelFileManager
       unawaited(recoverV2Installs());
     } else {
       await recoverV2Installs();
+    }
+  }
+
+  /// Install storage v2's decision F at start, before the restore of the
+  /// active models. Never throws: a failure is said in release builds, and
+  /// the recovery later drops what it would have.
+  @visibleForTesting
+  Future<void> dropUninstalledV2Installs() async {
+    try {
+      await ServiceRegistry.instance.v2Storage?.dropUninstalled();
+    } catch (e, st) {
+      warnInRelease(
+        'Install storage: the start check of installs failed: $e',
+        st,
+      );
     }
   }
 

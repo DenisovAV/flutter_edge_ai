@@ -196,6 +196,14 @@ final class NativeV2Storage implements V2Storage {
   });
 
   @override
+  Future<void> dropUninstalled() => dropUninstalledInstalls(
+    store: _store,
+    root: _rootPath,
+    lane: _lane,
+    installing: () => _installer?.installingDigests ?? const {},
+  );
+
+  @override
   Future<void> recover() => recoverV2Installs(
     store: _store,
     root: _rootPath,

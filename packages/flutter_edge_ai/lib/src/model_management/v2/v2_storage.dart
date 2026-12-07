@@ -53,6 +53,10 @@ abstract interface class V2Storage {
   /// install replaces the copy under its name. A lane step.
   Future<void> release(Set<String> names);
 
+  /// Decision F before the active models are restored
+  /// (`dropUninstalledInstalls`): a lane step.
+  Future<void> dropUninstalled();
+
   /// Recovery at start (`recoverV2Installs`): its deletes are a lane step.
   Future<void> recover();
 }

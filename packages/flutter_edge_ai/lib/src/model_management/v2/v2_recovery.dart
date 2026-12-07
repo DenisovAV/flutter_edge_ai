@@ -125,14 +125,13 @@ Future<void> recoverV2Installs({
     final busy = installing?.call() ?? const <String>{};
     final ownFiles = <String, Set<String>>{};
     final named = <String>{};
+    // Files a later release's manifest names, wherever they are.
+    final foreignFiles = <String>{};
     for (final stored in await manifests.readAll()) {
       final digest = _digestOf(stored.installationId);
       if (stored case OwnManifest(:final manifest)) {
-        if (manifest.state == InstallationState.installed &&
-            !busy.contains(digest) &&
-            !await _filesPresent(rootPath, digest, manifest)) {
-          // Not installed any more: its directory goes below, unnamed.
-          await manifests.delete(manifest.installationId);
+        if (await _droppedAsUninstalled(manifests, rootPath, manifest, busy)) {
+          // Its directory goes below, unnamed.
           continue;
         }
         ownFiles[digest] = {
@@ -146,7 +145,13 @@ Future<void> recoverV2Installs({
       if (stored case ForeignManifest(:final artifacts)) {
         for (final artifact in artifacts) {
           if (artifact.startsWith('v2:')) {
-            named.add(artifact.substring(3).split('/').first);
+            final path = artifact.substring(3);
+            named.add(path.split('/').first);
+            foreignFiles.add(
+              p.normalize(
+                p.joinAll([rootPath, 'installs', ...path.split('/')]),
+              ),
+            );
           }
         }
       }
@@ -173,7 +178,9 @@ Future<void> recoverV2Installs({
       for (final path in files) {
         if (kept(path)) continue;
         final isPart = path.endsWith('.part');
-        if (isPart || (own != null && !own.contains(p.normalize(path)))) {
+        final normalized = p.normalize(path);
+        if (foreignFiles.contains(normalized)) continue;
+        if (isPart || (own != null && !own.contains(normalized))) {
           await _delete(File(path));
         }
       }
@@ -181,8 +188,59 @@ Future<void> recoverV2Installs({
   });
 }
 
-/// Whether every required file of [manifest] is under [root] at its size.
-Future<bool> _filesPresent(
+/// Decision F alone, as the start runs it before restoring the active
+/// models: in one step of [lane], every installed own manifest whose
+/// required file is missing or of another size is deleted, as uninstalled
+/// (a backup restore brings the store back without the files), each said in
+/// release builds. Its bytes are left to [recoverV2Installs]. Without the
+/// root sentinel nothing is read; the installs that run then ([installing])
+/// are left.
+Future<void> dropUninstalledInstalls({
+  required InstallStateStore store,
+  required Future<String> Function() root,
+  required LifecycleLane lane,
+  Set<String> Function()? installing,
+}) async {
+  if (await store.read(rootSentinelKey) == null) return;
+  final rootPath = await root();
+  await lane.run(() async {
+    final manifests = ManifestStore(store);
+    final busy = installing?.call() ?? const <String>{};
+    for (final stored in await manifests.readAll()) {
+      if (stored case OwnManifest(:final manifest)) {
+        await _droppedAsUninstalled(manifests, rootPath, manifest, busy);
+      }
+    }
+  });
+}
+
+/// Deletes [manifest] when it is installed, not being installed ([busy]),
+/// and a required file of it is missing or of another size; says so in
+/// release builds. Whether it did.
+Future<bool> _droppedAsUninstalled(
+  ManifestStore manifests,
+  String rootPath,
+  InstallationManifest manifest,
+  Set<String> busy,
+) async {
+  final digest = _digestOf(manifest.installationId);
+  if (manifest.state != InstallationState.installed || busy.contains(digest)) {
+    return false;
+  }
+  final missing = await _missingFile(rootPath, digest, manifest);
+  if (missing == null) return false;
+  await manifests.delete(manifest.installationId);
+  warnInRelease(
+    'Install storage: ${manifest.displayName} is not installed any more: '
+    '$missing (a backup restore brings the records back without the '
+    'files). Install it again to use it.',
+  );
+  return true;
+}
+
+/// Whether every required file of [manifest] is under [root] at its size:
+/// null when it is; else which file is not, and how.
+Future<String?> _missingFile(
   String root,
   String digest,
   InstallationManifest manifest,
@@ -190,11 +248,13 @@ Future<bool> _filesPresent(
   for (final f in manifest.files) {
     if (!f.required) continue;
     final file = File(v2FilePath(root, digest, f.path));
-    if (!await file.exists() || await file.length() != f.sizeBytes) {
-      return false;
+    if (!await file.exists()) return '${f.path} is missing';
+    final size = await file.length();
+    if (size != f.sizeBytes) {
+      return '${f.path} is $size bytes, ${f.sizeBytes} recorded';
     }
   }
-  return true;
+  return null;
 }
 
 String _digestOf(String installationId) =>

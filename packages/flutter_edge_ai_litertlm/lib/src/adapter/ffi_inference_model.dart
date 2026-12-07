@@ -703,6 +703,8 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
         modelType: modelType,
         supportImage: supportImage,
         supportAudio: supportAudio,
+        imageLoaded: engine.visionBackend != null,
+        audioLoaded: engine.audioBackend != null,
       );
 
   @override
@@ -746,8 +748,17 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
       ),
       maxTokens: maxTokens,
       tokenBuffer: tokenBuffer,
-      supportImage: supportImage ?? this.supportImage,
-      supportAudio: supportAudio ?? this.supportAudio,
+      // What the chat's session takes, as resolveChatRequest reports it.
+      supportImage: sessionTakesMedium(
+        openedWith: supportImage,
+        modelDefault: this.supportImage,
+        loaded: engine.visionBackend != null,
+      ),
+      supportAudio: sessionTakesMedium(
+        openedWith: supportAudio,
+        modelDefault: this.supportAudio,
+        loaded: engine.audioBackend != null,
+      ),
       supportsFunctionCalls: supportsFunctionCalls ?? false,
       maxFunctionBufferLength:
           maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,

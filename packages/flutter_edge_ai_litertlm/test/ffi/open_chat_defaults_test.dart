@@ -105,6 +105,10 @@ void main() {
         await expectLater(chat.addQuery(message), throwsUnsupportedError);
       }
       expect(chat.fullHistory, isEmpty);
+      // The chat reports what its session takes, not what it asked for.
+      expect(chat.supportImage, isFalse);
+      expect(chat.supportAudio, isFalse);
+      expect(chat.supportsImages, isFalse);
     });
 
     test('and in a legacy createChat opened with supportImage and '
@@ -119,6 +123,10 @@ void main() {
         await expectLater(chat.addQuery(message), throwsUnsupportedError);
       }
       expect(chat.fullHistory, isEmpty);
+      // The chat reports what its session takes, not what it asked for.
+      expect(chat.supportImage, isFalse);
+      expect(chat.supportAudio, isFalse);
+      expect(chat.supportsImages, isFalse);
     });
 
     test('loaded with supportImage and supportAudio from a bundle without '
@@ -145,6 +153,8 @@ void main() {
           await expectLater(c.addQuery(message), throwsUnsupportedError);
         }
         expect(c.fullHistory, isEmpty);
+        expect(c.supportImage, isFalse);
+        expect(c.supportAudio, isFalse);
       }
     });
 

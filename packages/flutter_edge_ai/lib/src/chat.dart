@@ -37,6 +37,11 @@ class InferenceChat {
   final Future<InferenceModelSession> Function()? sessionCreator;
   final int maxTokens;
   final int tokenBuffer;
+
+  /// Whether this chat's session takes images, audio: what the chat was
+  /// opened with, as far as the engine's session accepts it (a `.litertlm`
+  /// model loaded without that encoder takes none, whatever the chat asked
+  /// for). The engine decides it ([InferenceModel.resolveChatRequest]).
   final bool supportImage;
   final bool supportAudio;
   final bool supportsFunctionCalls;
@@ -2052,6 +2057,7 @@ class InferenceChat {
     }
   }
 
+  /// [supportImage].
   bool get supportsImages => supportImage;
 
   int get imageMessageCount => fullHistory.where((msg) => msg.hasImage).length;

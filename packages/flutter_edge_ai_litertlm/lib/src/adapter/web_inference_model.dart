@@ -218,6 +218,8 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
         modelType: modelType,
         supportImage: supportImage,
         supportAudio: supportAudio,
+        imageLoaded: supportImage,
+        audioLoaded: supportAudio,
       );
 
   /// Core's legacy [createChat], with its [toolChoice] reaching the session
@@ -258,8 +260,17 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
       ),
       maxTokens: maxTokens,
       tokenBuffer: tokenBuffer,
-      supportImage: supportImage ?? this.supportImage,
-      supportAudio: supportAudio ?? this.supportAudio,
+      // What the chat's session takes, as resolveChatRequest reports it.
+      supportImage: sessionTakesMedium(
+        openedWith: supportImage,
+        modelDefault: this.supportImage,
+        loaded: this.supportImage,
+      ),
+      supportAudio: sessionTakesMedium(
+        openedWith: supportAudio,
+        modelDefault: this.supportAudio,
+        loaded: this.supportAudio,
+      ),
       supportsFunctionCalls: supportsFunctionCalls ?? false,
       maxFunctionBufferLength:
           maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,

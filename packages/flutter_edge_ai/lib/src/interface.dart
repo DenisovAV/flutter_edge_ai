@@ -600,6 +600,10 @@ abstract class InferenceModel {
     String? systemInstruction,
     int? maxOutputTokens, // Cap GENERATED tokens (see createSession)
   }) async {
+    // The chat reports the media its session takes, by the engine's rule.
+    final media = resolveChatRequest(
+      ChatRequest(supportImage: supportImage, supportAudio: supportAudio),
+    );
     chat = InferenceChat(
       sessionCreator: () => createSession(
         temperature: temperature,
@@ -625,8 +629,8 @@ abstract class InferenceModel {
       ),
       maxTokens: maxTokens,
       tokenBuffer: tokenBuffer,
-      supportImage: supportImage ?? false,
-      supportAudio: supportAudio ?? false,
+      supportImage: media.supportImage,
+      supportAudio: media.supportAudio,
       supportsFunctionCalls: supportsFunctionCalls ?? false,
       maxFunctionBufferLength:
           maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,
@@ -655,6 +659,11 @@ abstract class InferenceModel {
   ///
   /// An unset value is filled from the model by [resolveChatRequest], so a
   /// model whose type is not Gemma gets its own parsers here too.
+  ///
+  /// [supportImage] / [supportAudio] ask for images, audio; the chat's own
+  /// [InferenceChat.supportImage] / [InferenceChat.supportAudio] report what
+  /// its session takes, which the engine decides in [resolveChatRequest]
+  /// (false on a model loaded without that encoder, whatever was asked).
   ///
   /// [responseFormat] — what every reply must be, as on [openSession]: every
   /// session of the chat, its rebuilt ones too, is opened with it. A reply

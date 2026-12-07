@@ -179,6 +179,9 @@ void main() {
       await expectLater(chat.addQuery(message), throwsUnsupportedError);
     }
     expect(chat.fullHistory, isEmpty);
+    // The chat reports what its session takes, not what it asked for.
+    expect(chat.supportImage, isFalse);
+    expect(chat.supportAudio, isFalse);
   });
 
   test('a model loaded without its vision encoder refuses an image in a '
@@ -197,5 +200,6 @@ void main() {
       ),
       throwsUnsupportedError,
     );
+    expect(chat.supportsImages, isFalse);
   });
 }

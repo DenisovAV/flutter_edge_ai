@@ -1,17 +1,30 @@
 import 'package:flutter_edge_ai/engine.dart';
 
 /// [InferenceModel.resolveChatRequest] for a `.litertlm` model, native and
-/// web alike: an unset model type, image and audio are the model's own, as
-/// `createChat` fills them; everything else is core's rule.
+/// web alike: an unset model type is the model's own; images and audio are
+/// what the chat's session takes ([sessionTakesMedium]: the request, unset
+/// the model's own, and only what the engine loaded an encoder for
+/// ([imageLoaded], [audioLoaded])), as `createChat` fills them; everything
+/// else is core's rule.
 ResolvedChatRequest resolveLiteRtLmChatRequest(
   ChatRequest request, {
   required ModelType modelType,
   required bool supportImage,
   required bool supportAudio,
+  required bool imageLoaded,
+  required bool audioLoaded,
 }) => ResolvedChatRequest(
   modelType: request.modelType ?? modelType,
-  supportImage: request.supportImage ?? supportImage,
-  supportAudio: request.supportAudio ?? supportAudio,
+  supportImage: sessionTakesMedium(
+    openedWith: request.supportImage,
+    modelDefault: supportImage,
+    loaded: imageLoaded,
+  ),
+  supportAudio: sessionTakesMedium(
+    openedWith: request.supportAudio,
+    modelDefault: supportAudio,
+    loaded: audioLoaded,
+  ),
   supportsFunctionCalls: request.supportsFunctionCalls ?? false,
   tools: request.tools,
   maxFunctionBufferLength:

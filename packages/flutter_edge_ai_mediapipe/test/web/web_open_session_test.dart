@@ -319,10 +319,31 @@ void main() {
     final off = await model.openChat(supportImage: false, supportAudio: false);
     expect(own.supportImage, isTrue);
     expect(own.supportAudio, isTrue);
-    expect(off.supportImage, isFalse);
-    expect(off.supportAudio, isFalse);
+    // The session takes the model's media whatever the chat was opened
+    // with, and the chat says so.
+    expect(off.supportImage, isTrue);
+    expect(off.supportAudio, isTrue);
     await own.close();
     await off.close();
+    await model.close();
+  });
+
+  test('a chat on a model without image or audio support reports none, '
+      'whatever it was opened with', () async {
+    fakeMediaPipe();
+    final model = testModel(supportImage: false, resolver: BlobResolver());
+    final opened = await model.openChat(supportImage: true, supportAudio: true);
+    expect(opened.supportImage, isFalse);
+    expect(opened.supportAudio, isFalse);
+    expect(opened.supportsImages, isFalse);
+    final legacy = await model.createChat(
+      supportImage: true,
+      supportAudio: true,
+    );
+    expect(legacy.supportImage, isFalse);
+    expect(legacy.supportAudio, isFalse);
+    await opened.close();
+    await legacy.close();
     await model.close();
   });
 

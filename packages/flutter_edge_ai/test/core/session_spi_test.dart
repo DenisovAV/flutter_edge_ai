@@ -146,6 +146,26 @@ final class _Model extends InferenceModel {
 }
 
 /// Every value of [request], with this model's own type and image support.
+/// A [_Model] whose legacy createSession opens a session.
+final class _LegacyModel extends _Model {
+  _LegacyModel({super.resolver});
+
+  @override
+  Future<InferenceModelSession> createSession({
+    double? temperature,
+    int? randomSeed,
+    int? topK,
+    double? topP,
+    String? loraPath,
+    bool? enableVisionModality,
+    bool? enableAudioModality,
+    String? systemInstruction,
+    bool enableThinking = false,
+    List<Tool> tools = const [],
+    int? maxOutputTokens,
+  }) async => _TurnSession();
+}
+
 ResolvedChatRequest _ownDefaults(ChatRequest request) => ResolvedChatRequest(
   modelType: request.modelType ?? ModelType.qwen3,
   supportImage: request.supportImage ?? true,
@@ -393,6 +413,44 @@ void main() {
       final reply = await chat.generateChatResponse();
       expect((reply as TextResponse).token, 'scripted');
       expect(model.opened.single.turns, 0);
+    });
+  });
+
+  group('a chat reports the media its session takes', () {
+    test(
+      'the legacy createChat asks resolveChatRequest, as openChat does',
+      () async {
+        // An engine whose sessions take no images or audio, whatever is asked.
+        final textOnly = _LegacyModel(
+          resolver: (r) => _ownDefaults(
+            ChatRequest(supportImage: false, supportAudio: false),
+          ),
+        );
+        // ignore: deprecated_member_use_from_same_package
+        final legacy = await textOnly.createChat(
+          supportImage: true,
+          supportAudio: true,
+        );
+        expect(legacy.supportImage, isFalse);
+        expect(legacy.supportAudio, isFalse);
+        final opened = await textOnly.openChat(
+          supportImage: true,
+          supportAudio: true,
+        );
+        expect(opened.supportImage, isFalse);
+        expect(opened.supportAudio, isFalse);
+      },
+    );
+
+    test('an engine with core\'s rule reports the request', () async {
+      final model = _LegacyModel();
+      // ignore: deprecated_member_use_from_same_package
+      final asked = await model.createChat(supportImage: true);
+      expect(asked.supportImage, isTrue);
+      expect(asked.supportAudio, isFalse);
+      // ignore: deprecated_member_use_from_same_package
+      final unset = await model.createChat();
+      expect(unset.supportImage, isFalse);
     });
   });
 

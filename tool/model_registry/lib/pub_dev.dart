@@ -38,6 +38,10 @@ const hostArchives = {
 
 final _sha256 = RegExp(r'^[0-9a-f]{64}$');
 
+/// A litertlm_dart version as its releases name them: the upstream
+/// LiteRT-LM version, then `+N` for a later release on it.
+final litertlmDartVersion = RegExp(r'^\d+\.\d+\.\d+(\+\d+)?$');
+
 /// Host → archive sha256 named by a litertlm_dart hook's source.
 Map<String, String> hookArchives(String hookSource) => {
   for (final MapEntry(key: host, value: archive) in hostArchives.entries)
@@ -164,7 +168,9 @@ PubDevPin? readPin(Directory registryDir, List<Problem> problems) {
   final archives = strings('archives', values: _sha256);
   final litertlmDart = doc['litertlm_dart'];
   final tag = doc['native_release'];
-  if (litertlmDart == null) error('litertlm_dart', 'required');
+  if (litertlmDart is! String || !litertlmDartVersion.hasMatch(litertlmDart)) {
+    error('litertlm_dart', 'a version, <major>.<minor>.<patch>[+N]');
+  }
   if (tag is! String || !tag.startsWith('native-v')) {
     error('native_release', 'a native-v<version> tag');
   }
@@ -173,20 +179,22 @@ PubDevPin? readPin(Directory registryDir, List<Problem> problems) {
   }
   if (packages == null ||
       archives == null ||
-      litertlmDart == null ||
+      litertlmDart is! String ||
+      !litertlmDartVersion.hasMatch(litertlmDart) ||
       tag is! String) {
     return null;
   }
   return PubDevPin(
     packages: packages,
-    litertlmDart: '$litertlmDart',
+    litertlmDart: litertlmDart,
     nativeRelease: tag,
     archives: archives,
   );
 }
 
 /// What the workspace's litertlm_dart names: its version, native tag and
-/// archives. Null when the workspace has no litertlm_dart.
+/// archives. Null when the workspace has no litertlm_dart or its pubspec
+/// names no version.
 ({String version, String? tag, Map<String, String> archives})?
 workspaceLitertlmDart(String repoRoot) {
   final dir = p.join(repoRoot, 'packages', 'litertlm_dart');
@@ -196,8 +204,10 @@ workspaceLitertlmDart(String repoRoot) {
   final release = File(
     p.join(dir, 'lib', 'src', 'runtime', 'native_release.dart'),
   );
+  final version = (loadYaml(pubspec.readAsStringSync()) as YamlMap)['version'];
+  if (version == null) return null;
   return (
-    version: '${(loadYaml(pubspec.readAsStringSync()) as YamlMap)['version']}',
+    version: '$version',
     tag: release.existsSync()
         ? nativeReleaseTag(release.readAsStringSync())
         : null,
@@ -272,7 +282,7 @@ PubDevPin movePin(PubDevPin? pin, String repoRoot, String package) {
     );
   }
   final dep = (yaml['dependencies'] as YamlMap?)?['litertlm_dart'];
-  if (dep is! String || !RegExp(r'^\d+\.\d+\.\d+(\+\d+)?$').hasMatch(dep)) {
+  if (dep is! String || !litertlmDartVersion.hasMatch(dep)) {
     throw StateError(
       '$package must pin litertlm_dart to one version, not "$dep"',
     );

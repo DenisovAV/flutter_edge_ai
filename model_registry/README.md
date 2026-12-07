@@ -40,7 +40,7 @@ Generated from it, checked in, never edited by hand:
 
   | Status | From |
   |---|---|
-  | verified | a run under `evidence/` on the engine version of the packages on pub.dev (`pub_dev.yaml`) |
+  | verified | a run under `evidence/` on the engine version of the packages on pub.dev (`pub_dev.yaml`; see "What pub.dev ships") |
   | stale | the same, on another engine version or minor version |
   | documented | a claim in `documented_claims.yaml` |
   | untested | the package's snapshot runs it there and nothing says more |
@@ -282,7 +282,8 @@ dart run bin/registry.dart evidence --device "MacBook Pro M4 Pro" /tmp/run.log
 dart run bin/registry.dart generate
 ```
 
-A run is one host. The file records the commit, the package versions, the log's
+A run is one host. The file records the commit, the package versions (core,
+the catalog packages and `litertlm_dart`), the log's
 sha256 (and `--log-url` when the log is published) and the native build: the
 sha256 of the host's archive in `litertlm_dart/hook/build.dart`, or
 on the web the litertlm version. When the log bytes cannot be copied from the
@@ -313,14 +314,17 @@ archives:          # host: the sha256 of that litertlm_dart's archive
   macos_arm64: 698c48bc...
 ```
 
-A cell is verified when a run passed on the pinned engine version (its
-`litertlm_dart` without the `+N` suffix equals the pinned one's, whatever the
-archive bytes; a run that recorded no `litertlm_dart` must match
-`archives[host]`, on the web the pinned adapter version) and its package is on
-the pinned minor version. Runs on a newer engine version are kept and read as
-stale until the release that ships it moves the pin. A cell's note names the
-run's `litertlm_dart`, and its native release when the pin or the workspace
-names that archive. `generate` and `check` read only this file,
+A cell is verified when a run passed on the pinned engine version and its
+package is on the pinned minor version. Natively the engine version is
+`litertlm_dart` without its `+N`: a run on 0.20.1, 0.20.1+1 or 0.20.1+2 holds
+for any of them, whichever archive each bundles, so a native rebuild (`-a`) on
+one engine version keeps its evidence. A run that recorded no `litertlm_dart`
+(files written before it was recorded) must match `archives[host]`, and a web
+run the pinned adapter version: the web runs `@litert-lm/core` and LiteRT.js,
+whose pins ride with the adapter. Runs on another engine version are kept and
+read as stale until the release that ships it moves the pin. A cell's note
+names the run's `litertlm_dart`, and its native release when the pin or the
+workspace names that archive. `generate` and `check` read only this file,
 never the network. `check` refuses a pin without a version for a package with
 a catalog, without an archive for a native host, or, when the workspace's
 `litertlm_dart` is the pinned version, with a tag or archive its hook does not
@@ -447,10 +451,11 @@ one, never written again (and when git cannot say, it is treated as one). `relea
 generated file are current, the frozen fields are written, and every cell
 `release_critical.yaml` lists for the package is verified: a run under
 `evidence/` on the engine version the moved pin names (the rule above), since
-that version or the package's minor version last moved, `pub_dev.yaml` names the version, and nothing under `model_registry/`,
-`tool/model_registry/` or the package is uncommitted (an example app's
-`pubspec.lock`, which any `pub get` rewrites, aside). A patch or a native rebuild on the same
-engine version keeps its evidence. The release skill makes a green
+that version or the package's minor version last moved, `pub_dev.yaml` names
+the version, and nothing under `model_registry/`, `tool/model_registry/` or
+the package is uncommitted (an example app's `pubspec.lock`, which any
+`pub get` rewrites, aside). A patch or a native rebuild on the same engine
+version keeps its evidence. The release skill makes a green
 `release-check` at the HEAD being published a required step before
 `dart pub publish` of either package; nothing enforces it beyond that.
 

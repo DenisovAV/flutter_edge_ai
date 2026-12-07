@@ -13,8 +13,8 @@
 // (packages/flutter_edge_ai/example/integration_test/registry_evidence.dart).
 // `registry.dart evidence` reads a run's log and writes one
 // model_registry/evidence/<date>_<host>_<device>.json. A cell is verified
-// while the run's native build is the one the package ships for that host,
-// and stale after it moves.
+// while the run's engine version is the one the package ships for that host,
+// and stale after it moves (site.dart, `ranOnShippedEngine`).
 
 import 'dart:convert';
 import 'dart:io';
@@ -50,7 +50,8 @@ const evidenceSchemaVersion = 2;
 /// in the workspace's litertlm_dart hook, or on the web the litertlm package
 /// version, whose JavaScript pins ride with it. Null when the hook does not
 /// name an archive for [host]. The site judges runs against the published
-/// build instead (pub_dev.dart).
+/// build (pub_dev.dart), natively by its engine version when the run
+/// recorded litertlm_dart.
 String? nativeKey(String repoRoot, String host, Map<String, String> versions) {
   if (host == 'web') {
     final v = versions['flutter_edge_ai_litertlm'];
@@ -220,6 +221,9 @@ final class EvidenceRun {
     if (packages is! Map<String, Object?> ||
         packages.values.any((v) => v is! String)) {
       error('packages: a map of package to version');
+    } else if (packages['litertlm_dart'] case final String v
+        when !litertlmDartVersion.hasMatch(v)) {
+      error('packages.litertlm_dart: "$v" is not <major>.<minor>.<patch>[+N]');
     }
     final cells = <String, Map<String, List<String>>>{};
     final rawCells = json['cells'];

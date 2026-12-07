@@ -118,7 +118,8 @@ final class SiteInputs {
               for (final h in hosts)
                 if (pin.nativeFor(h.id) case final key?) h.id: key,
             },
-      shipped = {...versions, ...?pin?.packages};
+      shipped = {...versions, ...?pin?.packages},
+      workspaceRuntime = workspaceLitertlmDart(repoRoot);
 
   final String repoRoot;
 
@@ -140,12 +141,26 @@ final class SiteInputs {
   final PubDevPin? pin;
 
   /// Host → the native build an app gets from pub.dev ([PubDevPin.nativeFor]),
-  /// which a run must have passed on to count as verified.
+  /// which a run must have passed on to count as verified when the engine
+  /// version does not decide ([ranOnShippedEngine]).
   final Map<String, String> natives;
 
   /// Package → the version on pub.dev ([pin]), else the workspace's: the
   /// minor version a run must match to count as verified.
   final Map<String, String> shipped;
+
+  /// What the workspace's litertlm_dart names ([workspaceLitertlmDart]),
+  /// read once.
+  final ({String version, String? tag, Map<String, String> archives})?
+  workspaceRuntime;
+
+  /// The package versions `registry.dart evidence` records for a run: core,
+  /// the packages with a catalog and the workspace's litertlm_dart, whose
+  /// version names the engine the run ran on ([ranOnShippedEngine]).
+  Map<String, String> get recordedVersions => {
+    ...versions,
+    if (workspaceRuntime case final ws?) 'litertlm_dart': ws.version,
+  };
 
   static SiteInputs read(Directory registryDir, List<Problem> problems) {
     List<Object?> list(String name) {
@@ -587,17 +602,18 @@ Cell? _proven(
 
 /// Whether [run] ran on the engine the packages on pub.dev run on its host.
 /// litertlm_dart's version is the upstream LiteRT-LM version, plus `+N` for
-/// a later release on it, so a run that recorded litertlm_dart holds for
-/// every release with the same version before `+`, whichever archive bytes
-/// each bundles. A run that recorded none (an older schema) holds only on
-/// the archive pub.dev ships ([SiteInputs.natives]). The one rule the site
-/// and `release-check` judge evidence by.
+/// a later release on it, so a native run that recorded litertlm_dart holds
+/// for every release with the same version before `+`, older or newer and
+/// whichever archive bytes each bundles: a native rebuild (`-a`) on one
+/// engine version keeps the evidence. A run that recorded none (an older
+/// schema) holds only on the archive pub.dev ships ([SiteInputs.natives]),
+/// and so does a web run: the web runs `@litert-lm/core` and the adapter's
+/// LiteRT.js, whose pins ride with the adapter version, not litertlm_dart's.
+/// The one rule the site and `release-check` judge evidence by.
 bool ranOnShippedEngine(SiteInputs inputs, EvidenceRun run) {
   final runtime = run.packages['litertlm_dart'];
-  final shipped =
-      inputs.pin?.litertlmDart ??
-      workspaceLitertlmDart(inputs.repoRoot)?.version;
-  if (runtime == null || shipped == null) {
+  final shipped = inputs.pin?.litertlmDart ?? inputs.workspaceRuntime?.version;
+  if (runtime == null || shipped == null || isWebHost(run.host)) {
     return run.native == inputs.natives[run.host];
   }
   return engineVersion(runtime) == engineVersion(shipped);
@@ -618,7 +634,7 @@ String runNote(SiteInputs inputs, EvidenceRun run, String package) {
     return '${run.device}, ${run.date}, $package ${run.packages[package]}';
   }
   final pin = inputs.pin;
-  final workspace = workspaceLitertlmDart(inputs.repoRoot);
+  final workspace = inputs.workspaceRuntime;
   final tag = pin != null && pin.nativeFor(run.host) == run.native
       ? pin.nativeRelease
       : workspace != null && workspace.archives[run.host] == run.native
@@ -772,11 +788,11 @@ String _url(Map<String, Object?> a) =>
 const _legend = {
   'verified': (
     '✅',
-    'Passed on that host and backend with the native build of the packages on pub.dev',
+    'Passed on that host and backend on the engine version of the packages on pub.dev',
   ),
   'stale': (
     '🕓',
-    'Passed there on another native build; not run on the one on pub.dev',
+    'Passed there on another engine version; not run on the one on pub.dev',
   ),
   'documented': (
     '📝',

@@ -315,7 +315,7 @@ int _evidence(
     date: date,
     device: device,
     commit: git(['rev-parse', 'HEAD']),
-    packages: site.versions,
+    packages: site.recordedVersions,
     native: nativeKey(repoRoot, host, site.versions),
     logSha256: sha256Hex(bytes),
     logUrl: option('--log-url'),

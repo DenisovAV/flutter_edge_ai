@@ -3,15 +3,12 @@
 /// fallback goes in 2c).
 library;
 
-import 'dart:io';
-
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
     show manifestSources;
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
-import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
     show v2FilePath;
 
@@ -25,11 +22,13 @@ final class ManifestModelRepository implements ModelRepository {
     required this._legacy,
     required InstallStateStore store,
     required this._root,
+    required this._forgetName,
   }) : _manifests = ManifestStore(store);
 
   final ModelRepository _legacy;
   final ManifestStore _manifests;
   final Future<String> Function() _root;
+  final Future<void> Function(String id) _forgetName;
 
   /// The file of each installed manifest by path, the later install's when
   /// two name one path.
@@ -100,61 +99,13 @@ final class ManifestModelRepository implements ModelRepository {
     await _legacy.saveModel(info);
   }
 
-  /// Removes the file record [id] (design 9.3 (a)) from every installed
-  /// manifest listing it ([forgetFile]), and the 2.8 record of [id].
+  /// Removes the file record [id] (design 9.3 (a)): every installed
+  /// manifest listing it loses that file and nothing else ([forgetName],
+  /// install storage v2's lane step), and the 2.8 record of [id] goes.
   @override
   Future<void> deleteModel(String id) async {
-    await forgetFile(id);
+    await _forgetName(id);
     await _legacy.deleteModel(id);
-  }
-
-  /// Every installed manifest listing [id] loses it, each with its own
-  /// bytes. An optional file (a LoRA) leaves its manifest, whose `rev` is
-  /// raised; a required one takes its whole installation, manifest and
-  /// directory. The manifest is written first; bytes that cannot be deleted
-  /// (Windows keeps an open file) are said in release builds and left for
-  /// the sweep at the next start. 2.8 records are not touched.
-  Future<void> forgetFile(String id) async {
-    for (final stored in await _manifests.readAll()) {
-      if (stored is! OwnManifest) continue;
-      final manifest = stored.manifest;
-      final file = manifest.files.where((f) => f.path == id).firstOrNull;
-      if (file == null) continue;
-      final digest = _digestOf(manifest.installationId);
-      final rest = [
-        for (final f in manifest.files)
-          if (f.path != id) f,
-      ];
-      if (!file.required && rest.isNotEmpty) {
-        await _manifests.put(
-          InstallationManifest(
-            installationId: manifest.installationId,
-            role: manifest.role,
-            displayName: manifest.displayName,
-            state: manifest.state,
-            rev: manifest.rev + 1,
-            identity: manifest.identity,
-            installedAt: manifest.installedAt,
-            files: rest,
-          ),
-        );
-        await _deleteBytes(File(v2FilePath(await _root(), digest, id)));
-        continue;
-      }
-      await _manifests.delete(manifest.installationId);
-      await _deleteBytes(Directory(v2FilePath(await _root(), digest, '')));
-    }
-  }
-
-  static Future<void> _deleteBytes(FileSystemEntity entity) async {
-    try {
-      if (await entity.exists()) await entity.delete(recursive: true);
-    } on FileSystemException catch (e) {
-      warnInRelease(
-        'Install storage: ${entity.path} could not be deleted ($e); the next '
-        'start deletes it.',
-      );
-    }
   }
 
   @override

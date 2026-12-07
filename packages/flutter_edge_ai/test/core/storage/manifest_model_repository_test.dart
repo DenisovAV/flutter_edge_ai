@@ -31,14 +31,17 @@ void main() {
   late InMemoryInstallStateStore store;
   late InMemoryModelRepository legacy;
   late ManifestModelRepository repository;
+  late List<String> forgotten;
 
   setUp(() {
+    forgotten = [];
     store = InMemoryInstallStateStore();
     legacy = InMemoryModelRepository();
     repository = ManifestModelRepository(
       legacy: legacy,
       store: store,
       root: () async => root,
+      forgetName: (id) async => forgotten.add(id),
     );
   });
 
@@ -224,6 +227,7 @@ void main() {
         legacy: legacy,
         store: store,
         root: () async => dir.path,
+        forgetName: (_) async {},
       ),
     );
     await publish(embedder);
@@ -248,108 +252,12 @@ void main() {
     expect(activated, 1);
   });
 
-  group('deleteModel (9.3 (a): a file record of that name)', () {
-    late Directory dir;
-
-    setUp(() async {
-      dir = await Directory.systemTemp.createTemp('fea_v2_delete_');
-      addTearDown(() => dir.delete(recursive: true));
-      repository = ManifestModelRepository(
-        legacy: legacy,
-        store: store,
-        root: () async => dir.path,
-      );
-    });
-
-    String installDir(InstallationDraft d) =>
-        p.join(dir.path, 'installs', d.digest);
-
-    /// Publishes [d] with every file on disk (1 byte each).
-    Future<void> installed(InstallationDraft d, {DateTime? at}) async {
-      await publish(d, at: at, size: 1);
-      for (final f in d.files) {
-        File(p.join(installDir(d), f.path))
-          ..createSync(recursive: true)
-          ..writeAsStringSync('x');
-      }
-    }
-
-    final withLora = InstallationDraft.of(
-      InferenceModelSpec(
-        name: 'm',
-        modelSource: ModelSource.network('https://example.com/m.task'),
-        loraSource: ModelSource.network('https://example.com/l.bin'),
-        modelType: ModelType.gemmaIt,
-      ),
-    );
-
-    test('an optional file (a LoRA) leaves its manifest, which raises its '
-        'rev, and its bytes go', () async {
-      await installed(withLora);
-      final lora = withLora.files[1].path;
-      await repository.deleteModel(lora);
-
-      expect(await repository.isInstalled(lora), isFalse);
-      expect(await repository.isInstalled('m.task'), isTrue);
-      final manifest =
-          jsonDecode(store.snapshot['inst_${withLora.installationId}']!)
-              as Map<String, dynamic>;
-      expect(manifest['rev'], 2);
-      expect(File(p.join(installDir(withLora), lora)).existsSync(), isFalse);
-      expect(File(p.join(installDir(withLora), 'm.task')).existsSync(), isTrue);
-    });
-
-    test('a required file takes its whole installation: manifest and '
-        'directory, the other files included', () async {
-      await installed(embedder);
-      await repository.deleteModel('emb__t.model');
-
-      expect(
-        store.snapshot.keys,
-        isNot(contains('inst_${embedder.installationId}')),
-      );
-      expect(await repository.isInstalled('emb.tflite'), isFalse);
-      expect(Directory(installDir(embedder)).existsSync(), isFalse);
-    });
-
-    test('every installation listing the name loses it, each its own '
-        'bytes', () async {
-      final a = _inference('https://example.com/a/m.task');
-      final b = _inference('https://example.com/b/m.task');
-      await installed(a, at: DateTime.utc(2026, 12, 1));
-      await installed(b, at: DateTime.utc(2026, 12, 2));
-
-      await repository.deleteModel('m.task');
-
-      expect(Directory(installDir(a)).existsSync(), isFalse);
-      expect(Directory(installDir(b)).existsSync(), isFalse);
-      expect(await repository.listInstalled(), isEmpty);
-    });
-
-    test('the manifest goes first: bytes that cannot be deleted are left '
-        'for the next start, said in release builds, and nothing '
-        'throws', () async {
-      if (Platform.isWindows) return; // directory permissions differ
-      await installed(embedder);
-      Process.runSync('chmod', ['555', installDir(embedder)]);
-      addTearDown(
-        () => Process.runSync('chmod', ['755', installDir(embedder)]),
-      );
-
-      await repository.deleteModel('emb__t.model');
-
-      expect(await repository.isInstalled('emb.tflite'), isFalse);
-      expect(
-        File(p.join(installDir(embedder), 'emb.tflite')).existsSync(),
-        isTrue,
-      );
-    });
-
-    test('a 2.8 record of the name goes too', () async {
-      await legacy.saveModel(legacyRecord('old.task'));
-      await repository.deleteModel('old.task');
-      expect(await legacy.isInstalled('old.task'), isFalse);
-    });
+  test('deleteModel (9.3 (a)): install storage v2 forgets the name, then '
+      'the 2.8 record of it goes', () async {
+    await legacy.saveModel(legacyRecord('old.task'));
+    await repository.deleteModel('old.task');
+    expect(forgotten, ['old.task']);
+    expect(await legacy.isInstalled('old.task'), isFalse);
   });
 }
 

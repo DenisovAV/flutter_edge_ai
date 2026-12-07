@@ -53,6 +53,11 @@ abstract interface class V2Storage {
   /// install replaces the copy under its name. A lane step.
   Future<void> release(Set<String> names);
 
+  /// Uninstalls [spec]'s own installation, manifest and directory (its
+  /// bytes are left while an install of it runs), and no other: the names
+  /// of its files, empty when it has none. A lane step, joined from one.
+  Future<Set<String>> uninstall(ModelSpec spec);
+
   /// Decision F before the active models are restored
   /// (`dropUninstalledInstalls`): a lane step.
   Future<void> dropUninstalled();

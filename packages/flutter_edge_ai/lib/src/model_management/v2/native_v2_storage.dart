@@ -57,6 +57,7 @@ final class NativeV2Storage implements V2Storage {
     legacy: _legacy,
     store: _store,
     root: _rootPath,
+    forgetName: (id) => _lane.runOrJoin(() => _forgetName(id)),
   );
 
   Future<String> _rootPath() async => _root ??= await _openRoot();
@@ -198,9 +199,83 @@ final class NativeV2Storage implements V2Storage {
   @override
   Future<void> release(Set<String> names) => _lane.runOrJoin(() async {
     for (final name in names) {
-      await records.forgetFile(name);
+      await _forgetName(name);
     }
   });
+
+  @override
+  Future<Set<String>> uninstall(ModelSpec spec) => _lane.runOrJoin(() async {
+    final String id;
+    try {
+      id = InstallationDraft.of(spec).installationId;
+    } on ArgumentError {
+      return const <String>{};
+    }
+    final manifests = ManifestStore(_store);
+    final stored = await manifests.read(id);
+    if (stored is! OwnManifest) return const <String>{};
+    await manifests.delete(id);
+    final digest = id.substring(id.indexOf(':') + 1);
+    if (!_busy.contains(digest)) {
+      await _deleteBytes(Directory(v2FilePath(await _rootPath(), digest, '')));
+    }
+    return {for (final f in stored.manifest.files) f.path};
+  });
+
+  Set<String> get _busy => _installer?.installingDigests ?? const <String>{};
+
+  /// In a lane step: every installed own manifest listing [name] loses that
+  /// file, its bytes there with it, and keeps every other (design 9.3 (a));
+  /// one left with no file goes, with its directory. An installation an
+  /// install writes now keeps its bytes. The manifest is written first:
+  /// bytes that cannot be deleted (Windows keeps an open file) are said in
+  /// release builds and left for the sweep at the next start.
+  Future<void> _forgetName(String name) async {
+    final manifests = ManifestStore(_store);
+    for (final stored in await manifests.readAll()) {
+      if (stored is! OwnManifest) continue;
+      final manifest = stored.manifest;
+      if (!manifest.files.any((f) => f.path == name)) continue;
+      final digest = manifest.installationId.substring(
+        manifest.installationId.indexOf(':') + 1,
+      );
+      final rest = [
+        for (final f in manifest.files)
+          if (f.path != name) f,
+      ];
+      final FileSystemEntity bytes;
+      if (rest.isEmpty) {
+        await manifests.delete(manifest.installationId);
+        bytes = Directory(v2FilePath(await _rootPath(), digest, ''));
+      } else {
+        await manifests.put(
+          InstallationManifest(
+            installationId: manifest.installationId,
+            role: manifest.role,
+            displayName: manifest.displayName,
+            state: manifest.state,
+            rev: manifest.rev + 1,
+            identity: manifest.identity,
+            installedAt: manifest.installedAt,
+            files: rest,
+          ),
+        );
+        bytes = File(v2FilePath(await _rootPath(), digest, name));
+      }
+      if (!_busy.contains(digest)) await _deleteBytes(bytes);
+    }
+  }
+
+  static Future<void> _deleteBytes(FileSystemEntity entity) async {
+    try {
+      if (await entity.exists()) await entity.delete(recursive: true);
+    } on FileSystemException catch (e) {
+      warnInRelease(
+        'Install storage: ${entity.path} could not be deleted ($e); the next '
+        'start deletes it.',
+      );
+    }
+  }
 
   @override
   Future<void> dropUninstalled() => dropUninstalledInstalls(

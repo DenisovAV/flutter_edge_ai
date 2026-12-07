@@ -5,6 +5,7 @@
 // Run: flutter test test/core/storage/native_v2_storage_test.dart
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show TargetPlatform;
@@ -146,6 +147,209 @@ void main() {
     expect(Directory(dir).existsSync(), isFalse);
     expect(await v2.filesOf(older), isNull);
     expect((await v2.records.loadModel('m.task'))!.source, record.source);
+  });
+
+  group('uninstall and the name-keyed deletes never take another '
+      'installation\'s other files', () {
+    EmbeddingModelSpec emb(String model) => EmbeddingModelSpec(
+      name: model,
+      modelSource: ModelSource.network('https://e.example/$model'),
+      tokenizerSource: ModelSource.network('https://e.example/tok.json'),
+      tokenizerFilename: 'shared.json',
+    );
+    String fileOf(ModelSpec spec, String name) =>
+        p.join(root.path, 'installs', InstallationDraft.of(spec).digest, name);
+    Future<void> installed(ModelSpec spec, DateTime at) async {
+      await publish(spec, at);
+      for (final f in InstallationDraft.of(spec).files) {
+        File(fileOf(spec, f.path))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('x');
+      }
+    }
+
+    final a = emb('a.tflite');
+    final b = emb('b.tflite');
+
+    test('uninstall of a spec takes its own installation only, and names '
+        'its files', () async {
+      await installed(a, DateTime.utc(2026, 12, 1));
+      await installed(b, DateTime.utc(2026, 12, 2));
+
+      expect(await v2.uninstall(b), {'b.tflite', 'shared.json'});
+
+      expect(await v2.filesOf(b), isNull);
+      expect(Directory(p.dirname(fileOf(b, 'b.tflite'))).existsSync(), isFalse);
+      expect(await v2.filesOf(a), isNotNull);
+      expect(File(fileOf(a, 'a.tflite')).existsSync(), isTrue);
+      expect(File(fileOf(a, 'shared.json')).existsSync(), isTrue);
+      expect(await v2.uninstall(b), isEmpty, reason: 'nothing left');
+    });
+
+    test('a record deleted by name (uninstallModel, a 2.8 install\'s '
+        'verification) leaves every installation listing it, with its bytes '
+        'there, and nothing else: a required file included', () async {
+      await installed(a, DateTime.utc(2026, 12, 1));
+      await installed(b, DateTime.utc(2026, 12, 2));
+
+      await v2.records.deleteModel('shared.json');
+
+      expect(await v2.records.loadModel('shared.json'), isNull);
+      for (final (spec, model) in [(a, 'a.tflite'), (b, 'b.tflite')]) {
+        expect(File(fileOf(spec, 'shared.json')).existsSync(), isFalse);
+        expect(File(fileOf(spec, model)).existsSync(), isTrue);
+        expect(await v2.records.loadModel(model), isNotNull);
+      }
+    });
+
+    test('release (a 2.8 install takes a name) does the same', () async {
+      await installed(a, DateTime.utc(2026, 12, 1));
+
+      await v2.release({'shared.json'});
+
+      expect(File(fileOf(a, 'shared.json')).existsSync(), isFalse);
+      expect(File(fileOf(a, 'a.tflite')).existsSync(), isTrue);
+      expect(await v2.records.loadModel('a.tflite'), isNotNull);
+    });
+
+    test('a name an installation lists last takes the installation, '
+        'directory included; an optional file (a LoRA) leaves its '
+        'manifest, whose rev rises', () async {
+      final withLora = InferenceModelSpec(
+        name: 'm',
+        modelSource: ModelSource.network('https://m.example/m.task'),
+        loraSource: ModelSource.network('https://m.example/l.bin'),
+        modelType: ModelType.gemmaIt,
+      );
+      await installed(withLora, DateTime.utc(2026, 12, 1));
+      final lora = InstallationDraft.of(withLora).files[1].path;
+
+      await v2.records.deleteModel(lora);
+
+      final stored =
+          jsonDecode(
+                store
+                    .snapshot['inst_${InstallationDraft.of(withLora).installationId}']!,
+              )
+              as Map<String, dynamic>;
+      expect(stored['rev'], 2);
+      expect(File(fileOf(withLora, lora)).existsSync(), isFalse);
+      expect(File(fileOf(withLora, 'm.task')).existsSync(), isTrue);
+
+      await v2.records.deleteModel('m.task');
+      expect(await v2.filesOf(withLora), isNull);
+      expect(
+        Directory(p.dirname(fileOf(withLora, 'm.task'))).existsSync(),
+        isFalse,
+      );
+    });
+
+    test('bytes that cannot be deleted are left for the next start; the '
+        'record goes, and nothing throws', () async {
+      if (Platform.isWindows) return; // directory permissions differ
+      await installed(a, DateTime.utc(2026, 12, 1));
+      final dir = p.dirname(fileOf(a, 'a.tflite'));
+      Process.runSync('chmod', ['555', dir]);
+      addTearDown(() => Process.runSync('chmod', ['755', dir]));
+
+      await v2.records.deleteModel('shared.json');
+
+      expect(await v2.records.loadModel('shared.json'), isNull);
+      expect(File(fileOf(a, 'shared.json')).existsSync(), isTrue);
+    });
+
+    test('an installation an install writes now keeps its bytes: that '
+        'install publishes it again', () async {
+      var gate = Completer<void>()..complete();
+      final fetching = <String>[];
+      final storage = NativeV2Storage(
+        store: store,
+        legacy: legacy,
+        lane: LifecycleLane(),
+        fetch: (source, part, {cancelToken, onProgress}) async {
+          fetching.add(part);
+          File(part).writeAsBytesSync(List.filled(4, 1));
+          await gate.future;
+          return FetchedFile(4);
+        },
+        openRoot: () async => root.path,
+        replay: () async => true,
+        partIsHeld: (_) async => false,
+      );
+      await storage.install(InstallationDraft.of(a));
+      File(fileOf(a, 'a.tflite')).deleteSync();
+      gate = Completer<void>();
+      final repair = storage.install(InstallationDraft.of(a));
+      while (fetching.length < 3) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+
+      await storage.records.deleteModel('shared.json');
+      expect(
+        File(fileOf(a, 'shared.json')).existsSync(),
+        isTrue,
+        reason: 'a name-keyed delete leaves its bytes too',
+      );
+      await storage.uninstall(a);
+      expect(File('${fileOf(a, 'a.tflite')}.part').existsSync(), isTrue);
+      gate.complete();
+      await repair;
+      expect(await storage.filesOf(a), isNotNull);
+    });
+
+    test('a record deleted by name waits for the lane', () async {
+      final lane = LifecycleLane();
+      final storage = NativeV2Storage(
+        store: store,
+        legacy: legacy,
+        lane: lane,
+        fetch: (source, part, {cancelToken, onProgress}) =>
+            throw UnimplementedError(),
+        openRoot: () async => root.path,
+        replay: () async => true,
+        partIsHeld: (_) async => false,
+      );
+      await installed(a, DateTime.utc(2026, 12, 1));
+      final hold = Completer<void>();
+      final held = lane.run(() => hold.future);
+      var done = false;
+      final deleting = storage.records
+          .deleteModel('shared.json')
+          .then((_) => done = true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(done, isFalse);
+      expect(File(fileOf(a, 'shared.json')).existsSync(), isTrue);
+      hold.complete();
+      await held;
+      await deleting;
+      expect(File(fileOf(a, 'shared.json')).existsSync(), isFalse);
+    });
+
+    test('an uninstall waits for the lane', () async {
+      final lane = LifecycleLane();
+      final storage = NativeV2Storage(
+        store: store,
+        legacy: legacy,
+        lane: lane,
+        fetch: (source, part, {cancelToken, onProgress}) =>
+            throw UnimplementedError(),
+        openRoot: () async => root.path,
+        replay: () async => true,
+        partIsHeld: (_) async => false,
+      );
+      await installed(a, DateTime.utc(2026, 12, 1));
+      final hold = Completer<void>();
+      final held = lane.run(() => hold.future);
+      var done = false;
+      final uninstalling = storage.uninstall(a).then((_) => done = true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(done, isFalse);
+      expect(await storage.filesOf(a), isNotNull);
+      hold.complete();
+      await held;
+      await uninstalling;
+      expect(await storage.filesOf(a), isNull);
+    });
   });
 
   test('removeReplaced: the installations a new one replaces go, manifest '

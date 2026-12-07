@@ -1247,6 +1247,10 @@ class MobileModelManager extends ModelFileManager
       final registry = ServiceRegistry.instance;
       final repository = registry.modelRepository;
 
+      // The spec's own install storage v2 installation, and no other: one of
+      // another model naming a file of it keeps its own copy.
+      final ownV2 = await registry.v2Storage?.uninstall(spec) ?? const {};
+
       // A file another active model reads (an LLM and an embedder installed
       // from one URL share its record) stays, with its record: that model's
       // own uninstall removes it later.
@@ -1264,6 +1268,7 @@ class MobileModelManager extends ModelFileManager
       };
       var kept = false;
       for (final file in spec.files) {
+        if (ownV2.contains(file.filename)) continue;
         if (read.contains(file.filename)) {
           kept = true;
           continue;
@@ -1275,7 +1280,10 @@ class MobileModelManager extends ModelFileManager
       // subdirectory. Remove the now-empty subdir so it doesn't accumulate
       // (deleteModelFile only removes the individual files inside it). Not
       // when a member another active model reads was kept: it is in there.
-      if (!kept && spec is InferenceModelSpec && spec.directoryFiles != null) {
+      if (!kept &&
+          ownV2.isEmpty &&
+          spec is InferenceModelSpec &&
+          spec.directoryFiles != null) {
         final dirName = spec.directoryFiles!.first.filename.split('/').first;
         final dirPath = await ModelFileSystemManager.getModelFilePath(dirName);
         final dir = Directory(dirPath);

@@ -514,6 +514,82 @@ void main() {
         );
       });
 
+      test('uninstalling an embedder leaves another embedder that installed '
+          'the same tokenizer whole: its model file, its tokenizer, its '
+          'record', () async {
+        EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+        Future<void> install(String model) => FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://example.com/b89/$model')
+            .tokenizerFromNetwork(
+              'https://example.com/b89/tokenizer.json',
+              filename: 'shared.json',
+            )
+            .install();
+        await install('old.tflite');
+        final oldModel = await installedPath('old.tflite');
+        final oldTokenizer = await installedPath('shared.json');
+        await install('new.tflite');
+
+        await FlutterEdgeAi.uninstallEmbedder();
+
+        final repository = ServiceRegistry.instance.modelRepository;
+        expect(await repository.loadModel('new.tflite'), isNull);
+        expect(await repository.loadModel('old.tflite'), isNotNull);
+        expect(File(oldModel).existsSync(), isTrue);
+        expect(await installedPath('shared.json'), oldTokenizer);
+        expect(File(oldTokenizer).existsSync(), isTrue);
+      });
+
+      test('uninstalling an embedder leaves a speech model of another role '
+          'installed from the same URL whole', () async {
+        EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend()]);
+        await FlutterEdgeAi.installStt()
+            .modelFromNetwork('https://example.com/b89/same.tflite')
+            .tokenizerFromNetwork('https://example.com/b89/stt_tok.json')
+            .ofType(SttModelType.moonshine)
+            .install();
+        await FlutterEdgeAi.clearActiveSttIdentity();
+        final sttModel = await installedPath('same.tflite');
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://example.com/b89/same.tflite')
+            .tokenizerFromNetwork('https://example.com/b89/emb_tok.json')
+            .install();
+
+        await FlutterEdgeAi.uninstallEmbedder();
+
+        final repository = ServiceRegistry.instance.modelRepository;
+        expect(await repository.loadModel('same.tflite'), isNotNull);
+        expect(await repository.loadModel('same__stt_tok.json'), isNotNull);
+        expect(await installedPath('same.tflite'), sttModel);
+        expect(File(sttModel).existsSync(), isTrue);
+      });
+
+      test('uninstallModel of a name two installations list takes that name '
+          'from each, and nothing else of either', () async {
+        await FlutterEdgeAi.installStt()
+            .modelFromNetwork('https://example.com/b89/same.tflite')
+            .tokenizerFromNetwork('https://example.com/b89/stt_tok.json')
+            .ofType(SttModelType.moonshine)
+            .install();
+        await FlutterEdgeAi.clearActiveSttIdentity();
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://example.com/b89/same.tflite')
+            .tokenizerFromNetwork('https://example.com/b89/emb_tok.json')
+            .install();
+        await FlutterEdgeAi.clearActiveEmbeddingIdentity();
+        final sttTokenizer = await installedPath('same__stt_tok.json');
+        final embTokenizer = await installedPath('same__emb_tok.json');
+
+        await FlutterEdgeAi.uninstallModel('same.tflite');
+
+        final repository = ServiceRegistry.instance.modelRepository;
+        expect(await repository.loadModel('same.tflite'), isNull);
+        expect(await repository.loadModel('same__stt_tok.json'), isNotNull);
+        expect(await repository.loadModel('same__emb_tok.json'), isNotNull);
+        expect(File(sttTokenizer).existsSync(), isTrue);
+        expect(File(embTokenizer).existsSync(), isTrue);
+      });
+
       test('a role activated on the file while an earlier role\'s model '
           'closes is refused before its own model is closed', () async {
         final stt = _FakeSttBackend();

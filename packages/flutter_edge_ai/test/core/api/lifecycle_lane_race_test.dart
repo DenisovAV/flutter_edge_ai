@@ -113,6 +113,17 @@ void main() {
   Future<Object?> outcome(Future<void> future) =>
       future.then<Object?>((_) => null, onError: (Object e) => e);
 
+  /// The services of the 2.8 path, for a race whose gate is the record
+  /// delete inside the uninstall's lane step: an install storage v2
+  /// uninstall is one lane step of the storage, joined from the same step
+  /// (`native_v2_storage_test`), with nothing a test can hold inside it.
+  Future<void> useServicesOn28() async {
+    ServiceRegistry.reset();
+    ServiceRegistry.debugInstallStorageV2 = false;
+    addTearDown(() => ServiceRegistry.debugInstallStorageV2 = true);
+    await initServices();
+  }
+
   test('an activation that completes while uninstallModel deletes its file '
       'does not leave the active embedder reading a file that is gone '
       '(B125)', () async {
@@ -157,6 +168,7 @@ void main() {
 
   test('an embedder activated while uninstallEmbedder deletes the active '
       'one stays active (B125)', () async {
+    await useServicesOn28();
     await install('a');
     await install('b'); // B is active.
 
@@ -370,6 +382,7 @@ void main() {
 
   test('two uninstallEmbedder calls at once both end without an '
       'error', () async {
+    await useServicesOn28();
     await install('b');
 
     deleteRecordGate.block('b.tflite');

@@ -244,6 +244,23 @@ void main() {
     await t.a.close();
   });
 
+  test('with a short spaceOpenWait a background load does not spin', () async {
+    final t = await suspendedLoading(
+      spaceOpenWait: const Duration(milliseconds: 50),
+    );
+    expect(await t.a.resume(), AnySyncAccountState.open);
+    final sdk = w.runtimeOf('a').sdkImpl;
+    final starts = sdk.resolveStarts;
+    await Future<void>.delayed(const Duration(milliseconds: 1000));
+    // At most one resolve per 250 ms, with slack for a loaded runner.
+    expect(sdk.resolveStarts - starts, lessThanOrEqualTo(6));
+    t.d.loading.remove(t.loc.spaceId);
+    await eventually(() => t.d.watched.contains(t.loc.spaceId), 'watched');
+    await t.sub.cancel();
+    await t.i.dispose();
+    await t.a.close();
+  });
+
   test('a second resume waits for the first one\'s loads', () async {
     final t = await suspendedLoading();
     final first = t.a.resume();

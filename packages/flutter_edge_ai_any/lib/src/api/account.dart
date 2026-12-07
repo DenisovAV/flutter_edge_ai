@@ -971,27 +971,38 @@ final class AnySyncAccount {
       // One pass: every root ever claimed, the losers first; then the
       // winner, read again, since a merge may have moved documents into it
       // meanwhile.
-      Future<void> documentPass() async {
+      Future<Set<String>> roots() async {
+        final doc = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
+        return {...(doc['roots'] as List? ?? const []).cast<String>()};
+      }
+
+      // Returns whether the roots it read first were still all the roots
+      // after it.
+      Future<bool> documentPass() async {
         final doc = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
         final winner = (doc['winner'] as Map?)?['rootId'] as String?;
-        for (final root in (doc['roots'] as List? ?? const []).cast<String>()) {
+        final read = {...(doc['roots'] as List? ?? const []).cast<String>()};
+        for (final root in read) {
           if (root != winner) await deleteUnder(root);
         }
         final now = (await sdk(ragBundlesJob(sid, false)))['document']! as Map;
         final w = (now['winner'] as Map?)?['rootId'] as String?;
         if (w != null) await deleteUnder(w);
+        final after = await roots();
+        return after.length == read.length && after.containsAll(read);
       }
 
       var complete = false;
       // Under the space's merge lock: no merge of this process moves a
       // document between two passes or after the last one.
       await _mergeLock(sid).run(() async {
-        // Passes until one deletes nothing: a pass reads the roots again,
-        // so a fork that arrived during the previous one is read too.
+        // Passes until one deletes nothing and no root arrived during it:
+        // a pass reads the roots again, so a fork that arrived during the
+        // previous one is read too.
         for (var pass = 0; ; pass++) {
           final before = deleted;
-          await documentPass();
-          if (deleted == before) break;
+          final sameRoots = await documentPass();
+          if (deleted == before && sameRoots) break;
           if (pass == 4) {
             failures.add(
               'documents of ${location.indexName}: still deleting after 5 '
@@ -1411,8 +1422,13 @@ final class AnySyncAccount {
         // backoff: the shim drops a failed load, so a later one can work.
         while (here()) {
           try {
+            // At least 250 ms a round: a spaceOpenWait of zero would start
+            // resolve after resolve.
+            final wait = _spaceOpenWait.inMilliseconds < 250
+                ? 250
+                : _spaceOpenWait.inMilliseconds;
             final r = await _sdk(
-              spaceResolveJob(spaceId, _spaceOpenWait.inMilliseconds),
+              spaceResolveJob(spaceId, wait),
               spaceId: spaceId,
             );
             if (r != 'loading') {

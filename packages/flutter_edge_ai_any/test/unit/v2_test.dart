@@ -1046,6 +1046,26 @@ void main() {
       await j.dispose();
     });
 
+    test('a fork that arrives during a pass that deletes nothing is read '
+        'before the deletion is complete', () async {
+      final (a, loc, s) = await one();
+      // The location has no document: the first pass deletes nothing.
+      await (await openVectors(a, loc)).dispose();
+      var first = true;
+      s.onTypePage = (_) {
+        if (!first) return;
+        first = false;
+        s.claimLoser(doc: 'docloser3');
+        craftDoc(s, indexName: 'n', key: 'late', rev: 7, type: 'docloser3');
+      };
+      final r = await a.deleteLocation(loc);
+      expect(r.complete, isTrue);
+      expect([
+        for (final o in s.objects.values)
+          if (!o.deleted && o.scalars['doc'] != null) o.typeId,
+      ], isEmpty);
+    });
+
     test('an object not here in one pass and deleted in a later one does not '
         'keep the deletion incomplete', () async {
       final (a, loc, s) = await one();

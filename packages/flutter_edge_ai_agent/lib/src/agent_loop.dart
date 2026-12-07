@@ -154,14 +154,14 @@ class AgentLoop {
   /// (see [AgentSession.fromModel]) and be backed by a multimodal model. The
   /// `supportImage: true` half is enforced with a real error (surfaced on the
   /// returned stream), because the engines below do NOT agree on what an
-  /// unsupported image means: the FFI, mobile-MediaPipe and built-in-AI sessions
-  /// drop it silently and answer text-only, while web MediaPipe throws
-  /// `ArgumentError`. A silent drop is the worse half — the model returns a
-  /// confident answer to a photo it never saw, and nothing in the event stream
-  /// says so. Failing here makes the outcome identical on every platform. The
-  /// "multimodal model" half cannot be checked from Dart (no capability
-  /// introspection API): if the flag is set but the model is text-only, the
-  /// image reaches the engine and is dropped there — a caller precondition.
+  /// unsupported image means: the mobile-MediaPipe session drops it silently
+  /// and answers text-only, while every other engine refuses it. A silent
+  /// drop is the worse half — the model returns a confident answer to a photo
+  /// it never saw, and nothing in the event stream says so. Failing here
+  /// makes the outcome identical on every platform. The "multimodal model"
+  /// half is the engine's: with the flag set on a text-only model, a
+  /// `.litertlm` session refuses the image, while an engine that cannot tell
+  /// passes it on — a caller precondition.
   ///
   /// Pass [audioBytes] to ask with a recording — the spoken question, for a
   /// model with an audio encoder (Gemma 4 E2B or E4B as `.litertlm`, on a
@@ -179,10 +179,11 @@ class AgentLoop {
   /// text and they are gone.
   ///
   /// PRECONDITION, as for images: [chat] must have been created with
-  /// `supportAudio: true` (see [AgentSession.fromModel]). Without it the FFI
-  /// session drops the audio and the model answers as if nothing was said, so a
-  /// missing flag fails the returned stream with an [ArgumentError] before
-  /// anything reaches the chat's history. Empty [audioBytes] fail the same way.
+  /// `supportAudio: true` (see [AgentSession.fromModel]). Without it a mobile
+  /// MediaPipe session drops the audio and the model answers as if nothing was
+  /// said, and every other engine refuses it, so a missing flag fails the
+  /// returned stream with an [ArgumentError] before anything reaches the
+  /// chat's history. Empty [audioBytes] fail the same way.
   Stream<AgentEvent> run(
     InferenceChat chat,
     String userMessage, {
@@ -232,7 +233,7 @@ class AgentLoop {
             'chat',
             'AgentLoop.run(imageBytes:) requires a chat created with '
                 'supportImage: true, backed by a multimodal model. Without it '
-                'the engine drops the image and the model answers text-only.',
+                'the engine refuses the image or drops it.',
           );
         }
         if (imageBytes.isEmpty) {
@@ -250,8 +251,7 @@ class AgentLoop {
             'chat',
             'AgentLoop.run(audioBytes:) requires a chat created with '
                 'supportAudio: true, backed by a model with an audio encoder. '
-                'Without it the engine drops the audio and the model answers '
-                'as if nothing was said.',
+                'Without it the engine refuses the audio or drops it.',
           );
         }
         if (audioBytes.isEmpty) {

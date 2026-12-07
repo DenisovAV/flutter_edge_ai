@@ -27,6 +27,10 @@ FfiInferenceModel ffiModelForClient({
   ModelFileType fileType = ModelFileType.litertlm,
   bool supportImage = false,
   bool supportAudio = false,
+  // Whether the engine loaded each encoder; by default as asked, as a load
+  // of a bundle that has it. A text-only bundle loads none either way.
+  bool? visionLoaded,
+  bool? audioLoaded,
   MultimodalOrder? multimodalOrder,
   int? maxConcurrentSessions,
   OpenSessionBacking openSessionBacking = OpenSessionBacking.virtual,
@@ -52,8 +56,10 @@ FfiInferenceModel ffiModelForClient({
     npuVendor: npuVendor,
     // As a real load: a model that takes images or audio has an engine with
     // that encoder, which a conversation checks before it sends media.
-    visionBackend: supportImage ? const lm.Backend.cpu() : null,
-    audioBackend: supportAudio ? const lm.Backend.cpu() : null,
+    visionBackend: (visionLoaded ?? supportImage)
+        ? const lm.Backend.cpu()
+        : null,
+    audioBackend: (audioLoaded ?? supportAudio) ? const lm.Backend.cpu() : null,
   ),
   maxTokens: maxTokens,
   modelType: modelType,

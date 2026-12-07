@@ -122,7 +122,34 @@ const _speechTypes = [
 
 final _speechGolden = File('test/public_surface/speech_spi_members.golden.txt');
 
+/// What an engine's session implements (engine.dart): core's chat calls
+/// these members, so a change to them is reviewed.
+const _sessionTypes = ['InferenceModelSession'];
+
+final _sessionGolden = File(
+  'test/public_surface/session_spi_members.golden.txt',
+);
+
 void main() {
+  test('the session SPI members match their golden', () async {
+    final namespace = await exportNamespace('engine.dart');
+    expectGolden(
+      _sessionGolden,
+      _render(
+        namespace,
+        types: _sessionTypes,
+        functions: const [],
+        library: 'engine.dart',
+        title: 'the session SPI',
+      ),
+      (expected, actual) => describeLineDrift(
+        'The members of the session SPI in package:flutter_edge_ai/engine.dart',
+        expected,
+        actual,
+      ),
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('the speech SPI members match their golden', () async {
     final namespace = await exportNamespace('flutter_edge_ai.dart');
     expectGolden(

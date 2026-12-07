@@ -440,7 +440,8 @@ import 'dart:convert';
 
 const codec = MessageTranscriptCodec();
 final json = jsonEncode(await codec.encode(chat.fullHistory));
-// later, on a chat opened with the same system instruction and tools:
+// later, on a chat opened with the same system instruction, tools and
+// supportImage/supportAudio (a session refuses media it was not opened for):
 final messages = await codec.decode(jsonDecode(json));
 await chat.clearHistory(replayHistory: messages);
 ```

@@ -26,6 +26,7 @@ import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 import 'package:mutex/mutex.dart';
 
 import '../reported_engine_turn.dart';
+import 'chat_request.dart';
 import 'core_hints.dart';
 import 'session_media.dart';
 import 'turn_errors.dart';
@@ -208,6 +209,17 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     maxOutputTokens: maxOutputTokens,
   );
 
+  /// [openChat]'s unset values are this model's own, as [createChat] fills
+  /// them and as natively.
+  @override
+  ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
+      resolveLiteRtLmChatRequest(
+        request,
+        modelType: modelType,
+        supportImage: supportImage,
+        supportAudio: supportAudio,
+      );
+
   /// Core's legacy [createChat], with its [toolChoice] reaching the session
   /// as [openEngineSession] takes it.
   @override
@@ -236,8 +248,8 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
         topK: topK,
         topP: topP,
         loraPath: loraPath,
-        enableVisionModality: supportImage ?? false,
-        enableAudioModality: supportAudio ?? false,
+        enableVisionModality: supportImage ?? this.supportImage,
+        enableAudioModality: supportAudio ?? this.supportAudio,
         systemInstruction: systemInstruction,
         enableThinking: enableThinking,
         tools: tools,
@@ -246,14 +258,14 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
       ),
       maxTokens: maxTokens,
       tokenBuffer: tokenBuffer,
-      supportImage: supportImage ?? false,
-      supportAudio: supportAudio ?? false,
+      supportImage: supportImage ?? this.supportImage,
+      supportAudio: supportAudio ?? this.supportAudio,
       supportsFunctionCalls: supportsFunctionCalls ?? false,
       maxFunctionBufferLength:
           maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,
       tools: tools,
       enableThinking: enableThinking,
-      modelType: modelType ?? ModelType.gemmaIt,
+      modelType: modelType ?? this.modelType,
       fileType: fileType,
       toolChoice: toolChoice,
       systemInstruction: systemInstruction,
@@ -344,8 +356,16 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
         fileType: fileType,
         generationMutex: generationMutex,
         maxOutputTokens: maxOutputTokens,
-        supportImage: enableVisionModality ?? supportImage,
-        supportAudio: enableAudioModality ?? supportAudio,
+        supportImage: sessionTakesMedium(
+          openedWith: enableVisionModality,
+          modelDefault: supportImage,
+          loaded: supportImage,
+        ),
+        supportAudio: sessionTakesMedium(
+          openedWith: enableAudioModality,
+          modelDefault: supportAudio,
+          loaded: supportAudio,
+        ),
         multimodalOrder: multimodalOrder,
         // Identity-guarded: a late close of a replaced session must not
         // forget the newer one.
@@ -454,8 +474,16 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
       fileType: fileType,
       generationMutex: generationMutex,
       maxOutputTokens: maxOutputTokens,
-      supportImage: enableVisionModality ?? supportImage,
-      supportAudio: enableAudioModality ?? supportAudio,
+      supportImage: sessionTakesMedium(
+        openedWith: enableVisionModality,
+        modelDefault: supportImage,
+        loaded: supportImage,
+      ),
+      supportAudio: sessionTakesMedium(
+        openedWith: enableAudioModality,
+        modelDefault: supportAudio,
+        loaded: supportAudio,
+      ),
       multimodalOrder: multimodalOrder,
       onClose: () => _openSessions.remove(session),
     );
@@ -607,7 +635,8 @@ class LiteRtLmWebSession extends InferenceModelSession
     this.multimodalOrder = const MultimodalOrder(),
   });
 
-  /// This session sends images, audio: its engine loaded that encoder.
+  /// This session sends images, audio: it was opened with them and its
+  /// engine loaded that encoder.
   final bool supportImage;
   final bool supportAudio;
 
@@ -669,13 +698,17 @@ class LiteRtLmWebSession extends InferenceModelSession
     if (_isClosed) throw StateError('Session is closed');
   }
 
-  /// Stages [message] for the next generation. Throws [UnsupportedError] for
-  /// an image without [supportImage] or audio without [supportAudio], before
-  /// anything is staged, so the refused message leaves the session's next turn
-  /// unchanged.
+  /// Whether [message] goes to the runtime as a tool result: a tool
+  /// response on a conversation that declares its tools.
+  bool _sendsToolResult(Message message) =>
+      _nativeTools && declaresTools && message.type == MessageType.toolResponse;
+
+  /// Refuses an image without [supportImage] or audio without
+  /// [supportAudio] ([UnsupportedError]: dropping the bytes would let the
+  /// model answer about media it never received), and a tool result without
+  /// [Message.toolName] ([ArgumentError]).
   @override
-  Future<void> addQueryChunk(Message message) async {
-    _assertNotClosed();
+  void validateMessage(Message message) {
     if (sessionMediaRefusal(
           message,
           supportImage: supportImage,
@@ -685,25 +718,31 @@ class LiteRtLmWebSession extends InferenceModelSession
         case final refusal?) {
       throw refusal;
     }
+    if (_sendsToolResult(message) && message.toolName == null) {
+      throw ArgumentError.value(
+        message,
+        'message',
+        'A tool response needs toolName: the runtime formats the result as '
+            'response:NAME{...}, and without a name it answers no call',
+      );
+    }
+  }
+
+  /// Stages [message] for the next turn, after [validateMessage]: a refused
+  /// message is refused before anything is staged, so the next turn is
+  /// unchanged.
+  @override
+  Future<void> addQueryChunk(Message message) async {
+    _assertNotClosed();
+    validateMessage(message);
     final prompt = message.transformToChatPrompt(
       type: modelType,
       fileType: fileType,
     );
     _queryBuffer.write(prompt);
-    if (_nativeTools &&
-        declaresTools &&
-        message.type == MessageType.toolResponse) {
-      final name = message.toolName;
-      if (name == null) {
-        throw ArgumentError.value(
-          message,
-          'message',
-          'A tool response needs toolName: the runtime formats the result as '
-              'response:NAME{...}, and without a name it answers no call',
-        );
-      }
+    if (_sendsToolResult(message)) {
       _pendingToolResponses.add((
-        name: name,
+        name: message.toolName!,
         response: SdkResponseParser.toolResponsePayload(message.text),
       ));
     } else if (prompt.isNotEmpty || message.hasImage || message.hasAudio) {

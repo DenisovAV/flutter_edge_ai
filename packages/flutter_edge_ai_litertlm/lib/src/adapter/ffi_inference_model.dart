@@ -32,6 +32,7 @@ import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 import '../litertlm_decision_section.dart';
 import '../option_scoring_self_check.dart';
 import '../reported_engine_turn.dart';
+import 'chat_request.dart';
 import 'runtime_log_binding.dart';
 import 'session_media.dart';
 import 'turn_errors.dart';
@@ -167,6 +168,11 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
   final PreferredBackend? activeVisionBackend;
   @override
   final PreferredBackend? activeAudioBackend;
+
+  /// Whether the model was loaded with images, audio (core's
+  /// `supportImage`, `supportAudio`): the default of a chat or session. A
+  /// bundle without that encoder loads none even so; a session takes only
+  /// what its engine loaded.
   final bool supportImage;
   final bool supportAudio;
 
@@ -537,8 +543,16 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
         thinkingTokenBudget: thinkingTokenBudget,
         modelType: modelType,
         fileType: fileType,
-        supportImage: enableVisionModality ?? supportImage,
-        supportAudio: enableAudioModality ?? supportAudio,
+        supportImage: sessionTakesMedium(
+          openedWith: enableVisionModality,
+          modelDefault: supportImage,
+          loaded: engine.visionBackend != null,
+        ),
+        supportAudio: sessionTakesMedium(
+          openedWith: enableAudioModality,
+          modelDefault: supportAudio,
+          loaded: engine.audioBackend != null,
+        ),
         enableThinking: enableThinking,
         maxOutputTokens: maxOutputTokens,
         // Identity-guarded so a late close of a superseded session can't
@@ -661,8 +675,16 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
       thinkingTokenBudget: thinkingTokenBudget,
       modelType: modelType,
       fileType: fileType,
-      supportImage: enableVisionModality ?? supportImage,
-      supportAudio: enableAudioModality ?? supportAudio,
+      supportImage: sessionTakesMedium(
+        openedWith: enableVisionModality,
+        modelDefault: supportImage,
+        loaded: engine.visionBackend != null,
+      ),
+      supportAudio: sessionTakesMedium(
+        openedWith: enableAudioModality,
+        modelDefault: supportAudio,
+        loaded: engine.audioBackend != null,
+      ),
       enableThinking: enableThinking,
       maxOutputTokens: maxOutputTokens,
       userTurnToolChoice: userTurnToolChoice,
@@ -676,25 +698,11 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
   /// them.
   @override
   ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
-      ResolvedChatRequest(
-        modelType: request.modelType ?? modelType,
-        supportImage: request.supportImage ?? supportImage,
-        supportAudio: request.supportAudio ?? supportAudio,
-        supportsFunctionCalls: request.supportsFunctionCalls ?? false,
-        tools: request.tools,
-        maxFunctionBufferLength:
-            request.maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,
-        temperature: request.temperature,
-        randomSeed: request.randomSeed,
-        topK: request.topK,
-        topP: request.topP,
-        tokenBuffer: request.tokenBuffer,
-        loraPath: request.loraPath,
-        enableThinking: request.enableThinking,
-        toolChoice: request.toolChoice,
-        systemInstruction: request.systemInstruction,
-        maxOutputTokens: request.maxOutputTokens,
-        responseFormat: request.responseFormat,
+      resolveLiteRtLmChatRequest(
+        request,
+        modelType: modelType,
+        supportImage: supportImage,
+        supportAudio: supportAudio,
       );
 
   @override
@@ -901,6 +909,9 @@ class FfiInferenceModelSession extends InferenceModelSession
 
   final ModelType modelType;
   final ModelFileType fileType;
+
+  /// This session sends images, audio: it was opened with them and its
+  /// engine loaded that encoder.
   final bool supportImage;
   final bool supportAudio;
 
@@ -972,13 +983,17 @@ class FfiInferenceModelSession extends InferenceModelSession
     }
   }
 
-  /// Stages [message] for the next turn. Throws [UnsupportedError] for an
-  /// image without [supportImage] or audio without [supportAudio], before
-  /// anything is staged, so the refused message leaves the session's next
-  /// turn unchanged (as the web session does).
+  /// Whether [message] goes to the runtime as a tool result: a tool
+  /// response on a conversation that declares its tools.
+  bool _sendsToolResult(Message message) =>
+      _nativeTools && declaresTools && message.type == MessageType.toolResponse;
+
+  /// Refuses an image without [supportImage] or audio without
+  /// [supportAudio] ([UnsupportedError]: dropping the bytes would let the
+  /// model answer about media it never received), and a tool result without
+  /// [Message.toolName] ([ArgumentError]).
   @override
-  Future<void> addQueryChunk(Message message) async {
-    _assertNotClosed();
+  void validateMessage(Message message) {
     if (sessionMediaRefusal(
           message,
           supportImage: supportImage,
@@ -988,26 +1003,32 @@ class FfiInferenceModelSession extends InferenceModelSession
         case final refusal?) {
       throw refusal;
     }
+    if (_sendsToolResult(message) && message.toolName == null) {
+      throw ArgumentError.value(
+        message,
+        'message',
+        'A tool response needs toolName: the runtime formats the result as '
+            'response:NAME{...}, and without a name it answers no call',
+      );
+    }
+  }
+
+  /// Stages [message] for the next turn, after [validateMessage]: a refused
+  /// message is refused before anything is staged, so the next turn is
+  /// unchanged.
+  @override
+  Future<void> addQueryChunk(Message message) async {
+    _assertNotClosed();
+    validateMessage(message);
     final prompt = message.transformToChatPrompt(
       type: modelType,
       fileType: fileType,
     );
     _queryBuffer.write(prompt);
 
-    if (_nativeTools &&
-        declaresTools &&
-        message.type == MessageType.toolResponse) {
-      final name = message.toolName;
-      if (name == null) {
-        throw ArgumentError.value(
-          message,
-          'message',
-          'A tool response needs toolName: the runtime formats the result as '
-              'response:NAME{...}, and without a name it answers no call',
-        );
-      }
+    if (_sendsToolResult(message)) {
       _pendingToolResponses.add((
-        name: name,
+        name: message.toolName!,
         response: SdkResponseParser.toolResponsePayload(message.text),
       ));
     } else if (prompt.isNotEmpty || message.hasImage || message.hasAudio) {

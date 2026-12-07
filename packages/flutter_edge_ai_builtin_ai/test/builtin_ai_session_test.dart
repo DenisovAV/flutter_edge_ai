@@ -10,7 +10,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter_edge_ai/engine.dart' show Message, RuntimeConfig;
+import 'package:flutter_edge_ai/engine.dart'
+    show InferenceChat, Message, RuntimeConfig, Tool;
 import 'package:flutter_edge_ai_builtin_ai/flutter_edge_ai_builtin_ai.dart'
     show BuiltInAiEngine;
 import 'package:flutter_edge_ai_builtin_ai/src/builtin_ai_model.dart'
@@ -277,6 +278,35 @@ void main() {
       );
       expect(host.session(session.localAiSession.sessionId)!.images, isEmpty);
     });
+  });
+
+  test('a chat asks the session first: a refused image leaves no tools '
+      'prompt behind it', () async {
+    final session = await newSession();
+    final chat = InferenceChat(
+      sessionCreator: () async => session,
+      maxTokens: 4096,
+      supportsFunctionCalls: true,
+      tools: const [Tool(name: 'get_time', description: 'Tells the time')],
+    );
+    await chat.initSession();
+    final prompt = chat.createToolsPrompt();
+    await expectLater(
+      chat.addQuery(
+        Message.withImage(
+          text: 'describe',
+          imageBytes: Uint8List.fromList([1]),
+          isUser: true,
+        ),
+      ),
+      throwsUnsupportedError,
+    );
+    String transcript() =>
+        host.session(session.localAiSession.sessionId)!.transcript.toString();
+    expect(transcript(), isEmpty);
+    await chat.addQuery(const Message(text: 'hi', isUser: true));
+    expect(prompt.allMatches(transcript()), hasLength(1));
+    await chat.close();
   });
 
   group('escape hatch', () {

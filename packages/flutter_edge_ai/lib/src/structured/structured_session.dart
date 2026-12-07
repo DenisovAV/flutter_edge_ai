@@ -228,6 +228,10 @@ final class StructuredSession extends InferenceModelSession {
   Future<int> sizeInTokens(String text) => engineSession.sizeInTokens(text);
 
   @override
+  void validateMessage(Message message) =>
+      validateMessageOf(engineSession, message);
+
+  @override
   Future<void> addQueryChunk(Message message) =>
       engineSession.addQueryChunk(message);
 

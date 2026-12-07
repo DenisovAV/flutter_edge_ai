@@ -432,6 +432,13 @@ class InferenceChat {
   /// ordinary one, kept at its position, counted, trimmed and replayed in
   /// order. Context that must outlive a trim goes in `openChat`'s
   /// `systemInstruction`.
+  ///
+  /// A message the session refuses
+  /// ([InferenceModelSession.validateMessage]: an image for a model loaded
+  /// without its vision encoder, for one) throws the session's error before
+  /// the chat changes anything for it, so the chat is as it was (in a
+  /// [clearHistory] replay, the chat then starts over, as for any replay
+  /// that throws).
   Future<void> addQueryChunk(
     Message message, [
     bool noTool = false,
@@ -439,6 +446,9 @@ class InferenceChat {
     bool prefix = false,
   ]) async {
     _throwIfRebuildFailed();
+    // Before anything changes for the message: a refused one leaves the
+    // chat as it was.
+    validateMessageOf(session, message);
     final hooked = _hooks.addQueryChunk(_engine(session), message);
     if (hooked != null) return hooked;
     var messageToSend = message;

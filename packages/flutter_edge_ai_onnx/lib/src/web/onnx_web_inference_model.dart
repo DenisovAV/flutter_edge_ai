@@ -589,9 +589,10 @@ class OnnxWebSession extends InferenceModelSession {
     if (_isClosed) throw StateError('Session is closed');
   }
 
+  /// Refuses an image or audio message ([UnsupportedError]): the session
+  /// takes text only.
   @override
-  Future<void> addQueryChunk(Message message) async {
-    _assertNotClosed();
+  void validateMessage(Message message) {
     if (message.hasImage || message.hasAudio) {
       throw UnsupportedError(
         'Image/audio input is not supported on the ONNX web '
@@ -599,6 +600,12 @@ class OnnxWebSession extends InferenceModelSession {
         'or .litertlm model.',
       );
     }
+  }
+
+  @override
+  Future<void> addQueryChunk(Message message) async {
+    _assertNotClosed();
+    validateMessage(message);
     _history.add({'role': 'user', 'content': message.text});
   }
 

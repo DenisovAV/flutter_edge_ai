@@ -285,7 +285,9 @@ throw when a format is passed.
 A class that `implements InferenceModelSession` declares `startTurn()`,
 returning an `EngineTurn` (from `package:flutter_edge_ai/engine.dart`):
 `EngineTurn(text: getResponseAsync(), end: null)` when it cannot say how a
-turn ended. A class that `extends InferenceModelSession` inherits that.
+turn ended, and `validateMessage(Message message)`, empty when the session
+takes every message. A class that `extends InferenceModelSession` inherits
+both.
 
 ### Chat turns
 

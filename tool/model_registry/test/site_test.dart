@@ -1023,7 +1023,7 @@ void main() {
         final found = <Problem>[];
         final inputs = _repo('[]', found, extraFiles: files).$1;
         expect(found, isEmpty);
-        return inputs.evidenceRefusal;
+        return inputs.evidenceRefusal('macos_arm64');
       }
 
       // Versions other than the pinned 0.1.0, so checkPin stays out of it;
@@ -1055,6 +1055,16 @@ void main() {
       );
       // No workspace litertlm_dart: nothing to refuse.
       expect(refusal(const {}), isNull);
+      // A web run is judged by the adapter version, not the native build.
+      final found = <Problem>[];
+      expect(
+        _repo(
+          '[]',
+          found,
+          extraFiles: _workspaceRuntime('0.1.0+1', '0.2.0'),
+        ).$1.evidenceRefusal('web'),
+        isNull,
+      );
     });
 
     test("a web cell's note names the adapter, which decides it", () {

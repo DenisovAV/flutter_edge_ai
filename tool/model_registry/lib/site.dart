@@ -331,16 +331,18 @@ final class SiteInputs {
     return inputs;
   }
 
-  /// Why `registry.dart evidence` must not record a run here, or null. The
+  /// Why `registry.dart evidence` must not record a run on [host], or null.
+  /// The
   /// engine version a run records is the workspace litertlm_dart's
   /// ([recordedVersions]): it must be the one its hook's native release is
   /// built on, or a run on a hook moved to a new engine before the version
   /// bump would count for the old engine. Only `evidence` asks: a native
   /// pull request may move the hook ahead of the release that bumps the
-  /// version.
-  String? get evidenceRefusal {
+  /// version. A web run is judged by the adapter version
+  /// ([ranOnShippedEngine]), so it is never refused here.
+  String? evidenceRefusal(String host) {
     final ws = workspaceRuntime;
-    if (ws == null) return null;
+    if (ws == null || isWebHost(host)) return null;
     if (tagIsOnEngine(ws.tag, ws.version)) return null;
     return 'litertlm_dart ${ws.version} in the workspace, but its native '
         'release is ${ws.tag ?? 'not named'}: bump the version with the native '

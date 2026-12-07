@@ -253,11 +253,6 @@ int _evidence(
     stdout.writeln('fix the registry first');
     return 1;
   }
-  if (site.evidenceRefusal case final refusal?) {
-    stdout.writeln(refusal);
-    stdout.writeln('nothing written');
-    return 1;
-  }
   const valued = {'--device', '--log-url', '--date', '--registry'};
   final logs = <String>[];
   for (var i = 1; i < args.length; i++) {
@@ -302,6 +297,7 @@ int _evidence(
       option('--date') ??
       DateTime.now().toUtc().toIso8601String().substring(0, 10);
   final host = lines.isEmpty ? 'none' : lines.first.host;
+  if (site.evidenceRefusal(host) case final refusal?) problems.add(refusal);
   final slug = device
       .toLowerCase()
       .replaceAll(RegExp(r'[^a-z0-9]+'), '-')

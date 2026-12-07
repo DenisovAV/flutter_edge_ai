@@ -303,6 +303,78 @@ class EngineHost {
   }
 }
 
+/// Whether a load of [bundle]'s text model on [backend] is a generic bundle
+/// on the NPU that only a vendor compiling on the device may take (NVIDIA
+/// TensorRT-RTX, [NpuStack.compilesGenericBundles]): the NPU asked for, the
+/// bundle read and compiled for no NPU, not a GPU_ARTISAN build, no encoder
+/// compiled for an NPU deciding the vendor ([loadNpuTarget],
+/// `liteRtLmLoadNpuTarget`), and such a vendor serving [abi]. The one rule
+/// [Engine.create] and flutter_edge_ai_litertlm's candidate list share.
+bool liteRtLmGenericBundleOnNpu({
+  required BackendKind? backend,
+  required BundleInfo? bundle,
+  required NpuStamp? loadNpuTarget,
+  required String abi,
+}) =>
+    backend == BackendKind.npu &&
+    loadNpuTarget == null &&
+    bundle != null &&
+    !bundle.isCompiledForNpu &&
+    !bundleIsGpuArtisan(bundle) &&
+    NpuStack.forAbi(abi).any((v) => v.compilesGenericBundles);
+
+/// The load plan's [OnDeviceNpuCompile] for a generic bundle whose vendor
+/// choice (`chooseNpuVendor(genericBundle: true)`) was [npu]: reachable when
+/// a vendor was chosen, else why not.
+OnDeviceNpuCompile onDeviceNpuCompileOf(NpuChoice? npu) => (
+  reachable: npu is NpuChosen,
+  reason: switch (npu) {
+    NpuRefused(:final reason) => reason,
+    _ => '',
+  },
+);
+
+/// What [host] (by default the engine host's answers for [platform], as an
+/// [Engine.create] with `npuBackendOn(platform)` asks) answers about
+/// compiling [bundle] (at [path]) on the NPU of its ABI, for a load whose text model asks for [backend] with the encoders
+/// [supportImage] and [supportAudio] on: null where the rule does not apply
+/// ([liteRtLmGenericBundleOnNpu]), else the vendor choice for a generic
+/// bundle as [onDeviceNpuCompileOf]. The load plan's `onDeviceCompile`
+/// (`liteRtLmTextCandidates`, `planLiteRtLmLoad`): without it a generic
+/// bundle is never tried on the NPU.
+Future<OnDeviceNpuCompile?> liteRtLmOnDeviceNpuCompile({
+  required String path,
+  required BundleInfo? bundle,
+  required BackendKind? backend,
+  required bool supportImage,
+  required bool supportAudio,
+  LiteRtLmNpuHost? host,
+  NpuPlatform? platform,
+}) async {
+  final npuHost = host ?? currentEngineHost.npuHost(platform);
+  final abi = npuHost.abi;
+  final loadNpuTarget = backend == BackendKind.npu
+      ? liteRtLmLoadNpuTarget(
+          path: path,
+          bundle: bundle,
+          supportImage: supportImage,
+          supportAudio: supportAudio,
+          abi: abi,
+        )
+      : null;
+  if (!liteRtLmGenericBundleOnNpu(
+    backend: backend,
+    bundle: bundle,
+    loadNpuTarget: loadNpuTarget,
+    abi: abi,
+  )) {
+    return null;
+  }
+  return onDeviceNpuCompileOf(
+    await chooseNpuVendor(target: null, host: npuHost, genericBundle: true),
+  );
+}
+
 EngineHost _host = const EngineHost();
 
 /// The host loads go through: [debugEngineHost]'s value, for this package.
@@ -543,13 +615,12 @@ final class Engine {
     // A generic bundle (read, compiled for no NPU) on the NPU: only a vendor
     // that compiles it on the device may take it (NVIDIA TensorRT-RTX), and
     // only where one serves this ABI; elsewhere the plan refuses it as before.
-    final genericOnNpu =
-        kind == BackendKind.npu &&
-        loadNpuTarget == null &&
-        bundle != null &&
-        !bundle.isCompiledForNpu &&
-        !bundleIsGpuArtisan(bundle) &&
-        NpuStack.forAbi(abi).any((v) => v.compilesGenericBundles);
+    final genericOnNpu = liteRtLmGenericBundleOnNpu(
+      backend: kind,
+      bundle: bundle,
+      loadNpuTarget: loadNpuTarget,
+      abi: abi,
+    );
     final npu = npuMayRun
         ? await chooseNpuVendor(
             target: loadNpuTarget,
@@ -572,15 +643,7 @@ final class Engine {
         _ => npuNoVendorReason(abi),
       },
       abi: abi,
-      onDeviceCompile: genericOnNpu
-          ? (
-              reachable: npu is NpuChosen,
-              reason: switch (npu) {
-                NpuRefused(:final reason) => reason,
-                _ => '',
-              },
-            )
-          : null,
+      onDeviceCompile: genericOnNpu ? onDeviceNpuCompileOf(npu) : null,
     );
     final vendor = switch (npu) {
       NpuChosen(:final vendor) => vendor,

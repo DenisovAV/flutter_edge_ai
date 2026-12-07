@@ -16,7 +16,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -24,7 +25,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -43,7 +45,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -51,7 +54,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -96,7 +100,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -104,7 +109,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -123,7 +129,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -131,7 +138,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -150,7 +158,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -158,7 +167,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -245,7 +255,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -253,7 +264,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -294,7 +306,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -302,7 +315,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -343,7 +357,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -351,7 +366,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -402,7 +418,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -410,7 +427,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -540,7 +558,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -548,7 +567,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -597,7 +617,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -605,7 +626,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -624,7 +646,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -632,7 +655,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -651,7 +675,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -659,7 +684,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -678,7 +704,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -686,7 +713,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -705,7 +733,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -713,7 +742,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -732,7 +762,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -740,7 +771,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -759,7 +791,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -767,7 +800,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -786,7 +820,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -794,7 +829,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -813,7 +849,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -821,7 +858,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -869,7 +907,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -877,7 +916,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -896,7 +936,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -904,7 +945,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -923,7 +965,8 @@
       ],
       "linux_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu",
@@ -931,7 +974,8 @@
       ],
       "windows_x64": [
         "cpu",
-        "gpu"
+        "gpu",
+        "npu"
       ],
       "web": []
     },
@@ -946,13 +990,15 @@
         "cpu"
       ],
       "linux_x64": [
-        "cpu"
+        "cpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu"
       ],
       "windows_x64": [
-        "cpu"
+        "cpu",
+        "npu"
       ],
       "web": []
     },
@@ -967,13 +1013,15 @@
         "cpu"
       ],
       "linux_x64": [
-        "cpu"
+        "cpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu"
       ],
       "windows_x64": [
-        "cpu"
+        "cpu",
+        "npu"
       ],
       "web": []
     },
@@ -988,13 +1036,15 @@
         "cpu"
       ],
       "linux_x64": [
-        "cpu"
+        "cpu",
+        "npu"
       ],
       "linux_arm64": [
         "cpu"
       ],
       "windows_x64": [
-        "cpu"
+        "cpu",
+        "npu"
       ],
       "web": []
     },

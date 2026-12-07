@@ -34,6 +34,25 @@ const _vendorHosts = {
   'intel': {'windows_x64'},
 };
 
+/// Where an NPU vendor compiles a generic build (one compiled for no NPU) on
+/// the device, by host: NVIDIA TensorRT-RTX on Linux x64 and Windows x64
+/// (`nvidia_npu`). A generic build's NPU cell there is that vendor's.
+const _onDeviceCompileVendor = {'linux_x64': 'nvidia', 'windows_x64': 'nvidia'};
+
+/// What such a cell says. No speed: the TensorRT for RTX SLA (§2.13)
+/// restricts disclosing NVIDIA benchmark data, so the site shows none.
+const _onDeviceCompileNote = {'nvidia': 'NVIDIA, on-device compile'};
+
+/// [cell] with [note] in front of its own note.
+Cell _withNote(Cell cell, String note) => Cell(
+  cell.status,
+  source: cell.source,
+  note: cell.note == null ? note : '$note; ${cell.note}',
+  issue: cell.issue,
+  refusedBy: cell.refusedBy,
+  log: cell.log,
+);
+
 typedef Host = ({String id, String label});
 
 typedef Claim = ({
@@ -564,6 +583,14 @@ Map<String, Map<String, Map<String, Cell>>> cells(
                     (claim == null
                         ? const Cell('untested')
                         : Cell(claim.status, source: claim.source));
+          // A generic build on the NPU: the vendor that compiles it on the
+          // device there.
+          if (npu == null && !web && b == 'npu' && cell.status != 'broken') {
+            if (_onDeviceCompileNote[_onDeviceCompileVendor[h]]
+                case final note?) {
+              cell = _withNote(cell, note);
+            }
+          }
         } else if (withheldBackends[b] case final Map<String, Object?> w
             when h != 'web' &&
                 // An NPU build is broken on its vendor's NPU only; elsewhere,
@@ -733,6 +760,26 @@ void _checkRun(
       continue;
     }
     final runs = inputs.snapshots['${entry.data['package']}']?[id] ?? const {};
+    final target = variant['npu'] as Map<String, Object?>?;
+    final vendor = run.npuVendors[id];
+    if (byBackend.containsKey('npu') &&
+        (runs[run.host] ?? const []).contains('npu')) {
+      if (target == null && vendor == null) {
+        error(
+          '"$id" passed on ${run.host} npu, a generic build, but the run '
+          'names no npu_vendor for it',
+        );
+      } else if (target == null && vendor != _onDeviceCompileVendor[run.host]) {
+        error(
+          '"$id" passed on ${run.host} npu on $vendor, which does not compile '
+          'a generic build on the device there',
+        );
+      } else if (target != null &&
+          vendor != null &&
+          vendor != target['vendor']) {
+        error('"$id" is built for ${target['vendor']}, the run names $vendor');
+      }
+    }
     for (final b in byBackend.keys) {
       if (!(runs[run.host] ?? const []).contains(b)) {
         error('the package does not run "$id" on ${run.host} $b');
@@ -1326,8 +1373,11 @@ void _buildRow(
   for (final host in inputs.hosts) {
     for (final b in backends) {
       final c = byHost[host.id]?[b];
-      if (c == null || c.status == 'untested' || c.status == 'refused')
+      if (c == null ||
+          (c.status == 'untested' && c.note == null) ||
+          c.status == 'refused') {
         continue;
+      }
       final text = [
         if (c.note != null) _h(c.note!.replaceFirst(RegExp(r'\.$'), '')),
         if (c.source != null) _sourceHtml(inputs, c.source!),

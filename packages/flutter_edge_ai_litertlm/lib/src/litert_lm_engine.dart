@@ -14,6 +14,7 @@ import 'package:litertlm_dart/internal_io.dart'
         LlmModelFamily,
         gpuActivationFor,
         liteRtLmEncoderOnNpu,
+        liteRtLmOnDeviceNpuCompile,
         liteRtLmTextCandidates,
         readEngineBundle,
         GpuActivationDecision,
@@ -177,12 +178,25 @@ class LiteRtLmEngine
     // floor and the GPU activation rules.
     final read = await readEngineBundle(config.modelPath);
     final bundle = read.info;
+    // A generic bundle asked on the NPU: tried there only where a vendor
+    // compiles it on the device (NVIDIA TensorRT-RTX on Linux x64 and
+    // Windows x64, with nvidia_npu) and its stack and device answer; the
+    // same rule and answer as Engine.create's (litertlm_dart).
+    final onDeviceCompile = await liteRtLmOnDeviceNpuCompile(
+      path: config.modelPath,
+      bundle: bundle,
+      backend: config.preferredBackend?.toRuntime,
+      supportImage: config.supportImage,
+      supportAudio: config.supportAudio,
+      platform: host.npuPlatform,
+    );
     final candidates = liteRtLmTextCandidates(
       path: config.modelPath,
       bundle: bundle,
       preferredBackend: config.preferredBackend?.toRuntime,
       backendFallback: backendFallback,
       abi: host.abi,
+      onDeviceCompile: onDeviceCompile,
     );
 
     lm.Backend backendOf(PreferredBackend backend) => switch (backend) {

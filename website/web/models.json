@@ -99,6 +99,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -107,6 +111,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -3010,6 +3018,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu-3.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -3019,6 +3031,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -3150,6 +3166,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -3158,6 +3178,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -3241,6 +3265,10 @@
         "status": "verified",
         "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
         "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -3253,6 +3281,10 @@
         "status": "verified",
         "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
         "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -4042,6 +4074,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -4053,6 +4089,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -4298,6 +4338,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -4307,6 +4351,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -4441,6 +4489,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -4450,6 +4502,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -4573,6 +4629,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -4582,6 +4642,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -4774,6 +4838,10 @@
         "status": "verified",
         "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
         "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -4786,6 +4854,10 @@
         "status": "verified",
         "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
         "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -5158,6 +5230,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -5167,6 +5243,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -5462,6 +5542,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -5471,6 +5555,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -5526,6 +5614,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -5534,6 +5626,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -5605,6 +5701,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -5614,6 +5714,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -7632,6 +7736,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -7641,6 +7749,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -7721,6 +7833,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -7733,6 +7849,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -7804,6 +7924,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -7813,6 +7937,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -7896,6 +8024,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -7908,6 +8040,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -7963,6 +8099,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -7971,6 +8111,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8042,6 +8186,10 @@
        "cpu": {
         "status": "documented",
         "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:262"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8051,6 +8199,10 @@
        "cpu": {
         "status": "documented",
         "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:262"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8480,6 +8632,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8492,6 +8648,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8547,6 +8707,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8555,6 +8719,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8626,6 +8794,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8635,6 +8807,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8715,6 +8891,10 @@
        "cpu": {
         "status": "documented",
         "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:271"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8726,6 +8906,10 @@
        "cpu": {
         "status": "documented",
         "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:271"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8795,6 +8979,10 @@
        "cpu": {
         "status": "documented",
         "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:271"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8806,6 +8994,10 @@
        "cpu": {
         "status": "documented",
         "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:271"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8871,6 +9063,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8881,6 +9077,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {

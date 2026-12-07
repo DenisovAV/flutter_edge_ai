@@ -25,6 +25,12 @@ library;
 ///   NPU is still offered npu, and has been measured reporting
 ///   `activeBackend == npu` while running elsewhere. There, npu is a request,
 ///   not a proof.
+///   On Linux x64 and Windows x64 with `nvidia_npu: true` (a `litertlm_dart`
+///   user_define), npu is an NVIDIA RTX GPU (compute capability 8.6-8.9 or
+///   12.x) through TensorRT for RTX: a generic `.litertlm` is compiled for it
+///   on the device at its first load, and LiteRT drives it as an NPU vendor.
+///   Without the define, or on another GPU, npu falls back to the GPU as
+///   above.
 ///   Which builds have run where: https://flutteredge.ai/docs/registry
 ///
 /// [gpu] falls back to the CPU when the GPU is unavailable; [npu] as above.
@@ -32,7 +38,8 @@ library;
 enum PreferredBackend {
   cpu,
   gpu,
-  npu, // Android (Qualcomm, Google Tensor, MediaTek), Linux arm64, Windows
+  npu, // Android (Qualcomm, Google Tensor, MediaTek), Linux arm64, Windows;
+  // NVIDIA RTX on Linux x64 and Windows x64 (nvidia_npu)
 }
 
 /// Numeric type of the model's activations, for native `.litertlm` models

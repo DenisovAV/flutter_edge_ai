@@ -59,7 +59,7 @@ library loading sequence differs per platform.
 
 **Model format (LiteRT-LM engine):** the LiteRT-LM engine on desktop accepts only
 `.litertlm` files. MediaPipe `.bin` / `.task` models used on web won't load on
-desktop. A generic `.litertlm` build runs on every desktop. A build compiled for an NPU runs only on its vendor's platform: Intel on Windows x64, Qualcomm on Linux arm64 with `qualcomm_npu`. MediaTek builds are refused on every desktop (they run on the Android NPU only), and the `-web.litertlm` exports are for the web. The [Model Registry](/docs/registry) shows where each build runs. (The
+desktop. A generic `.litertlm` build runs on every desktop. A build compiled for an NPU runs only on its vendor's platform: Intel on Windows x64, Qualcomm on Linux arm64 with `qualcomm_npu`. With `nvidia_npu: true`, `PreferredBackend.npu` on Linux x64 and Windows x64 is an NVIDIA RTX GPU (compute capability 8.6–8.9, 12.x) through TensorRT-RTX, which compiles a generic build on the device at its first load (LiteRT drives it as an NPU vendor). MediaTek builds are refused on every desktop (they run on the Android NPU only), and the `-web.litertlm` exports are for the web. The [Model Registry](/docs/registry) shows where each build runs. (The
 [ONNX engine](/docs/onnx) uses its own `.onnx` model directories instead.)
 
 </Warning>

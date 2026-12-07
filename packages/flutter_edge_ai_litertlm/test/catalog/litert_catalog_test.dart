@@ -14,7 +14,7 @@ import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 import 'package:litertlm_dart/internal_io.dart'
     show textBackendsAllowedForTesting;
 import 'package:flutter_edge_ai_litertlm/src/catalog/litert_catalog.dart'
-    show debugLiteRtCatalogHost;
+    show debugLiteRtCatalogHost, withOnDeviceNpuCompile;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_edge_ai_litertlm/src/adapter/runtime_mapping.dart';
 
@@ -96,6 +96,58 @@ void main() {
       expect(_here(gemma.npuTensorG6, 'linux_arm64'), _none);
       expect(_here(gemma.npuPtl, 'windows_x64'), _npu);
       expect(_here(gemma.npuPtl, 'android_arm64'), _none);
+    });
+
+    test('a generic file also offers the NPU on Linux x64 and Windows x64, '
+        'where NVIDIA TensorRT-RTX compiles it on the device (with '
+        'nvidia_npu, known only at load, as for the other opt-in vendors)', () {
+      for (final abi in ['linux_x64', 'windows_x64']) {
+        expect(_here(gemma.generic, abi), {
+          PreferredBackend.gpu,
+          PreferredBackend.cpu,
+          PreferredBackend.npu,
+        }, reason: abi);
+        // Not a GPU_ARTISAN build, not another vendor's NPU build.
+        expect(_here(gemma.gpu, abi), _gpu, reason: abi);
+        expect(_here(gemma.npuSm8750, abi), _none, reason: abi);
+      }
+      for (final abi in ['linux_arm64', 'android_arm64', 'macos_arm64']) {
+        expect(
+          _here(gemma.generic, abi),
+          isNot(contains(PreferredBackend.npu)),
+          reason: abi,
+        );
+      }
+      // A backend the registry withholds stays withheld.
+      expect(_here(LiteRtLmModels.translategemma4bIt.int4, 'linux_x64'), {
+        PreferredBackend.cpu,
+        PreferredBackend.npu,
+      });
+    });
+
+    test('the NPU is added only to a text model the GPU may run, as the '
+        "load plan's rule", () {
+      expect(withOnDeviceNpuCompile(_cpu, 'linux_x64'), _cpu);
+      expect(withOnDeviceNpuCompile({...(_gpu)}, 'windows_x64'), {
+        PreferredBackend.gpu,
+        PreferredBackend.npu,
+      });
+      expect(withOnDeviceNpuCompile(_gpu, 'android_arm64'), _gpu);
+    });
+
+    test('an EmbeddingGemma 2 bundle never gains the NPU from NVIDIA', () {
+      for (final model in LiteRtEmbedders.all) {
+        for (final v in model.variants) {
+          if (v.npuTarget != null) continue;
+          for (final abi in ['linux_x64', 'windows_x64']) {
+            expect(
+              _here(v, abi),
+              isNot(contains(PreferredBackend.npu)),
+              reason: '${v.id} $abi',
+            );
+          }
+        }
+      }
     });
 
     test('a MediaTek build runs on Android arm64 only', () {
@@ -268,6 +320,22 @@ void main() {
             loader.difference(_withheld[v.id] ?? const {}),
             reason: v.id,
           );
+          // Where a vendor compiles a generic bundle on the device, the
+          // loader's rule with that compile reachable.
+          final onDevice = {
+            for (final b in textBackendsAllowedForTesting(
+              info.info,
+              onDeviceCompile: true,
+            ))
+              b.toCore,
+          };
+          for (final abi in ['linux_x64', 'windows_x64']) {
+            expect(
+              _here(v, abi),
+              onDevice.difference(_withheld[v.id] ?? const {}),
+              reason: '${v.id} on $abi',
+            );
+          }
         } else {
           expect(
             loader,

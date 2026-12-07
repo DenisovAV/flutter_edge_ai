@@ -158,7 +158,10 @@ final class LiteRtLmVariant extends InferenceVariant {
   /// that vendor's dispatch: Qualcomm on Android arm64 and Linux arm64,
   /// Google Tensor on Android arm64, Intel on Windows x64 (whether the app
   /// bundled the vendor's stack, which Qualcomm and Google Tensor make
-  /// opt-in, is known only at load). A GPU_ARTISAN build runs on the GPU
+  /// opt-in, is known only at load). A generic file whose text model runs
+  /// on the GPU also runs on the NPU of Linux x64 and Windows x64, where
+  /// NVIDIA TensorRT-RTX compiles it on the device (opt-in `nvidia_npu`,
+  /// known only at load too). A GPU_ARTISAN build runs on the GPU
   /// where Google's library is bundled ([gpuArtisanAbis]: Android arm64,
   /// iOS arm64, Linux x64 and arm64, macOS arm64, Windows x64), once the app
   /// sets the `gpu_artisan` define, which is known only at load too.
@@ -175,9 +178,27 @@ final class LiteRtLmVariant extends InferenceVariant {
     if (_gpuArtisan) {
       return gpuArtisanAbis.contains(abi) ? _textBackends : const {};
     }
-    return _npuRuns(npuTarget, abi) ?? _textBackends;
+    return _npuRuns(npuTarget, abi) ??
+        withOnDeviceNpuCompile(_textBackends, abi);
   }
 }
+
+/// [textBackends] of a generic LLM file (compiled for no NPU, not a
+/// GPU_ARTISAN build), plus the NPU where a vendor of [abi] compiles such a
+/// file on the device (NVIDIA TensorRT-RTX on Linux x64 and Windows x64,
+/// [NpuStack.compilesGenericBundles]) and the file lets its text model run
+/// on the GPU: the load plan's rule (`_textBackendsAllowed` with the compile
+/// reachable). Whether the app bundled that vendor's stack (`nvidia_npu`) is
+/// known only at load, as for the other opt-in vendors.
+@visibleForTesting
+Set<PreferredBackend> withOnDeviceNpuCompile(
+  Set<PreferredBackend> textBackends,
+  String abi,
+) =>
+    textBackends.contains(PreferredBackend.gpu) &&
+        NpuStack.forAbi(abi).any((v) => v.compilesGenericBundles)
+    ? {...textBackends, PreferredBackend.npu}
+    : textBackends;
 
 /// An embedding model this package runs.
 final class LiteRtEmbedderModel extends CatalogModel {

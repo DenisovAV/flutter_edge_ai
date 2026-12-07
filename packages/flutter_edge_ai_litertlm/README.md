@@ -1593,6 +1593,31 @@ Unlike the LLM path, an embedder never falls back: when the NPU cannot run the
 bundle, `getActiveEmbedder` fails with `EmbeddingLoadException` and the reason,
 because CPU vectors would land in another space.
 
+### NVIDIA TensorRT-RTX on Linux x64 and Windows x64 (opt-in)
+
+With `nvidia_npu: true` in the app's `pubspec.yaml` (under
+`hooks: user_defines: litertlm_dart:`), `PreferredBackend.npu` on Linux x64 and
+Windows x64 is an NVIDIA RTX GPU (compute capability 8.6–8.9 or 12.x: RTX 30,
+40, 50, L4, L40) through NVIDIA's TensorRT for RTX. LiteRT drives it as an NPU
+vendor, and it takes a **generic** `.litertlm`: the file is compiled for the
+GPU on the device at its first load. The build fetches NVIDIA's runtime at
+build time; `litertlm_dart`'s README has the requirements (driver, Visual C++
+runtime on Windows) and NVIDIA's licence terms.
+
+```dart
+final model = await FlutterEdgeAi.getActiveModel(
+  maxTokens: 4096,
+  preferredBackend: PreferredBackend.npu, // NVIDIA RTX, with nvidia_npu
+);
+```
+
+The fallback is the other vendors': without the define, without an NVIDIA
+driver or on another GPU, `npu` is dropped with a warning naming why and the
+load tries the GPU, then the CPU (`LiteRtLmEngine(backendFallback: false)`
+refuses instead, with the same reason). The 1024-token CPU/GPU context floor
+applies. EmbeddingGemma 2 is not run there (a generic embedding bundle on `npu`
+is refused). Not run on NVIDIA hardware yet.
+
 ## Troubleshooting
 
 ### Windows ARM64: LiteRT-LM inference is not available

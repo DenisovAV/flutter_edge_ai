@@ -70,6 +70,9 @@ class _FakeHost extends EngineHost implements LiteRtLmNpuHost {
   /// The library each create went to.
   final libraries = <LiteRtLmLibrary>[];
 
+  /// The context (`maxTokens`) each create was given.
+  final contexts = <int?>[];
+
   /// Creates running at this moment, and the most there ever were.
   int creating = 0;
   int mostCreatingAtOnce = 0;
@@ -143,6 +146,7 @@ class _FakeHost extends EngineHost implements LiteRtLmNpuHost {
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
     libraries.add(library);
+    contexts.add(maxTokens);
     client.libraryForTest = library;
     gpuActivationReasons.add(gpuActivationReason);
     nativeLogLevels.add(nativeLogLevel);
@@ -949,6 +953,122 @@ void main() {
       ),
     ]);
     await fallback.close();
+  });
+
+  group('a generic bundle on NVIDIA TensorRT-RTX (on-device compile)', () {
+    _FakeHost nvidiaHost({
+      String os = 'linux',
+      String abiName = 'linux_x64',
+      NpuStackCheck? nvidia,
+      bool npuShips = true,
+      Map<String, Exception> failures = const {},
+    }) => _FakeHost(
+      os: os,
+      abiName: abiName,
+      npuShips: npuShips,
+      stacks: {NpuStack.nvidiaTensorRtRtx: ?nvidia},
+      failures: failures,
+    );
+
+    for (final (os, abi) in [
+      ('linux', 'linux_x64'),
+      ('windows', 'windows_x64'),
+    ]) {
+      test('$abi: with the stack and the device, npu is tried first, on '
+          "NVIDIA's dispatch, then gpu, then cpu", () async {
+        host = nvidiaHost(
+          os: os,
+          abiName: abi,
+          failures: {'npu': Exception('npu create failed')},
+        );
+        _install(host);
+        final model = await load(
+          write('generic.litertlm', _bundle()),
+          preferredBackend: PreferredBackend.npu,
+        );
+        expect(host.attempts.map((a) => a.backend), ['npu', 'gpu']);
+        expect(host.preparedFor, contains(NpuStack.nvidiaTensorRtRtx));
+        expect(host.preparedFor.toSet(), {NpuStack.nvidiaTensorRtRtx});
+        expect(host.npuDispatches.first?.dir, '/fake/npu/nvidiaTensorRtRtx');
+        await model.close();
+      });
+    }
+
+    test('the NPU attempt of a generic bundle keeps the 1024-token CPU/GPU '
+        'context floor', () async {
+      host = nvidiaHost();
+      _install(host);
+      final model =
+          await load(
+                write('generic.litertlm', _bundle()),
+                preferredBackend: PreferredBackend.npu,
+                maxTokens: 512,
+              )
+              as FfiInferenceModel;
+      expect(host.attempts.map((a) => a.backend), ['npu']);
+      expect(host.contexts.single, 1024);
+      expect(model.activeBackend, PreferredBackend.npu);
+      await model.close();
+    });
+
+    test('without the opt-in stack: npu dropped with a WARNING naming why, '
+        'then gpu', () async {
+      const notEnabled =
+          'this app was built without the NVIDIA TensorRT-RTX stack';
+      host = nvidiaHost(nvidia: const NpuStackCheck.missing(notEnabled));
+      _install(host);
+      late InferenceModel model;
+      final printed = await printedBy(() async {
+        model = await load(
+          write('generic.litertlm', _bundle()),
+          preferredBackend: PreferredBackend.npu,
+        );
+      });
+      expect(host.attempts.map((a) => a.backend), ['gpu']);
+      expect(host.preparedFor, isEmpty);
+      expect(warnings(printed), [
+        allOf(
+          contains('npu was requested'),
+          contains(notEnabled),
+          contains('trying gpu -> cpu'),
+        ),
+      ]);
+      await model.close();
+    });
+
+    test('backendFallback: false refuses the NPU with the reason', () async {
+      const notEnabled =
+          'this app was built without the NVIDIA TensorRT-RTX stack';
+      host = nvidiaHost(nvidia: const NpuStackCheck.missing(notEnabled));
+      _install(host);
+      await expectLater(
+        load(
+          write('generic.litertlm', _bundle()),
+          preferredBackend: PreferredBackend.npu,
+          backendFallback: false,
+        ),
+        throwsA(
+          predicate(
+            (Object e) => '$e'.contains(notEnabled),
+            'names why NVIDIA cannot run',
+          ),
+        ),
+      );
+      expect(host.attempts, isEmpty);
+    });
+
+    test('a host whose vendors do not compile on the device keeps a generic '
+        'bundle off the NPU, nothing asked', () async {
+      host = _FakeHost(os: 'android', abiName: 'android_arm64', npuShips: true);
+      _install(host);
+      final model = await load(
+        write('generic.litertlm', _bundle()),
+        preferredBackend: PreferredBackend.npu,
+      );
+      expect(host.attempts.map((a) => a.backend), ['gpu']);
+      expect(host.askedVendors, isEmpty);
+      await model.close();
+    });
   });
 
   test('an app without the opt-in stack is told so, word for word, and the '

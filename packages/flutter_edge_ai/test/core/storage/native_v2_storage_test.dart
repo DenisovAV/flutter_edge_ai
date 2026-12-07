@@ -91,6 +91,9 @@ void main() {
     );
     expect(await v2.draftFor(llm('https://a.example/m.task')), isNull);
 
+    // A file named like a part: the sweep would take it for one.
+    expect(await v2.draftFor(llm('https://a.example/m.task.part')), isNull);
+
     // A name its URL gave that no manifest of this release can hold.
     expect(await v2.draftFor(llm('https://a.example/gemma:2b.task')), isNull);
   });

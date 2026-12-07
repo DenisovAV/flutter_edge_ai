@@ -48,8 +48,9 @@ typedef PartFetch =
     });
 
 /// The store key that makes the store authoritative over `installs/` (7.3
-/// step 0), and its value.
-const String rootSentinelKey = 'fea_v2_root';
+/// step 0; stored as `fea_v2_root` under the store's namespace), and its
+/// value.
+const String rootSentinelKey = 'root';
 const String rootSentinelValue = '{"schema":1}';
 
 /// Installs [InstallationDraft]s under one v2 root.
@@ -109,7 +110,10 @@ final class V2Install {
   /// The files of [draft] an install of it would not transfer now, with
   /// their sizes: those installed intact, and the parts this process
   /// finished ([_finished]). A reading for progress only, outside the lane.
-  Future<Map<String, int>> readyFiles(InstallationDraft draft) async {
+  Future<Map<String, int>> readyFiles(
+    InstallationDraft draft, {
+    Map<String, int> expectedSizes = const {},
+  }) async {
     final stored = await _manifests.read(draft.installationId);
     final previous = stored is OwnManifest ? stored.manifest : null;
     final ready = <String, int>{};
@@ -118,13 +122,17 @@ final class V2Install {
       final recorded = previous?.files
           .where((f) => f.path == file.path)
           .firstOrNull;
-      if (recorded != null && installed == recorded.sizeBytes) {
+      final expected = expectedSizes[file.path];
+      if (recorded != null &&
+          installed == recorded.sizeBytes &&
+          (expected == null || expected == installed)) {
         ready[file.path] = installed!;
         continue;
       }
       final part = '${finalPathOf(draft, file)}.part';
       if (_finished[part] case final done?
-          when await _sizeOf(part) == done.sizeBytes) {
+          when await _sizeOf(part) == done.sizeBytes &&
+              (expected == null || expected == done.sizeBytes)) {
         ready[file.path] = done.sizeBytes;
       }
     }
@@ -447,11 +455,30 @@ final class V2Install {
     }
     final manifest = draft.manifest(
       sizes: sizes,
-      installedAt: _now(),
+      installedAt: await _installedAt(draft),
       rev: (plan.previous?.rev ?? 0) + 1,
     );
     await _manifests.put(manifest);
     return manifest;
+  }
+}
+
+extension on V2Install {
+  /// Now, or just after the latest install of another installation naming
+  /// one of [draft]'s files: the later install answers for a name, whatever
+  /// the clock says.
+  Future<DateTime> _installedAt(InstallationDraft draft) async {
+    var at = _now();
+    final paths = {for (final f in draft.files) f.path};
+    for (final m in await _manifests.readAll()) {
+      if (m case OwnManifest(:final manifest)
+          when manifest.installationId != draft.installationId &&
+              manifest.files.any((f) => paths.contains(f.path)) &&
+              !manifest.installedAt.isBefore(at)) {
+        at = manifest.installedAt.add(const Duration(milliseconds: 1));
+      }
+    }
+    return at;
   }
 }
 

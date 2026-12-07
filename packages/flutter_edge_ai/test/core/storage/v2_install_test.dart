@@ -112,11 +112,11 @@ void main() {
   test('the root sentinel is written before the first installation '
       'directory exists, once', () async {
     fetch.onFetch = (_) {
-      expect(store.values['fea_v2_root'], '{"schema":1}');
+      expect(store.values['root'], '{"schema":1}');
     };
     await installer.install(embedder);
     await installer.install(_inference('b'));
-    expect(store.puts.where((k) => k == 'fea_v2_root'), hasLength(1));
+    expect(store.puts.where((k) => k == 'root'), hasLength(1));
   });
 
   test('an install of what is installed intact transfers nothing and writes '
@@ -380,6 +380,32 @@ void main() {
       expect((await installer.install(embedder)).rev, 1);
       expect(fetch.parts, isEmpty);
     });
+  });
+
+  test('readyFiles leaves out a file of another size than expected: it is '
+      'transferred again', () async {
+    await installer.install(embedder);
+    expect(
+      await installer.readyFiles(
+        embedder,
+        expectedSizes: {'emb__t.model': 400},
+      ),
+      {'emb.tflite': 1000},
+    );
+  });
+
+  test('a later install of a file name answers for it though the clock '
+      'says the same time (installedAt is kept strictly later)', () async {
+    final other = InstallationDraft.of(
+      EmbeddingModelSpec(
+        name: 'emb',
+        modelSource: ModelSource.network('https://other.example/emb.tflite'),
+        tokenizerSource: ModelSource.network('https://example.com/t.model'),
+      ),
+    );
+    final first = await installer.install(embedder);
+    final second = await installer.install(other);
+    expect(second.installedAt.isAfter(first.installedAt), isTrue);
   });
 
   test('a manifest write that fails deletes the files this attempt '
@@ -708,7 +734,7 @@ void main() {
     final draft = _inference('a', source: ModelSource.asset('assets/a.task'));
     await installer.install(draft);
     expect(filesUnder(dirOf(draft)), ['a.task']);
-    expect(jsonDecode(store.values['fea_v2_root']!), {'schema': 1});
+    expect(jsonDecode(store.values['root']!), {'schema': 1});
   });
 }
 

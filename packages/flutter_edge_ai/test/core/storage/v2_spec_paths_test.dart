@@ -86,10 +86,7 @@ void main() {
 
   test('the start, off Android, recovers before it ends: a directory no '
       'manifest names is gone once the manager is initialized', () async {
-    await SharedPreferencesInstallStateStore().put(
-      'fea_v2_root',
-      '{"schema":1}',
-    );
+    await SharedPreferencesInstallStateStore().put('root', '{"schema":1}');
     final stray = Directory(
       p.join(await testV2Root(), 'installs', '0123456789abcdef'),
     )..createSync(recursive: true);

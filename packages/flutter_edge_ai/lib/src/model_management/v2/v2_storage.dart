@@ -26,8 +26,12 @@ abstract interface class V2Storage {
   Future<Map<String, String>?> filesOf(ModelSpec spec);
 
   /// The files of [draft] an install would not transfer now, with their
-  /// sizes (`V2Install.readyFiles`), for progress.
-  Future<Map<String, int>> readyFiles(InstallationDraft draft);
+  /// sizes (`V2Install.readyFiles`), for progress; a file of another size
+  /// than [expectedSizes] gives is not ready.
+  Future<Map<String, int>> readyFiles(
+    InstallationDraft draft, {
+    Map<String, int> expectedSizes,
+  });
 
   /// Installs [draft] (`V2Install.install`).
   Future<InstallationManifest> install(

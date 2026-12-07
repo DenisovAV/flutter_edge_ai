@@ -90,6 +90,8 @@ final class NativeV2Storage implements V2Storage {
       return null;
     }
     for (final file in draft.files) {
+      // A name the recovery would take for a part.
+      if (file.path.endsWith('.part')) return null;
       // Installed already by 2.8 (D3), or a later release's record.
       if (await _legacy.isInstalled(file.path) ||
           await _legacy.isUnknownRecord(file.path)) {
@@ -121,8 +123,11 @@ final class NativeV2Storage implements V2Storage {
   }
 
   @override
-  Future<Map<String, int>> readyFiles(InstallationDraft draft) async =>
-      (await _installerOf()).readyFiles(draft);
+  Future<Map<String, int>> readyFiles(
+    InstallationDraft draft, {
+    Map<String, int> expectedSizes = const {},
+  }) async =>
+      (await _installerOf()).readyFiles(draft, expectedSizes: expectedSizes);
 
   @override
   Future<InstallationManifest> install(

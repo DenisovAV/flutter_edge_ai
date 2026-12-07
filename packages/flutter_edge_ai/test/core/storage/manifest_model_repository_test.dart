@@ -91,6 +91,13 @@ void main() {
     expect(await coreCopyLocation(model), model.v2Path);
   });
 
+  test('a record of a v2 file is not written as a 2.8 record', () async {
+    await publish(embedder);
+    final record = (await repository.loadModel('emb.tflite'))!;
+    await expectLater(repository.saveModel(record), throwsArgumentError);
+    expect(await legacy.isInstalled('emb.tflite'), isFalse);
+  });
+
   test('a 2.8 record reads as before, with no v2 location', () async {
     await legacy.saveModel(legacyRecord('old.task'));
     final record = (await repository.loadModel('old.task'))!;

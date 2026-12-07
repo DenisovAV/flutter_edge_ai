@@ -88,8 +88,19 @@ final class ManifestModelRepository implements ModelRepository {
     ];
   }
 
+  /// A 2.8 record; a record of an install storage v2 file is its
+  /// manifest's, and refused with [ArgumentError].
   @override
-  Future<void> saveModel(ModelInfo info) => _legacy.saveModel(info);
+  Future<void> saveModel(ModelInfo info) async {
+    if (info.v2Path != null) {
+      throw ArgumentError.value(
+        info.id,
+        'info',
+        'is a file of an install storage v2 installation',
+      );
+    }
+    await _legacy.saveModel(info);
+  }
 
   /// Removes the file record [id] (design 9.3 (a)) from every installed
   /// manifest listing it ([forgetFile]), and the 2.8 record of [id].

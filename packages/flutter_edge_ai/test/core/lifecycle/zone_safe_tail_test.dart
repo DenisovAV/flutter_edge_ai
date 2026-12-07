@@ -83,9 +83,7 @@ void main() {
       'completes', () async {
     // With the root sentinel the recovery reaches the file system, which a
     // fake-async zone never answers.
-    SharedPreferences.setMockInitialValues({
-      'fea_v2_fea_v2_root': '{"schema":1}',
-    });
+    SharedPreferences.setMockInitialValues({'fea_v2_root': '{"schema":1}'});
     await FlutterEdgeAi.initialize();
     final manager =
         FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;

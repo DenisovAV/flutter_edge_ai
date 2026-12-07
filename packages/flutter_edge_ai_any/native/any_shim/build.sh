@@ -17,7 +17,7 @@
 #
 # Reproducibility: Go is pinned by go.mod's toolchain line and checked here
 # (GOTOOLCHAIN=local: a different local Go is an error, not a download);
-# modules by go.sum (GOFLAGS=-mod=readonly); paths by -trimpath; build ids
+# modules by go.sum (GOFLAGS=-mod=readonly, GOWORK=off); paths by -trimpath; build ids
 # are emptied (-buildid=). Every binary is stripped (-s -w). Two builds of
 # one commit with the same C toolchain are byte-identical (checked on macOS,
 # iOS and Android). The C toolchain is part of the bytes:
@@ -71,6 +71,8 @@ fi
 
 export GOTOOLCHAIN=local
 export GOFLAGS="-mod=readonly"
+# Only this module's go.mod: a go.work above it could swap the SDK.
+export GOWORK=off
 export CGO_ENABLED=1
 ldflags="-s -w -buildid="
 # nographviz: any-sync's objecttree links graphviz (a wasm build plus the

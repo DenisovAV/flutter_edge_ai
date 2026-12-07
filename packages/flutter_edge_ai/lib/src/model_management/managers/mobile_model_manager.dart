@@ -174,7 +174,7 @@ class MobileModelManager extends ModelFileManager
     for (final r in resumeData) {
       if (r.task.group != SmartDownloader.downloadGroup) continue;
       try {
-        final expectedId = computeTaskId(
+        final expectedId = await currentSchemeTaskId(
           r.task.baseDirectory,
           r.task.directory,
           r.task.filename,

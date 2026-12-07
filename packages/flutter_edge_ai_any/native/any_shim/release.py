@@ -37,6 +37,7 @@ import hashlib
 import io
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -162,10 +163,50 @@ def check_shim_versions(version, dev=False):
     return problems
 
 
+# The target whose library this machine can load, if any.
+HOST_TARGETS = {
+    ("darwin", "arm64"): "macos_arm64",
+    ("linux", "x86_64"): "linux_x86_64",
+    ("linux", "aarch64"): "linux_arm64",
+    ("win32", "AMD64"): "windows_x86_64",
+}
+
+# Run in a separate interpreter: loads a library and prints what it says of
+# itself (its ABI and any_shim_version()'s JSON), so the manifest's "abi" is
+# checked against the bytes, not only against shim.go.
+_SELF_REPORT = r"""
+import ctypes, json, sys
+lib = ctypes.CDLL(sys.argv[1])
+lib.any_shim_abi_version.restype = ctypes.c_uint32
+out, err = ctypes.c_void_p(), ctypes.c_void_p()
+lib.any_shim_version.argtypes = [ctypes.POINTER(ctypes.c_void_p)] * 2
+status = lib.any_shim_version(ctypes.byref(out), ctypes.byref(err))
+info = json.loads(ctypes.string_at(out.value).decode()) if status == 0 and out.value else {}
+print(json.dumps({"abi": lib.any_shim_abi_version(), "status": status, "version": info}))
+"""
+
+
+def library_self_report(lib_bytes, target, release_dir):
+    """What the library itself reports, loaded on this host; None when this
+    host cannot load the target's library."""
+    if HOST_TARGETS.get((sys.platform, platform.machine())) != target:
+        return None
+    tmp = os.path.join(release_dir, f".selfreport-{target}-{TARGETS[target]}")
+    open(tmp, "wb").write(lib_bytes)
+    try:
+        r = subprocess.run([sys.executable, "-I", "-c", _SELF_REPORT, tmp], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise SystemExit(f"FAIL {target}: the library did not load on this host: {r.stderr.strip()}")
+        return json.loads(r.stdout)
+    finally:
+        os.remove(tmp)
+
+
 def verify(release_dir, version, hook=None, partial=False, dev=False):
     if dev and hook:
         raise SystemExit("FAIL --dev checks a development tree; it never compares hook pins")
     problems = check_shim_versions(version, dev)
+    checked_host = False
     sums = {}
     for line in open(os.path.join(release_dir, CHECKSUMS)):
         digest, name = line.split()
@@ -188,6 +229,15 @@ def verify(release_dir, version, hook=None, partial=False, dev=False):
         lib = read_archive(path, target)
         if sha256(lib) != entry["librarySha256"]:
             problems.append(f"{target}: library sha256 differs from the manifest")
+        report = library_self_report(lib, target, release_dir)
+        if report is not None:
+            said = (report["abi"], report["version"].get("shim"))
+            if said != (man.get("abi"), version):
+                problems.append(f"{target}: the library says ABI {said[0]}, shim {said[1]!r}; "
+                                f"the manifest says ABI {man.get('abi')}, shim {version!r}")
+            else:
+                print(f"ok   {target}: the library itself says ABI {said[0]}, shim {said[1]}")
+        checked_host = checked_host or report is not None
         tmp = os.path.join(release_dir, f".verify-{target}-{TARGETS[target]}")
         open(tmp, "wb").write(lib)
         try:
@@ -208,6 +258,8 @@ def verify(release_dir, version, hook=None, partial=False, dev=False):
             print(f"note: {hook} pins no checksums yet (expected before the upload)")
         elif pins != sums:
             problems.append(f"hook checksums differ from {CHECKSUMS}: hook {pins}, release {sums}")
+    if not checked_host:
+        print("note: no archive here loads on this host: the libraries' own ABI was not checked")
     for p in problems:
         print(f"FAIL {p}")
     if not problems:

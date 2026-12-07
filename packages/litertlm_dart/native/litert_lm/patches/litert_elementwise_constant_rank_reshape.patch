@@ -1,0 +1,317 @@
+diff --git a/ml_drift_delegate/tflite/model_builder.cc b/ml_drift_delegate/tflite/model_builder.cc
+index d0fe355..6787d4b 100644
+--- a/ml_drift_delegate/tflite/model_builder.cc
++++ b/ml_drift_delegate/tflite/model_builder.cc
+@@ -2570,6 +2570,19 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+         return absl::InvalidArgumentError(
+             "Can't parse inputs with const tensors.");
+       }
++      const TfLiteTensor* input0 = nullptr;
++      const TfLiteTensor* input1 = nullptr;
++      TfLiteTensor* output = nullptr;
++      ABSL_RETURN_IF_ERROR(PreGetInputTensor(context, tflite_node, 0, &input0));
++      ABSL_RETURN_IF_ERROR(PreGetInputTensor(context, tflite_node, 1, &input1));
++      ABSL_RETURN_IF_ERROR(
++          PreGetOutputTensor(context, tflite_node, 0, &output));
++      const bool constant0 = tflite::IsConstantTensor(input0);
++      if (IsRuntimeInputReshapeNeeded(constant0 ? input1 : input0,
++                                      constant0 ? input0 : input1, output)) {
++        need_broadcast = true;
++        ABSL_RETURN_IF_ERROR(PreCheckTfLiteShape(constant0 ? *input1 : *input0));
++      }
+     } else {
+       return absl::InvalidArgumentError("Incorrect operation type passed");
+     }
+@@ -2688,11 +2701,30 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+     }
+   }
+ 
+-  // Check if broadcast is needed.
++  // Whether the operation runs in TFLite's right-aligned 4D shapes
++  // (ExtractTensorShapeWithTfLiteBroadcast()): its runtime inputs reshaped
++  // into them and its output reshaped back (AddOpWithBroadcastReshape()).
++  // ExtractTensorShape() maps a tensor of rank below 4 left-aligned
++  // ([N, C] -> BHWC(N, 1, 1, C)), while TFLite broadcasts right-aligned:
++  //   - two runtime inputs of different ranks;
++  //   - one runtime input and one constant, the runtime input in another
++  //     shape than the output (IsRuntimeInputReshapeNeeded()).
+   bool IsBroadcastNeeded(const TfLiteNode* tflite_node,
+                          ObjectReader* reader) const {
+-    if (!IsTwoArgumentOperation() ||
+-        !reader
++    if (!IsTwoArgumentOperation()) return false;
++    if (reader
++            ->VerifyInputsConstsOutputs(tflite_node,
++                                        /*runtime_inputs=*/1,
++                                        /*const_inputs=*/1,
++                                        /*outputs=*/1)
++            .ok()) {
++      const bool constant0 = reader->IsConstantTensor(0);
++      return IsRuntimeInputReshapeNeeded(
++          reader->GetInputTensor(constant0 ? 1 : 0),
++          reader->GetInputTensor(constant0 ? 0 : 1),
++          reader->GetOutputTensor(0));
++    }
++    if (!reader
+              ->VerifyInputsConstsOutputs(tflite_node,
+                                          /*runtime_inputs=*/2,
+                                          /*const_inputs=*/0,
+@@ -2716,59 +2748,72 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+     return true;
+   }
+ 
++  // A RESHAPE of `value` to `shape`; returns its output. Created before the
++  // node that consumes it: nodes run in the order they are created.
++  static ::ml_drift::Value* AddReshape(::ml_drift::GraphFloat32* graph,
++                                       ::ml_drift::Value* value,
++                                       const ::ml_drift::BHWC& shape) {
++    ::ml_drift::Node* reshape = graph->NewNode();
++    reshape->operation.type = ToString(::ml_drift::OperationType::kReshape);
++    ::ml_drift::ReshapeAttributes reshape_attr;
++    reshape_attr.new_shape = shape;
++    reshape->operation.attributes = std::move(reshape_attr);
++    graph->AddConsumer(reshape->id, value->id);
++    ::ml_drift::Value* output = graph->NewValue();
++    output->tensor.type = value->tensor.type;
++    output->tensor.shape = shape;
++    graph->SetProducer(reshape->id, output->id);
++    return output;
++  }
++
+   // Should only be called if IsBroadcastNeeded returns true.
+-  // Inserts additional reshapes for broadcast.
++  // Runs the operation in TFLite's right-aligned shapes: each runtime input
++  // is reshaped into its right-aligned shape, a constant input is read as
++  // ParseConstantInput() reads it (already right-aligned), and the output is
++  // reshaped back to the delegate's shape of the TFLite output.
+   void AddOpWithBroadcastReshape(const ::ml_drift::OperationType operation_type,
+                                  const TfLiteNode* tflite_node,
+                                  ObjectReader* reader,
+                                  ::ml_drift::GraphFloat32* graph) {
+     const TfLiteTensor* input0 = reader->GetInputTensor(0);
+     const TfLiteTensor* input1 = reader->GetInputTensor(1);
++    const bool constant0 = tflite::IsConstantTensor(input0);
++    const bool with_constant = constant0 || tflite::IsConstantTensor(input1);
++
++    std::vector<::ml_drift::Value*> inputs;
++    if (with_constant) {
++      const int runtime_index = constant0 ? 1 : 0;
++      ::ml_drift::Value* value = reader->ReadValue(runtime_index);
++      inputs.push_back(AddReshape(graph, value,
++                                  ExtractTensorShapeWithTfLiteBroadcast(
++                                      reader->GetInputTensor(runtime_index))));
++    } else {
++      int input_tensor0 = 0;
++      int input_tensor1 = 1;
++      SwapInputs(operation_type_, input0, input1, &input_tensor0,
++                 &input_tensor1);
++      ::ml_drift::Value* value0 = reader->ReadValue(input_tensor0);
++      ::ml_drift::Value* value1 = reader->ReadValue(input_tensor1);
++      inputs.push_back(AddReshape(graph, value0,
++                                  ExtractTensorShapeWithTfLiteBroadcast(
++                                      reader->GetInputTensor(input_tensor0))));
++      inputs.push_back(AddReshape(graph, value1,
++                                  ExtractTensorShapeWithTfLiteBroadcast(
++                                      reader->GetInputTensor(input_tensor1))));
++    }
+ 
+-    int input_tensor0 = 0;
+-    int input_tensor1 = 1;
+-    SwapInputs(operation_type_, input0, input1, &input_tensor0, &input_tensor1);
+-    ::ml_drift::Value* value0 = reader->ReadValue(input_tensor0);
+-    ::ml_drift::Value* value1 = reader->ReadValue(input_tensor1);
+-
+-    ::ml_drift::BHWC input0_shape = ExtractTensorShapeWithTfLiteBroadcast(
+-        reader->GetInputTensor(input_tensor0));
+-    ::ml_drift::BHWC input1_shape = ExtractTensorShapeWithTfLiteBroadcast(
+-        reader->GetInputTensor(input_tensor1));
+-
+-    // Add reshape node for input0
+-    ::ml_drift::Node* reshape_node0 = graph->NewNode();
+-    reshape_node0->operation.type =
+-        ToString(::ml_drift::OperationType::kReshape);
+-    ::ml_drift::ReshapeAttributes reshape_attr;
+-    reshape_attr.new_shape = input0_shape;
+-    reshape_node0->operation.attributes = std::move(reshape_attr);
+-    graph->AddConsumer(reshape_node0->id, value0->id);
+-    ::ml_drift::Value* reshape_output_value = graph->NewValue();
+-    reshape_output_value->tensor.type = value0->tensor.type;
+-    reshape_output_value->tensor.shape = input0_shape;
+-    graph->SetProducer(reshape_node0->id, reshape_output_value->id);
+-
+-    // Add reshape node for input1
+-    ::ml_drift::Node* reshape_node1 = graph->NewNode();
+-    reshape_node1->operation.type =
+-        ToString(::ml_drift::OperationType::kReshape);
+-    ::ml_drift::ReshapeAttributes reshape_attr1;
+-    reshape_attr1.new_shape = input1_shape;
+-    reshape_node1->operation.attributes = std::move(reshape_attr1);
+-    graph->AddConsumer(reshape_node1->id, value1->id);
+-    ::ml_drift::Value* reshape_output_value1 = graph->NewValue();
+-    reshape_output_value1->tensor.type = value1->tensor.type;
+-    reshape_output_value1->tensor.shape = input1_shape;
+-    graph->SetProducer(reshape_node1->id, reshape_output_value1->id);
+-
+-    // Link the reshape node to the original node
+     ::ml_drift::Node* node = graph->NewNode();
+     node->operation.type = ToString(operation_type_);
++    for (::ml_drift::Value* input : inputs) {
++      graph->AddConsumer(node->id, input->id);
++    }
+     ::ml_drift::ElementwiseAttributes attr;
++    if (with_constant) {
++      ParseConstantInput(node, reader, graph, /*constant_tensor_index=*/
++                         constant0 ? 0 : 1, &attr.param);
++      attr.runtime_tensor_is_second = constant0;
++    }
+     node->operation.attributes = std::move(attr);
+-    graph->AddConsumer(node->id, reshape_output_value->id);
+-    graph->AddConsumer(node->id, reshape_output_value1->id);
+ 
+     // Create output value for the node.
+     ::ml_drift::Value* output_value = graph->NewValue();
+@@ -2834,6 +2879,81 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+     return IsFloat32Convertible(tfl_tensor->type) && tfl_tensor->dims->size < 5;
+   }
+ 
++  // Whether a constant input is read as float values (a scalar, a Linear or
++  // a BHWC tensor in ElementwiseAttributes::param); other constants are
++  // added to the graph as CONSTANT inputs.
++  static bool IsFloat32ConvertibleConstant(const TfLiteTensor* constant) {
++    return constant->type == kTfLiteFloat32 ||
++           constant->type == kTfLiteFloat16 ||
++           (constant->quantization.type ==
++                TfLiteQuantizationType::kTfLiteAffineQuantization &&
++            (constant->type == kTfLiteInt8 || constant->type == kTfLiteUInt8 ||
++             constant->type == kTfLiteInt4));
++  }
++
++  // The BHWC shape ParseConstantInput() gives a constant read as a BHWC
++  // tensor: rank 2 and 3 right-aligned, rank 4 as is.
++  static ::ml_drift::BHWC PlacedConstantShape(const TfLiteTensor* constant) {
++    const ::ml_drift::BHWC shape = ExtractTensorShape(constant);
++    if (constant->dims->size == 2) {
++      return ::ml_drift::BHWC(1, 1, shape.b, shape.c);
++    }
++    if (constant->dims->size == 3) {
++      return ::ml_drift::BHWC(1, shape.b, shape.w, shape.c);
++    }
++    return shape;
++  }
++
++  // One runtime input and one constant: whether the runtime input has to be
++  // reshaped into its right-aligned shape (AddOpWithBroadcastReshape()), the
++  // frame the constant is read in (ParseConstantInput(): a scalar, a Linear
++  // tensor, or a BHWC tensor of rank 2 or 3 placed right-aligned). Two cases:
++  //   - the delegate's shape of the runtime input differs from the output's
++  //     (a runtime input of lower rank than the output, e.g. [512, 1024] *
++  //     [1, 1, 1024] -> [1, 512, 1024]: the input is BHWC(512, 1, 1, 1024)
++  //     and the output BHWC(1, 1, 512, 1024), and the operation would read
++  //     the input in the output's layout);
++  //   - the constant is read as a BHWC tensor and on some axis its placed
++  //     size is neither 1 nor the runtime input's size there. The kernel
++  //     reads a size-1 constant axis at 0 and any other axis at the runtime's
++  //     coordinate, so only such an axis disagrees: [4, 8] + [4, 8] (the input
++  //     BHWC(4, 1, 1, 8), the constant BHWC(1, 1, 4, 8): every row got the
++  //     constant's first row), [4, 8] + [4, 1], [2, 4, 8] + [2, 1, 8].
++  //     [A, B, C] + [B, C] keeps the direct path: there the axes agree.
++  // Only when the runtime input is not broadcast itself (as many elements as
++  // the output) and the constant is read right-aligned (a scalar or a
++  // float-convertible tensor); other constants are CONSTANT graph inputs.
++  static bool IsRuntimeInputReshapeNeeded(const TfLiteTensor* runtime,
++                                          const TfLiteTensor* constant,
++                                          const TfLiteTensor* output) {
++    // Float32 only: AddOpWithBroadcastReshape() types its output like the
++    // TFLite output.
++    if (runtime->type != kTfLiteFloat32 || output->type != kTfLiteFloat32) {
++      return false;
++    }
++    if (runtime->dims->size > 4 || output->dims->size > 4) return false;
++    if (tflite::NumElements(runtime) != tflite::NumElements(output)) {
++      return false;
++    }
++    const bool scalar_constant = tflite::NumElements(constant) == 1;
++    if (!scalar_constant && !IsFloat32ConvertibleConstant(constant)) {
++      return false;
++    }
++    const ::ml_drift::BHWC input = ExtractTensorShape(runtime);
++    if (input != ExtractTensorShape(output)) return true;
++    if (scalar_constant || constant->dims->size > 4) return false;
++    if (IsLinearConvertible(constant->dims)) {
++      // A linear constant is read along C ([n] is BHWC(n, 1, 1, 1)).
++      return input.c != constant->dims->data[constant->dims->size - 1];
++    }
++    const ::ml_drift::BHWC placed = PlacedConstantShape(constant);
++    const auto disagrees = [](int constant_size, int input_size) {
++      return constant_size != 1 && constant_size != input_size;
++    };
++    return disagrees(placed.b, input.b) || disagrees(placed.h, input.h) ||
++           disagrees(placed.w, input.w) || disagrees(placed.c, input.c);
++  }
++
+   static bool CanParseInputsWithConstTensor(const TfLiteContext* context,
+                                             const TfLiteNode* tflite_node) {
+     TfLiteTensor* input0 = context->tensors + tflite_node->inputs->data[0];
+@@ -2879,13 +2999,7 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+ 
+     const TfLiteIntArray* constant_dims = constant_tensor->dims;
+     const bool convertible_to_f32 =
+-        constant_tensor->type == kTfLiteFloat32 ||
+-        constant_tensor->type == kTfLiteFloat16 ||
+-        (constant_tensor->quantization.type ==
+-             TfLiteQuantizationType::kTfLiteAffineQuantization &&
+-         (constant_tensor->type == kTfLiteInt8 ||
+-          constant_tensor->type == kTfLiteUInt8 ||
+-          constant_tensor->type == kTfLiteInt4));
++        IsFloat32ConvertibleConstant(constant_tensor);
+     if (tflite::NumElements(constant_dims) == 1) {
+       if (convertible_to_f32) {
+         if (IsScalarFloat32Convertible(constant_tensor)) return true;
+@@ -2979,30 +3093,26 @@ class ElementwiseOperationParser : public TFLiteOperationParser {
+       return;
+     }
+ 
+-    // Create aliases for constant and runtime tensors.
+-    int runtime_tensor_index;
+-    int constant_tensor_index;
+-    const TfLiteTensor* constant_tensor;
+-    if (constant_tensor0) {
+-      runtime_tensor_index = 1;
+-      constant_tensor_index = 0;
+-      constant_tensor = input0;
+-    } else {
+-      runtime_tensor_index = 0;
+-      constant_tensor_index = 1;
+-      constant_tensor = input1;
+-    }
+-
++    const int runtime_tensor_index = constant_tensor0 ? 1 : 0;
++    const int constant_tensor_index = constant_tensor0 ? 0 : 1;
+     reader->AddInput(node, runtime_tensor_index);
++    ParseConstantInput(node, reader, graph, constant_tensor_index,
++                       tensor_or_scalar);
++  }
++
++  // Reads the constant input of a two-argument operation into
++  // `tensor_or_scalar` (a scalar, a Linear tensor, or a BHWC tensor of rank
++  // 2 or 3 placed right-aligned), or adds it to the graph as a CONSTANT input
++  // when it is not float-convertible.
++  static void ParseConstantInput(::ml_drift::Node* node, ObjectReader* reader,
++                                 ::ml_drift::GraphFloat32* graph,
++                                 int constant_tensor_index,
++                                 ::ml_drift::TensorOrScalar* tensor_or_scalar) {
++    const TfLiteTensor* constant_tensor =
++        reader->GetInputTensor(constant_tensor_index);
+     const TfLiteIntArray* constant_dims = constant_tensor->dims;
+     const bool convertible_to_f32 =
+-        constant_tensor->type == kTfLiteFloat32 ||
+-        constant_tensor->type == kTfLiteFloat16 ||
+-        (constant_tensor->quantization.type ==
+-             TfLiteQuantizationType::kTfLiteAffineQuantization &&
+-         (constant_tensor->type == kTfLiteInt8 ||
+-          constant_tensor->type == kTfLiteUInt8 ||
+-          constant_tensor->type == kTfLiteInt4));
++        IsFloat32ConvertibleConstant(constant_tensor);
+     if (constant_dims->size < 1 || tflite::NumElements(constant_dims) == 1) {
+       if (convertible_to_f32) {
+         const ::ml_drift::Tensor<::ml_drift::Scalar,

@@ -48,10 +48,14 @@ func TestVersionInfoNamesAbiAndTag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?m)^\s*github\.com/anyproto/any-sync-sdk v(\d+\.\d+\.\d+)\s*$`).FindSubmatch(mod)
-	if m == nil {
-		t.Fatal("go.mod requires no github.com/anyproto/any-sync-sdk version")
+	if regexp.MustCompile(`(?m)^\s*replace\b.*any-sync-sdk|any-sync-sdk.*=>`).Match(mod) {
+		t.Fatal("go.mod replaces github.com/anyproto/any-sync-sdk: the version would name another SDK")
 	}
+	all := regexp.MustCompile(`(?m)^\s*(?:require\s+)?github\.com/anyproto/any-sync-sdk v(\d+\.\d+\.\d+)\s*$`).FindAllSubmatch(mod, -1)
+	if len(all) != 1 {
+		t.Fatalf("go.mod's any-sync-sdk requirement is not one plain vX.Y.Z release (%d found)", len(all))
+	}
+	m := all[0]
 	if sdk := string(m[1]); shimVersion != sdk && !strings.HasPrefix(shimVersion, sdk+"-") {
 		t.Fatalf("shimVersion %q is not built on any-sync-sdk v%s (go.mod): it starts with the SDK version", shimVersion, sdk)
 	}

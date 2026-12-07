@@ -43,21 +43,44 @@ func TestVersionInfoNamesAbiAndTag(t *testing.T) {
 	if !regexp.MustCompile(`^\d+\.\d+\.\d+(-[a-z])?(-dev)?$`).MatchString(shimVersion) {
 		t.Fatalf("shimVersion %q is not <sdk version>[-<letter>][-dev]", shimVersion)
 	}
-	// The version names the SDK the library is built on (go.mod).
-	mod, err := os.ReadFile("go.mod")
+	// The version names the SDK the library is built on (go.mod), with the
+	// rules release.py's go_mod_sdk applies: comments are not read, no
+	// replace at all, one plain requirement of the SDK.
+	raw, err := os.ReadFile("go.mod")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if regexp.MustCompile(`(?m)^\s*replace\b.*any-sync-sdk|any-sync-sdk.*=>`).Match(mod) {
-		t.Fatal("go.mod replaces github.com/anyproto/any-sync-sdk: the version would name another SDK")
+	var code []string
+	for _, l := range strings.Split(string(raw), "\n") {
+		code = append(code, strings.SplitN(l, "//", 2)[0])
 	}
-	all := regexp.MustCompile(`(?m)^\s*(?:require\s+)?github\.com/anyproto/any-sync-sdk v(\d+\.\d+\.\d+)\s*$`).FindAllSubmatch(mod, -1)
-	if len(all) != 1 {
-		t.Fatalf("go.mod's any-sync-sdk requirement is not one plain vX.Y.Z release (%d found)", len(all))
+	var sdkLines []string
+	for _, l := range code {
+		if regexp.MustCompile(`^\s*replace\b`).MatchString(l) || strings.Contains(l, "=>") {
+			t.Fatalf("go.mod has a replace (%q): the version would name another source", strings.TrimSpace(l))
+		}
+		if regexp.MustCompile(`(^|\s)github\.com/anyproto/any-sync-sdk(\s|$)`).MatchString(l) {
+			sdkLines = append(sdkLines, l)
+		}
 	}
-	m := all[0]
-	if sdk := string(m[1]); shimVersion != sdk && !strings.HasPrefix(shimVersion, sdk+"-") {
+	re := regexp.MustCompile(`^\s*(?:require\s+)?github\.com/anyproto/any-sync-sdk v(\d+\.\d+\.\d+)\s*$`)
+	if len(sdkLines) != 1 || !re.MatchString(sdkLines[0]) {
+		t.Fatalf("go.mod's any-sync-sdk requirement is not one plain vX.Y.Z release: %q", sdkLines)
+	}
+	sdk := re.FindStringSubmatch(sdkLines[0])[1]
+	if shimVersion != sdk && !strings.HasPrefix(shimVersion, sdk+"-") {
 		t.Fatalf("shimVersion %q is not built on any-sync-sdk v%s (go.mod): it starts with the SDK version", shimVersion, sdk)
+	}
+	// And what the build itself recorded: the SDK go.mod names, no module
+	// replaced (a go.work or a replace would show here).
+	mods, _ := v["modules"].(map[string]string)
+	for _, m := range []string{"github.com/anyproto/any-sync-sdk", "github.com/anyproto/any-sync", "github.com/anyproto/any-store/v2"} {
+		if mods[m] == "" || strings.Contains(mods[m], "=>") {
+			t.Fatalf("build info module %s = %q: missing or replaced", m, mods[m])
+		}
+	}
+	if mods["github.com/anyproto/any-sync-sdk"] != "v"+sdk {
+		t.Fatalf("built with any-sync-sdk %s, go.mod requires v%s", mods["github.com/anyproto/any-sync-sdk"], sdk)
 	}
 }
 

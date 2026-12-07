@@ -311,7 +311,7 @@ class TtsInstallationBuilder {
     );
     CopyRelease? release;
     if (v2Draft == null) {
-      final steps = await planInstall(files);
+      final steps = await planInstall(files, takesNames: true);
       refuseReplacingActive(steps, expected, activeBefore);
       progress = await startBundleProgress(
         _onProgress,

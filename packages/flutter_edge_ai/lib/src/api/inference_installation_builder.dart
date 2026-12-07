@@ -544,7 +544,7 @@ class InferenceInstallationBuilder {
     );
     if (v2Draft == null) {
       final steps = _keepingActiveModel(
-        await planInstall(spec.files),
+        await planInstall(spec.files, takesNames: true),
         activate: activate,
       );
       refuseReplacingActive(steps, expected, activeBefore);
@@ -804,7 +804,7 @@ class InferenceInstallationBuilder {
     );
     if (v2Draft == null) {
       final steps = _keepingActiveModel(
-        await planInstall(spec.files),
+        await planInstall(spec.files, takesNames: true),
         activate: activate,
       );
       refuseReplacingActive(steps, expected, activeBefore);

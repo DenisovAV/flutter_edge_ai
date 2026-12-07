@@ -542,7 +542,7 @@ class EmbeddingInstallationBuilder {
       progress: perFileProgress(),
     );
     if (v2Draft == null) {
-      final steps = await planInstall(spec.files);
+      final steps = await planInstall(spec.files, takesNames: true);
       refuseReplacingActive(steps, expected, activeBefore);
       progress = await startBundleProgress(
         _onProgress,

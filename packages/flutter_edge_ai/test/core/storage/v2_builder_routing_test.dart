@@ -93,6 +93,37 @@ void main() {
     expect(own.existsSync(), isTrue);
   });
 
+  test('an install the 2.8 path takes again (its main file has a 2.8 record '
+      'now) does not lose a file it still had in its install storage v2 '
+      'installation', () async {
+    Future<InferenceInstallation> installX() =>
+        FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork('https://a.example/m.task')
+            .withLoraFromNetwork('https://a.example/l.bin')
+            .install();
+    final x = await installX();
+    final lora = x.spec.files[1].filename;
+    final picked = await Directory.systemTemp.createTemp('fea_picked_');
+    addTearDown(() => picked.delete(recursive: true));
+    final own = File(p.join(picked.path, 'm.task'))..writeAsBytesSync(_bytes);
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromFile(own.path).install();
+
+    await installX();
+
+    final repository = ServiceRegistry.instance.modelRepository;
+    expect(await repository.isInstalled(lora), isTrue);
+    final manager = FlutterEdgeAiPlugin.instance.modelManager;
+    final paths = await manager.getModelFilePaths(
+      manager.activeInferenceModel!,
+    );
+    expect(paths, isNotNull);
+    for (final path in paths!.values) {
+      expect(File(path).existsSync(), isTrue, reason: path);
+    }
+  });
+
   test('an install of the name from another source replaces it once '
       'active; a failed one keeps it', () async {
     Future<InferenceInstallation> install(String url) =>

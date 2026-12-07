@@ -1967,11 +1967,23 @@ class FlutterEdgeAi {
   ) async {
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final names = {for (final f in spec.files) f.filename};
+    final sources = await _recordedSources(spec);
 
     Future<void> remove() async {
       // Again here, after the close the cache may have waited on.
       refuseRemovingActive(names, activeModelsOf(manager));
       await _closingRoleModelsOf(names, lane: lane, () async {
+        // A member installed again from another source while the model
+        // closed belongs to another model, which this uninstall leaves.
+        final replaced = _replacedSince(sources, await _recordedSources(spec));
+        if (replaced.isNotEmpty) {
+          throw StateError(
+            '${spec.name} was installed again from another source '
+            '(${replaced.join(', ')}) while the uninstall closed its model, '
+            'so nothing was uninstalled. Call FlutterEdgeAi.uninstallModel '
+            'again to remove the model installed now.',
+          );
+        }
         // Cleared before the records go: a delete that fails part-way leaves
         // the remaining members recorded, so the uninstall can be retried by
         // the same name, while a model with some of its files gone is no
@@ -2176,13 +2188,7 @@ class FlutterEdgeAi {
     }
     // The same names, recorded from other sources since the uninstall
     // began: another model was installed over them.
-    final recorded = await _recordedSources(spec);
-    final replaced = [
-      for (final MapEntry(key: name, value: before) in sources.entries)
-        if (recorded[name] case final after?
-            when !sameModelSource(before, after))
-          name,
-    ];
+    final replaced = _replacedSince(sources, await _recordedSources(spec));
     if (replaced.isNotEmpty) {
       final made = now.name == spec.name
           ? '${spec.name} was installed again from other sources '
@@ -2197,6 +2203,17 @@ class FlutterEdgeAi {
     }
     await remove();
   });
+
+  /// The files of [before] (sources by name, as [_recordedSources] read
+  /// them) whose record [now] names another source.
+  static List<String> _replacedSince(
+    Map<String, ModelSource> before,
+    Map<String, ModelSource> now,
+  ) => [
+    for (final MapEntry(key: name, value: source) in before.entries)
+      if (now[name] case final after? when !sameModelSource(source, after))
+        name,
+  ];
 
   /// The source each file of [spec] is recorded from now; a file with no
   /// record is left out.

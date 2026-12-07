@@ -371,6 +371,76 @@ void main() {
     }
   });
 
+  test('a directory model installed again from another source while its '
+      'model closes is not uninstalled (Codex #941 P1)', () async {
+    await ServiceRegistry.initialize(downloadService: download);
+    final plugin = FlutterEdgeAiPlugin.instance;
+    FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+    addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+    await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+    HuggingFaceResolverRegistry.instance.registerAll([
+      _ScriptedResolver(ModelFileType.onnx, _dirModel),
+    ]);
+    Future<InferenceInstallation> install() => FlutterEdgeAi.installModel(
+      modelType: ModelType.general,
+      fileType: ModelFileType.onnx,
+    ).fromHuggingFace('org/repo').install();
+    final first = await install();
+    final closing = Completer<void>();
+    final release = Completer<void>();
+    EngineRegistry.instance
+      ..reset()
+      ..registerAll([
+        _Engine(
+          onClose: () {
+            if (!closing.isCompleted) closing.complete();
+            return release.future;
+          },
+        ),
+      ]);
+    addTearDown(EngineRegistry.instance.reset);
+    await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+
+    final uninstall = FlutterEdgeAi.uninstallModel(
+      first.spec.name,
+    ).then<Object?>((_) => null, onError: (Object e) => e);
+    await closing.future;
+    // Meanwhile: the same directory from another revision.
+    String moved(String url) => url.replaceFirst('/main/', '/rev2/');
+    HuggingFaceResolverRegistry.instance
+      ..reset()
+      ..registerAll([
+        _ScriptedResolver(
+          ModelFileType.onnx,
+          ResolvedHfModel(
+            file: _dirModel.file,
+            url: moved(_dirModel.url),
+            fileType: ModelFileType.onnx,
+            family: ModelType.qwen3,
+            directoryName: _modelId,
+            files: [
+              for (final f in _dirModel.files!)
+                ResolvedHfFile(name: f.name, url: moved(f.url)),
+            ],
+          ),
+        ),
+      ]);
+    await install();
+    release.complete();
+    final error = await uninstall;
+
+    expect(error, isA<StateError>());
+    expect('$error', contains('installed again from another source'));
+    expect(
+      File(p.join(await storageDir(), _modelId, 'model.onnx')).existsSync(),
+      isTrue,
+    );
+    final record = (await ServiceRegistry.instance.modelRepository.loadModel(
+      '$_modelId/model.onnx',
+    ))!;
+    expect((record.source as NetworkSource).url, contains('/rev2/'));
+  });
+
   group('uninstallModel and a member another role reads', () {
     // A URL's last segment is decoded: `%2F` gives the embedder a file name
     // with a slash, the name of a directory model's member.

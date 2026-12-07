@@ -28,7 +28,7 @@ jobs:
     name: Linux x86_64
     if: ${{ !inputs.qualcomm_dispatch_linux_only }}
     # Pin to ubuntu-22.04 (glibc 2.35, GCC 12 libstdc++) for broader
-    # compatibility. Everything built here is clang-17 against this runner's
+    # compatibility. Everything built here is clang-18 against this runner's
     # libstdc++: libLiteRtLm.so, and from LiteRT-LM v0.20.0 also libLiteRt.so
     # and libLiteRtWebGpuAccelerator.so, which upstream no longer ships
     # prebuilt (c57b9ae0). Each may need up to GLIBC_2.35, GLIBCXX_3.4.30 and
@@ -47,11 +47,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install clang-17 (XNNPACK AVX-VNNI requires >=15)
+      - name: Install clang-18
+        # clang-18, as upstream's ubuntu:24.04 CI: from LiteRT-LM 0.21 ML Drift
+        # asks __builtin_cpu_supports("f16c") (x86_64) and YNNPACK's SME2 dot
+        # kernels include arm_sme.h (arm64); clang-17 has neither.
         run: |
-          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 17
-          sudo ln -sf /usr/bin/clang-17 /usr/bin/clang
-          sudo ln -sf /usr/bin/clang++-17 /usr/bin/clang++
+          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 18
+          sudo ln -sf /usr/bin/clang-18 /usr/bin/clang
+          sudo ln -sf /usr/bin/clang++-18 /usr/bin/clang++
           clang --version
 
       - name: Clone LiteRT-LM
@@ -248,11 +251,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install clang-17 (XNNPACK compatibility)
+      - name: Install clang-18
+        # clang-18, as upstream's ubuntu:24.04 CI: from LiteRT-LM 0.21 ML Drift
+        # asks __builtin_cpu_supports("f16c") (x86_64) and YNNPACK's SME2 dot
+        # kernels include arm_sme.h (arm64); clang-17 has neither.
         run: |
-          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 17
-          sudo ln -sf /usr/bin/clang-17 /usr/bin/clang
-          sudo ln -sf /usr/bin/clang++-17 /usr/bin/clang++
+          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 18
+          sudo ln -sf /usr/bin/clang-18 /usr/bin/clang
+          sudo ln -sf /usr/bin/clang++-18 /usr/bin/clang++
           clang --version
 
       - name: Clone LiteRT-LM

@@ -73,8 +73,9 @@ final class V2Install {
   final LifecycleLane _lane;
   final PartFetch _fetch;
 
-  /// Flags an installation's directory as excluded from backup, again once
-  /// written (`excludeFromBackup` of the v2 root).
+  /// Flags an installation's directory as excluded from backup, right after
+  /// its plan creates it and before any file is written into it (D3); a
+  /// failure refuses the install (`excludeFromBackup` of the v2 root).
   final Future<void> Function(String directory) _excludeFromBackup;
   final DateTime Function() _now;
 
@@ -405,6 +406,10 @@ final class V2Install {
         p.dirname(finalPathOf(draft, file)),
       ).create(recursive: true);
     }
+    // D3: flagged before any file is written into it (the flag on a
+    // directory covers what is renamed into it later); a flag that fails
+    // refuses the install before it transfers anything.
+    if (toWrite.isNotEmpty) await _excludeFromBackup(directoryOf(draft));
     // Its error reaches each joiner; with none, it is the install's own.
     _inFlight[draft.installationId] = Completer<InstallationManifest>()
       ..future.ignore();
@@ -464,9 +469,6 @@ final class V2Install {
       }
       sizes[file.path] = size!;
     }
-    // Before the renames: a failure leaves only parts, kept for the next
-    // install.
-    await _excludeFromBackup(directoryOf(draft));
     for (final file in plan.toWrite) {
       final target = finalPathOf(draft, file);
       // A file the stored manifest names is replaced, never deleted: a

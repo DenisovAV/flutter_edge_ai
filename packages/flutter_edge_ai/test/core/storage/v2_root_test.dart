@@ -2,6 +2,7 @@
 //
 // Run: flutter test test/core/storage/v2_root_test.dart
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -153,17 +154,40 @@ void main() {
     expect(calls, isEmpty);
   });
 
-  test('a backup flag that fails is said apart from a directory that '
-      'fails', () async {
-    final host = TargetPlatform.iOS;
-    answer = (_) => throw PlatformException(code: 'BACKUP_FLAG_FAILED');
+  test(
+    'a root backup flag that fails is said in release builds, with the '
+    'error\'s text, and the root opens: no read depends on it (D3)',
+    () async {
+      answer = (_) => throw PlatformException(
+        code: 'BACKUP_FLAG_FAILED',
+        message: 'The file couldn\u2019t be saved.',
+      );
+      final printed = <String>[];
+      final root = await runZoned(
+        () => openV2Root(platform: TargetPlatform.iOS),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+      expect(root, p.join(temp.path, 'support', 'flutter_edge_ai'));
+      expect(printed, [
+        allOf(contains('WARNING'), contains('couldn\u2019t be saved')),
+      ]);
+    },
+  );
 
+  test('excludeFromBackup says the platform\'s error text when the flag '
+      'fails', () async {
+    answer = (_) => throw PlatformException(
+      code: 'BACKUP_FLAG_FAILED',
+      message: 'no such directory',
+    );
     await expectLater(
-      openV2Root(platform: host),
+      excludeFromBackup(temp.path, platform: TargetPlatform.iOS),
       throwsA(
         isA<ModelStorageException>()
             .having((e) => e.operation, 'operation', 'v2BackupFlag')
-            .having((e) => e.message, 'message', contains('backup')),
+            .having((e) => e.message, 'message', contains('no such directory')),
       ),
     );
   });

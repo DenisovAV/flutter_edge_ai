@@ -381,22 +381,15 @@ void main() {
       expect(File(finalOf(embedder, 'emb__t.model')).existsSync(), isTrue);
     });
 
-    test('when the backup flag fails: nothing is renamed, and the finished '
-        'parts stay for the next install', () async {
+    test('when the backup flag fails: the install refuses before it '
+        'transfers anything, and nothing is published (D3)', () async {
       flagFails = true;
       await expectLater(installer.install(embedder), throwsStateError);
+      expect(fetch.parts, isEmpty);
       expect(await manifestOf(embedder), isNull);
-      expect(filesUnder(dirOf(embedder))..sort(), [
-        'emb.tflite.part',
-        'emb__t.model.part',
-      ]);
-      expect(installer.installingDigests, {
-        embedder.digest,
-      }, reason: 'the recovery at start does not sweep parts kept for reuse');
       flagFails = false;
-      fetch.parts.clear();
       await installer.install(embedder);
-      expect(fetch.parts, isEmpty, reason: 'both parts reused');
+      expect(await manifestOf(embedder), isNotNull);
     });
 
     test('when a repair\'s manifest write fails, the file it renamed over '
@@ -738,6 +731,15 @@ void main() {
 
     fetch.onFetch = null;
     expect((await installer.install(embedder)).rev, 2);
+  });
+
+  test('the installation directory is flagged right after it is created, '
+      'before any file is written into it, and only it (D3)', () async {
+    final flaggedAtFetch = <List<String>>[];
+    fetch.onFetch = (_) => flaggedAtFetch.add([...flagged]);
+    await installer.install(embedder);
+    expect(flaggedAtFetch.first, [dirOf(embedder)]);
+    expect(flagged, [dirOf(embedder)], reason: 'no file, no second flag');
   });
 
   test('a directory member lands under its own subdirectory', () async {

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show ModelStorageException;
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -40,9 +41,9 @@ const MethodChannel _channel = MethodChannel('flutter_gemma_bundled');
 /// - Linux: `<application support>/flutter_edge_ai`;
 /// - Windows: `<Local AppData>\flutter_edge_ai.v2\<company|_>\<product>`.
 ///
-/// Throws [ModelStorageException]: operation `v2Root` when the directory
-/// cannot be found or created, `v2BackupFlag` when it was created but could
-/// not be excluded from backup.
+/// Throws [ModelStorageException] (operation `v2Root`) when the directory
+/// cannot be found or created. A root that cannot be excluded from backup
+/// is said in release builds and opened (D3).
 ///
 /// [platform] is the operating system the process runs on (as core's 2.8
 /// storage reads it), not the debug target platform; tests pass one.
@@ -72,7 +73,16 @@ Future<String> openV2Root({@visibleForTesting TargetPlatform? platform}) async {
       'v2Root',
     );
   }
-  await excludeFromBackup(root, platform: host);
+  // D3: no read depends on the root's flag; each installation's directory
+  // is flagged before anything is written into it.
+  try {
+    await excludeFromBackup(root, platform: host);
+  } on ModelStorageException catch (e) {
+    warnInRelease(
+      'Install storage: ${e.message}; each model is excluded '
+      'from backup by its own directory.',
+    );
+  }
   return root;
 }
 
@@ -86,12 +96,12 @@ TargetPlatform hostPlatform() {
 }
 
 /// Flags [directory] as excluded from backup on iOS (iCloud and Finder
-/// backups), what it holds included, files renamed into it later too; core
+/// backups), what it holds included, files renamed into it later too (the
+/// flag is on the directory: a file loses its own when replaced, D3); core
 /// flags the root and each installation's directory. Elsewhere it does
-/// nothing:
-/// Android's no_backup is never backed up, and on macOS core's storage is
-/// not flagged, as in 2.8. Throws [ModelStorageException] with operation
-/// `v2BackupFlag`.
+/// nothing: Android's no_backup is never backed up, and on macOS core's
+/// storage is not flagged, as in 2.8. Throws [ModelStorageException] with
+/// operation `v2BackupFlag` and the platform's error text.
 Future<void> excludeFromBackup(
   String directory, {
   @visibleForTesting TargetPlatform? platform,

@@ -259,6 +259,8 @@ predate the scheme and stay as uploaded.
 
 The release commit drops `-dev` from `shimVersion`, sets the hook's
 `_bundleVersion` to the same version and empties its `_checksums` (`{}`).
+A replacement of a tag's assets (step 3) keeps the published pins instead:
+they name the bytes builds get until the upload.
 
 1. Run `any-native.yml` on the release commit. `release-layout` passes (with
    no pins it only notes them) and uploads `any-shim-release-layout`: all
@@ -269,9 +271,9 @@ The release commit drops `-dev` from `shimVersion`, sets the hook's
    upload that run's artifact, not a later rebuild.
    To replace a tag's assets (step 3), the hook still pins the old bytes
    under the same version, so `release-layout` fails and uploads nothing:
-   take that run's seven `any-shim-<target>` artifacts, run
-   `release.py manifest <dir> <version>`, and pin from the checksums it
-   writes.
+   take that run's seven `any-shim-<target>` artifacts, copy their archives
+   into one directory, run `release.py manifest <dir> <version>`, and pin
+   from the checksums it writes.
 2. Regenerate `THIRD_PARTY_NOTICES.md` when `go.sum` changed (the
    modules `go list -deps -tags nographviz` reports for the seven targets,
    with their license texts).
@@ -290,11 +292,18 @@ The release commit drops `-dev` from `shimVersion`, sets the hook's
 4. Download the assets back into an empty directory, `release.py verify
    <dir> <version>` (it also checks that `shim.go` says
    `shimVersion = <version>`, so a `-dev` build is never released, and that
-   `abiVersion` equals the header's), then
-   `release.py verify <dir> <version> --hook ../../hook/build.dart` with the
-   pin commit checked out. Push the pin commit only now: before the upload
-   the hook would find other bytes under the tag.
-5. The next commit sets `shimVersion` to the next letter with `-dev`
-   (`0.8.3-a-dev`) and leaves the hook as pinned. CI then checks the `-dev`
-   tree's layout instead of comparing every rebuild with the published bytes,
-   which a runner image update would change.
+   `abiVersion` equals the header's, so a release is verified from its
+   release commit, not from a later `-dev` tree), then `release.py verify
+   <dir> <version> --hook <the pin commit's hook/build.dart>`. Push the pin
+   commit right after: from the upload until then, builds of the branch
+   fail the checksum. Its `release-layout` run, which rebuilds every target
+   and compares the pins, is the evidence the bytes come from the source.
+5. While the release's change is in review, keep `shimVersion` as released:
+   a Go change after the pins needs the next letter, never the same tag,
+   and `release-layout` catches one. The last commit before the merge sets
+   `shimVersion` to the next letter with `-dev` (`0.8.3-a-dev`) and leaves
+   the hook as pinned; CI then checks the `-dev` tree's layout instead of
+   comparing every rebuild with the published bytes. A `release-layout`
+   that fails only because the macOS or Windows runner image changed (the
+   pins no longer match a rebuild of unchanged sources) is not a release
+   defect: it is the time for that `-dev` commit.

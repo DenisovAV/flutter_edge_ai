@@ -103,7 +103,10 @@ func TestMDNSProbeOnHost(t *testing.T) {
 		want = sdkp2p.PossibilityNoInterfaces
 	}
 	if got := mdnsProbe(context.Background(), 0); got != want {
-		e, _ := mdnsDiscoveryInfo()["driverError"].(string)
+		// The probe's own error, not driverError, which another session of
+		// this process may have written meanwhile.
+		_, perr := mdns.Probe(mdnsIO.table, mdnsIO.group, mdnsIO.ephemeral)
+		e := fmt.Sprint(perr)
 		if multicastBlockedOnCI(want, got, e) {
 			t.Skipf("probe %v (%s): multicast does not work on this CI runner; skipped unless ANY_REQUIRE_LAN is set", got, e)
 		}
@@ -115,10 +118,10 @@ func TestMDNSProbeOnHost(t *testing.T) {
 // join or send on none, on a CI runner that does not require LAN (a VM's
 // en0 with no multicast): skipped there, as requireLANPeer does. Anywhere
 // else, or for any other failure (a socket that does not open), it fails.
-func multicastBlockedOnCI(want, got sdkp2p.Possibility, driverError string) bool {
+func multicastBlockedOnCI(want, got sdkp2p.Possibility, probeErr string) bool {
 	return os.Getenv("CI") != "" && !requireLAN() &&
 		want == sdkp2p.PossibilityPossible && got == sdkp2p.PossibilityUnknown &&
-		(strings.Contains(driverError, "join ") || strings.Contains(driverError, "send on "))
+		(strings.Contains(probeErr, "join ") || strings.Contains(probeErr, "send on "))
 }
 
 // The skip of TestMDNSProbeOnHost is narrow: only on CI without

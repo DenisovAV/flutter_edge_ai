@@ -1,15 +1,16 @@
-flutter_edge_ai (patch_c_api.sh section 33, part 2): text LoRA sessions, a
-backport of LiteRT-LM PR #2508 (leehack, "Support text LoRA sessions through
-ResourceManager", head f51fe329, Apache-2.0) onto v0.20.0 plus upstream
-4d4fd6e5 (part 1, patches/litert_lm_zero_lora_buffers_4d4fd6e5.patch).
+flutter_edge_ai (patch_c_api.sh section 33): text LoRA sessions, a backport
+of LiteRT-LM PR #2508 (leehack, "Support text LoRA sessions through
+ResourceManager", head f51fe329, Apache-2.0) onto LiteRT-LM main 20a7fbbf
+(0.21.0-dev.20261205). Up to native-v0.20.1-a a part 1 backported upstream
+4d4fd6e5 (zero LoRA buffers); 20a7fbbf contains it, so this is the only part.
 
-Public source, v0.20.0 and main (59977885): ResourceManager::
-CreateContextHandler builds the ModelAssets of a not yet loaded text LoRA and
-returns InvalidArgumentError("Lora is not supported."); the LLM executor has no
-LoadLoRA/UseLoRA. Upstream 4d4fd6e5 (main, after the v0.20.0 fork) binds zero
-LoRA buffers in RunSignature behind `bool bound_active_lora = false;`, under the
-comment "Tracks whether the internal-only LoRA manager bound an active adapter
-so OSS builds (where the block below is stripped) still bind zero buffers."
+Public source at 20a7fbbf: ResourceManager::CreateContextHandler builds the
+ModelAssets of a not yet loaded text LoRA and returns
+InvalidArgumentError("Lora is not supported."); the LLM executor has no
+LoadLoRA/UseLoRA. Upstream 4d4fd6e5 binds zero LoRA buffers in RunSignature
+behind `bool bound_active_lora = false;`, under the comment "Tracks whether
+the internal-only LoRA manager bound an active adapter so OSS builds (where
+the block below is stripped) still bind zero buffers."
 
 From #2508: LoadLoRA/UseLoRA on LlmExecutorBase, implemented on the
 compiled-model executor through LoraManager; forwarding in LockedLlmExecutor;

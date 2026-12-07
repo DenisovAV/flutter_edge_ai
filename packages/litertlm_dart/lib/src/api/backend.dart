@@ -28,7 +28,13 @@ sealed class Backend {
   /// that vendor's dispatch libraries, and only that vendor's (LiteRT loads
   /// the first dispatch it finds there); null looks where the build puts
   /// them on Linux and Windows: beside an app's executable, among a plain
-  /// Dart program's code assets.
+  /// Dart program's code assets. On macOS (Apple Core AI, experimental,
+  /// macOS 27) null stages the app's own dispatch.
+  ///
+  /// NVIDIA TensorRT-RTX (Linux x64, Windows x64) is the one vendor that
+  /// takes a generic bundle, compiled on the device; it does not accept a
+  /// [dispatchDir], and this pre-release does not build its stack. One
+  /// process uses one NPU vendor.
   ///
   /// On Android the libraries are inside the APK: an app's
   /// `nativeLibraryDir` holds them only with `extractNativeLibs="true"`, and

@@ -1612,6 +1612,18 @@ class FlutterEdgeAi {
     final deletesFiles = copy != null && !sharedByAnother;
 
     Future<void> delete() async {
+      // The name installed again from another source while the models
+      // closed is another model, which this uninstall leaves.
+      final recorded = await repository.loadModel(modelId);
+      if (recorded != null &&
+          !sameModelSource(recorded.source, modelInfo.source)) {
+        throw StateError(
+          '$modelId was installed again from another source while the '
+          'uninstall closed its model, so nothing was uninstalled. Call '
+          'FlutterEdgeAi.uninstallModel again to remove the model installed '
+          'now.',
+        );
+      }
       // Again, after the closes, which can wait up to 60 seconds each: a
       // record sharing the copy may have been installed meanwhile, and a
       // model that reads it made active.

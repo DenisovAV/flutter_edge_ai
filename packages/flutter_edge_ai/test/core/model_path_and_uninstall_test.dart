@@ -754,6 +754,92 @@ void main() {
       expect(recognizer.closeCalls, 1, reason: 'its copy was deleted');
     });
 
+    test('a model installed from another source under the name while the '
+        'inference model closes is not uninstalled (Codex #941 P1)', () async {
+      final plugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      final closing = Completer<void>();
+      final release = Completer<void>();
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([
+          _Engine(
+            onClose: () {
+              if (!closing.isCompleted) closing.complete();
+              return release.future;
+            },
+          ),
+        ]);
+      addTearDown(EngineRegistry.instance.reset);
+      final copy = await downloaded('m.task');
+      await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+
+      final uninstall = FlutterEdgeAi.uninstallModel(
+        'm.task',
+      ).then<Object?>((_) => null, onError: (Object e) => e);
+      await closing.future;
+      // Meanwhile: the name installed again from another source, and made
+      // active.
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromNetwork('https://b.example/m/m.task').install();
+      release.complete();
+      final error = await uninstall;
+
+      expect(error, isA<StateError>());
+      expect(
+        '$error',
+        contains('m.task was installed again from another source'),
+      );
+      expect(copy.existsSync(), isTrue);
+      final record = (await records().loadModel('m.task'))!;
+      expect(
+        (record.source as NetworkSource).url,
+        'https://b.example/m/m.task',
+      );
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+        isNotNull,
+        reason: 'the new model stays active',
+      );
+    });
+
+    test('two uninstalls of one name at once both end without an '
+        'error', () async {
+      final plugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      final closing = Completer<void>();
+      final release = Completer<void>();
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([
+          _Engine(
+            onClose: () {
+              if (!closing.isCompleted) closing.complete();
+              return release.future;
+            },
+          ),
+        ]);
+      addTearDown(EngineRegistry.instance.reset);
+      final copy = await downloaded('m.task');
+      await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+
+      final first = FlutterEdgeAi.uninstallModel('m.task');
+      await closing.future;
+      final second = FlutterEdgeAi.uninstallModel('m.task');
+      release.complete();
+      await first;
+      await second;
+
+      expect(copy.existsSync(), isFalse);
+      expect(await records().isInstalled('m.task'), isFalse);
+    });
+
     test('an uninstall a foreign record refuses leaves the model built from '
         'the file open', () async {
       // Panel on #910: the refusal comes before the cached model is closed

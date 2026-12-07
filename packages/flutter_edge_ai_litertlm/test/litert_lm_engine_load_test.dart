@@ -732,6 +732,7 @@ void main() {
         dir: '/fake/npu/qualcomm',
         useHwMasking: true,
         stagesWeightBanks: false,
+        executorFlags: npuExecutorFlags,
       ));
       await stamped.close();
 
@@ -781,6 +782,7 @@ void main() {
           dir: '/fake/npu/googleTensor',
           useHwMasking: true,
           stagesWeightBanks: false,
+          executorFlags: npuExecutorFlags,
         ));
       }
     },
@@ -818,6 +820,7 @@ void main() {
         dir: '/fake/npu/mediatek',
         useHwMasking: true,
         stagesWeightBanks: false,
+        executorFlags: npuExecutorFlags,
       ));
     },
   );
@@ -890,6 +893,7 @@ void main() {
         dir: '/fake/npu/intel',
         useHwMasking: expected,
         stagesWeightBanks: true,
+        executorFlags: npuExecutorFlags,
       ), reason: name);
       expect(
         printed.any((line) => line.contains('wrong past ~2,048 tokens')),
@@ -913,6 +917,7 @@ void main() {
       dir: '/fake/npu/intel',
       useHwMasking: false,
       stagesWeightBanks: true,
+      executorFlags: npuExecutorFlags,
     ));
     await model.close();
 

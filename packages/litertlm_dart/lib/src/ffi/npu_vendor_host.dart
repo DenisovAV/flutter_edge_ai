@@ -304,12 +304,13 @@ String npuNoGenericCompilerReason(String abi) {
 /// prepared, what to set `use_hw_masking_for_npu` to ([npuHwMasking]; null
 /// leaves LiteRT-LM's resolution: the bundle's NPU executor metadata, else
 /// off), and whether the load's weight banks are to be claimed
-/// ([npuStagesWeightBanks]). The other three NPU executor flags are set to
-/// [npuExecutorFlags] on every NPU load.
+/// ([npuStagesWeightBanks]), and the other three NPU executor flags
+/// ([npuExecutorFlagsFor]; null leaves LiteRT-LM's resolution).
 typedef NpuDispatch = ({
   String dir,
   bool? useHwMasking,
   bool stagesWeightBanks,
+  ({bool neonGreedySampling, bool hwCacheUpdate, bool hwPle})? executorFlags,
 });
 
 /// The NPU executor flags other than the mask, as every NPU load had them up
@@ -320,6 +321,21 @@ typedef NpuDispatch = ({
 /// vendor (0.20 migration decision D5).
 const ({bool neonGreedySampling, bool hwCacheUpdate, bool hwPle})
 npuExecutorFlags = (neonGreedySampling: true, hwCacheUpdate: true, hwPle: true);
+
+/// The NPU executor flags an LLM load on [vendor] sets: [npuExecutorFlags]
+/// for the vendors that ran with them up to v0.19.1 (Qualcomm, Google Tensor,
+/// MediaTek, Intel); null for Apple Core AI and NVIDIA TensorRT-RTX, which
+/// never ran with them, so LiteRT-LM's own resolution applies (the bundle's
+/// NPU executor metadata, else off; the one Core AI run, 2026-12-07, set
+/// nothing).
+({bool neonGreedySampling, bool hwCacheUpdate, bool hwPle})?
+npuExecutorFlagsFor(NpuStack vendor) => switch (vendor) {
+  NpuStack.qualcomm ||
+  NpuStack.googleTensor ||
+  NpuStack.mediatek ||
+  NpuStack.intel => npuExecutorFlags,
+  NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx => null,
+};
 
 /// What an LLM engine on [vendor]'s NPU sets `use_hw_masking_for_npu` to for
 /// the bundle at [path] ([bundle]: null when the file could not be read).

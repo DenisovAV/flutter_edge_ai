@@ -156,6 +156,8 @@ export 'src/ffi/npu_vendor_host.dart'
         debugIntelBrokenNpuMaskAux,
         executableDirOf,
         intelBrokenNpuMaskAux,
+        npuExecutorFlags,
+        npuExecutorFlagsFor,
         npuHwMasking,
         npuStackOf,
         npuStagesWeightBanks,

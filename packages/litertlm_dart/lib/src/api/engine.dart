@@ -682,6 +682,7 @@ final class Engine {
                 broken: brokenNpuMaskAuxInUse,
               ),
               stagesWeightBanks: npuStagesWeightBanks(vendor),
+              executorFlags: npuExecutorFlagsFor(vendor),
             ),
             null => throw StateError('an NPU load without an NPU vendor'),
           };

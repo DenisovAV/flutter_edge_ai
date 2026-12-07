@@ -199,33 +199,14 @@ SDK = "github.com/anyproto/any-sync-sdk"
 REPORTED_MODULES = (SDK, "github.com/anyproto/any-sync", "github.com/anyproto/any-store/v2")
 
 
-def go_mod_sdk():
-    """The any-sync-sdk release go.mod requires, as (version, None), or
-    (None, problem): the version names it, so go.mod has no replace at all
-    (any module's would build another source under these names) and one
-    plain vX.Y.Z requirement of the SDK. Comments are not read; abi_test.go
-    applies the same rules."""
+def go_mod_directives():
+    """go.mod read once: its lines with comments stripped, and every module
+    its require directives (single-line or block; `require` and the path
+    separated by any space) name, with each version given. Other directives
+    (exclude, retract, ...) are not read."""
     code = [l.split("//", 1)[0] for l in open(os.path.join(HERE, "go.mod")).read().splitlines()]
-    replaces = [l.strip() for l in code if re.match(r"\s*replace\b", l) or "=>" in l]
-    if replaces:
-        return None, f"go.mod has a replace: {replaces}"
-    lines = [l for l in code if re.search(r"(^|\s)github\.com/anyproto/any-sync-sdk(\s|$)", l)]
-    found = [re.fullmatch(r"\s*(?:require\s+)?github\.com/anyproto/any-sync-sdk v(\d+\.\d+\.\d+)\s*", l) for l in lines]
-    if len(lines) != 1 or not found[0]:
-        return None, f"go.mod's any-sync-sdk requirement is not one plain vX.Y.Z release: {[l.strip() for l in lines]}"
-    return found[0].group(1), None
-
-
-def go_mod_requires():
-    """The version go.mod's require directives give each reported module, as
-    (versions, None), or ({}, problem) when one is missing or required twice
-    (or go.mod has a problem go_mod_sdk reports). Other directives (exclude,
-    retract, ...) are not read; abi_test.go applies the same rules."""
-    if go_mod_sdk()[1]:
-        return {}, None
-    found, block = {}, False
-    for l in open(os.path.join(HERE, "go.mod")).read().splitlines():
-        l = l.split("//", 1)[0].strip()
+    required, block = {}, False
+    for l in (c.strip() for c in code):
         if block:
             if l == ")":
                 block = False
@@ -234,17 +215,45 @@ def go_mod_requires():
         elif re.fullmatch(r"require\s*\(", l):
             block = True
             continue
-        elif l.startswith("require "):
-            req = l[len("require "):].strip()
+        elif re.match(r"require\s", l):
+            req = l[len("require"):].strip()
         else:
             continue
         r = re.fullmatch(r"(\S+)\s+(v\S+)", req)
-        if r and r.group(1) in REPORTED_MODULES:
-            found.setdefault(r.group(1), []).append(r.group(2))
-    bad = [m for m in REPORTED_MODULES if len(found.get(m, [])) != 1]
+        if r:
+            required.setdefault(r.group(1), []).append(r.group(2))
+    return code, required
+
+
+def go_mod_sdk():
+    """The any-sync-sdk release go.mod requires, as (version, None), or
+    (None, problem): the version names it, so go.mod has no replace at all
+    (any module's would build another source under these names) and its
+    require directives give the SDK once, as a plain vX.Y.Z. abi_test.go
+    applies the same rules."""
+    code, required = go_mod_directives()
+    replaces = [l.strip() for l in code if re.match(r"\s*replace\b", l) or "=>" in l]
+    if replaces:
+        return None, f"go.mod has a replace: {replaces}"
+    given = required.get(SDK, [])
+    plain = len(given) == 1 and re.fullmatch(r"v(\d+\.\d+\.\d+)", given[0])
+    if not plain:
+        return None, f"go.mod's any-sync-sdk requirement is not one plain vX.Y.Z release: {given}"
+    return plain.group(1), None
+
+
+def go_mod_requires():
+    """The version go.mod's require directives give each reported module, as
+    (versions, None); ({}, problem) when one is missing or required twice;
+    ({}, None) when go_mod_sdk reports a problem (it is reported there, and
+    a caller that checks nothing else must call check_shim_versions)."""
+    if go_mod_sdk()[1]:
+        return {}, None
+    required = go_mod_directives()[1]
+    bad = [m for m in REPORTED_MODULES if len(required.get(m, [])) != 1]
     if bad:
-        return {}, f"go.mod does not require each of {bad} exactly once: {found}"
-    return {m: v[0] for m, v in found.items()}, None
+        return {}, f"go.mod does not require each of {bad} exactly once: { {m: required.get(m) for m in REPORTED_MODULES} }"
+    return {m: required[m][0] for m in REPORTED_MODULES}, None
 
 
 def build_info_problems(lib_bytes, target, want):
@@ -416,6 +425,8 @@ def verify(release_dir, version, hook=None, partial=False, dev=False, require_pi
                                     f"the manifest says ABI {man.get('abi')}, shim {version!r}")
                 elif want and any(modules.get(m) != v for m, v in want.items()):
                     problems.append(f"{target}: the library reports modules {modules}; go.mod requires {want}")
+                elif not want:
+                    print(f"note {target}: its modules were not compared: go.mod has a problem (above)")
                 else:
                     self_checked.append(target)
                     print(f"ok   {target}: the library itself says ABI {said[0]}, shim {said[1]}, any-sync-sdk {sdk_said}")

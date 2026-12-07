@@ -10,6 +10,7 @@ library;
 
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/engine_web.dart';
@@ -59,12 +60,15 @@ JSObject _conversation() => JSObject()
 /// A model over a stub runtime, loaded with both encoders as 0.20.0 places
 /// them (vision on the GPU, audio on the CPU); [options] collects each
 /// conversation's create options.
-LiteRtLmWebInferenceModel _model([List<Object?>? options]) {
+LiteRtLmWebInferenceModel _model([
+  List<Object?>? options,
+  bool encoders = true,
+]) {
   final engine = JSObject()
     ..['settings'] = {
       'backend': 3,
-      'visionBackend': 3,
-      'audioBackend': 2,
+      if (encoders) 'visionBackend': 3,
+      if (encoders) 'audioBackend': 2,
       'mainExecutorSettings': {'maxNumTokens': 4096},
     }.jsify()
     ..['createConversation'] = ((JSAny? o) {
@@ -80,13 +84,13 @@ LiteRtLmWebInferenceModel _model([List<Object?>? options]) {
     createEngine: () => createLiteRtLmWebEngine(
       _Resolver(),
       maxTokens: 1024,
-      supportImage: true,
-      supportAudio: true,
+      supportImage: encoders,
+      supportAudio: encoders,
     ),
     maxTokens: 1024,
     modelType: ModelType.gemma4,
-    supportImage: true,
-    supportAudio: true,
+    supportImage: encoders,
+    supportAudio: encoders,
     onClose: () {},
   );
   addTearDown(model.close);
@@ -153,5 +157,44 @@ void main() {
     expect(chat.runtimeInjectsToolDeclarations, isTrue);
     final preface = (options.single! as Map)['preface'] as Map;
     expect(preface['tools'], hasLength(1));
+  });
+
+  test('a model loaded without its encoders refuses their media in a chat '
+      'opened with supportImage and supportAudio', () async {
+    final model = _model(null, false);
+    final chat = await model.openChat(supportImage: true, supportAudio: true);
+    addTearDown(chat.close);
+    for (final message in [
+      Message.withImage(
+        text: 'look',
+        imageBytes: Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]),
+        isUser: true,
+      ),
+      Message.withAudio(
+        text: 'listen',
+        audioBytes: Uint8List.fromList('RIFF'.codeUnits),
+        isUser: true,
+      ),
+    ]) {
+      await expectLater(chat.addQuery(message), throwsUnsupportedError);
+    }
+    expect(chat.fullHistory, isEmpty);
+  });
+
+  test('and in a legacy createChat opened with them', () async {
+    final model = _model(null, false);
+    // ignore: deprecated_member_use
+    final chat = await model.createChat(supportImage: true);
+    addTearDown(chat.close);
+    await expectLater(
+      chat.addQuery(
+        Message.withImage(
+          text: 'look',
+          imageBytes: Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]),
+          isUser: true,
+        ),
+      ),
+      throwsUnsupportedError,
+    );
   });
 }

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
 import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
@@ -56,5 +58,53 @@ void main() {
     );
     await model.openSession();
     await expectLater(model.openSession(), throwsStateError);
+  });
+
+  group('a model loaded without an encoder', () {
+    FfiInferenceModel textOnly() => ffiModelForClient(
+      ffiClient: _Client(),
+      maxTokens: 1024,
+      modelType: ModelType.gemma4,
+      activeBackend: PreferredBackend.cpu,
+      onClose: () {},
+    );
+    final image = Message.withImage(
+      text: 'look',
+      imageBytes: Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]),
+      isUser: true,
+    );
+    final audio = Message.withAudio(
+      text: 'listen',
+      audioBytes: Uint8List.fromList('RIFF'.codeUnits),
+      isUser: true,
+    );
+
+    test('refuses its media in a chat opened with supportImage and '
+        'supportAudio, before the chat changes', () async {
+      final chat = await textOnly().openChat(
+        supportImage: true,
+        supportAudio: true,
+      );
+      for (final message in [image, audio]) {
+        await expectLater(chat.addQuery(message), throwsUnsupportedError);
+      }
+      expect(chat.fullHistory, isEmpty);
+      await chat.close();
+    });
+
+    test('refuses them in a session opened with enableVisionModality and '
+        'enableAudioModality', () async {
+      final session = await textOnly().openSession(
+        enableVisionModality: true,
+        enableAudioModality: true,
+      );
+      for (final message in [image, audio]) {
+        await expectLater(
+          session.addQueryChunk(message),
+          throwsUnsupportedError,
+        );
+      }
+      await session.close();
+    });
   });
 }

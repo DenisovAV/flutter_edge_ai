@@ -356,8 +356,10 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
         fileType: fileType,
         generationMutex: generationMutex,
         maxOutputTokens: maxOutputTokens,
-        supportImage: enableVisionModality ?? supportImage,
-        supportAudio: enableAudioModality ?? supportAudio,
+        // Only what the engine loaded an encoder for, whatever the
+        // session was opened with.
+        supportImage: (enableVisionModality ?? supportImage) && supportImage,
+        supportAudio: (enableAudioModality ?? supportAudio) && supportAudio,
         multimodalOrder: multimodalOrder,
         // Identity-guarded: a late close of a replaced session must not
         // forget the newer one.
@@ -466,8 +468,10 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
       fileType: fileType,
       generationMutex: generationMutex,
       maxOutputTokens: maxOutputTokens,
-      supportImage: enableVisionModality ?? supportImage,
-      supportAudio: enableAudioModality ?? supportAudio,
+      // Only what the engine loaded an encoder for, whatever the
+      // session was opened with.
+      supportImage: (enableVisionModality ?? supportImage) && supportImage,
+      supportAudio: (enableAudioModality ?? supportAudio) && supportAudio,
       multimodalOrder: multimodalOrder,
       onClose: () => _openSessions.remove(session),
     );
@@ -619,7 +623,8 @@ class LiteRtLmWebSession extends InferenceModelSession
     this.multimodalOrder = const MultimodalOrder(),
   });
 
-  /// This session sends images, audio: its engine loaded that encoder.
+  /// This session sends images, audio: it was opened with them and its
+  /// engine loaded that encoder.
   final bool supportImage;
   final bool supportAudio;
 

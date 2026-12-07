@@ -538,8 +538,10 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
         thinkingTokenBudget: thinkingTokenBudget,
         modelType: modelType,
         fileType: fileType,
-        supportImage: enableVisionModality ?? supportImage,
-        supportAudio: enableAudioModality ?? supportAudio,
+        // Only what the engine loaded an encoder for, whatever the
+        // session was opened with.
+        supportImage: (enableVisionModality ?? supportImage) && supportImage,
+        supportAudio: (enableAudioModality ?? supportAudio) && supportAudio,
         enableThinking: enableThinking,
         maxOutputTokens: maxOutputTokens,
         // Identity-guarded so a late close of a superseded session can't
@@ -662,8 +664,10 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
       thinkingTokenBudget: thinkingTokenBudget,
       modelType: modelType,
       fileType: fileType,
-      supportImage: enableVisionModality ?? supportImage,
-      supportAudio: enableAudioModality ?? supportAudio,
+      // Only what the engine loaded an encoder for, whatever the
+      // session was opened with.
+      supportImage: (enableVisionModality ?? supportImage) && supportImage,
+      supportAudio: (enableAudioModality ?? supportAudio) && supportAudio,
       enableThinking: enableThinking,
       maxOutputTokens: maxOutputTokens,
       userTurnToolChoice: userTurnToolChoice,
@@ -888,6 +892,9 @@ class FfiInferenceModelSession extends InferenceModelSession
 
   final ModelType modelType;
   final ModelFileType fileType;
+
+  /// This session sends images, audio: it was opened with them and its
+  /// engine loaded that encoder.
   final bool supportImage;
   final bool supportAudio;
 

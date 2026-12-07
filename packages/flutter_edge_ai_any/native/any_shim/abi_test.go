@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -41,6 +42,18 @@ func TestVersionInfoNamesAbiAndTag(t *testing.T) {
 	}
 	if !regexp.MustCompile(`^\d+\.\d+\.\d+(-[a-z])?(-dev)?$`).MatchString(shimVersion) {
 		t.Fatalf("shimVersion %q is not <sdk version>[-<letter>][-dev]", shimVersion)
+	}
+	// The version names the SDK the library is built on (go.mod).
+	mod, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^\s*github\.com/anyproto/any-sync-sdk v(\d+\.\d+\.\d+)\s*$`).FindSubmatch(mod)
+	if m == nil {
+		t.Fatal("go.mod requires no github.com/anyproto/any-sync-sdk version")
+	}
+	if sdk := string(m[1]); shimVersion != sdk && !strings.HasPrefix(shimVersion, sdk+"-") {
+		t.Fatalf("shimVersion %q is not built on any-sync-sdk v%s (go.mod): it starts with the SDK version", shimVersion, sdk)
 	}
 }
 

@@ -277,32 +277,76 @@ void main() {
     expect(fetch.parts, hasLength(1));
   });
 
-  test('a second install of an installation that is being installed is '
-      'refused at its plan, and runs once the first has ended', () async {
-    final hold = Completer<void>();
-    fetch.onFetch = (_) => fetch.waitFor = hold.future;
-    final first = installer.install(embedder);
-    await pumpEventQueue();
-    expect(fetch.parts, hasLength(1), reason: 'the first one transfers');
+  group('a second install of an installation that is being installed', () {
+    late Completer<void> hold;
+    late Future<InstallationManifest> first;
 
-    await expectLater(
-      installer.install(embedder),
-      throwsA(
-        isA<StateError>().having(
-          (e) => e.message,
-          'message',
-          contains('emb is being installed already'),
+    setUp(() async {
+      hold = Completer<void>();
+      fetch.onFetch = (_) => fetch.waitFor = hold.future;
+      first = installer.install(embedder);
+      await pumpEventQueue();
+      expect(fetch.parts, hasLength(1), reason: 'the first one transfers');
+      fetch.onFetch = null;
+    });
+
+    test('joins it: it transfers nothing, gets 100 per file once the first '
+        'is published, and ends with its manifest', () async {
+      final progress = <String>[];
+      var ended = false;
+      final second = installer.install(
+        embedder,
+        progress: [
+          (p) => progress.add('model $p'),
+          (p) => progress.add('tok $p'),
+        ],
+      )..then((_) => ended = true);
+      await pumpEventQueue();
+      expect(ended, isFalse);
+      expect(progress, isEmpty);
+
+      hold.complete();
+      final manifest = await second;
+      expect(manifest.encode(), (await first).encode());
+      expect(fetch.parts, hasLength(2), reason: 'each file once');
+      expect(progress, ['model 100', 'tok 100']);
+    });
+
+    test('ends with the first one\'s error', () async {
+      fetch.failing = 'https://example.com/t.model';
+      final second = installer.install(embedder);
+      hold.complete();
+      await expectLater(first, throwsA(isA<HttpException>()));
+      await expectLater(second, throwsA(isA<HttpException>()));
+    });
+
+    test('its cancel stops only its own wait', () async {
+      final token = CancelToken();
+      final second = installer.install(embedder, cancelToken: token);
+      token.cancel();
+      await expectLater(second, throwsA(isA<DownloadCancelledException>()));
+      hold.complete();
+      expect((await first).rev, 1);
+    });
+
+    test('its expected sizes are checked against what was published, which '
+        'stays', () async {
+      final second = installer.install(
+        embedder,
+        expectedSizes: {'emb__t.model': 301},
+      );
+      hold.complete();
+      await expectLater(
+        second,
+        throwsA(
+          isA<ModelValidationException>()
+              .having((e) => e.actualSize, 'actualSize', 300)
+              .having((e) => e.expectedSize, 'expectedSize', 301),
         ),
-      ),
-    );
-    expect(fetch.parts, hasLength(1), reason: 'the second transfers nothing');
-
-    fetch.onFetch = null;
-    hold.complete();
-    await first;
-    fetch.parts.clear();
-    expect((await installer.install(embedder)).rev, 1);
-    expect(fetch.parts, isEmpty, reason: 'installed intact by the first');
+      );
+      expect(await manifestOf(embedder), isNotNull);
+      expect(File(finalOf(embedder, 'emb__t.model')).existsSync(), isTrue);
+    });
   });
 
   test('a failed install lets the next one of it run', () async {

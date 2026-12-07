@@ -15,9 +15,10 @@
 /// (its parts, and the files it renamed); what an earlier install published
 /// stays. A process death leaves only bytes no manifest names, which the
 /// sweep at the next start deletes (7.3). A second install of an
-/// installation that is being installed is refused at its plan.
+/// installation that is being installed joins the first at its plan.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
@@ -72,9 +73,9 @@ final class V2Install {
   final PartFetch _fetch;
   final DateTime Function() _now;
 
-  /// The installations being installed: a second install of one of them
-  /// is refused at its plan, a lane step, until the first has ended.
-  final _installing = <String>{};
+  /// The installs between their plan and their end, by installation id:
+  /// another install of one of them joins it at its plan, a lane step.
+  final _inFlight = <String, Completer<InstallationManifest>>{};
 
   /// The directory of [draft]'s installation.
   String directoryOf(InstallationDraft draft) =>
@@ -96,6 +97,13 @@ final class V2Install {
   /// size, [StateError] when a skipped file was removed while this install
   /// ran (installing again transfers it), and what the transfer or the
   /// store throws. Nothing this attempt wrote is left then.
+  ///
+  /// An install of an installation that another install is transferring
+  /// joins it: it ends as that one ends, its [progress] callbacks get 100
+  /// once it is published, its [cancelToken] stops only its own wait, and
+  /// its [expectedSizes] are checked against the published files
+  /// ([ModelValidationException], nothing deleted: the files are the
+  /// published installation's).
   Future<InstallationManifest> install(
     InstallationDraft draft, {
     Map<String, int> expectedSizes = const {},
@@ -106,18 +114,64 @@ final class V2Install {
     final plan = await _lane.run(
       () => _plan(draft, expectedSizes: expectedSizes, active: active),
     );
+    if (plan.joined case final first?) {
+      return _join(
+        first,
+        expectedSizes: expectedSizes,
+        cancelToken: cancelToken,
+        progress: progress,
+      );
+    }
     if (plan.toWrite.isEmpty) return plan.previous!;
+    final ended = _inFlight[draft.installationId]!;
     try {
-      return await _transferAndPublish(
+      final manifest = await _transferAndPublish(
         draft,
         plan,
         expectedSizes: expectedSizes,
         cancelToken: cancelToken,
         progress: progress,
       );
+      ended.complete(manifest);
+      return manifest;
+    } catch (error, stackTrace) {
+      ended.completeError(error, stackTrace);
+      rethrow;
     } finally {
-      _installing.remove(draft.installationId);
+      _inFlight.remove(draft.installationId);
     }
+  }
+
+  Future<InstallationManifest> _join(
+    Future<InstallationManifest> first, {
+    required Map<String, int> expectedSizes,
+    required CancelToken? cancelToken,
+    required List<void Function(int percent)?> progress,
+  }) async {
+    final manifest = cancelToken == null
+        ? await first
+        : await Future.any([
+            first,
+            cancelToken.whenCancelled.then<InstallationManifest>((_) {
+              cancelToken.throwIfCancelled();
+              throw StateError('cancelled');
+            }),
+          ]);
+    for (final file in manifest.files) {
+      final want = expectedSizes[file.path];
+      if (want != null && want != file.sizeBytes) {
+        throw ModelValidationException.mismatch(
+          '${file.path} is ${file.sizeBytes} bytes, $want expected. It was '
+          'installed by another install of it, which this one waited for.',
+          actualSize: file.sizeBytes,
+          expectedSize: want,
+        );
+      }
+    }
+    for (final onProgress in progress) {
+      onProgress?.call(100);
+    }
+    return manifest;
   }
 
   Future<InstallationManifest> _transferAndPublish(
@@ -171,11 +225,8 @@ final class V2Install {
     required Map<String, int> expectedSizes,
     required List<ModelSpec> active,
   }) async {
-    if (_installing.contains(draft.installationId)) {
-      throw StateError(
-        '${draft.displayName} is being installed already; wait for that '
-        'install to end, then install it again if it failed.',
-      );
+    if (_inFlight[draft.installationId] case final first?) {
+      return _Plan.joining(first.future);
     }
     final stored = await _manifests.read(draft.installationId);
     final previous = stored is OwnManifest ? stored.manifest : null;
@@ -211,7 +262,9 @@ final class V2Install {
         p.dirname(finalPathOf(draft, file)),
       ).create(recursive: true);
     }
-    _installing.add(draft.installationId);
+    // Its error reaches each joiner; with none, it is the install's own.
+    _inFlight[draft.installationId] = Completer<InstallationManifest>()
+      ..future.ignore();
     return _Plan(previous, toWrite);
   }
 
@@ -271,7 +324,14 @@ final class V2Install {
 }
 
 final class _Plan {
-  _Plan(this.previous, this.toWrite);
+  _Plan(this.previous, this.toWrite) : joined = null;
+
+  _Plan.joining(Future<InstallationManifest> this.joined)
+    : previous = null,
+      toWrite = const [];
+
+  /// The install of the same installation this one joins.
+  final Future<InstallationManifest>? joined;
 
   /// The stored manifest of the installation, if any.
   final InstallationManifest? previous;

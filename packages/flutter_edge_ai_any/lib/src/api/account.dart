@@ -1086,7 +1086,7 @@ final class AnySyncAccount {
     _state = AnySyncAccountState.suspended;
     _epoch++;
     final failure = await _closeNative(
-      waitLoadsMs: defaultTargetPlatform == TargetPlatform.android ? 0 : 25000,
+      waitLoadsMs: (debugAnyHostIsAndroid ?? hostIsAndroid) ? 0 : 25000,
     );
     // Suspended either way; a failed native close is not hidden (D3-2).
     if (failure != null) _throwClose('suspend', failure);

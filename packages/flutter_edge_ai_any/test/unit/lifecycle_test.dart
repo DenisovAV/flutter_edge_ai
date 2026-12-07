@@ -1,7 +1,7 @@
 // Account lifecycle and readiness (design §1 exceptions, §2.1 gate, §4).
 import 'dart:async';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
 import 'package:flutter_edge_ai_any/src/native/any_native.dart';
 import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
@@ -81,23 +81,22 @@ void main() {
     );
   });
 
-  for (final (platform, wait) in [
-    (TargetPlatform.android, 0),
-    (TargetPlatform.iOS, 25000),
-    (TargetPlatform.macOS, 25000),
-  ]) {
-    test('suspend on ${platform.name} gives space loads in flight '
-        '$wait ms', () async {
-      debugDefaultTargetPlatformOverride = platform;
-      try {
-        final a = await w.open('a');
-        expect(await a.suspend(), AnySyncAccountState.suspended);
-        expect(w.runtimeOf('a').sdkImpl.lastCloseWaitLoadsMs, wait);
-        await a.close();
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-      }
-    });
+  for (final (android, wait) in [(true, 0), (false, 25000)]) {
+    test(
+      'suspend ${android ? 'on' : 'off'} Android gives space loads in flight '
+      '$wait ms',
+      () async {
+        debugAnyHostIsAndroid = android;
+        try {
+          final a = await w.open('a');
+          expect(await a.suspend(), AnySyncAccountState.suspended);
+          expect(w.runtimeOf('a').sdkImpl.lastCloseWaitLoadsMs, wait);
+          await a.close();
+        } finally {
+          debugAnyHostIsAndroid = null;
+        }
+      },
+    );
   }
 
   test('suspend: the SDK is closed, local search goes on; resume', () async {
@@ -247,7 +246,7 @@ void main() {
   test('a suspend during resume\'s loads starts its close at once; the '
       'suspended account then watches nothing (iOS: the close waits for '
       'the load natively)', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    debugAnyHostIsAndroid = false;
     try {
       final t = await suspendedLoading();
       final resumed = t.a.resume();
@@ -265,13 +264,13 @@ void main() {
       await t.i.dispose();
       await t.a.close();
     } finally {
-      debugDefaultTargetPlatformOverride = null;
+      debugAnyHostIsAndroid = null;
     }
   });
 
   test('on Android a suspend during resume\'s loads ends them: it '
       'completes while the load never does', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    debugAnyHostIsAndroid = true;
     try {
       final t = await suspendedLoading();
       final resumed = t.a.resume();
@@ -288,7 +287,7 @@ void main() {
       await t.i.dispose();
       await t.a.close();
     } finally {
-      debugDefaultTargetPlatformOverride = null;
+      debugAnyHostIsAndroid = null;
     }
   });
 

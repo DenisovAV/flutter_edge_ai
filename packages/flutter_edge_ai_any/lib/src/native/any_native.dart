@@ -317,6 +317,10 @@ final Map<String, int> debugAccountClockSkewMs = {};
 /// Not exported from the barrel.
 AnyNative? debugAnyNativeOverride;
 
+/// Test seam: when set, the platform a suspend decides its load wait by
+/// (true: Android) instead of the host's. Not exported.
+bool? debugAnyHostIsAndroid;
+
 /// Test seam: the first delay before AnySyncLifecycle retries a failed
 /// resume (doubling to 60 s). Not exported.
 Duration debugLifecycleRetryBase = const Duration(seconds: 1);

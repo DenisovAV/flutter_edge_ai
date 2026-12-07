@@ -1,6 +1,9 @@
 // The few file-system facts the provider needs, on dart:io.
 import 'dart:io';
 
+/// Whether this process runs on Android.
+bool get hostIsAndroid => Platform.isAndroid;
+
 /// [path] made absolute, without `.`/`..` segments.
 String absolutePath(String path) {
   final p = File(path).absolute.uri.normalizePath().toFilePath();

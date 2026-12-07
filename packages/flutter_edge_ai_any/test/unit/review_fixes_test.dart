@@ -2,8 +2,8 @@
 // test or more each, on the fake. D1's rule is also in scenarios.dart with
 // a mutation check; D10 is in lifecycle_test.dart (compact).
 import 'dart:convert';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
 import 'package:flutter_edge_ai_any/src/logic/formats.dart';
 import 'package:flutter_edge_ai_any/src/native/any_native.dart';
@@ -332,7 +332,7 @@ void main() {
 
   test('D9 suspend lets space loads finish and does not cancel (iOS; '
       'Android ends them, lifecycle_test)', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    debugAnyHostIsAndroid = false;
     try {
       final a = await w.open('a');
       final rt = w.runtimeOf('a');
@@ -342,7 +342,7 @@ void main() {
       await a.close();
       expect(rt.sdkImpl.lastCloseWaitLoadsMs, 0);
     } finally {
-      debugDefaultTargetPlatformOverride = null;
+      debugAnyHostIsAndroid = null;
     }
   });
 

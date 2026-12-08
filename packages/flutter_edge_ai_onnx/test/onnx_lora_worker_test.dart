@@ -6,6 +6,7 @@
 // once and unloaded after the last session holding it is reset, a
 // generator created again gets the adapter again, and each refusal is the
 // error the design names.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -52,6 +53,7 @@ void main() {
   Future<(OnnxInferenceModel, File)> loaded(
     String name, {
     Map<String, Object?> extra = const {},
+    int? cap,
   }) async {
     final log = File('${tmp.path}/$name.log');
     final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
@@ -61,6 +63,7 @@ void main() {
       maxTokens: 1024,
       modelType: ModelType.general,
       activeBackend: null,
+      maxConcurrentSessions: cap,
       onClose: () {},
     );
     addTearDown(model.close);
@@ -175,6 +178,7 @@ void main() {
       'and opens no session', () async {
     final (model, log) = await loaded(
       'unparsable',
+      cap: 1,
       extra: {
         'adapterLoadRefusal':
             'ORT-GenAI OgaLoadAdapter failed: The buffer does not appear '
@@ -291,5 +295,117 @@ void main() {
     final lines = _linesOf(log);
     expect(lines, contains('adapter-unload:$_pirate'));
     expect(lines.last, 'close');
+  });
+
+  test('a check that cannot run is the engine\'s failure, not the '
+      'adapter\'s', () async {
+    final (model, log) = await loaded(
+      'check-engine',
+      extra: {'adapterCheckEngineFailure': 'OgaCreateGenerator failed: OOM'},
+    );
+    await expectLater(
+      model.openSession(loraPath: _pirate),
+      throwsA(
+        isA<StateError>().having((e) => e.message, 'message', contains('OOM')),
+      ),
+    );
+    expect(_linesOf(log), contains('adapter-unload:$_pirate'));
+    expect(model.sessions, isEmpty);
+  });
+
+  test('a failed unload is reported, and the next session of the path takes '
+      'the adapter still loaded', () async {
+    final warnings = <String>[];
+    // The client prints from its port listener, which runs in the zone the
+    // model was loaded in.
+    late File log;
+    await runZoned(
+      () async {
+        final (model, file) = await loaded(
+          'unload-fails',
+          extra: {'adapterUnloadFailure': 'Adapter still in use'},
+        );
+        log = file;
+        final a = await model.openSession(loraPath: _pirate);
+        await _ask(a);
+        await a.close();
+        final b = await model.openSession(loraPath: _pirate);
+        await _ask(b);
+      },
+      zoneSpecification: ZoneSpecification(
+        print: (self, parent, zone, line) => warnings.add(line),
+      ),
+    );
+    expect(
+      warnings,
+      contains(
+        allOf(
+          contains('stays loaded until the model is closed'),
+          contains('Adapter still in use'),
+        ),
+      ),
+    );
+    expect(
+      warnings,
+      isNot(contains(contains('continue the previous conversation'))),
+    );
+    expect(
+      _linesOf(log).where((l) => l.startsWith('adapter-load:')),
+      hasLength(1),
+    );
+  });
+
+  test('createSession joining one in flight with another adapter is a '
+      'StateError; with the same one it gets that session', () async {
+    final (model, _) = await loaded('joining');
+    final first = model.createSession(loraPath: _pirate);
+    await expectLater(model.createSession(), throwsStateError);
+    await expectLater(model.createSession(loraPath: _robot), throwsStateError);
+    final same = model.createSession(loraPath: _pirate);
+    expect(identical(await first, await same), isTrue);
+  });
+
+  test('createSession with an adapter on a client that loads none keeps the '
+      'live session', () async {
+    final model = OnnxInferenceModel(
+      client: FakeGenAiClient(),
+      maxTokens: 1024,
+      modelType: ModelType.general,
+      activeBackend: null,
+      onClose: () {},
+    );
+    final live = await model.createSession();
+    await expectLater(
+      model.createSession(loraPath: _pirate),
+      throwsUnsupportedError,
+    );
+    expect(model.session, same(live));
+  });
+
+  test('a model closed while a session loads its adapter fails that open '
+      'with the model\'s reason', () async {
+    final (model, log) = await loaded(
+      'close-during-load',
+      extra: {'gateAdapterCheck': true},
+    );
+    final opening = model.openSession(loraPath: _pirate);
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (!_linesOf(log).contains('adapter-check:$_pirate')) {
+      if (DateTime.now().isAfter(deadline)) fail('the check never started');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    final closing = model.close();
+    File('${log.path}.release').writeAsStringSync('');
+    await expectLater(
+      opening,
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('Model is closed'),
+        ),
+      ),
+    );
+    await closing;
   });
 }

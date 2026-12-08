@@ -282,11 +282,19 @@ class OnnxSession extends InferenceModelSession {
     );
   }
 
+  /// The one close every [close] call shares.
+  Future<void>? _closing;
+
+  /// Idempotent: every call returns the one close, which completes once the
+  /// worker has reset the session. createSession() closes the previous
+  /// singleton session before creating a new one, and a caller may also
+  /// close it directly without awaiting; the new session's requests must
+  /// still reach the worker after that reset (it releases the session's LoRA
+  /// adapter).
   @override
-  Future<void> close() async {
-    // Idempotent — createSession() closes the previous singleton session
-    // before creating a new one, and a caller may also close it directly.
-    if (_isClosed) return;
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
     _isClosed = true;
     _queryBuffer.clear();
     // Stop any turn still streaming BEFORE asking the worker to tear down

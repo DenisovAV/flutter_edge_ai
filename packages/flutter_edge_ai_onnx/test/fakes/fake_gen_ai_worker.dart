@@ -103,6 +103,11 @@
 //   message, as ORT-GenAI refuses a file it cannot parse.
 // - `adapterCheckFailure`: the check of every adapter fails with this
 //   ORT-GenAI message, read as the real engine reads its probe's failure.
+// - `adapterCheckEngineFailure`: the check itself cannot run (its generator
+//   is not created) and throws a [StateError] with this message.
+// - `gateAdapterCheck`: the check blocks on the gate after it logs.
+// - `adapterUnloadFailure`: every unload throws a [StateError] with this
+//   message, as ORT-GenAI refuses an adapter still in use.
 // Turn script:
 // - `dropGenerator`: the session's "generator" is dropped when the turn is
 //   settled, as a failed rewind drops it; the next turn creates it again.
@@ -158,18 +163,28 @@ final class _LoggedAdapterOps implements AdapterOps {
   }
 
   @override
-  void check(String name) {
-    _engine._log('adapter-check:${_paths[name]}');
+  void check(String name, String path) {
+    _engine._log('adapter-check:$path');
+    if (_engine._config['gateAdapterCheck'] == true) {
+      _engine._blockUntilReleased();
+    }
     if (_engine._config['adapterCheckFailure'] case final String message) {
       throw GenAiAdapterRefusedException(
-        adapterCheckRefusal(message, path: _paths[name]!, modelDir: 'fake'),
+        adapterCheckRefusal(message, path: path, modelDir: 'fake'),
       );
+    }
+    if (_engine._config['adapterCheckEngineFailure'] case final String m) {
+      throw StateError(m);
     }
   }
 
   @override
   void unload(String name) {
-    _engine._log('adapter-unload:${_paths.remove(name)}');
+    _engine._log('adapter-unload:${_paths[name]}');
+    if (_engine._config['adapterUnloadFailure'] case final String message) {
+      throw StateError(message);
+    }
+    _paths.remove(name);
   }
 }
 

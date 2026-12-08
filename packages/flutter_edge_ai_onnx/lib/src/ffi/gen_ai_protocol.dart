@@ -162,8 +162,12 @@ class ResetSessionRequest extends QueuedRequest {
 /// stack, when destroying the generator threw: the next turn may then
 /// continue the old conversation, and the client says so.
 class ResetSessionAck {
-  const ResetSessionAck([this.error]);
+  const ResetSessionAck([this.error, this.adapterError]);
   final String? error;
+
+  /// Set, with its stack, when unloading the session's LoRA adapter threw:
+  /// the adapter stays loaded until the model closes.
+  final String? adapterError;
 }
 
 /// Main → worker: bind [sessionId] (null = the legacy session) to the LoRA

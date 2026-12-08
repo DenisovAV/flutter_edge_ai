@@ -1241,15 +1241,26 @@ void main() {
   test('a LoRA adapter is refused on the web: Transformers.js loads none '
       '(#944 is native only)', () async {
     final model = _model();
+    final refusal = throwsA(
+      isA<UnsupportedError>().having(
+        (e) => e.message,
+        'message',
+        contains('Transformers.js loads no adapter'),
+      ),
+    );
     await expectLater(
       model.openSession(loraPath: 'pirate.onnx_adapter'),
-      throwsUnsupportedError,
+      refusal,
     );
+    await expectLater(model.openChat(loraPath: 'pirate.onnx_adapter'), refusal);
     await expectLater(
       model.createSession(loraPath: 'pirate.onnx_adapter'),
-      throwsUnsupportedError,
+      refusal,
     );
     expect(model.sessions, isEmpty);
+    expect(model.session, isNull);
+    // Refused before any pipeline loads.
+    expect((_tf['pipelines']! as JSNumber).toDartInt, 0);
     await model.close();
   });
 }

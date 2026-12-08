@@ -85,6 +85,9 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
   int _opening = 0;
   int _nextSessionId = 1;
   Completer<InferenceModelSession>? _createCompleter;
+
+  /// The `loraPath` of the [createSession] call [_createCompleter] belongs to.
+  String? _creatingLoraPath;
   bool _isClosed = false;
 
   @override
@@ -176,11 +179,21 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
         throw ResponseFormatUnsupportedException(reason);
       }
     }
+    // Before the adapter is bound: nothing that can throw may run between
+    // the binding and the session that releases it at its close.
+    final jsonSchema = responseFormat == null
+        ? null
+        : genAiGuidanceSchema(responseFormat);
     final sessionId = _nextSessionId++;
     if (loraPath != null) {
       _opening++;
       try {
         await acquireGenAiAdapter(client, sessionId: sessionId, path: loraPath);
+      } catch (_) {
+        // A close that overtook the load is the reason, not the client's
+        // shutdown that followed from it.
+        if (_isClosed) throw _closedError();
+        rethrow;
       } finally {
         _opening--;
       }
@@ -189,7 +202,7 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
       if (_isClosed) throw _closedError();
     }
     late final OnnxSession opened;
-    if (responseFormat != null) {
+    if (jsonSchema != null) {
       opened = openGuidedOnnxSession(
         client: client,
         modelType: modelType,
@@ -199,7 +212,7 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
         sampling: sampling,
         sessionId: sessionId,
         onClose: () => _openSessions.remove(opened),
-        jsonSchema: genAiGuidanceSchema(responseFormat),
+        jsonSchema: jsonSchema,
       );
     } else {
       opened = OnnxSession(
@@ -314,9 +327,29 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
     // through and close the previous session before opening a fresh one —
     // same rationale as `FfiInferenceModel.createSession` (issue #308).
     if (_createCompleter case Completer<InferenceModelSession> completer) {
+      // A joining caller gets the session being created, sampling and all;
+      // one that asks for another adapter must not get a session with the
+      // wrong one, or none, without a word.
+      if (loraPath != _creatingLoraPath) {
+        throw StateError(
+          'createSession is already creating a session with '
+          '${_creatingLoraPath == null ? 'no LoRA adapter' : 'the LoRA adapter $_creatingLoraPath'}; '
+          'await it before creating one with '
+          '${loraPath == null ? 'no adapter' : 'the adapter $loraPath'}',
+        );
+      }
       return completer.future;
     }
+    // Decided before the live session is closed: a client that cannot load
+    // adapters must not cost it.
+    if (loraPath != null && client is! GenAiFfiClient) {
+      throw UnsupportedError(
+        '${client.runtimeType} cannot load a LoRA adapter: only '
+        'GenAiFfiClient loads ORT-GenAI adapters (loraPath=$loraPath).',
+      );
+    }
     final completer = _createCompleter = Completer<InferenceModelSession>();
+    _creatingLoraPath = loraPath;
 
     try {
       // Checked first: values it rejects must not cost the live session.
@@ -349,7 +382,12 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
       if (loraPath != null) {
         // After the previous session's close, whose reset released the
         // legacy session's adapter.
-        await acquireGenAiAdapter(client, path: loraPath);
+        try {
+          await acquireGenAiAdapter(client, path: loraPath);
+        } catch (_) {
+          if (_isClosed) throw closedMeanwhile();
+          rethrow;
+        }
         if (_isClosed) throw closedMeanwhile();
       }
 

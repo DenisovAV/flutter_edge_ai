@@ -447,7 +447,15 @@ Future<void> _serve(
       } catch (e, st) {
         edgeAiLog('[GenAiFfiClient/worker] generate failed: $e\n$st');
         settle(null);
-        replyTo.send(GenerateError(id, loraTurnFailure('$e')));
+        replyTo.send(
+          GenerateError(
+            id,
+            loraTurnFailure(
+              '$e',
+              withAdapter: adapters.nameFor(turn.sessionId) != null,
+            ),
+          ),
+        );
       }
     case CountTokensRequest(:final id, :final text):
       try {
@@ -466,24 +474,29 @@ Future<void> _serve(
         replyTo.send(AcquireAdapterReply(id, error: '$e'));
       }
     case ResetSessionRequest(:final sessionId):
+      // Each failure is carried in the ack, not swallowed, and the client
+      // says so where release builds see: a failed reset may let the next
+      // turn continue the old conversation; a failed unload leaves the
+      // adapter resident until the model closes.
+      String? resetError;
+      String? adapterError;
       try {
-        try {
-          engine.resetGenerator(sessionId: sessionId);
-        } finally {
-          // After the generator is gone: ORT-GenAI refuses to unload an
-          // adapter a live generator still uses. Released even when the reset
-          // threw, so the session's binding never outlives it.
-          adapters.release(sessionId);
-        }
-        replyTo.send(const ResetSessionAck());
+        engine.resetGenerator(sessionId: sessionId);
       } catch (e, st) {
-        // Carried in the ack, not swallowed: the next turn may continue the
-        // old conversation, and the client says so where release builds see.
         edgeAiLog(
           '[GenAiFfiClient/worker] resetting the generator failed: $e\n$st',
         );
-        replyTo.send(ResetSessionAck('$e\n$st'));
+        resetError = '$e\n$st';
       }
+      try {
+        // After the generator is gone: ORT-GenAI refuses to unload an adapter
+        // a live generator still uses. Unbound even when the reset failed,
+        // so no later generator of this session id gets the adapter.
+        adapters.release(sessionId);
+      } catch (e, st) {
+        adapterError = '$e\n$st';
+      }
+      replyTo.send(ResetSessionAck(resetError, adapterError));
   }
 }
 

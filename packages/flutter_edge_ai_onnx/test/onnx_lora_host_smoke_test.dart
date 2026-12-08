@@ -4,8 +4,12 @@
 // each refusal reads as the design says.
 //
 // Skips each case whose files are not given. Written against gemma-3-270m-it
-// and a rank-16 adapter trained to answer like a pirate (both made with
-// litetune), on macOS arm64 CPU:
+// and a rank-16 LoRA trained to answer like a pirate, on macOS arm64 CPU. The
+// bases were exported with the model builder (`adapter_path`, and for int4
+// `nodes_to_exclude` on the LoRA MatMuls); a script of the #944 research then
+// turned the baked LoRA matrices into graph inputs with zero defaults and
+// wrote the adapter with onnxruntime's `AdapterFormat`. litetune does not
+// write these files yet.
 //   FLUTTER_GEMMA_ORT_GENAI_LIBS=/dir/with/libonnxruntime+libonnxruntime-genai
 //   ONNX_LORA_ADAPTER=/path/pirate.onnx_adapter
 //   ONNX_LORA_BASE_DIR=/dir    base with LoRA inputs and zero defaults (fp32)

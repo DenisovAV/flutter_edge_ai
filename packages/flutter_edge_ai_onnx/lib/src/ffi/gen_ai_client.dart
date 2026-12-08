@@ -550,6 +550,12 @@ class GenAiFfiClient implements GenAiClient {
         pending.done.completeError(StateError(error));
       }
     } else if (msg is ResetSessionAck) {
+      if (msg.adapterError case final error?) {
+        _warn(
+          'unloading a LoRA adapter of the ONNX GenAI model $_modelDir '
+          'failed, so it stays loaded until the model is closed: $error',
+        );
+      }
       if (msg.error case final error?) {
         // Not rethrown — resetSession() has no caller that could act on it —
         // but not swallowed either: the next turn may continue the old
@@ -2135,11 +2141,11 @@ final class _FfiAdapterOps implements AdapterOps {
 
   final _FfiGenAiEngine _engine;
 
-  /// The path each loaded adapter came from, for the check's message.
-  final Map<String, String> _paths = {};
-
   @override
   void load(String path, String name) {
+    if (!File(path).existsSync()) {
+      throw const GenAiAdapterRefusedException('there is no file at this path');
+    }
     final engine = _engine;
     final oga = engine._bindings;
     var adapters = engine._ogaAdapters;
@@ -2163,8 +2169,9 @@ final class _FfiAdapterOps implements AdapterOps {
         'OgaLoadAdapter',
       );
     } on StateError catch (e) {
-      // A missing file, or one that is not an adapter ("The buffer does not
-      // appear to be…"): the adapter's fault, not the engine's.
+      // A file that is not an adapter ("The buffer does not appear to
+      // be…"), or one ORT cannot read: the adapter's fault, not the
+      // engine's.
       throw GenAiAdapterRefusedException(
         'ORT-GenAI could not load it as an adapter: ${e.message}',
       );
@@ -2172,7 +2179,6 @@ final class _FfiAdapterOps implements AdapterOps {
       pkg_ffi.calloc.free(pathC);
       pkg_ffi.calloc.free(nameC);
     }
-    _paths[name] = path;
   }
 
   /// One token — token 0, which every vocabulary has — through a generator
@@ -2181,22 +2187,30 @@ final class _FfiAdapterOps implements AdapterOps {
   /// session's (`max_length` = the context window, whose KV cache it
   /// allocates), because a smaller one can fail for reasons of its own
   /// (Gemma 3 refuses one below its 512-token sliding window); it lives only
-  /// for the check.
+  /// for the check. Only the adapter's own steps — making it active, and the
+  /// token — are a refusal; a generator that cannot be created (out of
+  /// memory for its KV cache, say) is the engine's failure, a [StateError].
   @override
-  void check(String name) {
+  void check(String name, String path) {
     final engine = _engine;
     final oga = engine._bindings;
-    ffi.Pointer<OgaGenerator>? generator;
-    final token = pkg_ffi.calloc<ffi.Int32>();
+    final generator = engine._createGenerator(
+      oga,
+      engine._loadedModel,
+      const {},
+      null,
+    );
+    final nameC = name.toNativeUtf8();
+    final token = pkg_ffi.calloc<ffi.Int32>()..value = 0;
     try {
-      generator = engine._createGenerator(
-        oga,
-        engine._loadedModel,
-        const {},
-        null,
-        adapter: name,
+      engine._check(
+        oga.OgaSetActiveAdapter(
+          generator,
+          engine._loadedAdapters,
+          nameC.cast(),
+        ),
+        'OgaSetActiveAdapter',
       );
-      token.value = 0;
       engine._check(
         oga.OgaGenerator_AppendTokens(generator, token, 1),
         'OgaGenerator_AppendTokens',
@@ -2205,13 +2219,14 @@ final class _FfiAdapterOps implements AdapterOps {
       throw GenAiAdapterRefusedException(
         adapterCheckRefusal(
           e.message,
-          path: _paths[name] ?? name,
+          path: path,
           modelDir: engine._init.modelDir,
         ),
       );
     } finally {
+      pkg_ffi.calloc.free(nameC);
       pkg_ffi.calloc.free(token);
-      if (generator != null) oga.OgaDestroyGenerator(generator);
+      oga.OgaDestroyGenerator(generator);
     }
   }
 
@@ -2226,7 +2241,6 @@ final class _FfiAdapterOps implements AdapterOps {
       );
     } finally {
       pkg_ffi.calloc.free(nameC);
-      _paths.remove(name);
     }
   }
 }

@@ -483,11 +483,20 @@ final pirate = await model.openSession(
 final plain = await model.openSession(); // the base, beside it
 ```
 
+- `loraPath` is a file path: on Android and iOS a file in the app's storage
+  (for example under `getApplicationDocumentsDirectory()`), not a Flutter
+  asset key or a `content://` URI.
 - Each path is loaded once per model and checked with one token through a
-  generator that has it active — a generator as large as a session's, for that
-  moment. Then it is set on every generator the session creates, and stays the
-  session's for its lifetime. It is unloaded when the last session using it is
-  closed. Other sessions of the model may use another adapter, or none.
+  generator that has it active. That generator is as large as a session's
+  (`maxTokens`), so for that moment it costs one session's KV cache (see the
+  cost above); it is freed before the session's own generator is created.
+  Then the adapter is set on every generator the session creates, and stays
+  the session's for its lifetime. It is unloaded when the last session using
+  it is closed, so a legacy `createSession` that closes the previous session
+  with the same adapter loads and checks it again. Other sessions of the
+  model may use another adapter, or none.
+- Opening a session with an adapter waits for a turn another session is
+  running, as `sizeInTokens` does: the model serves one call at a time.
 - Errors: a path that does not end in `.onnx_adapter`, a file ORT-GenAI cannot
   load, and a base without LoRA inputs throw `ArgumentError` on `loraPath`.
   The base check happens when the session opens. ORT-GenAI itself would take

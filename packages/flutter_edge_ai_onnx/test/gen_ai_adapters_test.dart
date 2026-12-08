@@ -22,8 +22,10 @@ final class _Ops implements AdapterOps {
     loaded.add(name);
   }
 
+  String? failUnload;
+
   @override
-  void check(String name) {
+  void check(String name, String path) {
     calls.add('check:$name');
     if (refuseCheck case final message?) {
       throw GenAiAdapterRefusedException(message);
@@ -33,8 +35,26 @@ final class _Ops implements AdapterOps {
   @override
   void unload(String name) {
     calls.add('unload:$name');
+    if (failUnload case final message?) throw StateError(message);
     if (!loaded.remove(name)) throw StateError('$name is not loaded');
   }
+}
+
+/// Ops whose check fails as an engine failure would (no generator).
+final class _ThrowingCheckOps implements AdapterOps {
+  final List<String> calls = [];
+
+  @override
+  void load(String path, String name) => calls.add('load');
+
+  @override
+  void check(String name, String path) {
+    calls.add('check');
+    throw StateError('OgaCreateGenerator failed: out of memory');
+  }
+
+  @override
+  void unload(String name) => calls.add('unload');
 }
 
 void main() {
@@ -131,6 +151,32 @@ void main() {
       expect(ops.loaded, isEmpty);
       expect(adapters.nameFor(1), isNull);
     });
+    test('a failed unload unbinds the session, and the next session of the '
+        'path takes the adapter still loaded instead of a second copy', () {
+      final ops = _Ops();
+      final adapters = SessionAdapters(ops);
+      adapters.acquire(1, '/a.onnx_adapter');
+      ops.failUnload = 'Adapter still in use';
+      expect(() => adapters.release(1), throwsStateError);
+      expect(adapters.nameFor(1), isNull);
+      ops.failUnload = null;
+      adapters.acquire(2, '/a.onnx_adapter');
+      expect(adapters.nameFor(2), 'adapter0');
+      expect(ops.calls.where((c) => c.startsWith('load:')), hasLength(1));
+      adapters.release(2);
+      expect(ops.loaded, isEmpty);
+    });
+
+    test('an engine failure of the check is not a refusal, and unloads', () {
+      final failing = _ThrowingCheckOps();
+      final other = SessionAdapters(failing);
+      expect(
+        () => other.acquire(1, '/a.onnx_adapter'),
+        throwsA(isA<StateError>()),
+      );
+      expect(failing.calls, ['load', 'check', 'unload']);
+      expect(other.nameFor(1), isNull);
+    });
   });
 
   group('adapterCheckRefusal', () {
@@ -163,6 +209,7 @@ void main() {
       final message = loraTurnFailure(
         'ORT-GenAI OgaGenerator_AppendTokenSequences (prefill) failed: '
         'Missing Input: model.layers.0.attn.k_proj.lora_A.MatMul.weight',
+        withAdapter: false,
       );
       expect(message, contains('Missing Input'));
       expect(message, contains('zero default'));
@@ -171,9 +218,12 @@ void main() {
 
     test('any other failure is left as it is', () {
       const other = 'ORT-GenAI OgaGenerator_GenerateNextToken failed: boom';
-      expect(loraTurnFailure(other), other);
+      expect(loraTurnFailure(other, withAdapter: false), other);
       const unrelated = 'Missing Input: input_ids';
-      expect(loraTurnFailure(unrelated), unrelated);
+      expect(loraTurnFailure(unrelated, withAdapter: false), unrelated);
+      const missing = 'Missing Input: model.layers.0.attn.k_proj.lora_A';
+      // A session with an adapter: the hint would be wrong advice.
+      expect(loraTurnFailure(missing, withAdapter: true), missing);
     });
   });
 }

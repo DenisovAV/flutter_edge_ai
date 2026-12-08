@@ -1,3 +1,6 @@
+## 1.24.0-dev.20261205
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261205.1: Apple Core AI and NVIDIA TensorRT-RTX (`nvidia_npu: true`) NPUs.
+
 ## 1.23.1
 - Takes any `litertlm_dart` 0.20.x from 0.20.1+1 (`^0.20.1+1`) instead of exactly 0.20.1.
 - Native: an image or audio a session or its model has no encoder for is refused before sending, as on web.

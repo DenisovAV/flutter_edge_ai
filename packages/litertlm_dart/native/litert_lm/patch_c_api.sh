@@ -1722,46 +1722,64 @@ cp "$VT_SRC_DIR/patches/ml_drift_backports_e9229fa8.patch" \
 # deep-copies every state buffer (LitertState::DeepCopy), and RestoreContext()
 # then replaced the live host-memory state with the incoming one and freed
 # it: one extra state per switch, and glibc kept the freed copies in its heap
-# (Linux x86_64, Qwen3.5 0.8B at 4096 tokens: +217 MiB after 100 switches).
+# (Linux x86_64, Qwen3.5 0.8B at 4096 tokens, 100 switches between two
+# conversations: +217 MiB in the C program of LiteRT-LM #4933; +1570 to
+# +2217 MiB in the example's open-sessions probe with four, #920).
 # LlmExecutorBase::SwitchContext() is the old clone + restore (the NPU
 # executor and every non-host state keep it); the compiled-model executor
 # overrides it for a host-memory state that RestoreState() would replace,
-# handing that state to the returned context. A failed switch gives the
-# incoming context back to its handler and puts the previous context, state,
-# sampler handling and (section 33) LoRA selection back. Written against the
-# tree after sections 16, 18, 23, 25 and 33; tests in
+# handing that state to the returned context. A context past step 0 without
+# its state is refused. A failed switch gives the incoming context back to its
+# handler when the executor has not consumed its state, and puts the previous
+# context, state, sampler handling and (section 33) LoRA selection back; when
+# that undo fails too, the status carries kContextSwitchUndoFailedPayload and
+# ResourceManager forgets its current handler, so no conversation reuses the
+# executor as is. ResourceManager refuses a switch whose outgoing context it
+# could not store before touching the executor, and forgets its current
+# handler if storing it or switching the audio context fails afterwards.
+# Written against the tree after sections 16, 18, 23, 25 and 33; tests in
 # runtime/executor:llm_litert_compiled_model_executor_test and
 # runtime/framework/resource_management:resource_manager_test. Drop it when
 # upstream stops copying on a CPU switch (LiteRT-LM #4933, open).
 # ---------------------------------------------------------------------------
 SWITCH_PATCH="$(cd "$(dirname "$0")" && pwd)/patches/executor_switch_context.patch"
+RM_CC="$DIR/runtime/framework/resource_management/resource_manager.cc"
+EXEC_CC="$DIR/runtime/executor/llm_litert_compiled_model_executor.cc"
 switch_fail() {
   echo "  ERROR: section 42: $1" >&2
   exit 1
 }
+# Upstream premises the patch rests on, none of them in its hunks: the move
+# hands over the state CloneState() would copy, follows RestoreState()'s own
+# swap, and the failure path relies on RestoreContext() installing the
+# context before anything can fail and taking the state out only past step 0.
+grep -qF '(output_heads > 1) ? decode_state_.get() : state_.get();' "$EXEC_CC" ||
+  switch_fail "CloneState() no longer picks the state by output_heads alone"
+grep -qF 'return active_state->DeepCopy();' "$EXEC_CC" ||
+  switch_fail "CloneState() no longer deep-copies the state"
+grep -qF 'target = std::move(state);' "$EXEC_CC" ||
+  switch_fail "RestoreState() no longer swaps the restored state in"
+grep -qF 'llm_context_ = std::move(context_data);' "$EXEC_CC" ||
+  switch_fail "RestoreContext() no longer installs the context first"
+grep -qF 'if (llm_context_->runtime_state().current_step > 0) {' "$EXEC_CC" ||
+  switch_fail "RestoreContext() no longer restores the state only past step 0"
+grep -qF 'bool LitertState::IsHostMemory() const {' "$DIR/runtime/executor/litert/state.cc" ||
+  switch_fail "LitertState::IsHostMemory() is gone"
+grep -qF 'RET_CHECK(!HasProcessedContext())' \
+    "$DIR/runtime/framework/resource_management/context_handler/context_handler.h" ||
+  switch_fail "SharedProcessedContext::SetProcessedContext() no longer refuses a full slot (the pre-switch check mirrors it)"
 if git -C "$DIR" apply --check "$SWITCH_PATCH" 2>/dev/null; then
   git -C "$DIR" apply "$SWITCH_PATCH"
   echo "  OK: section 42: a CPU conversation switch moves the live state"
 elif git -C "$DIR" apply --reverse --check "$SWITCH_PATCH" 2>/dev/null; then
   echo "  SKIP: section 42 already applied"
 else
-  echo "  ERROR: $SWITCH_PATCH does not apply to this LiteRT-LM revision —" >&2
-  echo "         the context switch in resource_manager.cc or the compiled-model" >&2
-  echo "         executor's RestoreContext/RestoreState moved (re-create the patch)." >&2
+  echo "  ERROR: section 42: $SWITCH_PATCH does not apply to this LiteRT-LM" >&2
+  echo "         revision — the context switch in resource_manager.cc or the" >&2
+  echo "         compiled-model executor's RestoreContext/RestoreState moved" >&2
+  echo "         (re-create the patch)." >&2
   git -C "$DIR" apply --check "$SWITCH_PATCH" >&2 || true
   exit 1
 fi
-RM_CC="$DIR/runtime/framework/resource_management/resource_manager.cc"
-EXEC_CC="$DIR/runtime/executor/llm_litert_compiled_model_executor.cc"
-grep -qF 'llm_executor_->SwitchContext(llm_context);' "$RM_CC" ||
-  switch_fail "ResourceManager no longer switches through SwitchContext()"
-# The premise: CloneContext() still deep-copies the state, and RestoreState()
-# still replaces a host-memory state (the move follows the same helper).
-grep -qF 'ABSL_ASSIGN_OR_RETURN(auto state, CloneState());' "$EXEC_CC" ||
-  switch_fail "CloneContext() no longer clones the state"
-grep -qF 'if (RestoresStateInPlace(target.get(), *state)) {' "$EXEC_CC" ||
-  switch_fail "RestoreState() no longer decides through RestoresStateInPlace()"
-grep -qF 'undo_status.Update(UseLoRA(llm_context_->processed_context().lora_id()));' "$EXEC_CC" ||
-  switch_fail "a failed switch no longer puts the previous LoRA selection back"
 
 echo "Patch complete."

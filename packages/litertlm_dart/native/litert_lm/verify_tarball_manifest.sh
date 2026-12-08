@@ -790,6 +790,46 @@ if [[ $wg_fail -eq 1 ]]; then
 fi
 
 echo
+echo "==> Checking section 42 (CPU context switch moves the state) in every libLiteRtLm"
+# patch_c_api.sh section 42 adds no export, so a libLiteRtLm built without it
+# (a stale prebuilt/, an older build in the cache) would pass every export
+# check above. The markers are messages only the section's code holds: the
+# executor's refusal of a context without its state, and ResourceManager's
+# check before a switch.
+switch_fail=0
+for d in "$align_tmp"/litertlm-*; do
+  [[ -d "$d" ]] || continue
+  if ! python3 - "$(dirname "$0")" "$d" "$(basename "$d")" <<'PYEOF_SWITCH'
+import os
+import sys
+sys.path.insert(0, sys.argv[1])
+from check_embedding_exports import find_main_library
+root, label = sys.argv[2], sys.argv[3]
+markers = (b"Cannot switch to a context past step 0 that holds no state.",
+           b"refusing to switch away from it.")
+libraries = find_main_library(root)
+if len(libraries) != 1:
+    print(f"  [FAIL] {label} — expected one main library, found {libraries}")
+    sys.exit(1)
+data = open(libraries[0], "rb").read()
+missing = [m.decode() for m in markers if m not in data]
+if missing:
+    print(f"  [FAIL] {label} — {os.path.relpath(libraries[0], root)} lacks "
+          f"section 42 ({', '.join(missing)})")
+    sys.exit(1)
+print(f"  [ok]   {label} — section 42 compiled in")
+PYEOF_SWITCH
+  then
+    switch_fail=1
+  fi
+done
+if [[ $switch_fail -eq 1 ]]; then
+  echo
+  echo "❌ SECTION 42 CHECK FAILED — rebuild that libLiteRtLm from a patched tree."
+  exit 1
+fi
+
+echo
 echo "==> Checking section 38 (the computed GPU cache label) in every delegate binary"
 # patches/litert_gpu_cache_build_label.patch keys the GPU program cache and the
 # weight cache by the build (program_cache_label.py: the pins and a hash over

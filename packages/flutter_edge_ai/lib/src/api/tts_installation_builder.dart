@@ -353,27 +353,30 @@ class TtsInstallationBuilder {
       _cancelToken?.throwIfCancelled();
     }
 
-    // AUTO-SET as active TTS model (even if already installed).
-    await activateInstalledModel(manager, spec);
-    await release?.run(manager, spec);
-    if (v2Draft != null) {
-      // The installations it replaces go once it is in place (7.5).
-      Future<void> removeReplaced() =>
-          removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
-      final removal = ttsRemovalOf(FlutterEdgeAiPlugin.instance);
-      if (voiceBefore is TtsModelSpec &&
-          voiceBefore.ttsModelType == ttsModelType &&
-          installationBefore != null &&
-          installationBefore != v2Draft.installationId &&
-          removal != null) {
-        // The synthesizer built from the voice it replaced reads that
-        // installation, and its cache key (name, language) would hand it out
-        // again: closed before its files go.
-        await removal({
-          for (final f in voiceBefore.files) f.filename,
-        }, removeReplaced);
-      } else {
-        await removeReplaced();
+    final removal = ttsRemovalOf(FlutterEdgeAiPlugin.instance);
+    final draft = v2Draft;
+    if (draft != null &&
+        voiceBefore is TtsModelSpec &&
+        voiceBefore.ttsModelType == ttsModelType &&
+        installationBefore != null &&
+        installationBefore != draft.installationId &&
+        removal != null) {
+      // It replaces the active voice of its type, another installation. The
+      // synthesizer built from that voice reads it, and its cache key (name,
+      // language) would hand it out again: inside the cache's removal (no
+      // synthesizer is built meanwhile) it is closed, this one is made
+      // active, and the replaced installation goes (7.5, new first).
+      await removal({for (final f in voiceBefore.files) f.filename}, () async {
+        await activateInstalledModel(manager, spec);
+        await removeReplacedBy(draft, active: () => activeModelsOf(manager));
+      });
+    } else {
+      // AUTO-SET as active TTS model (even if already installed).
+      await activateInstalledModel(manager, spec);
+      await release?.run(manager, spec);
+      if (draft != null) {
+        // The installations it replaces go once it is in place (7.5).
+        await removeReplacedBy(draft, active: () => activeModelsOf(manager));
       }
     }
     progress?.complete();

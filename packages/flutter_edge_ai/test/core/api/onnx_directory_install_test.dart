@@ -297,7 +297,7 @@ void main() {
       modelType: ModelType.general,
       fileType: ModelFileType.onnx,
     ).fromHuggingFace('org/repo').install();
-    final own = InstallationDraft.of(install.spec).digest;
+    final own = InstallationDraft.of(install.spec).dir;
     final spec = install.spec;
     final members = [
       for (final f in spec.directoryFiles!)

@@ -5,7 +5,7 @@
 ///    and which are transferred; the root sentinel (7.3 step 0) before the
 ///    first installation directory is created.
 /// 2. Transfer, outside the lane: each file into its deterministic part,
-///    `installs/<16 hex>/<file>.part`.
+///    `i/<8 hex>/<file>.part`.
 /// 3. Publish, a lane step: the skipped files are still there, every part
 ///    has the size it was written with and the one expected, each part is
 ///    renamed to its final name, and the manifest is written: the publish
@@ -34,7 +34,7 @@ import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/replacement.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
-    show v2FilePath;
+    show installationDirName, v2FilePath, v2InstallsDir;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:path/path.dart' as p;
 
@@ -48,7 +48,7 @@ typedef PartFetch =
       void Function(int percent)? onProgress,
     });
 
-/// The store key that makes the store authoritative over `installs/` (7.3
+/// The store key that makes the store authoritative over `i/` (7.3
 /// step 0; stored as `fea_v2_root` under the store's namespace), and its
 /// value.
 const String rootSentinelKey = 'root';
@@ -91,32 +91,30 @@ final class V2Install {
   /// written with; the recovery at the next start deletes the rest.
   final _finished = <String, FetchedFile>{};
 
-  /// The directories (digests) of the installs between their plan and
-  /// their end: an uninstall or a replacement leaves their bytes, which
-  /// they publish again.
-  Set<String> get inFlightDigests => {
-    for (final id in _inFlight.keys) id.substring(id.indexOf(':') + 1),
+  /// The directory names of the installs between their plan and their
+  /// end: an uninstall or a replacement leaves their bytes, which they
+  /// publish again.
+  Set<String> get inFlightDirs => {
+    for (final id in _inFlight.keys) installationDirName(id),
   };
 
-  /// The directories (digests) holding a part kept for reuse ([_finished])
-  /// while no install of it runs.
-  Set<String> get keptDigests => {
-    for (final part in _finished.keys) _digestOfPart(part),
+  /// The directory names holding a part kept for reuse ([_finished]) while
+  /// no install of it runs.
+  Set<String> get keptDirs => {
+    for (final part in _finished.keys)
+      p.split(p.relative(part, from: p.join(_root, v2InstallsDir))).first,
   };
 
-  /// [inFlightDigests] and [keptDigests]: the recovery at start leaves them.
-  Set<String> get installingDigests => {...inFlightDigests, ...keptDigests};
-
-  String _digestOfPart(String part) =>
-      p.split(p.relative(part, from: p.join(_root, 'installs'))).first;
+  /// [inFlightDirs] and [keptDirs]: the recovery at start leaves them.
+  Set<String> get installingDirs => {...inFlightDirs, ...keptDirs};
 
   /// The directory of [draft]'s installation.
   String directoryOf(InstallationDraft draft) =>
-      p.join(_root, 'installs', draft.digest);
+      v2FilePath(_root, draft.installationId, '');
 
   /// Where [file] of [draft] is once installed.
   String finalPathOf(InstallationDraft draft, DraftFile file) =>
-      v2FilePath(_root, draft.digest, file.path);
+      v2FilePath(_root, draft.installationId, file.path);
 
   /// The files of [draft] an install of it would not transfer now, with
   /// their sizes: those installed intact, and the parts this process
@@ -353,9 +351,26 @@ final class V2Install {
     }
     final stored = await _manifests.read(draft.installationId);
     final previous = stored is OwnManifest ? stored.manifest : null;
+    final all = await _manifests.readAll();
+    // Two installations whose ids begin with the same 8 hex digits would
+    // share a directory: about one chance in 10^6 with a hundred installs.
+    final dir = installationDirName(draft.installationId);
+    for (final id in [
+      for (final m in all) m.installationId,
+      ..._inFlight.keys,
+    ]) {
+      if (id != draft.installationId && installationDirName(id) == dir) {
+        throw ModelStorageException(
+          '${draft.displayName} was not installed: its directory, $dir, is '
+              'the one of the installation $id. Uninstall that model first.',
+          null,
+          'v2Directory',
+        );
+      }
+    }
     // Another model of the role sharing only a companion's name (7.5).
     if (companionClash(draft, [
-          for (final m in await _manifests.readAll())
+          for (final m in all)
             if (m case OwnManifest(:final manifest)) manifest,
         ])
         case (:final path, :final displayName)) {

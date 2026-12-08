@@ -13,6 +13,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import '../../support/v2_test_root.dart' show DraftDirs;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/handlers/fetched_file.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
@@ -68,7 +69,7 @@ void main() {
     tokenizerSource: ModelSource.network('https://example.com/t.model'),
   );
 
-  String dirOf(InstallationDraft d) => p.join(temp.path, 'installs', d.digest);
+  String dirOf(InstallationDraft d) => p.join(temp.path, 'i', d.dir);
   String finalOf(InstallationDraft d, String path) => p.join(dirOf(d), path);
   List<String> filesUnder(String dir) => Directory(dir).existsSync()
       ? [
@@ -78,6 +79,23 @@ void main() {
       : const [];
   Future<OwnManifest?> manifestOf(InstallationDraft d) async =>
       await ManifestStore(store).read(d.installationId) as OwnManifest?;
+
+  test('an installation whose directory (the first 8 hex digits of its id) '
+      'another installation has is refused by name, nothing written', () async {
+    final twin = 'embedding:${embedder.hex.substring(0, 8)}ffffffff';
+    await store.put('inst_$twin', 'not json');
+
+    await expectLater(
+      installer.install(embedder),
+      throwsA(
+        isA<ModelStorageException>()
+            .having((e) => e.operation, 'operation', 'v2Directory')
+            .having((e) => e.message, 'message', contains(twin)),
+      ),
+    );
+    expect(fetch.parts, isEmpty);
+    expect(Directory(dirOf(embedder)).existsSync(), isFalse);
+  });
 
   test('a fresh install transfers each file into its part, renames it and '
       'writes the manifest, then says the files are recorded', () async {
@@ -96,8 +114,8 @@ void main() {
     expect(
       [for (final f in manifest.files) (f.artifact, f.sizeBytes)],
       [
-        ('v2:${embedder.digest}/emb.tflite', 1000),
-        ('v2:${embedder.digest}/emb__t.model', 300),
+        ('v2:${embedder.hex}/emb.tflite', 1000),
+        ('v2:${embedder.hex}/emb__t.model', 300),
       ],
     );
     expect((await manifestOf(embedder))!.manifest.encode(), manifest.encode());
@@ -304,8 +322,8 @@ void main() {
       installer.install(draft, expectedSizes: {'one.task': 999}),
       throwsA(isA<ModelValidationException>()),
     );
-    expect(installer.keptDigests, isEmpty);
-    expect(installer.installingDigests, isEmpty);
+    expect(installer.keptDirs, isEmpty);
+    expect(installer.installingDirs, isEmpty);
   });
 
   test('a part that is not the one this process finished is transferred '
@@ -760,7 +778,7 @@ void main() {
   test('once published, the install is not one that runs: an uninstall '
       'then takes it whole', () async {
     final during = <Set<String>>[];
-    fetch.onRecorded = () => during.add(installer.inFlightDigests);
+    fetch.onRecorded = () => during.add(installer.inFlightDirs);
     await installer.install(embedder);
     expect(during, [isEmpty, isEmpty]);
   });
@@ -789,7 +807,7 @@ void main() {
     await installer.install(embedder);
 
     expect(neverFetched, isFalse, reason: 'the second install never fetched');
-    expect(installer.inFlightDigests, {embedder.digest});
+    expect(installer.inFlightDirs, {embedder.dir});
     hold.complete();
     await expectLater(second, throwsA(isA<ModelValidationException>()));
   });

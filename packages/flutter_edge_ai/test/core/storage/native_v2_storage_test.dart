@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import '../../support/v2_test_root.dart' show DraftDirs;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/handlers/fetched_file.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
@@ -26,8 +27,10 @@ void main() {
   late InMemoryInstallStateStore store;
   late InMemoryModelRepository legacy;
   late NativeV2Storage v2;
+  late List<String> forgotten;
 
   setUp(() async {
+    forgotten = [];
     root = await Directory.systemTemp.createTemp('fea_v2_storage_');
     store = InMemoryInstallStateStore();
     legacy = InMemoryModelRepository();
@@ -40,6 +43,7 @@ void main() {
       openRoot: () async => root.path,
       replay: () async => true,
       partIsHeld: (_) async => false,
+      forgetLegacy: (name) async => forgotten.add(name),
     );
   });
 
@@ -69,9 +73,9 @@ void main() {
     );
   }
 
-  test('a native network or asset spec with no 2.8 record installs through '
-      'v2; one with a 2.8 record of any file, or another source, does '
-      'not', () async {
+  test('a native network or asset spec installs through v2, a 2.8 record '
+      'of its name or not; another source does not; a name v2 cannot hold '
+      'is refused by name', () async {
     expect(await v2.draftFor(llm('https://a.example/m.task')), isNotNull);
     expect(
       await v2.draftFor(
@@ -93,13 +97,35 @@ void main() {
         hasLoraWeights: false,
       ),
     );
-    expect(await v2.draftFor(llm('https://a.example/m.task')), isNull);
+    expect(
+      await v2.draftFor(llm('https://a.example/m.task')),
+      isNotNull,
+      reason: 'a name is 2.8 or v2: the v2 install takes it from 2.8',
+    );
 
     // A file named like a part: the sweep would take it for one.
-    expect(await v2.draftFor(llm('https://a.example/m.task.part')), isNull);
+    await expectLater(
+      v2.draftFor(llm('https://a.example/m.task.part')),
+      throwsA(
+        isA<ModelStorageException>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('m.task.part'), contains('.part')),
+        ),
+      ),
+    );
 
     // A name its URL gave that no manifest of this release can hold.
-    expect(await v2.draftFor(llm('https://a.example/gemma:2b.task')), isNull);
+    await expectLater(
+      v2.draftFor(llm('https://a.example/gemma:2b.task')),
+      throwsA(
+        isA<ModelStorageException>().having(
+          (e) => e.message,
+          'message',
+          contains('gemma:2b.task'),
+        ),
+      ),
+    );
   });
 
   test('the files of a spec are its own installation\'s, though another '
@@ -108,45 +134,104 @@ void main() {
     await publish(older, DateTime.utc(2026, 12, 1));
     await publish(embedder, DateTime.utc(2026, 12, 2));
 
-    final olderDigest = InstallationDraft.of(older).digest;
+    final olderDigest = InstallationDraft.of(older).dir;
     expect(await v2.filesOf(older), {
-      'shared.task': p.join(root.path, 'installs', olderDigest, 'shared.task'),
+      'shared.task': p.join(root.path, 'i', olderDigest, 'shared.task'),
     });
     expect(
       (await v2.records.loadModel('shared.task'))!.v2Path,
-      contains(InstallationDraft.of(embedder).digest),
+      contains(InstallationDraft.of(embedder).dir),
     );
     expect(await v2.filesOf(llm('https://b.example/shared.task')), isNull);
   });
 
-  test('release: a name the 2.8 path installed again leaves every v2 '
-      'installation listing it, bytes and reference; the 2.8 record '
-      'stays', () async {
-    final older = llm('https://a.example/m.task');
-    await publish(older, DateTime.utc(2026, 12, 1));
-    final dir = p.join(
-      root.path,
-      'installs',
-      InstallationDraft.of(older).digest,
-    );
-    File(p.join(dir, 'm.task'))
-      ..createSync(recursive: true)
-      ..writeAsStringSync('v2');
-    final record = repo.ModelInfo(
-      id: 'm.task',
-      source: ModelSource.file('/user/m.task'),
-      installedAt: DateTime.utc(2026, 12, 3),
-      sizeBytes: 1,
-      type: repo.ModelType.inference,
-      hasLoraWeights: false,
-    );
-    await legacy.saveModel(record);
+  group('clearFor, before a 2.8-path install (fromFile, bundled)', () {
+    Future<String> installedDir(ModelSpec spec, DateTime at) async {
+      await publish(spec, at);
+      final d = InstallationDraft.of(spec);
+      for (final f in d.files) {
+        File(p.join(root.path, 'i', d.dir, f.path))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('v2');
+      }
+      return p.join(root.path, 'i', d.dir);
+    }
 
-    await v2.release({'m.task'});
+    test('the installation of its slot listing its names is uninstalled '
+        'whole', () async {
+      final older = llm('https://a.example/m.task');
+      final dir = await installedDir(older, DateTime.utc(2026, 12, 1));
 
-    expect(Directory(dir).existsSync(), isFalse);
-    expect(await v2.filesOf(older), isNull);
-    expect((await v2.records.loadModel('m.task'))!.source, record.source);
+      await v2.clearFor(
+        InferenceModelSpec(
+          name: 'm',
+          modelSource: ModelSource.file('/user/m.task'),
+          modelType: ModelType.gemmaIt,
+        ),
+      );
+
+      expect(Directory(dir).existsSync(), isFalse);
+      expect(await v2.filesOf(older), isNull);
+      expect(await v2.records.loadModel('m.task'), isNull);
+    });
+
+    test('a name of another role\'s installation is refused by name, and '
+        'nothing changes', () async {
+      final dir = await installedDir(embedder, DateTime.utc(2026, 12, 1));
+
+      await expectLater(
+        v2.clearFor(
+          InferenceModelSpec(
+            name: 'shared',
+            modelSource: ModelSource.file('/user/shared.task'),
+            modelType: ModelType.gemmaIt,
+          ),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'shared.task belongs to shared; uninstall it first.',
+          ),
+        ),
+      );
+      expect(Directory(dir).existsSync(), isTrue);
+      expect(await v2.filesOf(embedder), isNotNull);
+    });
+
+    test('a companion name of another model of the role is refused, and '
+        'nothing changes', () async {
+      final other = EmbeddingModelSpec(
+        name: 'other',
+        modelSource: ModelSource.network('https://e.example/other.tflite'),
+        tokenizerSource: ModelSource.network('https://e.example/t.model'),
+        tokenizerFilename: 'shared.model',
+      );
+      final dir = await installedDir(other, DateTime.utc(2026, 12, 1));
+
+      await expectLater(
+        v2.clearFor(
+          EmbeddingModelSpec(
+            name: 'mine',
+            modelSource: ModelSource.file('/user/mine.tflite'),
+            tokenizerSource: ModelSource.file('/user/t.model'),
+            tokenizerFilename: 'shared.model',
+          ),
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(Directory(dir).existsSync(), isTrue);
+    });
+  });
+
+  test('removeReplaced forgets the 2.8 records of the names the new '
+      'installation took', () async {
+    final next = llm('https://b.example/m.task');
+    await publish(next, DateTime.utc(2026, 12, 2));
+
+    await v2.removeReplaced(InstallationDraft.of(next));
+
+    expect(forgotten, ['m.task']);
   });
 
   group('uninstall and the name-keyed deletes never take another '
@@ -158,7 +243,7 @@ void main() {
       tokenizerFilename: 'shared.json',
     );
     String fileOf(ModelSpec spec, String name) =>
-        p.join(root.path, 'installs', InstallationDraft.of(spec).digest, name);
+        p.join(root.path, 'i', InstallationDraft.of(spec).dir, name);
     Future<void> installed(ModelSpec spec, DateTime at) async {
       await publish(spec, at);
       for (final f in InstallationDraft.of(spec).files) {
@@ -200,16 +285,6 @@ void main() {
         expect(File(fileOf(spec, model)).existsSync(), isTrue);
         expect(await v2.records.loadModel(model), isNotNull);
       }
-    });
-
-    test('release (a 2.8 install takes a name) does the same', () async {
-      await installed(a, DateTime.utc(2026, 12, 1));
-
-      await v2.release({'shared.json'});
-
-      expect(File(fileOf(a, 'shared.json')).existsSync(), isFalse);
-      expect(File(fileOf(a, 'a.tflite')).existsSync(), isTrue);
-      expect(await v2.records.loadModel('a.tflite'), isNotNull);
     });
 
     test('a name an installation lists last takes the installation, '
@@ -275,6 +350,7 @@ void main() {
         openRoot: () async => root.path,
         replay: () async => true,
         partIsHeld: (_) async => false,
+        forgetLegacy: (_) async {},
       );
       await storage.install(InstallationDraft.of(a));
       File(fileOf(a, 'a.tflite')).deleteSync();
@@ -322,6 +398,7 @@ void main() {
         openRoot: () async => root.path,
         replay: () async => true,
         partIsHeld: (_) async => false,
+        forgetLegacy: (_) async {},
       );
       await storage.install(InstallationDraft.of(a));
       File(fileOf(a, 'a.tflite')).deleteSync();
@@ -431,13 +508,6 @@ void main() {
       );
     });
 
-    test('an installation that no longer lists every file of the spec (a '
-        '2.8 install took a name) names no active model', () async {
-      await installed(a, DateTime.utc(2026, 12, 1));
-      await v2.release({'shared.json'});
-      expect(await v2.installationOf(a), isNull);
-    });
-
     test('an installation not installed names no active model, and gives no '
         'sources', () async {
       final d = InstallationDraft.of(a);
@@ -467,6 +537,7 @@ void main() {
         openRoot: () async => throw StateError('no root'),
         replay: () async => true,
         partIsHeld: (_) async => false,
+        forgetLegacy: (_) async {},
       );
       final ownFile = InferenceModelSpec(
         name: 'mine',
@@ -488,6 +559,7 @@ void main() {
         openRoot: () async => root.path,
         replay: () async => true,
         partIsHeld: (_) async => false,
+        forgetLegacy: (_) async {},
       );
       await installed(a, DateTime.utc(2026, 12, 1));
       final hold = Completer<void>();
@@ -516,6 +588,7 @@ void main() {
         openRoot: () async => root.path,
         replay: () async => true,
         partIsHeld: (_) async => false,
+        forgetLegacy: (_) async {},
       );
       await installed(a, DateTime.utc(2026, 12, 1));
       final hold = Completer<void>();
@@ -544,7 +617,7 @@ void main() {
     ]) {
       await publish(spec, at);
       final d = InstallationDraft.of(spec);
-      File(p.join(root.path, 'installs', d.digest, d.files.first.path))
+      File(p.join(root.path, 'i', d.dir, d.files.first.path))
         ..createSync(recursive: true)
         ..writeAsStringSync('x');
     }
@@ -554,7 +627,7 @@ void main() {
     expect(await v2.filesOf(old), isNull);
     expect(
       Directory(
-        p.join(root.path, 'installs', InstallationDraft.of(old).digest),
+        p.join(root.path, 'i', InstallationDraft.of(old).dir),
       ).existsSync(),
       isFalse,
     );
@@ -567,7 +640,7 @@ void main() {
     // The helper locks with POSIX fcntl, through python3.
     if (Platform.isWindows || !_hasPython3) return;
     await store.put('root', '{"schema":1}');
-    final stray = Directory(p.join(root.path, 'installs', '0123456789abcdef'))
+    final stray = Directory(p.join(root.path, 'i', '01234567'))
       ..createSync(recursive: true);
     File(p.join(stray.path, 'x.task.part')).writeAsStringSync('x');
 
@@ -659,7 +732,7 @@ void main() {
   });
 
   test('on Windows a spec whose longest v2 path with .part reaches 260 '
-      'characters stays on the 2.8 path', () async {
+      'characters is refused by name', () async {
     NativeV2Storage onWindows(String rootPath) => NativeV2Storage(
       store: store,
       legacy: legacy,
@@ -669,21 +742,26 @@ void main() {
       openRoot: () async => rootPath,
       replay: () async => true,
       partIsHeld: (_) async => false,
+      forgetLegacy: (_) async {},
       platform: TargetPlatform.windows,
     );
-    // <root>\installs\<16 hex>\<name>.part: 9 + 1 + 16 + 1 + 5 around.
-    const root = r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\app';
+    // <root>\i\<8 hex>\<name>.part.
+    const root = r'C:\Users\me\AppData\Local\fea\_\app';
     String name(int length) => '${'n' * (length - 5)}.task';
-    final fits = 259 - (root.length + 1 + 8 + 1 + 16 + 1 + 5);
+    final fits = 259 - (root.length + 1 + 1 + 1 + 8 + 1 + 5);
     expect(
       await onWindows(root).draftFor(llm('https://a.example/${name(fits)}')),
       isNotNull,
     );
-    expect(
-      await onWindows(
-        root,
-      ).draftFor(llm('https://a.example/${name(fits + 1)}')),
-      isNull,
+    await expectLater(
+      onWindows(root).draftFor(llm('https://a.example/${name(fits + 1)}')),
+      throwsA(
+        isA<ModelStorageException>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('260'), contains(name(fits + 1))),
+        ),
+      ),
     );
     // Elsewhere the length is not checked.
     expect(
@@ -709,10 +787,11 @@ void main() {
       openRoot: () async => root.path,
       replay: () async => true,
       partIsHeld: (_) async => false,
+      forgetLegacy: (_) async {},
     );
     final old = InstallationDraft.of(llm('https://a.example/shared.task'));
     await storage.install(old);
-    File(p.join(root.path, 'installs', old.digest, 'shared.task')).deleteSync();
+    File(p.join(root.path, 'i', old.dir, 'shared.task')).deleteSync();
 
     gate = Completer<void>();
     final repair = storage.install(old);

@@ -793,19 +793,10 @@ void main() {
             .tokenizerFromNetwork('https://example.com/b89/emb_tok.json')
             .install();
 
-        final printed = <String>[];
-        await runZoned(
-          () => Future.wait([
-            FlutterEdgeAi.uninstallEmbedder(),
-            FlutterEdgeAi.uninstallEmbedder(),
-          ]),
-          zoneSpecification: ZoneSpecification(
-            print: (_, _, _, line) => printed.add(line),
-          ),
-        );
-        expect(printed.where((l) => l.contains('WARNING')), [
-          contains('same.tflite'),
-        ], reason: 'the second uninstall says what it left, and why');
+        await Future.wait([
+          FlutterEdgeAi.uninstallEmbedder(),
+          FlutterEdgeAi.uninstallEmbedder(),
+        ]);
 
         final repository = ServiceRegistry.instance.modelRepository;
         expect(await installedPath('same.tflite'), sttModel);

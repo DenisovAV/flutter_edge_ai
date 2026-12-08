@@ -542,21 +542,27 @@ class InferenceInstallationBuilder {
       progress: progress,
       beforeInstalling: (_) => _keepingActiveModelV2(spec, activate: activate),
     );
-    if (v2Draft == null) {
-      final steps = _keepingActiveModel(
-        await planInstall(spec.files, takesNames: true),
-        activate: activate,
-      );
-      refuseReplacingActive(steps, expected, activeBefore);
+    if (v2Draft == null &&
+        // Refused before anything changes: the clear uninstalls this model's
+        // install storage v2 installation, if any.
+        !await prepareLegacyInstall(
+          spec,
+          check: () async => refuseReplacingActive(
+            _keepingActiveModel(
+              await planInstall(spec.files),
+              activate: activate,
+            ),
+            expected,
+            activeBefore,
+          ),
+        )) {
+      final steps = await planInstall(spec.files);
       release = await installPlanned(
         steps,
         modelType: repo.ModelType.inference,
         cancelToken: _cancelToken,
         progress: progress,
       );
-      // A 2.8 install of a name a v2 installation listed takes it now, before
-      // its files are checked and made active: they are the copies it wrote.
-      await releaseV2FilesOf(spec);
       // A cancel that lands after the last download still stops the install
       // before the file is checked and made active.
       _cancelToken?.throwIfCancelled();
@@ -802,12 +808,21 @@ class InferenceInstallationBuilder {
       progress: progress,
       beforeInstalling: (_) => _keepingActiveModelV2(spec, activate: activate),
     );
-    if (v2Draft == null) {
-      final steps = _keepingActiveModel(
-        await planInstall(spec.files, takesNames: true),
-        activate: activate,
-      );
-      refuseReplacingActive(steps, expected, activeBefore);
+    if (v2Draft == null &&
+        // Refused before anything changes: the clear uninstalls this model's
+        // install storage v2 installation, if any.
+        !await prepareLegacyInstall(
+          spec,
+          check: () async => refuseReplacingActive(
+            _keepingActiveModel(
+              await planInstall(spec.files),
+              activate: activate,
+            ),
+            expected,
+            activeBefore,
+          ),
+        )) {
+      final steps = await planInstall(spec.files);
       release = await installPlanned(
         steps,
         modelType: repo.ModelType.inference,
@@ -815,9 +830,6 @@ class InferenceInstallationBuilder {
         progress: progress,
         onFileDone: (i) => report((i + 1) / total),
       );
-      // A 2.8 install of a name a v2 installation listed takes it now, before
-      // its files are checked and made active: they are the copies it wrote.
-      await releaseV2FilesOf(spec);
       _cancelToken?.throwIfCancelled();
       await verifyInstalledFiles(spec, expected, active: activeBefore);
       // On the 2.8 path a cancel stops it before it is made active; a v2

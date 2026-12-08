@@ -106,17 +106,23 @@ void main() {
       expect(active!.files.single.filename, 'phi-4-mini-reasoning.litertlm');
     });
 
-    test('a name its URL gives is restored as it was installed, even one '
-        'that is not portable', () async {
-      await llm()
-          .fromNetwork('https://example.com/repo/gemma%3A2b.litertlm')
-          .install();
+    test('a name its URL gives that is not portable is refused by name, '
+        'nothing downloaded', () async {
+      await expectLater(
+        llm()
+            .fromNetwork('https://example.com/repo/gemma%3A2b.litertlm')
+            .install(),
+        throwsA(
+          isA<ModelStorageException>().having(
+            (e) => e.message,
+            'message',
+            contains('gemma:2b.litertlm'),
+          ),
+        ),
+      );
       final restarted = MobileModelManager();
       await restarted.initialize();
-      expect(
-        restarted.activeInferenceModel?.files.single.filename,
-        'gemma:2b.litertlm',
-      );
+      expect(restarted.activeInferenceModel, isNull);
     });
 
     test('keeps the source\'s extension', () {

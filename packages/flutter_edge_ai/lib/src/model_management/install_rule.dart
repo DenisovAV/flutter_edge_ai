@@ -166,15 +166,7 @@ final class FileInstallStep {
 /// installing it would overwrite the app's file —, when no handler
 /// installs a file's source, or when a newer version of the app installed a
 /// file of the same name ([refuseForeignRecords]).
-///
-/// [takesNames]: an install on the 2.8 path that then takes its names from
-/// install storage v2 (`releaseV2FilesOf`): an install storage v2 file of a
-/// name is not this install's, so it writes its own copy, which the release
-/// leaves it.
-Future<List<FileInstallStep>> planInstall(
-  List<ModelFile> files, {
-  bool takesNames = false,
-}) async {
+Future<List<FileInstallStep>> planInstall(List<ModelFile> files) async {
   final registry = ServiceRegistry.instance;
   final repository = registry.modelRepository;
 
@@ -205,12 +197,7 @@ Future<List<FileInstallStep>> planInstall(
 
   final steps = [
     for (final file in files)
-      await _plan(
-        file,
-        await repository.loadModel(file.filename),
-        appFiles,
-        takesNames: takesNames,
-      ),
+      await _plan(file, await repository.loadModel(file.filename), appFiles),
   ];
   for (final step in steps) {
     if (step.installs &&
@@ -251,9 +238,8 @@ typedef _AppFile = ({String name, String location});
 Future<FileInstallStep> _plan(
   ModelFile file,
   repo.ModelInfo? record,
-  List<_AppFile> appFiles, {
-  required bool takesNames,
-}) async {
+  List<_AppFile> appFiles,
+) async {
   FileInstallStep install({String? replacing}) =>
       FileInstallStep._(file, installs: true, replacedCopy: replacing);
   final skip = FileInstallStep._(file, installs: false);
@@ -287,11 +273,7 @@ Future<FileInstallStep> _plan(
     );
   }
 
-  // An install storage v2 file of the name is its installation's: an
-  // install that takes the name ([planInstall]'s takesNames) releases it
-  // from that installation after activation, so it writes its own copy.
   if (record != null &&
-      !(takesNames && record.v2Path != null) &&
       record.source is! FileSource &&
       _sameSource(requested, record.source) &&
       await _isThere(record)) {

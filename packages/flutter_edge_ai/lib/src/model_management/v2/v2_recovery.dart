@@ -13,13 +13,13 @@ import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart
 import 'package:flutter_edge_ai/src/model_management/v2/v2_install.dart'
     show rootSentinelKey;
 import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
-    show v2FilePath;
+    show installationDirName, v2FilePath, v2InstallsDir;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:path/path.dart' as p;
 
-/// Recovers `<root>/installs/` after the last run, in this order:
+/// Recovers `<root>/i/` after the last run, in this order:
 ///
-/// 0. Without the root sentinel the store does not speak for `installs/`
+/// 0. Without the root sentinel the store does not speak for `i/`
 ///    (no install wrote it, or it reads empty, as iOS `UserDefaults` does
 ///    before the first unlock after a restart): nothing is swept this run.
 ///    Nor when [ownsRoot] says another running instance of the app holds
@@ -46,7 +46,7 @@ import 'package:path/path.dart' as p;
 ///      manifest's directory keeps its files, its unheld parts excepted.
 ///
 ///    The directories of the installs that run then ([installing],
-///    digests) are not touched.
+///    directory names) are not touched.
 ///
 /// [root] is opened only when the sentinel is there. Never throws for a
 /// file it cannot delete (Windows keeps an open file): it says so in release
@@ -83,9 +83,9 @@ Future<void> recoverV2Installs({
     return;
   }
   final rootPath = await root();
-  final installs = Directory(p.join(rootPath, 'installs'));
+  final installs = Directory(p.join(rootPath, v2InstallsDir));
   // A restore of the store without the root (it is outside backups) has
-  // no installs/: nothing to sweep, but its manifests are dropped below.
+  // no i/: nothing to sweep, but its manifests are dropped below.
   final swept = await installs.exists();
 
   // Outside the lane: the downloader's answers. Only a part it said it
@@ -129,29 +129,29 @@ Future<void> recoverV2Installs({
     // Files a later release's manifest names, wherever they are.
     final foreignFiles = <String>{};
     for (final stored in await manifests.readAll()) {
-      final digest = _digestOf(stored.installationId);
+      final dir = installationDirName(stored.installationId);
       if (stored case OwnManifest(:final manifest)) {
         if (await _droppedAsUninstalled(manifests, rootPath, manifest, busy)) {
           // Its directory goes below, unnamed.
           continue;
         }
-        ownFiles[digest] = {
+        ownFiles[dir] = {
           for (final f in manifest.files)
-            p.normalize(v2FilePath(rootPath, digest, f.path)),
+            p.normalize(v2FilePath(rootPath, manifest.installationId, f.path)),
         };
       }
-      named.add(digest);
+      named.add(dir);
       // A later release may name a file in another installation's
       // directory; this release's manifests name only their own.
       if (stored case ForeignManifest(:final artifacts)) {
         for (final artifact in artifacts) {
-          if (artifact.startsWith('v2:')) {
-            final path = artifact.substring(3);
-            named.add(path.split('/').first);
+          if (artifactKeyProblem(artifact) == null) {
+            // `v2:<16 hex>/<path>`, in the directory of the first 8.
+            final [hex, ...path] = artifact.substring(3).split('/');
+            final dir = installationDirName(hex);
+            named.add(dir);
             foreignFiles.add(
-              p.normalize(
-                p.joinAll([rootPath, 'installs', ...path.split('/')]),
-              ),
+              p.normalize(p.joinAll([rootPath, v2InstallsDir, dir, ...path])),
             );
           }
         }
@@ -233,11 +233,11 @@ Future<bool> _droppedAsUninstalled(
   InstallationManifest manifest,
   Set<String> busy,
 ) async {
-  final digest = _digestOf(manifest.installationId);
-  if (manifest.state != InstallationState.installed || busy.contains(digest)) {
+  if (manifest.state != InstallationState.installed ||
+      busy.contains(installationDirName(manifest.installationId))) {
     return false;
   }
-  final missing = await _missingFile(rootPath, digest, manifest);
+  final missing = await _missingFile(rootPath, manifest);
   if (missing == null) return false;
   await manifests.delete(manifest.installationId);
   warnInRelease(
@@ -250,14 +250,10 @@ Future<bool> _droppedAsUninstalled(
 
 /// Whether every required file of [manifest] is under [root] at its size:
 /// null when it is; else which file is not, and how.
-Future<String?> _missingFile(
-  String root,
-  String digest,
-  InstallationManifest manifest,
-) async {
+Future<String?> _missingFile(String root, InstallationManifest manifest) async {
   for (final f in manifest.files) {
     if (!f.required) continue;
-    final file = File(v2FilePath(root, digest, f.path));
+    final file = File(v2FilePath(root, manifest.installationId, f.path));
     if (!await file.exists()) return '${f.path} is missing';
     final size = await file.length();
     if (size != f.sizeBytes) {
@@ -266,9 +262,6 @@ Future<String?> _missingFile(
   }
   return null;
 }
-
-String _digestOf(String installationId) =>
-    installationId.substring(installationId.indexOf(':') + 1);
 
 Future<void> _delete(FileSystemEntity entity) async {
   try {

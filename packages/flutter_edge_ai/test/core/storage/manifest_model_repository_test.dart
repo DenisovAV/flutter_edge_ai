@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path/path.dart' as p;
 
+import '../../support/v2_test_root.dart' show DraftDirs;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
@@ -85,10 +86,7 @@ void main() {
     expect(model.sizeBytes, 10);
     expect(model.type, repo.ModelType.embedding);
     expect(model.installedAt, DateTime.utc(2026, 12, 1));
-    expect(
-      model.v2Path,
-      p.join(root, 'installs', embedder.digest, 'emb.tflite'),
-    );
+    expect(model.v2Path, p.join(root, 'i', embedder.dir, 'emb.tflite'));
     expect((await repository.loadModel('emb__t.model'))!.v2Path, isNotNull);
     expect(await repository.isInstalled('emb.tflite'), isTrue);
     expect(await coreCopyLocation(model), model.v2Path);
@@ -137,7 +135,7 @@ void main() {
 
     final record = (await repository.loadModel('m.task'))!;
     expect(record.sizeBytes, 2);
-    expect(record.v2Path, contains(a.digest));
+    expect(record.v2Path, contains(a.dir));
     expect(
       [for (final r in await repository.listInstalled()) r.id],
       ['m.task'],
@@ -198,7 +196,7 @@ void main() {
       await publish(draft);
       expect(
         (await repository.loadModel('phi/model.onnx'))!.v2Path,
-        p.join(root, 'installs', draft.digest, 'phi', 'model.onnx'),
+        p.join(root, 'i', draft.dir, 'phi', 'model.onnx'),
       );
     },
   );
@@ -244,7 +242,7 @@ void main() {
       reason: 'the files are not there yet',
     );
     for (final f in embedder.files) {
-      File(p.join(dir.path, 'installs', embedder.digest, f.path))
+      File(p.join(dir.path, 'i', embedder.dir, f.path))
         ..createSync(recursive: true)
         ..writeAsStringSync('x');
     }

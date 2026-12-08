@@ -90,11 +90,6 @@ final class InstallationDraft {
   final Map<String, Object?> identity;
   final List<DraftFile> files;
 
-  /// The 16 hex digits of [installationId]: the installation's directory
-  /// under `installs/`.
-  String get digest =>
-      installationId.substring(installationId.indexOf(':') + 1);
-
   /// The manifest of this installation once every file is written, each of
   /// the size [sizes] gives for its path; [rev] is 1 for the first write and
   /// one more than the stored manifest's for every later one.
@@ -117,7 +112,10 @@ final class InstallationDraft {
           role: f.role,
           required: f.required,
           source: recordSourceToJson(f.source),
-          artifact: 'v2:$digest/${f.path}',
+          // The id's 16 hex digits: its directory is their first 8.
+          artifact:
+              'v2:${installationId.substring(installationId.indexOf(':') + 1)}/'
+              '${f.path}',
           sizeBytes: sizes[f.path]!,
         ),
     ],

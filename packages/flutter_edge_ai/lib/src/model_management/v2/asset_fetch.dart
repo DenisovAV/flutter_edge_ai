@@ -56,7 +56,7 @@ Future<FetchedFile> fetchAssetTo(
     } on MissingPluginException {
       // No native side: read through the Flutter bundle below.
     } finally {
-      // Outside installs/, where no sweep looks.
+      // Outside i/, where no sweep looks.
       try {
         final left = File(temporaryPath);
         if (await left.exists()) await left.delete();

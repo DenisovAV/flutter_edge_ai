@@ -7,12 +7,14 @@ import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart'
+    show V2Storage;
 
 /// Installs [spec]'s files through install storage v2 when it holds them
-/// (native network and asset files, none recorded by 2.8: D2, D3) and
+/// (native network and asset files) and
 /// returns what it installed as: checked against [expected], published,
 /// not yet active. Returns null, having done nothing, for a spec that stays
-/// on the 2.8 path.
+/// on the 2.8 path (`fromFile`, bundled, a built-in OS model, the web).
 ///
 /// [active] are the active models read before the install; [progress]
 /// holds one callback per file of [spec]; [beforeInstalling] runs once the
@@ -54,9 +56,19 @@ Future<InstallationDraft?> installThroughV2(
 Future<void> removeReplacedBy(InstallationDraft draft) async =>
     ServiceRegistry.instance.v2Storage?.removeReplaced(draft);
 
-/// After [spec] installed on the 2.8 path: an install storage v2
-/// installation that listed one of its file names loses it, bytes and
-/// reference, so the 2.8 record answers for the name, as a 2.8 install
-/// replaces the copy under its name.
-Future<void> releaseV2FilesOf(ModelSpec spec) async =>
-    ServiceRegistry.instance.v2Storage?.releaseFilesOf(spec);
+/// Before [spec] installs on the 2.8 path: whether it is an install
+/// storage v2 installation already (a `fromFile` of the paths core gave for
+/// one), which is made active as it is, nothing written. Otherwise [check]
+/// runs (the install's refusals), then the installations of its slot
+/// listing its names are uninstalled ([V2Storage.clearFor]; [StateError]
+/// for a name another model holds), and false is returned.
+Future<bool> prepareLegacyInstall(
+  ModelSpec spec, {
+  required Future<void> Function() check,
+}) async {
+  final v2 = ServiceRegistry.instance.v2Storage;
+  if (v2 != null && await v2.installationOf(spec) != null) return true;
+  await check();
+  await v2?.clearFor(spec);
+  return false;
+}

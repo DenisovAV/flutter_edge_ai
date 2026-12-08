@@ -14,6 +14,8 @@ import '../../handlers/network_source_handler.dart';
 import '../../infrastructure/shared_preferences_install_state_store.dart';
 import '../../lifecycle/lifecycle_lane.dart';
 import '../../mobile/smart_downloader.dart';
+import '../../model_management/install_rule.dart' show coreCopyLocation;
+import '../service_registry.dart';
 import '../../model_management/v2/asset_fetch.dart';
 import '../../model_management/v2/native_v2_storage.dart';
 import '../../model_management/v2/v2_root.dart';
@@ -107,7 +109,38 @@ V2Storage? createV2Storage({
           holds: SmartDownloader.backgroundCompletions.holds,
           taskForId: FileDownloader().taskForId,
         ),
+  forgetLegacy: (name) => forgetLegacyName(legacy, name),
 );
+
+/// Forgets the 2.8 record [name] in [legacy] with core's copy under it (an
+/// app's `fromFile` file stays, and what its install registered goes), as
+/// an uninstall of that file does; nothing without a record. A copy that
+/// cannot be deleted (Windows keeps an open file) is said in release
+/// builds, and its record goes all the same: the name is install storage
+/// v2's now.
+@visibleForTesting
+Future<void> forgetLegacyName(ModelRepository legacy, String name) async {
+  final record = await legacy.loadModel(name);
+  if (record == null) return;
+  if (record.source is! FileSource) {
+    final path = await coreCopyLocation(record);
+    if (path != null) {
+      try {
+        final file = File(path);
+        if (await file.exists()) await file.delete();
+      } on FileSystemException catch (e) {
+        warnInRelease(
+          'Install storage: $path, the earlier copy of $name, could not be '
+          'deleted ($e).',
+        );
+      }
+    }
+  }
+  final protected = ServiceRegistry.instance.protectedFilesRegistry;
+  await protected.unprotect(name);
+  await protected.unregisterExternalPath(name);
+  await legacy.deleteModel(name);
+}
 
 /// Whether core's downloader holds the part at [part]: a completion of its
 /// task kept for the next install ([holds]), or a task the downloader still

@@ -1,5 +1,5 @@
-/// The v2 root, which holds `installs/<16 hex>/` for every v2 installation
-/// (design 4.6, 22). Native only.
+/// The v2 root, which holds `i/<8 hex>/` for every v2 installation (design
+/// 4.6, 22). Native only.
 library;
 
 import 'dart:io';
@@ -14,32 +14,44 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:path_provider_windows/path_provider_windows.dart';
 
+/// The directory under the root that holds the installations.
+const String v2InstallsDir = 'i';
+
+/// The directory of the installation [installationId] (or of its 16 hex
+/// digits) under [v2InstallsDir]: the first 8 of them. Short for Windows'
+/// MAX_PATH; the full id stays in the manifest, and an install whose
+/// directory another installation has is refused (`V2Install`).
+String installationDirName(String installationId) =>
+    installationId.substring(installationId.indexOf(':') + 1).substring(0, 8);
+
 /// Where the file at [path] (`/`-separated, relative to its installation)
-/// of the installation [digest] is under [root]: `<root>/installs/<digest>/`
-/// and the path's segments, joined with [context]'s separator (`\` on
-/// Windows).
+/// of the installation [installationId] is under [root]:
+/// `<root>/i/<8 hex>/` and the path's segments, joined with [context]'s
+/// separator (`\` on Windows). An empty [path] is the directory itself.
 String v2FilePath(
   String root,
-  String digest,
+  String installationId,
   String path, {
   p.Context? context,
 }) => (context ?? p.context).joinAll([
   root,
-  'installs',
-  digest,
+  v2InstallsDir,
+  installationDirName(installationId),
   ...path.split('/'),
 ]);
 
 const MethodChannel _channel = MethodChannel('flutter_gemma_bundled');
 
 /// The v2 root, created if missing:
-/// - Android: `<noBackupFilesDir>/flutter_edge_ai`, never in a backup;
-/// - iOS: `<Application Support>/flutter_edge_ai`, flagged as excluded from
-///   backup;
-/// - macOS: `<Application Support>/flutter_edge_ai`, not flagged, as core's
-///   2.8 storage is not;
-/// - Linux: `<application support>/flutter_edge_ai`;
-/// - Windows: `<Local AppData>\flutter_edge_ai.v2\<company|_>\<product>`.
+/// - Android: `<noBackupFilesDir>/fea`, never in a backup;
+/// - iOS: `<Application Support>/fea`, flagged as excluded from backup;
+/// - macOS: `<Application Support>/fea`, not flagged, as core's 2.8 storage
+///   is not;
+/// - Linux: `<application support>/fea`;
+/// - Windows: `<Local AppData>\fea\<company|_>\<product>`.
+///
+/// Short names keep a model's path under Windows' MAX_PATH; the same layout
+/// everywhere.
 ///
 /// Throws [ModelStorageException] (operation `v2Root`) when the directory
 /// cannot be found or created. A root that cannot be excluded from backup
@@ -55,13 +67,10 @@ Future<String> openV2Root({@visibleForTesting TargetPlatform? platform}) async {
       TargetPlatform.android => p.join(
         await _channel.invokeMethod<String>('getNoBackupFilesDir') ??
             (throw StateError('the platform gave no no_backup directory')),
-        'flutter_edge_ai',
+        'fea',
       ),
       TargetPlatform.windows => await _windowsRoot(),
-      _ => p.join(
-        (await getApplicationSupportDirectory()).path,
-        'flutter_edge_ai',
-      ),
+      _ => p.join((await getApplicationSupportDirectory()).path, 'fea'),
     };
     await Directory(root).create(recursive: true);
   } on ModelStorageException {
@@ -164,10 +173,5 @@ String windowsV2Root({
     );
   }
   final company = segments.length == 2 ? segments.first : '_';
-  return windows.join(
-    localAppData,
-    'flutter_edge_ai.v2',
-    company,
-    segments.last,
-  );
+  return windows.join(localAppData, 'fea', company, segments.last);
 }

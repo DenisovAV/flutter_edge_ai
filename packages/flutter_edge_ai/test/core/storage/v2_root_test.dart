@@ -45,17 +45,16 @@ void main() {
       'separators of the platform', () {
     expect(
       v2FilePath(
-        r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\Notes',
+        r'C:\Users\me\AppData\Local\fea\_\Notes',
         '0123456789abcdef',
         'phi/model.onnx',
         context: p.windows,
       ),
-      r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\Notes\installs'
-      r'\0123456789abcdef\phi\model.onnx',
+      r'C:\Users\me\AppData\Local\fea\_\Notes\i\01234567\phi\model.onnx',
     );
     expect(
-      v2FilePath('/data', '0123456789abcdef', 'a.task', context: p.posix),
-      '/data/installs/0123456789abcdef/a.task',
+      v2FilePath('/data', 'tts:0123456789abcdef', 'a.task', context: p.posix),
+      '/data/i/01234567/a.task',
     );
   });
 
@@ -66,25 +65,21 @@ void main() {
         'segment of Local AppData', () {
       expect(
         windowsV2Root(localAppData: local, appCacheDir: '$local\\Acme\\Notes'),
-        r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\Acme\Notes',
+        r'C:\Users\me\AppData\Local\fea\Acme\Notes',
       );
     });
 
     test('an executable with no company name gets `_`', () {
       expect(
         windowsV2Root(localAppData: local, appCacheDir: '$local\\Notes'),
-        r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\Notes',
+        r'C:\Users\me\AppData\Local\fea\_\Notes',
       );
     });
 
-    test('a product named flutter_edge_ai stays apart from every app\'s '
-        'root', () {
+    test('a product named fea gets its own root under the fixed segment', () {
       expect(
-        windowsV2Root(
-          localAppData: local,
-          appCacheDir: '$local\\flutter_edge_ai',
-        ),
-        r'C:\Users\me\AppData\Local\flutter_edge_ai.v2\_\flutter_edge_ai',
+        windowsV2Root(localAppData: local, appCacheDir: '$local\\fea'),
+        r'C:\Users\me\AppData\Local\fea\_\fea',
       );
     });
 
@@ -108,7 +103,7 @@ void main() {
 
       final root = await openV2Root(platform: host);
 
-      expect(root, p.join(noBackup, 'flutter_edge_ai'));
+      expect(root, p.join(noBackup, 'fea'));
       expect(Directory(root).existsSync(), isTrue);
       expect([for (final c in calls) c.method], ['getNoBackupFilesDir']);
     },
@@ -130,7 +125,7 @@ void main() {
   test('iOS: Application Support, excluded from backup', () async {
     final root = await openV2Root(platform: TargetPlatform.iOS);
 
-    expect(root, p.join(temp.path, 'support', 'flutter_edge_ai'));
+    expect(root, p.join(temp.path, 'support', 'fea'));
     expect(Directory(root).existsSync(), isTrue);
     expect(calls.single.method, 'setExcludedFromBackup');
     expect(calls.single.arguments, {'path': root});
@@ -140,7 +135,7 @@ void main() {
       '(no channel call: a host test needs no answer)', () async {
     final root = await openV2Root(platform: TargetPlatform.macOS);
 
-    expect(root, p.join(temp.path, 'support', 'flutter_edge_ai'));
+    expect(root, p.join(temp.path, 'support', 'fea'));
     expect(calls, isEmpty);
   });
 
@@ -149,7 +144,7 @@ void main() {
 
     final root = await openV2Root(platform: host);
 
-    expect(root, p.join(temp.path, 'support', 'flutter_edge_ai'));
+    expect(root, p.join(temp.path, 'support', 'fea'));
     expect(Directory(root).existsSync(), isTrue);
     expect(calls, isEmpty);
   });
@@ -169,7 +164,7 @@ void main() {
           print: (_, _, _, line) => printed.add(line),
         ),
       );
-      expect(root, p.join(temp.path, 'support', 'flutter_edge_ai'));
+      expect(root, p.join(temp.path, 'support', 'fea'));
       expect(printed, [
         allOf(contains('WARNING'), contains('couldn\u2019t be saved')),
       ]);

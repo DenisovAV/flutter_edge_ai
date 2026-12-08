@@ -5,6 +5,7 @@ library;
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart'
     show canonicalSource;
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 
 /// What makes two installations of a role the same model slot: the main
@@ -27,6 +28,23 @@ String? _draftKey(InstallationDraft d) => _mainKey(d.role, d.identity, [
 String? _manifestKey(InstallationManifest m) => _mainKey(m.role, m.identity, [
   for (final f in m.files) (path: f.path, role: f.role),
 ]);
+
+/// The model slot of [manifest] (its role's main file, directory or voice
+/// type), as [slotOf] gives a spec's.
+String? manifestSlotOf(InstallationManifest manifest) => _manifestKey(manifest);
+
+/// The model slot of [spec], whatever its sources: an installation of its
+/// role with this slot is the same model's (7.5).
+String? slotOf(ModelSpec spec) => _mainKey(
+  installationRoleOf(spec),
+  switch (spec) {
+    TtsModelSpec(:final ttsModelType) => {'family': ttsModelType.name},
+    InferenceModelSpec(:final directoryFiles?) when directoryFiles.isNotEmpty =>
+      {'directory': spec.name},
+    _ => null,
+  },
+  [if (spec.files.isNotEmpty) (path: spec.files.first.filename, role: 'model')],
+);
 
 /// The ids of the [installed] manifests [draft] replaces: those of its
 /// role, from other sources, whose main file (directory, voice type) is

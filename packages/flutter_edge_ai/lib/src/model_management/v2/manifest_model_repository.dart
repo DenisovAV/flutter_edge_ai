@@ -52,19 +52,12 @@ final class ManifestModelRepository implements ModelRepository {
           sizeBytes: file.sizeBytes,
           type: ModelType.values.byName(manifest.role),
           hasLoraWeights: false,
-          v2Path: v2FilePath(
-            await _root(),
-            _digestOf(manifest.installationId),
-            file.path,
-          ),
+          v2Path: v2FilePath(await _root(), manifest.installationId, file.path),
         );
       }
     }
     return byPath;
   }
-
-  static String _digestOf(String installationId) =>
-      installationId.substring(installationId.indexOf(':') + 1);
 
   @override
   Future<ModelInfo?> loadModel(String id) async =>

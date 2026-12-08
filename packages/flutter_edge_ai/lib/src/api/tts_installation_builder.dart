@@ -310,9 +310,18 @@ class TtsInstallationBuilder {
       progress: perFile,
     );
     CopyRelease? release;
-    if (v2Draft == null) {
-      final steps = await planInstall(files, takesNames: true);
-      refuseReplacingActive(steps, expected, activeBefore);
+    if (v2Draft == null &&
+        // Refused before anything changes: the clear uninstalls this model's
+        // install storage v2 installation, if any.
+        !await prepareLegacyInstall(
+          spec,
+          check: () async => refuseReplacingActive(
+            await planInstall(files),
+            expected,
+            activeBefore,
+          ),
+        )) {
+      final steps = await planInstall(files);
       progress = await startBundleProgress(
         _onProgress,
         steps,
@@ -338,10 +347,6 @@ class TtsInstallationBuilder {
         },
         onFileDone: (i) => progress?.report(i, 100),
       );
-      // A 2.8 install of a name a v2 installation listed takes it now, before
-      // its files are checked and made active: they are the copies it wrote.
-      await releaseV2FilesOf(spec);
-
       _cancelToken?.throwIfCancelled();
       await verifyInstalledFiles(spec, expected, active: activeBefore);
       // On the 2.8 path a cancel stops it before it is made active; a v2

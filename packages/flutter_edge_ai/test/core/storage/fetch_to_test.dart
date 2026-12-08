@@ -34,7 +34,7 @@ void main() {
   setUp(() async {
     await useTempPathProvider();
     temp = await Directory.systemTemp.createTemp('fea_v2_fetch_');
-    part = p.join(temp.path, 'installs', '0123456789abcdef', 'model.task.part');
+    part = p.join(temp.path, 'i', '01234567', 'model.task.part');
     await Directory(p.dirname(part)).create(recursive: true);
     downloads = _Downloads(Uint8List(1500));
     completed = _Completed();

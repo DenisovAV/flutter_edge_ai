@@ -1343,10 +1343,8 @@ class MobileModelManager extends ModelFileManager
       final registry = ServiceRegistry.instance;
       final repository = registry.modelRepository;
 
-      // The spec's own install storage v2 installation (or its slot: one of
-      // its names and role, whatever its source, as a 2.8 file of the name
-      // was), and no other: one of another model naming a file of it keeps
-      // its own copy.
+      // The spec's own install storage v2 installation, and no other: one of
+      // another model naming a file of it keeps its own copy.
       final ownV2 = await registry.v2Storage?.uninstall(spec) ?? const {};
 
       // A file another active model reads (an LLM and an embedder installed
@@ -1365,14 +1363,12 @@ class MobileModelManager extends ModelFileManager
             for (final file in model.files) file.filename,
       };
       var kept = false;
-      final othersNames = <String>[];
       for (final file in spec.files) {
         if (ownV2.contains(file.filename)) continue;
-        // Another install storage v2 installation's file of that name (the
-        // spec's own is gone: a second uninstall, or one that failed after
-        // its manifest went): never this spec's to delete.
+        // A name is either 2.8 or install storage v2: one v2 holds is
+        // another installation's (of another role: the spec's own went
+        // above), and stays.
         if ((await repository.loadModel(file.filename))?.v2Path != null) {
-          othersNames.add(file.filename);
           continue;
         }
         if (read.contains(file.filename)) {
@@ -1380,16 +1376,6 @@ class MobileModelManager extends ModelFileManager
           continue;
         }
         await _uninstallFile(file.filename, repository);
-      }
-
-      if (othersNames.isNotEmpty) {
-        warnInRelease(
-          'Install storage: ${othersNames.join(', ')} of ${spec.name} '
-          '${othersNames.length == 1 ? 'is' : 'are'} held by an '
-          'installation that is not this model\'s, and stay; uninstall that '
-          'model, or call FlutterEdgeAi.uninstallModel with the name, to '
-          'remove ${othersNames.length == 1 ? 'it' : 'them'}.',
-        );
       }
 
       // Directory (ORT-GenAI) model: its members lived in a per-model

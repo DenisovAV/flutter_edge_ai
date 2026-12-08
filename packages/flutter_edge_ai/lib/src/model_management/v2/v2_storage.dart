@@ -17,8 +17,11 @@ abstract interface class V2Storage {
   ModelRepository get records;
 
   /// What [spec] installs as under install storage v2, or null when it stays
-  /// on the 2.8 path: a file from neither the network nor an asset, a
-  /// built-in OS model, or a spec any of whose files has a 2.8 record (D3).
+  /// on the 2.8 path: a file from neither the network nor an asset (a
+  /// `fromFile` or bundled one), or a built-in OS model. Throws
+  /// [ModelStorageException] for a network or asset spec it cannot hold: a
+  /// name that is not portable or ends in `.part`, a newer release's
+  /// record of a name, a path of 260 characters or more on Windows.
   Future<InstallationDraft?> draftFor(ModelSpec spec);
 
   /// Where each file of [spec]'s own installation is (by file name), when
@@ -45,20 +48,17 @@ abstract interface class V2Storage {
 
   /// After [draft] is published, and made active when asked: the
   /// installations of its role it replaces (same main file, directory or
-  /// voice type, another source) go, manifest and files (7.5, new first). A
-  /// lane step.
+  /// voice type, another source) go, manifest and files (7.5, new first),
+  /// and so do the 2.8 records of its names, with core's copies: a name is
+  /// either 2.8 or install storage v2. A lane step.
   Future<void> removeReplaced(InstallationDraft draft);
 
-  /// After an install on the 2.8 path of files named [names]: every
-  /// installation listing one loses it, bytes and reference, as a 2.8
-  /// install replaces the copy under its name. A lane step.
-  Future<void> release(Set<String> names);
-
-  /// [release] of the names of [spec], installed on the 2.8 path, except a
-  /// file of it that is an install storage v2 installation's own (a
-  /// `fromFile` of the path core gave for it): that one is its
-  /// installation's, and stays.
-  Future<void> releaseFilesOf(ModelSpec spec);
+  /// Before [spec] installs on the 2.8 path (`fromFile`, bundled): the
+  /// installations of its slot (role and main file, directory or voice
+  /// type) listing one of its names are uninstalled whole. Throws
+  /// [StateError], having changed nothing, when one of its names is
+  /// another model's (another role, or another slot). A lane step.
+  Future<void> clearFor(ModelSpec spec);
 
   /// Uninstalls [spec]'s own installation, manifest and directory (its
   /// bytes are left while an install of it runs), and no other: the names

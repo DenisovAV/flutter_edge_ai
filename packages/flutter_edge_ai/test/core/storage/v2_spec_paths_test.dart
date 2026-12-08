@@ -39,7 +39,7 @@ void main() {
   /// returns its installation's directory.
   Future<String> publish(ModelSpec spec, DateTime at) async {
     final draft = InstallationDraft.of(spec);
-    final dir = p.join(await testV2Root(), 'installs', draft.digest);
+    final dir = p.join(await testV2Root(), 'i', draft.dir);
     for (final f in draft.files) {
       File(p.join(dir, f.path))
         ..createSync(recursive: true)
@@ -117,9 +117,8 @@ void main() {
   test('the start, off Android, recovers before it ends: a directory no '
       'manifest names is gone once the manager is initialized', () async {
     await SharedPreferencesInstallStateStore().put('root', '{"schema":1}');
-    final stray = Directory(
-      p.join(await testV2Root(), 'installs', '0123456789abcdef'),
-    )..createSync(recursive: true);
+    final stray = Directory(p.join(await testV2Root(), 'i', '01234567'))
+      ..createSync(recursive: true);
     File(p.join(stray.path, 'x.task.part')).writeAsStringSync('x');
 
     await FlutterEdgeAiMobile().modelManager.ensureInitialized();

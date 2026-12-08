@@ -352,8 +352,9 @@ void main() {
   });
 
   group('replacing the active voice', () {
-    test('a switch that fails halfway leaves no voice active, not a mix, '
-        'and a retry finishes it', () async {
+    test('a switch to a download that fails halfway leaves the voice as it '
+        'was (the download goes to its own installation, never over the '
+        'active files), and a retry finishes it', () async {
       final download = _RecordingDownloadService(failFrom: 3);
       await ServiceRegistry.initialize(downloadService: download);
       await _writeBundle(userDir, TtsModelType.matcha);
@@ -369,14 +370,19 @@ void main() {
       await expectLater(toNetwork(), throwsA(anything));
 
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
-      expect(manager.activeTtsModel, isNull);
+      bool fromUserFiles(ModelSpec? spec) =>
+          spec is TtsModelSpec &&
+          spec.files.every((f) => f.source is FileSource);
+      expect(fromUserFiles(manager.activeTtsModel), isTrue);
       final restarted = MobileModelManager();
       await restarted.initialize();
-      expect(restarted.activeTtsModel, isNull);
+      expect(fromUserFiles(restarted.activeTtsModel), isTrue);
 
       download.failFrom = null;
       await toNetwork();
       expect(manager.activeTtsModel, isA<TtsModelSpec>());
+      expect(fromUserFiles(manager.activeTtsModel), isFalse);
+      expect(File('${userDir.path}/config.json').existsSync(), isTrue);
     });
 
     test('installing another type leaves the active voice alone', () async {

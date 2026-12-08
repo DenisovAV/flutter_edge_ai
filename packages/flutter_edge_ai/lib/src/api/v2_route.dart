@@ -53,8 +53,11 @@ Future<InstallationDraft?> installThroughV2(
 /// After [draft] installed through [installThroughV2] is active (or
 /// published, when not to be made active): the installations of its role
 /// it replaces go (7.5, new first).
-Future<void> removeReplacedBy(InstallationDraft draft) async =>
-    ServiceRegistry.instance.v2Storage?.removeReplaced(draft);
+Future<void> removeReplacedBy(
+  InstallationDraft draft, {
+  List<ModelSpec> active = const [],
+}) async =>
+    ServiceRegistry.instance.v2Storage?.removeReplaced(draft, active: active);
 
 /// Before [spec] installs on the 2.8 path: whether it is an install
 /// storage v2 installation already (a `fromFile` of the paths core gave for

@@ -232,6 +232,71 @@ void main() {
     });
   });
 
+  group('removeReplaced between two installs of one slot', () {
+    final older = llm('https://a.example/m.task');
+    final newer = llm('https://b.example/m.task');
+    Future<void> installed(ModelSpec spec, DateTime at) async {
+      await publish(spec, at);
+      final d = InstallationDraft.of(spec);
+      File(p.join(root.path, 'i', d.dir, 'm.task'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('x');
+    }
+
+    test('only an installation published before it goes: of two installs '
+        'that ran at once, the later published stays', () async {
+      await installed(newer, DateTime.utc(2026, 12, 2));
+      await installed(older, DateTime.utc(2026, 12, 1));
+
+      await v2.removeReplaced(InstallationDraft.of(older));
+      expect(await v2.filesOf(newer), isNotNull, reason: 'published later');
+
+      await v2.removeReplaced(InstallationDraft.of(newer));
+      expect(await v2.filesOf(older), isNull);
+      expect(await v2.filesOf(newer), isNotNull);
+    });
+
+    test('an installation an active model reads stays', () async {
+      await installed(older, DateTime.utc(2026, 12, 1));
+      await installed(newer, DateTime.utc(2026, 12, 2));
+
+      await v2.removeReplaced(InstallationDraft.of(newer), active: [older]);
+
+      expect(await v2.filesOf(older), isNotNull);
+    });
+
+    test('one no longer installed replaces nothing', () async {
+      await installed(older, DateTime.utc(2026, 12, 1));
+
+      await v2.removeReplaced(InstallationDraft.of(newer));
+
+      expect(await v2.filesOf(older), isNotNull);
+      expect(forgotten, isEmpty);
+    });
+
+    test('a store that refuses the delete fails nothing: the install is '
+        'complete (decision J)', () async {
+      await installed(older, DateTime.utc(2026, 12, 1));
+      await installed(newer, DateTime.utc(2026, 12, 2));
+      final refusing = NativeV2Storage(
+        store: _RefusingRemove(store),
+        legacy: legacy,
+        lane: LifecycleLane(),
+        fetch: (source, part, {cancelToken, onProgress}) =>
+            throw UnimplementedError(),
+        openRoot: () async => root.path,
+        replay: () async => true,
+        partIsHeld: (_) async => false,
+        forgetLegacy: (name) async => forgotten.add(name),
+      );
+
+      await refusing.removeReplaced(InstallationDraft.of(newer));
+
+      expect(await v2.filesOf(older), isNotNull, reason: 'stays');
+      expect(forgotten, ['m.task']);
+    });
+  });
+
   test('removeReplaced forgets the 2.8 records of the names the new '
       'installation took', () async {
     final next = llm('https://b.example/m.task');
@@ -440,6 +505,7 @@ void main() {
           tokenizerFilename: 'shared.json',
         );
 
+        await publish(newer, DateTime.utc(2026, 12, 9));
         await storage.removeReplaced(InstallationDraft.of(newer));
 
         expect(await storage.filesOf(a), isNull);
@@ -827,3 +893,18 @@ final bool _hasPython3 = () {
     return false;
   }
 }();
+
+/// A store whose removes fail, as a refused SharedPreferences write.
+final class _RefusingRemove implements InstallStateStore {
+  _RefusingRemove(this._inner);
+  final InstallStateStore _inner;
+  @override
+  Future<String?> read(String key) => _inner.read(key);
+  @override
+  Future<Map<String, String>> readPrefix(String prefix) =>
+      _inner.readPrefix(prefix);
+  @override
+  Future<void> put(String key, String value) => _inner.put(key, value);
+  @override
+  Future<void> remove(String key) async => throw StateError('refused: $key');
+}

@@ -243,7 +243,8 @@ Future<bool> _droppedAsUninstalled(
   warnInRelease(
     'Install storage: ${manifest.displayName} is not installed any more: '
     '$missing (a backup restore brings the records back without the '
-    'files). Install it again to use it.',
+    'files; a lost write of its record does the same). Install it again to '
+    'use it.',
   );
   return true;
 }

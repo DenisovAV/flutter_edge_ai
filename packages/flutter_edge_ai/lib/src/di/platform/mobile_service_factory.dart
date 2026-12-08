@@ -114,17 +114,31 @@ V2Storage? createV2Storage({
 
 /// Forgets the 2.8 record [name] in [legacy] with core's copy under it (an
 /// app's `fromFile` file stays, and what its install registered goes), as
-/// an uninstall of that file does; nothing without a record. A copy that
-/// cannot be deleted (Windows keeps an open file) is said in release
-/// builds, and its record goes all the same: the name is install storage
-/// v2's now.
+/// an uninstall of that file does; nothing without a record. The copy
+/// stays when another 2.8 record's copy is that file (a bundled resource
+/// named as a download), and on Windows, where core's 2.8 directory is
+/// shared by every app (r21). A copy that cannot be deleted (Windows keeps
+/// an open file) is said in release builds, and its record goes all the
+/// same: the name is install storage v2's now.
 @visibleForTesting
 Future<void> forgetLegacyName(ModelRepository legacy, String name) async {
   final record = await legacy.loadModel(name);
   if (record == null) return;
-  if (record.source is! FileSource) {
+  if (record.source is! FileSource && !Platform.isWindows) {
     final path = await coreCopyLocation(record);
-    if (path != null) {
+    final shared =
+        path != null &&
+        await () async {
+          for (final other in await legacy.listInstalled()) {
+            if (other.id != name &&
+                other.source is! FileSource &&
+                await coreCopyLocation(other) == path) {
+              return true;
+            }
+          }
+          return false;
+        }();
+    if (path != null && !shared) {
       try {
         final file = File(path);
         if (await file.exists()) await file.delete();

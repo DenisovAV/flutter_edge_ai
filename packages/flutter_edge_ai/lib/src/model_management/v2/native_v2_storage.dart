@@ -88,7 +88,7 @@ final class NativeV2Storage implements V2Storage {
     final InstallationDraft draft;
     try {
       draft = InstallationDraft.of(spec);
-    } on ArgumentError {
+    } on UnsupportedError {
       return null;
     }
     Never refuse(String why) => throw ModelStorageException(
@@ -144,7 +144,9 @@ final class NativeV2Storage implements V2Storage {
     final String installationId;
     try {
       installationId = InstallationDraft.of(spec).installationId;
-    } on ArgumentError {
+    } on Error catch (e) {
+      // Stays on the 2.8 path, or no install can hold it: none.
+      if (e is! UnsupportedError && e is! ArgumentError) rethrow;
       return null;
     }
     return filesOfInstallation(installationId);
@@ -213,27 +215,59 @@ final class NativeV2Storage implements V2Storage {
   );
 
   @override
-  Future<void> removeReplaced(InstallationDraft draft) => _lane.run(() async {
+  Future<void> removeReplaced(
+    InstallationDraft draft, {
+    List<ModelSpec> active = const [],
+  }) => _lane.run(() async {
     final manifests = ManifestStore(_store);
-    final installed = [
+    final installed = {
       for (final m in await manifests.readAll())
         if (m case OwnManifest(
           :final manifest,
         ) when manifest.state == InstallationState.installed)
-          manifest,
-    ];
-    for (final id in replacedInstallations(draft, installed)) {
-      // An install of it that runs now publishes again.
-      if (_busy.contains(installationDirName(id))) continue;
-      await manifests.delete(id);
-      // A file still open (Windows) stays: the sweep at the next start
-      // deletes a directory no manifest names.
-      await _deleteBytes(Directory(v2FilePath(await _rootPath(), id, '')));
+          manifest.installationId: manifest,
+    };
+    // Gone already (a later install replaced it, or an uninstall): it
+    // replaces nothing.
+    final own = installed[draft.installationId];
+    if (own == null) return;
+    // An active model's installation stays (two installs of one slot that
+    // ran at once: the one made active last keeps its files).
+    final keep = {
+      for (final spec in active)
+        ?(await _ownManifestOf(
+          spec,
+          manifests,
+          byRecords: false,
+        ))?.installationId,
+    };
+    for (final id in replacedInstallations(draft, installed.values)) {
+      // Only an earlier install is replaced: of two installs of one slot
+      // that ran at once, the later published one stays. One an install
+      // writes now publishes again.
+      if (!installed[id]!.installedAt.isBefore(own.installedAt) ||
+          keep.contains(id) ||
+          _busy.contains(installationDirName(id))) {
+        continue;
+      }
+      // The install is complete (decision J): a failure here is said, and
+      // the old installation stays until the next replacement or uninstall.
+      try {
+        await manifests.delete(id);
+        // A file still open (Windows) stays: the sweep at the next start
+        // deletes a directory no manifest names.
+        await _deleteBytes(Directory(v2FilePath(await _rootPath(), id, '')));
+      } on Object catch (e) {
+        warnInRelease(
+          'Install storage: ${installed[id]!.displayName}, replaced by '
+          '${draft.displayName}, could not be removed ($e).',
+        );
+      }
     }
     // A name is either 2.8 or install storage v2: the 2.8 records of the
     // names it took go, with core's copies, as a 2.8 install replaced the
     // file under its name. The install is complete (decision J): a failure
-    // here is said, and the record stays for an uninstall to take.
+    // here is said, and the record stays for its uninstall to take.
     for (final file in draft.files) {
       try {
         await _forgetLegacy(file.path);
@@ -324,8 +358,9 @@ final class NativeV2Storage implements V2Storage {
         InstallationDraft.of(spec).installationId,
       );
       if (stored is OwnManifest) return stored.manifest;
-    } on ArgumentError {
+    } on Error catch (e) {
       // A source install storage v2 does not install from: maybe restored.
+      if (e is! UnsupportedError && e is! ArgumentError) rethrow;
     }
     final paths = <String>[
       for (final file in spec.files)

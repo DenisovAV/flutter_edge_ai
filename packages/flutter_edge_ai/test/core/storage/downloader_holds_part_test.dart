@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_edge_ai/src/di/platform/mobile_service_factory.dart';
 
 void main() {
-  const part = '/root/installs/0123456789abcdef/m.task.part';
+  const part = '/root/i/01234567/m.task.part';
   final asked = <String>[];
 
   Future<bool?> held({

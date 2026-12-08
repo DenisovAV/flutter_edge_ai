@@ -17,8 +17,8 @@ abstract interface class V2Storage {
   ModelRepository get records;
 
   /// What [spec] installs as under install storage v2, or null when it stays
-  /// on the 2.8 path: a file from neither the network nor an asset (a
-  /// `fromFile` or bundled one), or a built-in OS model. Throws
+  /// on the 2.8 path: any file of it from neither the network nor an asset
+  /// (a `fromFile` or bundled one), or a built-in OS model. Throws
   /// [ModelStorageException] for a network or asset spec it cannot hold: a
   /// name that is not portable or ends in `.part`, a newer release's
   /// record of a name, a path of 260 characters or more on Windows.
@@ -48,10 +48,16 @@ abstract interface class V2Storage {
 
   /// After [draft] is published, and made active when asked: the
   /// installations of its role it replaces (same main file, directory or
-  /// voice type, another source) go, manifest and files (7.5, new first),
-  /// and so do the 2.8 records of its names, with core's copies: a name is
-  /// either 2.8 or install storage v2. A lane step.
-  Future<void> removeReplaced(InstallationDraft draft);
+  /// voice type, another source, published before it) go, manifest and
+  /// files (7.5, new first), but one an [active] model reads; and so do the
+  /// 2.8 records of its names, with core's copies: a name is either 2.8 or
+  /// install storage v2. Nothing when [draft] is no longer installed. Never
+  /// throws for what it cannot remove: it says so in release builds. A lane
+  /// step.
+  Future<void> removeReplaced(
+    InstallationDraft draft, {
+    List<ModelSpec> active,
+  });
 
   /// Before [spec] installs on the 2.8 path (`fromFile`, bundled): the
   /// installations of its slot (role and main file, directory or voice

@@ -1,6 +1,6 @@
 // Install storage v2, C5: recovery at start (design 7.3 as cut down for
 // PR 2): the root sentinel, the replay of downloads that finished while the
-// app was dead, then the sweep of `installs/`, which keeps what a manifest
+// app was dead, then the sweep of `i/`, which keeps what a manifest
 // names and every part a live download or a held completion is for.
 //
 // Run: flutter test test/core/storage/v2_recovery_test.dart
@@ -95,7 +95,7 @@ void main() {
   }
 
   test('without the root sentinel nothing is swept and nothing asked: the '
-      'store does not speak for installs/ (before iOS protected data is '
+      'store does not speak for i/ (before iOS protected data is '
       'available it reads empty)', () async {
     put('01234567/x.task');
     await recover();
@@ -268,7 +268,7 @@ void main() {
     expect(store.snapshot.keys, ['inst_${b.installationId}']);
   });
 
-  test('a restore that brings back no installs/ at all (the whole root is '
+  test('a restore that brings back no i/ at all (the whole root is '
       'outside backups) drops every installed manifest', () async {
     await publish(draft, {'a.task': 8});
     expect(Directory(installs('')).existsSync(), isFalse);

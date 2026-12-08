@@ -1,5 +1,5 @@
 // Install storage v2, C3: a file's bytes into its deterministic part
-// (`installs/<hex>/<file>.part`), through the handlers' fetchTo. A completion
+// (`i/<8 hex>/<file>.part`), through the handlers' fetchTo. A completion
 // held for the part's path (#873) is used instead of a download.
 //
 // Run: flutter test test/core/storage/fetch_to_test.dart

@@ -30,8 +30,8 @@ void main() {
         'matched to its own id, not purged as legacy', () async {
       await useTempPathProvider();
       const target =
-          '/data/user/0/com.example.app/no_backup/flutter_edge_ai/installs/'
-          '0123456789abcdef/model.task.part';
+          '/data/user/0/com.example.app/no_backup/fea/i/01234567/'
+          'model.task.part';
       final (base, directory, filename) = await Task.split(filePath: target);
       expect(base, BaseDirectory.root, reason: 'the premise');
       final taskId = computeTaskId(base, directory, filename);

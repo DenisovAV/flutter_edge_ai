@@ -422,6 +422,42 @@ void main() {
       expect(await FlutterEdgeAi.getModelPath('m.task'), at);
     });
 
+    test(
+      'an uninstall takes a 2.8 record of its own names left beside its '
+      'installation (a process death before the install forgot it)',
+      () async {
+        final install = await FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromNetwork('https://a.example/m.task').install();
+        final legacy = SharedPreferencesModelRepository();
+        final copy =
+            File(await ModelFileSystemManager.getModelFilePath('m.task'))
+              ..createSync(recursive: true)
+              ..writeAsBytesSync(_bytes);
+        await legacy.saveModel(
+          repo.ModelInfo(
+            id: 'm.task',
+            source: ModelSource.network('https://a.example/m.task'),
+            installedAt: DateTime.utc(2026, 12),
+            sizeBytes: _bytes.length,
+            type: repo.ModelType.inference,
+            hasLoraWeights: false,
+          ),
+        );
+
+        await FlutterEdgeAiPlugin.instance.modelManager.deleteModel(
+          install.spec,
+        );
+
+        expect(await legacy.loadModel('m.task'), isNull);
+        expect(copy.existsSync(), isFalse);
+        expect(
+          await ServiceRegistry.instance.modelRepository.isInstalled('m.task'),
+          isFalse,
+        );
+      },
+    );
+
     for (final role in roles) {
       group(role.label, () {
         test('a download over a 2.8 install of its names goes to install '

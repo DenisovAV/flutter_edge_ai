@@ -37,8 +37,8 @@ Future<FetchedFile> fetchAssetTo(
   var written = false;
   if (assetLoader case final FlutterAssetLoader loader
       when loader.copiesIntoModelDirectory) {
-    // Unique per installation file: the installation directory's digest and
-    // the part's name.
+    // Unique per installation file: the installation's directory name (8
+    // hex) and the part's name.
     final temporary =
         '.fea_v2_${path.basename(path.dirname(targetPath))}_'
         '${path.basename(targetPath)}';

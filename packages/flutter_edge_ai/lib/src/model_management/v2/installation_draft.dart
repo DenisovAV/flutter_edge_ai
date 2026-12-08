@@ -43,24 +43,21 @@ final class InstallationDraft {
     required this.files,
   });
 
-  /// The draft of [spec]. Throws [ArgumentError] for a spec install storage
-  /// v2 does not hold in this release: a file from neither the network nor
-  /// an asset (a `fromFile` or bundled one, or a built-in OS model's
-  /// carrier), or any spec on the web.
+  /// The draft of [spec]. Throws [UnsupportedError] for a spec install
+  /// storage v2 does not hold in this release (it stays on the 2.8 path): a
+  /// file from neither the network nor an asset (a `fromFile` or bundled
+  /// one, or a built-in OS model's carrier), or any spec on the web; and
+  /// [ArgumentError] for a spec no install can hold (two files at one path).
   factory InstallationDraft.of(ModelSpec spec) {
-    if (kIsWeb) {
-      throw ArgumentError.value(spec.name, 'spec', 'not on the web');
-    }
+    if (kIsWeb) throw UnsupportedError('${spec.name}: not on the web');
     if (spec is InferenceModelSpec && spec.fileType == ModelFileType.builtIn) {
-      throw ArgumentError.value(spec.name, 'spec', 'reads no installed file');
+      throw UnsupportedError('${spec.name} reads no installed file');
     }
     for (final file in spec.files) {
       if (file.source is! NetworkSource && file.source is! AssetSource) {
-        throw ArgumentError.value(
-          file.filename,
-          'spec',
-          'its source (${file.source.runtimeType}) is not installed by '
-              'install storage v2 in this release',
+        throw UnsupportedError(
+          '${file.filename}: its source (${file.source.runtimeType}) is not '
+          'installed by install storage v2 in this release',
         );
       }
     }

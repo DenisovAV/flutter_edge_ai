@@ -64,7 +64,7 @@ void main() {
             ),
           ),
           throwsA(
-            isA<ArgumentError>().having(
+            isA<UnsupportedError>().having(
               (e) => '$e',
               'message',
               contains('gemma.task'),
@@ -86,7 +86,7 @@ void main() {
             fileType: ModelFileType.builtIn,
           ),
         ),
-        throwsArgumentError,
+        throwsUnsupportedError,
       );
     });
 

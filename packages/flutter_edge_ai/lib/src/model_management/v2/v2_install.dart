@@ -355,14 +355,19 @@ final class V2Install {
     // Two installations whose ids begin with the same 8 hex digits would
     // share a directory: about one chance in 10^6 with a hundred installs.
     final dir = installationDirName(draft.installationId);
-    for (final id in [
-      for (final m in all) m.installationId,
-      ..._inFlight.keys,
+    for (final (id, name) in [
+      for (final m in all)
+        (
+          m.installationId,
+          m is OwnManifest ? m.manifest.displayName : m.installationId,
+        ),
+      for (final id in _inFlight.keys) (id, id),
     ]) {
       if (id != draft.installationId && installationDirName(id) == dir) {
         throw ModelStorageException(
           '${draft.displayName} was not installed: its directory, $dir, is '
-              'the one of the installation $id. Uninstall that model first.',
+              'the one of $name (installation $id). Uninstall that model '
+              'first.',
           null,
           'v2Directory',
         );
@@ -560,7 +565,9 @@ final class _Plan {
 String? _installationIdOf(ModelSpec spec) {
   try {
     return InstallationDraft.of(spec).installationId;
-  } on ArgumentError {
+  } on Error catch (e) {
+    // Stays on the 2.8 path, or no install can hold it: none.
+    if (e is! UnsupportedError && e is! ArgumentError) rethrow;
     return null;
   }
 }

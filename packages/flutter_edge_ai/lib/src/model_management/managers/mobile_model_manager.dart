@@ -574,6 +574,8 @@ class MobileModelManager extends ModelFileManager
     }
     final prefs = await SharedPreferences.getInstance();
     final original = await repository.loadModel(persistedFilename);
+    // A name install storage v2 holds is no 2.8 companion to migrate.
+    if (original?.v2Path != null) return;
     final current = await repository.loadModel(namespaced);
     if (current != null) {
       if (original != null &&
@@ -1364,10 +1366,10 @@ class MobileModelManager extends ModelFileManager
       };
       var kept = false;
       for (final file in spec.files) {
-        if (ownV2.contains(file.filename)) continue;
         // A name is either 2.8 or install storage v2: one v2 holds is
         // another installation's (of another role: the spec's own went
-        // above), and stays.
+        // above), and stays. A 2.8 record of one of its own names (left by
+        // a process death before its install forgot it) goes with it.
         if ((await repository.loadModel(file.filename))?.v2Path != null) {
           continue;
         }

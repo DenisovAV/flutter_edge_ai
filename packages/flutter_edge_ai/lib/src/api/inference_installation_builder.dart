@@ -579,7 +579,7 @@ class InferenceInstallationBuilder {
     }
     if (v2Draft != null) {
       // The installations it replaces go once it is in place (7.5).
-      await removeReplacedBy(v2Draft);
+      await removeReplacedBy(v2Draft, active: activeModelsOf(manager));
     }
     onProgress?.call(100);
 
@@ -843,7 +843,7 @@ class InferenceInstallationBuilder {
     }
     if (v2Draft != null) {
       // The installations it replaces go once it is in place (7.5).
-      await removeReplacedBy(v2Draft);
+      await removeReplacedBy(v2Draft, active: activeModelsOf(manager));
     }
     onProgress?.call(100);
     edgeAiLog(

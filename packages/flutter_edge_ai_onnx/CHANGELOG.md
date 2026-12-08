@@ -1,5 +1,6 @@
 ## Unreleased
 - A local `native/onnx_genai/prebuilt/` override added after the first build is now used.
+- A local `native/onnx_genai/prebuilt/` override missing a library is reported in the build log instead of skipped silently.
 - A refused image or audio message leaves the chat unchanged (`validateMessage`); needs core 2.9.0.
 - `OnnxEmbeddingBackend` declines an `.onnx` embedder without a tokenizer file.
 

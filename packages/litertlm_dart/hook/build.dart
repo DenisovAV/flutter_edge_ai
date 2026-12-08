@@ -531,6 +531,10 @@ Directory? _resolveLibDir(
     packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
   );
   if (_hasMainLib(localDir, bundle, os)) return localDir;
+  final warning = incompleteOverrideWarning(_packageName, localDir, [
+    _dylibFileName(os, bundle.mainLibName),
+  ]);
+  if (warning != null) stderr.writeln(warning);
 
   final cacheDir = Directory('${bundle.cacheRoot().path}/$dirName');
   if (_hasMainLib(cacheDir, bundle, os)) return cacheDir;
@@ -972,13 +976,13 @@ Future<void> _processBundle({
   // already in use — but not a change in WHICH directory wins. If the cache
   // resolved and the maintainer then runs build_*.sh, no recorded hash moves,
   // the hook is skipped, and the fresh local build is ignored until
-  // `flutter clean`. A directory that does not exist hashes to a sentinel and
-  // flips the moment it is created, so naming it while absent costs nothing.
+  // `flutter clean`. Watched whether or not it exists yet; a missing one
+  // through its nearest existing ancestor (see [watchableAncestor]).
   final localDir = Directory.fromUri(
     input.packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
   );
   if (localDir.uri != prebuiltDir) {
-    output.dependencies.add(_watchableAncestor(localDir).uri);
+    output.dependencies.add(watchableAncestor(localDir).uri);
   }
 }
 
@@ -1588,19 +1592,28 @@ bool _sameBytes(File a, File b) {
   return true;
 }
 
+// ---- local prebuilt override: begin --------------------------------------
+// Byte-identical in the hooks of litertlm_dart, flutter_edge_ai_onnx,
+// flutter_edge_ai_sqlite and flutter_edge_ai_any, held equal by
+// tool/test/hook_local_prebuilt_copies_test.dart: the packages publish
+// independently and share no dependency a hook could import this from.
+
 /// The nearest ancestor of [dir] that exists — or [dir] itself when it does.
 ///
-/// `output.dependencies` has TWO readers with different tolerances.
-/// package:native_assets_builder hashes a missing directory to a sentinel and
-/// is perfectly happy. Flutter writes the same paths into a depfile and its
-/// tooling LISTS them, so naming a directory that is not there aborts the build
-/// with `PathNotFoundException: Directory listing failed` — measured, on a
-/// clean clone where the gitignored `prebuilt/` does not exist.
+/// `output.dependencies` may not name a directory that does not exist. After
+/// the hook runs, hooks_runner (1.6.4, the one Flutter 3.50 uses) records
+/// every dependency in `DependenciesHashFile.updateHashes`, which first asks
+/// each one for its last-modified time, and for a directory that LISTS it: a
+/// missing one fails the build with `PathNotFoundException: Directory
+/// listing failed`. Its sentinel hash for a missing entry applies only when
+/// the recorded hashes are read back (`findOutdatedDependency`), never on
+/// that first write.
 ///
-/// Walking up preserves what naming it was for: creating the missing level
-/// changes the child-name list of whichever ancestor we did name, so the hook
-/// re-runs and notices the local prebuilt appearing.
-Directory _watchableAncestor(Directory dir) {
+/// Walking up keeps what naming the directory was for: a directory is hashed
+/// as the sorted list of its child names, so creating the missing level
+/// changes the hash of the ancestor named here, and the hook runs again and
+/// finds the override.
+Directory watchableAncestor(Directory dir) {
   var d = dir;
   while (!d.existsSync()) {
     final parent = d.parent;
@@ -1609,3 +1622,34 @@ Directory _watchableAncestor(Directory dir) {
   }
   return d;
 }
+
+/// The build-log warning for a local prebuilt override [dir] that exists but
+/// lacks some of the [files] a build takes from it, so the pinned release is
+/// bundled instead; `null` when [dir] does not exist or holds them all.
+///
+/// A warning, not a failure: the pinned release is a complete, verified set,
+/// so the app works, and only the bytes the developer meant to try are not in
+/// it. A hook's stderr is shown by `flutter build` (hooks_runner logs it as
+/// an error line) whenever the hook runs, and the override directory is a
+/// dependency, so adding the missing file runs the hook again.
+String? incompleteOverrideWarning(
+  String packageName,
+  Directory dir,
+  List<String> files,
+) {
+  if (!dir.existsSync()) return null;
+  final missing = [
+    for (final name in files)
+      if (!File.fromUri(dir.uri.resolve(name)).existsSync()) name,
+  ];
+  if (missing.isEmpty) return null;
+  final present = [
+    for (final entity in dir.listSync())
+      entity.uri.pathSegments.lastWhere((s) => s.isNotEmpty),
+  ]..sort();
+  return '$packageName: the local prebuilt ${dir.path} is NOT used: it lacks '
+      '${missing.join(', ')} (it holds '
+      '${present.isEmpty ? 'nothing' : present.join(', ')}). The pinned '
+      'release is bundled instead.';
+}
+// ---- local prebuilt override: end ----------------------------------------

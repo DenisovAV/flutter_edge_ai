@@ -462,12 +462,20 @@ void _writeMarker(_OrtBundle bundle) {
 /// e.g. for a developer who already has the spike's downloaded dylibs and
 /// wants to iterate on the hook without re-fetching from GitHub. Absent in
 /// normal use; falls through to the cache / download path.
+///
+/// One that exists without every library is not used, and the build log says
+/// so ([incompleteOverrideWarning]).
 Directory? _localPrebuiltDir(Uri packageRoot, _OrtBundle bundle) {
   final dir = localPrebuiltCandidate(packageRoot, bundle.dirName);
   final hasBoth = bundle.archives.every(
     (a) => _stagedSourceFile(dir, a).existsSync(),
   );
-  return hasBoth ? dir : null;
+  if (hasBoth) return dir;
+  final warning = incompleteOverrideWarning(_packageName, dir, [
+    for (final archive in bundle.archives) _stagedFileName(archive),
+  ]);
+  if (warning != null) stderr.writeln(warning);
+  return null;
 }
 
 // ============================================================================
@@ -611,9 +619,28 @@ Future<bool> _downloadVerifyExtract(_Archive archive, Directory destDir) async {
 /// Extracted lib's on-disk filename inside [destDir] for [archive] — the
 /// concrete versioned filename copied out of the archive (e.g.
 /// `libonnxruntime.1.32.0.dylib`), not the canonical asset name.
-File _stagedSourceFile(Directory destDir, _Archive archive) {
-  final fileName = archive.extractedLibPath.split('/').last;
-  return File('${destDir.path}/$fileName');
+File _stagedSourceFile(Directory destDir, _Archive archive) =>
+    File('${destDir.path}/${_stagedFileName(archive)}');
+
+String _stagedFileName(_Archive archive) =>
+    archive.extractedLibPath.split('/').last;
+
+/// What a build for [os]/[arch] reads from a local prebuilt override or the
+/// download cache: the target's directory name, the cache key under it and
+/// the library file names. `null` for a target this hook bundles nothing
+/// for. Public for the hook's tests, which seed a cache.
+({String dirName, String cacheVersion, List<String> files})? hookLibraries(
+  OS os,
+  Architecture arch, {
+  IOSSdk? iOSSdk,
+}) {
+  final bundle = _archivesFor(os, arch, iOSSdk: iOSSdk);
+  if (bundle == null) return null;
+  return (
+    dirName: bundle.dirName,
+    cacheVersion: bundle.version,
+    files: [for (final archive in bundle.archives) _stagedFileName(archive)],
+  );
 }
 
 // ============================================================================

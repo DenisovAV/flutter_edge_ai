@@ -1,3 +1,6 @@
+## Unreleased
+- A local `native/litert_lm/prebuilt/` override missing a library is reported in the build log instead of skipped silently.
+
 ## 0.20.1+1
 - `native-v0.20.1-a`: GPU speech fixes (int8 STT, Matcha's decoder, Adreno 610).
 - A conversation refuses an image or audio its engine loaded no encoder for, before sending (`UnsupportedError`).

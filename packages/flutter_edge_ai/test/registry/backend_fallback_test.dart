@@ -396,8 +396,8 @@ void main() {
       expect(events, ['init#0 gpu']);
     });
 
-    test('a shutdown that throws is printed, the original failure is kept '
-        'and the next backend is tried', () async {
+    test('a shutdown that throws is printed and ends the loop, keeping the '
+        'attempt\'s own error', () async {
       final events = <String>[];
       Object? error;
       final printed = await _printed(() async {
@@ -413,10 +413,68 @@ void main() {
         }
       });
       final e = error! as BackendInitException;
-      expect('${e.attempts.first.error}', contains('gpu broke'));
-      expect(e.attempts, hasLength(2));
-      expect(events, contains('init#1 cpu'));
+      expect(e.attempts.single.backend, PreferredBackend.gpu);
+      expect('${e.attempts.single.error}', contains('gpu broke'));
+      expect(events, isNot(contains('init#1 cpu')));
       expect(printed.join('\n'), contains('close#0 broke'));
+      expect(printed.join('\n'), contains('no candidates are left'));
+    });
+
+    test('a shutdown that throws after a skip ends the loop with the skip '
+        'as the attempt', () async {
+      final events = <String>[];
+      final error = await run(
+        const [PreferredBackend.npu, PreferredBackend.cpu],
+        events,
+        (_, _) async => throw Exception('no npu'),
+        skipAttempt: (backend, _) => backend == PreferredBackend.npu,
+        shutdownThrows: {0},
+      ).then<Object?>((_) => null, onError: (Object e) => e);
+      expect(
+        (error! as BackendInitException).attempts.single.backend,
+        PreferredBackend.npu,
+      );
+      expect(events, isNot(contains('init#1 cpu')));
+    });
+
+    test('a shutdown that throws on a fatal error still throws the fatal '
+        'error', () async {
+      final fatal = Exception('file is broken');
+      await expectLater(
+        run(
+          const [PreferredBackend.gpu, PreferredBackend.cpu],
+          [],
+          (_, _) async => throw fatal,
+          isFatal: (e) => identical(e, fatal),
+          shutdownThrows: {0},
+        ),
+        throwsA(same(fatal)),
+      );
+    });
+
+    test('fatalError sees priorAttempts among the attempts so far', () async {
+      final prior = BackendInitAttemptFailure(
+        backend: PreferredBackend.npu,
+        error: UnsupportedError('no npu here'),
+        stackTrace: StackTrace.empty,
+      );
+      final fatal = Exception('file is broken');
+      List<BackendInitAttemptFailure>? seen;
+      await expectLater(
+        run(
+          const [PreferredBackend.cpu],
+          [],
+          (_, _) async => throw fatal,
+          isFatal: (e) => identical(e, fatal),
+          fatalError: (_, error, _, soFar) {
+            seen = soFar;
+            return error;
+          },
+          priorAttempts: [prior],
+        ),
+        throwsA(same(fatal)),
+      );
+      expect(seen, [same(prior)]);
     });
 
     test('priorAttempts come first in the exception', () async {
@@ -437,23 +495,25 @@ void main() {
       ]);
     });
 
-    test('no backends left after priorAttempts throws them at once', () async {
+    test('no backends left after priorAttempts throws them at once, with '
+        'the last prior attempt\'s stack', () async {
+      final priorTrace = StackTrace.current;
       final prior = BackendInitAttemptFailure(
         backend: PreferredBackend.gpu,
         error: UnsupportedError('no gpu here'),
-        stackTrace: StackTrace.empty,
+        stackTrace: priorTrace,
       );
       final events = <String>[];
-      await expectLater(
-        run(const [], events, (_, _) async {}, priorAttempts: [prior]),
-        throwsA(
-          isA<BackendInitException>().having(
-            (e) => e.attempts.single,
-            'attempt',
-            same(prior),
-          ),
-        ),
-      );
+      Object? error;
+      StackTrace? thrownTrace;
+      try {
+        await run(const [], events, (_, _) async {}, priorAttempts: [prior]);
+      } catch (e, st) {
+        error = e;
+        thrownTrace = st;
+      }
+      expect((error! as BackendInitException).attempts.single, same(prior));
+      expect(thrownTrace, same(priorTrace));
       expect(events, isEmpty);
     });
 

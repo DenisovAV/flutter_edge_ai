@@ -71,8 +71,10 @@ final class BackendInitException implements Exception {
 /// Tries [backends] in order — [createClient], then [initializeClient] on
 /// that backend — and returns the first client that initializes, with its
 /// backend. A client whose attempt failed is shut down ([shutdownClient],
-/// awaited) before the next one is created; a shutdown that throws is
-/// printed and does not replace the attempt's error.
+/// awaited) before the next one is created. A shutdown that throws is
+/// printed and ends the loop: the [BackendInitException] keeps the attempt's
+/// own error, and no other backend loads beside a client that may still hold
+/// its resources. On a fatal error the fatal error is thrown either way.
 ///
 /// Each failure is printed as one `[flutter_edge_ai] WARNING: [logTag] …`
 /// line — `print`, the channel that reaches both a release build and a
@@ -92,7 +94,8 @@ final class BackendInitException implements Exception {
 ///   native state across such an error widens this.
 /// - [isFatal]: a failure no other backend can avoid. The client is shut
 ///   down and [fatalError] (default: the error itself) is thrown at once,
-///   with the failure's stack trace; it receives the attempts so far.
+///   with the failure's stack trace; it receives the attempts so far,
+///   [priorAttempts] included, which the default drops.
 /// - [skipAttempt]: a failure that means the backend is not there at all
 ///   rather than that it failed. With backends left it is no attempt: the
 ///   client is shut down and [skipNotice] (backend, error, the backends left)
@@ -137,19 +140,31 @@ initializeWithBackendFallback<T>({
         'must name a backend, or priorAttempts must say why none is left',
       );
     }
-    throw BackendInitException(attempts: attempts);
+    final exception = BackendInitException(attempts: attempts);
+    Error.throwWithStackTrace(exception, exception.lastAttempt.stackTrace);
   }
   final wire = wireName ?? (PreferredBackend b) => b.name;
 
-  Future<void> shutDown(T client, PreferredBackend backend) async {
+  // Whether [client] was released; a release that throws is printed, and the
+  // caller then stops: the next backend must not load beside a client that
+  // may still hold its resources.
+  Future<bool> shutDown(T client, PreferredBackend backend) async {
     try {
       await shutdownClient(client);
+      return true;
     } catch (e, st) {
       warnInRelease(
-        '$logTag releasing the failed ${wire(backend)} attempt failed: $e',
+        '$logTag releasing the failed ${wire(backend)} attempt failed, so '
+        'no other backend is tried: $e',
         st,
       );
+      return false;
     }
+  }
+
+  Never stop() {
+    final exception = BackendInitException(attempts: attempts);
+    Error.throwWithStackTrace(exception, exception.lastAttempt.stackTrace);
   }
 
   for (final (index, backend) in backends.indexed) {
@@ -174,7 +189,16 @@ initializeWithBackendFallback<T>({
       }
       final rest = backends.sublist(index + 1);
       if (rest.isNotEmpty && (skipAttempt?.call(backend, error) ?? false)) {
-        await shutDown(client, backend);
+        if (!await shutDown(client, backend)) {
+          attempts.add(
+            BackendInitAttemptFailure(
+              backend: backend,
+              error: error,
+              stackTrace: stackTrace,
+            ),
+          );
+          stop();
+        }
         _warn(
           '$logTag '
           '${skipNotice?.call(backend, error, rest) ?? '${wire(backend)} was requested, but $error — trying ${rest.map(wire).join(" -> ")} instead.'}',
@@ -188,7 +212,7 @@ initializeWithBackendFallback<T>({
           stackTrace: stackTrace,
         ),
       );
-      await shutDown(client, backend);
+      final released = await shutDown(client, backend);
       developer.log(
         '$logTag ${wire(backend)} backend failed: $error',
         name: 'flutter_edge_ai',
@@ -196,15 +220,15 @@ initializeWithBackendFallback<T>({
         error: error,
         stackTrace: stackTrace,
       );
-      final next = rest.isEmpty
+      final next = rest.isEmpty || !released
           ? 'no candidates are left'
           : 'trying the next candidate';
       _warn('$logTag ${wire(backend)} backend failed, $next: $error');
+      if (!released) stop();
     }
   }
 
-  final exception = BackendInitException(attempts: attempts);
-  Error.throwWithStackTrace(exception, exception.lastAttempt.stackTrace);
+  stop();
 }
 
 /// Without a stack trace: the line is the one a person reads; the stack goes

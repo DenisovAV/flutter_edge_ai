@@ -22,7 +22,8 @@ Future<({T client, PreferredBackend activeBackend})> initializeFfiRuntime<T>({
   // FutureOr: LiteRtLmFfiClient.shutdown() is async (it waits for in-flight
   // conversation creates before engine_delete); test fakes tear down
   // synchronously. Awaiting covers both, so a failed backend is fully released
-  // before the next one allocates an engine.
+  // before the next one allocates an engine; a shutdown that throws ends the
+  // loop (core's initializeWithBackendFallback).
   required FutureOr<void> Function(T client) shutdownClient,
   // Why npu is off when it is not tried: the build's stack or the device's
   // probe (`chooseNpuVendor`); null words it from the host ([npuNoVendorReason]).

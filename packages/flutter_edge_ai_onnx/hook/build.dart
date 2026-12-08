@@ -55,6 +55,7 @@ import 'dart:io';
 import 'package:code_assets/code_assets.dart';
 import 'package:flutter_edge_ai_onnx/src/hook/archive_sources.dart';
 import 'package:flutter_edge_ai_onnx/src/hook/elf_page_align.dart';
+import 'package:flutter_edge_ai_onnx/src/hook/local_prebuilt.dart';
 import 'package:hooks/hooks.dart';
 
 const _packageName = 'flutter_edge_ai_onnx';
@@ -462,9 +463,7 @@ void _writeMarker(_OrtBundle bundle) {
 /// wants to iterate on the hook without re-fetching from GitHub. Absent in
 /// normal use; falls through to the cache / download path.
 Directory? _localPrebuiltDir(Uri packageRoot, _OrtBundle bundle) {
-  final dir = Directory.fromUri(
-    packageRoot.resolve('native/onnx_genai/prebuilt/${bundle.dirName}/'),
-  );
+  final dir = localPrebuiltCandidate(packageRoot, bundle.dirName);
   final hasBoth = bundle.archives.every(
     (a) => _stagedSourceFile(dir, a).existsSync(),
   );
@@ -787,13 +786,15 @@ void main(List<String> args) async {
     }
     output.dependencies.add(libDir.uri);
     output.dependencies.addAll(consumed);
-    // And the branch that did NOT win — see the same note in the litertlm and
-    // rag_sqlite hooks. Naming a directory that does not exist is free: it
-    // hashes to a sentinel and flips the moment it appears.
-    final localCandidate = _localPrebuiltDir(input.packageRoot, bundle);
-    if (localCandidate != null && localCandidate.uri != libDir.uri) {
-      output.dependencies.add(_watchableAncestor(localCandidate).uri);
-    }
+    // And the branch that did NOT win, as in the litertlm and sqlite hooks:
+    // the override is watched whether or not it exists yet, so one added
+    // after the first build runs the hook again.
+    final localDependency = localPrebuiltDependency(
+      input.packageRoot,
+      bundle.dirName,
+      libDir.uri,
+    );
+    if (localDependency != null) output.dependencies.add(localDependency);
   });
 }
 
@@ -816,26 +817,4 @@ bool _sameBytes(File a, File b) {
     if (x[i] != y[i]) return false;
   }
   return true;
-}
-
-/// The nearest ancestor of [dir] that exists — or [dir] itself when it does.
-///
-/// `output.dependencies` has TWO readers with different tolerances.
-/// package:native_assets_builder hashes a missing directory to a sentinel and
-/// is perfectly happy. Flutter writes the same paths into a depfile and its
-/// tooling LISTS them, so naming a directory that is not there aborts the build
-/// with `PathNotFoundException: Directory listing failed` — measured, on a
-/// clean clone where the gitignored `prebuilt/` does not exist.
-///
-/// Walking up preserves what naming it was for: creating the missing level
-/// changes the child-name list of whichever ancestor we did name, so the hook
-/// re-runs and notices the local prebuilt appearing.
-Directory _watchableAncestor(Directory dir) {
-  var d = dir;
-  while (!d.existsSync()) {
-    final parent = d.parent;
-    if (parent.path == d.path) return d; // filesystem root
-    d = parent;
-  }
-  return d;
 }

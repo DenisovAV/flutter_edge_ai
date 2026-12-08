@@ -1,0 +1,49 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-08",
+  "host": "android_arm64",
+  "device": "vivo 1933 SDM712 Adreno 616 Android 11",
+  "commit": "98415bf1766e282ec9d119f991ea2f9f2f05e946",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.1",
+    "flutter_edge_ai_speech": "0.7.2",
+    "litertlm_dart": "0.20.1+1"
+  },
+  "native": "15cc1e04801600936d97bc43bb96ca22092f37a514753c0df22e4e101ed1f23d",
+  "log_sha256": "dfe57ba4fb66c5744bd4dbf424aba1fd37358b9f86b1956e8fe37bbd5e36e452",
+  "log_url": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc",
+  "cells": {
+    "qwen3.5-0.8b/dynamic-wi8": {
+      "cpu": [
+        "text"
+      ]
+    },
+    "qwen3.5-0.8b/mixed48-h1024": {
+      "cpu": [
+        "text",
+        "thinking"
+      ]
+    },
+    "qwen3.5-0.8b/vl-int8": {
+      "cpu": [
+        "text",
+        "vision"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "qwen3.5-2b/int8": {
+      "cpu": [
+        "text"
+      ]
+    },
+    "qwen3.5-2b/vl-int8": {
+      "cpu": [
+        "text",
+        "vision"
+      ]
+    }
+  }
+}

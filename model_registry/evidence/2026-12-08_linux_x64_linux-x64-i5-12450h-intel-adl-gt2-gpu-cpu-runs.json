@@ -1,0 +1,56 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-08",
+  "host": "linux_x64",
+  "device": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs",
+  "commit": "98415bf1766e282ec9d119f991ea2f9f2f05e946",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.1",
+    "flutter_edge_ai_speech": "0.7.2",
+    "litertlm_dart": "0.20.1+1"
+  },
+  "native": "94a11b7b1f2361cc853789c730e3472718fd0335a441ccc0d04167d29771ff14",
+  "log_sha256": "6e73ee1bc11f925b26d8a0dac0cf26eadab33d72725e1874821742b1ebd7e8b6",
+  "log_url": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc",
+  "cells": {
+    "qwen3.5-0.8b/dynamic-wi8": {
+      "cpu": [
+        "text",
+        "thinking"
+      ],
+      "gpu": [
+        "text",
+        "thinking"
+      ]
+    },
+    "qwen3.5-0.8b/mixed48-h1024": {
+      "cpu": [
+        "text"
+      ]
+    },
+    "qwen3.5-0.8b/vl-int8": {
+      "cpu": [
+        "text",
+        "vision"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "qwen3.5-2b/int8": {
+      "cpu": [
+        "text"
+      ]
+    },
+    "qwen3.5-2b/vl-int8": {
+      "cpu": [
+        "text",
+        "vision"
+      ],
+      "gpu": [
+        "text"
+      ]
+    }
+  }
+}

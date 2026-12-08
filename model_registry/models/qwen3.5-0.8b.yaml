@@ -5,7 +5,11 @@
 # refused on the GPU. Function calls stay off: core sends Qwen3.5 a JSON tools
 # prompt, not the model's own `<function=...>` format. Every build defaults to
 # the CPU. `vl-int8` is listed before `dynamic-wi8`, so a GPU request on
-# Android gets the build that runs there.
+# Android gets the build that runs there. Without `LiteRtLmEngine(
+# thinkingTokenBudget:)` a thought can run past 2048 tokens with no answer
+# (2026-12-08: dynamic-wi8 on the RTX 3050 and the vivo CPU, mixed48 on the
+# Linux CPU; the other thinking runs answered), so thinking is verified only
+# where that run passed.
 id: qwen3.5-0.8b
 kind: llm
 package: flutter_edge_ai_litertlm
@@ -35,7 +39,7 @@ variants:
     install_filename: Qwen3.5-0.8B_mixed48_h1024.litertlm
   withhold_backends:
     gpu:
-      reason: On native-v0.20.1-a the RTX 3050 answers in unrelated text, while the Linux Intel ADL GT2 passes text and thinking; on native-v0.20.0 the vivo Adreno 616 answered in unrelated text too, and float32 was wrong on all three GPUs.
+      reason: On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs.
       issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865
 - slug: vl-int8
   file_type: litertlm

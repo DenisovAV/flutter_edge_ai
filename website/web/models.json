@@ -5,7 +5,7 @@
   "flutter_edge_ai_litertlm": "1.23.1",
   "flutter_edge_ai_speech": "0.7.2"
  },
- "native_release": "native-v0.20.1-a",
+ "native_release": "native-v0.20.1-b",
  "hosts": [
   {
    "id": "android_arm64",
@@ -553,7 +553,7 @@
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        }
       },
       "windows_x64": {
@@ -947,7 +947,7 @@
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        }
       },
       "windows_x64": {
@@ -3223,12 +3223,12 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1"
        }
       },
       "windows_x64": {
@@ -4756,12 +4756,12 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1"
        }
       },
       "windows_x64": {
@@ -5736,7 +5736,7 @@
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        }
       },
       "windows_x64": {
@@ -5836,7 +5836,7 @@
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        }
       },
       "windows_x64": {
@@ -5919,7 +5919,7 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        },
        "cpu": {
         "status": "stale",
@@ -9023,7 +9023,7 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        },
        "cpu": {
         "status": "stale",
@@ -9209,7 +9209,7 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        },
        "cpu": {
         "status": "stale",

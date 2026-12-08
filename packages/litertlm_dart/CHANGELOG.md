@@ -1,3 +1,6 @@
+## 0.20.1+2
+- `native-v0.20.1-b`: switching conversations on the CPU no longer copies the KV cache (#920).
+
 ## 0.20.1+1
 - `native-v0.20.1-a`: GPU speech fixes (int8 STT, Matcha's decoder, Adreno 610).
 - A conversation refuses an image or audio its engine loaded no encoder for, before sending (`UnsupportedError`).

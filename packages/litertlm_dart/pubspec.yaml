@@ -10,7 +10,7 @@ description: "LiteRT-LM in pure Dart for Flutter apps and plain Dart programs (C
 # breaking change waits for 0.21.0. Up to 0.20.0, breaking changes rode an
 # upstream version change (and EmbeddingEngineConfig.cacheDir became String?
 # in 0.19.1+2).
-version: 0.20.1+1
+version: 0.20.1+2
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/litertlm_dart
 topics: [litert, llm, ffi, on-device, gemma]

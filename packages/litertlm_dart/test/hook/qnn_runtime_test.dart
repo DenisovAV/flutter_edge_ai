@@ -328,6 +328,11 @@ void main() {
         // retry): libLiteRtDispatch_Qualcomm.so is byte-identical to
         // 0.20.1's (sha256 c3863c96...).
         '0.20.1-a': '2.52.0',
+        // Section 42 (LiteRT-LM's CPU context switch) changes no LiteRT code:
+        // the Qualcomm dispatch rebuilt from the same pins is byte-identical
+        // to 0.20.1-a's (sha256 c3863c96... on Android, 474bfcea... on Linux
+        // arm64).
+        '0.20.1-b': '2.52.0',
       };
       const bundle = liteRtLmNativeVersion;
       expect(

@@ -1,6 +1,8 @@
 // Web-safe: on the web the registry holds no install storage v2, and each
 // call here returns at once.
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show FileExpectation, activeModelsOf;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -12,6 +14,10 @@ import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart'
 import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
     show sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
+import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart'
+    show ActiveEmbeddingIdentityRecord;
+import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
+import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
     show CopyRelease;
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
@@ -148,6 +154,11 @@ Future<void> activateReplacing(
 /// The active model of [spec]'s own slot that [draft] replaces, whatever
 /// installed it (an install storage v2 installation or the 2.8 path), or
 /// null; not [draft]'s own installation, installed again.
+///
+/// Which installation the active model is comes from its active identity,
+/// which an activation names it in (absent for a 2.8-path install), not from
+/// its sources: a network spec the 2.8 path installed has the sources of the
+/// installation [draft] now publishes, and reads its own 2.8 copy.
 Future<ModelSpec?> _activeOfSlot(
   ModelFileManager manager,
   ModelSpec spec,
@@ -157,13 +168,31 @@ Future<ModelSpec?> _activeOfSlot(
   final slot = slotOf(spec);
   for (final model in activeModelsOf(manager)) {
     if (installationRoleOf(model) != role || slotOf(model) != slot) continue;
-    if (await ServiceRegistry.instance.v2Storage?.installationOf(model) ==
-        draft.installationId) {
+    if (await _activeInstallationIdOf(model) == draft.installationId) {
       continue;
     }
     return model;
   }
   return null;
+}
+
+/// The installation the active identity of [model]'s role names, or null
+/// (none, or one the 2.8 path installed).
+Future<String?> _activeInstallationIdOf(ModelSpec model) async {
+  final prefs = await SharedPreferences.getInstance();
+  String? field(ActiveIdentityKind kind) => ActiveIdentityStore.read(
+    prefs,
+    kind,
+  )?[PreferencesKeys.activeInstallationId];
+  return switch (model) {
+    InferenceModelSpec() => field(ActiveIdentityKind.inference),
+    SttModelSpec() => field(ActiveIdentityKind.stt),
+    TtsModelSpec() => field(ActiveIdentityKind.tts),
+    EmbeddingModelSpec() => ActiveEmbeddingIdentityRecord.tryDecode(
+      prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
+    )?.installationId,
+    _ => null,
+  };
 }
 
 /// The removal of the shell's cache for [spec]'s role, or null when it

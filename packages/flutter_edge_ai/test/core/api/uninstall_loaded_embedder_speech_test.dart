@@ -833,6 +833,10 @@ void main() {
             final v2 = ServiceRegistry.instance.v2Storage!;
             final oldId = await v2.installationOf(before);
             expect(oldId, isNotNull);
+            // The same installation again replaces nothing: its model stays.
+            await role.install('https://example.com/b89');
+            expect(role.isClosed(live), isFalse, reason: 'installed again');
+            expect(await role.getActive(), same(live));
 
             await role.install('https://example.com/b89v2');
 
@@ -894,6 +898,33 @@ void main() {
               await role.uninstall();
             },
           );
+
+        test('${role.name}: a replacement from the same source of an active '
+            'model the manager made ready in this process (2.8 path) closes the '
+            'model the cache built from it', () async {
+          role.register();
+          addTearDown(EngineRegistry.instance.reset);
+          await role.clear();
+          // The public manager API installs on the 2.8 path and keeps the
+          // caller's network spec active.
+          await FlutterEdgeAiPlugin.instance.modelManager
+              .ensureModelReadyFromSpec(role.spec('https://example.com/b89'));
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          final before = role.active(manager)!;
+          final live = await role.getActive();
+
+          await role.install('https://example.com/b89');
+
+          expect(
+            role.isClosed(live),
+            isTrue,
+            reason: 'closed before its files go',
+          );
+          expect(role.active(manager), isNot(same(before)));
+          final next = await role.getActive();
+          expect(next, isNot(same(live)));
+          await role.uninstall();
+        });
 
         test('${role.name}: a failed replacement keeps the active model active '
             'and open', () async {
@@ -1793,6 +1824,35 @@ enum _Replaced {
           .fromNetwork('$base/matcha/')
           .ofType(TtsModelType.matcha)
           .install(),
+  };
+
+  /// The spec [install] installs from [base], as an app would hand it to
+  /// the manager's `ensureModelReadyFromSpec`.
+  ModelSpec spec(String base) => switch (this) {
+    _Replaced.inference => InferenceModelSpec(
+      name: 'llm',
+      modelSource: ModelSource.network('$base/llm.task'),
+      modelType: ModelType.gemmaIt,
+    ),
+    _Replaced.embedder => EmbeddingModelSpec(
+      name: 'embedder',
+      modelSource: ModelSource.network('$base/embedder.tflite'),
+      tokenizerSource: ModelSource.network('$base/tokenizer.json'),
+    ),
+    _Replaced.stt => SttModelSpec(
+      name: 'stt',
+      modelSource: ModelSource.network('$base/stt.tflite'),
+      tokenizerSource: ModelSource.network('$base/stt_tokenizer.json'),
+      sttModelType: SttModelType.moonshine,
+    ),
+    _Replaced.tts => TtsModelSpec(
+      name: 'matcha',
+      sources: [
+        for (final fn in TtsModelType.matcha.manifest)
+          ModelSource.network('$base/matcha/$fn'),
+      ],
+      ttsModelType: TtsModelType.matcha,
+    ),
   };
 
   Future<Object> getActive() async => switch (this) {

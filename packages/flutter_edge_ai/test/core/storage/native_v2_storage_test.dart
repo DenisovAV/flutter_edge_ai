@@ -17,6 +17,8 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/handlers/fetched_file.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart'
+    show debugWindowsPaths;
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/native_v2_storage.dart';
@@ -115,7 +117,13 @@ void main() {
       ),
     );
 
-    // A name its URL gave that no manifest of this release can hold.
+    // A name Windows cannot hold: off Windows it installs as any other.
+    expect(
+      await v2.draftFor(llm('https://a.example/gemma:2b.task')),
+      isNotNull,
+    );
+    debugWindowsPaths = true;
+    addTearDown(() => debugWindowsPaths = null);
     await expectLater(
       v2.draftFor(llm('https://a.example/gemma:2b.task')),
       throwsA(

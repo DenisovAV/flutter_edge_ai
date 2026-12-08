@@ -9,6 +9,8 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show activeFileRefusal;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart'
+    show debugWindowsPaths;
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager;
 import 'package:flutter_edge_ai/src/services/download_service.dart';
@@ -106,8 +108,23 @@ void main() {
       expect(active!.files.single.filename, 'phi-4-mini-reasoning.litertlm');
     });
 
-    test('a name its URL gives that is not portable is refused by name, '
-        'nothing downloaded', () async {
+    test('a name its URL gives is restored as it was installed, even one '
+        'that is not portable', () async {
+      await llm()
+          .fromNetwork('https://example.com/repo/gemma%3A2b.litertlm')
+          .install();
+      final restarted = MobileModelManager();
+      await restarted.initialize();
+      expect(
+        restarted.activeInferenceModel?.files.single.filename,
+        'gemma:2b.litertlm',
+      );
+    }, skip: Platform.isWindows ? 'Windows refuses the name' : false);
+
+    test('on Windows a name its URL gives that Windows cannot hold is '
+        'refused by name, nothing downloaded', () async {
+      debugWindowsPaths = true;
+      addTearDown(() => debugWindowsPaths = null);
       await expectLater(
         llm()
             .fromNetwork('https://example.com/repo/gemma%3A2b.litertlm')

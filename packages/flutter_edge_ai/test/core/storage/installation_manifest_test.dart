@@ -47,6 +47,11 @@ InstallationManifest _manifest({
 );
 
 void main() {
+  // Windows' naming rules, whatever the host: what most refusals below
+  // check. Off Windows the rule is the test at the end of 'grammar'.
+  setUpAll(() => debugWindowsPaths = true);
+  tearDownAll(() => debugWindowsPaths = null);
+
   test('round trip keeps every field, and the optional ones stay out '
       'when unset', () {
     final manifest = _manifest();
@@ -747,6 +752,37 @@ void main() {
   });
 
   group('grammar', () {
+    test('off Windows a name Windows cannot hold is held (a manifest never '
+        'leaves its device); what no platform holds is refused', () {
+      debugWindowsPaths = false;
+      addTearDown(() => debugWindowsPaths = true);
+      for (final name in [
+        'gemma:2b.litertlm',
+        'a?b',
+        'CON',
+        'nul.txt',
+        'trailing.',
+        'dir/x|y',
+      ]) {
+        expect(relativePathProblem(name), isNull, reason: name);
+      }
+      for (final (bad, why) in [
+        ('', 'empty'),
+        ('/a', 'absolute'),
+        (r'a\b', 'a backslash'),
+        ('a\u0001b', 'a control character U+0001'),
+        ('a/../b', 'segment "..": "." or ".."'),
+        ('a//b', 'segment "": empty'),
+      ]) {
+        expect(relativePathProblem(bad), why, reason: bad);
+      }
+      debugWindowsPaths = true;
+      expect(
+        relativePathProblem('gemma:2b.litertlm'),
+        'segment "gemma:2b.litertlm": invalid character ":"',
+      );
+    });
+
     test('safe relative paths', () {
       for (final good in [
         'a',

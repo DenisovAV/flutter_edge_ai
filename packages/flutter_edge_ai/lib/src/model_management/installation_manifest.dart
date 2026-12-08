@@ -9,6 +9,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_edge_ai/src/model_management/host_is_windows.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
 
 /// The manifest schema this release writes and reads.
@@ -586,10 +588,12 @@ bool isSafeRelativePath(String path) => relativePathProblem(path) == null;
 
 /// Why [path] is not a safe relative path, or null when it is one:
 /// `/`-separated, not empty, not absolute, no backslash, no control
-/// character (U+0000 to U+001F), and every segment a name Windows can hold:
-/// not empty, `.` or `..`, none of `:*?"<>|`, no reserved device name (CON,
-/// PRN, AUX, NUL, COM1-9, LPT1-9, `CONIN$`, `CONOUT$`, in any case, with or
-/// without an extension), no trailing dot or space.
+/// character (U+0000 to U+001F), no segment empty, `.` or `..`; and on
+/// Windows ([windowsPaths]) every segment a name Windows can hold: none of
+/// `:*?"<>|`, no reserved device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9,
+/// `CONIN$`, `CONOUT$`, in any case, with or without an extension), no
+/// trailing dot or space. A manifest never leaves the device it was written
+/// on, so elsewhere a name 2.8 could write (`gemma:2b.litertlm`) is held.
 String? relativePathProblem(String path) {
   if (path.isEmpty) return 'empty';
   if (path.startsWith('/')) return 'absolute';
@@ -611,6 +615,7 @@ final RegExp _control = RegExp('[\u0000-\u001F]');
 String? _segmentProblem(String segment) {
   if (segment.isEmpty) return 'empty';
   if (segment == '.' || segment == '..') return '"." or ".."';
+  if (!windowsPaths) return null;
   if (_windowsForbidden.firstMatch(segment) case final match?) {
     return 'invalid character "${match[0]}"';
   }
@@ -620,6 +625,13 @@ String? _segmentProblem(String segment) {
   }
   return null;
 }
+
+/// Whether manifest paths follow Windows' naming rules: on a Windows host.
+bool get windowsPaths => debugWindowsPaths ?? hostIsWindows;
+
+/// Set by a test to check Windows' rules on another host; null: the host's.
+@visibleForTesting
+bool? debugWindowsPaths;
 
 final RegExp _windowsForbidden = RegExp(r'[:*?"<>|]');
 

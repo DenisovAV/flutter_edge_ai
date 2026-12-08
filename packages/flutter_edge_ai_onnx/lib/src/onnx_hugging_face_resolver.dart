@@ -293,8 +293,11 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
             '${platform ?? "this platform"} has no GPU execution provider '
             '(WebGPU is bundled on macOS arm64 and Android arm64 only) — it '
             'may fail to load. Install a CPU/mobile variant instead.'
+      else if (folderBackend == PreferredBackend.cpu)
+        'Installed the CPU execution-provider variant "$folderName".'
       else
-        'Installed the CPU execution-provider variant "$folderName".',
+        'Installed "$folderName", whose name says no execution provider: its '
+            'genai_config.json decides which one it loads on.',
     ];
 
     return ResolvedHfModel(

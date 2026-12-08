@@ -332,6 +332,8 @@ void main() {
           ]),
         ).make.resolve('org/repo', platform: 'macos');
         expect(r.runtime.preferredBackend, isNull);
+        expect(r.notes.join(' '), isNot(contains('CPU execution-provider')));
+        expect(r.notes.join(' '), contains('genai_config.json decides'));
       },
     );
 

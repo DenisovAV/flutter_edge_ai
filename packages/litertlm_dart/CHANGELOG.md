@@ -1,5 +1,5 @@
 ## Unreleased
-- A local `native/litert_lm/prebuilt/` override missing a library is reported in the build log instead of skipped silently.
+- A local prebuilt override missing a library fails the build.
 
 ## 0.20.1+1
 - `native-v0.20.1-a`: GPU speech fixes (int8 STT, Matcha's decoder, Adreno 610).

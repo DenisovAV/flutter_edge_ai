@@ -503,10 +503,11 @@ bool _hasMainLib(Directory dir, _NativeBundle bundle, OS os) {
   return File('${dir.path}/$fileName').existsSync();
 }
 
-/// Try to resolve libs from a directory. Returns the directory if the bundle's
-/// main lib exists. Search order:
+/// Try to resolve libs from a directory. Search order:
 ///   1. local `native/<bundle-namespace>/prebuilt/<dirName>/` inside the
-///      package — useful for in-tree development.
+///      package — useful for in-tree development — when it holds every
+///      library of [_overrideFiles]; one that exists without them all fails
+///      the build.
 ///   2. cached `<cacheRoot>/<dirName>/` ([_NativeBundle.cacheRoot]) from a
 ///      previous `_downloadAndExtract`.
 /// Package-relative local prebuilt directory for [bundle] on [dirName].
@@ -530,11 +531,13 @@ Directory? _resolveLibDir(
   final localDir = Directory.fromUri(
     packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
   );
-  if (_hasMainLib(localDir, bundle, os)) return localDir;
-  final warning = incompleteOverrideWarning(_packageName, localDir, [
-    _dylibFileName(os, bundle.mainLibName),
-  ]);
-  if (warning != null) stderr.writeln(warning);
+  if (requireCompleteOverride(
+    _packageName,
+    localDir,
+    _overrideFiles(bundle, os),
+  )) {
+    return localDir;
+  }
 
   final cacheDir = Directory('${bundle.cacheRoot().path}/$dirName');
   if (_hasMainLib(cacheDir, bundle, os)) return cacheDir;
@@ -542,41 +545,20 @@ Directory? _resolveLibDir(
   return null;
 }
 
-/// The build-log line for a local prebuilt override that won ([libDir] is
-/// it) but lacks some of the libraries the release archive for [dirName]
-/// holds: StreamProxy everywhere, the LiteRT runtime, accelerator and Dawn on
-/// Linux and Windows, and the Windows extras (see verify_tarball_manifest.sh's
-/// REQUIRED). The hook registers those only when present, so without this
-/// line an override missing one built an app without it and said nothing.
-/// `null` for the cache, or an override that holds them all.
-String? _localOverrideGaps(
-  _NativeBundle bundle,
-  String dirName,
-  Directory libDir,
-  BuildInput input,
-  OS os,
-) {
-  final localDir = Directory.fromUri(
-    input.packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
-  );
-  if (libDir.uri != localDir.uri) return null;
-  final expected = [
+/// The libraries a local prebuilt override for [os] must hold: those this
+/// hook registers from the directory it resolves, libLiteRtLm and
+/// StreamProxy everywhere, the LiteRT runtime, accelerator and Dawn on Linux
+/// and Windows, and the Windows extras. The NPU stacks an app opts into are
+/// checked where they are registered.
+List<String> _overrideFiles(_NativeBundle bundle, OS os) => [
+  for (final name in [
+    bundle.mainLibName,
     'StreamProxy',
     if (os == OS.linux || os == OS.windows) ...bundle.companions,
     if (os == OS.windows) ...bundle.windowsExtraLibs,
-  ];
-  final missing = [
-    for (final name in expected)
-      if (!File.fromUri(
-        libDir.uri.resolve(_dylibFileName(os, name)),
-      ).existsSync())
-        _dylibFileName(os, name),
-  ];
-  if (missing.isEmpty) return null;
-  return 'litertlm_dart: the local prebuilt ${libDir.path} lacks '
-      '${missing.join(', ')}, which the release archive for $dirName holds; '
-      'the app is built without them.';
-}
+  ])
+    _dylibFileName(os, name),
+];
 
 // ============================================================================
 // Download + verify + extract
@@ -752,8 +734,6 @@ Future<void> _processBundle({
   // Null now means one thing only: no checksum registered for this platform,
   // i.e. we ship nothing for it on purpose. Every real failure throws.
   if (libDir == null) return;
-  final localGaps = _localOverrideGaps(bundle, dirName, libDir, input, os);
-  if (localGaps != null) stderr.writeln(localGaps);
 
   final prebuiltDir = libDir.uri;
   final mainFileName = _dylibFileName(os, bundle.mainLibName);
@@ -1631,8 +1611,9 @@ bool _sameBytes(File a, File b) {
 }
 
 // ---- local prebuilt override: begin --------------------------------------
-// Byte-identical in the hooks of litertlm_dart, flutter_edge_ai_onnx,
-// flutter_edge_ai_sqlite and flutter_edge_ai_any, held equal by
+// Byte-identical in the hooks of litertlm_dart, flutter_edge_ai_sqlite and
+// flutter_edge_ai_any and in flutter_edge_ai_onnx's
+// lib/src/hook/local_prebuilt.dart, held equal by
 // tool/test/hook_local_prebuilt_copies_test.dart: the packages publish
 // independently and share no dependency a hook could import this from.
 
@@ -1661,33 +1642,30 @@ Directory watchableAncestor(Directory dir) {
   return d;
 }
 
-/// The build-log warning for a local prebuilt override [dir] that exists but
-/// lacks some of the [files] a build takes from it, so the pinned release is
-/// bundled instead; `null` when [dir] does not exist or holds them all.
+/// Whether the local prebuilt override [dir] is used: `false` when it does
+/// not exist, `true` when it holds every one of [files], the libraries a
+/// build for this target takes from it.
 ///
-/// A warning, not a failure: the pinned release is a complete, verified set,
-/// so the app works, and only the bytes the developer meant to try are not in
-/// it. A hook's stderr is shown by `flutter build` (hooks_runner logs it as
-/// an error line) whenever the hook runs, and the override directory is a
-/// dependency, so adding the missing file runs the hook again.
-String? incompleteOverrideWarning(
+/// An override that exists without all of them fails the build, naming the
+/// directory and the missing files: building from part of an override, or
+/// passing it over for the pinned release, would leave the developer testing
+/// bytes they did not mean to. A failed hook leaves no cached result, so the
+/// build fails again until the override is completed or removed.
+bool requireCompleteOverride(
   String packageName,
   Directory dir,
   List<String> files,
 ) {
-  if (!dir.existsSync()) return null;
+  if (!dir.existsSync()) return false;
+  final path = dir.uri.toFilePath();
   final missing = [
     for (final name in files)
-      if (!File.fromUri(dir.uri.resolve(name)).existsSync()) name,
+      if (!File('$path$name').existsSync()) name,
   ];
-  if (missing.isEmpty) return null;
-  final present = [
-    for (final entity in dir.listSync())
-      entity.uri.pathSegments.lastWhere((s) => s.isNotEmpty),
-  ]..sort();
-  return '$packageName: the local prebuilt ${dir.path} is NOT used: it lacks '
-      '${missing.join(', ')} (it holds '
-      '${present.isEmpty ? 'nothing' : present.join(', ')}). The pinned '
-      'release is bundled instead.';
+  if (missing.isEmpty) return true;
+  throw StateError(
+    '$packageName: the local prebuilt override $path lacks '
+    '${missing.join(', ')}. Add the missing files, or remove the directory.',
+  );
 }
 // ---- local prebuilt override: end ----------------------------------------

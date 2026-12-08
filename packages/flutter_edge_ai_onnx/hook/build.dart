@@ -453,29 +453,26 @@ String? _readMarkerVersion(_OrtBundle bundle) {
 }
 
 void _writeMarker(_OrtBundle bundle) {
-  _markerFile(
-    bundle,
-  ).writeAsStringSync(jsonEncode({'version': bundle.version}));
+  _markerFile(bundle).writeAsStringSync(_markerContents(bundle));
 }
+
+String _markerContents(_OrtBundle bundle) =>
+    jsonEncode({'version': bundle.version});
 
 /// Local in-tree prebuilt override — `native/onnx_genai/prebuilt/<dirName>/`,
 /// e.g. for a developer who already has the spike's downloaded dylibs and
 /// wants to iterate on the hook without re-fetching from GitHub. Absent in
 /// normal use; falls through to the cache / download path.
 ///
-/// One that exists without every library is not used, and the build log says
-/// so ([incompleteOverrideWarning]).
+/// One that exists without every library fails the build
+/// ([requireCompleteOverride]).
 Directory? _localPrebuiltDir(Uri packageRoot, _OrtBundle bundle) {
   final dir = localPrebuiltCandidate(packageRoot, bundle.dirName);
-  final hasBoth = bundle.archives.every(
-    (a) => _stagedSourceFile(dir, a).existsSync(),
-  );
-  if (hasBoth) return dir;
-  final warning = incompleteOverrideWarning(_packageName, dir, [
-    for (final archive in bundle.archives) _stagedFileName(archive),
-  ]);
-  if (warning != null) stderr.writeln(warning);
-  return null;
+  return requireCompleteOverride(_packageName, dir, [
+        for (final archive in bundle.archives) _stagedFileName(archive),
+      ])
+      ? dir
+      : null;
 }
 
 // ============================================================================
@@ -620,26 +617,34 @@ Future<bool> _downloadVerifyExtract(_Archive archive, Directory destDir) async {
 /// concrete versioned filename copied out of the archive (e.g.
 /// `libonnxruntime.1.32.0.dylib`), not the canonical asset name.
 File _stagedSourceFile(Directory destDir, _Archive archive) =>
-    File('${destDir.path}/${_stagedFileName(archive)}');
+    File('${destDir.uri.toFilePath()}${_stagedFileName(archive)}');
 
 String _stagedFileName(_Archive archive) =>
     archive.extractedLibPath.split('/').last;
 
 /// What a build for [os]/[arch] reads from a local prebuilt override or the
-/// download cache: the target's directory name, the cache key under it and
-/// the library file names. `null` for a target this hook bundles nothing
-/// for. Public for the hook's tests, which seed a cache.
-({String dirName, String cacheVersion, List<String> files})? hookLibraries(
-  OS os,
-  Architecture arch, {
-  IOSSdk? iOSSdk,
-}) {
+/// download cache: the target's directory name, its cache directory under
+/// the cache base (`<dirName>/<version>`), the library file names, and the
+/// version marker kept beside them (file name and contents). `null` for a
+/// target this hook bundles nothing for. Public for the hook's tests, which
+/// seed a cache.
+({
+  String dirName,
+  String cacheSubdirectory,
+  List<String> files,
+  ({String fileName, String contents}) marker,
+})?
+targetLibraries(OS os, Architecture arch, {IOSSdk? iOSSdk}) {
   final bundle = _archivesFor(os, arch, iOSSdk: iOSSdk);
   if (bundle == null) return null;
   return (
     dirName: bundle.dirName,
-    cacheVersion: bundle.version,
+    cacheSubdirectory: '${bundle.dirName}/${bundle.version}',
     files: [for (final archive in bundle.archives) _stagedFileName(archive)],
+    marker: (
+      fileName: _markerFile(bundle).uri.pathSegments.last,
+      contents: _markerContents(bundle),
+    ),
   );
 }
 

@@ -1,21 +1,42 @@
 // hook/build.dart itself, run in a child process for a Linux x64 build of a
 // package root with and without a local prebuilt override, its download
-// cache seeded under a HOME of the test's own: what the build watches decides
-// whether an override added or completed later reaches the app, and what it
-// says is how a developer learns an override was passed over.
+// cache seeded under a HOME of the test's own and every proxy pointed at a
+// closed port, so the hook cannot download: what the build watches decides
+// whether an override added later reaches the app, and an override that
+// exists without every library fails the build.
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:code_assets/code_assets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
 
-import '../../hook/build.dart' show hookLibraries;
+import '../../hook/build.dart' show targetLibraries;
 
-final _bundle = hookLibraries(OS.linux, Architecture.x64)!;
+const _package = 'flutter_edge_ai_onnx';
+
+final _libraries = targetLibraries(OS.linux, Architecture.x64)!;
+
+/// The pinned release for Linux x64 in the download cache under [home].
+List<File> _seedCache(Directory home) {
+  final cache =
+      '${_userCache(home)}/flutter_gemma/native/onnx_genai/'
+      '${_libraries.cacheSubdirectory}';
+  File('$cache/${_libraries.marker.fileName}')
+    ..createSync(recursive: true)
+    ..writeAsStringSync(_libraries.marker.contents);
+  return [
+    for (final name in _libraries.files)
+      File('$cache/$name')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('the pinned release'),
+  ];
+}
 
 void main() {
   late Directory tmp;
@@ -27,76 +48,69 @@ void main() {
     tmp = Directory.systemTemp.createTempSync('onnx_hook_override');
     home = Directory('${tmp.path}/home')..createSync();
     packageRoot = Directory('${tmp.path}/package')..createSync();
-    // A clean clone: native/onnx_genai/ is there, the gitignored prebuilt/
-    // is not.
+    // A clean clone: native/onnx_genai/ is there, the gitignored prebuilt/ is not.
     Directory(
       '${packageRoot.path}/native/onnx_genai',
     ).createSync(recursive: true);
-    final cache =
-        '${_userCache(home)}/flutter_gemma/native/onnx_genai/'
-        '${_bundle.dirName}/${_bundle.cacheVersion}';
-    cached = [
-      for (final name in _bundle.files)
-        File('$cache/$name')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('the pinned release'),
-    ];
-    File(
-      '$cache/.version',
-    ).writeAsStringSync(jsonEncode({'version': _bundle.cacheVersion}));
+    cached = _seedCache(home);
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
   Directory override() => Directory(
-    '${packageRoot.path}/native/onnx_genai/prebuilt/${_bundle.dirName}',
+    '${packageRoot.path}/native/onnx_genai/prebuilt/${_libraries.dirName}',
   );
 
   test('no override: the cache is bundled and the nearest existing level of '
       'where one would go is watched', () async {
     final run = await _runHook(tmp, home, packageRoot);
+    expect(run.exitCode, 0, reason: run.stderr);
     expect(run.dependencies, containsAll([for (final f in cached) f.uri]));
     expect(
       run.dependencies,
       contains(Directory('${packageRoot.path}/native/onnx_genai').uri),
     );
-    expect(run.stderr, isNot(contains('NOT used')));
   });
 
-  test(
-    'an override with one library misnamed: the cache is bundled, the '
-    'override itself is watched, and the build names the missing file',
-    () async {
-      final [ort, genai] = _bundle.files;
-      override().createSync(recursive: true);
-      File('${override().path}/$ort').writeAsStringSync('a local build');
-      File('${override().path}/$genai.bak').writeAsStringSync('misnamed');
-      final run = await _runHook(tmp, home, packageRoot);
-      expect(run.dependencies, containsAll([for (final f in cached) f.uri]));
-      expect(run.dependencies, contains(override().uri));
-      expect(
-        run.stderr,
-        contains(
-          'flutter_edge_ai_onnx: the local prebuilt ${override().uri.toFilePath()} '
-          'is NOT used: it lacks $genai (it holds '
-          '${([ort, '$genai.bak']..sort()).join(', ')}).',
-        ),
-      );
-    },
-  );
+  test('an override without every library fails the build, naming the '
+      'directory and what it lacks', () async {
+    final [ort, genai] = _libraries.files;
+    File('${override().path}/$ort')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('a local build');
+    File('${override().path}/$genai.bak').writeAsStringSync('misnamed');
+    final run = await _runHook(tmp, home, packageRoot);
+    expect(run.exitCode, isNot(0));
+    expect(
+      run.stderr,
+      contains(
+        'flutter_edge_ai_onnx: the local prebuilt override '
+        '${override().uri.toFilePath()} lacks ${_libraries.files.last}. Add the missing '
+        'files, or remove the directory.',
+      ),
+    );
+  });
 
   test('a complete override is bundled', () async {
     final local = [
-      for (final name in _bundle.files)
+      for (final name in _libraries.files)
         File('${override().path}/$name')
           ..createSync(recursive: true)
           ..writeAsStringSync('a local build'),
     ];
     final run = await _runHook(tmp, home, packageRoot);
+    expect(run.exitCode, 0, reason: run.stderr);
     expect(run.dependencies, containsAll([for (final f in local) f.uri]));
     for (final f in cached) {
       expect(run.dependencies, isNot(contains(f.uri)));
     }
-    expect(run.stderr, isNot(contains('NOT used')));
+  });
+
+  test('the hook cannot download here: with no cache and no override the '
+      'build fails', () async {
+    Directory(_userCache(home)).deleteSync(recursive: true);
+    final run = await _runHook(tmp, home, packageRoot);
+    expect(run.exitCode, isNot(0));
+    expect(run.stderr, contains('127.0.0.1'));
   });
 }
 
@@ -107,15 +121,50 @@ String _userCache(Directory home) => Platform.isWindows
     ? '${home.path}/Library/Caches'
     : '${home.path}/.cache';
 
-/// The Dart that runs the hook: `flutter test` runs in flutter_tester, so the
-/// SDK of the Flutter running it.
+/// The Dart that runs the hook: the Flutter SDK's under `flutter test`
+/// (flutter_tester cannot run a script), else the Dart running the tests.
 String _dart() {
   final root = Platform.environment['FLUTTER_ROOT'];
-  if (root == null) return Platform.resolvedExecutable;
-  return '$root/bin/cache/dart-sdk/bin/dart${Platform.isWindows ? '.exe' : ''}';
+  if (root != null) {
+    return '$root/bin/cache/dart-sdk/bin/dart${Platform.isWindows ? '.exe' : ''}';
+  }
+  final self = Platform.resolvedExecutable;
+  if (File(self).uri.pathSegments.last.startsWith('dart')) return self;
+  throw StateError('no Dart to run the hook with: set FLUTTER_ROOT');
 }
 
-Future<({List<Uri> dependencies, String stderr})> _runHook(
+/// The hook's own environment: HOME (and the Windows equivalents) at [home],
+/// and every proxy at a closed port, so a download fails at once.
+Map<String, String> _hookEnvironment(Directory home) => {
+  'HOME': home.path,
+  'USERPROFILE': home.path,
+  'LOCALAPPDATA': '${home.path}\\AppData\\Local',
+  for (final key in ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'])
+    key: 'http://127.0.0.1:9',
+  'NO_PROXY': '',
+  'no_proxy': '',
+};
+
+/// This package's hook/build.dart: found through the package config, or,
+/// in flutter_tester, which resolves no package URI, in the working
+/// directory, which `flutter test` sets to the package root.
+Future<String> _hookScript() async {
+  Uri? lib;
+  try {
+    lib = await Isolate.resolvePackageUri(Uri.parse('package:$_package/'));
+  } on UnsupportedError {
+    lib = null;
+  }
+  final script = lib == null
+      ? File('hook/build.dart').absolute
+      : File.fromUri(lib.resolve('../hook/build.dart'));
+  if (!script.existsSync()) {
+    throw StateError('${script.path} not found: run from the package root');
+  }
+  return script.path;
+}
+
+Future<({int exitCode, List<Uri> dependencies, String stderr})> _runHook(
   Directory tmp,
   Directory home,
   Directory packageRoot,
@@ -125,7 +174,7 @@ Future<({List<Uri> dependencies, String stderr})> _runHook(
       (BuildInputBuilder()
             ..setupShared(
               packageRoot: packageRoot.uri,
-              packageName: 'flutter_edge_ai_onnx',
+              packageName: _package,
               outputFile: work.uri.resolve('output.json'),
               outputDirectoryShared: work.uri.resolve('shared/'),
             )
@@ -141,29 +190,27 @@ Future<({List<Uri> dependencies, String stderr})> _runHook(
           .build();
   final inputFile = File('${work.path}/input.json')
     ..writeAsStringSync(jsonEncode(input.json));
-  final result = await Process.run(_dart(), [
-    File('hook/build.dart').absolute.path,
+  final process = await Process.start(_dart(), [
+    await _hookScript(),
     '--config=${inputFile.path}',
-  ], environment: _homeEnvironment(home));
-  expect(result.exitCode, 0, reason: '${result.stderr}');
-  final output = BuildOutput(
-    jsonDecode(File.fromUri(input.outputFile).readAsStringSync())
-        as Map<String, Object?>,
+  ], environment: _hookEnvironment(home));
+  final stdoutText = process.stdout.transform(utf8.decoder).join();
+  final stderrText = process.stderr.transform(utf8.decoder).join();
+  final exitCode = await process.exitCode.timeout(
+    const Duration(minutes: 2),
+    onTimeout: () {
+      process.kill(ProcessSignal.sigkill);
+      throw TimeoutException('the hook ran for more than 2 minutes');
+    },
   );
+  await stdoutText;
+  final stderr = await stderrText;
+  final outputFile = File.fromUri(input.outputFile);
+  final dependencies = exitCode == 0 && outputFile.existsSync()
+      ? BuildOutput(
+          jsonDecode(outputFile.readAsStringSync()) as Map<String, Object?>,
+        ).dependencies
+      : const <Uri>[];
   work.deleteSync(recursive: true);
-  // The hook names an override's files as `<dir>/` + `/<name>`; the double
-  // slash is the same file.
-  return (
-    dependencies: [
-      for (final uri in output.dependencies)
-        uri.replace(path: uri.path.replaceAll(RegExp('/+'), '/')),
-    ],
-    stderr: '${result.stderr}',
-  );
+  return (exitCode: exitCode, dependencies: dependencies, stderr: stderr);
 }
-
-Map<String, String> _homeEnvironment(Directory home) => {
-  'HOME': home.path,
-  'USERPROFILE': home.path,
-  'LOCALAPPDATA': '${home.path}\\AppData\\Local',
-};

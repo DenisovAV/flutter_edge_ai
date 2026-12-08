@@ -1,5 +1,5 @@
 ## Unreleased
-- A local `native/sqlite_vec/prebuilt/` override missing a library is reported in the build log instead of skipped silently.
+- A local prebuilt override missing a library fails the build.
 
 ## 2.3.0
 - `removeWhere` on native and web, text index included (#860).

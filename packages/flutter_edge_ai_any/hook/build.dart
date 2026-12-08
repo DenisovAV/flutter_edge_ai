@@ -198,7 +198,7 @@ Directory _localPrebuiltDir(String dirName, Uri packageRoot) =>
 
 Directory? _resolveLibDir(String dirName, Uri packageRoot, OS os) {
   final localDir = _localPrebuiltDir(dirName, packageRoot);
-  if (_hasLib(localDir, os)) {
+  if (requireCompleteOverride(_packageName, localDir, [_bundledFileName(os)])) {
     // Say so. The download path announces itself twice; this one used to be
     // silent, so a build log could not tell you which bytes were registered —
     // and a leftover prebuilt/ overrides the pinned release indefinitely.
@@ -208,10 +208,6 @@ Directory? _resolveLibDir(String dirName, Uri packageRoot, OS os) {
     );
     return localDir;
   }
-  final warning = incompleteOverrideWarning(_packageName, localDir, [
-    _bundledFileName(os),
-  ]);
-  if (warning != null) stderr.writeln(warning);
 
   final cacheDir = Directory('${_cacheRoot().path}/$dirName');
   if (_hasLib(cacheDir, os)) {
@@ -610,8 +606,9 @@ bool _sameBytes(File a, File b) {
 }
 
 // ---- local prebuilt override: begin --------------------------------------
-// Byte-identical in the hooks of litertlm_dart, flutter_edge_ai_onnx,
-// flutter_edge_ai_sqlite and flutter_edge_ai_any, held equal by
+// Byte-identical in the hooks of litertlm_dart, flutter_edge_ai_sqlite and
+// flutter_edge_ai_any and in flutter_edge_ai_onnx's
+// lib/src/hook/local_prebuilt.dart, held equal by
 // tool/test/hook_local_prebuilt_copies_test.dart: the packages publish
 // independently and share no dependency a hook could import this from.
 
@@ -640,33 +637,30 @@ Directory watchableAncestor(Directory dir) {
   return d;
 }
 
-/// The build-log warning for a local prebuilt override [dir] that exists but
-/// lacks some of the [files] a build takes from it, so the pinned release is
-/// bundled instead; `null` when [dir] does not exist or holds them all.
+/// Whether the local prebuilt override [dir] is used: `false` when it does
+/// not exist, `true` when it holds every one of [files], the libraries a
+/// build for this target takes from it.
 ///
-/// A warning, not a failure: the pinned release is a complete, verified set,
-/// so the app works, and only the bytes the developer meant to try are not in
-/// it. A hook's stderr is shown by `flutter build` (hooks_runner logs it as
-/// an error line) whenever the hook runs, and the override directory is a
-/// dependency, so adding the missing file runs the hook again.
-String? incompleteOverrideWarning(
+/// An override that exists without all of them fails the build, naming the
+/// directory and the missing files: building from part of an override, or
+/// passing it over for the pinned release, would leave the developer testing
+/// bytes they did not mean to. A failed hook leaves no cached result, so the
+/// build fails again until the override is completed or removed.
+bool requireCompleteOverride(
   String packageName,
   Directory dir,
   List<String> files,
 ) {
-  if (!dir.existsSync()) return null;
+  if (!dir.existsSync()) return false;
+  final path = dir.uri.toFilePath();
   final missing = [
     for (final name in files)
-      if (!File.fromUri(dir.uri.resolve(name)).existsSync()) name,
+      if (!File('$path$name').existsSync()) name,
   ];
-  if (missing.isEmpty) return null;
-  final present = [
-    for (final entity in dir.listSync())
-      entity.uri.pathSegments.lastWhere((s) => s.isNotEmpty),
-  ]..sort();
-  return '$packageName: the local prebuilt ${dir.path} is NOT used: it lacks '
-      '${missing.join(', ')} (it holds '
-      '${present.isEmpty ? 'nothing' : present.join(', ')}). The pinned '
-      'release is bundled instead.';
+  if (missing.isEmpty) return true;
+  throw StateError(
+    '$packageName: the local prebuilt override $path lacks '
+    '${missing.join(', ')}. Add the missing files, or remove the directory.',
+  );
 }
 // ---- local prebuilt override: end ----------------------------------------

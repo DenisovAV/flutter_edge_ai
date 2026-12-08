@@ -30,6 +30,12 @@
 # 40. ML Drift delegate: a binary op of a runtime input and a constant runs in
 #     right-aligned shapes when the input's layout differs from the constant's
 #     or the output's (#923)
+# 42. A CPU conversation switch moves the live KV cache / state to the outgoing
+#     conversation instead of deep-copying it (#920, LiteRT-LM #4933)
+#
+# native-v0.20.1-b: section 42 (LiteRT-LM source, every platform). Section 41
+# is native-v0.21.0's ML Drift WeightsDescription fix; the number is kept
+# free here so the two lines do not name different patches alike.
 #
 # native-v0.20.1-a: sections 39 and 40 (two LiteRT patches queued by section
 # 10b on every platform; both change generated GPU graphs, so section 38's
@@ -1707,5 +1713,55 @@ else:
 PYEOF
 cp "$VT_SRC_DIR/patches/ml_drift_backports_e9229fa8.patch" \
   "$DIR/flutter_gemma_ml_drift_backports_e9229fa8.patch"
+
+# ---------------------------------------------------------------------------
+# Section 42 (native-v0.20.1-b, every platform): a conversation switch on the
+# CPU moves the live KV cache / state to the outgoing conversation instead of
+# copying it (patches/executor_switch_context.patch, #920, LiteRT-LM #4933).
+# ResourceManager saved the outgoing context with CloneContext(), which
+# deep-copies every state buffer (LitertState::DeepCopy), and RestoreContext()
+# then replaced the live host-memory state with the incoming one and freed
+# it: one extra state per switch, and glibc kept the freed copies in its heap
+# (Linux x86_64, Qwen3.5 0.8B at 4096 tokens: +217 MiB after 100 switches).
+# LlmExecutorBase::SwitchContext() is the old clone + restore (the NPU
+# executor and every non-host state keep it); the compiled-model executor
+# overrides it for a host-memory state that RestoreState() would replace,
+# handing that state to the returned context. A failed switch gives the
+# incoming context back to its handler and puts the previous context, state,
+# sampler handling and (section 33) LoRA selection back. Written against the
+# tree after sections 16, 18, 23, 25 and 33; tests in
+# runtime/executor:llm_litert_compiled_model_executor_test and
+# runtime/framework/resource_management:resource_manager_test. Drop it when
+# upstream stops copying on a CPU switch (LiteRT-LM #4933, open).
+# ---------------------------------------------------------------------------
+SWITCH_PATCH="$(cd "$(dirname "$0")" && pwd)/patches/executor_switch_context.patch"
+switch_fail() {
+  echo "  ERROR: section 42: $1" >&2
+  exit 1
+}
+if git -C "$DIR" apply --check "$SWITCH_PATCH" 2>/dev/null; then
+  git -C "$DIR" apply "$SWITCH_PATCH"
+  echo "  OK: section 42: a CPU conversation switch moves the live state"
+elif git -C "$DIR" apply --reverse --check "$SWITCH_PATCH" 2>/dev/null; then
+  echo "  SKIP: section 42 already applied"
+else
+  echo "  ERROR: $SWITCH_PATCH does not apply to this LiteRT-LM revision —" >&2
+  echo "         the context switch in resource_manager.cc or the compiled-model" >&2
+  echo "         executor's RestoreContext/RestoreState moved (re-create the patch)." >&2
+  git -C "$DIR" apply --check "$SWITCH_PATCH" >&2 || true
+  exit 1
+fi
+RM_CC="$DIR/runtime/framework/resource_management/resource_manager.cc"
+EXEC_CC="$DIR/runtime/executor/llm_litert_compiled_model_executor.cc"
+grep -qF 'llm_executor_->SwitchContext(llm_context);' "$RM_CC" ||
+  switch_fail "ResourceManager no longer switches through SwitchContext()"
+# The premise: CloneContext() still deep-copies the state, and RestoreState()
+# still replaces a host-memory state (the move follows the same helper).
+grep -qF 'ABSL_ASSIGN_OR_RETURN(auto state, CloneState());' "$EXEC_CC" ||
+  switch_fail "CloneContext() no longer clones the state"
+grep -qF 'if (RestoresStateInPlace(target.get(), *state)) {' "$EXEC_CC" ||
+  switch_fail "RestoreState() no longer decides through RestoresStateInPlace()"
+grep -qF 'undo_status.Update(UseLoRA(llm_context_->processed_context().lora_id()));' "$EXEC_CC" ||
+  switch_fail "a failed switch no longer puts the previous LoRA selection back"
 
 echo "Patch complete."

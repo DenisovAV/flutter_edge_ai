@@ -542,6 +542,42 @@ Directory? _resolveLibDir(
   return null;
 }
 
+/// The build-log line for a local prebuilt override that won ([libDir] is
+/// it) but lacks some of the libraries the release archive for [dirName]
+/// holds: StreamProxy everywhere, the LiteRT runtime, accelerator and Dawn on
+/// Linux and Windows, and the Windows extras (see verify_tarball_manifest.sh's
+/// REQUIRED). The hook registers those only when present, so without this
+/// line an override missing one built an app without it and said nothing.
+/// `null` for the cache, or an override that holds them all.
+String? _localOverrideGaps(
+  _NativeBundle bundle,
+  String dirName,
+  Directory libDir,
+  BuildInput input,
+  OS os,
+) {
+  final localDir = Directory.fromUri(
+    input.packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
+  );
+  if (libDir.uri != localDir.uri) return null;
+  final expected = [
+    'StreamProxy',
+    if (os == OS.linux || os == OS.windows) ...bundle.companions,
+    if (os == OS.windows) ...bundle.windowsExtraLibs,
+  ];
+  final missing = [
+    for (final name in expected)
+      if (!File.fromUri(
+        libDir.uri.resolve(_dylibFileName(os, name)),
+      ).existsSync())
+        _dylibFileName(os, name),
+  ];
+  if (missing.isEmpty) return null;
+  return 'litertlm_dart: the local prebuilt ${libDir.path} lacks '
+      '${missing.join(', ')}, which the release archive for $dirName holds; '
+      'the app is built without them.';
+}
+
 // ============================================================================
 // Download + verify + extract
 // ============================================================================
@@ -716,6 +752,8 @@ Future<void> _processBundle({
   // Null now means one thing only: no checksum registered for this platform,
   // i.e. we ship nothing for it on purpose. Every real failure throws.
   if (libDir == null) return;
+  final localGaps = _localOverrideGaps(bundle, dirName, libDir, input, os);
+  if (localGaps != null) stderr.writeln(localGaps);
 
   final prebuiltDir = libDir.uri;
   final mainFileName = _dylibFileName(os, bundle.mainLibName);

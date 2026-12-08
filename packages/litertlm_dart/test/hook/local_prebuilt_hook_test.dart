@@ -71,15 +71,48 @@ void main() {
   });
 
   test('a complete override is bundled', () async {
+    final local = [
+      for (final name in [_library, ..._companions])
+        File('${override().path}/$name')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('a local build'),
+    ];
+    final run = await _runHook(tmp, home, packageRoot);
+    expect(run.dependencies, containsAll([for (final f in local) f.uri]));
+    expect(run.dependencies, isNot(contains(cached.uri)));
+    expect(run.stderr, isNot(contains('NOT used')));
+    expect(run.stderr, isNot(contains('lacks')));
+  });
+
+  test('an override with libLiteRtLm but not every library the release '
+      'archive holds is bundled, and the build names what it lacks', () async {
     final local = File('${override().path}/$_library')
       ..createSync(recursive: true)
       ..writeAsStringSync('a local build');
+    File('${override().path}/libLiteRt.so').writeAsStringSync('a local build');
     final run = await _runHook(tmp, home, packageRoot);
     expect(run.dependencies, contains(local.uri));
     expect(run.dependencies, isNot(contains(cached.uri)));
-    expect(run.stderr, isNot(contains('NOT used')));
+    expect(
+      run.stderr,
+      contains(
+        'litertlm_dart: the local prebuilt ${override().uri.toFilePath()} '
+        'lacks libStreamProxy.so, libLiteRtWebGpuAccelerator.so, '
+        'libwebgpu_dawn.so, which the release archive for $_target holds; '
+        'the app is built without them.',
+      ),
+    );
   });
 }
+
+/// What the Linux x64 release archive holds besides libLiteRtLm (see
+/// verify_tarball_manifest.sh's REQUIRED).
+const _companions = [
+  'libStreamProxy.so',
+  'libLiteRtWebGpuAccelerator.so',
+  'libLiteRt.so',
+  'libwebgpu_dawn.so',
+];
 
 /// The per-user cache directory the hook resolves under [home].
 String _userCache(Directory home) => Platform.isWindows

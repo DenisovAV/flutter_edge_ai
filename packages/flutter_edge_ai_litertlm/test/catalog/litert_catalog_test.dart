@@ -34,7 +34,8 @@ const _withheld = <String, Set<PreferredBackend>>{
   'translategemma-4b-it/int4': {PreferredBackend.gpu},
   'translategemma-4b-it/int8': {PreferredBackend.gpu},
   'translategemma-4b-it/int4-multimodal': {PreferredBackend.gpu},
-  // Unrelated text on every GPU measured (#865, 2026-11-29).
+  // Unrelated text on the RTX 3050 on native-v0.20.1-a, and on the vivo
+  // Adreno 616 on native-v0.20.0; the Intel ADL GT2 passes (#865).
   'qwen3.5-0.8b/mixed48-h1024': {PreferredBackend.gpu},
   'qwen3-0.6b/standard': {
     PreferredBackend.cpu,

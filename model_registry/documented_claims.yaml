@@ -307,3 +307,17 @@
   status: broken
   source: "PR #906, vivo_dynwi8_gpu.log in https://gist.github.com/samarthsinh2660/cc3aaab53c9973d55c153d20161a2854; FP32 is wrong too"
   issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865
+- what: Qwen3.5 2B int8 on the Android GPU fails at engine create on a Pixel 9 Pro (Mali-G715), "Failed to create main_function — Out of host memory" from the OpenCL delegate on a prefill subgraph, in three of three runs with 10-11 GB free
+  variants: [qwen3.5-2b/int8]
+  hosts: [android_arm64]
+  backends: [gpu]
+  status: broken
+  source: "PR #906, the maintainer's Pixel 9 Pro run on native-v0.20.1-a (issuecomment-7505651365); the vivo's Adreno 616 failed one load in two"
+  issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865
+- what: Qwen3.5 2B vl-int8 on the vivo's Adreno 616 GPU dies in two of four fresh-process loads with SIGSEGV in the Adreno driver (libCB.so under clCreateContext); a Pixel 9 Pro (Mali-G715) passed two of two
+  variants: [qwen3.5-2b/vl-int8]
+  hosts: [android_arm64]
+  backends: [gpu]
+  status: broken
+  source: "PR #906, vivo_2b_vl_gpu_run2_retry_crash.log in https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473"
+  issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865

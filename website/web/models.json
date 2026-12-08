@@ -8441,19 +8441,17 @@
       "android_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, but float32 is wrong too on all three GPUs.",
+        "note": "On native-v0.20.1-a the RTX 3050 answers in unrelated text, while the Linux Intel ADL GT2 passes text and thinking; on native-v0.20.0 the vivo Adreno 616 answered in unrelated text too, and float32 was wrong on all three GPUs.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "status": "untested"
        }
       },
       "ios_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, but float32 is wrong too on all three GPUs.",
+        "note": "On native-v0.20.1-a the RTX 3050 answers in unrelated text, while the Linux Intel ADL GT2 passes text and thinking; on native-v0.20.0 the vivo Adreno 616 answered in unrelated text too, and float32 was wrong on all three GPUs.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8463,7 +8461,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, but float32 is wrong too on all three GPUs.",
+        "note": "On native-v0.20.1-a the RTX 3050 answers in unrelated text, while the Linux Intel ADL GT2 passes text and thinking; on native-v0.20.0 the vivo Adreno 616 answered in unrelated text too, and float32 was wrong on all three GPUs.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8473,7 +8471,7 @@
       "windows_x64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, but float32 is wrong too on all three GPUs.",
+        "note": "On native-v0.20.1-a the RTX 3050 answers in unrelated text, while the Linux Intel ADL GT2 passes text and thinking; on native-v0.20.0 the vivo Adreno 616 answered in unrelated text too, and float32 was wrong on all three GPUs.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8483,20 +8481,81 @@
       "linux_x64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, but float32 is wrong too on all three GPUs.",
+        "note": "On native-v0.20.1-a the RTX 3050 answers in unrelated text, while the Linux Intel ADL GT2 passes text and thinking; on native-v0.20.0 the vivo Adreno 616 answered in unrelated text too, and float32 was wrong on all three GPUs.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "status": "untested"
        }
       },
       "linux_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, but float32 is wrong too on all three GPUs.",
+        "note": "On native-v0.20.1-a the RTX 3050 answers in unrelated text, while the Linux Intel ADL GT2 passes text and thinking; on native-v0.20.0 the vivo Adreno 616 answered in unrelated text too, and float32 was wrong on all three GPUs.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "qwen3.5-0.8b/vl-int8",
+     "slug": "vl-int8",
+     "file": {
+      "repo": "litert-community/Qwen3.5-0.8B",
+      "revision": "7c656dc9e84b135df6b702e54fbe14a05c67abb8",
+      "path": "Qwen3.5-0.8B-VL_int8.litertlm",
+      "sha256": "7413f51eafb82e7cf0b707fa506eddfc76c10433b26fa8f0dc2f051970d2feb5",
+      "size": 1303724032,
+      "url": "https://huggingface.co/litert-community/Qwen3.5-0.8B/resolve/7c656dc9e84b135df6b702e54fbe14a05c67abb8/Qwen3.5-0.8B-VL_int8.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
        },
        "cpu": {
         "status": "untested"
@@ -8525,9 +8584,7 @@
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "status": "untested"
        }
       },
       "ios_arm64": {
@@ -8556,85 +8613,10 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
-       },
-       "cpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
-       }
-      },
-      "linux_arm64": {
-       "gpu": {
         "status": "untested"
        },
        "cpu": {
         "status": "untested"
-       }
-      }
-     }
-    },
-    {
-     "id": "qwen3.5-0.8b/vl-int8",
-     "slug": "vl-int8",
-     "file": {
-      "repo": "litert-community/Qwen3.5-0.8B",
-      "revision": "7c656dc9e84b135df6b702e54fbe14a05c67abb8",
-      "path": "Qwen3.5-0.8B-VL_int8.litertlm",
-      "sha256": "7413f51eafb82e7cf0b707fa506eddfc76c10433b26fa8f0dc2f051970d2feb5",
-      "size": 1303724032,
-      "url": "https://huggingface.co/litert-community/Qwen3.5-0.8B/resolve/7c656dc9e84b135df6b702e54fbe14a05c67abb8/Qwen3.5-0.8B-VL_int8.litertlm"
-     },
-     "target": "generic",
-     "cells": {
-      "android_arm64": {
-       "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
-       },
-       "cpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
-       }
-      },
-      "ios_arm64": {
-       "gpu": {
-        "status": "untested"
-       },
-       "cpu": {
-        "status": "untested"
-       }
-      },
-      "macos_arm64": {
-       "gpu": {
-        "status": "untested"
-       },
-       "cpu": {
-        "status": "untested"
-       }
-      },
-      "windows_x64": {
-       "gpu": {
-        "status": "untested"
-       },
-       "cpu": {
-        "status": "untested"
-       }
-      },
-      "linux_x64": {
-       "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
-       },
-       "cpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
        }
       },
       "linux_arm64": {
@@ -8674,14 +8656,13 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "status": "broken",
+        "source": "PR #906, the maintainer's Pixel 9 Pro run on native-v0.20.1-a (issuecomment-7505651365); the vivo's Adreno 616 failed one load in two",
+        "note": "Qwen3.5 2B int8 on the Android GPU fails at engine create on a Pixel 9 Pro (Mali-G715), \"Failed to create main_function — Out of host memory\" from the OpenCL delegate on a prefill subgraph, in three of three runs with 10-11 GB free",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "status": "untested"
        }
       },
       "ios_arm64": {
@@ -8710,14 +8691,10 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "status": "untested"
        },
        "cpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "status": "untested"
        }
       },
       "linux_arm64": {
@@ -8745,12 +8722,13 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "source": "PR #906, vivo_2b_vl_gpu_run2_retry_crash.log in https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473",
+        "note": "Qwen3.5 2B vl-int8 on the vivo's Adreno 616 GPU dies in two of four fresh-process loads with SIGSEGV in the Adreno driver (libCB.so under clCreateContext); a Pixel 9 Pro (Mali-G715) passed two of two",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "status": "untested"
        }
       },
       "ios_arm64": {
@@ -8779,14 +8757,10 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "status": "untested"
        },
        "cpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-07_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "status": "untested"
        }
       },
       "linux_arm64": {

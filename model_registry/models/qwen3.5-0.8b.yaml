@@ -3,9 +3,9 @@
 # (`_mixed48_h1024`, CPU only); `_int8_gpu_composite_v0190` is left out because the
 # LiteRT pin includes LiteRT #11565, with which the card reports the file is
 # refused on the GPU. Function calls stay off: core sends Qwen3.5 a JSON tools
-# prompt, not the model's own `<function=...>` format. Thinking on these
-# exports needs `LiteRtLmEngine(thinkingTokenBudget: 512)`: without one they
-# think past 1500 tokens on two of three short prompts.
+# prompt, not the model's own `<function=...>` format. Every build defaults to
+# the CPU. `vl-int8` is listed before `dynamic-wi8`, so a GPU request on
+# Android gets the build that runs there.
 id: qwen3.5-0.8b
 kind: llm
 package: flutter_edge_ai_litertlm
@@ -22,7 +22,7 @@ capabilities:
   thinking: true
 runtime:
   max_tokens: 4096
-  preferred_backend: gpu
+  preferred_backend: cpu
 variants:
 - slug: mixed48-h1024
   file_type: litertlm
@@ -33,23 +33,10 @@ variants:
     sha256: 61c65dbcaa86461184df1b60a82941c5d3e65fb535411d1b2192ccf222e98b35
     size: 486539264
     install_filename: Qwen3.5-0.8B_mixed48_h1024.litertlm
-  runtime:
-    preferred_backend: cpu
   withhold_backends:
     gpu:
-      reason: On GPU the text check passed on the Linux Intel ADL GT2 but its thinking check looped, and the RTX 3050 and the vivo Adreno 616 answered in unrelated text; the export declares no prefer_activation_type, but float32 is wrong too on all three GPUs.
+      reason: On native-v0.20.1-a the RTX 3050 answers in unrelated text, while the Linux Intel ADL GT2 passes text and thinking; on native-v0.20.0 the vivo Adreno 616 answered in unrelated text too, and float32 was wrong on all three GPUs.
       issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865
-- slug: dynamic-wi8
-  file_type: litertlm
-  file:
-    repo: litert-community/Qwen3.5-0.8B
-    revision: 7c656dc9e84b135df6b702e54fbe14a05c67abb8
-    path: Qwen3.5-0.8B_dynamic_wi8_afp32.litertlm
-    sha256: 63f10ec01fcc6b8fbe36612658593ae99c2b369cada6558f6e18b28ca01824c4
-    size: 790659072
-    install_filename: Qwen3.5-0.8B_dynamic_wi8_afp32.litertlm
-  runtime:
-    preferred_backend: cpu
 - slug: vl-int8
   file_type: litertlm
   file:
@@ -65,5 +52,12 @@ variants:
     audio: false
     function_calls: false
     thinking: false
-  runtime:
-    preferred_backend: cpu
+- slug: dynamic-wi8
+  file_type: litertlm
+  file:
+    repo: litert-community/Qwen3.5-0.8B
+    revision: 7c656dc9e84b135df6b702e54fbe14a05c67abb8
+    path: Qwen3.5-0.8B_dynamic_wi8_afp32.litertlm
+    sha256: 63f10ec01fcc6b8fbe36612658593ae99c2b369cada6558f6e18b28ca01824c4
+    size: 790659072
+    install_filename: Qwen3.5-0.8B_dynamic_wi8_afp32.litertlm

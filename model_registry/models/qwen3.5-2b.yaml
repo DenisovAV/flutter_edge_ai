@@ -1,8 +1,9 @@
 # Model registry entry. Schema and rules: model_registry/README.md.
 # Added 2026-11-29 (#865). Both builds are LiteRT-LM 0.19-era fp32 exports
-# (GPU peaks of 4.7-5.5 GB, GPU programs recompiled at every engine creation,
-# LiteRT-LM #4178), so they default to the CPU, and their templates hard-code
-# an empty think block. Function calls stay off: core sends Qwen3.5 a JSON
+# (GPU peaks of 4.7-5.5 GB; up to native-v0.20.0 their GPU programs were
+# compiled again at every engine creation, LiteRT-LM #4178), so they default to
+# the CPU, and their templates hard-code an empty think block. Both are broken
+# on the Android GPU (documented_claims.yaml). Function calls stay off: core sends Qwen3.5 a JSON
 # tools prompt, not the model's own `<function=...>` format.
 id: qwen3.5-2b
 kind: llm

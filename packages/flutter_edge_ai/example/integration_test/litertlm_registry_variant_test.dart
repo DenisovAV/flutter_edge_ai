@@ -7,6 +7,8 @@
 //   a thought and an answer, with it off an answer and no thought;
 // - `vision`, when the variant takes images: the bundled photo is named
 //   (a black puppy), recorded on the vision encoder's backend.
+// Every answer is matched as a whole word and must be short, and every turn
+// has an output cap, so a reply that loops until the cap fails.
 //
 // `litertlm_ffi_test.dart` is the Gemma 4 release suite; this one is for the
 // other registry builds, one variant and one backend per run.
@@ -22,14 +24,14 @@
 //     -d <device> --dart-define=VARIANT=qwen3.5-0.8b/mixed48-h1024 \
 //     --dart-define=BACKEND=gpu
 // BACKEND defaults to the variant's own (the run fails when another backend
-// ran); MAX_TOKENS to its context. ACTIVATION=float16|float32 forces the GPU
-// activation type (unset: the engine's own choice); such a run is a probe and
-// records no evidence, since the registry describes the default. PROBE=true
-// does the same for a backend the registry withholds.
-// THINKING_BUDGET caps the thought (`LiteRtLmEngine.thinkingTokenBudget`):
-// Qwen3.5 0.8B thinks past a 1500-token reply on two of three short prompts
-// without one, and answers all three with 512 (Linux CPU, both 0.20 exports):
-// a thinking run of these exports needs it (THINKING_BUDGET=512).
+// ran). The registry describes what an app gets from the defaults, so any of
+// these makes the run a probe that records no evidence: PROBE=true (also for
+// a backend the registry withholds), ACTIVATION=float16|float32 (the GPU
+// activation type; unset: the engine's own choice), MAX_TOKENS (the context;
+// unset: the variant's) and THINKING_BUDGET (`LiteRtLmEngine.
+// thinkingTokenBudget`; Qwen3.5 0.8B thinks past a 1500-token reply on two of
+// three short prompts without one, and answers all three with 512, Linux CPU,
+// both 0.20 exports).
 import 'dart:io';
 import 'dart:math' show min;
 
@@ -51,7 +53,32 @@ const _maxTokens = int.fromEnvironment('MAX_TOKENS');
 const _thinkingBudget = int.fromEnvironment('THINKING_BUDGET');
 const _activationName = String.fromEnvironment('ACTIVATION');
 const _memory = bool.fromEnvironment('MEMORY');
-const _probe = bool.fromEnvironment('PROBE') || _activationName != '';
+const _probe =
+    bool.fromEnvironment('PROBE') ||
+    _activationName != '' ||
+    _maxTokens > 0 ||
+    _thinkingBudget > 0;
+
+/// Output caps: a one-word answer, and a thought plus a short answer.
+const _answerTokens = 32;
+const _thinkingTurnTokens = 2048;
+
+/// The longest answer, in characters, that still counts as a short one.
+const _shortAnswer = 40;
+
+/// [reply] holds [word] (a pattern) as a whole word, and is short.
+void _expectShortAnswer(String reply, String word) {
+  expect(
+    reply.trim().length,
+    lessThanOrEqualTo(_shortAnswer),
+    reason: 'not a short answer: "$reply"',
+  );
+  expect(
+    RegExp('\\b(?:$word)\\b', caseSensitive: false).hasMatch(reply),
+    isTrue,
+    reason: 'no whole-word "$word" in "$reply"',
+  );
+}
 
 /// The model, loaded once by the first test that needs it.
 InferenceModel? _model;
@@ -177,8 +204,8 @@ Future<void> _printMemory(String when) async {
 Future<void> _evidence(String check, PreferredBackend? backend) async {
   if (_probe) {
     print(
-      '[variant] $check passed in a probe (PROBE or ACTIVATION): not '
-      'recorded',
+      '[variant] $check passed in a probe (PROBE, ACTIVATION, MAX_TOKENS or '
+      'THINKING_BUDGET): not recorded',
     );
     return;
   }
@@ -196,6 +223,7 @@ Future<String> _ask(Message message) async {
   final model = await _ensureModel();
   final session = await model.openSession(
     topK: 1,
+    maxOutputTokens: _answerTokens,
     enableVisionModality: message.hasImage,
   );
   try {
@@ -215,7 +243,11 @@ Future<String> _ask(Message message) async {
 /// the context is full (measured on Linux CPU).
 Future<(String, String)> _chatTurn({required bool thinking}) async {
   final model = await _ensureModel();
-  final chat = await model.openChat(randomSeed: 1, enableThinking: thinking);
+  final chat = await model.openChat(
+    randomSeed: 1,
+    enableThinking: thinking,
+    maxOutputTokens: thinking ? _thinkingTurnTokens : _answerTokens,
+  );
   try {
     await chat.addQueryChunk(
       const Message(
@@ -265,7 +297,7 @@ void main() {
         isUser: true,
       ),
     );
-    expect(reply.toLowerCase(), contains('paris'));
+    _expectShortAnswer(reply, 'paris');
     await _evidence('text', _model!.activeBackend);
   });
 
@@ -278,10 +310,10 @@ void main() {
     final (thought, answer) = await _chatTurn(thinking: true);
     expect(thought.trim(), isNotEmpty, reason: 'no thought with thinking on');
     expect(answer.trim(), isNotEmpty, reason: 'no answer with thinking on');
-    expect(answer, contains('42'));
+    _expectShortAnswer(answer, '42');
     final (offThought, offAnswer) = await _chatTurn(thinking: false);
     expect(offThought, isEmpty, reason: 'a thought with thinking off');
-    expect(offAnswer, contains('42'));
+    _expectShortAnswer(offAnswer, '42');
     await _evidence('thinking', _model!.activeBackend);
   });
 
@@ -299,7 +331,7 @@ void main() {
         imageBytes: image.buffer.asUint8List(),
       ),
     );
-    expect(reply.toLowerCase(), anyOf(contains('dog'), contains('puppy')));
+    _expectShortAnswer(reply, 'dog|puppy');
     await _evidence('vision', _model!.activeVisionBackend);
   });
 }

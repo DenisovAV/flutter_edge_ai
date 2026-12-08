@@ -177,7 +177,7 @@ final _litertlmBundle = _NativeBundle(
   useFlatLayout: true,
   // 0.20.1-b: libLiteRtLm rebuilt on all seven archives with section 42 (a
   // CPU conversation switch hands the live KV cache / state over instead of
-  // deep-copying it, #920); Linux and Windows: CI run 48041329407; Apple and
+  // deep-copying it, #920); Linux and Windows: CI run 48057310714; Apple and
   // Android: local builds (Xcode 27.2, NDK r29, Bazel 7.6.1). Every other
   // file is byte-identical to 0.20.1-a's, the Qualcomm dispatches included,
   // except the Windows DLLs CI relinked (link stamps only). Section 38's
@@ -367,19 +367,19 @@ final _litertlmBundle = _NativeBundle(
   // while debugging a mismatch (#316).
   checksums: {
     'litertlm-linux_x86_64.tar.gz':
-        'ecdb2b94b3151b6dfb41b8579ddf998986a80de0b30fff9e38c62db3c0d07477',
+        '93056d7d14813c4123e0e136c37c5ce980d29d3c5fb9a1df67157e4e4039a5c6',
     'litertlm-linux_arm64.tar.gz':
-        '4ddb329563e2fcb6e47ee41ba0ab42b005884d15adaa424e45d80f1b3fb781b5',
+        '3fdae01773aff31f52586c318a4e5491f20931cdef7624d4d0be9e892961893f',
     'litertlm-windows_x86_64.tar.gz':
-        '60041980c9736ec87dcac0b65169cc1778b102b56005ab2d1439bdadcec6c494',
+        'd6f95583e02ad093adb39a28d640c6e02bbd000c456d3827bb9405f2a83810f6',
     'litertlm-macos_arm64.tar.gz':
-        '16067eb77b58edc4c4fafaa5f12fc98f845167da037ec974a4a5b654dca2832f',
+        '04f23747aa4301034b3d17053a313cc1895a42a25832377dbf1f5b2a66e8bef8',
     'litertlm-ios_arm64.tar.gz':
-        '55b7f61e7d9849af4abb43c62fb594fa26e0ffc80dca8bc843b1881f55f8c65d',
+        'd105d264e8f9cfa7f310eb0308d8345962e831a13c7f9ce62e6b72c2c41ac3bb',
     'litertlm-ios_sim_arm64.tar.gz':
-        '09cecd94b2c6cba92263fb62e62f2c2390c5ca930a5ad8c93582abf72715d5cb',
+        'de7d01d5742cbfe70aa620000d17402a497e2e193f7358ee9d621eefb97e806d',
     'litertlm-android_arm64.tar.gz':
-        'cd0bec9818d81bc82335d22df1e69249c9f0e2b90e32710e22a782f1d768a25c',
+        '913377572fd0640808d5e11d46ac4d1ea66572bcd20c39e8eda8c47062db76d6',
   },
   // Up to native-v0.19.1 also Google's prebuilt GemmaModelConstraintProvider
   // (every platform) and, on Apple, the Metal accelerator as

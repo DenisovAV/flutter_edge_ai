@@ -877,7 +877,7 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   glibc keeps the freed copies, so the process grows: Qwen3.5 0.8B at 4096
   tokens, 100 switches between two of four conversations, +931 to +2217 MiB
   of anonymous memory. From 0.20.1+2 (`native-v0.20.1-b`) a switch between
-  conversations that have run hands the state over instead (+17 to +26 MiB
+  conversations that have run hands the state over instead (at most +28 MiB
   on the same run). On an earlier release, start the process with
   `MALLOC_MMAP_THRESHOLD_=1048576` in its environment (glibc reads it at
   startup; setting it from Dart is too late): +25 MiB on the same run, but

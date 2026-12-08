@@ -124,8 +124,8 @@ void main() {
       );
     });
 
-    test('never asks a Hugging Face resolver: the variant names its file, and '
-        'no backend hint reaches the install', () async {
+    test('never asks a Hugging Face resolver: the variant names its file and '
+        'the install has no runtime defaults', () async {
       await ServiceRegistry.initialize(downloadService: downloads);
       final resolver = _Resolver();
       await FlutterEdgeAi.initialize(huggingFaceResolvers: [resolver]);

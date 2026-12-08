@@ -212,6 +212,8 @@ void main() {
     });
   });
 
+  // A scripted resolver: this checks what core forwards and returns on the
+  // directory path, not what the ONNX resolver picks (it ignores the hint).
   test('a preferredBackend hint reaches the resolver, and the backend of the '
       'directory it picked comes back on install.runtime', () async {
     await ServiceRegistry.initialize(downloadService: download);

@@ -100,6 +100,38 @@ void main() {
       );
     });
 
+    test('a refused file + preferredBackend call leaves the earlier source '
+        'in place', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      const url = 'https://example.com/earlier.litertlm';
+      final builder = FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.litertlm,
+      ).fromNetwork(url);
+      expect(
+        () => builder.fromHuggingFace(
+          'org/repo',
+          file: 'model.litertlm',
+          preferredBackend: PreferredBackend.gpu,
+        ),
+        throwsArgumentError,
+      );
+      await builder.install();
+      expect(download.requestedUrls, [url]);
+    });
+
+    test('an empty file with a preferredBackend reports the empty file', () {
+      expect(
+        () => FlutterEdgeAi.installModel(modelType: ModelType.general)
+            .fromHuggingFace(
+              'org/repo',
+              file: ' ',
+              preferredBackend: PreferredBackend.gpu,
+            ),
+        throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'file')),
+      );
+    });
+
     test('an explicit file with preferredBackend null is accepted', () {
       expect(
         () => FlutterEdgeAi.installModel(
@@ -381,7 +413,8 @@ void main() {
       },
     );
 
-    test('a resolver that reports no backend is not given one', () async {
+    test('core does not copy the hint into runtime when the resolver '
+        'reports no backend', () async {
       await ServiceRegistry.initialize(downloadService: download);
       HuggingFaceResolverRegistry.instance.registerAll([
         _ScriptedResolver(

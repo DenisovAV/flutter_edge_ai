@@ -142,6 +142,9 @@ class InferenceInstallationBuilder {
     _expected = const FileExpectation();
     _catalogVariant = null;
     _hfRepo = null;
+    _hfToken = null;
+    _hfForeground = null;
+    _hfBackend = null;
   }
 
   /// Set model source from a Hugging Face repo. Two modes:
@@ -183,14 +186,19 @@ class InferenceInstallationBuilder {
   /// - A [CancelToken] set via `withCancelToken` cannot interrupt the manifest
   ///   fetch itself (the resolver takes no token); cancellation is honoured
   ///   immediately after the fetch returns, before the download starts.
-  /// - [preferredBackend] is passed to the resolver as its hint: it prefers
-  ///   the variant for that backend when the repo lists one (an ONNX repo's
-  ///   folder, a manifest's variant), and keeps its own choice otherwise or
-  ///   when it was pinned to a variant. The backend it installed for comes
-  ///   back on [InferenceInstallation.runtime] (`preferredBackend`), which is
-  ///   what `getActiveModel(defaults: install.runtime)` loads on. Left null,
-  ///   the resolver chooses as it always has. It picks the file, so passing
-  ///   it with a [file] throws [ArgumentError].
+  /// - [preferredBackend] is passed to the resolver as its hint. Which
+  ///   resolvers read it, and how, is theirs to say: the `.litertlm` manifest
+  ///   resolver installs a variant that lists that backend (even one the
+  ///   manifest recommends for another platform) and, when none does, keeps
+  ///   its own choice and says so in [InferenceInstallation.notes]; a resolver
+  ///   that does not read it (the ONNX one in this release) resolves as
+  ///   without it. The backend the resolver reports for what it installed is
+  ///   returned unchanged on [InferenceInstallation.runtime]
+  ///   (`preferredBackend`, null when it reports none), which is what
+  ///   `getActiveModel(defaults: install.runtime)` loads on. Left null, the
+  ///   resolver chooses as it always has. The hint picks the file, so passing
+  ///   it with a [file] throws [ArgumentError] (as [revision] without a
+  ///   [file] does).
   ///
   /// The plugin already applies the configured HuggingFace token to
   /// `huggingface.co` URLs for gated repos, so [token] is only needed to
@@ -230,6 +238,14 @@ class InferenceInstallationBuilder {
       _hfBackend = preferredBackend;
       return this;
     }
+    if (file.trim().isEmpty) {
+      throw ArgumentError.value(
+        file,
+        'file',
+        'must be a non-empty repo-relative path (or omit `file` to resolve the '
+            'repo manifest)',
+      );
+    }
     // An explicit file is installed as named: nothing is resolved, so a
     // backend hint would be dropped without a word.
     if (preferredBackend != null) {
@@ -240,14 +256,6 @@ class InferenceInstallationBuilder {
             'folder of the repo to install. Omit `file` to let the resolver '
             'pick the variant for this backend, or omit `preferredBackend` to '
             'install the file you named.',
-      );
-    }
-    if (file.trim().isEmpty) {
-      throw ArgumentError.value(
-        file,
-        'file',
-        'must be a non-empty repo-relative path (or omit `file` to resolve the '
-            'repo manifest)',
       );
     }
     final encodedPath = file.split('/').map(Uri.encodeComponent).join('/');

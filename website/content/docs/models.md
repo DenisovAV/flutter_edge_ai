@@ -519,7 +519,7 @@ await session.close();
 
 `.onnx` repos install the whole ORT-GenAI **directory** — the ONNX resolver (carried by `OnnxEngine`) lists the repo, picks a CPU execution-provider folder (the bundled runtime is CPU-only; pin one with `OnnxHuggingFaceResolver(variant: …)`) and downloads every file in it; see [ONNX](/docs/onnx). `.builtIn` repos surface that OS models have no Hugging Face file.
 
-To ask for a backend's variant, pass `fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu)`. It is a hint to the resolver: a repo that lists a variant for that backend installs it, otherwise the resolver keeps its own choice, and `install.runtime?.preferredBackend` says which backend the installed variant is for. It cannot be combined with `file`.
+To ask for a backend's variant, pass `fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu)`. It is a hint to the resolver. The `.litertlm` manifest resolver installs a variant that lists that backend, even one the manifest recommends for another platform; when none does, it keeps its own choice and says so in `install.notes`. The ONNX resolver does not read the hint yet. `install.runtime?.preferredBackend` is the backend the resolver reports for what it installed (null when it reports none). The hint cannot be combined with `file`.
 
 **Explicit file** — pass `file`, and `fromHuggingFace(repo, file:)` resolves `…/resolve/<revision>/<file>` and installs it directly, for any `fileType` (no manifest needed; the HF token is applied to `huggingface.co` automatically):
 

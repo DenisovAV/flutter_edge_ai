@@ -73,7 +73,7 @@ final install = await FlutterEdgeAi.installModel(
 final model = await FlutterEdgeAi.getActiveModel(defaults: install.runtime);
 ```
 
-From core 2.9.0, `fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu)` asks the resolver for that backend's variant; it is a hint (the resolver keeps its own choice when the repo lists none), `install.runtime?.preferredBackend` names the backend installed for, and it cannot be combined with `file`.
+From core 2.9.0, `installModel(...).fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu)` passes a backend hint to the resolver. The `.litertlm` manifest resolver installs a variant that lists that backend (even one recommended for another platform), or keeps its own choice and says so in `install.notes`; the ONNX resolver does not read it yet. `install.runtime?.preferredBackend` is the backend the resolver reports (null when none). It cannot be combined with `file`, and `installEmbedder().fromHuggingFace` has no hint.
 
 Embedders have the same call from core 2.7.0, `FlutterEdgeAi.installEmbedder().fromHuggingFace(repo, fileType: ...)`, but no published engine package carries an embedding resolver: the app passes its own `HuggingFaceResolver` whose `type` is `ModelManagementType.embedding` to `initialize(huggingFaceResolvers: [...])`, or `install()` throws `StateError`.
 

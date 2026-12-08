@@ -107,20 +107,24 @@ void main() {
     );
   });
 
-  test('a file where the override directory should be fails the build', () async {
-    File(override().path)
-      ..createSync(recursive: true)
-      ..writeAsStringSync('not a directory');
-    final run = await _runHook(tmp, home, packageRoot);
-    expect(run.exitCode, isNot(0));
-    expect(
-      run.stderr,
-      contains(
-        'error: flutter_edge_ai_sqlite: the local prebuilt override ${override().path} is not a '
-        'directory. Remove it.',
-      ),
-    );
-  });
+  test(
+    'a file where the override directory should be fails the build',
+    () async {
+      File(override().path)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('not a directory');
+      final run = await _runHook(tmp, home, packageRoot);
+      expect(run.exitCode, isNot(0));
+      expect(
+        run.stderr,
+        contains(
+          'error: flutter_edge_ai_sqlite: the local prebuilt override '
+          '${File(override().path).uri.toFilePath()} is not a '
+          'directory. Remove it.',
+        ),
+      );
+    },
+  );
 
   test('the hook cannot download here: with no cache and no override the '
       'build fails', () async {

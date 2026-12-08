@@ -555,7 +555,9 @@ bool _sameBytes(File a, File b) {
 // tool/test/hook_local_prebuilt_copies_test.dart: the packages publish
 // independently and share no dependency a hook could import this from.
 
-/// The nearest ancestor of [dir] that exists — or [dir] itself when it does.
+/// The nearest ancestor of [dir] that is a directory — or [dir] itself when
+/// it is one. A file in [dir]'s place is passed over like a missing level
+/// (on Windows, asking whether such a path exists as a directory throws).
 ///
 /// `output.dependencies` may not name a directory that does not exist. After
 /// the hook runs, hooks_runner (1.6.4, the one Flutter 3.50 uses) records
@@ -572,7 +574,7 @@ bool _sameBytes(File a, File b) {
 /// finds the override.
 Directory watchableAncestor(Directory dir) {
   var d = dir;
-  while (!d.existsSync()) {
+  while (!FileSystemEntity.isDirectorySync(d.path)) {
     final parent = d.parent;
     if (parent.path == d.path) return d; // filesystem root
     d = parent;

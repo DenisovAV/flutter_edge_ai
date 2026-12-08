@@ -242,7 +242,9 @@ final class NativeV2Storage implements V2Storage {
       // this step.
       if (!installed[id]!.installedAt.isBefore(own.installedAt) ||
           _busy.contains(installationDirName(id)) ||
-          (active?.call() ?? const []).any((s) => _reads(s, id, root))) {
+          (active?.call() ?? const []).any(
+            (s) => specReadsInstallation(s, id, root),
+          )) {
         continue;
       }
       // The install is complete (decision J): a failure here is said, and
@@ -395,25 +397,6 @@ final class NativeV2Storage implements V2Storage {
           manifest,
     ];
     return candidates.length == 1 ? candidates.single : null;
-  }
-
-  /// Whether [spec] reads the installation [id] under [root]: its sources'
-  /// id, or one of its files ([FileSource]s, as a restored spec has them)
-  /// in that installation's directory. Synchronous: no wait between asking
-  /// and acting on the answer.
-  static bool _reads(ModelSpec spec, String id, String root) {
-    try {
-      if (InstallationDraft.of(spec).installationId == id) return true;
-    } on Error catch (e) {
-      if (e is! UnsupportedError && e is! ArgumentError) rethrow;
-    }
-    final dir = v2FilePath(root, id, '');
-    return spec.files.any(
-      (f) => switch (f.source) {
-        FileSource(:final path) => p.isWithin(dir, path),
-        _ => false,
-      },
-    );
   }
 
   /// The installations an install writes now: their bytes stay, as it

@@ -982,6 +982,7 @@ void _checkAcrossEntries(List<Entry> entries, List<Problem> problems) {
 const frozenFields = [
   'install_filename',
   'sha256',
+  'url',
   'tokenizer_install_filename',
   'tokenizer_sha256',
   'rag_profile_id',
@@ -1044,9 +1045,15 @@ void _checkPublished(
         problems,
       );
       for (final field in frozenFields) {
-        if (grown && (field == 'install_filename' || field == 'sha256')) {
+        if (grown &&
+            (field == 'install_filename' ||
+                field == 'sha256' ||
+                field == 'url')) {
           continue;
         }
+        // A snapshot written before the field was frozen (a bundle's urls,
+        // from 2.9) holds nothing to compare.
+        if (!value.containsKey(field)) continue;
         final was = value[field];
         if (was != now[field]) {
           problems.add(
@@ -1070,12 +1077,14 @@ final coreInstallsVariantFiles = Version(2, 9, 0);
 
 /// Whether the bundle [key] ([was], as `published/<package>/<version>.json`
 /// at [rel] froze it) only gained files since ([now]): every file it shipped
-/// is still listed under its install name with its sha256, and more are
-/// listed. That is allowed, instead of a new variant, only while the
-/// package requires a `flutter_edge_ai` from [coreInstallsVariantFiles]
-/// (an older one would refuse the longer list, or, for a type whose manifest
-/// it is not, install other files); otherwise it is a problem. A bundle
-/// whose files went or changed is not grown: the frozen fields say why.
+/// is still listed under its install name with its sha256 and, when the
+/// snapshot records them, its url (core takes a file from another url for
+/// another source), each name once, and more are listed. That is allowed,
+/// instead of a new variant, only while the package requires a
+/// `flutter_edge_ai` from [coreInstallsVariantFiles] (an older one would
+/// refuse the longer list, or, for a type whose manifest it is not, install
+/// other files); otherwise it is a problem. A bundle whose files went or
+/// changed is not grown: the frozen fields say why.
 bool _grownBundle(
   Directory registryDir,
   String rel,
@@ -1084,32 +1093,47 @@ bool _grownBundle(
   Map<String, Object?> now,
   List<Problem> problems,
 ) {
-  List<(String, String)>? pairs(Object? names, Object? shas) {
+  // Install names hold no comma (isPortableFileName), nor does a sha256;
+  // urls are joined by newlines.
+  List<(String, String, String?)>? files(Map<Object?, Object?> v) {
+    final names = v['install_filename'];
+    final shas = v['sha256'];
+    final urls = v['url'];
     if (names is! String || shas is! String) return null;
     final n = names.split(',');
     final s = shas.split(',');
-    if (n.length != s.length) return null;
-    return [for (var i = 0; i < n.length; i++) (n[i], s[i])];
+    final u = urls is String ? urls.split('\n') : null;
+    if (n.length != s.length || (u != null && u.length != n.length)) {
+      return null;
+    }
+    return [for (var i = 0; i < n.length; i++) (n[i], s[i], u?[i])];
   }
 
-  final before = pairs(was['install_filename'], was['sha256']);
-  final after = pairs(now['install_filename'], now['sha256']);
-  if (before == null ||
-      after == null ||
-      after.length <= before.length ||
-      !before.every(after.contains) ||
+  final before = files(was);
+  final after = files(now);
+  if (before == null || after == null || after.length <= before.length) {
+    return false;
+  }
+  final recordsUrls = was.containsKey('url');
+  bool kept((String, String, String?) old) => after.any(
+    (f) => f.$1 == old.$1 && f.$2 == old.$2 && (!recordsUrls || f.$3 == old.$3),
+  );
+  if (!before.every(kept) ||
       // Each file once: names that differ only by case are one file on
       // macOS and Windows, and fromCatalog refuses them.
-      {for (final (name, _) in after) name.toLowerCase()}.length !=
-          after.length) {
+      {for (final f in after) f.$1.toLowerCase()}.length != after.length) {
     return false;
   }
   final package = p.split(rel)[1];
   final floor = _coreFloor(registryDir, package);
-  if (floor != null && floor >= coreInstallsVariantFiles) return true;
+  if (floor.version case final v?
+      when Version(v.major, v.minor, v.patch) >= coreInstallsVariantFiles) {
+    // A pre-release of the first core with design B (2.9.0-dev.N) counts.
+    return true;
+  }
   final added = [
-    for (final (name, _) in after)
-      if (!before.any((b) => b.$1 == name)) name,
+    for (final f in after)
+      if (!before.any((b) => b.$1 == f.$1)) f.$1,
   ];
   problems.add(
     Problem(
@@ -1118,17 +1142,19 @@ bool _grownBundle(
       'gained ${added.join(', ')} after this release: a bundle may gain files '
       'only while $package requires flutter_edge_ai '
       '>=$coreInstallsVariantFiles (its fromCatalog installs a variant\'s '
-      'own files), and it requires '
-      '${floor == null ? 'no readable flutter_edge_ai' : '>=$floor'}',
+      'own files), and ${floor.why}',
     ),
   );
   return true;
 }
 
 /// The lowest `flutter_edge_ai` [package]'s pubspec beside the registry
-/// allows, or null when there is none, it names no such dependency, or the
-/// constraint has no lower bound.
-Version? _coreFloor(Directory registryDir, String package) {
+/// allows, or null with [why] it has none: no pubspec, no such dependency,
+/// no lower bound, or one that does not parse.
+({Version? version, String why}) _coreFloor(
+  Directory registryDir,
+  String package,
+) {
   final pubspec = File(
     p.join(
       p.dirname(p.absolute(registryDir.path)),
@@ -1137,22 +1163,31 @@ Version? _coreFloor(Directory registryDir, String package) {
       'pubspec.yaml',
     ),
   );
-  if (!pubspec.existsSync()) return null;
+  if (!pubspec.existsSync()) {
+    return (version: null, why: 'packages/$package/pubspec.yaml is missing');
+  }
+  final Object? constraint;
+  final VersionConstraint parsed;
   try {
     final doc = loadYaml(pubspec.readAsStringSync());
     final dependencies = doc is Map ? doc['dependencies'] : null;
-    final constraint = dependencies is Map
-        ? dependencies['flutter_edge_ai']
-        : null;
-    if (constraint is! String) return null;
-    final parsed = VersionConstraint.parse(constraint);
-    if (parsed is! VersionRange) return null;
-    final min = parsed.min;
-    if (min == null) return null;
-    return parsed.includeMin ? min : min.nextPatch;
-  } on Exception {
-    return null;
+    constraint = dependencies is Map ? dependencies['flutter_edge_ai'] : null;
+    if (constraint is! String) {
+      return (
+        version: null,
+        why: 'it names no flutter_edge_ai version constraint',
+      );
+    }
+    parsed = VersionConstraint.parse(constraint);
+  } on Exception catch (e) {
+    return (version: null, why: 'its pubspec does not read: $e');
   }
+  final min = parsed is VersionRange ? parsed.min : null;
+  if (parsed is! VersionRange || min == null) {
+    return (version: null, why: 'it allows any flutter_edge_ai ($constraint)');
+  }
+  final floor = parsed.includeMin ? min : min.nextPatch;
+  return (version: floor, why: 'it requires >=$floor');
 }
 
 /// A package whose CHANGELOG has released its catalog (a `## X.Y.Z` section
@@ -1313,6 +1348,8 @@ bool isPortableFileName(String name) =>
     name != '..' &&
     !name.contains('/') &&
     !name.contains('\\') &&
+    // A published bundle joins its file names with commas.
+    !name.contains(',') &&
     !RegExp(r'[\u0000-\u001F\u007F-\u009F<>:"|?*]').hasMatch(name) &&
     !name.endsWith('.') &&
     !name.endsWith(' ') &&
@@ -1336,6 +1373,14 @@ Map<String, Object?> frozenValues(Map<String, Object?> v) {
         ? file['sha256']
         : files is List
         ? [for (final f in files) (f as Map)['sha256']].join(',')
+        : null,
+    // A bundle's files' urls, one per line (2.9): a grown bundle keeps them.
+    'url': files is List
+        ? [
+            for (final f in files)
+              'https://huggingface.co/${(f as Map)['repo']}/resolve/'
+                  '${f['revision']}/${f['path']}',
+          ].join('\n')
         : null,
     'tokenizer_install_filename': tokenizer is Map
         ? tokenizer['install_filename']

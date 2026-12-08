@@ -558,6 +558,7 @@ void main() {
     List<String> problemsWith(
       Map<String, Object?> entry, {
       String? coreConstraint,
+      Map<String, Object?>? snapshot,
     }) {
       final root = Directory.systemTemp.createTempSync('registry_root');
       addTearDown(() => root.deleteSync(recursive: true));
@@ -565,7 +566,9 @@ void main() {
         [entry],
         extraFiles: {
           'published/flutter_edge_ai_speech/0.7.2.json': jsonEncode({
-            'variants': {'tiny-tts/bundle': frozenValues(_variant(_tts(), 0))},
+            'variants': {
+              'tiny-tts/bundle': snapshot ?? frozenValues(_variant(_tts(), 0)),
+            },
           }),
         },
       );
@@ -597,7 +600,14 @@ void main() {
     });
 
     test('passes when the package requires flutter_edge_ai >=2.9.0', () {
-      for (final constraint in ['^2.9.0', "'>=2.9.0 <3.0.0'", '^2.10.1']) {
+      for (final constraint in [
+        '^2.9.0',
+        "'>=2.9.0 <3.0.0'",
+        '^2.10.1',
+        // A pre-release of the first core with design B.
+        '^2.9.0-dev.3',
+        "'>=2.9.0-0 <3.0.0'",
+      ]) {
         expect(
           problemsWith(grown, coreConstraint: constraint),
           isEmpty,
@@ -620,6 +630,41 @@ void main() {
           reason: '$constraint',
         );
       }
+    });
+
+    test('the problem says why the floor is not read', () {
+      for (final (constraint, why) in [
+        ('^2.8.0', 'it requires >=2.8.0'),
+        ('any', 'it allows any flutter_edge_ai (any)'),
+        ('not-a-version', 'its pubspec does not read'),
+        (null, 'packages/flutter_edge_ai_speech/pubspec.yaml is missing'),
+      ]) {
+        expect(
+          problemsWith(grown, coreConstraint: constraint),
+          contains(contains(why)),
+          reason: '$constraint',
+        );
+      }
+    });
+
+    test('an old file moved to another url is a frozen field, once the '
+        'snapshot records urls', () {
+      final moved = _with(grown, (e) {
+        ((_variant(e, 0)['files'] as List)[0] as Map)['revision'] = 'f' * 40;
+      });
+      expect(
+        problemsWith(moved, coreConstraint: '^2.9.0'),
+        contains(contains('.url: frozen since this release')),
+      );
+      // A snapshot written before urls were frozen holds none to keep.
+      expect(
+        problemsWith(
+          moved,
+          coreConstraint: '^2.9.0',
+          snapshot: frozenValues(_variant(_tts(), 0))..remove('url'),
+        ),
+        isEmpty,
+      );
     });
 
     test('a file that went, or changed, is still a frozen field', () {
@@ -1025,6 +1070,8 @@ void main() {
       'x.',
       'a?.bin',
       'dir/x.bin',
+      // A published bundle joins its file names with commas.
+      'voice,en.tflite',
     ]) {
       expect(isPortableFileName(bad), isFalse, reason: bad);
     }

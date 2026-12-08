@@ -904,8 +904,19 @@ class MobileModelManager extends ModelFileManager
       if (files == null || files.isEmpty) {
         restoreNotice(
           '[ModelManager] active TTS restore: its installation '
-          '$installationId is gone (uninstalled, or its files were not '
-          'restored with the app\'s data) — skipping',
+          '$installationId is not installed (uninstalled; a file of it gone, '
+          'or not restored with the app\'s data, so the start dropped it; or '
+          'written by a newer release) — skipping',
+        );
+        return;
+      }
+      // A voice's files are namespaced by its type (TtsBundleFile), so an
+      // installation of another role or voice type names other files.
+      final prefix = '${ttsModelType.name}__';
+      if (!files.keys.every((f) => f.startsWith(prefix))) {
+        restoreNotice(
+          '[ModelManager] active TTS restore: its installation '
+          '$installationId is not a voice of type ${ttsModelType.name} — skipping',
         );
         return;
       }

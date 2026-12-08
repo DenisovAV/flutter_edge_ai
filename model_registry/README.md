@@ -144,25 +144,32 @@ run, before the first catalog release).
 Once a release ships a variant, these never change for its id:
 - `install_filename`: an installed model is found by it;
 - `sha256`;
+- for a bundle, each file's url (recorded from 2.9);
 - `rag_profile_id` and `image_rag_profile_id`: a stored index is bound to them.
 
 Changing one strands what users already have.
 
 New bytes mean a new variant, with a new slug, a new install file name and,
-for an embedder, a new profile id. Then deprecate the old variant.
-
-One exception: a bundle (a variant with `files`, today text-to-speech) may
-gain files, every file it shipped staying under its install name with its
-sha256, in the release of its package that requires `flutter_edge_ai`
-2.9.0 or later. From 2.9.0 `fromCatalog` installs exactly the files a variant
-lists; up to 2.8 a TTS variant had to list exactly its type's manifest, so an
-older core would refuse the longer list. `check` reads that floor from the
-package's `pubspec.yaml` and refuses the grown bundle while it allows an older
-core. Inflect-Nano-v2's bundle gains its fixed-length GPU graphs this way. A variant
+for an embedder, a new profile id. Then deprecate the old variant. A variant
 added to an existing family follows the family's pattern:
 - file names: `<stem>__rev-<12 hex of the revision>`;
 - EmbeddingGemma 2 profile ids: `-npu-<soc>`, and `-vis140` for the image
   tower.
+
+One exception: a bundle (a variant with `files`, today text-to-speech) may
+gain files instead of becoming a new variant, in the release of its package
+that requires `flutter_edge_ai` 2.9.0 or later (a pre-release of 2.9.0
+counts). Every file it shipped keeps its install name, its sha256 and its url
+(snapshots record a bundle's urls from 2.9; core takes a file from another
+url for another source), and each name is listed once. From 2.9.0
+`fromCatalog` installs exactly the files a variant lists; up to 2.8 a TTS
+variant had to list exactly its type's manifest, so an older core would
+refuse the longer list. `check` reads that floor from the package's
+`pubspec.yaml` and refuses the grown bundle while it allows an older core,
+saying why. An app that installs the grown bundle over the voice the earlier
+one made active gets a new installation, made active, and the old one goes
+after it. Inflect-Nano-v2's bundle is to gain its fixed-length GPU graphs
+this way, in the speech release that requires core 2.9.0.
 
 ## Facts read from the bytes
 
@@ -471,8 +478,8 @@ UPDATE_GOLDENS=1 flutter test test/catalog/litert_catalog_test.dart
 - one install file name for two different files (names that differ only by
   case are one name: macOS and Windows file systems ignore case);
 - an install name that is not a portable file name (a path separator, a
-  control character or one of `<>:"|?*`, a trailing dot or space, a Windows
-  device name);
+  control character or one of `<>:"|?*`, a comma, a trailing dot or space, a
+  Windows device name);
 - one profile id with two dimensions;
 - a withheld variant without an issue;
 - an id or slug whose Dart name is not an identifier, is a reserved word, or

@@ -649,60 +649,72 @@ void main() {
   });
 
   group('installTts().fromCatalog', () {
-    test('a bundle over the active voice is refused before it downloads, and '
-        'the voice stays active', () async {
+    // Q3 (2026-12-06): between install storage v2 installations of one
+    // slot, the new one is installed first and made active, and the old one
+    // goes after. The active voice it replaces does not refuse it.
+    Future<String?> installationOf(ModelSpec spec) =>
+        ServiceRegistry.instance.v2Storage!.installationOf(spec);
+    List<String> activeVoiceFiles() => [
+      for (final f
+          in FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel!.files)
+        f.prefsKey,
+    ];
+
+    for (final (what, old, next) in [
+      (
+        'another revision of the bundle',
+        TestTts(),
+        TestTts(revision: 'f' * 40),
+      ),
+      (
+        'the same bundle grown by a file (same URLs)',
+        TestTts(type: TtsModelType.inflect),
+        TestTts(type: TtsModelType.inflect, extra: ['static.tflite']),
+      ),
+    ]) {
+      test('$what over the active voice is a new installation, made active; '
+          'the old one goes after it', () async {
+        await initialize();
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        await FlutterEdgeAi.installTts().fromCatalog(old).install();
+        final before = manager.activeTtsModel!;
+        final oldId = await installationOf(before);
+        expect(oldId, isNotNull);
+
+        await FlutterEdgeAi.installTts().fromCatalog(next).install();
+
+        expect(activeVoiceFiles(), [
+          for (final f in next.files) f.installFilename,
+        ]);
+        final newId = await installationOf(manager.activeTtsModel!);
+        expect(newId, isNot(oldId));
+        expect(
+          await ServiceRegistry.instance.v2Storage!.filesOfInstallation(oldId!),
+          isNull,
+          reason: 'the replaced installation goes once the new one is active',
+        );
+      });
+    }
+
+    test('a replacement of the wrong size over the active voice fails its '
+        'check, and the old voice stays active', () async {
       await initialize();
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
       await FlutterEdgeAi.installTts().fromCatalog(TestTts()).install();
-      final downloaded = downloads.urls.length;
+      final before = manager.activeTtsModel!;
       await expectLater(
         FlutterEdgeAi.installTts()
             .fromCatalog(TestTts(size: 123, revision: 'f' * 40))
             .install(),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('the active text-to-speech model matcha reads'),
-          ),
-        ),
+        throwsA(isA<ModelValidationException>()),
       );
-      expect(downloads.urls, hasLength(downloaded));
-      final active = manager.activeTtsModel;
+      expect(manager.activeTtsModel, before);
       expect(
-        active is TtsModelSpec && active.ttsModelType.name == 'matcha',
-        isTrue,
-      );
-    });
-
-    test('a bundle beyond its type\'s manifest over the active voice of '
-        'another such bundle is refused before it downloads', () async {
-      await initialize();
-      await FlutterEdgeAi.installTts()
-          .fromCatalog(
-            TestTts(type: TtsModelType.inflect, extra: ['static.tflite']),
-          )
-          .install();
-      final downloaded = downloads.urls.length;
-      await expectLater(
-        FlutterEdgeAi.installTts()
-            .fromCatalog(
-              TestTts(
-                type: TtsModelType.inflect,
-                extra: ['static.tflite'],
-                revision: 'f' * 40,
-              ),
-            )
-            .install(),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('the active text-to-speech model inflect reads'),
-          ),
+        await ServiceRegistry.instance.v2Storage!.filesOfInstallation(
+          (await installationOf(before))!,
         ),
+        isNotNull,
       );
-      expect(downloads.urls, hasLength(downloaded));
     });
 
     test('the install fetches each file from the URL the variant lists, '
@@ -731,31 +743,30 @@ void main() {
 
     // Design B (2026-12-06): the registry owns a catalog bundle's file list;
     // TtsModelType.manifest describes only the other install sources.
-    test('a variant installs exactly its own files, fewer or more than the '
-        'type\'s manifest, and they are the active voice', () async {
+    test('a variant installs exactly its own files, the type\'s manifest and '
+        'more, and they are the active voice', () async {
       await initialize();
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
-      for (final variant in [
-        TestTts(type: TtsModelType.inflect, dropLast: true),
-        TestTts(type: TtsModelType.inflect, extra: ['extra_static.tflite']),
-      ]) {
-        downloads.urls.clear();
-        await FlutterEdgeAi.installTts().fromCatalog(variant).install();
-        expect(downloads.urls.toSet(), {
-          for (final f in variant.files) f.url,
-        }, reason: variant.files.map((f) => f.installFilename).join(', '));
-        final active = manager.activeTtsModel! as TtsModelSpec;
-        expect(active.ttsModelType, TtsModelType.inflect);
-        expect(
-          [for (final f in active.files) f.prefsKey],
-          [for (final f in variant.files) f.installFilename],
-        );
-        await FlutterEdgeAi.uninstallTts();
-      }
+      final variant = TestTts(
+        type: TtsModelType.inflect,
+        extra: ['extra_static.tflite'],
+      );
+      await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+      expect(
+        downloads.urls,
+        unorderedEquals([for (final f in variant.files) f.url]),
+      );
+      final active = manager.activeTtsModel! as TtsModelSpec;
+      expect(active.ttsModelType, TtsModelType.inflect);
+      expect(
+        [for (final f in active.files) f.prefsKey],
+        [for (final f in variant.files) f.installFilename],
+      );
     });
 
-    test('a variant listing a file twice, or a file under another name than '
-        'its URL\'s, is refused before any download', () async {
+    test('a variant listing no file, not every file of its type\'s manifest, '
+        'a file twice, or a file under another name than its URL\'s, is '
+        'refused with ArgumentError before any download', () async {
       await initialize();
       final renamed = TestTts();
       final first = renamed.files.first;
@@ -772,6 +783,12 @@ void main() {
           'more than once',
         ),
         ('a renamed file', renamed, "another name than its URL's file name"),
+        (
+          'a file of the type\'s manifest left out',
+          TestTts(type: TtsModelType.inflect, dropLast: true),
+          'does not list g2p_meta.json, which every inflect bundle holds',
+        ),
+        ('no file', TestTts()..files.clear(), 'lists no file'),
       ]) {
         await expectLater(
           FlutterEdgeAi.installTts().fromCatalog(variant).install(),

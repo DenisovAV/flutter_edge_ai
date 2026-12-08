@@ -106,10 +106,10 @@ final class TtsBundledBase extends TtsBundleBase {
 
 /// The filenames a given TTS model needs, installed together as a bundle from
 /// one source — `fromNetwork`, `fromAsset`, `fromFile` or `fromBundled` — and
-/// restored for an active voice whose identity lists no files (one 2.8
-/// wrote). Frozen at the 2.8 lists: a catalog variant (`fromCatalog`) installs
-/// the files it lists instead, which may differ. Fail-loud for unwired
-/// families.
+/// restored for an active voice whose identity names no installation (one
+/// the 2.8 path installed: 2.8's own, or a `fromFile` or `fromBundled` one).
+/// Frozen at the 2.8 lists: a catalog variant (`fromCatalog`) holds these
+/// files and may list more. Fail-loud for unwired families.
 extension TtsModelTypeManifest on TtsModelType {
   List<String> get manifest => switch (this) {
     TtsModelType.matcha => const [

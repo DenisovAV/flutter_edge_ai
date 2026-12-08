@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -763,6 +764,90 @@ void main() {
         expect(await loadable(manager.activeTtsModel), isTrue);
       });
 
+      /// What [body] has core say through `restoreNotice` (debugPrint).
+      Future<List<String>> noticesOf(Future<void> Function() body) async {
+        final printed = <String>[];
+        final previous = debugPrint;
+        debugPrint = (message, {wrapWidth}) => printed.add('$message');
+        try {
+          await body();
+        } finally {
+          debugPrint = previous;
+        }
+        return printed;
+      }
+
+      test('a TTS identity whose installation is not installed restores no '
+          'voice, and says so', () async {
+        // The desktop shell keeps its manager and the voice an earlier test
+        // made active.
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        await FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install();
+        final spec = FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel!;
+        // Gone behind the identity's back.
+        await ServiceRegistry.instance.v2Storage!.uninstall(spec);
+
+        final notices = await noticesOf(restart);
+
+        expect(
+          FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel,
+          isNull,
+        );
+        expect(
+          notices,
+          contains(contains('active TTS restore: its installation tts:')),
+        );
+        expect(notices, contains(contains('is not installed')));
+      });
+
+      test('a TTS identity naming an installation of another role restores '
+          'no voice, and says so', () async {
+        await installSameUrlEmbedder();
+        final embedder =
+            FlutterEdgeAiPlugin.instance.modelManager.activeEmbeddingModel!;
+        final id = await ServiceRegistry.instance.v2Storage!.installationOf(
+          embedder,
+        );
+        await ActiveIdentityStore.write(
+          await SharedPreferences.getInstance(),
+          ActiveIdentityKind.tts,
+          {
+            PreferencesKeys.activeInstallationId: id!,
+            PreferencesKeys.activeTtsName: 'inflect',
+            PreferencesKeys.activeTtsModelType: 'inflect',
+          },
+        );
+
+        final notices = await noticesOf(restart);
+
+        expect(
+          FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel,
+          isNull,
+        );
+        expect(notices, contains(contains('is not a voice of type inflect')));
+      });
+
+      test('a TTS identity whose installation lost a file restores no voice, '
+          'and says so', () async {
+        // The desktop shell keeps its manager and the voice an earlier test
+        // made active.
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        await FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install();
+        final spec = FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel!;
+        final files = await ServiceRegistry.instance.v2Storage!.filesOf(spec);
+        File(files!.values.last).deleteSync();
+
+        final notices = await noticesOf(restart);
+
+        expect(
+          FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel,
+          isNull,
+        );
+        // The start drops an installation with a file gone (decision F)
+        // before the restore reads it.
+        expect(notices, contains(contains('a file of it gone')));
+      });
+
       // The 2.9 upgrade of an Inflect install 2.8 made (the type's manifest,
       // on the 2.8 path). Seam rule B: the catalog bundle, whatever its files,
       // is an installation of its own that takes the names it shares with the
@@ -782,20 +867,7 @@ void main() {
         expect(activeVoiceFileNames(), TtsModelType.inflect.manifest);
       }
 
-      for (final (what, variant) in [
-        ('beyond', beyondManifest),
-        (
-          'short of',
-          fixtures.TestTts(type: TtsModelType.inflect, dropLast: true),
-        ),
-        (
-          'as long as, with one file other than,',
-          fixtures.TestTts(
-            type: TtsModelType.inflect,
-            extra: ['inflect_other_fp16.tflite'],
-          )..files.removeAt(1),
-        ),
-      ]) {
+      for (final (what, variant) in [('beyond', beyondManifest)]) {
         test('upgrade: a catalog TTS bundle $what its type\'s manifest, over '
             'an Inflect install 2.8 made and no longer active, is an '
             'installation of its own, restored after a restart with every '

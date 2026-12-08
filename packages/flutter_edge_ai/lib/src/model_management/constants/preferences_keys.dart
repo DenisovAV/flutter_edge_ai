@@ -140,8 +140,9 @@ class PreferencesKeys {
   static const String activeSttTokenizerSource = 'active_stt_tokenizer_source';
 
   // ============================================================================
-  // Active TTS model identity: name + type. Its files come from its
-  // installation's manifest, or for one 2.8 installed from the type's manifest
+  // Active TTS model identity: name + type. Its files come from the
+  // installation it names, or, naming none (the 2.8 path: 2.8's own, fromFile,
+  // fromBundled), from the type's manifest
   // ============================================================================
 
   /// Filename-independent identity of the active TTS model: its display name.

@@ -114,11 +114,17 @@ void main() {
   // fromNetwork install of the model's repository fetches; a bundle may list
   // more files (model_registry/README.md, "Frozen fields").
   test('every TTS bundle holds its type\'s files at the pinned URLs, each '
-      'once, under its URL\'s file name', () {
+      'once (ignoring case), under its URL\'s file name', () {
     for (final model in LiteRtSpeechModels.tts) {
       for (final v in model.variants) {
         final urls = {for (final f in v.files) f.installFilename: f.url};
-        expect(urls, hasLength(v.files.length), reason: '${v.id}: twice');
+        // Names that differ only by case are one file on macOS and Windows,
+        // and core refuses them.
+        expect(
+          {for (final f in v.files) f.installFilename.toLowerCase()},
+          hasLength(v.files.length),
+          reason: '${v.id}: twice',
+        );
         for (final f in v.files) {
           expect(
             Uri.parse(f.url).pathSegments.last,

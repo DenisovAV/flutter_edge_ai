@@ -453,21 +453,26 @@ String? _readMarkerVersion(_OrtBundle bundle) {
 }
 
 void _writeMarker(_OrtBundle bundle) {
-  _markerFile(
-    bundle,
-  ).writeAsStringSync(jsonEncode({'version': bundle.version}));
+  _markerFile(bundle).writeAsStringSync(_markerContents(bundle));
 }
+
+String _markerContents(_OrtBundle bundle) =>
+    jsonEncode({'version': bundle.version});
 
 /// Local in-tree prebuilt override — `native/onnx_genai/prebuilt/<dirName>/`,
 /// e.g. for a developer who already has the spike's downloaded dylibs and
 /// wants to iterate on the hook without re-fetching from GitHub. Absent in
 /// normal use; falls through to the cache / download path.
+///
+/// One that exists without every library fails the build
+/// ([requireCompleteOverride]).
 Directory? _localPrebuiltDir(Uri packageRoot, _OrtBundle bundle) {
   final dir = localPrebuiltCandidate(packageRoot, bundle.dirName);
-  final hasBoth = bundle.archives.every(
-    (a) => _stagedSourceFile(dir, a).existsSync(),
-  );
-  return hasBoth ? dir : null;
+  return requireCompleteOverride(_packageName, dir, [
+        for (final archive in bundle.archives) _stagedFileName(archive),
+      ])
+      ? dir
+      : null;
 }
 
 // ============================================================================
@@ -611,9 +616,36 @@ Future<bool> _downloadVerifyExtract(_Archive archive, Directory destDir) async {
 /// Extracted lib's on-disk filename inside [destDir] for [archive] — the
 /// concrete versioned filename copied out of the archive (e.g.
 /// `libonnxruntime.1.32.0.dylib`), not the canonical asset name.
-File _stagedSourceFile(Directory destDir, _Archive archive) {
-  final fileName = archive.extractedLibPath.split('/').last;
-  return File('${destDir.path}/$fileName');
+File _stagedSourceFile(Directory destDir, _Archive archive) =>
+    File('${destDir.uri.toFilePath()}${_stagedFileName(archive)}');
+
+String _stagedFileName(_Archive archive) =>
+    archive.extractedLibPath.split('/').last;
+
+/// What a build for [os]/[arch] reads from a local prebuilt override or the
+/// download cache: the target's directory name, its cache directory under
+/// the cache base (`<dirName>/<version>`), the library file names, and the
+/// version marker kept beside them (file name and contents). `null` for a
+/// target this hook bundles nothing for. Public for the hook's tests, which
+/// seed a cache.
+({
+  String dirName,
+  String cacheSubdirectory,
+  List<String> files,
+  ({String fileName, String contents}) marker,
+})?
+targetLibraries(OS os, Architecture arch, {IOSSdk? iOSSdk}) {
+  final bundle = _archivesFor(os, arch, iOSSdk: iOSSdk);
+  if (bundle == null) return null;
+  return (
+    dirName: bundle.dirName,
+    cacheSubdirectory: '${bundle.dirName}/${bundle.version}',
+    files: [for (final archive in bundle.archives) _stagedFileName(archive)],
+    marker: (
+      fileName: _markerFile(bundle).uri.pathSegments.last,
+      contents: _markerContents(bundle),
+    ),
+  );
 }
 
 // ============================================================================
@@ -732,7 +764,7 @@ void main(List<String> args) async {
     // `stage()` sees every archive this hook registers, so it also records what
     // was READ. `output.dependencies` lists `libDir` below, but a DIRECTORY
     // entry is hashed as the sorted list of child NAMES only (`_hashDirectory`
-    // in package:native_assets_builder — verified against 0.13.0:
+    // in package:hooks_runner — verified against 1.6.4, Flutter 3.50's:
     // `recursive: false`, no content, no mtime; private, so re-check after a
     // Flutter SDK bump), so replacing a library in place leaves the hash
     // identical and the

@@ -7,6 +7,7 @@
 - `AnySyncLifecycle(onFailure:)` reports failed suspends and resumes; retryable resumes are retried.
 - `AnySyncAccount.resume()` waits for the open locations' spaces to load, as opening does.
 - On Android, `AnySyncAccount.suspend()` cancels calls and space loads at once instead of waiting 25 s.
+- A local prebuilt override missing a library fails the build.
 
 ## 0.1.0
 - First release, experimental: a RAG vector-store provider over any-sync spaces, native only (#851).

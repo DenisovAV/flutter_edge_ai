@@ -192,9 +192,11 @@ class InferenceInstallationBuilder {
   ///   manifest recommends for another platform) and, when none does, keeps
   ///   its own choice and says so in [InferenceInstallation.notes]; the ONNX
   ///   resolver (`flutter_edge_ai_onnx`, from its release that requires core
-  ///   2.9.0) picks the export folder built for it, or says in the notes why
-  ///   it could not; a resolver that does not read it resolves as without
-  ///   it. The backend the resolver reports for what it installed is
+  ///   2.9.0) installs the folder built for that backend (a WebGPU or generic
+  ///   GPU export for `gpu` on macOS and Android) and, when it cannot,
+  ///   installs the CPU/mobile one and says why in the notes; a resolver that
+  ///   does not read it resolves as without it. The backend the resolver
+  ///   reports for what it installed is
   ///   returned unchanged on [InferenceInstallation.runtime]
   ///   (`preferredBackend`, null when it reports none), which is what
   ///   `getActiveModel(defaults: install.runtime)` loads on. Left null, the

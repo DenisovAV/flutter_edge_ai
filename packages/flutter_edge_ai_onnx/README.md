@@ -292,13 +292,24 @@ final install = await FlutterEdgeAi.installModel(
 ```
 
 A repo that ships several EP variants (`cpu_and_mobile/…`, `cuda/…`,
-`webgpu/…`) resolves to a **CPU/mobile** folder: `installModel(…)
-.fromHuggingFace(repo)` passes no backend. To install a WebGPU export, pin it
-with `OnnxHuggingFaceResolver(variant: 'webgpu/…')` passed to
-`initialize(huggingFaceResolvers: [...])`. Called with `preferredBackend: gpu`
-on macOS or Android (`FlutterEdgeAi.resolveHuggingFace(repo, preferredBackend:
-…)`), the resolver picks a `*webgpu*` folder, else a generic `gpu/…` one, else
-the CPU one. A folder built for a provider no build of this package uses
+`webgpu/…`) resolves to a **CPU/mobile** folder. To install its GPU export,
+pass the backend (core 2.9.0):
+
+```dart
+final install = await FlutterEdgeAi.installModel(
+  modelType: ModelType.general,
+  fileType: ModelFileType.onnx,
+).fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu).install();
+```
+
+On macOS or Android the resolver then picks a `*webgpu*` folder, else a
+generic `gpu/…` one, else the CPU one. `install.runtime?.preferredBackend` is
+the backend the installed folder is built for (gpu, cpu, or null for a
+foreign provider's export). When the hint cannot be honoured (a host with no
+GPU provider, a repo with no GPU folder, `npu`) the CPU/mobile folder is
+installed and `install.notes` says why. An explicit
+`OnnxHuggingFaceResolver(variant: …)` still pins a folder and wins over the
+hint. A folder built for a provider no build of this package uses
 (CUDA, DirectML, TensorRT, CoreML, QNN, OpenVINO) is never picked over
 another, and when it is all a repo has it is flagged in `install.notes`, which
 records the chosen folder either way; so is a GPU folder on a platform with no

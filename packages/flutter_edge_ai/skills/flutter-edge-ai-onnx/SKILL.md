@@ -41,7 +41,7 @@ await FlutterEdgeAi.installModel(
 final InferenceModel model = await FlutterEdgeAi.getActiveModel(maxTokens: 4096);
 ```
 
-A repo with several execution-provider folders resolves to its CPU/mobile folder automatically; pin a WebGPU export with `OnnxHuggingFaceResolver(variant: 'webgpu/…')` to run it on the GPU on macOS or Android.
+A repo with several execution-provider folders resolves to its CPU/mobile folder; `installModel(modelType: …, fileType: ModelFileType.onnx).fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu)` installs its WebGPU (or generic GPU) export on macOS or Android, and `install.runtime?.preferredBackend` reports the backend the installed folder is built for. When the hint cannot be honoured, the CPU/mobile folder is installed and `install.notes` says why.
 
 A bundle shipped with the app:
 

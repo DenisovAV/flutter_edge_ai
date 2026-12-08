@@ -85,17 +85,26 @@ and tokenizer files. `OnnxEngine` takes the tracked `genai_config.json`'s
 `fromHuggingFace(repo)` installs that whole directory for you: the ONNX resolver
 (carried by `OnnxEngine`, so registering the engine is enough) lists the repo,
 picks an execution-provider folder, and downloads every file in it. A repo with
-several EP variants resolves to a **CPU/mobile** folder unless you pin one with
-`OnnxHuggingFaceResolver(variant: …)` — pin a `webgpu` export to run it on the
-GPU on macOS or Android:
+several EP variants resolves to a **CPU/mobile** folder; pass
+`preferredBackend: PreferredBackend.gpu` (core 2.9.0) to install its WebGPU (or
+generic GPU) export on macOS or Android:
 
 ```dart
-await FlutterEdgeAi.installModel(
+final install = await FlutterEdgeAi.installModel(
   // ONNX repos declare no family — the caller's modelType is used as-is.
   modelType: ModelType.general,
   fileType: ModelFileType.onnx,
-).fromHuggingFace('microsoft/Phi-3.5-mini-instruct-onnx').install();
+).fromHuggingFace(
+  'microsoft/Phi-3.5-mini-instruct-onnx',
+  preferredBackend: PreferredBackend.gpu,
+).install();
 ```
+
+`install.runtime?.preferredBackend` is the backend the installed folder is
+built for. When the hint cannot be honoured (no GPU provider on the host, no
+GPU folder in the repo), the CPU/mobile folder is installed and
+`install.notes` says why. `OnnxHuggingFaceResolver(variant: …)` still pins a
+folder and wins over the hint.
 
 Or ship the bundle yourself and point `fromFile` at its `genai_config.json`:
 

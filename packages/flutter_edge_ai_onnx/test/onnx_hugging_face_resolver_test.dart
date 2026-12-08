@@ -257,6 +257,82 @@ void main() {
     }
   });
 
+  group('the backend hint (fromHuggingFace preferredBackend)', () {
+    test(
+      'gpu on macOS: the WebGPU folder, reported as gpu, no hint note',
+      () async {
+        final r = await _resolver(epTree).make.resolve(
+          'org/repo',
+          platform: 'macos',
+          preferredBackend: PreferredBackend.gpu,
+        );
+        expect(r.directoryName, 'org__repo__webgpu__webgpu-int4');
+        expect(r.runtime.preferredBackend, PreferredBackend.gpu);
+        expect(r.notes.join(' '), isNot(contains('was asked')));
+      },
+    );
+
+    test('no hint: the CPU folder, reported as cpu', () async {
+      final r = await _resolver(
+        epTree,
+      ).make.resolve('org/repo', platform: 'macos');
+      expect(r.runtime.preferredBackend, PreferredBackend.cpu);
+      expect(r.notes.join(' '), isNot(contains('was asked')));
+    });
+
+    test('gpu on Linux cannot be honoured: the CPU folder, reported as cpu, '
+        'and a note says why', () async {
+      final r = await _resolver(epTree).make.resolve(
+        'org/repo',
+        platform: 'linux',
+        preferredBackend: PreferredBackend.gpu,
+      );
+      expect(r.directoryName, 'org__repo__cpu_and_mobile__cpu-int4');
+      expect(r.runtime.preferredBackend, PreferredBackend.cpu);
+      expect(
+        r.notes.join(' '),
+        allOf(contains('preferredBackend gpu was asked'), contains('linux')),
+      );
+    });
+
+    test('gpu on macOS with no GPU folder: the CPU folder, reported as cpu, '
+        'and a note says the repo has none', () async {
+      final r = await _resolver(_tree).make.resolve(
+        'org/repo',
+        platform: 'macos',
+        preferredBackend: PreferredBackend.gpu,
+      );
+      expect(r.runtime.preferredBackend, PreferredBackend.cpu);
+      expect(
+        r.notes.join(' '),
+        allOf(
+          contains('preferredBackend gpu was asked'),
+          contains('no WebGPU or generic GPU variant'),
+        ),
+      );
+    });
+
+    test('npu: no NPU provider, so the CPU folder with a note', () async {
+      final r = await _resolver(epTree).make.resolve(
+        'org/repo',
+        platform: 'android',
+        preferredBackend: PreferredBackend.npu,
+      );
+      expect(r.runtime.preferredBackend, PreferredBackend.cpu);
+      expect(r.notes.join(' '), contains('preferredBackend npu was asked'));
+    });
+
+    test('a folder for a provider no build uses reports no backend', () async {
+      final r = await _resolver(
+        jsonEncode([
+          {'type': 'file', 'path': 'cuda/cuda-int4/genai_config.json'},
+          {'type': 'file', 'path': 'cuda/cuda-int4/model.onnx'},
+        ]),
+      ).make.resolve('org/repo', platform: 'macos');
+      expect(r.runtime.preferredBackend, isNull);
+    });
+  });
+
   test(
     'native: a GPU-only repo (no CPU folder) picks the GPU variant and WARNS '
     'a runtime without that provider may not load it — not a false "CPU variant" note',

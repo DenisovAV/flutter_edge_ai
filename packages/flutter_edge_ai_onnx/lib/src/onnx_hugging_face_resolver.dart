@@ -5,6 +5,7 @@ import 'package:flutter_edge_ai/engine.dart'
         HuggingFaceResolver,
         ModelFileType,
         ModelManagementType,
+        ModelRuntimeDefaults,
         PreferredBackend,
         ResolvedHfFile,
         ResolvedHfModel,
@@ -44,8 +45,12 @@ import 'hf/hf_fetch_web.dart' if (dart.library.io) 'hf/hf_fetch_io.dart';
 /// no build of this package uses (CUDA, DirectML, …) is only taken when it is
 /// all there is or is pinned, and the notes say it may not load.
 ///
-/// `installModel(…).fromHuggingFace(repo)` passes no `preferredBackend`, so
-/// it installs the CPU/mobile folder; pin a WebGPU export with [variant].
+/// The backend comes from `installModel(…).fromHuggingFace(repo,
+/// preferredBackend: …)` (core 2.9.0). The resolution reports the backend the
+/// installed folder is built for in `runtime.preferredBackend` (gpu, cpu, or
+/// none for a foreign provider's export), and a hint it could not honour —
+/// no provider on the host, no folder for it, a pinned [variant] — is said
+/// in the notes.
 ///
 /// Auto-registered from `OnnxEngine` (which implements
 /// `HuggingFaceResolverSource`), so registering the engine is enough; pass an
@@ -240,14 +245,30 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
     // Base the EP note on the folder actually PICKED, not on the request: the
     // fallbacks in [_pickFolder] and an explicit `variant:` can land anywhere.
     final folderName = folder.isEmpty ? '(repo root)' : folder;
+    // The backend the installed folder is built for: a WebGPU or generic GPU
+    // export → gpu, a CPU/mobile or unlabeled one → cpu, one for a provider
+    // no build uses → none.
+    final PreferredBackend? folderBackend = _looksForeignProvider(folder)
+        ? null
+        : _looksWebGpuOrGpu(folder)
+        ? PreferredBackend.gpu
+        : PreferredBackend.cpu;
+    final hintNote = _hintNote(
+      preferredBackend,
+      folderBackend,
+      platform: platform,
+      folderName: folderName,
+      pinned: _variant != null,
+    );
     final notes = <String>[
       'Resolved ORT-GenAI directory "$folderName" (${files.length} files).',
+      ?hintNote,
       if (_looksForeignProvider(folder))
         'Selected "$folder", an export for an execution provider no build of '
             'flutter_edge_ai_onnx uses (it runs CPU everywhere and WebGPU on '
-            'macOS arm64 and Android arm64) — it may fail to load. Pin a '
-            'CPU/mobile or WebGPU variant with OnnxHuggingFaceResolver('
-            'variant: …).'
+            'macOS arm64 and Android arm64) — it may fail to load. Install a '
+            'CPU/mobile or WebGPU variant: fromHuggingFace(repo, '
+            'preferredBackend: …) or OnnxHuggingFaceResolver(variant: …).'
       else if (_looksWebGpuOrGpu(folder) && onnxGpuProviderOn(platform))
         'Installed the GPU variant "$folder": load it with preferredBackend '
             'gpu to run it on the WebGPU execution provider.'
@@ -255,13 +276,7 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
         'Selected the GPU variant "$folder", but the ONNX Runtime bundled on '
             '${platform ?? "this platform"} has no GPU execution provider '
             '(WebGPU is bundled on macOS arm64 and Android arm64 only) — it '
-            'may fail to load. Pin a CPU/mobile variant with '
-            'OnnxHuggingFaceResolver(variant: …).'
-      else if (preferredBackend == PreferredBackend.gpu &&
-          onnxGpuProviderOn(platform))
-        'Installed "$folderName": the repo has no WebGPU or generic GPU '
-            'variant. A GPU load tries this export on WebGPU '
-            '(InferenceModel.activeBackend names what ran).'
+            'may fail to load. Install a CPU/mobile variant instead.'
       else
         'Installed the CPU execution-provider variant "$folderName".',
     ];
@@ -277,8 +292,40 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
         repo,
         variant: folder.isEmpty ? null : folder,
       ),
+      runtime: ModelRuntimeDefaults(preferredBackend: folderBackend),
       notes: List.unmodifiable(notes),
     );
+  }
+
+  /// Why the [hint] (`fromHuggingFace(repo, preferredBackend:)`) was not
+  /// honoured, when the installed folder is not built for it; null when it
+  /// was, or there was none.
+  static String? _hintNote(
+    PreferredBackend? hint,
+    PreferredBackend? installed, {
+    required String? platform,
+    required String folderName,
+    required bool pinned,
+  }) {
+    if (hint == null || hint == installed) return null;
+    final why = pinned
+        ? 'the pinned variant wins'
+        : switch (hint) {
+            PreferredBackend.npu =>
+              'flutter_edge_ai_onnx bundles no NPU execution provider',
+            PreferredBackend.gpu when !onnxGpuProviderOn(platform) =>
+              'the ONNX Runtime bundled on ${platform ?? "this platform"} '
+                  'has no GPU execution provider (WebGPU is bundled on macOS '
+                  'arm64 and Android arm64 only)',
+            PreferredBackend.gpu =>
+              'the repo has no WebGPU or generic GPU variant (a GPU load '
+                  'tries this export on WebGPU; InferenceModel.activeBackend '
+                  'names what ran)',
+            PreferredBackend.cpu => 'the repo has no CPU/mobile variant',
+          };
+    return 'preferredBackend ${hint.name} was asked, but $why; installed '
+        '"$folderName"'
+        '${installed == null ? '' : ' (${installed.name})'}.';
   }
 
   /// Picks the EP folder among [folders] (each a path that holds a

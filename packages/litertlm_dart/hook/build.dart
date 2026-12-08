@@ -175,6 +175,14 @@ final _litertlmBundle = _NativeBundle(
   // from native-v0.20.0 there is no macOS companion, and nothing is put
   // there.
   useFlatLayout: true,
+  // 0.20.1-b: libLiteRtLm rebuilt on all seven archives with section 42 (a
+  // CPU conversation switch hands the live KV cache / state over instead of
+  // deep-copying it, #920); Linux and Windows: CI run 48041329407; Apple and
+  // Android: local builds (Xcode 27.2, NDK r29, Bazel 7.6.1). Every other
+  // file is byte-identical to 0.20.1-a's, the Qualcomm dispatches included,
+  // except the Windows DLLs CI relinked (link stamps only). Section 38's
+  // label is unchanged: no GPU cache is rebuilt.
+  //
   // 0.20.1-a: the 0.20.1 pins rebuilt, all seven archives (Linux and
   // Windows: CI run 47650007986; Apple and Android: local builds of
   // 33e2f67c5). Section 39: FULLY_CONNECTED with int8 or int4 weights

@@ -25,6 +25,7 @@ class WorkerInit {
     required this.replyTo,
     required this.modelDir,
     required this.contextWindow,
+    this.providers,
     required this.libsDir,
     required this.logLevel,
   });
@@ -32,14 +33,22 @@ class WorkerInit {
   final SendPort replyTo;
   final String modelDir;
   final int contextWindow;
+
+  /// The model's execution providers: null keeps its `genai_config.json`'s,
+  /// empty clears them (CPU), else exactly these, in order.
+  final List<String>? providers;
   final String? libsDir;
   final EdgeAiLogLevel logLevel;
 }
 
 /// Worker → main: load succeeded, here is the command port.
 class Ready {
-  Ready(this.commandPort);
+  Ready(this.commandPort, {this.deviceType});
   final SendPort commandPort;
+
+  /// The loaded model's device type (`OgaModelGetDeviceType`), or null when
+  /// the runtime could not say.
+  final String? deviceType;
 }
 
 /// A main → worker request the worker queues and serves one at a time, in

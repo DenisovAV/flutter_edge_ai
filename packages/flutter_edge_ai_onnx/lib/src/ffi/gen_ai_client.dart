@@ -180,12 +180,33 @@ abstract class GenAiClient {
   GenAiGenerationStats? generationStatsOf(int? sessionId);
 }
 
+/// A [GenAiClient] that can choose the model's execution providers and say
+/// which device the model got. [GenAiFfiClient] is one; `OnnxEngine` selects
+/// a backend only through a client that is, and reports a null
+/// `activeBackend` for any other.
+abstract interface class GenAiProviderClient implements GenAiClient {
+  /// [load] with the model's execution providers set: null keeps the ones its
+  /// `genai_config.json` names, an empty list clears them (ONNX Runtime's CPU
+  /// provider), anything else replaces them with exactly these
+  /// (`OgaConfigClearProviders` + `OgaConfigAppendProvider`).
+  Future<void> loadWithProviders(
+    String modelDir, {
+    int contextWindow = 1024,
+    required List<String>? providers,
+  });
+
+  /// The loaded model's device type as ORT-GenAI reports it
+  /// (`OgaModelGetDeviceType`: `CPU`, `WebGPU`, …); null before a load, or
+  /// when the runtime could not say.
+  String? get deviceType;
+}
+
 /// Main-isolate handle to the ORT-GenAI worker. Spawns the isolate, performs
 /// the load handshake, and multiplexes concurrent requests by id. See this
 /// file's top doc for why native handles never cross the port. The message
 /// protocol itself lives in `gen_ai_protocol.dart`, the worker loop in
 /// `gen_ai_worker.dart`.
-class GenAiFfiClient implements GenAiClient {
+class GenAiFfiClient implements GenAiProviderClient {
   /// [workerEntry] is the injection seam for tests — defaults to the real
   /// dlopen-ing `_defaultWorkerEntry`. Tests spawn a fake worker (real
   /// isolate, real ports, zero FFI) that runs the same worker loop
@@ -287,8 +308,30 @@ class GenAiFfiClient implements GenAiClient {
   @override
   GenAiGenerationStats? generationStatsOf(int? sessionId) => _stats[sessionId];
 
+  /// The device type the worker read from the loaded model.
+  String? _deviceType;
+
+  /// Completes when the worker of a failed [load] has exited, after freeing
+  /// what that load allocated; null unless a load failed that way.
+  Completer<void>? _failedLoadGone;
+
   @override
-  Future<void> load(String modelDir, {int contextWindow = 1024}) async {
+  String? get deviceType => _deviceType;
+
+  @override
+  Future<void> load(String modelDir, {int contextWindow = 1024}) =>
+      loadWithProviders(
+        modelDir,
+        contextWindow: contextWindow,
+        providers: null,
+      );
+
+  @override
+  Future<void> loadWithProviders(
+    String modelDir, {
+    int contextWindow = 1024,
+    required List<String>? providers,
+  }) async {
     if (_closed) {
       throw StateError('GenAiFfiClient is closed');
     }
@@ -348,6 +391,7 @@ class GenAiFfiClient implements GenAiClient {
           replyTo: fromWorker.sendPort,
           modelDir: modelDir,
           contextWindow: contextWindow,
+          providers: providers,
           libsDir: (envLibsDir != null && envLibsDir.isNotEmpty)
               ? envLibsDir
               : null,
@@ -366,7 +410,11 @@ class GenAiFfiClient implements GenAiClient {
       // listening — not waiting — until it exits, and report a close that
       // fails. Otherwise it is already gone (onExit), or was never started.
       if (loadFailureReported) {
-        sub.onData((msg) => _afterFailedLoad(msg, modelDir, sub, fromWorker));
+        final gone = _failedLoadGone = Completer<void>();
+        sub.onData((msg) {
+          _afterFailedLoad(msg, modelDir, sub, fromWorker);
+          if (msg == null && !gone.isCompleted) gone.complete();
+        });
       } else {
         await sub.cancel();
         fromWorker.close();
@@ -378,6 +426,7 @@ class GenAiFfiClient implements GenAiClient {
 
     _fromWorker = fromWorker;
     _commandPort = ready.commandPort;
+    _deviceType = ready.deviceType;
     _modelDir = modelDir;
     _loaded = true;
     sub.onData(_dispatch);
@@ -818,7 +867,25 @@ class GenAiFfiClient implements GenAiClient {
     _closed = true;
     final commandPort = _commandPort;
     if (commandPort == null) {
-      // Never loaded (or load failed) — nothing native to tear down.
+      // Never loaded — nothing native to tear down. A load that failed after
+      // allocating is freed by its worker before it exits: wait for that, so
+      // whatever loads next (the next backend of a fallback) does not
+      // overlap it.
+      final failedLoadGone = _failedLoadGone;
+      if (failedLoadGone != null) {
+        final notice = Timer(
+          _slowCloseNotice,
+          () => _warn(
+            'freeing what the failed load of an ONNX GenAI model allocated '
+            'has taken ${_describeDuration(_slowCloseNotice)}; still waiting.',
+          ),
+        );
+        try {
+          await failedLoadGone.future;
+        } finally {
+          notice.cancel();
+        }
+      }
       return;
     }
     if (!_gone.isCompleted) {
@@ -1240,15 +1307,21 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     final configPathC = _init.modelDir.toNativeUtf8();
     final modelOut = pkg_ffi.calloc<ffi.Pointer<OgaModel>>();
     try {
-      _check(
-        oga.OgaCreateModel(configPathC.cast(), modelOut),
-        'OgaCreateModel',
-      );
+      final providers = _init.providers;
+      if (providers == null) {
+        _check(
+          oga.OgaCreateModel(configPathC.cast(), modelOut),
+          'OgaCreateModel',
+        );
+      } else {
+        _createModelOn(oga, configPathC, providers, modelOut);
+      }
       _model = modelOut.value;
     } finally {
       pkg_ffi.calloc.free(configPathC);
       pkg_ffi.calloc.free(modelOut);
     }
+    _deviceType = _readDeviceType(oga, _loadedModel);
 
     _turns = SessionTurns(
       contextWindow: _init.contextWindow,
@@ -1265,6 +1338,73 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       _tokenizer = tokenizerOut.value;
     } finally {
       pkg_ffi.calloc.free(tokenizerOut);
+    }
+  }
+
+  String? _deviceType;
+
+  @override
+  String? get deviceType => _deviceType;
+
+  /// Creates the model with exactly [providers] as its execution providers,
+  /// in order — none = ONNX Runtime's CPU provider — in place of the ones
+  /// its `genai_config.json` names.
+  void _createModelOn(
+    OrtGenAiBindings oga,
+    ffi.Pointer<pkg_ffi.Utf8> configPathC,
+    List<String> providers,
+    ffi.Pointer<ffi.Pointer<OgaModel>> modelOut,
+  ) {
+    final configOut = pkg_ffi.calloc<ffi.Pointer<OgaConfig>>();
+    ffi.Pointer<OgaConfig>? config;
+    try {
+      _check(
+        oga.OgaCreateConfig(configPathC.cast(), configOut),
+        'OgaCreateConfig',
+      );
+      config = configOut.value;
+      _check(oga.OgaConfigClearProviders(config), 'OgaConfigClearProviders');
+      for (final provider in providers) {
+        final providerC = provider.toNativeUtf8();
+        try {
+          _check(
+            oga.OgaConfigAppendProvider(config, providerC.cast()),
+            'OgaConfigAppendProvider($provider)',
+          );
+        } finally {
+          pkg_ffi.calloc.free(providerC);
+        }
+      }
+      _check(
+        oga.OgaCreateModelFromConfig(config, modelOut),
+        'OgaCreateModelFromConfig'
+        '(${providers.isEmpty ? "CPU" : providers.join(", ")})',
+      );
+    } finally {
+      if (config != null) oga.OgaDestroyConfig(config);
+      pkg_ffi.calloc.free(configOut);
+    }
+  }
+
+  /// [model]'s device type (`OgaModelGetDeviceType`); null, logged, when
+  /// the runtime cannot say — `activeBackend` is then null, never a guess.
+  String? _readDeviceType(OrtGenAiBindings oga, ffi.Pointer<OgaModel> model) {
+    final out = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
+    try {
+      _check(oga.OgaModelGetDeviceType(model, out), 'OgaModelGetDeviceType');
+      final value = out.value;
+      if (value == ffi.nullptr) return null;
+      try {
+        return value.cast<pkg_ffi.Utf8>().toDartString();
+      } finally {
+        oga.OgaDestroyString(value);
+      }
+    } on Object catch (e) {
+      // A library without the export throws from the symbol lookup.
+      edgeAiLog('[GenAiFfiClient/worker] no device type: $e');
+      return null;
+    } finally {
+      pkg_ffi.calloc.free(out);
     }
   }
 

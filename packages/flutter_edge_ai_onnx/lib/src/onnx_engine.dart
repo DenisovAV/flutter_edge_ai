@@ -6,8 +6,10 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_edge_ai/engine.dart';
 
 import 'ffi/gen_ai_client.dart';
+import 'onnx_execution_providers.dart';
 import 'onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
 import 'onnx_inference_model.dart';
+import 'onnx_load_errors.dart';
 
 /// ONNX Runtime GenAI on-device inference engine.
 ///
@@ -36,11 +38,33 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// [clientFactory] is the injection seam for tests — defaults to the real
   /// `dart:ffi` worker-isolate client. Never override it in production code;
   /// it exists so `test/onnx_engine_test.dart` can inject a fake with zero
-  /// dlopen (hardened plan Task 6).
-  const OnnxEngine({GenAiClient Function()? clientFactory})
-    : _clientFactory = clientFactory ?? _defaultClientFactory;
+  /// dlopen (hardened plan Task 6). It is called once per load attempt.
+  const OnnxEngine({
+    GenAiClient Function()? clientFactory,
+    this.backendFallback = true,
+  }) : _clientFactory = clientFactory ?? _defaultClientFactory;
 
   final GenAiClient Function() _clientFactory;
+
+  /// Whether a model that cannot load on `preferredBackend` is tried on the
+  /// next backend: npu → gpu → cpu, gpu → cpu (the default), each step said
+  /// in a release-visible `[flutter_edge_ai] WARNING` line.
+  ///
+  /// The GPU is ONNX Runtime's WebGPU execution provider, built into the
+  /// macOS arm64 and Android arm64 builds this package bundles; the Linux,
+  /// Windows and iOS builds have none, and no build has an NPU provider. A
+  /// backend with no provider here is never attempted.
+  ///
+  /// With false, a load makes exactly one attempt, on `preferredBackend`, and
+  /// a failure throws an [OnnxBackendInitException] whose one attempt names
+  /// that backend and carries ORT-GenAI's own reason; a backend with no
+  /// provider here is refused without loading anything. A model with no
+  /// `preferredBackend` loads on the providers its `genai_config.json` names,
+  /// in either mode, and a failure keeps its own error.
+  ///
+  /// `InferenceModel.activeBackend` names the device the model got, read
+  /// from ORT-GenAI (`OgaModelGetDeviceType`), in both modes.
+  final bool backendFallback;
 
   static GenAiClient _defaultClientFactory() => GenAiFfiClient();
 
@@ -98,6 +122,15 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// set outside `test/`. Reset to `null` in `tearDown`.
   @visibleForTesting
   static bool? debugForceUnsupportedHost;
+
+  /// Test-only override of the platform key the backend plan is made for
+  /// (`macos`, `android`, `linux`, …), so a test on one host can check
+  /// another's plan. Never read or set outside `test/`. Reset to `null` in
+  /// `tearDown`.
+  @visibleForTesting
+  static String? debugPlatform;
+
+  static String get _platform => debugPlatform ?? Platform.operatingSystem;
 
   /// Cap on concurrent `openSession` sessions when the app sets none: each
   /// open session holds a KV cache of `max_length` x 2 x layers x KV heads x
@@ -167,31 +200,153 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     }
 
     final configTopK = _configTopK(configFile);
-    final client = _clientFactory();
-    await client.load(modelDir, contextWindow: config.maxTokens);
+    final (:client, :activeBackend) = await _load(
+      modelDir,
+      contextWindow: config.maxTokens,
+      requested: config.preferredBackend,
+    );
 
     return OnnxInferenceModel(
       client: client,
       maxTokens: config.maxTokens,
       modelType: spec.modelType,
-      // NOT `config.preferredBackend`. Echoing the request is the one thing
-      // this getter must never do: `InferenceModel.activeBackend` promises to
-      // "reflect any fallback the plugin performed internally", and asking for
-      // GPU here used to come back as GPU while the session ran on ORT's
-      // default CPU provider — neither client calls
-      // SessionOptionsAppendExecutionProvider at all.
-      //
-      // Null rather than CPU, because CPU would be its own guess: ORT-GenAI
-      // selects the provider from the model directory's own genai_config.json,
-      // whose execution-provider section we never read. Null is what the
-      // contract defines for exactly this — "the platform runtime does not
-      // expose a final backend".
-      activeBackend: null,
+      // Read from the model ORT-GenAI created, never echoed from the request:
+      // `InferenceModel.activeBackend` promises to reflect any fallback.
+      activeBackend: activeBackend,
       fileType: spec.fileType,
       configTopK: configTopK,
       maxConcurrentSessions:
           config.maxConcurrentSessions ?? defaultMaxConcurrentSessions,
       onClose: () {},
+    );
+  }
+
+  /// Loads [modelDir] on [requested] per [planOnnxLoad]: each attempt on a
+  /// fresh client, a failed one shut down before the next starts.
+  Future<({GenAiClient client, PreferredBackend? activeBackend})> _load(
+    String modelDir, {
+    required int contextWindow,
+    required PreferredBackend? requested,
+  }) async {
+    final plan = planOnnxLoad(
+      requested,
+      platform: _platform,
+      fallback: backendFallback,
+    );
+    if (plan.attempts.isEmpty) {
+      final (backend, reason) = plan.skipped.entries
+          .map((e) => (e.key, e.value))
+          .first;
+      final error = UnsupportedError(
+        '${backend.name} was requested, but $reason',
+      );
+      throw OnnxBackendInitException(
+        attempts: [
+          OnnxBackendInitAttemptFailure(
+            backend: backend,
+            error: error,
+            stackTrace: StackTrace.current,
+          ),
+        ],
+      );
+    }
+    for (final MapEntry(key: backend, value: reason) in plan.skipped.entries) {
+      _warn(
+        '${backend.name} was requested, but $reason — trying '
+        '${plan.attempts.map((a) => a.backend!.name).join(" -> ")} instead.',
+      );
+    }
+
+    final failures = <OnnxBackendInitAttemptFailure>[];
+    for (final (index, attempt) in plan.attempts.indexed) {
+      final client = _clientFactory();
+      if (client is! GenAiProviderClient) {
+        // An app's own client cannot be asked for a provider, nor say which
+        // device it got.
+        await client.load(modelDir, contextWindow: contextWindow);
+        if (requested != null) {
+          _warn(
+            '${requested.name} was requested, but the GenAiClient '
+            '(${client.runtimeType}) cannot select execution providers; the '
+            'model loaded as that client loads it.',
+          );
+        }
+        return (client: client, activeBackend: null);
+      }
+      final backend = attempt.backend;
+      try {
+        await client.loadWithProviders(
+          modelDir,
+          contextWindow: contextWindow,
+          providers: attempt.providers,
+        );
+      } on Object catch (error, stackTrace) {
+        await _shutdownQuietly(client);
+        // No backend asked for: the config's own providers failed, as before.
+        if (backend == null) rethrow;
+        failures.add(
+          OnnxBackendInitAttemptFailure(
+            backend: backend,
+            error: error,
+            stackTrace: stackTrace,
+          ),
+        );
+        final rest = plan.attempts.skip(index + 1).map((a) => a.backend!.name);
+        // The last one is said by the exception instead.
+        if (rest.isNotEmpty) {
+          _warn(
+            '${backend.name} failed to load the model: $error — trying '
+            '${rest.join(" -> ")} instead.',
+          );
+        }
+        continue;
+      }
+
+      final deviceType = client.deviceType;
+      final got = onnxBackendOfDeviceType(deviceType);
+      if (backend != null && got != backend) {
+        final what = got == null
+            ? 'ORT-GenAI reports the device type '
+                  '${deviceType == null ? "as unknown" : '"$deviceType"'}'
+            : 'the model runs on ${got.name} (ORT-GenAI device type '
+                  '"$deviceType")';
+        if (!backendFallback) {
+          await _shutdownQuietly(client);
+          throw OnnxBackendInitException(
+            attempts: [
+              OnnxBackendInitAttemptFailure(
+                backend: backend,
+                error: StateError('${backend.name} was requested, but $what'),
+                stackTrace: StackTrace.current,
+              ),
+            ],
+          );
+        }
+        _warn('${backend.name} was requested, but $what.');
+      }
+      return (client: client, activeBackend: got);
+    }
+    final exception = OnnxBackendInitException(attempts: failures);
+    Error.throwWithStackTrace(exception, exception.lastAttempt.stackTrace);
+  }
+
+  /// Shuts a failed attempt's client down; a failure to do so is said, never
+  /// thrown over the load's own error.
+  static Future<void> _shutdownQuietly(GenAiClient client) async {
+    try {
+      await client.shutdown();
+    } on Object catch (e) {
+      _warn('releasing a failed load failed: $e', namesBackend: false);
+    }
+  }
+
+  /// `print`, the one channel that reaches both a release build and a
+  /// `flutter run` terminal, as `flutter_edge_ai_litertlm`'s backend notices.
+  static void _warn(String message, {bool namesBackend = true}) {
+    // ignore: avoid_print
+    print(
+      '[flutter_edge_ai] WARNING: ONNX $message'
+      '${namesBackend ? ' InferenceModel.activeBackend names what actually ran.' : ''}',
     );
   }
 

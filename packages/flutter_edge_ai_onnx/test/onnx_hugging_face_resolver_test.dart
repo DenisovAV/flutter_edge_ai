@@ -105,26 +105,102 @@ void main() {
     },
   );
 
-  test(
-    'native: a GPU request still auto-picks the CPU variant (GPU execution is '
-    'not bundled) and notes the CPU EP',
-    () async {
-      final h = _resolver(_tree);
-      final r = await h.make.resolve(
+  test('native: a GPU request on Windows auto-picks the CPU variant (no GPU '
+      'execution provider is bundled there) and notes the CPU EP', () async {
+    final h = _resolver(_tree);
+    final r = await h.make.resolve(
+      'org/repo',
+      platform: 'windows',
+      preferredBackend: PreferredBackend.gpu,
+    );
+    // NOT the cuda folder, which no bundled runtime can load.
+    expect(r.directoryName, 'org__repo__cpu_and_mobile__cpu-int4');
+    expect(
+      r.notes.any((n) => n.toLowerCase().contains('cpu execution-provider')),
+      isTrue,
+      reason: 'a release-visible note that the CPU EP variant was installed',
+    );
+  });
+
+  /// A repo shaped like microsoft/Phi-3.5-mini-instruct-onnx plus a WebGPU
+  /// export: CPU, CUDA, DirectML, a generic GPU folder and a WebGPU folder.
+  final epTree = jsonEncode([
+    for (final folder in [
+      'cpu_and_mobile/cpu-int4',
+      'cuda/cuda-int4',
+      // A GPU export for a provider no build bundles; sorts before `gpu/`.
+      'directml/directml-gpu-int4',
+      'gpu/gpu-int4-awq-block-128',
+      'webgpu/webgpu-int4',
+    ]) ...[
+      {'type': 'file', 'path': '$folder/genai_config.json'},
+      {'type': 'file', 'path': '$folder/model.onnx'},
+      {'type': 'file', 'path': '$folder/tokenizer.json'},
+    ],
+  ]);
+
+  for (final platform in ['macos', 'android']) {
+    test('native: gpu on $platform picks the WebGPU folder first', () async {
+      final r = await _resolver(epTree).make.resolve(
         'org/repo',
-        platform: 'windows',
+        platform: platform,
         preferredBackend: PreferredBackend.gpu,
       );
-      // Auto pick is CPU-only in v1 — NOT the cuda folder, which the CPU runtime
-      // could not load.
+      expect(r.directoryName, 'org__repo__webgpu__webgpu-int4');
+      expect(r.notes.join(' '), contains('WebGPU execution provider'));
+    });
+  }
+
+  test('native: gpu on macOS without a WebGPU folder takes the generic GPU '
+      'one, never CUDA or DirectML', () async {
+    final tree = jsonEncode([
+      for (final e in jsonDecode(epTree) as List)
+        if (!(e['path'] as String).startsWith('webgpu/')) e,
+    ]);
+    final r = await _resolver(tree).make.resolve(
+      'org/repo',
+      platform: 'macos',
+      preferredBackend: PreferredBackend.gpu,
+    );
+    expect(r.directoryName, 'org__repo__gpu__gpu-int4-awq-block-128');
+  });
+
+  test('native: gpu on macOS with only CPU and CUDA exports takes the CPU '
+      'one and says a GPU load will try it on WebGPU', () async {
+    final r = await _resolver(_tree).make.resolve(
+      'org/repo',
+      platform: 'macos',
+      preferredBackend: PreferredBackend.gpu,
+    );
+    expect(r.directoryName, 'org__repo__cpu_and_mobile__cpu-int4');
+    expect(r.notes.join(' '), contains('tries this export on WebGPU'));
+  });
+
+  for (final backend in [null, PreferredBackend.cpu, PreferredBackend.npu]) {
+    test('native: ${backend?.name ?? "unset"} on macOS picks the CPU '
+        'folder', () async {
+      final r = await _resolver(
+        epTree,
+      ).make.resolve('org/repo', platform: 'macos', preferredBackend: backend);
       expect(r.directoryName, 'org__repo__cpu_and_mobile__cpu-int4');
-      expect(
-        r.notes.any((n) => n.toLowerCase().contains('cpu execution-provider')),
-        isTrue,
-        reason: 'a release-visible note that the CPU EP variant was installed',
+    });
+  }
+
+  test('native: gpu on iOS and Linux picks the CPU folder: no GPU provider '
+      'is bundled there', () async {
+    for (final platform in ['ios', 'linux']) {
+      final r = await _resolver(epTree).make.resolve(
+        'org/repo',
+        platform: platform,
+        preferredBackend: PreferredBackend.gpu,
       );
-    },
-  );
+      expect(
+        r.directoryName,
+        'org__repo__cpu_and_mobile__cpu-int4',
+        reason: platform,
+      );
+    }
+  });
 
   test(
     'native: a GPU-only repo (no CPU folder) picks the GPU variant and WARNS '

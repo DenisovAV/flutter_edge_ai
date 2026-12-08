@@ -32,6 +32,9 @@
 //   call in a Linux VM with another process writing (measured), the worker
 //   blocked and deaf to the client meanwhile. Gates use `<log>.release`.
 // - `failLoad`: `load` throws after it "allocated" something.
+// - `deviceType`: what the loaded model reports as its device (default
+//   `CPU`; null = the runtime cannot say). A load asked for providers logs
+//   `providers <json list>` after `load`.
 // - `gateLoad`: `load` blocks on the gate.
 // - `gateClose`: `close` blocks on the gate before it logs.
 // - `throwOnClose`: `close` throws.
@@ -96,7 +99,7 @@ import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_protocol.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_worker.dart';
 
 Future<void> fakeGenAiWorkerEntry(WorkerInit init) =>
-    serveGenAiWorker(init, _ScriptedEngine(init.modelDir));
+    serveGenAiWorker(init, _ScriptedEngine(init.modelDir, init.providers));
 
 /// Reads [json] as a JSON object, or null when it is not one.
 Map<String, dynamic>? _objectOrNull(String json) {
@@ -116,7 +119,17 @@ class _UnprintableError {
 }
 
 class _ScriptedEngine implements GenAiWorkerEngine {
-  _ScriptedEngine(String modelDir) : _config = _configOf(modelDir);
+  _ScriptedEngine(String modelDir, this._providers)
+    : _config = _configOf(modelDir);
+
+  /// The execution providers the client asked for ([WorkerInit.providers]).
+  final List<String>? _providers;
+
+  /// `deviceType` in the engine configuration; `CPU` when it sets none.
+  @override
+  String? get deviceType => _config.containsKey('deviceType')
+      ? _config['deviceType'] as String?
+      : 'CPU';
 
   static Map<String, dynamic> _configOf(String modelDir) {
     final file = File('$modelDir/fake_config.json');
@@ -154,6 +167,8 @@ class _ScriptedEngine implements GenAiWorkerEngine {
   @override
   Future<void> load() async {
     _log('load');
+    if (_providers case final providers?)
+      _log('providers ${jsonEncode(providers)}');
     if (_config['failLoad'] == true) {
       throw StateError('fake GenAI engine refused to load');
     }

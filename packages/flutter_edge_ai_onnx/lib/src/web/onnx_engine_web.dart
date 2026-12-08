@@ -25,7 +25,13 @@ import 'transformers_web_resolver.dart';
 /// and the generation loop. Use `OnnxEmbeddingBackend` for the web
 /// embeddings arm (onnxruntime-web).
 class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
-  const OnnxEngine();
+  const OnnxEngine({this.backendFallback = true});
+
+  /// The native arm's `backendFallback`, here so one registration list
+  /// compiles everywhere. Not applied on web: a model there is tried on
+  /// WebGPU, then on WebAssembly (an explicit `cpu` goes straight to
+  /// WebAssembly), and `InferenceModel.activeBackend` names which ran.
+  final bool backendFallback;
 
   @override
   String get name => 'ONNX';

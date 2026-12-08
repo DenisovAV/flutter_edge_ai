@@ -30,6 +30,10 @@ abstract interface class GenAiWorkerEngine {
   /// allocated is freed.
   Future<void> load();
 
+  /// The loaded model's device type as the runtime names it (`CPU`,
+  /// `WebGPU`, …); null when it cannot say. Read once, after [load].
+  String? get deviceType;
+
   /// Runs one turn, passing each decoded piece to [emit]. Between tokens it
   /// must yield with a zero-duration timer (`await Future<void>(() {})`) and
   /// return as soon as [stopRequested] reports true: that yield is how a
@@ -249,7 +253,7 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
     waiting?.complete();
   });
 
-  init.replyTo.send(Ready(commandPort.sendPort));
+  init.replyTo.send(Ready(commandPort.sendPort, deviceType: engine.deviceType));
 
   try {
     while (!closeRequested) {

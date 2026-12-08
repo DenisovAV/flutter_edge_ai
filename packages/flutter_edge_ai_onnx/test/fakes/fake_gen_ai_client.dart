@@ -5,8 +5,18 @@ import 'dart:async';
 
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 
-class FakeGenAiClient implements GenAiClient {
-  FakeGenAiClient({this.chunksToEmit = const ['Hello', ' ', 'world']});
+class FakeGenAiClient implements GenAiProviderClient {
+  FakeGenAiClient({
+    this.chunksToEmit = const ['Hello', ' ', 'world'],
+    this.reportedDeviceType = 'CPU',
+  });
+
+  /// What [deviceType] answers after a successful load: the device the
+  /// "model" got. Null = the runtime could not say.
+  final String? reportedDeviceType;
+
+  /// The providers of the last [loadWithProviders] call; [load] records null.
+  List<String>? loadedProviders;
 
   final List<String> chunksToEmit;
 
@@ -57,8 +67,24 @@ class FakeGenAiClient implements GenAiClient {
       _statsBySession[sessionId];
 
   @override
-  Future<void> load(String modelDir, {int contextWindow = 1024}) async {
+  String? get deviceType => loaded ? reportedDeviceType : null;
+
+  @override
+  Future<void> load(String modelDir, {int contextWindow = 1024}) =>
+      loadWithProviders(
+        modelDir,
+        contextWindow: contextWindow,
+        providers: null,
+      );
+
+  @override
+  Future<void> loadWithProviders(
+    String modelDir, {
+    int contextWindow = 1024,
+    required List<String>? providers,
+  }) async {
     loadCalls++;
+    loadedProviders = providers;
     if (loadError case final e?) throw e;
     loaded = true;
     loadedModelDir = modelDir;

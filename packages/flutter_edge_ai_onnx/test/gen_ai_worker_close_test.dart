@@ -493,6 +493,53 @@ void main() {
       expect(_linesOf(log), ['load', 'close']);
     });
 
+    test('loadWithProviders hands the providers to the worker and reports '
+        'the device type the model got', () async {
+      final log = logFor('providers');
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      expect(client.deviceType, isNull, reason: 'nothing is loaded yet');
+      await client.loadWithProviders(
+        config(log, {'deviceType': 'WebGPU'}),
+        providers: const ['WebGPU'],
+      );
+      expect(_linesOf(log), ['load', 'providers ["WebGPU"]']);
+      expect(client.deviceType, 'WebGPU');
+      await client.shutdown();
+    });
+
+    test('load() keeps the config\'s providers and reports the device '
+        'too', () async {
+      final log = logFor('no_providers');
+      final client = await loaded(log);
+      expect(_linesOf(log), ['load'], reason: 'no providers line: kept');
+      expect(client.deviceType, 'CPU');
+      await client.shutdown();
+    });
+
+    test('shutdown() after a failed load waits until the worker has freed '
+        'what the load allocated', () async {
+      final log = gatedLog('fail_load_shutdown_waits');
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      await expectLater(
+        client.loadWithProviders(
+          config(log, {'failLoad': true, 'gateClose': true}),
+          providers: const ['WebGPU'],
+        ),
+        throwsA(isA<StateError>()),
+      );
+      var shutDown = false;
+      final shutdown = client.shutdown().then((_) => shutDown = true);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(
+        shutDown,
+        isFalse,
+        reason: 'the worker is still freeing the failed load',
+      );
+      _release(log);
+      await shutdown;
+      expect(_linesOf(log), contains('close'));
+    });
+
     test('a failed load fails load() at once even while the close blocks, '
         'and that close still runs', () async {
       final log = gatedLog('fail_load_blocking_close');

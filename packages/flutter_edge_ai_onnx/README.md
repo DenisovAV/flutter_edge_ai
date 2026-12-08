@@ -205,11 +205,41 @@ A model ORT-GenAI cannot rewind (phi3v, whisper, LFM2, decoder pipelines) gets
 its context rebuilt from the session's own conversation text instead, at the
 cost of a full prefill, with one printed warning per model.
 
-Natively `activeBackend` is `null`: ORT-GenAI picks the execution provider from the
-model's `genai_config.json`, whose execution-provider section the plugin does
-not read, so there is no honest answer to report. On web it is `null` until the
-first `openSession` loads the Transformers.js pipeline, then `gpu` (WebGPU)
-or `cpu` (WASM).
+### Backends: CPU and WebGPU
+
+`preferredBackend` picks the model's ONNX Runtime execution provider:
+
+| `preferredBackend` | macOS arm64, Android arm64 | Linux, Windows, iOS |
+|---|---|---|
+| unset | the providers the model's `genai_config.json` names | same |
+| `cpu` | CPU | CPU |
+| `gpu` | WebGPU (Metal on macOS, Vulkan on Android), then CPU | CPU, with a warning |
+| `npu` | WebGPU, then CPU, with a warning | CPU, with a warning |
+
+WebGPU is built into the ONNX Runtime this package bundles for macOS arm64 and
+Android arm64; the Linux, Windows and iOS builds have no GPU execution
+provider, and no build has an NPU one. A load on a backend that fails (or
+has no provider here) is tried on the next, and each step prints one
+`[flutter_edge_ai] WARNING: ONNX …` line, also in release builds. With
+`OnnxEngine(backendFallback: false)` a load makes one attempt and throws an
+`OnnxBackendInitException` with ORT-GenAI's own reason instead; a backend
+with no provider here is refused without loading anything.
+
+`activeBackend` is the device ORT-GenAI reports for the loaded model
+(`OgaModelGetDeviceType`): `gpu` for WebGPU, `cpu` for the CPU, `null` when
+the runtime cannot say. It is never the request echoed back.
+
+Whether a model runs on WebGPU depends on the model. On an M5 Pro (macOS,
+WebGPU over Metal): Qwen2.5-0.5B-Instruct int4 runs on WebGPU both as a
+`-e webgpu` and as a `-e cpu` export of ORT-GenAI's model builder; a
+gemma-3-270m-it int4 `-e cpu` export does not load there (its
+GroupQueryAttention uses a sliding-window cache the WebGPU kernel does not
+implement) and falls back to the CPU. A small model is not necessarily faster
+on the GPU: that Qwen 0.5B decoded at 363–381 tok/s on the CPU and 296–348
+on WebGPU. Android's WebGPU path has not been measured on a phone yet.
+
+On web `activeBackend` is `null` until the first `openSession` loads the
+Transformers.js pipeline, then `gpu` (WebGPU) or `cpu` (WASM).
 
 ### Model layout: a directory, not a file
 
@@ -242,14 +272,16 @@ final install = await FlutterEdgeAi.installModel(
 ).fromHuggingFace('microsoft/Phi-3.5-mini-instruct-onnx').install();
 ```
 
-A repo that ships several EP variants (`cpu_and_mobile/…`, `cuda/…`) resolves
-to a **CPU/mobile** folder automatically — the bundled ORT-GenAI runtime is
-CPU-only, so a CPU/mobile folder is preferred over any GPU export. (A repo that
-ships *only* GPU variants still falls back to its GPU folder — flagged in
-`install.notes`, which records the chosen folder either way.) Pin a specific folder with
-`OnnxHuggingFaceResolver(variant: 'cpu_and_mobile/cpu-int4-…')` passed to
-`initialize(huggingFaceResolvers: [...])`; a pinned GPU variant is installed but
-flagged in `notes` as one the CPU-only runtime may fail to load.
+A repo that ships several EP variants (`cpu_and_mobile/…`, `cuda/…`,
+`gpu/…`) resolves by the install's `preferredBackend`: `gpu` on macOS and
+Android takes a WebGPU folder (`*webgpu*`), else a generic GPU folder
+(`gpu/…`), else the CPU one (the engine then tries that export on WebGPU);
+anything else takes a **CPU/mobile** folder. A folder built for a provider no
+build of this package bundles (CUDA, DirectML, TensorRT, CoreML, QNN,
+OpenVINO) is never picked over another, and when it is all a repo has it is
+flagged in `install.notes`, which records the chosen folder either way. Pin a
+specific folder with `OnnxHuggingFaceResolver(variant: 'cpu_and_mobile/cpu-int4-…')`
+passed to `initialize(huggingFaceResolvers: [...])`.
 
 **From a local directory.** If you ship the bundle yourself (an asset, or a
 directory you pre-populate), point `fromFile` at its `genai_config.json`:
@@ -346,8 +378,8 @@ on native for tests and device gates that drive it directly; apps get it
 through `FlutterEdgeAi.getActiveEmbedder()`.
 
 On native the embedder reports `activeBackend == cpu`: no execution provider is
-appended, so plain ORT runs on CPU and `preferredBackend` is not applied. On web
-it is `null`.
+appended, so plain ORT runs on CPU and `preferredBackend` is not applied (the
+GPU path above is the inference arm's only). On web it is `null`.
 
 For host tests / local dev, `FLUTTER_GEMMA_ORT_LIBRARY` overrides the
 resolved ORT library path directly (mirrors the inference arm's

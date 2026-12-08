@@ -35,6 +35,8 @@ class _Client {
 }
 
 void main() {
+  _subclassingCompiles();
+
   group('BackendInitException', () {
     test('requires at least one attempt', () {
       expect(
@@ -532,5 +534,30 @@ void main() {
         throwsArgumentError,
       );
     });
+  });
+}
+
+// Code written against litertlm 1.23's classes keeps compiling: both are
+// plain classes, so they can be extended and implemented.
+class _CustomFailure extends BackendInitAttemptFailure {
+  const _CustomFailure()
+    : super(
+        backend: PreferredBackend.cpu,
+        error: 'custom',
+        stackTrace: StackTrace.empty,
+      );
+}
+
+class _FakeInitException implements BackendInitException {
+  @override
+  List<BackendInitAttemptFailure> get attempts => const [_CustomFailure()];
+
+  @override
+  BackendInitAttemptFailure get lastAttempt => attempts.last;
+}
+
+void _subclassingCompiles() {
+  test('both classes can be extended and implemented', () {
+    expect(_FakeInitException().lastAttempt, isA<_CustomFailure>());
   });
 }

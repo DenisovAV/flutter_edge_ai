@@ -10,7 +10,10 @@ import '../domain/platform_types.dart';
 import '../utils/edge_ai_log.dart' show warnInRelease;
 
 /// One backend a model load tried, and why it failed.
-final class BackendInitAttemptFailure {
+///
+/// A plain class, as it shipped in flutter_edge_ai_litertlm; it may become
+/// `final` in the next major.
+class BackendInitAttemptFailure {
   const BackendInitAttemptFailure({
     required this.backend,
     required this.error,
@@ -37,7 +40,10 @@ final class BackendInitAttemptFailure {
 /// makes exactly one (an engine's `backendFallback: false`, a model that runs
 /// on one backend only), else one per backend of its fallback order.
 /// [attempts] says why each failed.
-final class BackendInitException implements Exception {
+///
+/// A plain class, as it shipped in flutter_edge_ai_litertlm; it may become
+/// `final` in the next major.
+class BackendInitException implements Exception {
   BackendInitException({required Iterable<BackendInitAttemptFailure> attempts})
     : attempts = List.unmodifiable(attempts) {
     if (this.attempts.isEmpty) {

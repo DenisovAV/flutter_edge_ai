@@ -1,4 +1,5 @@
 ## Unreleased
+- `BackendInitException` and the engine SPI `initializeWithBackendFallback` move here from flutter_edge_ai_litertlm.
 - **Behaviour change:** `InferenceChat.supportImage`/`supportAudio` report the media the chat's session takes.
 - **Breaking for `implements InferenceModelSession`:** add `validateMessage`; a refused message leaves `InferenceChat` unchanged.
 - Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`; such a spec is `isSelfContained`), and may run on the caller's isolate.

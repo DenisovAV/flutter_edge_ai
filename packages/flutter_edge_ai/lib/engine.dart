@@ -20,6 +20,9 @@ export 'src/registry/hugging_face_resolver_source.dart'
 export 'src/registry/multi_model_engine.dart' show MultiModelEngine;
 export 'src/registry/runtime_config.dart' show RuntimeConfig;
 
+// The backend fallback loop an engine runs its load attempts through.
+export 'src/registry/backend_fallback.dart' show initializeWithBackendFallback;
+
 // Lifecycle and logging.
 export 'src/lifecycle/close_notifier.dart' show CloseNotifier;
 export 'src/utils/edge_ai_log.dart' show edgeAiLog, edgeAiLogLevel;

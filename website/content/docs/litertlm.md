@@ -396,8 +396,9 @@ By default a load that fails on its backend tries the next one.
 `preferredBackend`, or, when none is given, on the GPU (the NPU for a bundle
 compiled for one, the first backend a constrained text model allows) — and
 throws a
-`BackendInitException` whose one attempt carries LiteRT-LM's own reason, read
-from its C API on every platform and in release builds:
+`BackendInitException` (core's, from `flutter_edge_ai.dart` since core 2.9.0)
+whose one attempt carries LiteRT-LM's own reason, read from its C API on every
+platform and in release builds:
 
 ```dart
 await FlutterEdgeAi.initialize(

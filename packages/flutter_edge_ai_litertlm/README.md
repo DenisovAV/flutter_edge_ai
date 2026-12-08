@@ -1246,7 +1246,9 @@ compiled for one, the first backend a constrained text model allows) — and
 throws a
 `BackendInitException` whose one attempt names that backend and carries
 LiteRT-LM's own reason (`LiteRtLmEngineCreateException.nativeMessage`, read
-from its C API on every platform, release builds included). An NPU the device
+from its C API on every platform, release builds included).
+`BackendInitException` is core's (`package:flutter_edge_ai/flutter_edge_ai.dart`,
+core 2.9.0); this package exported its own up to 1.23. An NPU the device
 cannot reach is refused before any engine exists:
 
 ```dart

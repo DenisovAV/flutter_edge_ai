@@ -29,9 +29,10 @@
 // a backend the registry withholds), ACTIVATION=float16|float32 (the GPU
 // activation type; unset: the engine's own choice), MAX_TOKENS (the context;
 // unset: the variant's) and THINKING_BUDGET (`LiteRtLmEngine.
-// thinkingTokenBudget`; Qwen3.5 0.8B thinks past a 1500-token reply on two of
-// three short prompts without one, and answers all three with 512, Linux CPU,
-// both 0.20 exports).
+// thinkingTokenBudget`). Without a budget, a Qwen3.5 0.8B thought can run past
+// the 2048-token cap of the thinking turn with no answer (2026-12-08: dynamic-
+// wi8 on the RTX 3050 and the vivo CPU, mixed48 on the Linux CPU); the thinking
+// check then fails and only the cells that answered record it.
 import 'dart:io';
 import 'dart:math' show min;
 

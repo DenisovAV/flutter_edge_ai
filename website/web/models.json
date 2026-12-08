@@ -8684,7 +8684,7 @@
       "android_arm64": {
        "gpu": {
         "status": "broken",
-        "source": "PR #906, the maintainer's Pixel 9 Pro run on native-v0.20.1-a (issuecomment-7505651365); the vivo's Adreno 616 failed one load in two",
+        "source": "PR #906, the maintainer's Pixel 9 Pro run on native-v0.20.1-a, https://gist.github.com/DenisovAV/4f7e10f5f0e7c566c2a6cb03b1480b69; the vivo's Adreno 616 failed one load in two, vivo_runs.log in https://gist.github.com/samarthsinh2660/8446c6800d1420c536a5dbd5fb2cc32e",
         "note": "Qwen3.5 2B int8 on the Android GPU fails at engine create on a Pixel 9 Pro (Mali-G715), \"Failed to create main_function — Out of host memory\" from the OpenCL delegate on a prefill subgraph, in three of three runs with 10-11 GB free",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
@@ -8758,14 +8758,14 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "broken",
-        "source": "PR #906, vivo_2b_vl_gpu_run2_retry_crash.log in https://gist.github.com/samarthsinh2660/0b5dac0fb9f4de35bfaca44c2573f473",
-        "note": "Qwen3.5 2B vl-int8 on the vivo's Adreno 616 GPU dies in two of four fresh-process loads with SIGSEGV in the Adreno driver (libCB.so under clCreateContext); a Pixel 9 Pro (Mali-G715) passed two of two",
-        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
+        "status": "verified",
+        "source": "evidence/2026-12-08_android_arm64_vivo-1933-sdm712-adreno-616-android-11-2.json",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-08_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
+        "source": "evidence/2026-12-08_android_arm64_vivo-1933-sdm712-adreno-616-android-11-2.json",
         "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        }

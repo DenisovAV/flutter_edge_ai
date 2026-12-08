@@ -14,6 +14,13 @@ This package depends on `litertlm_dart`, which owns the shared `libLiteRtLm`
 native bundle and exposes the LiteRT C API bindings (`LiteRtBindings`) used here,
 and on `flutter_edge_ai_litertlm` (1.23.1 or later) for the catalog's NPU targets.
 
+**Pre-release 0.8.0-dev.20261205** takes exactly `litertlm_dart`
+0.21.0-dev.20261205.1 (`native-v0.21.0-dev.20261205-a`, a LiteRT-LM 0.21
+nightly) and `flutter_edge_ai_litertlm` 1.24.0-dev.20261205. The measurements
+below were taken on `native-v0.20.1-a` unless they say otherwise; on the
+nightly build only macOS (Metal and CPU) was run: the STT suites, Matcha and
+Inflect's fixed-length graphs.
+
 ## Status
 
 - **STT** works end-to-end for **moonshine-tiny** (raw-PCM seq2seq), **Whisper**

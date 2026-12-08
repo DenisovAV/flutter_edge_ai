@@ -7,8 +7,8 @@ import 'dart:async';
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Runs [body] with `edgeAiLog` muted; what it printed reached `print`
-/// itself, the one channel a release build keeps.
+/// Runs [body] and returns what it printed: `print` is the one channel a
+/// release build keeps (`edgeAiLog`, muted here, is not).
 Future<List<String>> _printed(Future<void> Function() body) async {
   final printed = <String>[];
   final level = edgeAiLogLevel;
@@ -92,9 +92,17 @@ void main() {
       String Function(PreferredBackend, Object, List<PreferredBackend>)?
       skipNotice,
       bool Function(Object)? isFatal,
-      Object Function(PreferredBackend, Object, StackTrace)? fatalError,
+      Object Function(
+        PreferredBackend,
+        Object,
+        StackTrace,
+        List<BackendInitAttemptFailure>,
+      )?
+      fatalError,
       bool Function(Object)? isAttemptFailure,
       String Function(PreferredBackend)? wireName,
+      Iterable<BackendInitAttemptFailure> priorAttempts = const [],
+      Set<int> shutdownThrows = const {},
     }) {
       var created = 0;
       return initializeWithBackendFallback<_Client>(
@@ -105,10 +113,18 @@ void main() {
           events.add('init#${client.index} ${backend.name}');
           return init(client, backend);
         },
-        shutdownClient: (client) {
+        // Asynchronous, as a real engine's close is: `shutdown-done` lands
+        // only if the loop awaits it before the next attempt.
+        shutdownClient: (client) async {
           events.add('shutdown#${client.index}');
+          await Future<void>.delayed(Duration.zero);
           client.isShutdown = true;
+          events.add('shutdown-done#${client.index}');
+          if (shutdownThrows.contains(client.index)) {
+            throw StateError('close#${client.index} broke');
+          }
         },
+        priorAttempts: priorAttempts,
         skipAttempt: skipAttempt,
         skipNotice: skipNotice,
         isFatal: isFatal,
@@ -138,8 +154,10 @@ void main() {
       expect(events, [
         'init#0 npu',
         'shutdown#0',
+        'shutdown-done#0',
         'init#1 gpu',
         'shutdown#1',
+        'shutdown-done#1',
         'init#2 cpu',
       ]);
     });
@@ -174,21 +192,26 @@ void main() {
     });
 
     test('throws with the last attempt\'s stack trace', () async {
+      final traces = <StackTrace>[];
       StackTrace? thrown;
-      StackTrace? last;
       try {
-        await run(const [PreferredBackend.cpu], [], (_, _) async {
+        await run(const [PreferredBackend.gpu, PreferredBackend.cpu], [], (
+          _,
+          backend,
+        ) async {
           try {
-            throw Exception('cpu');
+            throw Exception(backend.name);
           } catch (e, st) {
-            last = st;
+            traces.add(st);
             rethrow;
           }
         });
       } catch (_, st) {
         thrown = st;
       }
-      expect('$thrown', '$last');
+      expect(traces, hasLength(2));
+      expect(thrown, same(traces.last));
+      expect(thrown, isNot(same(traces.first)));
     });
 
     test('wireName words the backends', () async {
@@ -238,33 +261,60 @@ void main() {
         'fatalError makes it', () async {
       final events = <String>[];
       final fatal = Exception('file is broken');
-      await expectLater(
-        run(
-          const [PreferredBackend.gpu, PreferredBackend.cpu],
-          events,
-          (_, _) async => throw fatal,
-          isFatal: (e) => identical(e, fatal),
-        ),
-        throwsA(same(fatal)),
-      );
-      expect(events, ['init#0 gpu', 'shutdown#0']);
-
-      await expectLater(
-        run(
-          const [PreferredBackend.gpu, PreferredBackend.cpu],
-          [],
-          (_, _) async => throw fatal,
-          isFatal: (e) => identical(e, fatal),
-          fatalError: (backend, error, st) => StateError('mapped $backend'),
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('gpu'),
+      final fatalPrinted = <String>[];
+      fatalPrinted.addAll(
+        await _printed(
+          () => expectLater(
+            run(
+              const [PreferredBackend.gpu, PreferredBackend.cpu],
+              events,
+              (_, _) async => throw fatal,
+              isFatal: (e) => identical(e, fatal),
+            ),
+            throwsA(same(fatal)),
           ),
         ),
       );
+      expect(events, ['init#0 gpu', 'shutdown#0', 'shutdown-done#0']);
+      expect(fatalPrinted, isEmpty);
+    });
+
+    test('a fatal error on a later backend is mapped by fatalError, which '
+        'gets the attempts so far, after the client is shut down, with the '
+        'failure\'s stack', () async {
+      final events = <String>[];
+      final fatal = Exception('file is broken');
+      StackTrace? fatalTrace;
+      List<BackendInitAttemptFailure>? seen;
+      StackTrace? thrownTrace;
+      Object? thrown;
+      try {
+        await run(
+          const [PreferredBackend.gpu, PreferredBackend.cpu],
+          events,
+          (_, backend) async {
+            if (backend == PreferredBackend.gpu) throw Exception('gpu broke');
+            try {
+              throw fatal;
+            } catch (_, st) {
+              fatalTrace = st;
+              rethrow;
+            }
+          },
+          isFatal: (e) => identical(e, fatal),
+          fatalError: (backend, error, st, soFar) {
+            seen = soFar;
+            return StateError('mapped ${backend.name}');
+          },
+        );
+      } catch (e, st) {
+        thrown = e;
+        thrownTrace = st;
+      }
+      expect('$thrown', contains('mapped cpu'));
+      expect(thrownTrace, same(fatalTrace));
+      expect(seen!.map((a) => a.backend), [PreferredBackend.gpu]);
+      expect(events.last, 'shutdown-done#1');
     });
 
     test('a skipped attempt is no attempt: the next backend runs, and the '
@@ -287,7 +337,12 @@ void main() {
         '[flutter_edge_ai] WARNING: [Test] npu skipped (Exception: no npu), '
             'next cpu',
       ]);
-      expect(events, ['init#0 npu', 'shutdown#0', 'init#1 cpu']);
+      expect(events, [
+        'init#0 npu',
+        'shutdown#0',
+        'shutdown-done#0',
+        'init#1 cpu',
+      ]);
     });
 
     test('a skip on the last backend is a failed attempt', () async {
@@ -304,8 +359,109 @@ void main() {
       );
     });
 
-    test('no backends is a StateError', () async {
-      await expectLater(run(const [], [], (_, _) async {}), throwsStateError);
+    test('a skipped backend is not among the attempts when a later one '
+        'fails, and prints no failure line', () async {
+      Object? error;
+      final printed = await _printed(() async {
+        try {
+          await run(
+            const [PreferredBackend.npu, PreferredBackend.cpu],
+            [],
+            (_, backend) async => throw Exception(backend.name),
+            skipAttempt: (backend, _) => backend == PreferredBackend.npu,
+          );
+        } catch (e) {
+          error = e;
+        }
+      });
+      expect((error! as BackendInitException).attempts.map((a) => a.backend), [
+        PreferredBackend.cpu,
+      ]);
+      expect(printed.where((l) => l.contains('npu backend failed')), isEmpty);
+      expect(printed.first, contains('npu was requested'));
+    });
+
+    test('isAttemptFailure replaces the default', () async {
+      final events = <String>[];
+      final plain = Exception('not a failure here');
+      await expectLater(
+        run(
+          const [PreferredBackend.gpu, PreferredBackend.cpu],
+          events,
+          (_, _) async => throw plain,
+          isAttemptFailure: (e) => e is StateError,
+        ),
+        throwsA(same(plain)),
+      );
+      expect(events, ['init#0 gpu']);
+    });
+
+    test('a shutdown that throws is printed, the original failure is kept '
+        'and the next backend is tried', () async {
+      final events = <String>[];
+      Object? error;
+      final printed = await _printed(() async {
+        try {
+          await run(
+            const [PreferredBackend.gpu, PreferredBackend.cpu],
+            events,
+            (_, backend) async => throw Exception('${backend.name} broke'),
+            shutdownThrows: {0},
+          );
+        } catch (e) {
+          error = e;
+        }
+      });
+      final e = error! as BackendInitException;
+      expect('${e.attempts.first.error}', contains('gpu broke'));
+      expect(e.attempts, hasLength(2));
+      expect(events, contains('init#1 cpu'));
+      expect(printed.join('\n'), contains('close#0 broke'));
+    });
+
+    test('priorAttempts come first in the exception', () async {
+      final prior = BackendInitAttemptFailure(
+        backend: PreferredBackend.npu,
+        error: UnsupportedError('no npu here'),
+        stackTrace: StackTrace.empty,
+      );
+      final error = await run(
+        const [PreferredBackend.cpu],
+        [],
+        (_, _) async => throw Exception('cpu broke'),
+        priorAttempts: [prior],
+      ).then<Object?>((_) => null, onError: (Object e) => e);
+      expect((error! as BackendInitException).attempts.map((a) => a.backend), [
+        PreferredBackend.npu,
+        PreferredBackend.cpu,
+      ]);
+    });
+
+    test('no backends left after priorAttempts throws them at once', () async {
+      final prior = BackendInitAttemptFailure(
+        backend: PreferredBackend.gpu,
+        error: UnsupportedError('no gpu here'),
+        stackTrace: StackTrace.empty,
+      );
+      final events = <String>[];
+      await expectLater(
+        run(const [], events, (_, _) async {}, priorAttempts: [prior]),
+        throwsA(
+          isA<BackendInitException>().having(
+            (e) => e.attempts.single,
+            'attempt',
+            same(prior),
+          ),
+        ),
+      );
+      expect(events, isEmpty);
+    });
+
+    test('no backends and no prior attempts is an ArgumentError', () async {
+      await expectLater(
+        run(const [], [], (_, _) async {}),
+        throwsArgumentError,
+      );
     });
   });
 }

@@ -7,21 +7,23 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import '../domain/platform_types.dart';
+import '../utils/edge_ai_log.dart' show warnInRelease;
 
 /// One backend a model load tried, and why it failed.
-class BackendInitAttemptFailure {
+final class BackendInitAttemptFailure {
   const BackendInitAttemptFailure({
     required this.backend,
     required this.error,
     required this.stackTrace,
   });
 
-  /// The backend this attempt asked for.
+  /// The backend the failure is about: the one the attempt asked for, or one
+  /// an engine left out before attempting (see `priorAttempts` of
+  /// `initializeWithBackendFallback`).
   final PreferredBackend backend;
 
-  /// Why it failed, as the engine reported it: the engine's own exception
-  /// type (see the engine package's documentation), or an [UnsupportedError]
-  /// for a backend the engine has nothing for here.
+  /// Why it failed, as the engine reported it: the engine's own error type
+  /// (see the engine package's documentation).
   final Object error;
 
   /// Stack trace captured with [error].
@@ -35,7 +37,7 @@ class BackendInitAttemptFailure {
 /// makes exactly one (an engine's `backendFallback: false`, a model that runs
 /// on one backend only), else one per backend of its fallback order.
 /// [attempts] says why each failed.
-class BackendInitException implements Exception {
+final class BackendInitException implements Exception {
   BackendInitException({required Iterable<BackendInitAttemptFailure> attempts})
     : attempts = List.unmodifiable(attempts) {
     if (this.attempts.isEmpty) {
@@ -69,30 +71,36 @@ class BackendInitException implements Exception {
 /// Tries [backends] in order — [createClient], then [initializeClient] on
 /// that backend — and returns the first client that initializes, with its
 /// backend. A client whose attempt failed is shut down ([shutdownClient],
-/// awaited) before the next one is created.
+/// awaited) before the next one is created; a shutdown that throws is
+/// printed and does not replace the attempt's error.
 ///
 /// Each failure is printed as one `[flutter_edge_ai] WARNING: [logTag] …`
 /// line — `print`, the channel that reaches both a release build and a
 /// `flutter run` terminal — and logged with its error and stack trace through
 /// `dart:developer` for DevTools. When every backend fails, a
-/// [BackendInitException] with every attempt is thrown with the last
-/// attempt's stack trace.
+/// [BackendInitException] with [priorAttempts] and every attempt is thrown
+/// with the last attempt's stack trace.
 ///
 /// What is the engine's own is passed in:
+/// - [priorAttempts]: backends the engine left out before calling this (no
+///   provider for them here, say), listed first in the exception. With none
+///   left in [backends] the exception is thrown at once; the engine prints
+///   its own notice about them.
 /// - [isAttemptFailure]: which errors are a failed attempt (default: any
 ///   [Exception]). Anything else — a programming error — propagates as it
-///   is, and that client is not shut down.
+///   is, and that client is not shut down; an engine whose client holds
+///   native state across such an error widens this.
 /// - [isFatal]: a failure no other backend can avoid. The client is shut
-///   down and [fatalError] (default: the error itself) is thrown at once.
+///   down and [fatalError] (default: the error itself) is thrown at once,
+///   with the failure's stack trace; it receives the attempts so far.
 /// - [skipAttempt]: a failure that means the backend is not there at all
 ///   rather than that it failed. With backends left it is no attempt: the
 ///   client is shut down and [skipNotice] (backend, error, the backends left)
 ///   is printed instead; as the last backend it is a failed attempt.
 /// - [wireName]: how a backend is named in the lines (default: its name).
 ///
-/// Notices about backends the engine left out before calling this — a
-/// request the host or the model file cannot honour — are the engine's to
-/// print.
+/// [isFatal] is asked before [skipAttempt]. A post-load check whose failure
+/// should not move on to the next backend belongs after this call.
 Future<({T client, PreferredBackend activeBackend})>
 initializeWithBackendFallback<T>({
   required List<PreferredBackend> backends,
@@ -101,12 +109,14 @@ initializeWithBackendFallback<T>({
   required Future<void> Function(T client, PreferredBackend backend)
   initializeClient,
   required FutureOr<void> Function(T client) shutdownClient,
+  Iterable<BackendInitAttemptFailure> priorAttempts = const [],
   bool Function(Object error)? isAttemptFailure,
   bool Function(Object error)? isFatal,
   Object Function(
     PreferredBackend backend,
     Object error,
     StackTrace stackTrace,
+    List<BackendInitAttemptFailure> attemptsSoFar,
   )?
   fatalError,
   bool Function(PreferredBackend backend, Object error)? skipAttempt,
@@ -118,11 +128,29 @@ initializeWithBackendFallback<T>({
   skipNotice,
   String Function(PreferredBackend backend)? wireName,
 }) async {
+  final attempts = [...priorAttempts];
   if (backends.isEmpty) {
-    throw StateError('No backend candidates are available.');
+    if (attempts.isEmpty) {
+      throw ArgumentError.value(
+        backends,
+        'backends',
+        'must name a backend, or priorAttempts must say why none is left',
+      );
+    }
+    throw BackendInitException(attempts: attempts);
   }
   final wire = wireName ?? (PreferredBackend b) => b.name;
-  final attempts = <BackendInitAttemptFailure>[];
+
+  Future<void> shutDown(T client, PreferredBackend backend) async {
+    try {
+      await shutdownClient(client);
+    } catch (e, st) {
+      warnInRelease(
+        '$logTag releasing the failed ${wire(backend)} attempt failed: $e',
+        st,
+      );
+    }
+  }
 
   for (final (index, backend) in backends.indexed) {
     final client = createClient();
@@ -132,17 +160,24 @@ initializeWithBackendFallback<T>({
     } catch (error, stackTrace) {
       if (!(isAttemptFailure?.call(error) ?? error is Exception)) rethrow;
       if (isFatal?.call(error) ?? false) {
-        await shutdownClient(client);
-        final thrown = fatalError?.call(backend, error, stackTrace) ?? error;
+        await shutDown(client, backend);
+        final thrown =
+            fatalError?.call(
+              backend,
+              error,
+              stackTrace,
+              List.unmodifiable(attempts),
+            ) ??
+            error;
         if (identical(thrown, error)) rethrow;
         Error.throwWithStackTrace(thrown, stackTrace);
       }
       final rest = backends.sublist(index + 1);
       if (rest.isNotEmpty && (skipAttempt?.call(backend, error) ?? false)) {
-        await shutdownClient(client);
+        await shutDown(client, backend);
         _warn(
           '$logTag '
-          '${skipNotice?.call(backend, error, rest) ?? '${wire(backend)} was requested, but $error — trying ${rest.map(wire).join(" -> ")} instead. InferenceModel.activeBackend names what actually ran.'}',
+          '${skipNotice?.call(backend, error, rest) ?? '${wire(backend)} was requested, but $error — trying ${rest.map(wire).join(" -> ")} instead.'}',
         );
         continue;
       }
@@ -153,7 +188,7 @@ initializeWithBackendFallback<T>({
           stackTrace: stackTrace,
         ),
       );
-      await shutdownClient(client);
+      await shutDown(client, backend);
       developer.log(
         '$logTag ${wire(backend)} backend failed: $error',
         name: 'flutter_edge_ai',
@@ -172,7 +207,6 @@ initializeWithBackendFallback<T>({
   Error.throwWithStackTrace(exception, exception.lastAttempt.stackTrace);
 }
 
-void _warn(String message) {
-  // ignore: avoid_print
-  print('[flutter_edge_ai] WARNING: $message');
-}
+/// Without a stack trace: the line is the one a person reads; the stack goes
+/// to `dart:developer`.
+void _warn(String message) => warnInRelease(message);

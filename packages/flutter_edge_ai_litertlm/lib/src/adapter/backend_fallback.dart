@@ -39,9 +39,11 @@ Future<({T client, PreferredBackend activeBackend})> initializeFfiRuntime<T>({
   // it is dropped with the notice a request that cannot be honoured gets,
   // and is no attempt; as the last one it is a failed attempt.
   bool Function(PreferredBackend backend, Object error)? skipAttempt,
-  // An error no other backend can avoid: thrown as it is.
+  // An error no other backend can avoid: thrown as it is, except an NPU an
+  // encoder needs out of reach, which is one NPU attempt (below).
   bool Function(Object error)? isFatal,
 }) async {
+  // Checked here, before the notices below, which name the backends left.
   if (backends.isEmpty) {
     throw StateError('No FFI backend candidates are available.');
   }
@@ -90,7 +92,7 @@ Future<({T client, PreferredBackend activeBackend})> initializeFfiRuntime<T>({
     isFatal: isFatal,
     // An NPU an encoder needs, out of reach, whatever the text backend: one
     // NPU attempt that failed, as it always was.
-    fatalError: (backend, error, stackTrace) =>
+    fatalError: (backend, error, stackTrace, _) =>
         backend != PreferredBackend.npu &&
             error is NpuDispatchUnavailableException
         ? BackendInitException(

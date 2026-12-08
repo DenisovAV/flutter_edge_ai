@@ -423,13 +423,22 @@ void main() {
     test('a shutdown that throws after a skip ends the loop with the skip '
         'as the attempt', () async {
       final events = <String>[];
-      final error = await run(
-        const [PreferredBackend.npu, PreferredBackend.cpu],
-        events,
-        (_, _) async => throw Exception('no npu'),
-        skipAttempt: (backend, _) => backend == PreferredBackend.npu,
-        shutdownThrows: {0},
-      ).then<Object?>((_) => null, onError: (Object e) => e);
+      Object? error;
+      final printed = await _printed(() async {
+        error = await run(
+          const [PreferredBackend.npu, PreferredBackend.cpu],
+          events,
+          (_, _) async => throw Exception('no npu'),
+          skipAttempt: (backend, _) => backend == PreferredBackend.npu,
+          shutdownThrows: {0},
+        ).then<Object?>((_) => null, onError: (Object e) => e);
+      });
+      expect(
+        printed.last,
+        contains(
+          'npu backend failed, no candidates are left: Exception: no npu',
+        ),
+      );
       expect(
         (error! as BackendInitException).attempts.single.backend,
         PreferredBackend.npu,

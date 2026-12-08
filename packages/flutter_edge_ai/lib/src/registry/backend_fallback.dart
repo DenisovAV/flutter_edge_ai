@@ -188,23 +188,18 @@ initializeWithBackendFallback<T>({
         Error.throwWithStackTrace(thrown, stackTrace);
       }
       final rest = backends.sublist(index + 1);
-      if (rest.isNotEmpty && (skipAttempt?.call(backend, error) ?? false)) {
-        if (!await shutDown(client, backend)) {
-          attempts.add(
-            BackendInitAttemptFailure(
-              backend: backend,
-              error: error,
-              stackTrace: stackTrace,
-            ),
-          );
-          stop();
-        }
+      final skip =
+          rest.isNotEmpty && (skipAttempt?.call(backend, error) ?? false);
+      final released = await shutDown(client, backend);
+      if (skip && released) {
         _warn(
           '$logTag '
           '${skipNotice?.call(backend, error, rest) ?? '${wire(backend)} was requested, but $error — trying ${rest.map(wire).join(" -> ")} instead.'}',
         );
         continue;
       }
+      // A failed attempt — or a skip whose release failed, which ends the
+      // loop and is reported as the failure it was.
       attempts.add(
         BackendInitAttemptFailure(
           backend: backend,
@@ -212,7 +207,6 @@ initializeWithBackendFallback<T>({
           stackTrace: stackTrace,
         ),
       );
-      final released = await shutDown(client, backend);
       developer.log(
         '$logTag ${wire(backend)} backend failed: $error',
         name: 'flutter_edge_ai',

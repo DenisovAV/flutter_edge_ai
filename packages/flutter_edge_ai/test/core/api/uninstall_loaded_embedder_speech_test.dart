@@ -848,6 +848,36 @@ void main() {
         expect(notices, contains(contains('a file of it gone')));
       });
 
+      test('a catalog voice that replaces the active one closes the '
+          'synthesizer built from it; installing the same one again keeps '
+          'it', () async {
+        final backend = _FakeTtsBackend();
+        TtsRegistry.instance.registerAll([backend]);
+        // The desktop shell keeps its manager and the voice an earlier test
+        // made active.
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        await FlutterEdgeAi.installTts()
+            .fromCatalog(fixtures.TestTts())
+            .install();
+        final first = await FlutterEdgeAi.getActiveTts();
+
+        await FlutterEdgeAi.installTts()
+            .fromCatalog(fixtures.TestTts(revision: 'f' * 40))
+            .install();
+
+        expect(backend.built.first.closeCalls, 1);
+        final second = await FlutterEdgeAi.getActiveTts();
+        expect(second, isNot(same(first)));
+
+        await FlutterEdgeAi.installTts()
+            .fromCatalog(fixtures.TestTts(revision: 'f' * 40))
+            .install();
+        expect(backend.built.last.closeCalls, 0);
+        expect(await FlutterEdgeAi.getActiveTts(), same(second));
+        // The desktop shell keeps its synthesizer for the next test.
+        await FlutterEdgeAi.uninstallTts();
+      });
+
       // The 2.9 upgrade of an Inflect install 2.8 made (the type's manifest,
       // on the 2.8 path). Seam rule B: the catalog bundle, whatever its files,
       // is an installation of its own that takes the names it shares with the

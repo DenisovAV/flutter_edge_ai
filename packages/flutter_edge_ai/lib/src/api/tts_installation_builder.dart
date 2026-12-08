@@ -6,6 +6,8 @@ import 'package:flutter_edge_ai/src/api/v2_route.dart';
 import 'package:flutter_edge_ai/src/api/tts_asset_listing.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
+    show ttsRemovalOf;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart';
@@ -277,6 +279,12 @@ class TtsInstallationBuilder {
     };
     // Read before the install takes the voice of this type out of service.
     final activeBefore = activeModelsOf(manager);
+    // The active voice this install may replace (its slot is the type), and
+    // its installation.
+    final voiceBefore = manager.activeTtsModel;
+    final installationBefore = voiceBefore == null
+        ? null
+        : await ServiceRegistry.instance.v2Storage?.installationOf(voiceBefore);
     BundleProgress? progress;
     final perFile = [
       if (_onProgress != null)
@@ -350,7 +358,23 @@ class TtsInstallationBuilder {
     await release?.run(manager, spec);
     if (v2Draft != null) {
       // The installations it replaces go once it is in place (7.5).
-      await removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
+      Future<void> removeReplaced() =>
+          removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
+      final removal = ttsRemovalOf(FlutterEdgeAiPlugin.instance);
+      if (voiceBefore is TtsModelSpec &&
+          voiceBefore.ttsModelType == ttsModelType &&
+          installationBefore != null &&
+          installationBefore != v2Draft.installationId &&
+          removal != null) {
+        // The synthesizer built from the voice it replaced reads that
+        // installation, and its cache key (name, language) would hand it out
+        // again: closed before its files go.
+        await removal({
+          for (final f in voiceBefore.files) f.filename,
+        }, removeReplaced);
+      } else {
+        await removeReplaced();
+      }
     }
     progress?.complete();
 

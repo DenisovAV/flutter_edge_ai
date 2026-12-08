@@ -52,6 +52,7 @@ class InferenceInstallationBuilder {
   String? _hfRepo;
   String? _hfToken;
   bool? _hfForeground;
+  PreferredBackend? _hfBackend;
 
   /// Create builder with model identity
   InferenceInstallationBuilder({
@@ -182,6 +183,14 @@ class InferenceInstallationBuilder {
   /// - A [CancelToken] set via `withCancelToken` cannot interrupt the manifest
   ///   fetch itself (the resolver takes no token); cancellation is honoured
   ///   immediately after the fetch returns, before the download starts.
+  /// - [preferredBackend] is passed to the resolver as its hint: it prefers
+  ///   the variant for that backend when the repo lists one (an ONNX repo's
+  ///   folder, a manifest's variant), and keeps its own choice otherwise or
+  ///   when it was pinned to a variant. The backend it installed for comes
+  ///   back on [InferenceInstallation.runtime] (`preferredBackend`), which is
+  ///   what `getActiveModel(defaults: install.runtime)` loads on. Left null,
+  ///   the resolver chooses as it always has. It picks the file, so passing
+  ///   it with a [file] throws [ArgumentError].
   ///
   /// The plugin already applies the configured HuggingFace token to
   /// `huggingface.co` URLs for gated repos, so [token] is only needed to
@@ -192,6 +201,7 @@ class InferenceInstallationBuilder {
     String revision = 'main',
     String? token,
     bool? foreground,
+    PreferredBackend? preferredBackend,
   }) {
     // Fail loud at the seam — an empty repo would otherwise build a URL that
     // only 404s (or, worse, saves a CDN error page as the model) far downstream.
@@ -217,7 +227,20 @@ class InferenceInstallationBuilder {
       _hfRepo = repo;
       _hfToken = token;
       _hfForeground = foreground;
+      _hfBackend = preferredBackend;
       return this;
+    }
+    // An explicit file is installed as named: nothing is resolved, so a
+    // backend hint would be dropped without a word.
+    if (preferredBackend != null) {
+      throw ArgumentError.value(
+        preferredBackend,
+        'preferredBackend',
+        'cannot be set with an explicit `file`: the hint picks which file or '
+            'folder of the repo to install. Omit `file` to let the resolver '
+            'pick the variant for this backend, or omit `preferredBackend` to '
+            'install the file you named.',
+      );
     }
     if (file.trim().isEmpty) {
       throw ArgumentError.value(
@@ -374,6 +397,7 @@ class InferenceInstallationBuilder {
         _hfRepo!,
         fileType: _fileType,
         token: _hfToken,
+        preferredBackend: _hfBackend,
       );
       // The manifest fetch itself is not cancellable (the resolver contract
       // takes no CancelToken) — fail fast here, before the download starts.

@@ -124,6 +124,21 @@ void main() {
       );
     });
 
+    test('never asks a Hugging Face resolver: the variant names its file, and '
+        'no backend hint reaches the install', () async {
+      await ServiceRegistry.initialize(downloadService: downloads);
+      final resolver = _Resolver();
+      await FlutterEdgeAi.initialize(huggingFaceResolvers: [resolver]);
+      await clearActiveModels();
+      final variant = TestLlm('no-resolver', fileType: ModelFileType.litertlm);
+      final installation = await FlutterEdgeAi.installModelFromCatalog(
+        variant,
+      ).install();
+      expect(resolver.calls, 0);
+      expect(installation.runtime, isNull);
+      expect(downloads.urls, [variant.file!.url]);
+    });
+
     test('with activate false it is installed, not active', () async {
       await initialize();
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
@@ -874,6 +889,28 @@ void main() {
       expect(progress.last, 100);
     });
   });
+}
+
+class _Resolver implements HuggingFaceResolver {
+  int calls = 0;
+  @override
+  String get name => 'catalog-test';
+  @override
+  int get priority => 0;
+  @override
+  ModelManagementType get type => ModelManagementType.inference;
+  @override
+  bool canResolve(String repo, {ModelFileType? fileType}) => true;
+  @override
+  Future<ResolvedHfModel> resolve(
+    String repo, {
+    String? token,
+    String? platform,
+    PreferredBackend? preferredBackend,
+  }) async {
+    calls++;
+    throw StateError('a catalog install asked a Hugging Face resolver');
+  }
 }
 
 final class _Downloads implements DownloadService {

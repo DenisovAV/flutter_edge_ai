@@ -73,6 +73,8 @@ final install = await FlutterEdgeAi.installModel(
 final model = await FlutterEdgeAi.getActiveModel(defaults: install.runtime);
 ```
 
+From core 2.9.0, `fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu)` asks the resolver for that backend's variant; it is a hint (the resolver keeps its own choice when the repo lists none), `install.runtime?.preferredBackend` names the backend installed for, and it cannot be combined with `file`.
+
 Embedders have the same call from core 2.7.0, `FlutterEdgeAi.installEmbedder().fromHuggingFace(repo, fileType: ...)`, but no published engine package carries an embedding resolver: the app passes its own `HuggingFaceResolver` whose `type` is `ModelManagementType.embedding` to `initialize(huggingFaceResolvers: [...])`, or `install()` throws `StateError`.
 
 Other sources on the same builder: `.fromAsset(path)` for a model bundled in the app, `.fromFile(path)` for one already on disk, `.fromBundled(name)` for a platform-bundled resource. A `fromFile` file is used in place and stays the app's: uninstalling leaves it, and it is active again after a restart. Installing the same file name again from another source replaces the install.

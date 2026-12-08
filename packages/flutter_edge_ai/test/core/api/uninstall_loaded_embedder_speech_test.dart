@@ -33,6 +33,7 @@ import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
     show activateInstalledModel;
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
+import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
 import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
@@ -687,6 +688,101 @@ void main() {
           .modelFromNetwork('https://example.com/b89/same.tflite')
           .tokenizerFromNetwork('https://example.com/b89/emb_tok.json')
           .install();
+
+      // Q3, one rule for every role (Sasha, 2026-12-08): an install that
+      // replaces the active model of its own slot (role and main path; a
+      // voice by its type) goes into its own directory, is made active, and
+      // the old installation goes after it; the model the role's cache built
+      // from the old one is closed first. A failed replacement keeps the old
+      // one active and open.
+      test('inference: a replacement without activating it is refused, and '
+          'the active model stays active and open', () async {
+        const role = _Replaced.inference;
+        role.register();
+        addTearDown(EngineRegistry.instance.reset);
+        await role.clear();
+        await role.install('https://example.com/b89');
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        final live = await role.getActive();
+        final before = role.active(manager)!;
+        final v2 = ServiceRegistry.instance.v2Storage!;
+        final oldId = await v2.installationOf(before);
+
+        await expectLater(
+          FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+              .fromNetwork('https://example.com/b89v2/llm.task')
+              .install(activate: false),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('install(activate: false) would replace llm.task'),
+            ),
+          ),
+        );
+
+        expect(role.isClosed(live), isFalse);
+        expect(role.active(manager), before);
+        expect(await v2.filesOfInstallation(oldId!), isNotNull);
+        expect(await role.getActive(), same(live));
+        await role.uninstall();
+      });
+
+      for (final role in _Replaced.values) {
+        test(
+          '${role.name}: a replacement of the active model is made active, '
+          'the old installation goes, and the cached model is closed',
+          () async {
+            role.register();
+            addTearDown(EngineRegistry.instance.reset);
+            await role.clear();
+            await role.install('https://example.com/b89');
+            final manager = FlutterEdgeAiPlugin.instance.modelManager;
+            final live = await role.getActive();
+            final before = role.active(manager)!;
+            final v2 = ServiceRegistry.instance.v2Storage!;
+            final oldId = await v2.installationOf(before);
+            expect(oldId, isNotNull);
+
+            await role.install('https://example.com/b89v2');
+
+            expect(
+              role.isClosed(live),
+              isTrue,
+              reason: 'closed before its files go',
+            );
+            final after = role.active(manager)!;
+            expect(after, isNot(before));
+            expect(await v2.installationOf(after), isNot(oldId));
+            expect(await v2.filesOfInstallation(oldId!), isNull);
+            final next = await role.getActive();
+            expect(next, isNot(same(live)));
+            expect(role.isClosed(next), isFalse);
+            await role.uninstall();
+          },
+        );
+
+        test('${role.name}: a failed replacement keeps the active model active '
+            'and open', () async {
+          role.register();
+          addTearDown(EngineRegistry.instance.reset);
+          await role.clear();
+          await role.install('https://example.com/b89');
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          final live = await role.getActive();
+          final before = role.active(manager)!;
+
+          await expectLater(
+            role.install('https://example.com/broken'),
+            throwsA(anything),
+          );
+
+          expect(role.isClosed(live), isFalse);
+          expect(role.active(manager), before);
+          expect(await role.getActive(), same(live));
+          await role.uninstall();
+        });
+      }
 
       test('restore by installation: an active speech model restored after a '
           'restart reads its own files, so uninstalling an embedder of the '
@@ -1524,6 +1620,122 @@ enum _Role {
   };
 }
 
+/// A model of each role installed under one slot from [base] (another base
+/// is another source of the same slot); `/broken/` fails its download.
+enum _Replaced {
+  inference,
+  embedder,
+  stt,
+  tts;
+
+  void register() => switch (this) {
+    _Replaced.inference =>
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_FakeEngine()]),
+    _Replaced.embedder => EmbeddingRegistry.instance.registerAll([
+      _FakeEmbeddingBackend(),
+    ]),
+    _Replaced.stt => SttRegistry.instance.registerAll([_FakeSttBackend()]),
+    _Replaced.tts => TtsRegistry.instance.registerAll([_FakeTtsBackend()]),
+  };
+
+  Future<void> install(String base) => switch (this) {
+    _Replaced.inference => FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('$base/llm.task').install(),
+    _Replaced.embedder =>
+      FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('$base/embedder.tflite')
+          .tokenizerFromNetwork('$base/tokenizer.json')
+          .install(),
+    _Replaced.stt =>
+      FlutterEdgeAi.installStt()
+          .modelFromNetwork('$base/stt.tflite')
+          .tokenizerFromNetwork('$base/stt_tokenizer.json')
+          .ofType(SttModelType.moonshine)
+          .install(),
+    _Replaced.tts =>
+      FlutterEdgeAi.installTts()
+          .fromNetwork('$base/matcha/')
+          .ofType(TtsModelType.matcha)
+          .install(),
+  };
+
+  Future<Object> getActive() async => switch (this) {
+    _Replaced.inference => await FlutterEdgeAi.getActiveModel(maxTokens: 1024),
+    _Replaced.embedder => await FlutterEdgeAi.getActiveEmbedder(),
+    _Replaced.stt => await FlutterEdgeAi.getActiveStt(),
+    _Replaced.tts => await FlutterEdgeAi.getActiveTts(),
+  };
+
+  bool isClosed(Object model) => switch (model) {
+    InferenceModel() => model.isClosed,
+    EmbeddingModel() => model.isClosed,
+    _FakeSpeechRecognizer() => model.closeCalls > 0,
+    _FakeSpeechSynthesizer() => model.closeCalls > 0,
+    _ => throw StateError('not a fake: ${model.runtimeType}'),
+  };
+
+  ModelSpec? active(ModelFileManager manager) => switch (this) {
+    _Replaced.inference => manager.activeInferenceModel,
+    _Replaced.embedder => manager.activeEmbeddingModel,
+    _Replaced.stt => manager.activeSttModel,
+    _Replaced.tts => manager.activeTtsModel,
+  };
+
+  /// The desktop shell keeps its manager and cached models between tests.
+  Future<void> clear() => switch (this) {
+    _Replaced.inference =>
+      FlutterEdgeAiPlugin.instance.modelManager.clearActiveInferenceIdentity(),
+    _Replaced.embedder => FlutterEdgeAi.clearActiveEmbeddingIdentity(),
+    _Replaced.stt => FlutterEdgeAi.clearActiveSttIdentity(),
+    _Replaced.tts => FlutterEdgeAi.clearActiveTtsIdentity(),
+  };
+
+  Future<void> uninstall() async => switch (this) {
+    _Replaced.inference => await FlutterEdgeAi.uninstallModel('llm.task'),
+    _Replaced.embedder => await FlutterEdgeAi.uninstallEmbedder(),
+    _Replaced.stt => await FlutterEdgeAi.uninstallStt(),
+    _Replaced.tts => await FlutterEdgeAi.uninstallTts(),
+  };
+}
+
+final class _FakeEngine implements InferenceEngineProvider {
+  @override
+  String get name => 'Fake';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(InferenceModelSpec spec) => true;
+
+  @override
+  Future<InferenceModel> createModel(
+    InferenceModelSpec spec,
+    RuntimeConfig config,
+  ) async => _FakeInferenceModel();
+}
+
+final class _FakeInferenceModel with CloseNotifier implements InferenceModel {
+  bool _closed = false;
+
+  @override
+  bool get isClosed => _closed;
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    fireCloseListeners();
+  }
+
+  // The shell only closes and listens to the model it caches.
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 enum _Shell {
   mobile,
   desktop;
@@ -1724,6 +1936,7 @@ class _FixtureDownloadService implements DownloadService {
     String? token,
     CancelToken? cancelToken,
   }) async {
+    if (url.contains('/broken/')) throw Exception('download failed: $url');
     await File(targetPath).writeAsBytes(bytes);
   }
 
@@ -1736,6 +1949,7 @@ class _FixtureDownloadService implements DownloadService {
     CancelToken? cancelToken,
     bool? foreground,
   }) async* {
+    if (url.contains('/broken/')) throw Exception('download failed: $url');
     await File(targetPath).writeAsBytes(bytes);
     yield 100;
   }

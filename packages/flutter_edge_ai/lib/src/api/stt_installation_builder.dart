@@ -3,7 +3,6 @@ import 'package:flutter_edge_ai/src/api/install_expectations.dart';
 import 'package:flutter_edge_ai/src/api/v2_route.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
-import 'package:flutter_edge_ai/src/model_management/model_activation.dart';
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -307,6 +306,7 @@ class SttInstallationBuilder {
     refuseTooLargeForWebCache(expected);
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final activeBefore = activeModelsOf(manager);
+    final replacing = await activeOfSlot(spec, activeBefore);
     final known = {
       for (final (i, file) in spec.files.indexed)
         file.prefsKey: ?expectations[i].size,
@@ -377,12 +377,13 @@ class SttInstallationBuilder {
     }
 
     // AUTO-SET as active STT model (even if already installed)
-    await activateInstalledModel(manager, spec);
-    await release?.run(manager, spec);
-    if (v2Draft != null) {
-      // The installations it replaces go once it is in place (7.5).
-      await removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
-    }
+    await activateReplacing(
+      manager,
+      spec,
+      draft: v2Draft,
+      replacing: replacing,
+      release: release,
+    );
     progress?.complete();
 
     edgeAiLog('✅ STT model installed and set as active: ${spec.name}');

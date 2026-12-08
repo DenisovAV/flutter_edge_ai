@@ -528,6 +528,7 @@ class InferenceInstallationBuilder {
     refuseTooLargeForWebCache(expected);
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final activeBefore = activeModelsOf(manager);
+    final replacing = await activeOfSlot(spec, activeBefore);
     // The model's percent, held at 99 until the model is checked and active.
     final onProgress = _onProgress;
     final progress = [
@@ -573,14 +574,14 @@ class InferenceInstallationBuilder {
     }
 
     // AUTO-SET as active inference model (even if already installed)
-    if (activate) {
-      await activateInstalledModel(manager, spec);
-      await release?.run(manager, spec);
-    }
-    if (v2Draft != null) {
-      // The installations it replaces go once it is in place (7.5).
-      await removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
-    }
+    await activateReplacing(
+      manager,
+      spec,
+      draft: v2Draft,
+      replacing: replacing,
+      activate: activate,
+      release: release,
+    );
     onProgress?.call(100);
 
     edgeAiLog(
@@ -788,6 +789,7 @@ class InferenceInstallationBuilder {
     refuseTooLargeForWebCache(expected);
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final activeBefore = activeModelsOf(manager);
+    final replacing = await activeOfSlot(spec, activeBefore);
 
     final total = spec.files.length;
     final onProgress = _onProgress;
@@ -837,14 +839,14 @@ class InferenceInstallationBuilder {
       _cancelToken?.throwIfCancelled();
     }
 
-    if (activate) {
-      await activateInstalledModel(manager, spec);
-      await release?.run(manager, spec);
-    }
-    if (v2Draft != null) {
-      // The installations it replaces go once it is in place (7.5).
-      await removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
-    }
+    await activateReplacing(
+      manager,
+      spec,
+      draft: v2Draft,
+      replacing: replacing,
+      activate: activate,
+      release: release,
+    );
     onProgress?.call(100);
     edgeAiLog(
       '✅ ONNX directory model installed${activate ? ' and set as active' : ''}: '

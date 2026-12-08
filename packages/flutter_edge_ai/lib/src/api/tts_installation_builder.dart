@@ -6,10 +6,7 @@ import 'package:flutter_edge_ai/src/api/v2_route.dart';
 import 'package:flutter_edge_ai/src/api/tts_asset_listing.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
-import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
-    show ttsRemovalOf;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
-import 'package:flutter_edge_ai/src/model_management/model_activation.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
@@ -279,12 +276,7 @@ class TtsInstallationBuilder {
     };
     // Read before the install takes the voice of this type out of service.
     final activeBefore = activeModelsOf(manager);
-    // The active voice this install may replace (its slot is the type), and
-    // its installation.
-    final voiceBefore = manager.activeTtsModel;
-    final installationBefore = voiceBefore == null
-        ? null
-        : await ServiceRegistry.instance.v2Storage?.installationOf(voiceBefore);
+    final replacing = await activeOfSlot(spec, activeBefore);
     BundleProgress? progress;
     final perFile = [
       if (_onProgress != null)
@@ -353,32 +345,14 @@ class TtsInstallationBuilder {
       _cancelToken?.throwIfCancelled();
     }
 
-    final removal = ttsRemovalOf(FlutterEdgeAiPlugin.instance);
-    final draft = v2Draft;
-    if (draft != null &&
-        voiceBefore is TtsModelSpec &&
-        voiceBefore.ttsModelType == ttsModelType &&
-        installationBefore != null &&
-        installationBefore != draft.installationId &&
-        removal != null) {
-      // It replaces the active voice of its type, another installation. The
-      // synthesizer built from that voice reads it, and its cache key (name,
-      // language) would hand it out again: inside the cache's removal (no
-      // synthesizer is built meanwhile) it is closed, this one is made
-      // active, and the replaced installation goes (7.5, new first).
-      await removal({for (final f in voiceBefore.files) f.filename}, () async {
-        await activateInstalledModel(manager, spec);
-        await removeReplacedBy(draft, active: () => activeModelsOf(manager));
-      });
-    } else {
-      // AUTO-SET as active TTS model (even if already installed).
-      await activateInstalledModel(manager, spec);
-      await release?.run(manager, spec);
-      if (draft != null) {
-        // The installations it replaces go once it is in place (7.5).
-        await removeReplacedBy(draft, active: () => activeModelsOf(manager));
-      }
-    }
+    // AUTO-SET as active TTS model (even if already installed).
+    await activateReplacing(
+      manager,
+      spec,
+      draft: v2Draft,
+      replacing: replacing,
+      release: release,
+    );
     progress?.complete();
 
     edgeAiLog('✅ TTS model installed and set as active: ${spec.name}');

@@ -199,36 +199,52 @@ void main() {
       },
     );
 
-    test('an install over the active model\'s file is refused before it '
-        'downloads', () async {
+    // Q3 (Sasha, 2026-12-08): another revision of the active model's slot is
+    // installed in its own directory, made active, and the old installation
+    // goes after it; one that fails its check leaves the old one active.
+    ModelArtifact otherRevision({required int size}) => ModelArtifact(
+      repo: 'litert-community/tiny',
+      revision: 'f' * 40,
+      path: 'shared.litertlm',
+      sha256: sha64,
+      sizeBytes: size,
+      installFilename: 'shared.litertlm',
+    );
+
+    test(
+      'another revision over the active model replaces it, new first',
+      () async {
+        await initialize();
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        await FlutterEdgeAi.installModelFromCatalog(
+          TestLlm('shared'),
+        ).install();
+        final v2 = ServiceRegistry.instance.v2Storage!;
+        final oldId = await v2.installationOf(manager.activeInferenceModel!);
+
+        await FlutterEdgeAi.installModelFromCatalog(
+          TestLlm('shared', file: otherRevision(size: _bytes.length)),
+        ).install();
+
+        final newId = await v2.installationOf(manager.activeInferenceModel!);
+        expect(newId, isNot(oldId));
+        expect(await v2.filesOfInstallation(oldId!), isNull);
+      },
+    );
+
+    test('another revision of the wrong size fails its check, and the active '
+        'model stays', () async {
       await initialize();
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
       await FlutterEdgeAi.installModelFromCatalog(TestLlm('shared')).install();
-      final downloaded = downloads.urls.length;
-      // Another revision of the same file name: core would write over the
-      // active model's file, and check it only afterwards.
-      final other = ModelArtifact(
-        repo: 'litert-community/tiny',
-        revision: 'f' * 40,
-        path: 'shared.litertlm',
-        sha256: sha64,
-        sizeBytes: 123,
-        installFilename: 'shared.litertlm',
-      );
+      final before = manager.activeInferenceModel;
       await expectLater(
         FlutterEdgeAi.installModelFromCatalog(
-          TestLlm('shared', file: other),
+          TestLlm('shared', file: otherRevision(size: 123)),
         ).install(),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('the active inference model shared reads'),
-          ),
-        ),
+        throwsA(isA<ModelValidationException>()),
       );
-      expect(downloads.urls, hasLength(downloaded));
-      expect(manager.activeInferenceModel?.name, 'shared');
+      expect(manager.activeInferenceModel, before);
       final path = await FlutterEdgeAi.getModelPath('shared.litertlm');
       expect(await File(path).length(), _bytes.length);
     });
@@ -592,12 +608,16 @@ void main() {
           .fromCatalog(TestStt(backendsHere: nowhere))
           .modelFromNetwork('https://example.com/tiny_stt.tflite')
           .install();
-      await expectLater(
-        FlutterEdgeAi.installStt()
-            .fromCatalog(TestStt(backendsHere: nowhere))
-            .ofType(SttModelType.whisper)
-            .install(),
-        throwsA(notRefusedForTheVariant),
+      // Another type drops the variant; over the active model of its slot
+      // the install replaces it (Q3, new first).
+      await FlutterEdgeAi.installStt()
+          .fromCatalog(TestStt(backendsHere: nowhere))
+          .ofType(SttModelType.whisper)
+          .install();
+      final active = FlutterEdgeAiPlugin.instance.modelManager.activeSttModel;
+      expect(
+        active is SttModelSpec && active.sttModelType == SttModelType.whisper,
+        isTrue,
       );
     });
   });

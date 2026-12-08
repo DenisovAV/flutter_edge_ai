@@ -1248,7 +1248,7 @@ throws a
 LiteRT-LM's own reason (`LiteRtLmEngineCreateException.nativeMessage`, read
 from its C API on every platform, release builds included).
 `BackendInitException` is core's (`package:flutter_edge_ai/flutter_edge_ai.dart`,
-core 2.9.0); this package exported its own up to 1.23. An NPU the device
+core 2.9.0), re-exported by this package (its own class up to 1.23). An NPU the device
 cannot reach is refused before any engine exists:
 
 ```dart

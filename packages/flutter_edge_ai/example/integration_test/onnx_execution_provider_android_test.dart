@@ -1,11 +1,15 @@
 // ONNX execution providers on Android arm64 (#945): `OnnxEngine` with
 // `preferredBackend` cpu and gpu, and the fallback of a model the WebGPU
 // execution provider refuses. The Android AAR the hook bundles has WebGPU
-// built in (over Vulkan); on a device or an emulator whose Vulkan driver
-// cannot run it, a GPU load falls back to the CPU with a warning, and
-// `activeBackend` says so — both outcomes are accepted here, what is checked
-// is that `activeBackend` is what ORT-GenAI reports and that the answer is
-// right.
+// built in (Dawn over Vulkan). By default both outcomes of a GPU load are
+// accepted — WebGPU, or the CPU with a warning — and what is checked is that
+// `activeBackend` follows and the answer is right: that is the plumbing on an
+// emulator. On a phone that is evidence for WebGPU, pass
+// `--dart-define=ONNX_EXPECT_WEBGPU=true`, which requires `gpu`.
+//
+// The second model is refused by WebGPU on macOS (GroupQueryAttention with a
+// sliding-window cache, which ORT's WebGPU kernel does not implement); on
+// Android the same kernel should refuse it, but that is not measured.
 //
 // Models are read from /data/local/tmp (the app reads them as another user):
 //   adb shell mkdir -p /data/local/tmp/flutter_gemma_test/onnx_ep/{webgpu_ok,webgpu_refused}
@@ -23,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 const _root = '/data/local/tmp/flutter_gemma_test/onnx_ep';
+const _expectWebGpu = bool.fromEnvironment('ONNX_EXPECT_WEBGPU');
 
 Future<({InferenceModel model, List<String> printed})> _create(
   OnnxEngine engine,
@@ -115,6 +120,10 @@ void main() {
           model.activeBackend,
           warned ? PreferredBackend.cpu : PreferredBackend.gpu,
         );
+        if (_expectWebGpu) {
+          expect(model.activeBackend, PreferredBackend.gpu);
+          expect(warned, isFalse);
+        }
         expect(await _answer(model), contains('Paris'));
       } finally {
         await model.close();

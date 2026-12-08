@@ -28,9 +28,11 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   const OnnxEngine({this.backendFallback = true});
 
   /// The native arm's `backendFallback`, here so one registration list
-  /// compiles everywhere. Not applied on web: a model there is tried on
-  /// WebGPU, then on WebAssembly (an explicit `cpu` goes straight to
-  /// WebAssembly), and `InferenceModel.activeBackend` names which ran.
+  /// compiles everywhere. Not applied on web, even when false: a model there
+  /// is tried on WebGPU, then on WebAssembly with a release-visible warning
+  /// (an explicit `cpu` goes straight to WebAssembly), and
+  /// `InferenceModel.activeBackend` names which ran. No
+  /// `OnnxBackendInitException` is thrown on web.
   final bool backendFallback;
 
   @override

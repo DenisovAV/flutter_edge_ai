@@ -85,8 +85,9 @@ and tokenizer files. `OnnxEngine` takes the tracked `genai_config.json`'s
 `fromHuggingFace(repo)` installs that whole directory for you: the ONNX resolver
 (carried by `OnnxEngine`, so registering the engine is enough) lists the repo,
 picks an execution-provider folder, and downloads every file in it. A repo with
-several EP variants resolves to a **CPU/mobile** folder — the bundled runtime is
-CPU-only — unless you pin one with `OnnxHuggingFaceResolver(variant: …)`:
+several EP variants resolves to a **CPU/mobile** folder unless you pin one with
+`OnnxHuggingFaceResolver(variant: …)` — pin a `webgpu` export to run it on the
+GPU on macOS or Android:
 
 ```dart
 await FlutterEdgeAi.installModel(
@@ -151,12 +152,21 @@ so it samples. On Web the seed is not applied yet and `topP` is ignored
 (Transformers.js samples with top-k only); each is said once when set. Prompts use the model's own chat template
 (ORT-GenAI's `OgaTokenizerApplyChatTemplate` natively; the model's
 `chat_template` on Web) — the engine never builds turn markers itself.
-On native, `preferredBackend` is not applied at all: neither ORT client appends an
-execution provider. For inference, ORT-GenAI picks the provider from the model
-directory's `genai_config.json`, whose execution-provider section
-`flutter_edge_ai_onnx` never reads (it reads only `search.top_k`), so the inference
-model's `activeBackend` is `null` rather than a guess. Embeddings run on plain
-ORT with no provider appended, which is CPU, and the embedder reports `cpu`.
+On native, `preferredBackend` picks the inference model's execution provider:
+`cpu` clears the providers of the model's `genai_config.json`, `gpu` runs it on
+ONNX Runtime's WebGPU provider on macOS arm64 (Metal) and Android arm64
+(Vulkan), whose bundled builds have it built in, and unset keeps the config's
+providers. The Linux, Windows and iOS builds have no GPU provider this package
+uses, and no build has an NPU one. A backend that fails, or has no provider
+here, falls back npu → gpu → cpu with a `[flutter_edge_ai] WARNING` line, also
+in release builds; `OnnxEngine(backendFallback: false)` instead makes one
+attempt and throws `OnnxBackendInitException`. `activeBackend` is the device
+ORT-GenAI reports for the loaded model (`OgaModelGetDeviceType`), never the
+request. Whether a model runs on WebGPU depends on the model: on an M5 Pro a
+Qwen2.5-0.5B int4 export runs there, a gemma-3-270m int4 CPU export is refused
+(GroupQueryAttention with a sliding window) and falls back to the CPU.
+Embeddings run on plain ORT with no provider appended, which is CPU, and the
+embedder reports `cpu`.
 
 `PreferredBackend.cpu` pins WASM on Web; anything else tries WebGPU first and
 falls back to WASM.

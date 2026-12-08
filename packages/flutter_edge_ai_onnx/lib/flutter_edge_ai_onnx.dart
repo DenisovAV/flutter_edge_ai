@@ -71,10 +71,11 @@ export 'src/native_exports_stub.dart'
 // `HfFetchException` are its injectable HTTP seam (test/app fakes), mirroring
 // litertlm's exported `ManifestFetch` / `ManifestFetchException`.
 export 'src/onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
+export 'src/hf/hf_fetch_types.dart' show HfFetch, HfFetchException;
 
 // Why a load did not run on the backend asked for (`OnnxEngine(backendFallback:
 // false)`, or every backend failing). Plain Dart, exported on every platform
-// so an app that catches them compiles for the web too.
+// so an app that catches them compiles for the web too
+// (the web arm never throws them).
 export 'src/onnx_load_errors.dart'
     show OnnxBackendInitAttemptFailure, OnnxBackendInitException;
-export 'src/hf/hf_fetch_types.dart' show HfFetch, HfFetchException;

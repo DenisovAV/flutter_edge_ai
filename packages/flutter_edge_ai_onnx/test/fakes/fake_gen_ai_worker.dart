@@ -167,8 +167,9 @@ class _ScriptedEngine implements GenAiWorkerEngine {
   @override
   Future<void> load() async {
     _log('load');
-    if (_providers case final providers?)
+    if (_providers case final providers?) {
       _log('providers ${jsonEncode(providers)}');
+    }
     if (_config['failLoad'] == true) {
       throw StateError('fake GenAI engine refused to load');
     }

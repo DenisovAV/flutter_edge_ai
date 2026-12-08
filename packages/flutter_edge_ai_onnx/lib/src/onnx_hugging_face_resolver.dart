@@ -30,19 +30,23 @@ import 'hf/hf_fetch_web.dart' if (dart.library.io) 'hf/hf_fetch_io.dart';
 /// handles it, no filesystem needed.
 ///
 /// EP selection: pass [variant] (the exact folder, e.g.
-/// `cpu_and_mobile/cpu-int4-…`) to pin one. Otherwise the folder follows
-/// `preferredBackend`:
+/// `cpu_and_mobile/cpu-int4-…`) to pin one. Otherwise the folder follows the
+/// `preferredBackend` given to [resolve]:
 /// - `gpu` on macOS and Android, whose bundled ONNX Runtime has the WebGPU
 ///   execution provider built in: a WebGPU folder (`*webgpu*`), else a
 ///   generic GPU folder (`gpu/…`) not built for CUDA, DirectML, TensorRT,
-///   ROCm, CoreML, QNN or OpenVINO, else the CPU folder, with a note that the
-///   engine will try that export on WebGPU.
-/// - `gpu` elsewhere (Linux, Windows, iOS: no GPU provider bundled), `cpu`,
-///   `npu` (no NPU provider bundled) or unset: a CPU/mobile folder.
+///   ROCm, CoreML, QNN or OpenVINO, else the CPU folder, with a note that a
+///   GPU load tries that export on WebGPU.
+/// - `gpu` elsewhere (Linux, Windows, iOS: no GPU provider used), `cpu`,
+///   `npu` (no NPU provider bundled) or none: a CPU/mobile folder.
+///
 /// With no such folder, the sole/first variant. A folder built for a provider
-/// no build of this package bundles (CUDA, DirectML, …) is only taken when it
-/// is all there is or is pinned, and the notes say it may not load.
-
+/// no build of this package uses (CUDA, DirectML, …) is only taken when it is
+/// all there is or is pinned, and the notes say it may not load.
+///
+/// `installModel(…).fromHuggingFace(repo)` passes no `preferredBackend`, so
+/// it installs the CPU/mobile folder; pin a WebGPU export with [variant].
+///
 /// Auto-registered from `OnnxEngine` (which implements
 /// `HuggingFaceResolverSource`), so registering the engine is enough; pass an
 /// explicit `OnnxHuggingFaceResolver(variant: …)` to
@@ -240,19 +244,24 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
       'Resolved ORT-GenAI directory "$folderName" (${files.length} files).',
       if (_looksForeignProvider(folder))
         'Selected "$folder", an export for an execution provider no build of '
-            'flutter_edge_ai_onnx bundles (it ships CPU everywhere and WebGPU '
-            'on macOS arm64 and Android arm64) — it may fail to load. Pin a '
+            'flutter_edge_ai_onnx uses (it runs CPU everywhere and WebGPU on '
+            'macOS arm64 and Android arm64) — it may fail to load. Pin a '
             'CPU/mobile or WebGPU variant with OnnxHuggingFaceResolver('
             'variant: …).'
+      else if (_looksWebGpuOrGpu(folder) && onnxGpuProviderOn(platform))
+        'Installed the GPU variant "$folder": load it with preferredBackend '
+            'gpu to run it on the WebGPU execution provider.'
       else if (_looksWebGpuOrGpu(folder))
-        'Installed the GPU variant "$folder": it runs on the WebGPU execution '
-            'provider bundled on macOS arm64 and Android arm64.'
+        'Selected the GPU variant "$folder", but the ONNX Runtime bundled on '
+            '${platform ?? "this platform"} has no GPU execution provider '
+            '(WebGPU is bundled on macOS arm64 and Android arm64 only) — it '
+            'may fail to load. Pin a CPU/mobile variant with '
+            'OnnxHuggingFaceResolver(variant: …).'
       else if (preferredBackend == PreferredBackend.gpu &&
           onnxGpuProviderOn(platform))
         'Installed "$folderName": the repo has no WebGPU or generic GPU '
-            'variant. A GPU load tries this export on WebGPU and, should it '
-            'fail there, falls back to the CPU (InferenceModel.activeBackend '
-            'names what ran).'
+            'variant. A GPU load tries this export on WebGPU '
+            '(InferenceModel.activeBackend names what ran).'
       else
         'Installed the CPU execution-provider variant "$folderName".',
     ];
@@ -311,17 +320,29 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
     return cpu.isNotEmpty ? cpu.first : folders.first;
   }
 
-  static final _cpuRe = RegExp(r'cpu|mobile', caseSensitive: false);
+  // Labels are matched as whole words of a folder path (split on `/`, `_`,
+  // `-`, `.`), so `input` is not `npu`.
+  static final _cpuRe = RegExp(
+    r'(^|[/_.-])(cpu|mobile)([/_.-]|$)',
+    caseSensitive: false,
+  );
   static bool _looksCpu(String folder) => _cpuRe.hasMatch(folder);
 
-  static final _webGpuRe = RegExp(r'webgpu', caseSensitive: false);
-  static final _gpuRe = RegExp(r'gpu', caseSensitive: false);
+  static final _webGpuRe = RegExp(
+    r'(^|[/_.-])webgpu([/_.-]|$)',
+    caseSensitive: false,
+  );
+  static final _gpuRe = RegExp(
+    r'(^|[/_.-])(web)?gpu([/_.-]|$)',
+    caseSensitive: false,
+  );
   static bool _looksWebGpuOrGpu(String folder) => _gpuRe.hasMatch(folder);
 
-  // Exports for execution providers no build of this package bundles: auto
+  // Exports for execution providers no build of this package uses: auto
   // selection never takes them over a usable folder, and the notes flag them.
   static final _foreignProviderRe = RegExp(
-    r'cuda|dml|directml|tensorrt|trt|rocm|coreml|npu|qnn|openvino',
+    r'(^|[/_.-])(cuda|dml|directml|tensorrt|trt|rocm|coreml|npu|qnn|openvino)'
+    r'([/_.-]|$)',
     caseSensitive: false,
   );
   static bool _looksForeignProvider(String folder) =>

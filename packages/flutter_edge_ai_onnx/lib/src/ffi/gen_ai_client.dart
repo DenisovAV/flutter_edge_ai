@@ -197,7 +197,7 @@ abstract interface class GenAiProviderClient implements GenAiClient {
 
   /// The loaded model's device type as ORT-GenAI reports it
   /// (`OgaModelGetDeviceType`: `CPU`, `WebGPU`, …); null before a load, or
-  /// when the runtime could not say.
+  /// when the runtime could not say. Kept after shutdown.
   String? get deviceType;
 }
 
@@ -337,6 +337,11 @@ class GenAiFfiClient implements GenAiProviderClient {
     }
     if (_loaded) {
       throw StateError('GenAiFfiClient is already loaded');
+    }
+    if (_failedLoadGone != null) {
+      throw StateError(
+        'GenAiFfiClient failed to load once; create a new one to load again',
+      );
     }
 
     final fromWorker = ReceivePort();
@@ -870,7 +875,8 @@ class GenAiFfiClient implements GenAiProviderClient {
       // Never loaded — nothing native to tear down. A load that failed after
       // allocating is freed by its worker before it exits: wait for that, so
       // whatever loads next (the next backend of a fallback) does not
-      // overlap it.
+      // overlap its model. ORT-GenAI's process-wide WebGPU device and
+      // allocator are not freed with a model and stay for the process.
       final failedLoadGone = _failedLoadGone;
       if (failedLoadGone != null) {
         final notice = Timer(
@@ -1400,8 +1406,14 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
         oga.OgaDestroyString(value);
       }
     } on Object catch (e) {
-      // A library without the export throws from the symbol lookup.
-      edgeAiLog('[GenAiFfiClient/worker] no device type: $e');
+      // A library without the export throws from the symbol lookup. Printed,
+      // not logged: release builds would otherwise show a null activeBackend
+      // with no reason.
+      // ignore: avoid_print
+      print(
+        '[flutter_edge_ai_onnx] WARNING: ORT-GenAI could not report the ONNX '
+        'model\'s device type, so InferenceModel.activeBackend is null: $e',
+      );
       return null;
     } finally {
       pkg_ffi.calloc.free(out);

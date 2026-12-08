@@ -517,7 +517,7 @@ final session = await model.openSession(
 await session.close();
 ```
 
-`.onnx` repos install the whole ORT-GenAI **directory** — the ONNX resolver (carried by `OnnxEngine`) lists the repo, picks a CPU execution-provider folder (the bundled runtime is CPU-only; pin one with `OnnxHuggingFaceResolver(variant: …)`) and downloads every file in it; see [ONNX](/docs/onnx). `.builtIn` repos surface that OS models have no Hugging Face file.
+`.onnx` repos install the whole ORT-GenAI **directory** — the ONNX resolver (carried by `OnnxEngine`) lists the repo, picks a CPU execution-provider folder (pin another, a `webgpu` export for the GPU on macOS or Android, with `OnnxHuggingFaceResolver(variant: …)`) and downloads every file in it; see [ONNX](/docs/onnx). `.builtIn` repos surface that OS models have no Hugging Face file.
 
 To ask for a backend's variant, pass `fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu)`. It is a hint to the resolver. The `.litertlm` manifest resolver installs a variant that lists that backend, even one the manifest recommends for another platform; when none does, it keeps its own choice and says so in `install.notes`. The ONNX resolver (`flutter_edge_ai_onnx`, from its release on core 2.9.0) installs the export folder built for that backend, or the CPU one and says why in `install.notes`. `install.runtime?.preferredBackend` is the backend the resolver reports for what it installed (null when it reports none). The hint cannot be combined with `file`.
 

@@ -11,22 +11,32 @@ const onnxWebGpuProvider = 'WebGPU';
 
 /// Whether the ONNX Runtime this package bundles for [platform] (a lowercase
 /// key: `macos`, `android`, `ios`, `linux`, `windows`, `web`) has a GPU
-/// execution provider built in: WebGPU, in the macOS arm64 build (over Metal)
-/// and in the Android arm64 AAR (over Vulkan). The Linux and Windows archives
-/// are CPU-only builds, and iOS's ORT-GenAI xcframework has no WebGPU.
+/// execution provider this package uses: WebGPU, built into the macOS arm64
+/// build (Dawn over Metal) and the Android arm64 AAR (Dawn over Vulkan). The
+/// Linux and Windows archives are CPU-only builds. iOS's ORT-GenAI
+/// xcframework has no WebGPU; its CoreML and XNNPACK providers are not used
+/// (CoreML runs none of the contrib operators an ORT-GenAI model is made of,
+/// and ORT-GenAI reports no device type for it).
 bool onnxGpuProviderOn(String? platform) =>
     platform == 'macos' || platform == 'android';
 
 /// The backend an ORT-GenAI model runs on, from its device type
-/// (`OgaModelGetDeviceType`): `CPU` → cpu, `WebGPU`/`DML`/`CUDA`/
-/// `NvTensorRtRtx` → gpu, `QNN`/`RyzenAI`/`VitisAI` → npu. Null for anything
-/// else: `OpenVINO` (its device — CPU, GPU or NPU — is a provider option,
-/// not the device type), an unknown name, or none.
+/// (`OgaModelGetDeviceType`, ORT-GenAI 0.20's `to_string(DeviceType)`):
+/// `CPU` → cpu, `WebGPU`/`DirectML`/`CUDA`/`NvTensorRtRtx`/`AMDGPU` → gpu,
+/// `RyzenAI` → npu. Null for anything else: `OpenVINO` (its device — CPU, GPU
+/// or NPU — is a provider option), `QnnWithSharedMemory` (QNN's HTP or its
+/// GPU), an unknown name, or none. `CPU` also covers providers ORT-GenAI gives
+/// no device type (VitisAI, QNN without its shared-memory allocator); this
+/// package appends none of those.
 PreferredBackend? onnxBackendOfDeviceType(String? deviceType) =>
     switch (deviceType) {
       'CPU' => PreferredBackend.cpu,
-      'WebGPU' || 'DML' || 'CUDA' || 'NvTensorRtRtx' => PreferredBackend.gpu,
-      'QNN' || 'RyzenAI' || 'VitisAI' => PreferredBackend.npu,
+      'WebGPU' ||
+      'DirectML' ||
+      'CUDA' ||
+      'NvTensorRtRtx' ||
+      'AMDGPU' => PreferredBackend.gpu,
+      'RyzenAI' => PreferredBackend.npu,
       _ => null,
     };
 
@@ -34,20 +44,29 @@ PreferredBackend? onnxBackendOfDeviceType(String? deviceType) =>
 /// providers — null keeps the ones its `genai_config.json` names, an empty
 /// list clears them (ONNX Runtime's CPU provider), else exactly these.
 final class OnnxLoadAttempt {
-  const OnnxLoadAttempt(this.backend, this.providers);
+  const OnnxLoadAttempt(this.backend, this.providers)
+    : assert(
+        (backend == null) == (providers == null),
+        'only an attempt with no backend keeps the config\'s providers',
+      );
 
   /// Null when the caller asked for no backend: the model's config decides.
   final PreferredBackend? backend;
   final List<String>? providers;
 
   @override
-  String toString() => '${backend?.name ?? "config"}: $providers';
+  String toString() =>
+      backend == null ? 'config providers' : '${backend!.name}: $providers';
 }
 
 /// The attempts a load makes, in order, and the requested backends this host
 /// cannot run at all ([skipped]: backend → why), which are never attempted.
 final class OnnxLoadPlan {
-  const OnnxLoadPlan(this.attempts, this.skipped);
+  OnnxLoadPlan(this.attempts, this.skipped)
+    : assert(
+        attempts.isNotEmpty || skipped.isNotEmpty,
+        'a plan with no attempt says why',
+      );
 
   final List<OnnxLoadAttempt> attempts;
   final Map<PreferredBackend, String> skipped;
@@ -71,7 +90,7 @@ OnnxLoadPlan planOnnxLoad(
   required bool fallback,
 }) {
   if (requested == null) {
-    return const OnnxLoadPlan([OnnxLoadAttempt(null, null)], {});
+    return OnnxLoadPlan(const [OnnxLoadAttempt(null, null)], const {});
   }
   final gpuHere = onnxGpuProviderOn(platform);
   final order = switch (requested) {

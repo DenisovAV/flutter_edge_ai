@@ -253,7 +253,19 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
     waiting?.complete();
   });
 
-  init.replyTo.send(Ready(commandPort.sendPort, deviceType: engine.deviceType));
+  // A device type that cannot be read is null, as when the runtime cannot
+  // say: the model is loaded and the caller reports it.
+  String? deviceType;
+  try {
+    deviceType = engine.deviceType;
+  } on Object catch (e) {
+    // ignore: avoid_print
+    print(
+      '[flutter_edge_ai_onnx] WARNING: the loaded ONNX model\'s device type '
+      'could not be read, so InferenceModel.activeBackend is null: $e',
+    );
+  }
+  init.replyTo.send(Ready(commandPort.sendPort, deviceType: deviceType));
 
   try {
     while (!closeRequested) {

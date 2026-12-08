@@ -176,6 +176,32 @@ void main() {
     expect(r.notes.join(' '), contains('tries this export on WebGPU'));
   });
 
+  test('native: provider labels are whole words — "input" is not an NPU '
+      'export', () async {
+    final r = await _resolver(
+      jsonEncode([
+        for (final folder in ['cpu-int4-input-fixed', 'cuda/cuda-int4']) ...[
+          {'type': 'file', 'path': '$folder/genai_config.json'},
+          {'type': 'file', 'path': '$folder/model.onnx'},
+        ],
+      ]),
+    ).make.resolve('org/repo', platform: 'linux');
+    expect(r.directoryName, 'org__repo__cpu-int4-input-fixed');
+    expect(r.notes.join(' '), isNot(contains('may fail to load')));
+  });
+
+  test('native: a GPU folder on a platform without a GPU provider is '
+      'flagged, not promised WebGPU', () async {
+    final r = await _resolver(
+      jsonEncode([
+        {'type': 'file', 'path': 'webgpu/genai_config.json'},
+        {'type': 'file', 'path': 'webgpu/model.onnx'},
+      ]),
+    ).make.resolve('org/repo', platform: 'linux');
+    expect(r.notes.join(' '), contains('may fail to load'));
+    expect(r.notes.join(' '), isNot(contains('to run it on the WebGPU')));
+  });
+
   for (final backend in [null, PreferredBackend.cpu, PreferredBackend.npu]) {
     test('native: ${backend?.name ?? "unset"} on macOS picks the CPU '
         'folder', () async {

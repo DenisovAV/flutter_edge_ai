@@ -24,22 +24,69 @@ InferenceModelSpec _spec() => InferenceModelSpec(
 /// A client per load attempt, in order: [failures] says which attempts fail
 /// (by index) and [deviceTypes] what each reports once loaded.
 class _Clients {
-  _Clients({this.failures = const {}, this.deviceTypes = const {}});
+  _Clients({
+    this.failures = const {},
+    this.deviceTypes = const {},
+    this.shutdownFailures = const {},
+  });
 
   final Map<int, Object> failures;
   final Map<int, String?> deviceTypes;
-  final List<FakeGenAiClient> created = [];
+  final Map<int, Object> shutdownFailures;
+  final List<_LoggingClient> created = [];
+
+  /// Every load and shutdown of every client, in order: `load#<i>`,
+  /// `shutdown#<i>`.
+  final List<String> events = [];
 
   GenAiClient call() {
     final index = created.length;
-    final client = FakeGenAiClient(
-      reportedDeviceType: deviceTypes.containsKey(index)
-          ? deviceTypes[index]
-          : 'CPU',
-    )..loadError = failures[index];
+    final client =
+        _LoggingClient(
+            index,
+            events,
+            reportedDeviceType: deviceTypes.containsKey(index)
+                ? deviceTypes[index]
+                : 'CPU',
+          )
+          ..loadError = failures[index]
+          ..shutdownError = shutdownFailures[index];
     created.add(client);
     return client;
   }
+}
+
+class _LoggingClient extends FakeGenAiClient {
+  _LoggingClient(this.index, this.events, {super.reportedDeviceType});
+
+  final int index;
+  final List<String> events;
+
+  @override
+  Future<void> loadWithProviders(
+    String modelDir, {
+    int contextWindow = 1024,
+    required List<String>? providers,
+  }) {
+    events.add('load#$index');
+    return super.loadWithProviders(
+      modelDir,
+      contextWindow: contextWindow,
+      providers: providers,
+    );
+  }
+
+  @override
+  Future<void> shutdown() {
+    events.add('shutdown#$index');
+    return super.shutdown();
+  }
+}
+
+/// A client whose device type cannot be read.
+class _ThrowingDeviceClient extends FakeGenAiClient {
+  @override
+  String? get deviceType => throw StateError('device type broke');
 }
 
 /// Runs [body], returning what it printed and its result or error.
@@ -62,6 +109,14 @@ Future<({List<String> printed, Object? result, Object? error})> _capture(
     ),
   );
   return (printed: printed, result: result, error: error);
+}
+
+/// The model [run] created; fails with its error when it threw instead.
+InferenceModel _model(
+  ({List<String> printed, Object? result, Object? error}) run,
+) {
+  if (run.error case final e?) fail('createModel threw: $e');
+  return run.result! as InferenceModel;
 }
 
 void main() {
@@ -152,17 +207,30 @@ void main() {
     });
   });
 
-  test('onnxBackendOfDeviceType maps the runtime\'s device names', () {
+  test('onnxBackendOfDeviceType maps ORT-GenAI 0.20\'s device names', () {
     expect(onnxBackendOfDeviceType('CPU'), PreferredBackend.cpu);
-    for (final gpu in ['WebGPU', 'DML', 'CUDA', 'NvTensorRtRtx']) {
+    for (final gpu in [
+      'WebGPU',
+      'DirectML',
+      'CUDA',
+      'NvTensorRtRtx',
+      'AMDGPU',
+    ]) {
       expect(onnxBackendOfDeviceType(gpu), PreferredBackend.gpu, reason: gpu);
     }
-    for (final npu in ['QNN', 'RyzenAI', 'VitisAI']) {
-      expect(onnxBackendOfDeviceType(npu), PreferredBackend.npu, reason: npu);
+    expect(onnxBackendOfDeviceType('RyzenAI'), PreferredBackend.npu);
+    // Not names ORT-GenAI 0.20 returns, or ones that do not say which device.
+    for (final unknown in [
+      'DML',
+      'QNN',
+      'VitisAI',
+      'QnnWithSharedMemory',
+      'OpenVINO',
+      'Unknown',
+      null,
+    ]) {
+      expect(onnxBackendOfDeviceType(unknown), isNull, reason: '$unknown');
     }
-    expect(onnxBackendOfDeviceType('OpenVINO'), isNull);
-    expect(onnxBackendOfDeviceType('Unknown'), isNull);
-    expect(onnxBackendOfDeviceType(null), isNull);
   });
 
   test('onnxGpuProviderOn: WebGPU ships in the macOS and Android builds', () {
@@ -209,7 +277,7 @@ void main() {
           PreferredBackend.gpu,
         ),
       );
-      final model = run.result! as InferenceModel;
+      final model = _model(run);
       expect(clients.created.single.loadedProviders, [onnxWebGpuProvider]);
       expect(model.activeBackend, PreferredBackend.gpu);
       expect(run.printed, isEmpty);
@@ -232,7 +300,7 @@ void main() {
           PreferredBackend.gpu,
         ),
       );
-      final model = run.result! as InferenceModel;
+      final model = _model(run);
       expect(clients.created, hasLength(2));
       expect(clients.created[0].loadedProviders, [onnxWebGpuProvider]);
       expect(clients.created[0].shutdownCalls, 1);
@@ -259,7 +327,7 @@ void main() {
           PreferredBackend.gpu,
         ),
       );
-      final model = run.result! as InferenceModel;
+      final model = _model(run);
       expect(clients.created.single.loadedProviders, isEmpty);
       expect(model.activeBackend, PreferredBackend.cpu);
       expect(
@@ -282,13 +350,104 @@ void main() {
           PreferredBackend.npu,
         ),
       );
-      final model = run.result! as InferenceModel;
+      final model = _model(run);
       expect(clients.created.single.loadedProviders, [onnxWebGpuProvider]);
       expect(model.activeBackend, PreferredBackend.gpu);
       expect(
         run.printed.single,
         allOf(contains('npu was requested'), contains('no NPU')),
       );
+    });
+
+    test(
+      'npu on Linux: one warning naming the request, then the CPU',
+      () async {
+        OnnxEngine.debugPlatform = 'linux';
+        final clients = _Clients();
+        final run = await _capture(
+          () => create(
+            OnnxEngine(clientFactory: clients.call),
+            PreferredBackend.npu,
+          ),
+        );
+        expect(_model(run).activeBackend, PreferredBackend.cpu);
+        expect(
+          run.printed.single,
+          allOf(
+            contains('npu was requested'),
+            contains('npu: '),
+            contains('gpu: '),
+            isNot(contains('gpu was requested')),
+            contains('trying cpu instead'),
+          ),
+        );
+      },
+    );
+
+    test('a failed attempt is shut down before the next one loads', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final clients = _Clients(failures: {0: StateError('webgpu broke')});
+      final run = await _capture(
+        () => create(
+          OnnxEngine(clientFactory: clients.call),
+          PreferredBackend.gpu,
+        ),
+      );
+      _model(run);
+      expect(clients.events, ['load#0', 'shutdown#0', 'load#1']);
+    });
+
+    test('a shutdown that throws after a failed attempt is printed, and the '
+        'next backend is still tried', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final clients = _Clients(
+        failures: {0: StateError('webgpu broke'), 1: StateError('cpu broke')},
+        shutdownFailures: {0: StateError('close broke')},
+      );
+      final run = await _capture(
+        () => create(
+          OnnxEngine(clientFactory: clients.call),
+          PreferredBackend.gpu,
+        ),
+      );
+      final error = run.error! as OnnxBackendInitException;
+      expect('${error.attempts.first.error}', contains('webgpu broke'));
+      expect('${error.lastAttempt.error}', contains('cpu broke'));
+      expect(run.printed.join('\n'), contains('close broke'));
+      expect(clients.created, hasLength(2));
+    });
+
+    test('a device type that throws releases the loaded model', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final client = _ThrowingDeviceClient();
+      final run = await _capture(
+        () => create(
+          OnnxEngine(clientFactory: () => client),
+          PreferredBackend.gpu,
+        ),
+      );
+      expect('${run.error}', contains('device type broke'));
+      expect(client.shutdownCalls, 1);
+    });
+
+    test('the exception lists a skipped backend too', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final clients = _Clients(
+        failures: {0: StateError('webgpu broke'), 1: StateError('cpu broke')},
+      );
+      final run = await _capture(
+        () => create(
+          OnnxEngine(clientFactory: clients.call),
+          PreferredBackend.npu,
+        ),
+      );
+      final error = run.error! as OnnxBackendInitException;
+      expect(error.attempts.map((a) => a.backend), [
+        PreferredBackend.npu,
+        PreferredBackend.gpu,
+        PreferredBackend.cpu,
+      ]);
+      expect(error.attempts.first.error, isA<UnsupportedError>());
     });
 
     test('every attempt failing throws OnnxBackendInitException naming '
@@ -397,7 +556,7 @@ void main() {
             PreferredBackend.gpu,
           ),
         );
-        final model = run.result! as InferenceModel;
+        final model = _model(run);
         expect(clients.created, hasLength(1));
         expect(model.activeBackend, PreferredBackend.cpu);
         expect(run.printed.single, contains('WARNING'));
@@ -412,7 +571,7 @@ void main() {
         final run = await _capture(
           () => create(OnnxEngine(clientFactory: clients.call), null),
         );
-        final model = run.result! as InferenceModel;
+        final model = _model(run);
         expect(clients.created.single.loadedProviders, isNull);
         expect(model.activeBackend, PreferredBackend.gpu);
         expect(run.printed, isEmpty);
@@ -439,7 +598,7 @@ void main() {
           PreferredBackend.cpu,
         ),
       );
-      final model = run.result! as InferenceModel;
+      final model = _model(run);
       expect(clients.created.single.loadedProviders, isEmpty);
       expect(model.activeBackend, PreferredBackend.cpu);
       expect(run.printed, isEmpty);
@@ -455,7 +614,7 @@ void main() {
           PreferredBackend.gpu,
         ),
       );
-      final model = run.result! as InferenceModel;
+      final model = _model(run);
       expect(model.activeBackend, isNull);
       expect(run.printed.single, contains('WARNING'));
     });
@@ -470,18 +629,50 @@ void main() {
           PreferredBackend.gpu,
         ),
       );
-      final model = run.result! as InferenceModel;
+      final model = _model(run);
       expect(plain.loadCalls, 1);
       expect(model.activeBackend, isNull);
       expect(run.printed.single, contains('WARNING'));
+    });
+
+    test('a client that cannot select providers is refused without '
+        'fallback, before loading', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final plain = _PlainClient();
+      final run = await _capture(
+        () => create(
+          OnnxEngine(clientFactory: () => plain, backendFallback: false),
+          PreferredBackend.gpu,
+        ),
+      );
+      final error = run.error! as OnnxBackendInitException;
+      expect(error.attempts.single.error, isA<UnsupportedError>());
+      expect(plain.loadCalls, 0);
+      expect(plain.shutdownCalls, 1);
+    });
+
+    test('a client that cannot select providers is released when its load '
+        'fails', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final plain = _PlainClient(loadError: StateError('plain broke'));
+      final run = await _capture(
+        () => create(OnnxEngine(clientFactory: () => plain), null),
+      );
+      expect('${run.error}', contains('plain broke'));
+      expect(plain.shutdownCalls, 1);
     });
   });
 }
 
 /// A [GenAiClient] that is not a [GenAiProviderClient]: an app's own.
 class _PlainClient implements GenAiClient {
+  _PlainClient({Object? loadError}) {
+    _inner.loadError = loadError;
+  }
+
   final _inner = FakeGenAiClient();
   int loadCalls = 0;
+  int get shutdownCalls => _inner.shutdownCalls;
 
   @override
   Future<void> load(String modelDir, {int contextWindow = 1024}) {

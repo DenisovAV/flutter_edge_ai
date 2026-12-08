@@ -25,7 +25,7 @@ class WorkerInit {
     required this.replyTo,
     required this.modelDir,
     required this.contextWindow,
-    this.providers,
+    required this.providers,
     required this.libsDir,
     required this.logLevel,
   });

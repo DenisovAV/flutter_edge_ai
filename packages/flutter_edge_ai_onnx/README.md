@@ -217,8 +217,11 @@ cost of a full prefill, with one printed warning per model.
 | `npu` | WebGPU, then CPU, with a warning | CPU, with a warning |
 
 WebGPU is built into the ONNX Runtime this package bundles for macOS arm64 and
-Android arm64; the Linux, Windows and iOS builds have no GPU execution
-provider, and no build has an NPU one. A load on a backend that fails (or
+Android arm64 (Dawn over Metal and over Vulkan). The Linux and Windows builds
+have no GPU execution provider. The iOS build has CoreML and XNNPACK, which
+this package does not use: CoreML runs none of the contrib operators an
+ORT-GenAI model is made of, and ORT-GenAI reports no device for it. No build
+has an NPU provider. A load on a backend that fails (or
 has no provider here) is tried on the next, and each step prints one
 `[flutter_edge_ai] WARNING: ONNX …` line, also in release builds. With
 `OnnxEngine(backendFallback: false)` a load makes one attempt and throws an
@@ -227,7 +230,13 @@ with no provider here is refused without loading anything.
 
 `activeBackend` is the device ORT-GenAI reports for the loaded model
 (`OgaModelGetDeviceType`): `gpu` for WebGPU, `cpu` for the CPU, `null` when
-the runtime cannot say. It is never the request echoed back.
+the runtime cannot say (with `backendFallback: false` that refuses the load).
+It is never the request echoed back. `gpu` means the WebGPU provider runs the
+model; ONNX Runtime may still place operators WebGPU lacks on the CPU.
+Clearing or replacing providers applies to the decoder's session: a
+multimodal or pipeline model whose other sessions name their own providers
+keeps those. A failed attempt's model is freed before the next attempt loads.
+On the web `backendFallback` is not applied: see below.
 
 Whether a model runs on WebGPU depends on the model. On an M5 Pro (macOS,
 WebGPU over Metal): Qwen2.5-0.5B-Instruct int4 runs on WebGPU both as a
@@ -273,15 +282,17 @@ final install = await FlutterEdgeAi.installModel(
 ```
 
 A repo that ships several EP variants (`cpu_and_mobile/…`, `cuda/…`,
-`gpu/…`) resolves by the install's `preferredBackend`: `gpu` on macOS and
-Android takes a WebGPU folder (`*webgpu*`), else a generic GPU folder
-(`gpu/…`), else the CPU one (the engine then tries that export on WebGPU);
-anything else takes a **CPU/mobile** folder. A folder built for a provider no
-build of this package bundles (CUDA, DirectML, TensorRT, CoreML, QNN,
-OpenVINO) is never picked over another, and when it is all a repo has it is
-flagged in `install.notes`, which records the chosen folder either way. Pin a
-specific folder with `OnnxHuggingFaceResolver(variant: 'cpu_and_mobile/cpu-int4-…')`
-passed to `initialize(huggingFaceResolvers: [...])`.
+`webgpu/…`) resolves to a **CPU/mobile** folder: `installModel(…)
+.fromHuggingFace(repo)` passes no backend. To install a WebGPU export, pin it
+with `OnnxHuggingFaceResolver(variant: 'webgpu/…')` passed to
+`initialize(huggingFaceResolvers: [...])`. Called with `preferredBackend: gpu`
+on macOS or Android (`FlutterEdgeAi.resolveHuggingFace(repo, preferredBackend:
+…)`), the resolver picks a `*webgpu*` folder, else a generic `gpu/…` one, else
+the CPU one. A folder built for a provider no build of this package uses
+(CUDA, DirectML, TensorRT, CoreML, QNN, OpenVINO) is never picked over
+another, and when it is all a repo has it is flagged in `install.notes`, which
+records the chosen folder either way; so is a GPU folder on a platform with no
+GPU provider.
 
 **From a local directory.** If you ship the bundle yourself (an asset, or a
 directory you pre-populate), point `fromFile` at its `genai_config.json`:

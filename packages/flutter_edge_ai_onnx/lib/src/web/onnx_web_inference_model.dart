@@ -191,12 +191,14 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
         // initialize — retry on WASM (mirrors `OrtWebClient`'s
         // `['webgpu', 'wasm']` fallback intent; Transformers.js has no
         // built-in multi-backend try-list for `device`, so retry manually).
-        if (kDebugMode) {
-          edgeAiLog(
-            '[OnnxWebInferenceModel] pipeline(webgpu) failed for $repoId, '
-            'retrying on wasm: $e',
-          );
-        }
+        // Printed, not logged, so a release build says it too: the model
+        // runs on the CPU although the GPU was asked for or left to choose.
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai] WARNING: ONNX WebGPU failed to load $repoId '
+          '($e) — trying WebAssembly (CPU) instead. '
+          'InferenceModel.activeBackend names what actually ran.',
+        );
         pipe = await _loadPipeline(repoId, device: 'wasm');
         backend = PreferredBackend.cpu;
       }

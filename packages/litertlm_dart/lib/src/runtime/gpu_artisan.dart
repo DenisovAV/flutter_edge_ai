@@ -99,7 +99,7 @@ gpuArtisanPublishedLibraries = {
 /// A GPU_ARTISAN app on Windows gets the copies this package's Windows
 /// archive bundles, so `verify_tarball_manifest.sh` refuses an archive whose
 /// copies differ from these (held equal by a test). native-v0.19.1-c up to
-/// native-v0.20.1-a carry exactly these bytes.
+/// native-v0.20.1-b carry exactly these bytes.
 const gpuArtisanWindowsShaderCompiler = {
   'dxil.dll':
       '058f2f52a680c38b223a5615b7df969def21f77e577562e5099d971dede992de',

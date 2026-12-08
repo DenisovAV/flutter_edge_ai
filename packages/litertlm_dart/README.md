@@ -50,7 +50,7 @@ This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.1, our build `native-v0.20.1-a` |
+| Native | LiteRT-LM 0.20.1, our build `native-v0.20.1-b` |
 | Web | `@litert-lm/core` 0.20.0 |
 
 `dart pub add litertlm_dart` writes the same caret constraint. A later
@@ -875,13 +875,13 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   (`native-v0.20.1-a`) each switch between conversations of one engine
   copied the whole KV cache and state, and freed the live one. On Linux
   glibc keeps the freed copies, so the process grows: Qwen3.5 0.8B at 4096
-  tokens, 100 switches, +1.6 to +2.2 GB of anonymous memory, not given back
-  after the engine closes. From 0.20.1+2 (`native-v0.20.1-b`) a switch hands
-  the state over instead (+20 to +28 MB on the same run). On an earlier
-  release, start the process with `MALLOC_MMAP_THRESHOLD_=1048576` in its
-  environment (glibc reads it at startup; setting it from Dart is too late):
-  +25 MB on the same run, but the extra copy still exists during each switch
-  and a switch takes longer.
+  tokens, 100 switches between two of four conversations, +1570 to +2217 MiB
+  of anonymous memory. From 0.20.1+2 (`native-v0.20.1-b`) a switch between
+  conversations that have run hands the state over instead (+20 to +28 MiB
+  on the same run). On an earlier release, start the process with
+  `MALLOC_MMAP_THRESHOLD_=1048576` in its environment (glibc reads it at
+  startup; setting it from Dart is too late): +25 MiB on the same run, but
+  the extra copy still exists during each switch and a switch takes longer.
 - **iOS:** an app that loads an LLM declares the
   `com.apple.developer.kernel.increased-memory-limit` and
   `com.apple.developer.kernel.extended-virtual-addressing` entitlements

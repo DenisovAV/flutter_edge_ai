@@ -553,7 +553,8 @@ class GenAiFfiClient implements GenAiClient {
       if (msg.adapterError case final error?) {
         _warn(
           'unloading a LoRA adapter of the ONNX GenAI model $_modelDir '
-          'failed, so it stays loaded until the model is closed: $error',
+          'failed, so it stays loaded until a later unload succeeds or the '
+          'model is closed: $error',
         );
       }
       if (msg.error case final error?) {
@@ -2187,9 +2188,11 @@ final class _FfiAdapterOps implements AdapterOps {
   /// session's (`max_length` = the context window, whose KV cache it
   /// allocates), because a smaller one can fail for reasons of its own
   /// (Gemma 3 refuses one below its 512-token sliding window); it lives only
-  /// for the check. Only the adapter's own steps — making it active, and the
-  /// token — are a refusal; a generator that cannot be created (out of
-  /// memory for its KV cache, say) is the engine's failure, a [StateError].
+  /// for the check. Only the adapter's steps — making it active, and the
+  /// token's forward pass — are a refusal, ORT-GenAI's message kept in it (a
+  /// forward pass that fails for another reason, such as memory, is reported
+  /// the same way); a generator that cannot be created (out of memory for its
+  /// KV cache, say) is the engine's failure, a [StateError].
   @override
   void check(String name, String path) {
     final engine = _engine;

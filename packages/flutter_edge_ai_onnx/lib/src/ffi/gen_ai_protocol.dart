@@ -166,7 +166,8 @@ class ResetSessionAck {
   final String? error;
 
   /// Set, with its stack, when unloading the session's LoRA adapter threw:
-  /// the adapter stays loaded until the model closes.
+  /// the adapter stays loaded until a later unload succeeds or the model
+  /// closes.
   final String? adapterError;
 }
 

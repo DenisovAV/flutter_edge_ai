@@ -242,7 +242,8 @@ final plain = await model.openSession(); // the base, beside it
   Then the adapter is set on every generator the session creates, and stays
   the session's for its lifetime. It is unloaded when the last session using
   it is closed, so a legacy `createSession` that closes the previous session
-  with the same adapter loads and checks it again. Other sessions of the
+  with the same adapter loads and checks it again, unless another session
+  still holds it. Other sessions of the
   model may use another adapter, or none.
 - Opening a session with an adapter waits for a turn another session is
   running, as `sizeInTokens` does: the model serves one call at a time.

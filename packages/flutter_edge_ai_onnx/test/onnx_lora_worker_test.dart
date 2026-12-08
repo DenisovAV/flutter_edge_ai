@@ -340,7 +340,7 @@ void main() {
       warnings,
       contains(
         allOf(
-          contains('stays loaded until the model is closed'),
+          contains('stays loaded until a later unload succeeds'),
           contains('Adapter still in use'),
         ),
       ),

@@ -322,6 +322,42 @@ void main() {
       expect(r.notes.join(' '), contains('preferredBackend npu was asked'));
     });
 
+    test(
+      'an unlabeled folder reports no backend: its config decides',
+      () async {
+        final r = await _resolver(
+          jsonEncode([
+            {'type': 'file', 'path': 'genai_config.json'},
+            {'type': 'file', 'path': 'model.onnx'},
+          ]),
+        ).make.resolve('org/repo', platform: 'macos');
+        expect(r.runtime.preferredBackend, isNull);
+      },
+    );
+
+    test('web carries a cpu or gpu hint for the Transformers.js arm', () async {
+      for (final backend in [PreferredBackend.cpu, PreferredBackend.gpu]) {
+        final r = await _resolver(
+          '[]',
+        ).make.resolve('org/repo', platform: 'web', preferredBackend: backend);
+        expect(r.runtime.preferredBackend, backend, reason: backend.name);
+      }
+      final none = await _resolver(
+        '[]',
+      ).make.resolve('org/repo', platform: 'web');
+      expect(none.runtime.preferredBackend, isNull);
+    });
+
+    test('web says an npu hint cannot be honoured', () async {
+      final r = await _resolver('[]').make.resolve(
+        'org/repo',
+        platform: 'web',
+        preferredBackend: PreferredBackend.npu,
+      );
+      expect(r.runtime.preferredBackend, isNull);
+      expect(r.notes.join(' '), contains('preferredBackend npu was asked'));
+    });
+
     test('a folder for a provider no build uses reports no backend', () async {
       final r = await _resolver(
         jsonEncode([

@@ -48,7 +48,7 @@ import 'hf/hf_fetch_web.dart' if (dart.library.io) 'hf/hf_fetch_io.dart';
 /// The backend comes from `installModel(…).fromHuggingFace(repo,
 /// preferredBackend: …)` (core 2.9.0). The resolution reports the backend the
 /// installed folder is built for in `runtime.preferredBackend` (gpu, cpu, or
-/// none for a foreign provider's export), and a hint it could not honour —
+/// none for a foreign provider's export or an unlabeled folder), and a hint it could not honour —
 /// no provider on the host, no folder for it, a pinned [variant] — is said
 /// in the notes.
 ///
@@ -108,10 +108,22 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
     // to the repo id (see transformers_repo_id.dart); the web install path uses
     // it directly, and no directory download is attempted (there is no FS).
     if (platform == 'web') {
+      // Transformers.js picks its own files; the hint is carried as the
+      // backend to load on (cpu: WebAssembly, gpu: WebGPU first). There is no
+      // NPU on the web, which the notes say.
+      final webBackend = preferredBackend == PreferredBackend.npu
+          ? null
+          : preferredBackend;
       return ResolvedHfModel(
         file: repo.split('/').last,
         url: 'https://huggingface.co/$repo',
         fileType: ModelFileType.onnx,
+        runtime: ModelRuntimeDefaults(preferredBackend: webBackend),
+        notes: [
+          if (preferredBackend == PreferredBackend.npu)
+            'preferredBackend npu was asked, but the web arm has no NPU: '
+                'Transformers.js runs on WebGPU or WebAssembly.',
+        ],
       );
     }
 
@@ -245,14 +257,18 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
     // Base the EP note on the folder actually PICKED, not on the request: the
     // fallbacks in [_pickFolder] and an explicit `variant:` can land anywhere.
     final folderName = folder.isEmpty ? '(repo root)' : folder;
-    // The backend the installed folder is built for: a WebGPU or generic GPU
-    // export → gpu, a CPU/mobile or unlabeled one → cpu, one for a provider
-    // no build uses → none.
+    // The backend the installed folder is built for, from its label: a WebGPU
+    // or generic GPU export → gpu, a CPU/mobile one → cpu. None for an export
+    // for a provider no build uses, or an unlabeled folder (the repo root
+    // included): its genai_config.json decides, and reporting cpu would make
+    // a load on the reported backend clear the providers it names.
     final PreferredBackend? folderBackend = _looksForeignProvider(folder)
         ? null
         : _looksWebGpuOrGpu(folder)
         ? PreferredBackend.gpu
-        : PreferredBackend.cpu;
+        : _looksCpu(folder)
+        ? PreferredBackend.cpu
+        : null;
     final hintNote = _hintNote(
       preferredBackend,
       folderBackend,

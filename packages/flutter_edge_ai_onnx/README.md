@@ -305,7 +305,7 @@ final install = await FlutterEdgeAi.installModel(
 On macOS or Android the resolver then picks a `*webgpu*` folder, else a
 generic `gpu/…` one, else the CPU one. `install.runtime?.preferredBackend` is
 the backend the installed folder is built for (gpu, cpu, or null for a
-foreign provider's export). When the hint cannot be honoured (a host with no
+foreign provider's export or an unlabeled folder, whose config decides). When the hint cannot be honoured (a host with no
 GPU provider, a repo with no GPU folder, `npu`) the CPU/mobile folder is
 installed and `install.notes` says why. An explicit
 `OnnxHuggingFaceResolver(variant: …)` still pins a folder and wins over the

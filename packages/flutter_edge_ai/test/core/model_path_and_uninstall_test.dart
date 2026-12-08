@@ -45,7 +45,7 @@ import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
-    show FlutterEdgeAiMobile, MobileModelManager;
+    show FlutterEdgeAiMobile, MobileModelManager, ModelFileSystemManager;
 
 import '../support/installed_records.dart';
 
@@ -103,12 +103,23 @@ void main() {
 
   repo.ModelRepository records() => ServiceRegistry.instance.modelRepository;
 
+  /// New services whose installs take the 2.8 path, for a test of what that
+  /// path still does: copies in core's 2.8 directory, which fromFile,
+  /// bundled and adopted installs share and later releases' records name.
+  Future<void> useServicesOn28() async {
+    ServiceRegistry.debugInstallStorageV2 = false;
+    addTearDown(() => ServiceRegistry.debugInstallStorageV2 = true);
+    await useServices();
+  }
+
   File userFile(String relative) => File('${user.path}/$relative')
     ..createSync(recursive: true)
     ..writeAsBytesSync(_modelBytes);
 
+  /// Where core reads [name]'s file: its record's location (under the
+  /// install storage v2 root for a download), else core's 2.8 directory.
   Future<String> coreReadPath(String name) =>
-      ServiceRegistry.instance.fileSystemService.getReadTargetPath(name);
+      ModelFileSystemManager.getModelFilePath(name);
 
   Future<void> saveRecord(String id, ModelSource source) => records().saveModel(
     repo.ModelInfo(
@@ -201,6 +212,20 @@ void main() {
       );
       await prefs.setString('model_index', jsonEncode(['reader.bin']));
 
+      // Install storage v2 writes under its own root: the file the foreign
+      // record names is not touched, and the install goes ahead.
+      final foreign = File(path.join(storage, 'target.task'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('later release');
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromNetwork('https://a.example/m/target.task').install();
+      expect(foreign.readAsStringSync(), 'later release');
+      expect(await coreReadPath('target.task'), isNot(foreign.path));
+
+      // The 2.8 path writes its copy there: refused.
+      await useServicesOn28();
       await expectLater(
         FlutterEdgeAi.installModel(
           modelType: ModelType.gemmaIt,
@@ -684,6 +709,9 @@ void main() {
 
     test('a cached inactive model built from a record sharing the copy is '
         'closed before the copy goes', () async {
+      // Android's copy of a bundled resource, shared with a 2.8 download of
+      // its name; an install storage v2 download has a directory of its own.
+      await useServicesOn28();
       final plugin = FlutterEdgeAiPlugin.instance;
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
       addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
@@ -709,6 +737,8 @@ void main() {
 
     test('a record sharing the copy installed while the inference model '
         'closes has its cached model closed too', () async {
+      // As above: a copy two 2.8 records share.
+      await useServicesOn28();
       final plugin = FlutterEdgeAiPlugin.instance;
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
       addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
@@ -752,6 +782,95 @@ void main() {
       await uninstall;
 
       expect(recognizer.closeCalls, 1, reason: 'its copy was deleted');
+    });
+
+    test('a model installed from another source under the name while the '
+        'inference model closes is not uninstalled (Codex #941 P1)', () async {
+      final plugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      final closing = Completer<void>();
+      final release = Completer<void>();
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([
+          _Engine(
+            onClose: () {
+              if (!closing.isCompleted) closing.complete();
+              return release.future;
+            },
+          ),
+        ]);
+      addTearDown(EngineRegistry.instance.reset);
+      final copy = await downloaded('m.task');
+      await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+
+      final uninstall = FlutterEdgeAi.uninstallModel(
+        'm.task',
+      ).then<Object?>((_) => null, onError: (Object e) => e);
+      await closing.future;
+      // Meanwhile: the name installed again from another source, and made
+      // active.
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromNetwork('https://b.example/m/m.task').install();
+      release.complete();
+      final error = await uninstall;
+
+      expect(error, isA<StateError>());
+      expect(
+        '$error',
+        contains('m.task was installed again from another source'),
+      );
+      final record = (await records().loadModel('m.task'))!;
+      expect(
+        (record.source as NetworkSource).url,
+        'https://b.example/m/m.task',
+      );
+      // The new model's file is there; the old one went with the
+      // installation the new one replaced (7.5), not with this uninstall.
+      expect(File(record.v2Path!).existsSync(), isTrue);
+      expect(copy.existsSync(), isFalse);
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+        isNotNull,
+        reason: 'the new model stays active',
+      );
+    });
+
+    test('two uninstalls of one name at once both end without an '
+        'error', () async {
+      final plugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      final closing = Completer<void>();
+      final release = Completer<void>();
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([
+          _Engine(
+            onClose: () {
+              if (!closing.isCompleted) closing.complete();
+              return release.future;
+            },
+          ),
+        ]);
+      addTearDown(EngineRegistry.instance.reset);
+      final copy = await downloaded('m.task');
+      await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+
+      final first = FlutterEdgeAi.uninstallModel('m.task');
+      await closing.future;
+      final second = FlutterEdgeAi.uninstallModel('m.task');
+      release.complete();
+      await first;
+      await second;
+
+      expect(copy.existsSync(), isFalse);
+      expect(await records().isInstalled('m.task'), isFalse);
     });
 
     test('an uninstall a foreign record refuses leaves the model built from '

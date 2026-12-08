@@ -331,6 +331,17 @@ void main() {
       },
     );
 
+    test('holds says whether a completion is kept for a task id, whatever '
+        'its URL (the v2 sweep keeps that part)', () async {
+      final h = _harness([_complete()]);
+      expect(h.completions.holds('model'), isFalse, reason: 'not replayed');
+      await h.completions.reconcile();
+      expect(h.completions.holds('model'), isTrue);
+      expect(h.completions.holds('other'), isFalse);
+      h.completions.claim('model');
+      expect(h.completions.holds('model'), isFalse);
+    });
+
     test('consume drops the completion it is given', () async {
       final h = _harness([_complete()]);
       final found = await h.completions.lookUp(

@@ -1,0 +1,536 @@
+/// Install storage v2 on a native platform: the store, the root (opened on
+/// first use), the installer, the recovery and the records.
+library;
+
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show TargetPlatform, visibleForTesting;
+
+import 'package:flutter_edge_ai/src/domain/model_source.dart';
+import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
+import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/manifest_model_repository.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/replacement.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/v2_install.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/v2_recovery.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
+    show
+        excludeFromBackup,
+        hostPlatform,
+        installationDirName,
+        v2FilePath,
+        v2InstallsDir;
+import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart';
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
+import 'package:path/path.dart' as p;
+
+/// [V2Storage] over [store] and the 2.8 records in [legacy].
+final class NativeV2Storage implements V2Storage {
+  NativeV2Storage({
+    required this._store,
+    required this._legacy,
+    required this._lane,
+    required this._fetch,
+    required this._openRoot,
+    required this._replay,
+    required this._partIsHeld,
+    required this._forgetLegacy,
+    TargetPlatform? platform,
+  }) : _platform = platform ?? hostPlatform();
+
+  final TargetPlatform _platform;
+  final InstallStateStore _store;
+  final ModelRepository _legacy;
+  final LifecycleLane _lane;
+  final PartFetch _fetch;
+  final Future<String> Function() _openRoot;
+  final Future<bool> Function() _replay;
+  final Future<bool?> Function(String partPath) _partIsHeld;
+
+  /// Forgets the 2.8 record of a name, and core's copy under it (never an
+  /// app's `fromFile` file): a name is either 2.8 or install storage v2.
+  final Future<void> Function(String name) _forgetLegacy;
+
+  /// The root, once opened: a failure is not kept, the next use tries again.
+  String? _root;
+  V2Install? _installer;
+
+  /// The records core reads: every installed manifest's files, then [legacy].
+  @override
+  late final ManifestModelRepository records = ManifestModelRepository(
+    legacy: _legacy,
+    store: _store,
+    root: _rootPath,
+    forgetName: (id) => _lane.runOrJoin(() => _forgetName(id)),
+  );
+
+  Future<String> _rootPath() async => _root ??= await _openRoot();
+
+  Future<V2Install> _installerOf() async {
+    final root = await _rootPath();
+    return _installer ??= V2Install(
+      store: _store,
+      root: root,
+      lane: _lane,
+      fetch: _fetch,
+      excludeFromBackup: excludeFromBackup,
+    );
+  }
+
+  @override
+  Future<InstallationDraft?> draftFor(ModelSpec spec) async {
+    final InstallationDraft draft;
+    try {
+      draft = InstallationDraft.of(spec);
+    } on UnsupportedError {
+      return null;
+    }
+    Never refuse(String why) => throw ModelStorageException(
+      '${spec.name} was not installed: $why. Nothing was downloaded.',
+      null,
+      'install',
+    );
+    // A name its URL gave that a manifest cannot hold (on Windows, one
+    // Windows cannot hold).
+    final probe = draft.manifest(
+      sizes: {for (final f in draft.files) f.path: 0},
+      installedAt: DateTime.utc(2026),
+    );
+    if (classifyManifest(probe.installationId, probe.encode())
+        case CorruptManifest(:final reason)) {
+      refuse('a file name of it cannot be stored ($reason)');
+    }
+    for (final file in draft.files) {
+      // A name the recovery would take for a part.
+      if (file.path.endsWith('.part')) {
+        refuse(
+          '${file.path} ends in .part, which install storage keeps for '
+          'partial downloads',
+        );
+      }
+      // A later release's record of the name.
+      if (await _legacy.isUnknownRecord(file.path)) {
+        refuse(
+          '${file.path} was installed by a newer version of the app; '
+          'uninstall it there first',
+        );
+      }
+    }
+    // Windows: a path the native loaders may not open (MAX_PATH).
+    if (_platform == TargetPlatform.windows) {
+      final root = await _rootPath();
+      for (final file in draft.files) {
+        final part =
+            '${v2FilePath(root, draft.installationId, file.path, context: p.windows)}.part';
+        if (part.length >= 260) {
+          refuse(
+            'its path $part is ${part.length} characters, and Windows '
+            'opens no path of 260 or more (MAX_PATH); install it under a '
+            'shorter file name',
+          );
+        }
+      }
+    }
+    return draft;
+  }
+
+  @override
+  Future<Map<String, String>?> filesOf(ModelSpec spec) async {
+    final String installationId;
+    try {
+      installationId = InstallationDraft.of(spec).installationId;
+    } on Error catch (e) {
+      // Stays on the 2.8 path, or no install can hold it: none.
+      if (e is! UnsupportedError && e is! ArgumentError) rethrow;
+      return null;
+    }
+    return filesOfInstallation(installationId);
+  }
+
+  @override
+  Future<Map<String, String>?> filesOfInstallation(
+    String installationId,
+  ) async {
+    final stored = await ManifestStore(_store).read(installationId);
+    if (stored is! OwnManifest ||
+        stored.manifest.state != InstallationState.installed) {
+      return null;
+    }
+    final root = await _rootPath();
+    return {
+      for (final f in stored.manifest.files)
+        f.path: v2FilePath(root, installationId, f.path),
+    };
+  }
+
+  @override
+  Future<Map<String, ModelSource>?> sourcesOfInstallation(
+    String installationId,
+  ) async {
+    final stored = await ManifestStore(_store).read(installationId);
+    if (stored is! OwnManifest ||
+        stored.manifest.state != InstallationState.installed) {
+      return null;
+    }
+    return manifestSources(stored.manifest);
+  }
+
+  @override
+  Future<String?> installationOf(ModelSpec spec) async =>
+      switch (await _ownManifestOf(
+        spec,
+        ManifestStore(_store),
+        byRecords: false,
+      )) {
+        final manifest? when manifest.state == InstallationState.installed =>
+          manifest.installationId,
+        _ => null,
+      };
+
+  @override
+  Future<Map<String, int>> readyFiles(
+    InstallationDraft draft, {
+    Map<String, int> expectedSizes = const {},
+  }) async =>
+      (await _installerOf()).readyFiles(draft, expectedSizes: expectedSizes);
+
+  @override
+  Future<InstallationManifest> install(
+    InstallationDraft draft, {
+    Map<String, int> expectedSizes = const {},
+    List<ModelSpec> active = const [],
+    CancelToken? cancelToken,
+    List<void Function(int percent)?> progress = const [],
+  }) async => (await _installerOf()).install(
+    draft,
+    expectedSizes: expectedSizes,
+    active: active,
+    cancelToken: cancelToken,
+    progress: progress,
+  );
+
+  @override
+  Future<void> removeReplaced(
+    InstallationDraft draft, {
+    List<ModelSpec> Function()? active,
+  }) => _lane.run(() async {
+    final manifests = ManifestStore(_store);
+    final installed = {
+      for (final m in await manifests.readAll())
+        if (m case OwnManifest(
+          :final manifest,
+        ) when manifest.state == InstallationState.installed)
+          manifest.installationId: manifest,
+    };
+    // Gone already (a later install replaced it, or an uninstall): it
+    // replaces nothing.
+    final own = installed[draft.installationId];
+    if (own == null) return;
+    final root = await _rootPath();
+    for (final id in replacedInstallations(draft, installed.values)) {
+      // Only an earlier install is replaced: of two installs of one slot
+      // that ran at once, the later published one stays. One an install
+      // writes now publishes again. One an active model reads stays (the
+      // one made active last keeps its files): asked right before the
+      // delete, with no wait between, as an activation does not wait for
+      // this step.
+      if (!installed[id]!.installedAt.isBefore(own.installedAt) ||
+          _busy.contains(installationDirName(id)) ||
+          (active?.call() ?? const []).any((s) => _reads(s, id, root))) {
+        continue;
+      }
+      // The install is complete (decision J): a failure here is said, and
+      // the old installation stays until the next replacement or uninstall.
+      try {
+        await manifests.delete(id);
+        // A file still open (Windows) stays: the sweep at the next start
+        // deletes a directory no manifest names.
+        await _deleteBytes(Directory(v2FilePath(root, id, '')));
+      } on Object catch (e) {
+        warnInRelease(
+          'Install storage: ${installed[id]!.displayName}, replaced by '
+          '${draft.displayName}, could not be removed ($e).',
+        );
+      }
+    }
+    // A name is either 2.8 or install storage v2: the 2.8 records of the
+    // names it took go, with core's copies, as a 2.8 install replaced the
+    // file under its name. The install is complete (decision J): a failure
+    // here is said, and the record stays for its uninstall to take.
+    for (final file in draft.files) {
+      try {
+        await _forgetLegacy(file.path);
+      } on Object catch (e) {
+        warnInRelease(
+          'Install storage: the earlier record of ${file.path} could not be '
+          'removed ($e).',
+        );
+      }
+    }
+  });
+
+  @override
+  Future<void> clearFor(ModelSpec spec) => _lane.run(() async {
+    final manifests = ManifestStore(_store);
+    final names = {for (final f in spec.files) f.filename};
+    final role = installationRoleOf(spec);
+    final slot = slotOf(spec);
+    final held = [
+      for (final m in await manifests.readAll())
+        if (m case OwnManifest(
+          :final manifest,
+        ) when manifest.files.any((f) => names.contains(f.path)))
+          manifest,
+    ];
+    for (final manifest in held) {
+      if (manifest.role != role || manifestSlotOf(manifest) != slot) {
+        final name = manifest.files
+            .firstWhere((f) => names.contains(f.path))
+            .path;
+        throw StateError(
+          '$name belongs to ${manifest.displayName}; uninstall it first.',
+        );
+      }
+    }
+    for (final manifest in held) {
+      await _uninstallManifest(manifests, manifest);
+    }
+  });
+
+  @override
+  Future<Set<String>> uninstall(ModelSpec spec) => _lane.runOrJoin(() async {
+    final manifests = ManifestStore(_store);
+    final manifest = await _ownManifestOf(spec, manifests);
+    if (manifest == null) return const <String>{};
+    await _uninstallManifest(manifests, manifest);
+    return {for (final f in manifest.files) f.path};
+  });
+
+  /// In a lane step: [manifest] and its directory go. Its bytes stay while
+  /// an install of it runs (that install publishes them again). The root
+  /// is opened before the manifest goes: one that cannot open keeps it.
+  Future<void> _uninstallManifest(
+    ManifestStore manifests,
+    InstallationManifest manifest,
+  ) async {
+    final root = await _rootPath();
+    final id = manifest.installationId;
+    await manifests.delete(id);
+    if (_busy.contains(installationDirName(id))) {
+      warnInRelease(
+        'Install storage: ${manifest.displayName} was uninstalled while an '
+        'install of it runs; that install installs it again.',
+      );
+    } else {
+      await _deleteBytes(Directory(v2FilePath(root, id, '')));
+    }
+  }
+
+  /// [spec]'s own manifest: by the installation id its sources give; else
+  /// by where its files are (each a [FileSource], as a spec restored after a
+  /// restart or a `fromFile` of the paths core gave has them, or, with
+  /// [byRecords], the location of its record of that name, as for a spec
+  /// whose URL changed since): the one installation of [spec]'s role in one
+  /// of those directories that lists every file of it. Null when none is.
+  ///
+  /// [byRecords] is the uninstall's, not an activation's: a spec the 2.8
+  /// path installs (`fromFile` elsewhere, bundled) is not the installation
+  /// of its names. The root is opened only once the spec has a file path
+  /// or a record; one that cannot open is none, said in release builds.
+  Future<InstallationManifest?> _ownManifestOf(
+    ModelSpec spec,
+    ManifestStore manifests, {
+    bool byRecords = true,
+  }) async {
+    try {
+      final stored = await manifests.read(
+        InstallationDraft.of(spec).installationId,
+      );
+      if (stored is OwnManifest) return stored.manifest;
+    } on Error catch (e) {
+      // A source install storage v2 does not install from: maybe restored.
+      if (e is! UnsupportedError && e is! ArgumentError) rethrow;
+    }
+    final paths = <String>[
+      for (final file in spec.files)
+        if (file.source case FileSource(:final path))
+          path
+        else if (byRecords)
+          ?(await records.loadModel(file.filename))?.v2Path,
+    ];
+    if (paths.isEmpty) return null;
+    final String root;
+    try {
+      root = await _rootPath();
+    } on Object catch (e) {
+      warnInRelease(
+        'Install storage: the install root could not be opened ($e); files '
+        'of ${spec.name} there, if any, are not matched to their '
+        'installation this time (an activation names none, an uninstall '
+        'leaves them).',
+      );
+      return null;
+    }
+    final installs = p.join(root, v2InstallsDir);
+    final dirs = {
+      for (final path in paths)
+        if (p.isWithin(installs, path))
+          p.split(p.relative(path, from: installs)).first,
+    };
+    final role = installationRoleOf(spec);
+    final candidates = [
+      for (final stored in await manifests.readAll())
+        if (stored case OwnManifest(:final manifest)
+            when manifest.role == role &&
+                dirs.contains(installationDirName(manifest.installationId)) &&
+                spec.files.every(
+                  (f) => manifest.files.any((m) => m.path == f.filename),
+                ))
+          manifest,
+    ];
+    return candidates.length == 1 ? candidates.single : null;
+  }
+
+  /// Whether [spec] reads the installation [id] under [root]: its sources'
+  /// id, or one of its files ([FileSource]s, as a restored spec has them)
+  /// in that installation's directory. Synchronous: no wait between asking
+  /// and acting on the answer.
+  static bool _reads(ModelSpec spec, String id, String root) {
+    try {
+      if (InstallationDraft.of(spec).installationId == id) return true;
+    } on Error catch (e) {
+      if (e is! UnsupportedError && e is! ArgumentError) rethrow;
+    }
+    final dir = v2FilePath(root, id, '');
+    return spec.files.any(
+      (f) => switch (f.source) {
+        FileSource(:final path) => p.isWithin(dir, path),
+        _ => false,
+      },
+    );
+  }
+
+  /// The installations an install writes now: their bytes stay, as it
+  /// publishes them again. A part kept for reuse is not one.
+  Set<String> get _busy => _installer?.inFlightDirs ?? const <String>{};
+
+  /// In a lane step: every installed own manifest listing [name] loses that
+  /// file, its bytes there with it, and keeps every other (design 9.3 (a));
+  /// one left with no file goes, with its directory. An installation an
+  /// install writes now keeps its bytes. The manifest is written first:
+  /// bytes that cannot be deleted (Windows keeps an open file) are said in
+  /// release builds and left for the sweep at the next start.
+  Future<void> _forgetName(String name) async {
+    final manifests = ManifestStore(_store);
+    for (final stored in await manifests.readAll()) {
+      if (stored is! OwnManifest) continue;
+      final manifest = stored.manifest;
+      if (!manifest.files.any((f) => f.path == name)) continue;
+      final id = manifest.installationId;
+      final rest = [
+        for (final f in manifest.files)
+          if (f.path != name) f,
+      ];
+      final FileSystemEntity bytes;
+      if (rest.isEmpty) {
+        await manifests.delete(manifest.installationId);
+        bytes = Directory(v2FilePath(await _rootPath(), id, ''));
+      } else {
+        await manifests.put(
+          InstallationManifest(
+            installationId: manifest.installationId,
+            role: manifest.role,
+            displayName: manifest.displayName,
+            state: manifest.state,
+            rev: manifest.rev + 1,
+            identity: manifest.identity,
+            installedAt: manifest.installedAt,
+            files: rest,
+          ),
+        );
+        bytes = File(v2FilePath(await _rootPath(), id, name));
+      }
+      if (!_busy.contains(installationDirName(id))) await _deleteBytes(bytes);
+    }
+  }
+
+  static Future<void> _deleteBytes(FileSystemEntity entity) async {
+    try {
+      if (await entity.exists()) await entity.delete(recursive: true);
+    } on FileSystemException catch (e) {
+      warnInRelease(
+        'Install storage: ${entity.path} could not be deleted ($e); the next '
+        'start deletes it.',
+      );
+    }
+  }
+
+  @override
+  Future<void> dropUninstalled() => dropUninstalledInstalls(
+    store: _store,
+    root: _rootPath,
+    lane: _lane,
+    ownsRoot: _ownRoot,
+    installing: () => _installer?.installingDirs ?? const {},
+  );
+
+  @override
+  Future<void> recover() => recoverV2Installs(
+    store: _store,
+    root: _rootPath,
+    lane: _lane,
+    replay: _replay,
+    partIsHeld: _partIsHeld,
+    ownsRoot: _ownRoot,
+    installing: () => _installer?.installingDirs ?? const {},
+  );
+
+  /// The roots this process holds the lock of, kept open for its life: an
+  /// exclusive lock on `<root>/.lock` says no other running instance of the
+  /// app sweeps it. Per isolate, while a POSIX lock is per process: a second
+  /// engine in one process (unsupported, Q11) would hold it too, and closing
+  /// its own descriptor of the file would release this one's.
+  static final _locks = <String, RandomAccessFile>{};
+
+  Future<bool> _ownRoot() async {
+    final root = await _rootPath();
+    if (_locks.containsKey(root)) return true;
+    final file = await File(p.join(root, '.lock')).open(mode: FileMode.append);
+    try {
+      await file.lock(FileLock.exclusive);
+    } on FileSystemException catch (e) {
+      await file.close();
+      if (!lockHeldElsewhere(e, platform: _platform)) {
+        warnInRelease(
+          'Install storage: the lock on ${file.path} could not be taken ($e); '
+          'installs are neither checked nor swept this run.',
+        );
+      }
+      return false;
+    }
+    _locks[root] = file;
+    return true;
+  }
+}
+
+/// Whether [error], from a non-blocking lock, says another process holds
+/// the lock (Windows `ERROR_LOCK_VIOLATION`; POSIX `EAGAIN` or `EACCES`),
+/// not that locking failed (`ENOLCK` on a network home, a refusal).
+@visibleForTesting
+bool lockHeldElsewhere(
+  FileSystemException error, {
+  required TargetPlatform platform,
+}) {
+  final code = error.osError?.errorCode;
+  return switch (platform) {
+    TargetPlatform.windows => code == 33,
+    TargetPlatform.macOS || TargetPlatform.iOS => code == 35 || code == 13,
+    _ => code == 11 || code == 13,
+  };
+}

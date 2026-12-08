@@ -318,13 +318,15 @@ Future<bool> _hasRecordedSize(repo.ModelInfo record, String filePath) async {
       stamp.size == record.sizeBytes;
 }
 
-/// Where core's own copy of [record]'s file is — what an uninstall deletes —
+/// Where core's own copy of [record]'s file is — what an uninstall deletes,
+/// its file under the v2 root for a file of an installed manifest —
 /// or null when the record is not a copy core made: the app's file, a
 /// resource read in place from the iOS bundle, or any model on web. Android's
 /// copy of a bundled resource is under the resource's name, which a
 /// namespaced record id is not.
 Future<String?> coreCopyLocation(repo.ModelInfo record) async {
   if (kIsWeb) return null;
+  if (record.v2Path case final v2Path?) return v2Path;
   final fs = ServiceRegistry.instance.fileSystemService;
   return switch (record.source) {
     FileSource() => null,
@@ -431,6 +433,13 @@ Future<String?> _bundlePath(String resourceName) async {
     return null;
   }
 }
+
+/// Whether [a] and [b] are the same file: [_sameSource], or the same path
+/// the app passed with `fromFile`.
+bool sameModelSource(ModelSource a, ModelSource b) => switch ((a, b)) {
+  (FileSource(path: final x), FileSource(path: final y)) => x == y,
+  _ => _sameSource(a, b),
+};
 
 /// Whether [a] and [b] fetch the same file: a URL without its query,
 /// fragment and credentials — a refreshed signed link, or `?download=true`,
@@ -568,15 +577,11 @@ final class CopyRelease {
 Future<void> releasePendingCopies() => _inJournalLane(_releaseJournaled);
 
 /// The journal is read, worked on and written back by one operation at a
-/// time: a release that took a while would otherwise write back a journal
-/// without the copy an install recorded meanwhile, and lose it.
-Future<void> _journalLane = Future<void>.value();
-
-Future<T> _inJournalLane<T>(Future<T> Function() operation) {
-  final done = _journalLane.then((_) => operation());
-  _journalLane = done.then<void>((_) {}, onError: (Object _) {});
-  return done;
-}
+/// time, in the registry's lifecycle lane: a release that took a while would
+/// otherwise write back a journal without the copy an install recorded
+/// meanwhile, and lose it.
+Future<T> _inJournalLane<T>(Future<T> Function() operation) =>
+    ServiceRegistry.instance.lifecycleLane.runOrJoin(operation);
 
 Future<void> _releaseJournaled({
   Set<String>? names,

@@ -1,4 +1,6 @@
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
+import 'package:flutter_edge_ai/src/api/v2_route.dart';
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart';
@@ -525,32 +527,59 @@ class InferenceInstallationBuilder {
     final expected = {spec.files.first.filename: _expected};
     refuseTooLargeForWebCache(expected);
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
-    final steps = _keepingActiveModel(
-      await planInstall(spec.files),
-      activate: activate,
-    );
     final activeBefore = activeModelsOf(manager);
-    refuseReplacingActive(steps, expected, activeBefore);
     // The model's percent, held at 99 until the model is checked and active.
     final onProgress = _onProgress;
-    final release = await installPlanned(
-      steps,
-      modelType: repo.ModelType.inference,
+    final progress = [
+      if (onProgress != null) (int percent) => onProgress(percent.clamp(0, 99)),
+    ];
+    CopyRelease? release;
+    final v2Draft = await installThroughV2(
+      spec,
+      expected: expected,
+      active: activeBefore,
       cancelToken: _cancelToken,
-      progress: [
-        if (onProgress != null) (percent) => onProgress(percent.clamp(0, 99)),
-      ],
+      progress: progress,
+      beforeInstalling: (_) => _keepingActiveModelV2(spec, activate: activate),
     );
+    if (v2Draft == null &&
+        // Refused before anything changes: the clear uninstalls this model's
+        // install storage v2 installation, if any.
+        !await prepareLegacyInstall(
+          spec,
+          check: () async => refuseReplacingActive(
+            _keepingActiveModel(
+              await planInstall(spec.files),
+              activate: activate,
+            ),
+            expected,
+            activeBefore,
+          ),
+        )) {
+      final steps = await planInstall(spec.files);
+      release = await installPlanned(
+        steps,
+        modelType: repo.ModelType.inference,
+        cancelToken: _cancelToken,
+        progress: progress,
+      );
+      // A cancel that lands after the last download still stops the install
+      // before the file is checked and made active.
+      _cancelToken?.throwIfCancelled();
+      await verifyInstalledFiles(spec, expected, active: activeBefore);
+      // On the 2.8 path a cancel stops it before it is made active; a v2
+      // install is complete once published.
+      _cancelToken?.throwIfCancelled();
+    }
 
     // AUTO-SET as active inference model (even if already installed)
-    // A cancel that lands after the last download still stops the install
-    // before the file is checked and made active.
-    _cancelToken?.throwIfCancelled();
-    await verifyInstalledFiles(spec, expected, active: activeBefore);
-    _cancelToken?.throwIfCancelled();
     if (activate) {
       await activateInstalledModel(manager, spec);
-      await release.run(manager, spec);
+      await release?.run(manager, spec);
+    }
+    if (v2Draft != null) {
+      // The installations it replaces go once it is in place (7.5).
+      await removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
     }
     onProgress?.call(100);
 
@@ -586,6 +615,36 @@ class InferenceInstallationBuilder {
           step.file.filename,
     ];
     if (replaced.isEmpty) return plan;
+    throw StateError(
+      'install(activate: false) would replace ${replaced.join(', ')}, which '
+      'the active model ${active.name} reads. Use another file name, or '
+      'install(activate: true) to make it the active model.',
+    );
+  }
+
+  /// [_keepingActiveModel] for an install storage v2 install: a
+  /// [StateError] when an install of [spec] with [activate] false would make
+  /// the active model read another source's file under its name (the later
+  /// install's file answers for it). A name recorded from the same source is
+  /// the same file.
+  static Future<void> _keepingActiveModelV2(
+    InferenceModelSpec spec, {
+    required bool activate,
+  }) async {
+    if (activate) return;
+    final active =
+        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel;
+    if (active == null) return;
+    final activeNames = {for (final f in active.files) f.filename};
+    final repository = ServiceRegistry.instance.modelRepository;
+    final replaced = [
+      for (final file in spec.files)
+        if (activeNames.contains(file.filename))
+          if (await repository.loadModel(file.filename) case final record?
+              when !sameModelSource(record.source, file.source))
+            file.filename,
+    ];
+    if (replaced.isEmpty) return;
     throw StateError(
       'install(activate: false) would replace ${replaced.join(', ')}, which '
       'the active model ${active.name} reads. Use another file name, or '
@@ -728,34 +787,63 @@ class InferenceInstallationBuilder {
     final expected = directoryMemberExpectations(modelId, ordered);
     refuseTooLargeForWebCache(expected);
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
-    final steps = _keepingActiveModel(
-      await planInstall(spec.files),
-      activate: activate,
-    );
     final activeBefore = activeModelsOf(manager);
-    refuseReplacingActive(steps, expected, activeBefore);
 
     final total = spec.files.length;
     final onProgress = _onProgress;
     void report(double fraction) =>
         onProgress?.call((fraction * 100).round().clamp(0, 99));
-    final release = await installPlanned(
-      steps,
-      modelType: repo.ModelType.inference,
+    final progress = [
+      for (var i = 0; i < total; i++)
+        onProgress == null
+            ? null
+            : (int pct) => report((i + pct / 100) / total),
+    ];
+    CopyRelease? release;
+    final v2Draft = await installThroughV2(
+      spec,
+      expected: expected,
+      active: activeBefore,
       cancelToken: _cancelToken,
-      progress: [
-        for (var i = 0; i < total; i++)
-          onProgress == null ? null : (pct) => report((i + pct / 100) / total),
-      ],
-      onFileDone: (i) => report((i + 1) / total),
+      progress: progress,
+      beforeInstalling: (_) => _keepingActiveModelV2(spec, activate: activate),
     );
+    if (v2Draft == null &&
+        // Refused before anything changes: the clear uninstalls this model's
+        // install storage v2 installation, if any.
+        !await prepareLegacyInstall(
+          spec,
+          check: () async => refuseReplacingActive(
+            _keepingActiveModel(
+              await planInstall(spec.files),
+              activate: activate,
+            ),
+            expected,
+            activeBefore,
+          ),
+        )) {
+      final steps = await planInstall(spec.files);
+      release = await installPlanned(
+        steps,
+        modelType: repo.ModelType.inference,
+        cancelToken: _cancelToken,
+        progress: progress,
+        onFileDone: (i) => report((i + 1) / total),
+      );
+      _cancelToken?.throwIfCancelled();
+      await verifyInstalledFiles(spec, expected, active: activeBefore);
+      // On the 2.8 path a cancel stops it before it is made active; a v2
+      // install is complete once published.
+      _cancelToken?.throwIfCancelled();
+    }
 
-    _cancelToken?.throwIfCancelled();
-    await verifyInstalledFiles(spec, expected, active: activeBefore);
-    _cancelToken?.throwIfCancelled();
     if (activate) {
       await activateInstalledModel(manager, spec);
-      await release.run(manager, spec);
+      await release?.run(manager, spec);
+    }
+    if (v2Draft != null) {
+      // The installations it replaces go once it is in place (7.5).
+      await removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
     }
     onProgress?.call(100);
     edgeAiLog(

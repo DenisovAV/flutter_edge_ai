@@ -117,9 +117,15 @@ void refuseReplacingActive(
   }
 }
 
+/// What a size check says of [filename], of another size than expected,
+/// that it keeps because the active [model] reads it.
+String activeFileKept(String filename, ModelSpec model) =>
+    'The active model ${model.name} reads this file, so it was kept: '
+    'uninstall it first (${_uninstallCall(filename, model)}), then install '
+    'again.';
+
 /// What [refuseReplacingActive] says when an install would write [filename]
 /// over a file the active [model] reads.
-@visibleForTesting
 String activeFileRefusal(String filename, ModelSpec model) {
   final kind = _kindOf(model);
   final uninstall = _uninstallCall(filename, model);
@@ -258,12 +264,7 @@ Future<void> checkInstalledFiles(
   /// check's error.
   Future<(String, Object?)> drop(ModelFile file, String? path) async {
     if (keep[file.filename] case final model?) {
-      return (
-        'The active model ${model.name} reads this file, so it was kept: '
-            'uninstall it first (${_uninstallCall(file.filename, model)}), '
-            'then install again.',
-        null,
-      );
+      return (activeFileKept(file.filename, model), null);
     }
     try {
       await forget(file, path);

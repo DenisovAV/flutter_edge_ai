@@ -47,9 +47,12 @@ void main() {
     ServiceRegistry.reset();
     SttRegistry.instance.reset();
     EmbeddingRegistry.instance.reset();
+    // The clear runs in the registry's lane; each test initializes its own.
+    await ServiceRegistry.initialize();
     await FlutterEdgeAiPlugin.instance.modelManager.clearActiveSttIdentity();
     await FlutterEdgeAiPlugin.instance.modelManager
         .clearActiveEmbeddingIdentity();
+    ServiceRegistry.reset();
   });
 
   tearDown(() async {
@@ -64,6 +67,7 @@ void main() {
   test(
     'an installed STT model is listed under stt, not inference (#391)',
     () async {
+      await ServiceRegistry.initialize();
       await FlutterEdgeAi.initialize(sttBackends: [_FakeSttBackend()]);
 
       final modelFile = File(path.join(sourceDir.path, 'model.tflite'));
@@ -104,6 +108,7 @@ void main() {
   test(
     'an installed embedding model is listed under embedding, not inference (#391)',
     () async {
+      await ServiceRegistry.initialize();
       await FlutterEdgeAi.initialize(
         embeddingBackends: [_FakeEmbeddingBackend()],
       );

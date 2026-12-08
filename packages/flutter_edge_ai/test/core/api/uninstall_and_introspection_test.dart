@@ -61,8 +61,11 @@ void main() {
     // The default FlutterEdgeAiPlugin instance (and its model manager) is a
     // process-wide singleton that outlives each test — clear any active
     // embedder identity a previous test left behind so tests stay independent.
+    // The clear runs in the registry's lane; each test initializes its own.
+    await ServiceRegistry.initialize();
     await FlutterEdgeAiPlugin.instance.modelManager
         .clearActiveEmbeddingIdentity();
+    ServiceRegistry.reset();
   });
 
   tearDown(() async {
@@ -102,6 +105,7 @@ void main() {
     test(
       'install sets a typed active spec; getModelPath resolves both files',
       () async {
+        await ServiceRegistry.initialize();
         await FlutterEdgeAi.initialize(
           embeddingBackends: [_FakeEmbeddingBackend()],
         );
@@ -134,6 +138,7 @@ void main() {
 
     test('uninstallEmbedder uninstalls both files, keeps fromFile ones and '
         'clears the active identity', () async {
+      await ServiceRegistry.initialize();
       await FlutterEdgeAi.initialize(
         embeddingBackends: [_FakeEmbeddingBackend()],
       );
@@ -172,6 +177,7 @@ void main() {
     });
 
     test('uninstallEmbedder is a no-op when nothing is active', () async {
+      await ServiceRegistry.initialize();
       await FlutterEdgeAi.initialize(
         embeddingBackends: [_FakeEmbeddingBackend()],
       );

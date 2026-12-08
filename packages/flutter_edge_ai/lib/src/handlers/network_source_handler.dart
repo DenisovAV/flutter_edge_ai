@@ -10,6 +10,7 @@ import 'package:flutter_edge_ai/src/services/model_repository.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/network_url.dart';
 import 'package:path/path.dart' as path;
+import 'package:flutter_edge_ai/src/handlers/fetched_file.dart';
 
 /// Handles installation of models from network URLs (HTTP/HTTPS)
 ///
@@ -166,6 +167,55 @@ class NetworkSourceHandler implements SourceHandler {
     if (finished != null) {
       await completedDownloads?.consume(targetPath, finished);
     }
+  }
+
+  /// Writes [source]'s bytes to [targetPath] and records nothing: a download,
+  /// or, when [completedDownloads] holds a download of it that finished at
+  /// that path while the app was closed and the file is the size its final
+  /// response stated (#873), that file. [onProgress] gets percentages, 100
+  /// last. The caller records the file, then calls [FetchedFile.recorded].
+  ///
+  /// Throws what the download throws ([DownloadCancelledException] for a
+  /// cancel), and when the download leaves no file at [targetPath].
+  Future<FetchedFile> fetchTo(
+    NetworkSource source,
+    String targetPath, {
+    CancelToken? cancelToken,
+    void Function(int percent)? onProgress,
+  }) async {
+    final effectiveToken =
+        source.authToken ??
+        (_isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
+    final finished = await _finishedWhileClosed(
+      source.url,
+      targetPath,
+      cancelToken: cancelToken,
+    );
+    if (finished != null) {
+      onProgress?.call(100);
+    } else {
+      await for (final progress in downloadService.downloadWithProgress(
+        source.url,
+        targetPath,
+        token: effectiveToken,
+        maxRetries: maxDownloadRetries,
+        cancelToken: cancelToken,
+        foreground: source.foreground,
+      )) {
+        onProgress?.call(progress);
+      }
+    }
+    final sizeBytes = await fileSystem.getFileSize(targetPath);
+    // A download that reports success but leaves no file at targetPath means
+    // the downloader wrote elsewhere (see the background_downloader
+    // BaseDirectory note in smart_downloader.dart).
+    assertInstalledFilePresent(sizeBytes, targetPath);
+    return FetchedFile(
+      sizeBytes,
+      recorded: finished == null
+          ? null
+          : () async => completedDownloads?.consume(targetPath, finished),
+    );
   }
 
   @override

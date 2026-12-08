@@ -9,6 +9,8 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show activeFileRefusal;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart'
+    show debugWindowsPaths;
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager;
 import 'package:flutter_edge_ai/src/services/download_service.dart';
@@ -117,6 +119,27 @@ void main() {
         restarted.activeInferenceModel?.files.single.filename,
         'gemma:2b.litertlm',
       );
+    }, skip: Platform.isWindows ? 'Windows refuses the name' : false);
+
+    test('on Windows a name its URL gives that Windows cannot hold is '
+        'refused by name, nothing downloaded', () async {
+      debugWindowsPaths = true;
+      addTearDown(() => debugWindowsPaths = null);
+      await expectLater(
+        llm()
+            .fromNetwork('https://example.com/repo/gemma%3A2b.litertlm')
+            .install(),
+        throwsA(
+          isA<ModelStorageException>().having(
+            (e) => e.message,
+            'message',
+            contains('gemma:2b.litertlm'),
+          ),
+        ),
+      );
+      final restarted = MobileModelManager();
+      await restarted.initialize();
+      expect(restarted.activeInferenceModel, isNull);
     });
 
     test('keeps the source\'s extension', () {

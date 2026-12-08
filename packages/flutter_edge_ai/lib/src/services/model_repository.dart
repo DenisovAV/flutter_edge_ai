@@ -84,6 +84,10 @@ class ModelInfo {
   final ModelType type;
   final bool hasLoraWeights;
 
+  /// Where the file is under the install storage v2 root, for a file of an
+  /// installed manifest; null for a 2.8 record. Not stored with the record.
+  final String? v2Path;
+
   const ModelInfo({
     required this.id,
     required this.source,
@@ -91,6 +95,7 @@ class ModelInfo {
     required this.sizeBytes,
     required this.type,
     required this.hasLoraWeights,
+    this.v2Path,
   });
 
   Map<String, dynamic> toJson() => {
@@ -189,26 +194,35 @@ class ModelInfo {
   }
 
   static Map<String, dynamic> _sourceToJson(ModelSource source) =>
-      switch (source) {
-        NetworkSource(:final url) => {'type': 'network', 'url': url},
-        AssetSource(:final path) => {'type': 'asset', 'path': path},
-        BundledSource(:final resourceName) => {
-          'type': 'bundled',
-          'resourceName': resourceName,
-        },
-        FileSource(:final path) => {'type': 'file', 'path': path},
-      };
+      recordSourceToJson(source);
 
-  static ModelSource _sourceFromJson(Map<String, dynamic> json) {
-    final type = json['type'] as String;
-    return switch (type) {
-      'network' => ModelSource.network(json['url'] as String),
-      'asset' => ModelSource.asset(json['path'] as String),
-      'bundled' => ModelSource.bundled(json['resourceName'] as String),
-      'file' => ModelSource.file(json['path'] as String),
-      _ => throw ArgumentError('Unknown source type: $type'),
-    };
-  }
+  static ModelSource _sourceFromJson(Map<String, dynamic> json) =>
+      recordSourceFromJson(json);
+}
+
+/// [source] in the form a 2.8 install record stores it, which a v2
+/// installation manifest stores too: `{"type": "network", "url": …}`. An auth
+/// token is not stored.
+Map<String, dynamic> recordSourceToJson(ModelSource source) => switch (source) {
+  NetworkSource(:final url) => {'type': 'network', 'url': url},
+  AssetSource(:final path) => {'type': 'asset', 'path': path},
+  BundledSource(:final resourceName) => {
+    'type': 'bundled',
+    'resourceName': resourceName,
+  },
+  FileSource(:final path) => {'type': 'file', 'path': path},
+};
+
+/// The source [recordSourceToJson] wrote as [json].
+ModelSource recordSourceFromJson(Map<String, dynamic> json) {
+  final type = json['type'] as String;
+  return switch (type) {
+    'network' => ModelSource.network(json['url'] as String),
+    'asset' => ModelSource.asset(json['path'] as String),
+    'bundled' => ModelSource.bundled(json['resourceName'] as String),
+    'file' => ModelSource.file(json['path'] as String),
+    _ => throw ArgumentError('Unknown source type: $type'),
+  };
 }
 
 /// Type of model

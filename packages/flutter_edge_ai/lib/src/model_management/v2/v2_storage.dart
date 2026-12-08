@@ -1,0 +1,97 @@
+/// What a `ServiceRegistry` holds of install storage v2: web-safe, so the
+/// registry names it on every platform; only native platforms have one.
+library;
+
+import 'package:flutter_edge_ai/src/domain/model_source.dart';
+import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart';
+
+/// Install storage v2 of one registry (PR 2: native network and asset
+/// installs).
+abstract interface class V2Storage {
+  /// The records core reads: every installed manifest's files, then the 2.8
+  /// records.
+  ModelRepository get records;
+
+  /// What [spec] installs as under install storage v2, or null when it stays
+  /// on the 2.8 path: any file of it from neither the network nor an asset
+  /// (a `fromFile` or bundled one), or a built-in OS model. Throws
+  /// [ModelStorageException] for a network or asset spec it cannot hold: a
+  /// name ending in `.part`, a newer release's record of a name, and on
+  /// Windows a name Windows cannot hold or a path of 260 characters or
+  /// more.
+  Future<InstallationDraft?> draftFor(ModelSpec spec);
+
+  /// Where each file of [spec]'s own installation is (by file name), when
+  /// that installation is installed; null otherwise. Another installation
+  /// may answer for one of its names in [records].
+  Future<Map<String, String>?> filesOf(ModelSpec spec);
+
+  /// The files of [draft] an install would not transfer now, with their
+  /// sizes (`V2Install.readyFiles`), for progress; a file of another size
+  /// than [expectedSizes] gives is not ready.
+  Future<Map<String, int>> readyFiles(
+    InstallationDraft draft, {
+    Map<String, int> expectedSizes,
+  });
+
+  /// Installs [draft] (`V2Install.install`).
+  Future<InstallationManifest> install(
+    InstallationDraft draft, {
+    Map<String, int> expectedSizes,
+    List<ModelSpec> active,
+    CancelToken? cancelToken,
+    List<void Function(int percent)?> progress,
+  });
+
+  /// After [draft] is published, and made active when asked: the
+  /// installations of its role it replaces (same main file, directory or
+  /// voice type, another source, published before it) go, manifest and
+  /// files (7.5, new first), but one a model [active] gives right before
+  /// the delete reads; and so do the
+  /// 2.8 records of its names, with core's copies: a name is either 2.8 or
+  /// install storage v2. Nothing when [draft] is no longer installed. Never
+  /// throws for what it cannot remove: it says so in release builds. A lane
+  /// step.
+  Future<void> removeReplaced(
+    InstallationDraft draft, {
+    List<ModelSpec> Function()? active,
+  });
+
+  /// Before [spec] installs on the 2.8 path (`fromFile`, bundled): the
+  /// installations of its slot (role and main file, directory or voice
+  /// type) listing one of its names are uninstalled whole. Throws
+  /// [StateError], having changed nothing, when one of its names is
+  /// another model's (another role, or another slot). A lane step.
+  Future<void> clearFor(ModelSpec spec);
+
+  /// Uninstalls [spec]'s own installation, manifest and directory (its
+  /// bytes are left while an install of it runs), and no other: the names
+  /// of its files, empty when it has none. A lane step, joined from one.
+  Future<Set<String>> uninstall(ModelSpec spec);
+
+  /// The id of [spec]'s own installed installation, by its sources or its
+  /// files' paths (not by name records: a spec the 2.8 path installed has
+  /// none); null when it has none. What an active identity names.
+  Future<String?> installationOf(ModelSpec spec);
+
+  /// The files of the installed installation [installationId], each name to
+  /// its path; null when it is not installed.
+  Future<Map<String, String>?> filesOfInstallation(String installationId);
+
+  /// The source each file of the installed installation [installationId]
+  /// came from; null when it is not installed.
+  Future<Map<String, ModelSource>?> sourcesOfInstallation(
+    String installationId,
+  );
+
+  /// Decision F before the active models are restored
+  /// (`dropUninstalledInstalls`): a lane step.
+  Future<void> dropUninstalled();
+
+  /// Recovery at start (`recoverV2Installs`): its deletes are a lane step.
+  Future<void> recover();
+}

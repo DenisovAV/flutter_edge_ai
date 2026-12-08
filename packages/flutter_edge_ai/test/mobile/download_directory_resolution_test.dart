@@ -16,9 +16,48 @@
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/temp_path_provider.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('currentSchemeTaskId (#383 reclaim)', () {
+    // An install storage v2 part on Android: no_backup is not a base
+    // background_downloader knows, so the task takes the root fallback.
+    test('a task stored with the absolute directory of the root fallback is '
+        'matched to its own id, not purged as legacy', () async {
+      await useTempPathProvider();
+      const target =
+          '/data/user/0/com.example.app/no_backup/fea/i/01234567/'
+          'model.task.part';
+      final (base, directory, filename) = await Task.split(filePath: target);
+      expect(base, BaseDirectory.root, reason: 'the premise');
+      final taskId = computeTaskId(base, directory, filename);
+      final stored = resolveDownloadDirectory(base, directory, target);
+      // What the reclaim computed before: another id, so it purged the task.
+      expect(computeTaskId(base, stored, filename), isNot(taskId));
+
+      expect(await currentSchemeTaskId(base, stored, filename), taskId);
+    });
+
+    test('a task under a known base keeps its relative directory', () async {
+      expect(
+        await currentSchemeTaskId(
+          BaseDirectory.applicationSupport,
+          'flutter_gemma',
+          'model.task',
+        ),
+        computeTaskId(
+          BaseDirectory.applicationSupport,
+          'flutter_gemma',
+          'model.task',
+        ),
+      );
+    });
+  });
+
   group('resolveDownloadDirectory', () {
     test('root-fallback keeps the ABSOLUTE target directory, not the '
         'drive-stripped split directory (Windows %LOCALAPPDATA%)', () {

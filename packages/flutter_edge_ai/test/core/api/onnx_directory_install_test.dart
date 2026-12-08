@@ -25,6 +25,7 @@ import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show DirectoryBundleFile, InferenceModelSpec;
+import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/registry/hugging_face_resolver.dart';
 import 'package:flutter_edge_ai/src/registry/hugging_face_resolver_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
@@ -35,6 +36,7 @@ import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show FlutterEdgeAiMobile, MobileModelManager;
 
 import '../../support/installed_records.dart';
+import '../../support/v2_test_root.dart';
 
 const _modelId = 'org__repo__cpu';
 const _dirModel = ResolvedHfModel(
@@ -104,12 +106,12 @@ void main() {
       fileType: ModelFileType.onnx,
     ).fromHuggingFace('org/repo').install();
 
-    // Each file landed under <modelId>/ with its BARE leaf name.
-    final dir = await storageDir();
+    // Each file landed under <modelId>/ with its BARE leaf name, in its
+    // installation's directory.
     for (final name in ['genai_config.json', 'model.onnx', 'tokenizer.json']) {
       expect(
-        File(p.join(dir, _modelId, name)).existsSync(),
-        isTrue,
+        await installedV2Path('$_modelId/$name'),
+        isNotNull,
         reason: '$name must be inside the $_modelId subdir with its bare name',
       );
     }
@@ -201,12 +203,12 @@ void main() {
         ),
       );
       expect(FlutterEdgeAi.activeModelSpec, isNull);
-      final dir = await storageDir();
-      expect(File(p.join(dir, _modelId, 'model.onnx')).existsSync(), isFalse);
-      expect(
-        File(p.join(dir, _modelId, 'genai_config.json')).existsSync(),
-        isTrue,
-      );
+      // Install storage v2 deletes what the failed attempt wrote: the
+      // members that passed too (design 7.2's rollback), and publishes
+      // nothing.
+      expect(await installedV2Path('$_modelId/model.onnx'), isNull);
+      expect(await installedV2Path('$_modelId/genai_config.json'), isNull);
+      expect(await FlutterEdgeAi.listInstalledModels(), isEmpty);
     });
   });
 
@@ -270,18 +272,61 @@ void main() {
       fileType: ModelFileType.onnx,
     ).fromHuggingFace('org/repo').install();
 
-    final dir = await storageDir();
-    expect(Directory(p.join(dir, _modelId)).existsSync(), isTrue);
+    final dir = Directory((await installedV2Path(_modelId))!);
+    expect(dir.existsSync(), isTrue);
 
     final manager =
         FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;
     await manager.deleteModel(install.spec);
 
     expect(
-      Directory(p.join(dir, _modelId)).existsSync(),
+      dir.parent.existsSync(),
       isFalse,
-      reason: 'the emptied <modelId>/ subdir must be removed',
+      reason: 'the emptied installation directory must be removed',
     );
+  });
+
+  test('restore by installation: the active directory model reads its own '
+      'installation, though another of its directory (published, not yet '
+      'made active) answers its names', () async {
+    await ServiceRegistry.initialize(downloadService: download);
+    HuggingFaceResolverRegistry.instance.registerAll([
+      _ScriptedResolver(ModelFileType.onnx, _dirModel),
+    ]);
+    final install = await FlutterEdgeAi.installModel(
+      modelType: ModelType.general,
+      fileType: ModelFileType.onnx,
+    ).fromHuggingFace('org/repo').install();
+    final own = InstallationDraft.of(install.spec).dir;
+    final spec = install.spec;
+    final members = [
+      for (final f in spec.directoryFiles!)
+        DirectoryBundleFile.member(
+          modelId: _modelId,
+          bareName: f.filename.substring(_modelId.length + 1),
+          primaryName: 'genai_config.json',
+          source: ModelSource.network('https://other.example/${f.filename}'),
+        ),
+    ];
+    final other = InferenceModelSpec(
+      name: spec.name,
+      modelSource: members.first.source,
+      modelType: spec.modelType,
+      fileType: spec.fileType,
+      directoryFiles: members,
+    );
+    await ServiceRegistry.instance.v2Storage!.install(
+      InstallationDraft.of(other),
+    );
+
+    final fresh = MobileModelManager();
+    await fresh.initialize();
+    final paths = await fresh.getModelFilePaths(fresh.activeInferenceModel!);
+
+    expect(paths, isNotNull);
+    for (final path in paths!.values) {
+      expect(p.split(path), contains(own), reason: path);
+    }
   });
 
   group('uninstallModel by the model\'s name', () {
@@ -296,11 +341,11 @@ void main() {
         fileType: ModelFileType.onnx,
       ).fromHuggingFace('org/repo').install();
       expect(FlutterEdgeAi.activeModelSpec, isNotNull);
+      final dir = Directory((await installedV2Path(_modelId))!);
 
       await FlutterEdgeAi.uninstallModel(install.spec.name);
 
-      final dir = await storageDir();
-      expect(Directory(p.join(dir, _modelId)).existsSync(), isFalse);
+      expect(dir.parent.existsSync(), isFalse);
       expect(await FlutterEdgeAi.listInstalledModels(), isEmpty);
       expect(FlutterEdgeAi.activeModelSpec, isNull);
       // A cold start finds nothing to restore.
@@ -345,9 +390,7 @@ void main() {
           modelType: ModelType.general,
           fileType: ModelFileType.onnx,
         ).fromHuggingFace('org/repo').install();
-        final weights = File(
-          p.join(await storageDir(), _modelId, 'model.onnx'),
-        );
+        final weights = File((await installedV2Path('$_modelId/model.onnx'))!);
         bool? weightsAtClose;
         EngineRegistry.instance
           ..reset()
@@ -371,7 +414,108 @@ void main() {
     }
   });
 
+  test('a directory model installed again from another source while its '
+      'model closes is not uninstalled (Codex #941 P1)', () async {
+    await ServiceRegistry.initialize(downloadService: download);
+    final plugin = FlutterEdgeAiPlugin.instance;
+    FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+    addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+    await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+    HuggingFaceResolverRegistry.instance.registerAll([
+      _ScriptedResolver(ModelFileType.onnx, _dirModel),
+    ]);
+    Future<InferenceInstallation> install() => FlutterEdgeAi.installModel(
+      modelType: ModelType.general,
+      fileType: ModelFileType.onnx,
+    ).fromHuggingFace('org/repo').install();
+    final first = await install();
+    final closing = Completer<void>();
+    final release = Completer<void>();
+    EngineRegistry.instance
+      ..reset()
+      ..registerAll([
+        _Engine(
+          onClose: () {
+            if (!closing.isCompleted) closing.complete();
+            return release.future;
+          },
+        ),
+      ]);
+    addTearDown(EngineRegistry.instance.reset);
+    await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+
+    final uninstall = FlutterEdgeAi.uninstallModel(
+      first.spec.name,
+    ).then<Object?>((_) => null, onError: (Object e) => e);
+    await closing.future;
+    // Meanwhile: the same directory from another revision.
+    String moved(String url) => url.replaceFirst('/main/', '/rev2/');
+    HuggingFaceResolverRegistry.instance
+      ..reset()
+      ..registerAll([
+        _ScriptedResolver(
+          ModelFileType.onnx,
+          ResolvedHfModel(
+            file: _dirModel.file,
+            url: moved(_dirModel.url),
+            fileType: ModelFileType.onnx,
+            family: ModelType.qwen3,
+            directoryName: _modelId,
+            files: [
+              for (final f in _dirModel.files!)
+                ResolvedHfFile(name: f.name, url: moved(f.url)),
+            ],
+          ),
+        ),
+      ]);
+    await install();
+    release.complete();
+    final error = await uninstall;
+
+    expect(error, isA<StateError>());
+    expect('$error', contains('installed again from another source'));
+    final record = (await ServiceRegistry.instance.modelRepository.loadModel(
+      '$_modelId/model.onnx',
+    ))!;
+    expect(File(record.v2Path!).existsSync(), isTrue);
+    expect((record.source as NetworkSource).url, contains('/rev2/'));
+  });
+
+  test('a directory model the 2.8 path installed (an identity with no '
+      'installation) is restored from its records', () async {
+    ServiceRegistry.debugInstallStorageV2 = false;
+    addTearDown(() => ServiceRegistry.debugInstallStorageV2 = true);
+    await ServiceRegistry.initialize(downloadService: download);
+    HuggingFaceResolverRegistry.instance.registerAll([
+      _ScriptedResolver(ModelFileType.onnx, _dirModel),
+    ]);
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.general,
+      fileType: ModelFileType.onnx,
+    ).fromHuggingFace('org/repo').install();
+
+    // The upgrade: 2.9 starts with install storage v2 on, its records over
+    // the 2.8 ones.
+    ServiceRegistry.reset();
+    ServiceRegistry.debugInstallStorageV2 = true;
+    await ServiceRegistry.initialize(downloadService: download);
+    final fresh = MobileModelManager();
+    await fresh.initialize();
+    final active = fresh.activeInferenceModel as InferenceModelSpec?;
+    expect(active?.directoryFiles, hasLength(3));
+    final paths = await fresh.getModelFilePaths(active!);
+    for (final path in paths!.values) {
+      expect(p.isWithin(p.join(await storageDir(), _modelId), path), isTrue);
+    }
+  });
+
   group('uninstallModel and a member another role reads', () {
+    // Two roles' records of one file name read one file only on the 2.8
+    // path (fromFile, bundled and adopted installs); an install storage v2
+    // installation has a directory of its own, which no other reads.
+    setUp(() => ServiceRegistry.debugInstallStorageV2 = false);
+    tearDown(() => ServiceRegistry.debugInstallStorageV2 = true);
+
     // A URL's last segment is decoded: `%2F` gives the embedder a file name
     // with a slash, the name of a directory model's member.
     // Its tokenizer is outside the directory, recorded: activation is

@@ -1,5 +1,6 @@
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
+import 'package:flutter_edge_ai/src/api/v2_route.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart';
@@ -305,46 +306,83 @@ class SttInstallationBuilder {
     };
     refuseTooLargeForWebCache(expected);
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
-    final steps = await planInstall(spec.files);
     final activeBefore = activeModelsOf(manager);
-    refuseReplacingActive(steps, expected, activeBefore);
-    final progress = await startBundleProgress(
-      _onProgress,
-      steps,
-      known: {
-        for (final (i, file) in spec.files.indexed)
-          file.prefsKey: ?expectations[i].size,
-      },
-      cancelToken: _cancelToken,
-      bundle: spec.name,
-    );
+    final known = {
+      for (final (i, file) in spec.files.indexed)
+        file.prefsKey: ?expectations[i].size,
+    };
     final perFile = [_onModelProgress, _onTokenizerProgress];
+    BundleProgress? progress;
+    List<void Function(int percent)?> perFileProgress() => [
+      for (var i = 0; i < spec.files.length; i++)
+        // The bundle's progress is made once the path is known.
+        if (perFile[i] == null && _onProgress == null)
+          null
+        else
+          (int percent) {
+            perFile[i]?.call(percent);
+            progress?.report(i, percent);
+          },
+    ];
 
-    // The model, then its tokenizer, each by its own record (see
-    // install_rule.dart).
-    final release = await installPlanned(
-      steps,
-      modelType: repo.ModelType.stt,
+    CopyRelease? release;
+    final v2Draft = await installThroughV2(
+      spec,
+      expected: expected,
+      active: activeBefore,
       cancelToken: _cancelToken,
-      progress: [
-        for (var i = 0; i < spec.files.length; i++)
-          if (perFile[i] == null && progress == null)
-            null
-          else
-            (int percent) {
-              perFile[i]?.call(percent);
-              progress?.report(i, percent);
-            },
-      ],
-      onFileDone: (i) => progress?.report(i, 100),
+      beforeInstalling: (ready) async => progress = await startBundleProgressOf(
+        _onProgress,
+        spec.files,
+        ready: ready,
+        known: known,
+        cancelToken: _cancelToken,
+        bundle: spec.name,
+      ),
+      progress: perFileProgress(),
     );
+    if (v2Draft == null &&
+        // Refused before anything changes: the clear uninstalls this model's
+        // install storage v2 installation, if any.
+        !await prepareLegacyInstall(
+          spec,
+          check: () async => refuseReplacingActive(
+            await planInstall(spec.files),
+            expected,
+            activeBefore,
+          ),
+        )) {
+      final steps = await planInstall(spec.files);
+      progress = await startBundleProgress(
+        _onProgress,
+        steps,
+        known: known,
+        cancelToken: _cancelToken,
+        bundle: spec.name,
+      );
+      // The model, then its tokenizer, each by its own record (see
+      // install_rule.dart).
+      release = await installPlanned(
+        steps,
+        modelType: repo.ModelType.stt,
+        cancelToken: _cancelToken,
+        progress: perFileProgress(),
+        onFileDone: (i) => progress?.report(i, 100),
+      );
+      _cancelToken?.throwIfCancelled();
+      await verifyInstalledFiles(spec, expected, active: activeBefore);
+      // On the 2.8 path a cancel stops it before it is made active; a v2
+      // install is complete once published.
+      _cancelToken?.throwIfCancelled();
+    }
 
     // AUTO-SET as active STT model (even if already installed)
-    _cancelToken?.throwIfCancelled();
-    await verifyInstalledFiles(spec, expected, active: activeBefore);
-    _cancelToken?.throwIfCancelled();
     await activateInstalledModel(manager, spec);
-    await release.run(manager, spec);
+    await release?.run(manager, spec);
+    if (v2Draft != null) {
+      // The installations it replaces go once it is in place (7.5).
+      await removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
+    }
     progress?.complete();
 
     edgeAiLog('✅ STT model installed and set as active: ${spec.name}');

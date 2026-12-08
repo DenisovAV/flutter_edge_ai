@@ -2,7 +2,10 @@ part of '../../mobile/flutter_edge_ai_mobile.dart';
 
 /// Main unified model manager that orchestrates all model operations
 class MobileModelManager extends ModelFileManager
-    implements InstalledModelActivation, ActiveEmbeddingIdentityObserver {
+    implements
+        InstalledModelActivation,
+        ActiveEmbeddingIdentityObserver,
+        ForgetsInitialization {
   MobileModelManager({
     ActiveEmbeddingIdentityPersistence? activeEmbeddingIdentityPersistence,
   }) : _activeEmbeddingIdentityCoordinator =
@@ -26,12 +29,18 @@ class MobileModelManager extends ModelFileManager
   Future<void> initialize() => _initFuture ??= _doInit();
 
   @override
+  void forgetInitialization() => _initFuture = null;
+
+  @override
   Future<void> ensureInitialized() => initialize();
 
   Future<void> _doInit() async {
     // Copies an earlier install replaced and could not delete yet; before any
     // restore, so none of them is in use. Never throws.
     await releasePendingCopies();
+    // Decision F: an installation a backup restore brought back without its
+    // files is uninstalled before any active model is restored from it.
+    await dropUninstalledV2Installs();
     // Restoring the previously-active models is best-effort, one kind at a
     // time: a failure in one (e.g. unreadable SharedPreferences, a record
     // core cannot read back) must not abort app startup, nor cost the other
@@ -59,6 +68,50 @@ class MobileModelManager extends ModelFileManager
     // fail app startup, and it self-delays past WorkManager rescheduling before
     // reading the "no active downloads" gate.
     unawaited(reclaimOrphanedDownloadTemps());
+    // Part of the start where nothing waits for WorkManager: a lane step left
+    // running when a widget test's zone ends would hold every later one.
+    if (Platform.isAndroid) {
+      unawaited(recoverV2Installs());
+    } else {
+      await recoverV2Installs();
+    }
+  }
+
+  /// Install storage v2's decision F at start, before the restore of the
+  /// active models. Never throws: a failure is said in release builds, and
+  /// the recovery later drops what it would have.
+  @visibleForTesting
+  Future<void> dropUninstalledV2Installs() async {
+    try {
+      await ServiceRegistry.instance.v2Storage?.dropUninstalled();
+    } catch (e, st) {
+      warnInRelease(
+        'Install storage: the start check of installs failed: $e',
+        st,
+      );
+    }
+  }
+
+  /// Install storage v2's recovery at start (design 7.3), a lane step of
+  /// this registry. On Android after [delay] and not awaited by the start, as
+  /// the temp reclaim: a download WorkManager restores is not a task until
+  /// then, and the sweep keeps only the parts of known tasks. The directories of the installs that
+  /// run meanwhile are left. Never throws: a failure is logged, and the
+  /// next start tries again.
+  @visibleForTesting
+  Future<void> recoverV2Installs({
+    bool? isAndroid,
+    Duration delay = const Duration(seconds: 5),
+  }) async {
+    try {
+      if (isAndroid ?? Platform.isAndroid) await Future<void>.delayed(delay);
+      // Read after the delay: a registry reset meanwhile has a new one.
+      final v2 = ServiceRegistry.instance.v2Storage;
+      if (v2 == null) return;
+      await v2.recover();
+    } catch (e, st) {
+      warnInRelease('Install storage recovery failed: $e', st);
+    }
   }
 
   /// Deletes orphaned `background_downloader` partial temp files left in the
@@ -139,7 +192,7 @@ class MobileModelManager extends ModelFileManager
     for (final r in resumeData) {
       if (r.task.group != SmartDownloader.downloadGroup) continue;
       try {
-        final expectedId = computeTaskId(
+        final expectedId = await currentSchemeTaskId(
           r.task.baseDirectory,
           r.task.directory,
           r.task.filename,
@@ -176,6 +229,9 @@ class MobileModelManager extends ModelFileManager
             );
         }
       } catch (e) {
+        // Fail closed: a record not decided keeps its temp from the sweep
+        // (deriving the current scheme's id reads path_provider).
+        keep.add(r.tempFilepath);
         edgeAiLog('Reclaim: skipped record ${r.task.taskId} ($e) (#383)');
         continue;
       }
@@ -210,6 +266,7 @@ class MobileModelManager extends ModelFileManager
     final modelTypeName = identity?[PreferencesKeys.activeInferenceModelType];
     final fileTypeName = identity?[PreferencesKeys.activeInferenceFileType];
     final filename = identity?[PreferencesKeys.activeInferenceFilename];
+    final installationId = identity?[PreferencesKeys.activeInstallationId];
 
     if (modelTypeName == null || fileTypeName == null || filename == null) {
       return;
@@ -248,11 +305,16 @@ class MobileModelManager extends ModelFileManager
     // single-file path below) would re-derive a BARE leaf filename, missing the
     // subpath repo key, and `isModelInstalled` would be false every launch.
     if (fileType == ModelFileType.onnx && filename.contains('/')) {
-      await _restoreActiveInferenceDirectory(filename, modelType, fileType);
+      await _restoreActiveInferenceDirectory(
+        filename,
+        modelType,
+        fileType,
+        installationId,
+      );
       return;
     }
 
-    final filePath = await _installedFileLocation(filename);
+    final filePath = await _activeFileLocation(filename, installationId);
     if (filePath == null) {
       restoreNotice(
         '[ModelManager] active model restore: $filename is not installed or '
@@ -267,7 +329,7 @@ class MobileModelManager extends ModelFileManager
     final loraFilename = identity?[PreferencesKeys.activeInferenceLoraFilename];
     String? loraPath;
     if (loraFilename != null) {
-      loraPath = await _installedFileLocation(loraFilename);
+      loraPath = await _activeFileLocation(loraFilename, installationId);
       if (loraPath == null) {
         restoreNotice(
           '[ModelManager] active model restore: the LoRA of $filename '
@@ -309,14 +371,66 @@ class MobileModelManager extends ModelFileManager
     final record = await ServiceRegistry.instance.modelRepository.loadModel(
       filename,
     );
-    if (record == null) return null;
+    if (record == null) {
+      restoreNotice(
+        '[ModelManager] active model restore: $filename has no install record',
+      );
+      return null;
+    }
+    // An identity that names no installation (2.8's, or a model the 2.8 path
+    // installed) names 2.8 files: one of an install storage v2 installation
+    // is another model's.
+    if (record.v2Path != null) {
+      restoreNotice(
+        '[ModelManager] active model restore: $filename is now held by an '
+        'install storage v2 installation the active identity does not name '
+        '(or a 2.8 install of the name did not finish)',
+      );
+      return null;
+    }
     final location = await restoredFileLocation(record);
-    return location != null &&
-            await ServiceRegistry.instance.fileSystemService.fileExists(
-              location,
-            )
-        ? location
-        : null;
+    if (location == null ||
+        !await ServiceRegistry.instance.fileSystemService.fileExists(
+          location,
+        )) {
+      restoreNotice(
+        '[ModelManager] active model restore: $filename is not on disk',
+      );
+      return null;
+    }
+    return location;
+  }
+
+  /// Where the active model's file [name] is: in its installation
+  /// [installationId] when its identity names one, and only there (null when
+  /// that installation, or the file, is gone: never another model's file of
+  /// the name); else by its record ([_installedFileLocation]).
+  Future<String?> _activeFileLocation(
+    String name,
+    String? installationId,
+  ) async {
+    if (installationId == null) return _installedFileLocation(name);
+    final files = await ServiceRegistry.instance.v2Storage?.filesOfInstallation(
+      installationId,
+    );
+    if (files == null) {
+      restoreNotice(
+        '[ModelManager] active model restore: its installation '
+        '$installationId is gone (uninstalled, or its files were not '
+        'restored with the app\'s data)',
+      );
+      return null;
+    }
+    final path = files[name];
+    if (path == null ||
+        !await ServiceRegistry.instance.fileSystemService.fileExists(path)) {
+      restoreNotice(
+        '[ModelManager] active model restore: $name is missing from its '
+        'installation $installationId',
+      );
+      return null;
+    }
+    return path;
   }
 
   /// Restores a DIRECTORY (ORT-GenAI) active model from the repository records
@@ -329,45 +443,68 @@ class MobileModelManager extends ModelFileManager
     String primaryFilename,
     ModelType modelType,
     ModelFileType fileType,
+    String? installationId,
   ) async {
     final slash = primaryFilename.indexOf('/');
     final modelId = primaryFilename.substring(0, slash);
     final primaryBare = primaryFilename.substring(slash + 1);
 
-    final repository = ServiceRegistry.instance.modelRepository;
-    final members = (await repository.listInstalled())
-        .where((m) => m.id.startsWith('$modelId/'))
-        .toList();
-    if (!members.any((m) => m.id == primaryFilename)) {
+    // Its members, each with its source: from its own installation when
+    // the identity names one (never another's of the names), else from the
+    // records (2.8 files only).
+    final Map<String, ModelSource> members;
+    if (installationId != null) {
+      final sources = await ServiceRegistry.instance.v2Storage
+          ?.sourcesOfInstallation(installationId);
+      if (sources == null) {
+        restoreNotice(
+          '[ModelManager] active directory model restore: its installation '
+          '$installationId is gone — skipping',
+        );
+        return;
+      }
+      members = {
+        for (final e in sources.entries)
+          if (e.key.startsWith('$modelId/')) e.key: e.value,
+      };
+    } else {
+      final repository = ServiceRegistry.instance.modelRepository;
+      members = {
+        for (final m in await repository.listInstalled())
+          if (m.id.startsWith('$modelId/')) m.id: m.source,
+      };
+    }
+    if (!members.containsKey(primaryFilename)) {
       restoreNotice(
-        '[ModelManager] active directory model restore: no primary record '
-        '"$primaryFilename" — skipping',
+        '[ModelManager] active directory model restore: "$primaryFilename" '
+        'is not ${installationId == null ? 'recorded' : 'in its installation'} '
+        '— skipping',
       );
       return;
     }
 
     // Every member must be physically present, or the model cannot load.
-    for (final m in members) {
-      final p = await ModelFileSystemManager.getModelFilePath(m.id);
-      if (!File(p).existsSync()) {
+    for (final name in members.keys) {
+      final p = await _activeFileLocation(name, installationId);
+      if (p == null || !File(p).existsSync()) {
         restoreNotice(
-          '[ModelManager] active directory model restore: missing file $p '
-          '— skipping',
+          '[ModelManager] active directory model restore: $name cannot be '
+          'used (above) — skipping',
         );
         return;
       }
     }
 
-    DirectoryBundleFile toMember(repo.ModelInfo m) =>
+    DirectoryBundleFile toMember(MapEntry<String, ModelSource> m) =>
         DirectoryBundleFile.member(
           modelId: modelId,
-          bareName: m.id.substring(modelId.length + 1),
+          bareName: m.key.substring(modelId.length + 1),
           primaryName: primaryBare,
-          source: m.source,
+          source: m.value,
         );
     final bundle = <DirectoryBundleFile>[
-      ...members.where((m) => m.id == primaryFilename).map(toMember),
-      ...members.where((m) => m.id != primaryFilename).map(toMember),
+      ...members.entries.where((m) => m.key == primaryFilename).map(toMember),
+      ...members.entries.where((m) => m.key != primaryFilename).map(toMember),
     ];
 
     _activeInferenceModel = InferenceModelSpec(
@@ -437,6 +574,8 @@ class MobileModelManager extends ModelFileManager
     }
     final prefs = await SharedPreferences.getInstance();
     final original = await repository.loadModel(persistedFilename);
+    // A name install storage v2 holds is no 2.8 companion to migrate.
+    if (original?.v2Path != null) return;
     final current = await repository.loadModel(namespaced);
     if (current != null) {
       if (original != null &&
@@ -499,12 +638,16 @@ class MobileModelManager extends ModelFileManager
         // being there does not mean the embedder still is; its records do.
         // A record with no tokenizer file (schema v2, a container; schema v3,
         // a file its backend reads without one) has no tokenizer file to find.
-        final modelPath = await _installedFileLocation(record.modelFilename!);
+        final modelPath = await _activeFileLocation(
+          record.modelFilename!,
+          record.installationId,
+        );
         if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
         String? tokenizerPath;
         if (!record.isSelfContained) {
-          tokenizerPath = await _installedFileLocation(
+          tokenizerPath = await _activeFileLocation(
             record.tokenizerFilename!,
+            record.installationId,
           );
           if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) {
             return;
@@ -657,6 +800,7 @@ class MobileModelManager extends ModelFileManager
     final tokenizerFilename =
         identity?[PreferencesKeys.activeSttTokenizerFilename];
     final sttModelTypeName = identity?[PreferencesKeys.activeSttModelType];
+    final installationId = identity?[PreferencesKeys.activeInstallationId];
 
     if (modelFilename == null ||
         tokenizerFilename == null ||
@@ -699,8 +843,11 @@ class MobileModelManager extends ModelFileManager
         await ServiceRegistry.instance.modelRepository.isInstalled(namespaced)
         ? namespaced
         : tokenizerFilename;
-    final modelPath = await _installedFileLocation(modelFilename);
-    final tokenizerPath = await _installedFileLocation(tokenizerName);
+    final modelPath = await _activeFileLocation(modelFilename, installationId);
+    final tokenizerPath = await _activeFileLocation(
+      tokenizerName,
+      installationId,
+    );
     if (modelPath == null || tokenizerPath == null) {
       restoreNotice(
         '[ModelManager] active STT restore: $modelFilename or $tokenizerName '
@@ -733,6 +880,7 @@ class MobileModelManager extends ModelFileManager
     final identity = ActiveIdentityStore.read(prefs, ActiveIdentityKind.tts);
     final name = identity?[PreferencesKeys.activeTtsName];
     final typeName = identity?[PreferencesKeys.activeTtsModelType];
+    final installationId = identity?[PreferencesKeys.activeInstallationId];
     if (name == null || typeName == null) return;
 
     final TtsModelType ttsModelType;
@@ -753,14 +901,23 @@ class MobileModelManager extends ModelFileManager
       final String? p;
       try {
         // No record, not installed — whatever is left at its path.
-        p = switch ((await repository.loadModel(namespacedFn))?.source) {
-          null => null,
-          FileSource(:final path) => await appFileLocationNow(path),
-          BundledSource(:final resourceName) => await fs.getBundledResourcePath(
-            resourceName,
-          ),
-          _ => await fs.getReadTargetPath(namespacedFn),
-        };
+        final record = installationId == null
+            ? await repository.loadModel(namespacedFn)
+            : null;
+        p = installationId != null
+            // In its own installation, and only there.
+            ? await _activeFileLocation(namespacedFn, installationId)
+            // An identity naming no installation names 2.8 files: an install
+            // storage v2 file of the name is another model's.
+            : record?.v2Path != null
+            ? null
+            : switch (record?.source) {
+                null => null,
+                FileSource(:final path) => await appFileLocationNow(path),
+                BundledSource(:final resourceName) =>
+                  await fs.getBundledResourcePath(resourceName),
+                _ => await fs.getReadTargetPath(namespacedFn),
+              };
       } catch (e) {
         restoreNotice(
           '[ModelManager] active TTS restore: cannot resolve $namespacedFn ($e) — skipping',
@@ -1188,6 +1345,10 @@ class MobileModelManager extends ModelFileManager
       final registry = ServiceRegistry.instance;
       final repository = registry.modelRepository;
 
+      // The spec's own install storage v2 installation, and no other: one of
+      // another model naming a file of it keeps its own copy.
+      final ownV2 = await registry.v2Storage?.uninstall(spec) ?? const {};
+
       // A file another active model reads (an LLM and an embedder installed
       // from one URL share its record) stays, with its record: that model's
       // own uninstall removes it later.
@@ -1205,6 +1366,13 @@ class MobileModelManager extends ModelFileManager
       };
       var kept = false;
       for (final file in spec.files) {
+        // A name is either 2.8 or install storage v2: one v2 holds is
+        // another installation's (of another role: the spec's own went
+        // above), and stays. A 2.8 record of one of its own names (left by
+        // a process death before its install forgot it) goes with it.
+        if ((await repository.loadModel(file.filename))?.v2Path != null) {
+          continue;
+        }
         if (read.contains(file.filename)) {
           kept = true;
           continue;
@@ -1216,7 +1384,10 @@ class MobileModelManager extends ModelFileManager
       // subdirectory. Remove the now-empty subdir so it doesn't accumulate
       // (deleteModelFile only removes the individual files inside it). Not
       // when a member another active model reads was kept: it is in there.
-      if (!kept && spec is InferenceModelSpec && spec.directoryFiles != null) {
+      if (!kept &&
+          ownV2.isEmpty &&
+          spec is InferenceModelSpec &&
+          spec.directoryFiles != null) {
         final dirName = spec.directoryFiles!.first.filename.split('/').first;
         final dirPath = await ModelFileSystemManager.getModelFilePath(dirName);
         final dir = Directory(dirPath);
@@ -1396,11 +1567,16 @@ class MobileModelManager extends ModelFileManager
 
     final registry = ServiceRegistry.instance;
     final fileSystem = registry.fileSystemService;
+    // The files of the spec's own install storage v2 installation: another
+    // installed later may answer for a name.
+    final ownFiles = await registry.v2Storage?.filesOf(spec);
 
     for (final file in spec.files) {
       // Get path based on source type
       final String path;
-      if (file is DirectoryBundleFile) {
+      if (ownFiles?[file.filename] case final own?) {
+        path = own;
+      } else if (file is DirectoryBundleFile) {
         // Directory (ORT-GenAI) member: its identity is the explicit subpath
         // `<modelId>/<bareLeaf>` under the model storage dir — resolve by
         // filename regardless of the carrier source type (a restored bundle
@@ -1608,7 +1784,9 @@ class MobileModelManager extends ModelFileManager
 
   @visibleForTesting
   Future<void> setActiveEmbeddingModel(EmbeddingModelSpec spec) async {
-    final mutation = _enqueueActiveEmbeddingIdentity(spec);
+    final installationId = await ServiceRegistry.instance.v2Storage
+        ?.installationOf(spec);
+    final mutation = _enqueueActiveEmbeddingIdentity(spec, installationId);
     final committed = await mutation.committed;
     if (committed) {
       _activeEmbeddingModel = spec;
@@ -1650,8 +1828,11 @@ class MobileModelManager extends ModelFileManager
       final lora = spec.files
           .where((f) => f.prefsKey == PreferencesKeys.installedLoraFileName)
           .firstOrNull;
+      final installationId = await ServiceRegistry.instance.v2Storage
+          ?.installationOf(spec);
       final prefs = await SharedPreferences.getInstance();
       await ActiveIdentityStore.write(prefs, ActiveIdentityKind.inference, {
+        PreferencesKeys.activeInstallationId: ?installationId,
         PreferencesKeys.activeInferenceModelType: spec.modelType.name,
         PreferencesKeys.activeInferenceFileType: spec.fileType.name,
         PreferencesKeys.activeInferenceFilename: filename,
@@ -1669,8 +1850,12 @@ class MobileModelManager extends ModelFileManager
 
   ActiveEmbeddingIdentityMutation _enqueueActiveEmbeddingIdentity(
     EmbeddingModelSpec spec,
+    String? installationId,
   ) => _activeEmbeddingIdentityCoordinator.enqueueOrThrow(
-    ActiveEmbeddingIdentityRecord.fromSpec(spec),
+    ActiveEmbeddingIdentityRecord.fromSpec(
+      spec,
+      installationId: installationId,
+    ),
   );
 
   Future<void> _persistActiveSttIdentity(SttModelSpec spec) async {
@@ -1681,8 +1866,11 @@ class MobileModelManager extends ModelFileManager
       final tokenizerFile = spec.files.firstWhere(
         (f) => f.prefsKey == PreferencesKeys.sttTokenizerFile,
       );
+      final installationId = await ServiceRegistry.instance.v2Storage
+          ?.installationOf(spec);
       final prefs = await SharedPreferences.getInstance();
       await ActiveIdentityStore.write(prefs, ActiveIdentityKind.stt, {
+        PreferencesKeys.activeInstallationId: ?installationId,
         PreferencesKeys.activeSttFilename: modelFile.filename,
         PreferencesKeys.activeSttTokenizerFilename: tokenizerFile.filename,
         PreferencesKeys.activeSttModelType: spec.sttModelType.name,
@@ -1697,8 +1885,11 @@ class MobileModelManager extends ModelFileManager
 
   Future<void> _persistActiveTtsIdentity(TtsModelSpec spec) async {
     try {
+      final installationId = await ServiceRegistry.instance.v2Storage
+          ?.installationOf(spec);
       final prefs = await SharedPreferences.getInstance();
       await ActiveIdentityStore.write(prefs, ActiveIdentityKind.tts, {
+        PreferencesKeys.activeInstallationId: ?installationId,
         PreferencesKeys.activeTtsName: spec.name,
         PreferencesKeys.activeTtsModelType: spec.ttsModelType.name,
       });
@@ -1786,8 +1977,23 @@ class MobileModelManager extends ModelFileManager
     // Propagate real errors instead of laundering them into all-zero stats:
     // a scan failure must be distinguishable from "nothing installed" (0/0).
     final protectedFiles = await _getProtectedFiles();
-    return ModelFileSystemManager.getStorageInfo(
+    final stats = await ModelFileSystemManager.getStorageInfo(
       protectedFiles: protectedFiles,
+    );
+    // The files of install storage v2's installations, under its own root.
+    var files = 0;
+    var bytes = 0;
+    for (final record
+        in await ServiceRegistry.instance.modelRepository.listInstalled()) {
+      final file = record.v2Path == null ? null : File(record.v2Path!);
+      if (file == null || !await file.exists()) continue;
+      files++;
+      bytes += await file.length();
+    }
+    return StorageStats(
+      totalFiles: stats.totalFiles + files,
+      totalSizeBytes: stats.totalSizeBytes + bytes,
+      orphanedFiles: stats.orphanedFiles,
     );
   }
 

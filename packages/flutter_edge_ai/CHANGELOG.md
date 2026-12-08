@@ -13,6 +13,8 @@
 - `uninstallModel` leaves the active built-in model open when a file shares its carrier name.
 - Android: a model download that finished while the app was closed is not downloaded again (#873).
 - Activations no longer interleave with uninstalls; `dispose()` waits for one running; installs need `initialize()`.
+- Native installs go to a folder per model (outside Android/iOS backups); updates replace once active.
+- An uninstall keeps a model installed again under the same names while it closed.
 - `hostNativeLibraryCandidates` tries local prebuilts before the hook's download cache, as the hooks do.
 
 ## 2.8.0

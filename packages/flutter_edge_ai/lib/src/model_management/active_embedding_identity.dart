@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/no_active_model_error.dart';
+import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
@@ -56,9 +58,15 @@ final class ActiveEmbeddingIdentityRecord {
     this.tokenizerFilename,
     this.modelFilenameExplicit,
     this.tokenizerFilenameExplicit,
+    this.installationId,
   });
 
-  factory ActiveEmbeddingIdentityRecord.fromSpec(EmbeddingModelSpec spec) {
+  /// [installationId]: the install storage v2 installation the files are
+  /// restored from, and only from; null for a model the 2.8 path installed.
+  factory ActiveEmbeddingIdentityRecord.fromSpec(
+    EmbeddingModelSpec spec, {
+    String? installationId,
+  }) {
     final files = spec.files;
     final tokenizerSource = spec.tokenizerSource;
     if (tokenizerSource == null) {
@@ -71,6 +79,7 @@ final class ActiveEmbeddingIdentityRecord {
         modelSource: spec.modelSource.encode(),
         modelFilename: files[0].filename,
         modelFilenameExplicit: spec.modelFilename != null,
+        installationId: installationId,
       );
     }
     return ActiveEmbeddingIdentityRecord._(
@@ -83,6 +92,7 @@ final class ActiveEmbeddingIdentityRecord {
       tokenizerFilename: files[1].filename,
       modelFilenameExplicit: spec.modelFilename != null,
       tokenizerFilenameExplicit: spec.tokenizerFilename != null,
+      installationId: installationId,
     );
   }
 
@@ -105,6 +115,11 @@ final class ActiveEmbeddingIdentityRecord {
   /// Null in a self-contained (v2, v3) record.
   final bool? tokenizerFilenameExplicit;
 
+  /// The install storage v2 installation the files are restored from, and
+  /// only from (2.9); null for a model the 2.8 path installed. An optional
+  /// field of every schema, which 2.8 ignores.
+  final String? installationId;
+
   /// Whether this record names a model with no tokenizer file (schema v2 or
   /// v3).
   bool get isSelfContained =>
@@ -119,6 +134,7 @@ final class ActiveEmbeddingIdentityRecord {
       'modelSource': modelSource,
       'modelFilename': modelFilename,
       'modelFilenameExplicit': modelFilenameExplicit,
+      'installationId': ?installationId,
     } else if (active) ...{
       'name': name,
       'modelSource': modelSource,
@@ -127,6 +143,7 @@ final class ActiveEmbeddingIdentityRecord {
       'tokenizerFilename': tokenizerFilename,
       'modelFilenameExplicit': modelFilenameExplicit,
       'tokenizerFilenameExplicit': tokenizerFilenameExplicit,
+      'installationId': ?installationId,
     },
   });
 
@@ -237,6 +254,7 @@ final class ActiveEmbeddingIdentityRecord {
           tokenizerFilename: tokenizerFilename,
           modelFilenameExplicit: modelFilenameExplicit,
           tokenizerFilenameExplicit: tokenizerFilenameExplicit,
+          installationId: _installationIdOf(value),
         ),
         rejection: null,
       );
@@ -321,6 +339,7 @@ final class ActiveEmbeddingIdentityRecord {
         modelSource: modelSource,
         modelFilename: modelFilename,
         modelFilenameExplicit: modelFilenameExplicit,
+        installationId: _installationIdOf(value),
       ),
       rejection: null,
     );
@@ -514,7 +533,9 @@ final class SharedPreferencesActiveEmbeddingIdentityPersistence
   }
 }
 
-/// Serializes active-identity replacement so a slower old write cannot win.
+/// Serializes active-identity replacement so a slower old write cannot win:
+/// each write is a step of the registry's lifecycle lane, or part of the
+/// step it is enqueued from (an activation, an uninstall).
 final class ActiveEmbeddingIdentityCoordinator {
   ActiveEmbeddingIdentityCoordinator(this._persistence);
 
@@ -539,7 +560,8 @@ final class ActiveEmbeddingIdentityCoordinator {
   _sharedByPersistence = Map.identity();
 
   final ActiveEmbeddingIdentityPersistence _persistence;
-  Future<void> _writeTail = Future<void>.value();
+
+  static LifecycleLane get _lane => ServiceRegistry.instance.lifecycleLane;
   int _generation = 0;
   ActiveEmbeddingIdentityPersistenceException? _poisonedBy;
   final List<WeakReference<ActiveEmbeddingIdentityObserver>> _observers = [];
@@ -598,12 +620,11 @@ final class ActiveEmbeddingIdentityCoordinator {
   }
 
   Future<ActiveEmbeddingIdentityReadLease> readLease() async {
-    try {
-      await _writeTail;
-    } catch (_) {
-      // The structured failure is rethrown below from coordinator poison so
-      // no manager in this isolate can trust a possibly mutated cache.
-    }
+    // After every write enqueued before; from inside a step, the writes it
+    // enqueued have run as part of it. A failed write is rethrown below from
+    // coordinator poison so no manager in this isolate can trust a possibly
+    // mutated cache.
+    if (!LifecycleLane.inStep) await _lane.idle;
     if (_poisonedBy != null) _throwPoisoned();
     final generation = _generation;
     final encodedRecord = await _persistence.read();
@@ -629,13 +650,7 @@ final class ActiveEmbeddingIdentityCoordinator {
     _rejectedActiveEmbeddingIdentity = null;
     final generation = ++_generation;
     _notifyEnqueued(generation);
-    final previous = _writeTail;
-    final operation = () async {
-      try {
-        await previous;
-      } catch (_) {
-        // A failed older write must not poison later replacements.
-      }
+    final operation = _lane.runOrJoin(() async {
       if (_poisonedBy != null) _throwPoisoned();
       if (generation != _generation) return false;
       late final bool stored;
@@ -650,11 +665,7 @@ final class ActiveEmbeddingIdentityCoordinator {
       if (generation != _generation) return false;
       _notifyCommitted(record, generation);
       return true;
-    }();
-    _writeTail = operation.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
+    });
     return ActiveEmbeddingIdentityMutation(
       generation: generation,
       committed: operation,
@@ -668,3 +679,11 @@ final class ActiveEmbeddingIdentityCoordinator {
   Future<bool> replace(ActiveEmbeddingIdentityRecord record) =>
       enqueueOrThrow(record).committed;
 }
+
+/// The optional `installationId` of a decoded record: a string, or none (a
+/// record 2.8 wrote, or a model the 2.8 path installed).
+String? _installationIdOf(Map<String, dynamic> value) =>
+    switch (value['installationId']) {
+      final String id when id.isNotEmpty => id,
+      _ => null,
+    };

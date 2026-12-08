@@ -53,6 +53,18 @@ void main() {
   late _Gate deleteRecordGate;
   late _Gate closeGate;
 
+  Future<void> initServices() => ServiceRegistry.initialize(
+    downloadService: _FixtureDownloadService(_fixtureBytes),
+    fileSystemService: _GatedFileSystem(
+      PlatformFileSystemService(),
+      deleteFileGate,
+    ),
+    modelRepository: _GatedRepository(
+      SharedPreferencesModelRepository(),
+      deleteRecordGate,
+    ),
+  );
+
   setUp(() async {
     documents = await Directory.systemTemp.createTemp('fg_b125_docs_');
     appSupport = await Directory.systemTemp.createTemp('fg_b125_supp_');
@@ -67,17 +79,7 @@ void main() {
     deleteFileGate = _Gate();
     deleteRecordGate = _Gate();
     closeGate = _Gate();
-    await ServiceRegistry.initialize(
-      downloadService: _FixtureDownloadService(_fixtureBytes),
-      fileSystemService: _GatedFileSystem(
-        PlatformFileSystemService(),
-        deleteFileGate,
-      ),
-      modelRepository: _GatedRepository(
-        SharedPreferencesModelRepository(),
-        deleteRecordGate,
-      ),
-    );
+    await initServices();
     FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
     EmbeddingRegistry.instance.registerAll([_FakeEmbeddingBackend(closeGate)]);
   });
@@ -94,9 +96,9 @@ void main() {
     }
   });
 
-  Future<File> coreFile(String name) async => File(
-    await ServiceRegistry.instance.fileSystemService.getReadTargetPath(name),
-  );
+  /// Where [name]'s file is while it is installed (its record's location).
+  Future<File> coreFile(String name) async =>
+      File(await ModelFileSystemManager.getModelFilePath(name));
 
   Future<void> install(String name) => FlutterEdgeAi.installEmbedder()
       .modelFromNetwork('https://example.com/b125/$name.tflite')
@@ -110,6 +112,17 @@ void main() {
   /// test on an error.
   Future<Object?> outcome(Future<void> future) =>
       future.then<Object?>((_) => null, onError: (Object e) => e);
+
+  /// The services of the 2.8 path, for a race whose gate is the record
+  /// delete inside the uninstall's lane step: an install storage v2
+  /// uninstall is one lane step of the storage, joined from the same step
+  /// (`native_v2_storage_test`), with nothing a test can hold inside it.
+  Future<void> useServicesOn28() async {
+    ServiceRegistry.reset();
+    ServiceRegistry.debugInstallStorageV2 = false;
+    addTearDown(() => ServiceRegistry.debugInstallStorageV2 = true);
+    await initServices();
+  }
 
   test('an activation that completes while uninstallModel deletes its file '
       'does not leave the active embedder reading a file that is gone '
@@ -155,6 +168,7 @@ void main() {
 
   test('an embedder activated while uninstallEmbedder deletes the active '
       'one stays active (B125)', () async {
+    await useServicesOn28();
     await install('a');
     await install('b'); // B is active.
 
@@ -268,51 +282,107 @@ void main() {
     expect(() => embedder.dimension, returnsNormally);
   });
 
-  test('uninstallEmbedder deletes nothing when the same model was installed '
-      'again with other files while it was closing', () async {
-    await install('b'); // Active: b.tflite + b_tok.json.
-    await FlutterEdgeAi.getActiveEmbedder();
+  for (final v2 in [true, false]) {
+    test('uninstallEmbedder deletes nothing when the same model was installed '
+        'again with other files while it was closing '
+        '(${v2 ? 'install storage v2' : 'the 2.8 path'})', () async {
+      if (!v2) {
+        // fromFile, bundled and adopted installs take the 2.8 path.
+        ServiceRegistry.reset();
+        ServiceRegistry.debugInstallStorageV2 = false;
+        addTearDown(() => ServiceRegistry.debugInstallStorageV2 = true);
+        await initServices();
+      }
+      await install('b'); // Active: b.tflite + b_tok.json.
+      await FlutterEdgeAi.getActiveEmbedder();
 
-    closeGate.block('close');
-    final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
-    await closeGate.entered;
+      closeGate.block('close');
+      final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
+      await closeGate.entered;
 
-    // The same name, another tokenizer file.
-    await FlutterEdgeAi.installEmbedder()
-        .modelFromNetwork('https://example.com/b125/b.tflite')
-        .tokenizerFromNetwork(
-          'https://example.com/b125/other_tok.json',
-          filename: 'b_other_tok.json',
-        )
-        .install();
+      // The same name, another tokenizer file.
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://example.com/b125/b.tflite')
+          .tokenizerFromNetwork(
+            'https://example.com/b125/other_tok.json',
+            filename: 'b_other_tok.json',
+          )
+          .install();
 
-    closeGate.open();
-    final error = await uninstall;
+      closeGate.open();
+      final error = await uninstall;
 
-    expect(error, isA<StateError>());
-    expect(
-      '$error',
-      contains(
-        'b was installed again with other files (b.tflite, '
-        'b_other_tok.json)',
-      ),
-    );
-    expect(
-      '$error',
-      contains('stay installed: b_tok.json;'),
-      reason: 'b.tflite is read by the active model: not advised for removal',
-    );
-    expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isTrue);
-    expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isTrue);
-    expect(await FlutterEdgeAi.isModelInstalled('b_other_tok.json'), isTrue);
-    expect(FlutterEdgeAi.activeEmbedderSpec?.files.map((f) => f.filename), [
-      'b.tflite',
-      'b_other_tok.json',
-    ]);
-  });
+      expect(error, isA<StateError>());
+      expect(
+        '$error',
+        contains(
+          'b was installed again with other files (b.tflite, '
+          'b_other_tok.json)',
+        ),
+      );
+      if (v2) {
+        // Its main file's installation replaced the old one (7.5), whose
+        // tokenizer went with it: nothing of it to advise.
+        expect('$error', isNot(contains('stay installed')));
+        expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isFalse);
+      } else {
+        expect(
+          '$error',
+          contains('stay installed: b_tok.json;'),
+          reason:
+              'b.tflite is read by the active model: not advised for removal',
+        );
+        expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isTrue);
+      }
+      expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isTrue);
+      expect(await FlutterEdgeAi.isModelInstalled('b_other_tok.json'), isTrue);
+      expect(FlutterEdgeAi.activeEmbedderSpec?.files.map((f) => f.filename), [
+        'b.tflite',
+        'b_other_tok.json',
+      ]);
+    });
+  }
+
+  test(
+    'uninstallEmbedder deletes nothing when another model with the same '
+    'file names was installed while it was closing (Codex #941 P1)',
+    () async {
+      await install('b'); // Active: b.tflite + b_tok.json.
+      await FlutterEdgeAi.getActiveEmbedder();
+
+      closeGate.block('close');
+      final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
+      await closeGate.entered;
+
+      // The same file names, from other sources: a replacement.
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://example.com/other/b.tflite')
+          .tokenizerFromNetwork(
+            'https://example.com/other/b_tok.json',
+            filename: 'b_tok.json',
+          )
+          .install();
+
+      closeGate.open();
+      final error = await uninstall;
+
+      expect(error, isA<StateError>());
+      expect('$error', contains('b was installed again from other sources'));
+      expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isTrue);
+      expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isTrue);
+      expect((await coreFile('b.tflite')).existsSync(), isTrue);
+      final active = FlutterEdgeAi.activeEmbedderSpec!;
+      expect(
+        (active.files.first.source as NetworkSource).url,
+        'https://example.com/other/b.tflite',
+        reason: 'the replacement stays active',
+      );
+    },
+  );
 
   test('two uninstallEmbedder calls at once both end without an '
       'error', () async {
+    await useServicesOn28();
     await install('b');
 
     deleteRecordGate.block('b.tflite');
@@ -347,6 +417,8 @@ void main() {
       'cleared while the embedder was closing', () async {
     await install('b');
     await FlutterEdgeAi.getActiveEmbedder();
+    final file = await coreFile('b.tflite');
+    expect(file.existsSync(), isTrue);
 
     closeGate.block('close');
     final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
@@ -357,7 +429,7 @@ void main() {
     expect(await uninstall, isNull);
     expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isFalse);
     expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isFalse);
-    expect((await coreFile('b.tflite')).existsSync(), isFalse);
+    expect(file.existsSync(), isFalse);
   });
 }
 

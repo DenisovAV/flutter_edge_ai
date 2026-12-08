@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_edge_ai/src/lifecycle/zone_safe_tail.dart';
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
 import 'package:flutter_edge_ai/src/embedding/embedding_exceptions.dart'
@@ -86,7 +87,11 @@ class EmbedderCache {
   /// state that should not exist, treated as "changed" because there was nothing
   /// else honest to do with it.
   _CachedEmbedder? _cached;
-  Future<void> _lane = Future<void>.value();
+
+  /// The end of the last [serialize] call, waited for from any zone: the
+  /// cache lives in the plugin shell, which outlives `FlutterEdgeAi.dispose()`
+  /// and every widget test's zone.
+  final _lane = ZoneSafeTail();
 
   /// The close of a dropped embedder that has not finished yet. Set while any
   /// close the cache waits on is running, including one that outlived its
@@ -130,15 +135,13 @@ class EmbedderCache {
   /// for itself. Nothing in the plugin does; a backend's `describe()` that
   /// called `getActiveEmbedder` would.
   Future<T> serialize<T>(Future<T> Function() body) {
-    final previous = _lane;
     // The lane advances on a completer of its own rather than on a handler
     // attached to the returned future. Attaching one there marks the caller's
     // error as HANDLED, so a fire-and-forget `createEmbeddingModel()` that
     // failed reported nothing at all — the silence this whole change is
     // against. `gate` only ever completes with a value, so a failure belongs
     // to its own caller and still cannot reach the next one in line.
-    final gate = Completer<void>();
-    _lane = gate.future;
+    final (previous, gate) = _lane.push();
     return previous.then((_) => body()).whenComplete(gate.complete);
   }
 

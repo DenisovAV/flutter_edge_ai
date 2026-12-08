@@ -37,6 +37,24 @@ const Duration kResumeWatchdog = Duration(seconds: 90);
 String computeTaskId(BaseDirectory base, String directory, String filename) =>
     sha256.convert(utf8.encode('${base.name}|$directory|$filename')).toString();
 
+/// The id [computeTaskId] gave a task core stored as ([base], [directory],
+/// [filename]): its directory is the split one, except for the root fallback,
+/// whose task stores the ABSOLUTE directory ([resolveDownloadDirectory]),
+/// split again here. The reclaim (#383) compares a stored task with this to
+/// tell core's current tasks from legacy ones; an install storage v2 part on
+/// Android (`no_backup`) takes the root fallback.
+Future<String> currentSchemeTaskId(
+  BaseDirectory base,
+  String directory,
+  String filename,
+) async {
+  if (base != BaseDirectory.root) {
+    return computeTaskId(base, directory, filename);
+  }
+  final (b, d, f) = await Task.split(filePath: p.join(directory, filename));
+  return computeTaskId(b, d, f);
+}
+
 /// Directory to hand background_downloader so the download lands exactly at
 /// [targetPath].
 ///
@@ -56,12 +74,12 @@ String computeTaskId(BaseDirectory base, String directory, String filename) =>
 /// Non-root (recognized-base) targets keep [splitDirectory] verbatim — that
 /// value is stored on the [DownloadTask], and the reclaim path
 /// (`mobile_model_manager`) RE-derives a task id from `DownloadTask.directory`
-/// via [computeTaskId]; keeping it the relative, container-UUID-independent
-/// split value is what keeps that recompute matching. (The task's own stored
-/// `taskId` is derived from the split triple regardless of this function.) The
-/// root case's absolute directory would make that recompute diverge, but it
-/// never reaches it: the reclaim is Android-only and Android always resolves to
-/// a recognized base, so it never takes the root fallback.
+/// via [currentSchemeTaskId]; keeping it the relative, container-UUID-
+/// independent split value is what keeps that recompute matching. (The task's
+/// own stored `taskId` is derived from the split triple regardless of this
+/// function.) The root case's absolute directory is split again there: an
+/// install storage v2 part on Android is under `no_backup`, which is not a
+/// recognized base.
 ///
 /// [context] is injected only by tests so Windows path semantics can be
 /// exercised on a POSIX CI host; production uses the host [p.context] (Windows

@@ -254,6 +254,11 @@ Nothing to add: the native libraries are downloaded and bundled at build time.
 GPU on Linux needs a vendor Vulkan driver (NVIDIA, AMD or Intel) — Mesa's
 `llvmpipe` is not enough for Gemma 4.
 
+Run one copy of the app at a time on Windows and Linux. Their
+`shared_preferences` rewrites its whole file from what it read at start, so a
+second copy can erase the install records of a model the first one installed
+meanwhile, and a later start then deletes that model's files as unrecorded.
+
 ## Quick start
 
 ### Initialization

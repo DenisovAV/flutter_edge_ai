@@ -764,7 +764,7 @@ void main(List<String> args) async {
     // `stage()` sees every archive this hook registers, so it also records what
     // was READ. `output.dependencies` lists `libDir` below, but a DIRECTORY
     // entry is hashed as the sorted list of child NAMES only (`_hashDirectory`
-    // in package:native_assets_builder — verified against 0.13.0:
+    // in package:hooks_runner — verified against 1.6.4, Flutter 3.50's:
     // `recursive: false`, no content, no mtime; private, so re-check after a
     // Flutter SDK bump), so replacing a library in place leaves the hash
     // identical and the

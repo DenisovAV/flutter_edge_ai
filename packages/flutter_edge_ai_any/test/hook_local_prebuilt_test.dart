@@ -5,6 +5,9 @@
 // whether an override added later reaches the app, and an override that
 // exists without every library fails the build.
 @TestOn('vm')
+// Above the 2-minute kill in _runHook, so the kill, not the test runner's
+// default 30 s, ends a hung hook.
+@Timeout(Duration(minutes: 3))
 library;
 
 import 'dart:async';
@@ -99,6 +102,28 @@ void main() {
     for (final f in cached) {
       expect(run.dependencies, isNot(contains(f.uri)));
     }
+    expect(
+      run.stderr,
+      contains(
+        'flutter_edge_ai_any: using the local prebuilt override '
+        '${override().uri.toFilePath()} instead of the pinned release',
+      ),
+    );
+  });
+
+  test('a file where the override directory should be fails the build', () async {
+    File(override().path)
+      ..createSync(recursive: true)
+      ..writeAsStringSync('not a directory');
+    final run = await _runHook(tmp, home, packageRoot);
+    expect(run.exitCode, isNot(0));
+    expect(
+      run.stderr,
+      contains(
+        'flutter_edge_ai_any: the local prebuilt override ${override().path} is not a '
+        'directory. Remove it.',
+      ),
+    );
   });
 
   test('the hook cannot download here: with no cache and no override the '
@@ -190,6 +215,11 @@ Future<({int exitCode, List<Uri> dependencies, String stderr})> _runHook(
     await _hookScript(),
     '--config=${inputFile.path}',
   ], environment: _hookEnvironment(home));
+  // Killed when the test ends however it ends, before its files are deleted.
+  addTearDown(() async {
+    process.kill(ProcessSignal.sigkill);
+    await process.exitCode;
+  });
   final stdoutText = process.stdout.transform(utf8.decoder).join();
   final stderrText = process.stderr.transform(utf8.decoder).join();
   final exitCode = await process.exitCode.timeout(

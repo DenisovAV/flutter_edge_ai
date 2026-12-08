@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:hooks/hooks.dart';
+
 /// The in-tree prebuilt override for the bundle [dirName],
 /// `native/onnx_genai/prebuilt/<dirName>/`, whether or not it exists.
 Directory localPrebuiltCandidate(Uri packageRoot, String dirName) =>
@@ -53,30 +55,52 @@ Directory watchableAncestor(Directory dir) {
   return d;
 }
 
-/// Whether the local prebuilt override [dir] is used: `false` when it does
-/// not exist, `true` when it holds every one of [files], the libraries a
-/// build for this target takes from it.
+/// Whether the local prebuilt override [dir] is used: `false` when nothing
+/// is there, `true` when it holds every one of [files], the libraries a
+/// build for this target takes from it. The build log says so when it is
+/// used: a leftover override beats the pinned release in every build.
 ///
-/// An override that exists without all of them fails the build, naming the
-/// directory and the missing files: building from part of an override, or
-/// passing it over for the pinned release, would leave the developer testing
-/// bytes they did not mean to. A failed hook leaves no cached result, so the
-/// build fails again until the override is completed or removed.
+/// An override that exists without all of them, or a file where the
+/// directory should be, fails the build ([BuildError]), naming the path and
+/// what is wrong: building from part of an override, or passing it over for
+/// the pinned release, would leave the developer testing bytes they did not
+/// mean to. A failed hook leaves no cached result, so the build fails again
+/// until the override is completed or removed.
 bool requireCompleteOverride(
   String packageName,
   Directory dir,
   List<String> files,
 ) {
-  if (!dir.existsSync()) return false;
   final path = dir.uri.toFilePath();
+  final entity = path.substring(0, path.length - 1);
+  switch (FileSystemEntity.typeSync(entity)) {
+    case FileSystemEntityType.notFound:
+      return false;
+    case FileSystemEntityType.directory:
+      break;
+    default:
+      throw BuildError(
+        message:
+            '$packageName: the local prebuilt override $entity is not a '
+            'directory. Remove it.',
+      );
+  }
   final missing = [
     for (final name in files)
       if (!File('$path$name').existsSync()) name,
   ];
-  if (missing.isEmpty) return true;
-  throw StateError(
-    '$packageName: the local prebuilt override $path lacks '
-    '${missing.join(', ')}. Add the missing files, or remove the directory.',
+  if (missing.isNotEmpty) {
+    throw BuildError(
+      message:
+          '$packageName: the local prebuilt override $path lacks '
+          '${missing.join(', ')}. Add the missing files, or remove the '
+          'directory.',
+    );
+  }
+  stderr.writeln(
+    '$packageName: using the local prebuilt override $path instead of the '
+    'pinned release',
   );
+  return true;
 }
 // ---- local prebuilt override: end ----------------------------------------

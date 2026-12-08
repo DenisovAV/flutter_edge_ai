@@ -108,11 +108,13 @@ Future<void> activateReplacing(
   bool activate = true,
   CopyRelease? release,
 }) async {
-  var activated = false;
+  // Whether the removal got as far as running this: an error from inside
+  // it is the activation's or the removal's own, passed on unchanged.
+  var entered = false;
   Future<void> activateAndRemove() async {
+    entered = true;
     if (activate) {
       await activateInstalledModel(manager, spec);
-      activated = true;
       await release?.run(manager, spec);
     }
     if (draft != null) {
@@ -130,7 +132,7 @@ Future<void> activateReplacing(
       for (final f in replaced!.files) f.filename,
     }, activateAndRemove);
   } on Object catch (e, st) {
-    if (activated) rethrow;
+    if (entered) rethrow;
     Error.throwWithStackTrace(
       StateError(
         '${spec.name} is installed but not active: the model built from '

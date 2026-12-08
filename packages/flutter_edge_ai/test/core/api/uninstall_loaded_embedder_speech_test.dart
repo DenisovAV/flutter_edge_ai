@@ -779,6 +779,45 @@ void main() {
         await role.uninstall();
       });
 
+      test('an error from inside the replacement step (after the old model '
+          'closed) is passed on unchanged', () async {
+        const role = _Replaced.tts;
+        role.register();
+        await role.clear();
+        await role.install('https://example.com/b89');
+        await role.getActive();
+        final shell = FlutterEdgeAiPlugin.instance;
+        final removal = ttsRemovalOf(shell)!;
+        addTearDown(
+          () => attachSpeechModelCaches(
+            shell,
+            stt: sttRemovalOf(shell)!,
+            tts: removal,
+          ),
+        );
+        attachSpeechModelCaches(
+          shell,
+          stt: sttRemovalOf(shell)!,
+          tts: (names, remove) async {
+            await remove();
+            throw StateError('from the step');
+          },
+        );
+
+        await expectLater(
+          role.install('https://example.com/b89v2'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'from the step',
+            ),
+          ),
+        );
+        attachSpeechModelCaches(shell, stt: sttRemovalOf(shell)!, tts: removal);
+        await role.uninstall();
+      });
+
       for (final role in _Replaced.values) {
         test(
           '${role.name}: a replacement of the active model is made active, '
@@ -813,39 +852,48 @@ void main() {
           },
         );
 
-        test('${role.name}: a replacement of an active model the 2.8 path '
-            'installed closes the model the cache built from it', () async {
-          await useServicesOn28();
-          role.register();
-          addTearDown(EngineRegistry.instance.reset);
-          await role.clear();
-          await role.install('https://example.com/b89');
-          ServiceRegistry.debugInstallStorageV2 = true;
-          await restart();
-          role.register();
-          final manager = FlutterEdgeAiPlugin.instance.modelManager;
-          final before = role.active(manager)!;
-          expect(
-            await ServiceRegistry.instance.v2Storage!.installationOf(before),
-            isNull,
-            reason: 'installed on the 2.8 path',
-          );
-          final live = await role.getActive();
+        for (final (what, base) in [
+          ('another source', 'https://example.com/b89v2'),
+          ('the same source', 'https://example.com/b89'),
+        ])
+          test(
+            '${role.name}: a replacement from $what of an active model the '
+            '2.8 path installed closes the model the cache built from it',
+            () async {
+              await useServicesOn28();
+              role.register();
+              addTearDown(EngineRegistry.instance.reset);
+              await role.clear();
+              await role.install('https://example.com/b89');
+              ServiceRegistry.debugInstallStorageV2 = true;
+              await restart();
+              role.register();
+              final manager = FlutterEdgeAiPlugin.instance.modelManager;
+              final before = role.active(manager)!;
+              expect(
+                await ServiceRegistry.instance.v2Storage!.installationOf(
+                  before,
+                ),
+                isNull,
+                reason: 'installed on the 2.8 path',
+              );
+              final live = await role.getActive();
 
-          // No expected size: nothing refuses it (decision A refuses only
-          // under an expectation).
-          await role.install('https://example.com/b89v2');
+              // No expected size: nothing refuses it (decision A refuses only
+              // under an expectation).
+              await role.install(base);
 
-          expect(
-            role.isClosed(live),
-            isTrue,
-            reason: 'closed before its files go',
+              expect(
+                role.isClosed(live),
+                isTrue,
+                reason: 'closed before its files go',
+              );
+              expect(role.active(manager), isNot(before));
+              final next = await role.getActive();
+              expect(next, isNot(same(live)));
+              await role.uninstall();
+            },
           );
-          expect(role.active(manager), isNot(before));
-          final next = await role.getActive();
-          expect(next, isNot(same(live)));
-          await role.uninstall();
-        });
 
         test('${role.name}: a failed replacement keeps the active model active '
             'and open', () async {

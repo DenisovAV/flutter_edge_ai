@@ -21,7 +21,7 @@ import 'package:test/test.dart';
 /// must equal it: a native bump that changes the Windows archive fails here
 /// until this list is taken again from the new archive.
 const _windowsArchiveSha256 =
-    'd6f95583e02ad093adb39a28d640c6e02bbd000c456d3827bb9405f2a83810f6';
+    '8a88e636c6ccbc58a2de5661fdaa8807a137c1d8a5d9775d469984df98ec8a7c';
 
 /// `tar -tzf litertlm-windows_x86_64.tar.gz` of native-v0.20.1-b, the archive
 /// of [_windowsArchiveSha256].

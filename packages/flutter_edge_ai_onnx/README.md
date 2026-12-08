@@ -225,7 +225,9 @@ has an NPU provider. A load on a backend that fails (or
 has no provider here) is tried on the next, through core's
 `initializeWithBackendFallback`: the skipped backends and each failed
 attempt are said in `[flutter_edge_ai] WARNING: [OnnxEngine] …` lines, also
-in release builds (with `backendFallback: false` too, before the exception).
+in release builds (a failed attempt with `backendFallback: false` too, before
+the exception; a backend with no provider here is then only in the
+exception).
 A failed attempt's model is freed before the next loads, and a release that
 fails ends the fallback. When every backend fails, or with
 `OnnxEngine(backendFallback: false)` after its one attempt, the load throws

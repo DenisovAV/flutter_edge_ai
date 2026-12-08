@@ -392,7 +392,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
         attempts: [
           BackendInitAttemptFailure(
             backend: requested,
-            error: UnsupportedError('${requested.name}: $why'),
+            error: UnsupportedError(why),
             stackTrace: StackTrace.current,
           ),
         ],
@@ -431,12 +431,12 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     }
   }
 
-  /// `print`, the one channel that reaches both a release build and a
-  /// `flutter run` terminal, as `flutter_edge_ai_litertlm`'s backend notices.
   /// The tag of every line this engine prints, its own and core's fallback
   /// lines alike.
   static const _logTag = '[OnnxEngine]';
 
+  /// `print`, the one channel that reaches both a release build and a
+  /// `flutter run` terminal, as `flutter_edge_ai_litertlm`'s backend notices.
   static void _warn(String message, {bool namesBackend = true}) {
     // ignore: avoid_print
     print(

@@ -100,6 +100,10 @@ void main() {
           printed.where((l) => l.contains('WARNING: [OnnxEngine]')),
           isEmpty,
         );
+        expect(
+          printed.where((l) => l.contains('may still be resident')),
+          isEmpty,
+        );
         expect(await _answer(model), contains('Paris'));
       } finally {
         await model.close();

@@ -17,6 +17,7 @@ library;
 
 import 'dart:typed_data';
 
+import '../litert/fixed_length.dart';
 import 'audio_windower.dart';
 import 'detokenizer.dart';
 import 'text_merger.dart';
@@ -256,12 +257,8 @@ final class WindowedTranscriber {
     }
   }
 
-  Float32List _padded(Float32List samples) {
-    if (samples.length >= windowSamples) {
-      return Float32List.sublistView(samples, 0, windowSamples);
-    }
-    return Float32List(windowSamples)..setAll(0, samples);
-  }
+  Float32List _padded(Float32List samples) =>
+      FixedLength(windowSamples).pad(samples, trim: true);
 
   static List<DecodedToken> _markWarmStart(List<DecodedToken> tokens) => [
     for (final token in tokens)

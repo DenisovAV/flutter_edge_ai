@@ -1,3 +1,10 @@
+## 0.8.0-dev.20261205
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261205.1 (LiteRT-LM 0.21 nightly).
+
+## 0.7.2
+- Requires `litertlm_dart` 0.20.1+1 (`native-v0.20.1-a`) and `flutter_edge_ai_litertlm` ^1.23.1.
+- Matcha-TTS loads on the GPU; its neural G2P runs on the CPU (#923).
+
 ## 0.7.1
 - Requires `litertlm_dart` 0.20.1 (`native-v0.20.1`) and `flutter_edge_ai_litertlm` ^1.23.0.
 

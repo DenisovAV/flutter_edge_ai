@@ -2,6 +2,8 @@ library;
 
 import 'dart:typed_data';
 
+import '../litert/fixed_length.dart';
+
 Float32List encodeG2pInput(
   String word,
   Map<String, int> char2idx, {
@@ -27,11 +29,9 @@ Float32List encodeG2pInput(
       '> maxT $maxT',
     );
   }
-  final out = Float32List(maxT);
-  for (var i = 0; i < ids.length; i++) {
-    out[i] = ids[i].toDouble();
-  }
-  return out;
+  return FixedLength(
+    maxT,
+  ).pad(Float32List.fromList([for (final id in ids) id.toDouble()]));
 }
 
 String decodeG2pOutput(

@@ -37,6 +37,7 @@ import 'package:litertlm_dart/litert_bindings.dart';
 import '../model/tts_model_profile.dart';
 import '../tts/neural_g2p_decode.dart';
 import '../tts/tts_text_frontend.dart' show NeuralG2pResolver;
+import 'inflect_graph_plan.dart';
 import 'litert_graph.dart';
 import 'tts_core.dart' show nextGaussian;
 
@@ -100,15 +101,30 @@ class InflectTtsCore {
   InflectTtsCore._({
     required this._bindings,
     required this._environment,
-    required this._textEncoder,
+    this._textEncoder,
+    this._staticEncoders = const {},
     required this._decoder,
+    this._decoderLength,
+    this._maxTokenIds,
     this._g2p,
   });
 
   final LiteRtBindings _bindings;
   final LiteRtEnvironment _environment;
-  final LoadedGraph _textEncoder;
+
+  /// The encoder that takes any token count (the CPU's), or null on the GPU.
+  final LoadedGraph? _textEncoder;
+
+  /// The fixed-length encoders by token length (the GPU's), else empty.
+  final Map<int, LoadedGraph> _staticEncoders;
   final LoadedGraph _decoder;
+
+  /// The decoder's fixed length (the GPU's), or null when it takes any
+  /// number of frames.
+  final FixedLength? _decoderLength;
+
+  /// [InflectGpuGraphs.maxTokenIds] on the GPU, null on the CPU.
+  final int? _maxTokenIds;
   final _InflectG2p? _g2p;
 
   bool _disposed = false;
@@ -161,9 +177,17 @@ class InflectTtsCore {
   /// Output sample rate.
   int get sampleRate => inflectSampleRate;
 
-  /// Compiles the two Inflect graphs (text-encoder + decoder) for [backend].
-  /// Heavy — call once, from a background isolate. [artifactPaths] is
-  /// filename -> on-disk path for the bundle (from `RuntimeConfig`).
+  /// The most token ids one [synthesize] call takes: the largest
+  /// fixed-length encoder's on the GPU, null (any number) on the CPU.
+  int? get maxTokenIds => _maxTokenIds;
+
+  /// Compiles the Inflect graphs for [backend] ([planInflectGraphs]): on the
+  /// CPU the text encoder and decoder that take any length, on the GPU the
+  /// fixed-length set with the fp32 GPU options, refused when the bundle does
+  /// not have it. The neural G2P runs on the CPU either way: its graph has
+  /// INT64 ops the Metal and Adreno GPU delegates refuse. Heavy — call once,
+  /// from a background isolate. [artifactPaths] is filename -> on-disk path for the
+  /// bundle (from `RuntimeConfig`).
   static Future<InflectTtsCore> load({
     required TtsModelProfile profile,
     required Map<String, String> artifactPaths,
@@ -174,8 +198,14 @@ class InflectTtsCore {
         'InflectTtsCore: only TtsPipelineKind.inflectVits is implemented here',
       );
     }
-    final bindings = LiteRtBindings.open();
     final accelerator = acceleratorFor(backend);
+    final plan = planInflectGraphs(
+      profile,
+      artifactPaths.keys.toSet(),
+      gpu: accelerator == kLiteRtHwAcceleratorGpu,
+    );
+    final gpu = plan is InflectGpuGraphs;
+    final bindings = LiteRtBindings.open();
 
     // Track handles as they're created so a partial failure frees everything
     // already allocated (the LiteRT native heap is process-global). Mirrors
@@ -190,21 +220,56 @@ class InflectTtsCore {
       environment = envPtr.value;
       calloc.free(envPtr);
 
-      final textEncoder = loadLiteRtGraph(
-        bindings,
-        environment,
-        _artifactPath(artifactPaths, profile.textEncoderFile),
-        accelerator,
-      );
-      loaded.add(textEncoder);
+      LoadedGraph compile(String file) {
+        final graph = loadLiteRtGraph(
+          bindings,
+          environment!,
+          _artifactPath(artifactPaths, file),
+          accelerator,
+          fp32OnGpu: gpu,
+        );
+        loaded.add(graph);
+        return graph;
+      }
 
-      final decoder = loadLiteRtGraph(
-        bindings,
-        environment,
-        _artifactPath(artifactPaths, profile.decoderFile),
-        accelerator,
-      );
-      loaded.add(decoder);
+      LoadedGraph? textEncoder;
+      final staticEncoders = <int, LoadedGraph>{};
+      FixedLength? decoderLength;
+      final LoadedGraph decoder;
+      switch (plan) {
+        case InflectCpuGraphs(:final encoder, decoder: final decoderFile):
+          textEncoder = compile(encoder);
+          decoder = compile(decoderFile);
+        case InflectGpuGraphs(
+          :final encoders,
+          decoder: final decoderFile,
+          decoderLength: final length,
+        ):
+          // The profile's decoder length must emit as many samples per frame
+          // as the core counts; checked before any compile.
+          if (length.outputPerStep != _hop) {
+            throw StateError(
+              'the profile feeds $decoderFile ${length.outputPerStep} '
+              'samples per frame, the core counts $_hop',
+            );
+          }
+          // The fixed-length graphs are fed by position: their inputs must
+          // have the shapes the profile says, in this order.
+          for (final MapEntry(:key, :value) in encoders.entries) {
+            final graph = compile(value);
+            checkInputShapes(bindings, graph.compiledModel, value, [
+              [1, key],
+              [1],
+            ]);
+            staticEncoders[key] = graph;
+          }
+          decoder = compile(decoderFile);
+          checkInputShapes(bindings, decoder.compiledModel, decoderFile, [
+            [1, length.length, 128],
+            [1, length.length, 1],
+          ]);
+          decoderLength = length;
+      }
 
       // Optional neural OOV G2P — only when the bundle carries dp_g2p + its
       // meta (Matcha's shared G2P). Absent (e.g. the enc+dec-only verification
@@ -221,7 +286,7 @@ class InflectTtsCore {
           bindings,
           environment,
           _artifactPath(artifactPaths, g2pFile),
-          accelerator,
+          gpu ? kLiteRtHwAcceleratorCpu : accelerator,
         );
         loaded.add(dpG2p);
         final meta =
@@ -249,13 +314,20 @@ class InflectTtsCore {
 
       edgeAiLog(
         '[InflectTtsCore] loaded: backend=$backend, ${loaded.length} graphs '
-        'compiled (neuralG2p=${g2p != null})',
+        'compiled (${gpu ? 'fixed-length set' : 'any-length pair'}, '
+        'neuralG2p=${g2p != null}${gpu && g2p != null ? ' on the cpu' : ''})',
       );
       return InflectTtsCore._(
         bindings: bindings,
         environment: environment,
         textEncoder: textEncoder,
+        staticEncoders: staticEncoders,
         decoder: decoder,
+        decoderLength: decoderLength,
+        maxTokenIds: switch (plan) {
+          InflectGpuGraphs(:final maxTokenIds) => maxTokenIds,
+          InflectCpuGraphs() => null,
+        },
         g2p: g2p,
       );
     } catch (_) {
@@ -283,19 +355,7 @@ class InflectTtsCore {
     final ids = Int32List.fromList(phonemeIds);
 
     // 1. Text encoder — outputs in declared order: m_p, logs_p, logw.
-    final enc = runLiteRtGraph(
-      _bindings,
-      _textEncoder.compiledModel,
-      0,
-      [
-        I32Input([1, n], ids),
-      ],
-      [
-        [1, n, 128],
-        [1, n, 128],
-        [1, n, 1],
-      ],
-    );
+    final enc = _encode(ids);
     final mP = enc[0]; // [N*128]
     final logsP = enc[1]; // [N*128]
     final logw = enc[2]; // [N]
@@ -375,19 +435,7 @@ class InflectTtsCore {
     }
 
     // 4. Decoder: z_p[1,T,128] -> waveform[1, T*HOP].
-    final samples = tFrames * _hop;
-    final dec = runLiteRtGraph(
-      _bindings,
-      _decoder.compiledModel,
-      0,
-      [
-        F32Input([1, tFrames, 128], zp),
-      ],
-      [
-        [1, samples],
-      ],
-    );
-    final wav = dec[0];
+    final wav = _decode(zp, tFrames);
 
     // 5. float32 [-1,1] -> 16-bit little-endian PCM.
     final pcm = Uint8List(wav.length * 2);
@@ -419,6 +467,106 @@ class InflectTtsCore {
     return pcm;
   }
 
+  /// The text encoder's `m_p [n*128]`, `logs_p [n*128]` and `logw [n]` for
+  /// [ids]: in one run of the encoder that takes any length, or padded to the
+  /// smallest fixed length that holds them, with their count, and the padding
+  /// rows dropped.
+  List<Float32List> _encode(Int32List ids) {
+    final n = ids.length;
+    final dynamicEncoder = _textEncoder;
+    if (dynamicEncoder != null) {
+      return runLiteRtGraph(
+        _bindings,
+        dynamicEncoder.compiledModel,
+        0,
+        [
+          I32Input([1, n], ids),
+        ],
+        [
+          [1, n, 128],
+          [1, n, 128],
+          [1, n, 1],
+        ],
+      );
+    }
+    final length = inflectEncoderLength(_staticEncoders.keys, n);
+    final encoder = _staticEncoders[length]!;
+    final out = runLiteRtGraph(
+      _bindings,
+      encoder.compiledModel,
+      0,
+      [
+        I32Input([1, length], FixedLength(length).padInts(ids)),
+        I32Input([1], Int32List.fromList([n])),
+      ],
+      [
+        [1, length, 128],
+        [1, length, 128],
+        [1, length, 1],
+      ],
+    );
+    final kept = [
+      Float32List.sublistView(out[0], 0, n * 128),
+      Float32List.sublistView(out[1], 0, n * 128),
+      Float32List.sublistView(out[2], 0, n),
+    ];
+    // On the fixed-length set (the GPU's) a NaN or an infinity is the
+    // accelerator's, not the text's, and so is a duration or a scale that
+    // synthesize would clamp, truncate or turn into an infinite z_p: refused
+    // here rather than hidden in the audio. The CPU's pair keeps the old
+    // clamp-and-silence handling below.
+    for (final values in kept) {
+      encoder.checkFinite(values);
+    }
+    checkInflectEncoderOutput(
+      kept[2],
+      kept[1],
+      kept[0],
+      graph: encoder.name,
+      backend: acceleratorName(encoder.accelerator),
+      maxFramesPerPhoneme: _maxFramesPerPhoneme,
+      maxTotalFrames: _maxTotalFrames,
+    );
+    return kept;
+  }
+
+  /// The waveform `[frames * 256]` of [zp] (`[frames, 128]`): in one run of
+  /// the decoder that takes any length, or in fixed-length chunks.
+  Float32List _decode(Float32List zp, int frames) {
+    final length = _decoderLength;
+    if (length == null) {
+      return runLiteRtGraph(
+        _bindings,
+        _decoder.compiledModel,
+        0,
+        [
+          F32Input([1, frames, 128], zp),
+        ],
+        [
+          [1, frames * _hop],
+        ],
+      )[0];
+    }
+    final wav = length.runChunked(
+      zp,
+      width: 128,
+      run: (input, mask) => runLiteRtGraph(
+        _bindings,
+        _decoder.compiledModel,
+        0,
+        [
+          F32Input([1, length.length, 128], input),
+          F32Input([1, length.length, 1], mask),
+        ],
+        [
+          [1, length.length * length.outputPerStep],
+        ],
+      )[0],
+    );
+    _decoder.checkFinite(wav);
+    return wav;
+  }
+
   /// Destroys the compiled graphs' handles + the shared environment.
   /// Idempotent — a second call is a no-op.
   void dispose() {
@@ -426,7 +574,8 @@ class InflectTtsCore {
     _disposed = true;
     final g2p = _g2p;
     destroyGraphs(_bindings, [
-      _textEncoder,
+      ?_textEncoder,
+      ..._staticEncoders.values,
       _decoder,
       if (g2p != null) g2p.graph,
     ]);

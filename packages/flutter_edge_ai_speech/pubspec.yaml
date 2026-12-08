@@ -1,6 +1,6 @@
 name: flutter_edge_ai_speech
 description: "On-device speech for flutter_edge_ai: STT, TTS and voice activity detection via the LiteRT C API + dart:ffi. Opt-in Stt/TtsBackendProvider."
-version: 0.7.1
+version: 0.8.0-dev.20261205
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_speech
 topics: [speech, stt, gemma, litert, on-device]
@@ -37,17 +37,15 @@ dependencies:
   # value types (`TranscriptUpdate` and the rest).
   flutter_edge_ai: ^2.8.0
   # The LiteRT C API bindings (litert_bindings.dart) and the native bundle
-  # that carries libLiteRt / libLiteRtLm.
-  # native/v0.21.0 branch only (never published from it), as in the adapter.
+  # that carries libLiteRt / libLiteRtLm. This pre-release takes exactly the
+  # litertlm_dart 0.21.0 nightly build (LiteRT-LM 0.21 nightly), whose native
+  # archives carry the GPU fixes Matcha's decoder and the int8 speech-to-text
+  # files need (#923).
   litertlm_dart: 0.21.0-dev.20261205.1
-  # LiteRtLmNpuTarget, the core NpuTarget the speech catalog names. 1.22.0 is
-  # the first release on litertlm_dart 0.20.0; 1.21.x pin 0.19.1, which the
-  # line above excludes. (The 1.20.x releases carry a build hook of their own,
-  # which would bundle libLiteRtLm a second time.) 1.22.1 is the first that
-  # allows flutter_edge_ai 2.8.0, which the line above requires; with 1.22.0
-  # as the floor the lowest versions do not resolve. 1.23.0 is the first on
-  # litertlm_dart 0.20.1, which the line above requires.
-  flutter_edge_ai_litertlm: ^1.23.0
+  # LiteRtLmNpuTarget, the core NpuTarget the speech catalog names.
+  # 1.24.0-dev.20261205 is the adapter on the same litertlm_dart nightly, which
+  # it pins exactly, as the line above does.
+  flutter_edge_ai_litertlm: 1.24.0-dev.20261205
   ffi: ^2.1.0
   # The bundled VAD model is copied to the app's support directory for
   # LiteRT, which opens models by path, and checked against its SHA-256.

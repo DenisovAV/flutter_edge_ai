@@ -160,7 +160,7 @@ providers. The Linux, Windows and iOS builds have no GPU provider this package
 uses, and no build has an NPU one. A backend that fails, or has no provider
 here, falls back npu → gpu → cpu with a `[flutter_edge_ai] WARNING` line, also
 in release builds; `OnnxEngine(backendFallback: false)` instead makes one
-attempt and throws `OnnxBackendInitException`. `activeBackend` is the device
+attempt and throws core's `BackendInitException`. `activeBackend` is the device
 ORT-GenAI reports for the loaded model (`OgaModelGetDeviceType`), never the
 request. Whether a model runs on WebGPU depends on the model: on an M5 Pro a
 Qwen2.5-0.5B int4 export runs there, a gemma-3-270m int4 CPU export is refused

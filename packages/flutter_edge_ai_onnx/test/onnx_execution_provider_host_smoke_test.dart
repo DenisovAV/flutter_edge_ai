@@ -19,7 +19,6 @@ import 'dart:io';
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_engine.dart';
-import 'package:flutter_edge_ai_onnx/src/onnx_load_errors.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 bool _isModel(String? dir) =>
@@ -133,7 +132,11 @@ void main() {
     try {
       expect(model.activeBackend, PreferredBackend.cpu);
       expect(
-        run.printed.where((l) => l.contains('[flutter_edge_ai] WARNING: ONNX')),
+        run.printed.where(
+          (l) => l.contains(
+            '[flutter_edge_ai] WARNING: [OnnxEngine] gpu backend failed',
+          ),
+        ),
         hasLength(1),
       );
       expect(await _answer(model), contains('Paris'));
@@ -142,7 +145,7 @@ void main() {
     }
   }, skip: noFailingModel);
 
-  test('gpu with backendFallback: false: OnnxBackendInitException with '
+  test('gpu with backendFallback: false: BackendInitException with '
       'ORT-GenAI\'s reason', () async {
     await expectLater(
       _create(
@@ -151,7 +154,7 @@ void main() {
         PreferredBackend.gpu,
       ),
       throwsA(
-        isA<OnnxBackendInitException>()
+        isA<BackendInitException>()
             .having(
               (e) => e.attempts.single.backend,
               'backend',

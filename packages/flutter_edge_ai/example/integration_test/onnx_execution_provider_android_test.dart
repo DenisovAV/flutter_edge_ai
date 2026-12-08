@@ -96,7 +96,7 @@ void main() {
       );
       try {
         expect(model.activeBackend, PreferredBackend.cpu);
-        expect(printed.where((l) => l.contains('WARNING: ONNX')), isEmpty);
+        expect(printed.where((l) => l.contains('WARNING')), isEmpty);
         expect(await _answer(model), contains('Paris'));
       } finally {
         await model.close();
@@ -113,7 +113,9 @@ void main() {
         PreferredBackend.gpu,
       );
       try {
-        final warned = printed.any((l) => l.contains('WARNING: ONNX gpu'));
+        final warned = printed.any(
+          (l) => l.contains('WARNING: [OnnxEngine] gpu backend failed'),
+        );
         // ignore: avoid_print
         print('[onnx ep android] gpu request -> ${model.activeBackend}');
         expect(
@@ -142,7 +144,9 @@ void main() {
       try {
         expect(model.activeBackend, PreferredBackend.cpu);
         expect(
-          printed.where((l) => l.contains('WARNING: ONNX gpu')),
+          printed.where(
+            (l) => l.contains('WARNING: [OnnxEngine] gpu backend failed'),
+          ),
           hasLength(1),
         );
         expect(await _answer(model), contains('Paris'));
@@ -157,7 +161,7 @@ void main() {
           PreferredBackend.gpu,
         ),
         throwsA(
-          isA<OnnxBackendInitException>().having(
+          isA<BackendInitException>().having(
             (e) => e.attempts.single.backend,
             'backend',
             PreferredBackend.gpu,

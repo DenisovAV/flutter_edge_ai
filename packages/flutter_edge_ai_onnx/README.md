@@ -222,11 +222,13 @@ have no GPU execution provider. The iOS build has CoreML and XNNPACK, which
 this package does not use: CoreML runs none of the contrib operators an
 ORT-GenAI model is made of, and ORT-GenAI reports no device for it. No build
 has an NPU provider. A load on a backend that fails (or
-has no provider here) is tried on the next, and each step prints one
-`[flutter_edge_ai] WARNING: ONNX …` line, also in release builds. With
-`OnnxEngine(backendFallback: false)` a load makes one attempt and throws an
-`OnnxBackendInitException` with ORT-GenAI's own reason instead; a backend
-with no provider here is refused without loading anything.
+has no provider here) is tried on the next, through core's
+`initializeWithBackendFallback`, and each step prints one
+`[flutter_edge_ai] WARNING` line, also in release builds. When every backend
+fails, or with `OnnxEngine(backendFallback: false)` after its one attempt,
+the load throws core's `BackendInitException` (from `flutter_edge_ai.dart`)
+with ORT-GenAI's own reason; a backend with no provider here is one of its
+attempts, refused without loading anything.
 
 `activeBackend` is the device ORT-GenAI reports for the loaded model
 (`OgaModelGetDeviceType`): `gpu` for WebGPU, `cpu` for the CPU, `null` when

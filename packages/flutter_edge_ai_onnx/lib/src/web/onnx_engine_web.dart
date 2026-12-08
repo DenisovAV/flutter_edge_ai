@@ -32,7 +32,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// is tried on WebGPU, then on WebAssembly with a release-visible warning
   /// (an explicit `cpu` goes straight to WebAssembly), and
   /// `InferenceModel.activeBackend` names which ran. No
-  /// `OnnxBackendInitException` is thrown on web.
+  /// `BackendInitException` is thrown on web.
   final bool backendFallback;
 
   @override

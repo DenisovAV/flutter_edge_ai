@@ -9,7 +9,6 @@ import 'ffi/gen_ai_client.dart';
 import 'onnx_execution_providers.dart';
 import 'onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
 import 'onnx_inference_model.dart';
-import 'onnx_load_errors.dart';
 
 /// ONNX Runtime GenAI on-device inference engine.
 ///
@@ -54,11 +53,15 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// macOS arm64 and Android arm64 builds this package bundles; the Linux and
   /// Windows builds have no GPU provider, and the iOS build's CoreML and
   /// XNNPACK providers are not used. No build has an NPU provider. A backend
-  /// with no provider here is never attempted. A failed attempt's native
-  /// model is freed before the next attempt loads, however long that takes.
+  /// with no provider here is never attempted. The attempts run through
+  /// core's `initializeWithBackendFallback`: a failed attempt's native model
+  /// is freed before the next attempt loads, however long that takes, and a
+  /// release that fails ends the fallback. When every backend fails, a
+  /// [BackendInitException] lists them, the ones with no provider here
+  /// first.
   ///
   /// With false, a load makes exactly one attempt, on `preferredBackend`, and
-  /// a failure throws an [OnnxBackendInitException] whose one attempt names
+  /// a failure throws a [BackendInitException] whose one attempt names
   /// that backend and carries ORT-GenAI's own reason; a backend with no
   /// provider here is refused without loading anything, and so is a loaded
   /// model whose device ORT-GenAI reports as another or cannot name. A model
@@ -243,16 +246,16 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     );
     // A backend this host has no provider for, as an attempt that failed
     // without loading anything: the exception lists the whole order tried.
-    final failures = <OnnxBackendInitAttemptFailure>[
+    final skipped = <BackendInitAttemptFailure>[
       for (final MapEntry(key: backend, value: reason) in plan.skipped.entries)
-        OnnxBackendInitAttemptFailure(
+        BackendInitAttemptFailure(
           backend: backend,
           error: UnsupportedError('${backend.name}: $reason'),
           stackTrace: StackTrace.current,
         ),
     ];
     if (plan.attempts.isEmpty) {
-      throw OnnxBackendInitException(attempts: failures);
+      throw BackendInitException(attempts: skipped);
     }
 
     final first = _clientFactory();
@@ -264,75 +267,82 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
         requested: requested,
       );
     }
+
+    // No backend asked for: one load on the config's own providers, whose
+    // failure keeps its own error, as before.
+    if (requested == null) {
+      try {
+        await first.loadWithProviders(
+          modelDir,
+          contextWindow: contextWindow,
+          providers: null,
+        );
+      } on Object {
+        await _shutdownQuietly(first, modelDir);
+        rethrow;
+      }
+      return _checked(first, null, modelDir);
+    }
+
     if (plan.skipped.isNotEmpty) {
       _warn(
-        '${requested!.name} was requested, but '
+        '${requested.name} was requested, but '
         '${plan.skipped.entries.map((e) => '${e.key.name}: ${e.value}').join('; ')} '
         '— trying ${plan.attempts.map((a) => a.backend!.name).join(" -> ")} '
         'instead.',
       );
     }
 
-    for (final (index, attempt) in plan.attempts.indexed) {
-      final client = index == 0 ? first : _clientFactory();
-      if (client is! GenAiProviderClient) {
-        await _shutdownQuietly(client, modelDir);
-        failures.add(
-          OnnxBackendInitAttemptFailure(
-            backend: attempt.backend!,
-            error: StateError(
-              'OnnxEngine clientFactory returned a ${client.runtimeType}, '
-              'which cannot select execution providers, after a '
-              '${first.runtimeType}, which can',
-            ),
-            stackTrace: StackTrace.current,
-          ),
-        );
-        throw OnnxBackendInitException(attempts: failures);
-      }
-      final backend = attempt.backend;
-      try {
+    final providers = {
+      for (final attempt in plan.attempts) attempt.backend!: attempt.providers,
+    };
+    var created = 0;
+    final (
+      :client,
+      :activeBackend,
+    ) = await initializeWithBackendFallback<GenAiClient>(
+      backends: [for (final attempt in plan.attempts) attempt.backend!],
+      logTag: '[OnnxEngine]',
+      priorAttempts: skipped,
+      createClient: () => created++ == 0 ? first : _clientFactory(),
+      initializeClient: (client, backend) async {
+        // A factory that turns to a client which cannot select providers
+        // fails that attempt; the fallback goes on as for any failure.
+        if (client is! GenAiProviderClient) {
+          throw _NoProviderSelection(client, first);
+        }
         await client.loadWithProviders(
           modelDir,
           contextWindow: contextWindow,
-          providers: attempt.providers,
+          providers: providers[backend],
         );
-      } on Object catch (error, stackTrace) {
-        await _shutdownQuietly(client, modelDir);
-        // No backend asked for: the config's own providers failed, as before.
-        if (backend == null) rethrow;
-        failures.add(
-          OnnxBackendInitAttemptFailure(
-            backend: backend,
-            error: error,
-            stackTrace: stackTrace,
-          ),
-        );
-        final rest = plan.attempts.skip(index + 1).map((a) => a.backend!.name);
-        // The last one is said by the exception instead.
-        if (rest.isNotEmpty) {
-          _warn(
-            '${backend.name} failed to load the model: $error — trying '
-            '${rest.join(" -> ")} instead.',
-          );
-        }
-        continue;
-      }
+      },
+      shutdownClient: (client) => client.shutdown(),
+      // ORT-GenAI's load failures are StateErrors; any failure of an
+      // attempt leaves a worker to release.
+      isAttemptFailure: (_) => true,
+    );
+    return _checked(client as GenAiProviderClient, activeBackend, modelDir);
+  }
 
-      try {
-        return (client: client, activeBackend: _checkDevice(client, backend));
-      } on Object {
-        await _shutdownQuietly(client, modelDir);
-        rethrow;
-      }
+  /// [client] with the backend its loaded model runs on ([_checkDevice]); a
+  /// check that throws releases it.
+  Future<({GenAiClient client, PreferredBackend? activeBackend})> _checked(
+    GenAiProviderClient client,
+    PreferredBackend? backend,
+    String modelDir,
+  ) async {
+    try {
+      return (client: client, activeBackend: _checkDevice(client, backend));
+    } on Object {
+      await _shutdownQuietly(client, modelDir);
+      rethrow;
     }
-    final exception = OnnxBackendInitException(attempts: failures);
-    Error.throwWithStackTrace(exception, exception.lastAttempt.stackTrace);
   }
 
   /// The backend [client]'s loaded model runs on, from its device type. One
   /// that is not [backend] (when a backend was asked for) is a warning, or,
-  /// without fallback, an [OnnxBackendInitException].
+  /// without fallback, a [BackendInitException].
   PreferredBackend? _checkDevice(
     GenAiProviderClient client,
     PreferredBackend? backend,
@@ -346,9 +356,9 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
         : 'the model runs on ${got.name} (ORT-GenAI device type '
               '"$deviceType")';
     if (!backendFallback) {
-      throw OnnxBackendInitException(
+      throw BackendInitException(
         attempts: [
-          OnnxBackendInitAttemptFailure(
+          BackendInitAttemptFailure(
             backend: backend,
             error: StateError('${backend.name} was requested, but $what'),
             stackTrace: StackTrace.current,
@@ -375,9 +385,9 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
         'providers';
     if (requested != null && !backendFallback) {
       await _shutdownQuietly(client, modelDir);
-      throw OnnxBackendInitException(
+      throw BackendInitException(
         attempts: [
-          OnnxBackendInitAttemptFailure(
+          BackendInitAttemptFailure(
             backend: requested,
             error: UnsupportedError('${requested.name}: $why'),
             stackTrace: StackTrace.current,
@@ -441,4 +451,19 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       return null;
     }
   }
+}
+
+/// A client from `clientFactory` that cannot select execution providers,
+/// after one that could: a failed attempt.
+final class _NoProviderSelection implements Exception {
+  _NoProviderSelection(this.client, this.first);
+
+  final GenAiClient client;
+  final GenAiClient first;
+
+  @override
+  String toString() =>
+      'OnnxEngine clientFactory returned a ${client.runtimeType}, which '
+      'cannot select execution providers, after a ${first.runtimeType}, '
+      'which can';
 }

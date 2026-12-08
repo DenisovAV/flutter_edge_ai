@@ -1,6 +1,6 @@
 // Backend selection of `OnnxEngine` (#945): which execution providers each
 // load attempt asks for, the fallback order, the release-visible warnings,
-// `OnnxBackendInitException`, and `activeBackend` read from the device the
+// core's `BackendInitException`, and `activeBackend` read from the device the
 // model got — never echoed from the request.
 import 'dart:async';
 import 'dart:io';
@@ -9,7 +9,6 @@ import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_engine.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
-import 'package:flutter_edge_ai_onnx/src/onnx_load_errors.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_gen_ai_client.dart';
@@ -306,14 +305,15 @@ void main() {
       expect(clients.created[0].shutdownCalls, 1);
       expect(clients.created[1].loadedProviders, isEmpty);
       expect(model.activeBackend, PreferredBackend.cpu);
+      // Core's fallback line, through initializeWithBackendFallback.
       expect(
         run.printed.single,
         allOf(
-          startsWith('[flutter_edge_ai] WARNING: ONNX'),
-          contains('gpu'),
+          startsWith(
+            '[flutter_edge_ai] WARNING: [OnnxEngine] gpu backend failed, '
+            'trying the next candidate: ',
+          ),
           contains('GroupQueryAttention'),
-          contains('cpu'),
-          contains('activeBackend'),
         ),
       );
     });
@@ -397,11 +397,11 @@ void main() {
       expect(clients.events, ['load#0', 'shutdown#0', 'load#1']);
     });
 
-    test('a shutdown that throws after a failed attempt is printed, and the '
-        'next backend is still tried', () async {
+    test('a shutdown that throws after a failed attempt is printed and '
+        'ends the fallback, keeping the load error', () async {
       OnnxEngine.debugPlatform = 'macos';
       final clients = _Clients(
-        failures: {0: StateError('webgpu broke'), 1: StateError('cpu broke')},
+        failures: {0: StateError('webgpu broke')},
         shutdownFailures: {0: StateError('close broke')},
       );
       final run = await _capture(
@@ -410,11 +410,10 @@ void main() {
           PreferredBackend.gpu,
         ),
       );
-      final error = run.error! as OnnxBackendInitException;
-      expect('${error.attempts.first.error}', contains('webgpu broke'));
-      expect('${error.lastAttempt.error}', contains('cpu broke'));
+      final error = run.error! as BackendInitException;
+      expect('${error.attempts.single.error}', contains('webgpu broke'));
       expect(run.printed.join('\n'), contains('close broke'));
-      expect(clients.created, hasLength(2));
+      expect(clients.created, hasLength(1));
     });
 
     test('a device type that throws releases the loaded model', () async {
@@ -445,7 +444,7 @@ void main() {
           PreferredBackend.gpu,
         ),
       );
-      final error = run.error! as OnnxBackendInitException;
+      final error = run.error! as BackendInitException;
       expect('${error.attempts.first.error}', contains('webgpu broke'));
       expect(error.lastAttempt.backend, PreferredBackend.cpu);
       expect(plain.shutdownCalls, 1);
@@ -463,7 +462,7 @@ void main() {
           PreferredBackend.npu,
         ),
       );
-      final error = run.error! as OnnxBackendInitException;
+      final error = run.error! as BackendInitException;
       expect(error.attempts.map((a) => a.backend), [
         PreferredBackend.npu,
         PreferredBackend.gpu,
@@ -472,7 +471,7 @@ void main() {
       expect(error.attempts.first.error, isA<UnsupportedError>());
     });
 
-    test('every attempt failing throws OnnxBackendInitException naming '
+    test('every attempt failing throws BackendInitException naming '
         'each', () async {
       OnnxEngine.debugPlatform = 'macos';
       final clients = _Clients(
@@ -484,13 +483,14 @@ void main() {
           PreferredBackend.gpu,
         ),
       );
-      final error = run.error! as OnnxBackendInitException;
+      final error = run.error! as BackendInitException;
       expect(error.attempts.map((a) => a.backend), [
         PreferredBackend.gpu,
         PreferredBackend.cpu,
       ]);
       expect('${error.lastAttempt.error}', contains('cpu broke'));
       expect(clients.created.every((c) => c.shutdownCalls == 1), isTrue);
+      expect(run.printed.last, contains('cpu backend failed, no candidates'));
     });
 
     group('backendFallback: false', () {
@@ -505,7 +505,7 @@ void main() {
             PreferredBackend.gpu,
           ),
         );
-        final error = run.error! as OnnxBackendInitException;
+        final error = run.error! as BackendInitException;
         expect(error.attempts.single.backend, PreferredBackend.gpu);
         expect(
           '${error.attempts.single.error}',
@@ -527,7 +527,7 @@ void main() {
               PreferredBackend.gpu,
             ),
           );
-          final error = run.error! as OnnxBackendInitException;
+          final error = run.error! as BackendInitException;
           expect(error.attempts.single.backend, PreferredBackend.gpu);
           expect(error.attempts.single.error, isA<UnsupportedError>());
           expect('${error.attempts.single.error}', contains('windows'));
@@ -544,7 +544,7 @@ void main() {
             PreferredBackend.npu,
           ),
         );
-        final error = run.error! as OnnxBackendInitException;
+        final error = run.error! as BackendInitException;
         expect(error.attempts.single.backend, PreferredBackend.npu);
         expect(clients.created, isEmpty);
       });
@@ -560,7 +560,7 @@ void main() {
               PreferredBackend.gpu,
             ),
           );
-          final error = run.error! as OnnxBackendInitException;
+          final error = run.error! as BackendInitException;
           expect('${error.attempts.single.error}', contains('CPU'));
           expect(clients.created.single.shutdownCalls, 1);
         },
@@ -667,7 +667,7 @@ void main() {
           PreferredBackend.gpu,
         ),
       );
-      final error = run.error! as OnnxBackendInitException;
+      final error = run.error! as BackendInitException;
       expect(error.attempts.single.error, isA<UnsupportedError>());
       expect(plain.loadCalls, 0);
       expect(plain.shutdownCalls, 1);

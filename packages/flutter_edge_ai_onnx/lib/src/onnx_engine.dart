@@ -250,7 +250,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       for (final MapEntry(key: backend, value: reason) in plan.skipped.entries)
         BackendInitAttemptFailure(
           backend: backend,
-          error: UnsupportedError('${backend.name}: $reason'),
+          error: UnsupportedError(reason),
           stackTrace: StackTrace.current,
         ),
     ];
@@ -302,7 +302,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       :activeBackend,
     ) = await initializeWithBackendFallback<GenAiClient>(
       backends: [for (final attempt in plan.attempts) attempt.backend!],
-      logTag: '[OnnxEngine]',
+      logTag: _logTag,
       priorAttempts: skipped,
       createClient: () => created++ == 0 ? first : _clientFactory(),
       initializeClient: (client, backend) async {
@@ -314,13 +314,16 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
         await client.loadWithProviders(
           modelDir,
           contextWindow: contextWindow,
-          providers: providers[backend],
+          providers: providers[backend]!,
         );
       },
       shutdownClient: (client) => client.shutdown(),
-      // ORT-GenAI's load failures are StateErrors; any failure of an
+      // ORT-GenAI's load failures arrive as StateErrors; any failure of an
       // attempt leaves a worker to release.
       isAttemptFailure: (_) => true,
+      // A Dart programming error is no backend's failure: released, then
+      // rethrown as it is, not fallen back from.
+      isFatal: (error) => error is Error && error is! StateError,
     );
     return _checked(client as GenAiProviderClient, activeBackend, modelDir);
   }
@@ -430,10 +433,14 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
 
   /// `print`, the one channel that reaches both a release build and a
   /// `flutter run` terminal, as `flutter_edge_ai_litertlm`'s backend notices.
+  /// The tag of every line this engine prints, its own and core's fallback
+  /// lines alike.
+  static const _logTag = '[OnnxEngine]';
+
   static void _warn(String message, {bool namesBackend = true}) {
     // ignore: avoid_print
     print(
-      '[flutter_edge_ai] WARNING: ONNX $message'
+      '[flutter_edge_ai] WARNING: $_logTag $message'
       '${namesBackend ? ' InferenceModel.activeBackend names what actually ran.' : ''}',
     );
   }

@@ -540,6 +540,29 @@ void main() {
       expect(_linesOf(log), contains('close'));
     });
 
+    test('shutdown() after a failed load throws when the worker could not '
+        'free what the load allocated', () async {
+      final log = logFor('fail_load_close_throws_shutdown');
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      final printed = <String>[];
+      await runZoned(() async {
+        await expectLater(
+          client.load(config(log, {'failLoad': true, 'throwOnClose': true})),
+          throwsA(isA<StateError>()),
+        );
+        await expectLater(
+          client.shutdown(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('may still be resident'),
+            ),
+          ),
+        );
+      }, zoneSpecification: _capturePrintsInto(printed));
+    });
+
     test('a client whose load failed cannot load again', () async {
       final log = logFor('fail_load_twice');
       final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);

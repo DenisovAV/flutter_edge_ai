@@ -418,9 +418,33 @@ class GenAiFfiClient implements GenAiProviderClient {
       // fails. Otherwise it is already gone (onExit), or was never started.
       if (loadFailureReported) {
         final gone = _failedLoadGone = Completer<void>();
+        // Read only by shutdown(); unhandled when nobody calls it, which the
+        // printed warning already covers.
+        gone.future.ignore();
+        // Whether the worker could not free what the load allocated: its
+        // close failed, or it died while freeing. shutdown() then throws, so
+        // nothing loads next beside a model that may still be resident.
+        String? notFreed;
         sub.onData((msg) {
           _afterFailedLoad(msg, modelDir, sub, fromWorker);
-          if (msg == null && !gone.isCompleted) gone.complete();
+          if (msg is LoadCleanup && msg.error != null) {
+            notFreed = 'its close failed: ${msg.error}';
+          } else if (msg is List) {
+            notFreed = 'the worker died while freeing it';
+          }
+          if (msg == null && !gone.isCompleted) {
+            final reason = notFreed;
+            if (reason == null) {
+              gone.complete();
+            } else {
+              gone.completeError(
+                StateError(
+                  'the failed load of the ONNX GenAI model $modelDir may '
+                  'still be resident: $reason',
+                ),
+              );
+            }
+          }
         });
       } else {
         await sub.cancel();

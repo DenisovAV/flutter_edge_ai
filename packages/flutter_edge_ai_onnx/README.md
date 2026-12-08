@@ -223,17 +223,22 @@ this package does not use: CoreML runs none of the contrib operators an
 ORT-GenAI model is made of, and ORT-GenAI reports no device for it. No build
 has an NPU provider. A load on a backend that fails (or
 has no provider here) is tried on the next, through core's
-`initializeWithBackendFallback`, and each step prints one
-`[flutter_edge_ai] WARNING` line, also in release builds. When every backend
-fails, or with `OnnxEngine(backendFallback: false)` after its one attempt,
-the load throws core's `BackendInitException` (from `flutter_edge_ai.dart`)
-with ORT-GenAI's own reason; a backend with no provider here is one of its
-attempts, refused without loading anything.
+`initializeWithBackendFallback`: the skipped backends and each failed
+attempt are said in `[flutter_edge_ai] WARNING: [OnnxEngine] …` lines, also
+in release builds (with `backendFallback: false` too, before the exception).
+A failed attempt's model is freed before the next loads, and a release that
+fails ends the fallback. When every backend fails, or with
+`OnnxEngine(backendFallback: false)` after its one attempt, the load throws
+core's `BackendInitException` (from `flutter_edge_ai.dart`) with ORT-GenAI's
+own reason; a backend with no provider here is one of its attempts, refused
+without loading anything. A Dart error that is no backend's failure is
+released and rethrown as it is.
 
 `activeBackend` is the device ORT-GenAI reports for the loaded model
 (`OgaModelGetDeviceType`): `gpu` for WebGPU, `cpu` for the CPU, `null` when
-the runtime cannot say (with `backendFallback: false` and a requested
-backend that refuses the load).
+the runtime cannot say and no backend was requested (or, with fallback, with
+a warning). With `backendFallback: false` a requested backend whose device
+ORT-GenAI reports as another or cannot name refuses the load.
 It is never the request echoed back. `gpu` means the WebGPU provider runs the
 model; ONNX Runtime may still place operators WebGPU lacks on the CPU.
 Clearing or replacing providers applies to the decoder's session: a

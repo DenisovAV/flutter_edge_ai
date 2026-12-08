@@ -333,7 +333,7 @@ void main() {
       expect(
         run.printed.single,
         allOf(
-          startsWith('[flutter_edge_ai] WARNING: ONNX'),
+          startsWith('[flutter_edge_ai] WARNING: [OnnxEngine] '),
           contains('gpu was requested'),
           contains('no GPU execution provider'),
           contains('activeBackend'),
@@ -449,6 +449,37 @@ void main() {
       expect(error.lastAttempt.backend, PreferredBackend.cpu);
       expect(plain.shutdownCalls, 1);
       expect(plain.loadCalls, 0);
+    });
+
+    test('a skipped backend\'s error does not repeat its name', () async {
+      OnnxEngine.debugPlatform = 'linux';
+      final run = await _capture(
+        () => create(
+          OnnxEngine(clientFactory: _Clients().call, backendFallback: false),
+          PreferredBackend.gpu,
+        ),
+      );
+      final error = run.error! as BackendInitException;
+      expect(
+        '${error.attempts.single}',
+        isNot(startsWith('gpu: Unsupported operation: gpu:')),
+      );
+    });
+
+    test('a Dart programming error is released and rethrown, not fallen back '
+        'from', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final bug = ArgumentError('bug');
+      final clients = _Clients(failures: {0: bug});
+      final run = await _capture(
+        () => create(
+          OnnxEngine(clientFactory: clients.call),
+          PreferredBackend.gpu,
+        ),
+      );
+      expect(run.error, same(bug));
+      expect(clients.created, hasLength(1));
+      expect(clients.created.single.shutdownCalls, 1);
     });
 
     test('the exception lists a skipped backend too', () async {

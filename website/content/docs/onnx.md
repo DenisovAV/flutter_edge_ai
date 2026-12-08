@@ -169,7 +169,9 @@ Embeddings run on plain ORT with no provider appended, which is CPU, and the
 embedder reports `cpu`.
 
 `PreferredBackend.cpu` pins WASM on Web; anything else tries WebGPU first and
-falls back to WASM.
+falls back to WASM with a `[flutter_edge_ai] WARNING` line, also in release
+builds. `backendFallback` is not applied on Web, and no `BackendInitException`
+is thrown there.
 
 ## Structured JSON output
 

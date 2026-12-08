@@ -96,7 +96,10 @@ void main() {
       );
       try {
         expect(model.activeBackend, PreferredBackend.cpu);
-        expect(printed.where((l) => l.contains('WARNING')), isEmpty);
+        expect(
+          printed.where((l) => l.contains('WARNING: [OnnxEngine]')),
+          isEmpty,
+        );
         expect(await _answer(model), contains('Paris'));
       } finally {
         await model.close();
@@ -113,8 +116,16 @@ void main() {
         PreferredBackend.gpu,
       );
       try {
+        // A failed WebGPU load, or a model WebGPU loaded that ORT-GenAI
+        // reports on another device: both are said, and both are cpu here.
         final warned = printed.any(
-          (l) => l.contains('WARNING: [OnnxEngine] gpu backend failed'),
+          (l) =>
+              l.contains('WARNING: [OnnxEngine] gpu backend failed') ||
+              l.contains('WARNING: [OnnxEngine] gpu was requested, but'),
+        );
+        expect(
+          printed.where((l) => l.contains('may still be resident')),
+          isEmpty,
         );
         // ignore: avoid_print
         print('[onnx ep android] gpu request -> ${model.activeBackend}');
@@ -148,6 +159,10 @@ void main() {
             (l) => l.contains('WARNING: [OnnxEngine] gpu backend failed'),
           ),
           hasLength(1),
+        );
+        expect(
+          printed.where((l) => l.contains('may still be resident')),
+          isEmpty,
         );
         expect(await _answer(model), contains('Paris'));
       } finally {

@@ -13,7 +13,7 @@ description: Use when running ONNX models with flutter_edge_ai_onnx (ModelFileTy
 4. Native generation runs on macOS arm64, Linux x64, Windows x64, Windows ARM64 (verified on a Windows 11 ARM64 runner), Android arm64 and iOS arm64. On any other native host no engine accepts the model and `getActiveModel` throws `No inference engine can handle this model`. Web is a separate arm with its own rules (below). On iOS the app needs a 15.1 deployment target: Microsoft compiles ONNX Runtime for iOS 15.1 (`flutter_edge_ai_onnx` 0.10.0).
 5. Android needs `minSdk 24` — the build hook fails the build below it. Phi-3.5-mini peaks near 3.7 GB of RAM, so target devices with 6 GB of RAM or more.
 6. Text only: no images, no audio, no LoRA.
-7. Sampling follows the model's own config — `genai_config.json` natively, `generation_config.json` on web — which is greedy unless it sets `do_sample`. A `temperature`, `topK` or `topP` you pass overrides it and switches sampling on; `temperature: 0` or `topK: 1` keeps it greedy, natively, a `temperature` or `topP` without `topK` over a config with `top_k: 1` also gets a top-k (the family's, else 40); on web the seed is not applied yet and `topP` is ignored (Transformers.js samples with top-k only). On native `activeBackend` is `null` — ORT-GenAI picks the execution provider from `genai_config.json`, which the engine does not read; on web it reports the backend that loaded.
+7. Sampling follows the model's own config — `genai_config.json` natively, `generation_config.json` on web — which is greedy unless it sets `do_sample`. A `temperature`, `topK` or `topP` you pass overrides it and switches sampling on; `temperature: 0` or `topK: 1` keeps it greedy, natively, a `temperature` or `topP` without `topK` over a config with `top_k: 1` also gets a top-k (the family's, else 40); on web the seed is not applied yet and `topP` is ignored (Transformers.js samples with top-k only). Natively `preferredBackend` picks the execution provider: `cpu` the CPU, `gpu` WebGPU on macOS arm64 and Android arm64 (other hosts have no GPU provider), `npu` none; unset keeps `genai_config.json`'s. A backend that fails or is missing here falls back npu → gpu → cpu with a `[flutter_edge_ai] WARNING: [OnnxEngine]` line; `OnnxEngine(backendFallback: false)` throws core's `BackendInitException` instead. `activeBackend` is the device ORT-GenAI reports for the loaded model, never the request; on web it reports the backend that loaded.
 8. Response formats are enabled on native macOS arm64, Linux x64 and Windows x64, and only when the model directory has `tokenizer.json`. The Windows ARM64 archive contains llguidance but stays refused until its host run passes; Android, iOS and Web have no enabled constrained-decoding path.
 
 ## Setup
@@ -41,7 +41,7 @@ await FlutterEdgeAi.installModel(
 final InferenceModel model = await FlutterEdgeAi.getActiveModel(maxTokens: 4096);
 ```
 
-A repo with several execution-provider folders resolves to its CPU/mobile folder automatically — the bundled runtime is CPU-only.
+A repo with several execution-provider folders resolves to its CPU/mobile folder automatically; pin a WebGPU export with `OnnxHuggingFaceResolver(variant: 'webgpu/…')` to run it on the GPU on macOS or Android.
 
 A bundle shipped with the app:
 

@@ -259,7 +259,7 @@ void main() {
 
   test(
     'native: a GPU-only repo (no CPU folder) picks the GPU variant and WARNS '
-    'the CPU-only runtime may not load it — not a false "CPU variant" note',
+    'a runtime without that provider may not load it — not a false "CPU variant" note',
     () async {
       final h = _resolver(
         jsonEncode([
@@ -283,7 +283,7 @@ void main() {
   );
 
   test(
-    'native: pinning a GPU variant WARNS the CPU-only runtime may not load it',
+    'native: pinning a GPU variant WARNS a runtime without that provider may not load it',
     () async {
       final h = _resolver(_tree, variant: 'cuda/cuda-int4');
       final r = await h.make.resolve('org/repo', platform: 'macos');

@@ -230,7 +230,8 @@ with no provider here is refused without loading anything.
 
 `activeBackend` is the device ORT-GenAI reports for the loaded model
 (`OgaModelGetDeviceType`): `gpu` for WebGPU, `cpu` for the CPU, `null` when
-the runtime cannot say (with `backendFallback: false` that refuses the load).
+the runtime cannot say (with `backendFallback: false` and a requested
+backend that refuses the load).
 It is never the request echoed back. `gpu` means the WebGPU provider runs the
 model; ONNX Runtime may still place operators WebGPU lacks on the CPU.
 Clearing or replacing providers applies to the decoder's session: a

@@ -276,11 +276,19 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     for (final (index, attempt) in plan.attempts.indexed) {
       final client = index == 0 ? first : _clientFactory();
       if (client is! GenAiProviderClient) {
-        throw StateError(
-          'OnnxEngine clientFactory returned a ${client.runtimeType}, which '
-          'cannot select execution providers, after a '
-          '${first.runtimeType}, which can',
+        await _shutdownQuietly(client, modelDir);
+        failures.add(
+          OnnxBackendInitAttemptFailure(
+            backend: attempt.backend!,
+            error: StateError(
+              'OnnxEngine clientFactory returned a ${client.runtimeType}, '
+              'which cannot select execution providers, after a '
+              '${first.runtimeType}, which can',
+            ),
+            stackTrace: StackTrace.current,
+          ),
         );
+        throw OnnxBackendInitException(attempts: failures);
       }
       final backend = attempt.backend;
       try {
@@ -312,10 +320,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       }
 
       try {
-        return (
-          client: client,
-          activeBackend: await _checkDevice(client, backend, modelDir),
-        );
+        return (client: client, activeBackend: _checkDevice(client, backend));
       } on Object {
         await _shutdownQuietly(client, modelDir);
         rethrow;
@@ -328,11 +333,10 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// The backend [client]'s loaded model runs on, from its device type. One
   /// that is not [backend] (when a backend was asked for) is a warning, or,
   /// without fallback, an [OnnxBackendInitException].
-  Future<PreferredBackend?> _checkDevice(
+  PreferredBackend? _checkDevice(
     GenAiProviderClient client,
     PreferredBackend? backend,
-    String modelDir,
-  ) async {
+  ) {
     final deviceType = client.deviceType;
     final got = onnxBackendOfDeviceType(deviceType);
     if (backend == null || got == backend) return got;

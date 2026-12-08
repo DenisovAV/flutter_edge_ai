@@ -190,6 +190,35 @@ void main() {
     expect(r.notes.join(' '), isNot(contains('may fail to load')));
   });
 
+  test('native: a provider label followed by a digit is still that '
+      'provider (cuda12)', () async {
+    final r = await _resolver(
+      jsonEncode([
+        {'type': 'file', 'path': 'cuda12-int4/genai_config.json'},
+        {'type': 'file', 'path': 'cuda12-int4/model.onnx'},
+      ]),
+    ).make.resolve('org/repo', platform: 'linux');
+    expect(r.notes.join(' '), contains('may fail to load'));
+  });
+
+  test('native: a hyphenated web-gpu folder is the WebGPU one, ahead of '
+      'gpu/', () async {
+    final r =
+        await _resolver(
+          jsonEncode([
+            for (final folder in ['gpu/gpu-int4', 'web-gpu/int4']) ...[
+              {'type': 'file', 'path': '$folder/genai_config.json'},
+              {'type': 'file', 'path': '$folder/model.onnx'},
+            ],
+          ]),
+        ).make.resolve(
+          'org/repo',
+          platform: 'macos',
+          preferredBackend: PreferredBackend.gpu,
+        );
+    expect(r.directoryName, 'org__repo__web-gpu__int4');
+  });
+
   test('native: a GPU folder on a platform without a GPU provider is '
       'flagged, not promised WebGPU', () async {
     final r = await _resolver(

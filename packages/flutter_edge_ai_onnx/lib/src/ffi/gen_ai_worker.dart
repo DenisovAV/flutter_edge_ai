@@ -261,8 +261,9 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
   } on Object catch (e) {
     // ignore: avoid_print
     print(
-      '[flutter_edge_ai_onnx] WARNING: the loaded ONNX model\'s device type '
-      'could not be read, so InferenceModel.activeBackend is null: $e',
+      '[flutter_edge_ai] WARNING: ONNX the loaded model\'s device type could '
+      'not be read: InferenceModel.activeBackend is null, and a load that '
+      'asked for a backend without fallback is refused: $e',
     );
   }
   init.replyTo.send(Ready(commandPort.sendPort, deviceType: deviceType));

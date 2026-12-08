@@ -338,6 +338,8 @@ class GenAiFfiClient implements GenAiProviderClient {
     if (_loaded) {
       throw StateError('GenAiFfiClient is already loaded');
     }
+    // A worker that reported its failed load is still freeing it, and
+    // shutdown() waits for that one: a client loads at most once after it.
     if (_failedLoadGone != null) {
       throw StateError(
         'GenAiFfiClient failed to load once; create a new one to load again',
@@ -1392,7 +1394,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     }
   }
 
-  /// [model]'s device type (`OgaModelGetDeviceType`); null, logged, when
+  /// [model]'s device type (`OgaModelGetDeviceType`); null, printed, when
   /// the runtime cannot say — `activeBackend` is then null, never a guess.
   String? _readDeviceType(OrtGenAiBindings oga, ffi.Pointer<OgaModel> model) {
     final out = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
@@ -1411,8 +1413,9 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       // with no reason.
       // ignore: avoid_print
       print(
-        '[flutter_edge_ai_onnx] WARNING: ORT-GenAI could not report the ONNX '
-        'model\'s device type, so InferenceModel.activeBackend is null: $e',
+        '[flutter_edge_ai] WARNING: ONNX ORT-GenAI could not report the '
+        'model\'s device type: InferenceModel.activeBackend is null, and a '
+        'load that asked for a backend without fallback is refused: $e',
       );
       return null;
     } finally {

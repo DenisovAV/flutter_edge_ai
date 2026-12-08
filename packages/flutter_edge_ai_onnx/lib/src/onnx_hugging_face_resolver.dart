@@ -320,20 +320,21 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
     return cpu.isNotEmpty ? cpu.first : folders.first;
   }
 
-  // Labels are matched as whole words of a folder path (split on `/`, `_`,
-  // `-`, `.`), so `input` is not `npu`.
+  // Labels are matched as words of a folder path: after `/`, `_`, `-`, `.`
+  // or the start, and before one of those, a digit (`cuda12`) or the end —
+  // so `input` is not `npu`.
   static final _cpuRe = RegExp(
-    r'(^|[/_.-])(cpu|mobile)([/_.-]|$)',
+    r'(^|[/_.-])(cpu|mobile)([/_.\-\d]|$)',
     caseSensitive: false,
   );
   static bool _looksCpu(String folder) => _cpuRe.hasMatch(folder);
 
   static final _webGpuRe = RegExp(
-    r'(^|[/_.-])webgpu([/_.-]|$)',
+    r'(^|[/_.-])web[_.-]?gpu([/_.\-\d]|$)',
     caseSensitive: false,
   );
   static final _gpuRe = RegExp(
-    r'(^|[/_.-])(web)?gpu([/_.-]|$)',
+    r'(^|[/_.-])(web[_.-]?)?gpu([/_.\-\d]|$)',
     caseSensitive: false,
   );
   static bool _looksWebGpuOrGpu(String folder) => _gpuRe.hasMatch(folder);
@@ -342,7 +343,7 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
   // selection never takes them over a usable folder, and the notes flag them.
   static final _foreignProviderRe = RegExp(
     r'(^|[/_.-])(cuda|dml|directml|tensorrt|trt|rocm|coreml|npu|qnn|openvino)'
-    r'([/_.-]|$)',
+    r'([/_.\-\d]|$)',
     caseSensitive: false,
   );
   static bool _looksForeignProvider(String folder) =>

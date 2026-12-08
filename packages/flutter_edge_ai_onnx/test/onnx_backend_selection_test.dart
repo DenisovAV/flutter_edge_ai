@@ -430,6 +430,28 @@ void main() {
       expect(client.shutdownCalls, 1);
     });
 
+    test('a factory that turns to a client which cannot select providers '
+        'keeps the earlier failures and releases it', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final plain = _PlainClient();
+      var calls = 0;
+      final run = await _capture(
+        () => create(
+          OnnxEngine(
+            clientFactory: () => calls++ == 0
+                ? (FakeGenAiClient()..loadError = StateError('webgpu broke'))
+                : plain,
+          ),
+          PreferredBackend.gpu,
+        ),
+      );
+      final error = run.error! as OnnxBackendInitException;
+      expect('${error.attempts.first.error}', contains('webgpu broke'));
+      expect(error.lastAttempt.backend, PreferredBackend.cpu);
+      expect(plain.shutdownCalls, 1);
+      expect(plain.loadCalls, 0);
+    });
+
     test('the exception lists a skipped backend too', () async {
       OnnxEngine.debugPlatform = 'macos';
       final clients = _Clients(

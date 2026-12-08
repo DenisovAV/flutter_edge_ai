@@ -540,6 +540,26 @@ void main() {
       expect(_linesOf(log), contains('close'));
     });
 
+    test('a client whose load failed cannot load again', () async {
+      final log = logFor('fail_load_twice');
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      await expectLater(
+        client.load(config(log, {'failLoad': true})),
+        throwsA(isA<StateError>()),
+      );
+      await expectLater(
+        client.load(config(log)),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('failed to load once'),
+          ),
+        ),
+      );
+      await client.shutdown();
+    });
+
     test('a failed load fails load() at once even while the close blocks, '
         'and that close still runs', () async {
       final log = gatedLog('fail_load_blocking_close');

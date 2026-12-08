@@ -429,28 +429,6 @@ void main() {
       expect(client.shutdownCalls, 1);
     });
 
-    test('a factory that turns to a client which cannot select providers '
-        'keeps the earlier failures and releases it', () async {
-      OnnxEngine.debugPlatform = 'macos';
-      final plain = _PlainClient();
-      var calls = 0;
-      final run = await _capture(
-        () => create(
-          OnnxEngine(
-            clientFactory: () => calls++ == 0
-                ? (FakeGenAiClient()..loadError = StateError('webgpu broke'))
-                : plain,
-          ),
-          PreferredBackend.gpu,
-        ),
-      );
-      final error = run.error! as BackendInitException;
-      expect('${error.attempts.first.error}', contains('webgpu broke'));
-      expect(error.lastAttempt.backend, PreferredBackend.cpu);
-      expect(plain.shutdownCalls, 1);
-      expect(plain.loadCalls, 0);
-    });
-
     test('a skipped backend\'s error does not repeat its name', () async {
       OnnxEngine.debugPlatform = 'linux';
       final run = await _capture(
@@ -671,89 +649,5 @@ void main() {
       expect(model.activeBackend, isNull);
       expect(run.printed.single, contains('WARNING'));
     });
-
-    test('a client that cannot select providers loads once and reports '
-        'null', () async {
-      OnnxEngine.debugPlatform = 'macos';
-      final plain = _PlainClient();
-      final run = await _capture(
-        () => create(
-          OnnxEngine(clientFactory: () => plain),
-          PreferredBackend.gpu,
-        ),
-      );
-      final model = _model(run);
-      expect(plain.loadCalls, 1);
-      expect(model.activeBackend, isNull);
-      expect(run.printed.single, contains('WARNING'));
-    });
-
-    test('a client that cannot select providers is refused without '
-        'fallback, before loading', () async {
-      OnnxEngine.debugPlatform = 'macos';
-      final plain = _PlainClient();
-      final run = await _capture(
-        () => create(
-          OnnxEngine(clientFactory: () => plain, backendFallback: false),
-          PreferredBackend.gpu,
-        ),
-      );
-      final error = run.error! as BackendInitException;
-      expect(error.attempts.single.error, isA<UnsupportedError>());
-      expect(plain.loadCalls, 0);
-      expect(plain.shutdownCalls, 1);
-    });
-
-    test('a client that cannot select providers is released when its load '
-        'fails', () async {
-      OnnxEngine.debugPlatform = 'macos';
-      final plain = _PlainClient(loadError: StateError('plain broke'));
-      final run = await _capture(
-        () => create(OnnxEngine(clientFactory: () => plain), null),
-      );
-      expect('${run.error}', contains('plain broke'));
-      expect(plain.shutdownCalls, 1);
-    });
   });
-}
-
-/// A [GenAiClient] that is not a [GenAiProviderClient]: an app's own.
-class _PlainClient implements GenAiClient {
-  _PlainClient({Object? loadError}) {
-    _inner.loadError = loadError;
-  }
-
-  final _inner = FakeGenAiClient();
-  int loadCalls = 0;
-  int get shutdownCalls => _inner.shutdownCalls;
-
-  @override
-  Future<void> load(String modelDir, {int contextWindow = 1024}) {
-    loadCalls++;
-    return _inner.load(modelDir, contextWindow: contextWindow);
-  }
-
-  @override
-  Stream<String> generate(GenAiTurn turn) => _inner.generate(turn);
-
-  @override
-  Future<int> countTokens(String text) => _inner.countTokens(text);
-
-  @override
-  Future<void> stopGeneration({int? sessionId}) =>
-      _inner.stopGeneration(sessionId: sessionId);
-
-  @override
-  Future<void> resetSession({int? sessionId}) =>
-      _inner.resetSession(sessionId: sessionId);
-
-  @override
-  Future<void> shutdown() => _inner.shutdown();
-
-  @override
-  GenAiGenerationStats? get lastGenerationStats => _inner.lastGenerationStats;
-
-  @override
-  GenAiGenerationStats? generationStatsOf(int? sessionId) =>
-      _inner.generationStatsOf(sessionId);
 }

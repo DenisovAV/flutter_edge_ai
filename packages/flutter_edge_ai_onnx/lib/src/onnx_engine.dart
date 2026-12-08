@@ -259,14 +259,6 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     }
 
     final first = _clientFactory();
-    if (first is! GenAiProviderClient) {
-      return _loadPlainClient(
-        first,
-        modelDir,
-        contextWindow: contextWindow,
-        requested: requested,
-      );
-    }
 
     // No backend asked for: one load on the config's own providers, whose
     // failure keeps its own error, as before.
@@ -306,11 +298,6 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       priorAttempts: skipped,
       createClient: () => created++ == 0 ? first : _clientFactory(),
       initializeClient: (client, backend) async {
-        // A factory that turns to a client which cannot select providers
-        // fails that attempt; the fallback goes on as for any failure.
-        if (client is! GenAiProviderClient) {
-          throw _NoProviderSelection(client, first);
-        }
         await client.loadWithProviders(
           modelDir,
           contextWindow: contextWindow,
@@ -325,13 +312,13 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       // rethrown as it is, not fallen back from.
       isFatal: (error) => error is Error && error is! StateError,
     );
-    return _checked(client as GenAiProviderClient, activeBackend, modelDir);
+    return _checked(client, activeBackend, modelDir);
   }
 
   /// [client] with the backend its loaded model runs on ([_checkDevice]); a
   /// check that throws releases it.
   Future<({GenAiClient client, PreferredBackend? activeBackend})> _checked(
-    GenAiProviderClient client,
+    GenAiClient client,
     PreferredBackend? backend,
     String modelDir,
   ) async {
@@ -347,7 +334,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// that is not [backend] (when a backend was asked for) is a warning, or,
   /// without fallback, a [BackendInitException].
   PreferredBackend? _checkDevice(
-    GenAiProviderClient client,
+    GenAiClient client,
     PreferredBackend? backend,
   ) {
     final deviceType = client.deviceType;
@@ -371,47 +358,6 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     }
     _warn('${backend.name} was requested, but $what.');
     return got;
-  }
-
-  /// An app's own [GenAiClient], which cannot be asked for a provider nor say
-  /// which device it got: it loads as it loads, and `activeBackend` is null.
-  /// A requested backend is refused without fallback, said with it.
-  Future<({GenAiClient client, PreferredBackend? activeBackend})>
-  _loadPlainClient(
-    GenAiClient client,
-    String modelDir, {
-    required int contextWindow,
-    required PreferredBackend? requested,
-  }) async {
-    final why =
-        'the GenAiClient (${client.runtimeType}) cannot select execution '
-        'providers';
-    if (requested != null && !backendFallback) {
-      await _shutdownQuietly(client, modelDir);
-      throw BackendInitException(
-        attempts: [
-          BackendInitAttemptFailure(
-            backend: requested,
-            error: UnsupportedError(why),
-            stackTrace: StackTrace.current,
-          ),
-        ],
-      );
-    }
-    try {
-      await client.load(modelDir, contextWindow: contextWindow);
-    } on Object {
-      await _shutdownQuietly(client, modelDir);
-      rethrow;
-    }
-    if (requested != null) {
-      _warn(
-        '${requested.name} was requested, but $why; the model loaded as that '
-        'client loads it, and InferenceModel.activeBackend is null.',
-        namesBackend: false,
-      );
-    }
-    return (client: client, activeBackend: null);
   }
 
   /// Shuts a failed attempt's client down; a failure to do so is said, never
@@ -458,19 +404,4 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       return null;
     }
   }
-}
-
-/// A client from `clientFactory` that cannot select execution providers,
-/// after one that could: a failed attempt.
-final class _NoProviderSelection implements Exception {
-  _NoProviderSelection(this.client, this.first);
-
-  final GenAiClient client;
-  final GenAiClient first;
-
-  @override
-  String toString() =>
-      'OnnxEngine clientFactory returned a ${client.runtimeType}, which '
-      'cannot select execution providers, after a ${first.runtimeType}, '
-      'which can';
 }

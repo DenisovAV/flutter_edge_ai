@@ -5,7 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 
-class FakeGenAiClient implements GenAiProviderClient {
+class FakeGenAiClient implements GenAiClient {
   FakeGenAiClient({
     this.chunksToEmit = const ['Hello', ' ', 'world'],
     this.reportedDeviceType = 'CPU',

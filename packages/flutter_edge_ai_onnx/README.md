@@ -241,7 +241,7 @@ released and rethrown as it is.
 the runtime cannot say and no backend was requested (or, with fallback, with
 a warning). With `backendFallback: false` a requested backend whose device
 ORT-GenAI reports as another or cannot name refuses the load.
-It is never the request echoed back. `gpu` means the WebGPU provider runs the
+It is never the request echoed back. The client the engine drives, `GenAiClient` (exported natively; `GenAiFfiClient` is the bundled one), selects providers with `loadWithProviders(dir, providers: …)` (null: the config's, empty: CPU, else exactly these) and reports `deviceType`; a client of your own implements both. `gpu` means the WebGPU provider runs the
 model; ONNX Runtime may still place operators WebGPU lacks on the CPU.
 Clearing or replacing providers applies to the decoder's session: a
 multimodal or pipeline model whose other sessions name their own providers

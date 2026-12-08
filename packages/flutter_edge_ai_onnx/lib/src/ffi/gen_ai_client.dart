@@ -137,7 +137,39 @@ abstract class GenAiClient {
   /// the model's whole KV-cache budget (same number as
   /// `InferenceModel.maxTokens`), NOT the per-turn output cap (that's
   /// [GenAiTurn.maxOutputTokens]).
+  ///
+  /// The model loads on the execution providers its `genai_config.json`
+  /// names: [loadWithProviders] with `providers: null`.
   Future<void> load(String modelDir, {int contextWindow = 1024});
+
+  /// [load] with the model's execution providers chosen: what `OnnxEngine`
+  /// calls for a `preferredBackend`.
+  ///
+  /// - `null` keeps the providers the model's `genai_config.json` names.
+  /// - An empty list clears them: ONNX Runtime's CPU provider.
+  /// - Anything else replaces them with exactly these, in order
+  ///   (`OgaConfigClearProviders` + `OgaConfigAppendProvider`), e.g.
+  ///   `['WebGPU']`. The WebGPU provider is built into the ONNX Runtime this
+  ///   package bundles for macOS arm64 and Android arm64 only; on any other
+  ///   host, and for a provider the build lacks, the load fails.
+  ///
+  /// A load that ORT-GenAI refuses — the provider missing, a model the
+  /// provider cannot run (on WebGPU, for example, a GroupQueryAttention with
+  /// a sliding-window cache) — throws a [StateError] with ORT-GenAI's own
+  /// message. A client loads at most once: a second call, or one after a
+  /// failed load, throws [StateError].
+  Future<void> loadWithProviders(
+    String modelDir, {
+    int contextWindow = 1024,
+    required List<String>? providers,
+  });
+
+  /// The loaded model's device type as ORT-GenAI reports it
+  /// (`OgaModelGetDeviceType`, ORT-GenAI 0.20's names: `CPU`, `WebGPU`,
+  /// `DirectML`, `CUDA`, …), on every host. Null before a load, or when the
+  /// runtime could not say (a warning is printed then). Kept after
+  /// [shutdown].
+  String? get deviceType;
 
   /// Streams decoded text for [turn]. Only one `generate()` call may be
   /// in-flight at a time — concrete clients serialize with a mutex; a second
@@ -180,33 +212,12 @@ abstract class GenAiClient {
   GenAiGenerationStats? generationStatsOf(int? sessionId);
 }
 
-/// A [GenAiClient] that can choose the model's execution providers and say
-/// which device the model got. [GenAiFfiClient] is one; `OnnxEngine` selects
-/// a backend only through a client that is, and reports a null
-/// `activeBackend` for any other.
-abstract interface class GenAiProviderClient implements GenAiClient {
-  /// [load] with the model's execution providers set: null keeps the ones its
-  /// `genai_config.json` names, an empty list clears them (ONNX Runtime's CPU
-  /// provider), anything else replaces them with exactly these
-  /// (`OgaConfigClearProviders` + `OgaConfigAppendProvider`).
-  Future<void> loadWithProviders(
-    String modelDir, {
-    int contextWindow = 1024,
-    required List<String>? providers,
-  });
-
-  /// The loaded model's device type as ORT-GenAI reports it
-  /// (`OgaModelGetDeviceType`: `CPU`, `WebGPU`, …); null before a load, or
-  /// when the runtime could not say. Kept after shutdown.
-  String? get deviceType;
-}
-
 /// Main-isolate handle to the ORT-GenAI worker. Spawns the isolate, performs
 /// the load handshake, and multiplexes concurrent requests by id. See this
 /// file's top doc for why native handles never cross the port. The message
 /// protocol itself lives in `gen_ai_protocol.dart`, the worker loop in
 /// `gen_ai_worker.dart`.
-class GenAiFfiClient implements GenAiProviderClient {
+class GenAiFfiClient implements GenAiClient {
   /// [workerEntry] is the injection seam for tests — defaults to the real
   /// dlopen-ing `_defaultWorkerEntry`. Tests spawn a fake worker (real
   /// isolate, real ports, zero FFI) that runs the same worker loop

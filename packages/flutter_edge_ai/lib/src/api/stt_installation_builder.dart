@@ -51,10 +51,12 @@ class SttInstallationBuilder {
   /// An STT model's files are installed under their URL's file names, so
   /// [install] throws [ArgumentError] for a variant that names them
   /// otherwise, and [UnsupportedError] for one whose `backendsHere` is empty;
-  /// both before anything downloads. When an active model of any kind reads
-  /// a file of the same name from another source, [install] throws
-  /// [StateError] before the download (not on the web), naming that model
-  /// and the call that uninstalls it: uninstall it first.
+  /// both before anything downloads. When another active model (of another
+  /// slot or role, or one the 2.8 path installed) reads a file of the same
+  /// name from another source, [install] throws [StateError] before the
+  /// download (not on the web), naming that model and the call that
+  /// uninstalls it: uninstall it first. The active STT model of its own slot
+  /// is replaced instead (see [install]).
   SttInstallationBuilder fromCatalog(SttVariant variant, {String? token}) {
     // Both files' values first: a refused one leaves the builder as it was.
     for (final file in variant.files) {
@@ -228,8 +230,10 @@ class SttInstallationBuilder {
   /// Throws:
   /// - [StateError] if model or tokenizer source not configured, or [ofType]
   ///   was not called, and, before the download, when a file with an
-  ///   `expectedSize` would replace one an active model of any kind reads
-  ///   (not on the web)
+  ///   `expectedSize` would replace one another model reads (one of another
+  ///   slot or role, or an active model of its slot that the 2.8 path
+  ///   installed; not on the web); and after the download when the model it
+  ///   replaces did not close in time (see below)
   /// - [UnsupportedError] or [ArgumentError] for a [fromCatalog] variant that
   ///   cannot be installed here (see [fromCatalog]); [UnsupportedError] on
   ///   the web for a file over 2 GiB unless the app uses
@@ -239,6 +243,15 @@ class SttInstallationBuilder {
   ///   unless an active model reads it)
   /// - [DownloadCancelledException] if cancelled via cancelToken
   /// - [Exception] on installation failure
+  ///
+  /// Over the active STT model of its own slot (the same model file), the new
+  /// one is installed first, in its own directory, made active, and the old one
+  /// is removed after it. The recognizer `getActiveStt` built from the old one,
+  /// the handle the app holds included, is closed first: a running
+  /// transcription ends first, and `getActiveStt` waits until then. When that
+  /// close does not end in time, [install] throws [StateError]: the new one is
+  /// installed but not active, and calling [install] again makes it active
+  /// without a download.
   ///
   /// Note: This method is idempotent - a file already installed from the same
   /// source is skipped and the spec is just (re-)set as active. One installed
@@ -306,7 +319,6 @@ class SttInstallationBuilder {
     refuseTooLargeForWebCache(expected);
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final activeBefore = activeModelsOf(manager);
-    final replacing = await activeOfSlot(spec, activeBefore);
     final known = {
       for (final (i, file) in spec.files.indexed)
         file.prefsKey: ?expectations[i].size,
@@ -377,13 +389,7 @@ class SttInstallationBuilder {
     }
 
     // AUTO-SET as active STT model (even if already installed)
-    await activateReplacing(
-      manager,
-      spec,
-      draft: v2Draft,
-      replacing: replacing,
-      release: release,
-    );
+    await activateReplacing(manager, spec, draft: v2Draft, release: release);
     progress?.complete();
 
     edgeAiLog('✅ STT model installed and set as active: ${spec.name}');

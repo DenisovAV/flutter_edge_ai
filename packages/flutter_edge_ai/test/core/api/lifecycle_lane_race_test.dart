@@ -310,7 +310,12 @@ void main() {
             filename: 'b_other_tok.json',
           )
           .install();
-      await _until(() => FlutterEdgeAi.isModelInstalled('b_other_tok.json'));
+      if (v2) {
+        await _until(() => FlutterEdgeAi.isModelInstalled('b_other_tok.json'));
+      } else {
+        // On the 2.8 path nothing in the install waits for the cache.
+        await installing;
+      }
 
       closeGate.open();
       final error = await uninstall;

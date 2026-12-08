@@ -1053,7 +1053,7 @@ void _checkPublished(
         }
         // A snapshot written before the field was frozen (a bundle's urls,
         // from 2.9) holds nothing to compare.
-        if (!value.containsKey(field)) continue;
+        if (field == 'url' && !value.containsKey(field)) continue;
         final was = value[field];
         if (was != now[field]) {
           problems.add(

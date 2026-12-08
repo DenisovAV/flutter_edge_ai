@@ -1,5 +1,27 @@
 # Migration guide
 
+## flutter_edge_ai (next minor): an install replaces the active model of its slot
+
+Native network and asset installs go into a directory of their own (install
+storage v2). An install over the active model of its own slot (the same model
+file or directory; a voice of the same type), with or without an
+`expectedSize`, is no longer refused with "uninstall that model first":
+
+- the new model is installed first, made active, and the old one is removed
+  after it;
+- the model `getActiveModel`, `getActiveEmbedder`, `getActiveStt` or
+  `getActiveTts` built from the old one is closed first, the handle and chats
+  the app holds included. A running generation, embedding or synthesis ends
+  first, and `getActive*` waits until then. Get the model again afterwards;
+- when that close does not end within 60 s, `install()` throws `StateError`:
+  the new model is installed but not active, and the old one stays active.
+  Calling `install()` again makes the new one active without a download.
+
+An install that would write a file another model reads (of another slot or
+role, or an active model of its slot that the 2.8 path installed) is still
+refused before the download when it carries an `expectedSize`.
+`installTts().fromCatalog` installs exactly the files the variant lists.
+
 ## flutter_edge_ai (next minor): a chat reports the media its session takes
 
 **`InferenceChat.supportImage`, `supportAudio` and `supportsImages` report
@@ -154,7 +176,9 @@ apps change nothing.
   embedder installs do, and then also refuses to write over the files of the
   active model: close and `uninstallModel` the active model before installing
   another revision into the same directory. The ONNX resolver gives no sizes
-  yet, so its installs are unchanged.
+  yet, so its installs are unchanged. (From the next minor, with install
+  storage v2, such an install replaces the active model instead; see that
+  section.)
 
 ## flutter_edge_ai_litertlm 1.21.0: the LiteRT-LM runtime is `litertlm_dart`
 

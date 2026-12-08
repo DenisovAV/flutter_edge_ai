@@ -78,8 +78,9 @@ class InferenceInstallationBuilder {
   ///   and [install] throws [ModelValidationException]; a negative size
   ///   throws [ArgumentError] here. With it set, [install] throws
   ///   [StateError] before the download when it would replace a file of
-  ///   this name that an active model of any kind reads (one not installed
-  ///   yet, or installed from another source): uninstall that model first.
+  ///   this name that another model reads (of another slot or role, or one
+  ///   the 2.8 path installed): uninstall that model first. The active model
+  ///   of its own slot is replaced instead (see [install]).
   ///   On the web neither is checked.
   InferenceInstallationBuilder fromNetwork(
     String url, {
@@ -304,8 +305,10 @@ class InferenceInstallationBuilder {
   ///
   /// Throws:
   /// - [StateError] if no model source configured, and, before the download,
-  ///   when a file with an `expectedSize` would replace one an active model
-  ///   of any kind reads (not on the web)
+  ///   when a file with an `expectedSize` would replace one another model reads
+  ///   (one of another slot or role, or an active model of its slot that the
+  ///   2.8 path installed; not on the web); and after the download when the
+  ///   model it replaces did not close in time (see below)
   /// - [UnsupportedError] before the download for a catalog variant that does
   ///   not run here, and on the web for a file over 2 GiB unless the app
   ///   uses `WebStorageMode.streaming`
@@ -314,6 +317,15 @@ class InferenceInstallationBuilder {
   ///   model reads it)
   /// - [DownloadCancelledException] if cancelled via cancelToken
   /// - [Exception] on installation failure
+  ///
+  /// Over the active inference model of its own slot (the same model file or
+  /// directory), the new one is installed first, in its own directory, made
+  /// active, and the old one is removed after it. The model `getActiveModel`
+  /// built from the old one, the handle the app holds included, is closed
+  /// first: a running generation ends first, and `getActiveModel` waits until
+  /// then. When that close does not end in time, [install] throws [StateError]:
+  /// the new one is installed but not active, and calling [install] again makes
+  /// it active without a download.
   ///
   /// Note: This method is idempotent - a file already installed from the same
   /// source is skipped and the spec is just (re-)set as active. One installed
@@ -528,7 +540,6 @@ class InferenceInstallationBuilder {
     refuseTooLargeForWebCache(expected);
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final activeBefore = activeModelsOf(manager);
-    final replacing = await activeOfSlot(spec, activeBefore);
     // The model's percent, held at 99 until the model is checked and active.
     final onProgress = _onProgress;
     final progress = [
@@ -578,7 +589,6 @@ class InferenceInstallationBuilder {
       manager,
       spec,
       draft: v2Draft,
-      replacing: replacing,
       activate: activate,
       release: release,
     );
@@ -789,7 +799,6 @@ class InferenceInstallationBuilder {
     refuseTooLargeForWebCache(expected);
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final activeBefore = activeModelsOf(manager);
-    final replacing = await activeOfSlot(spec, activeBefore);
 
     final total = spec.files.length;
     final onProgress = _onProgress;
@@ -843,7 +852,6 @@ class InferenceInstallationBuilder {
       manager,
       spec,
       draft: v2Draft,
-      replacing: replacing,
       activate: activate,
       release: release,
     );

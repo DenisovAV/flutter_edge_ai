@@ -90,45 +90,29 @@ Future<bool> prepareLegacyInstall(
   return false;
 }
 
-/// The active model of [spec]'s own slot (its role and main path; a voice
-/// by its type) that an install of [spec] replaces, with its install
-/// storage v2 installation: read before the install. Null when the slot has
-/// no active model, or one the 2.8 path installed.
-typedef ActiveOfSlot = ({ModelSpec model, String installationId});
-
-/// [ActiveOfSlot] of [spec] among [active].
-Future<ActiveOfSlot?> activeOfSlot(
-  ModelSpec spec,
-  List<ModelSpec> active,
-) async {
-  final v2 = ServiceRegistry.instance.v2Storage;
-  if (v2 == null) return null;
-  final role = installationRoleOf(spec);
-  final slot = slotOf(spec);
-  for (final model in active) {
-    if (installationRoleOf(model) != role || slotOf(model) != slot) continue;
-    final id = await v2.installationOf(model);
-    if (id != null) return (model: model, installationId: id);
-  }
-  return null;
-}
-
 /// Makes [spec] active when [activate] (then [release] runs), and removes
-/// the installations [draft] replaces (7.5). When it replaces [replacing],
-/// another installation of its slot, both run inside the removal of the
-/// role's cache (Q3, new first): the model the cache built from the old
-/// installation is closed before its files go, and none is built meanwhile.
+/// the installations [draft] replaces (7.5). When [spec] replaces the active
+/// model of its own slot (its role and main path; a voice by its type),
+/// whatever installed it, both run inside the removal of the role's cache
+/// (Q3, new first): the model the cache built from it is closed before its
+/// files go, and none is built meanwhile.
+///
+/// Throws [StateError] when that removal fails before [spec] is active (the
+/// old model's close runs past its deadline): [spec] is installed but not
+/// active, and the old model stays active; calling install() again makes
+/// it active without a download.
 Future<void> activateReplacing(
   ModelFileManager manager,
   ModelSpec spec, {
   required InstallationDraft? draft,
-  required ActiveOfSlot? replacing,
   bool activate = true,
   CopyRelease? release,
 }) async {
+  var activated = false;
   Future<void> activateAndRemove() async {
     if (activate) {
       await activateInstalledModel(manager, spec);
+      activated = true;
       await release?.run(manager, spec);
     }
     if (draft != null) {
@@ -136,18 +120,48 @@ Future<void> activateReplacing(
     }
   }
 
-  // An inference install with activate false never replaces the active
-  // model of its slot: it is refused before (`_keepingActiveModelV2`).
-  final removal =
-      draft != null &&
-          replacing != null &&
-          replacing.installationId != draft.installationId
-      ? _cacheRemovalOf(spec)
+  final replaced = activate && draft != null
+      ? await _activeOfSlot(manager, spec, draft)
       : null;
+  final removal = replaced == null ? null : _cacheRemovalOf(spec);
   if (removal == null) return activateAndRemove();
-  await removal({
-    for (final f in replacing!.model.files) f.filename,
-  }, activateAndRemove);
+  try {
+    await removal({
+      for (final f in replaced!.files) f.filename,
+    }, activateAndRemove);
+  } on Object catch (e, st) {
+    if (activated) rethrow;
+    Error.throwWithStackTrace(
+      StateError(
+        '${spec.name} is installed but not active: the model built from '
+        '${replaced!.name}, which it replaces, did not close ($e). '
+        '${replaced.name} stays active; call install() again to make '
+        '${spec.name} active, without a download.',
+      ),
+      st,
+    );
+  }
+}
+
+/// The active model of [spec]'s own slot that [draft] replaces, whatever
+/// installed it (an install storage v2 installation or the 2.8 path), or
+/// null; not [draft]'s own installation, installed again.
+Future<ModelSpec?> _activeOfSlot(
+  ModelFileManager manager,
+  ModelSpec spec,
+  InstallationDraft draft,
+) async {
+  final role = installationRoleOf(spec);
+  final slot = slotOf(spec);
+  for (final model in activeModelsOf(manager)) {
+    if (installationRoleOf(model) != role || slotOf(model) != slot) continue;
+    if (await ServiceRegistry.instance.v2Storage?.installationOf(model) ==
+        draft.installationId) {
+      continue;
+    }
+    return model;
+  }
+  return null;
 }
 
 /// The removal of the shell's cache for [spec]'s role, or null when it

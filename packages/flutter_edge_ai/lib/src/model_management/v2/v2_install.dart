@@ -527,11 +527,15 @@ final class V2Install {
 }
 
 extension on V2Install {
-  /// Now, or just after the latest install of another installation naming
-  /// one of [draft]'s files: the later install answers for a name, whatever
-  /// the clock says.
+  /// Now, to the millisecond a manifest stores, or just after the latest
+  /// install of another installation naming one of [draft]'s files: the
+  /// later install answers for a name, and replaces the earlier one of its
+  /// slot (which shares its main file), whatever the clock says.
   Future<DateTime> _installedAt(InstallationDraft draft) async {
-    var at = _now();
+    var at = DateTime.fromMillisecondsSinceEpoch(
+      _now().millisecondsSinceEpoch,
+      isUtc: true,
+    );
     final paths = {for (final f in draft.files) f.path};
     for (final m in await _manifests.readAll()) {
       if (m case OwnManifest(:final manifest)

@@ -55,7 +55,7 @@ Future<InstallationDraft?> installThroughV2(
 /// it replaces go (7.5, new first).
 Future<void> removeReplacedBy(
   InstallationDraft draft, {
-  List<ModelSpec> active = const [],
+  List<ModelSpec> Function()? active,
 }) async =>
     ServiceRegistry.instance.v2Storage?.removeReplaced(draft, active: active);
 

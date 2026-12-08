@@ -96,7 +96,8 @@ final class NativeV2Storage implements V2Storage {
       null,
       'install',
     );
-    // A name its URL gave that a manifest cannot hold (not portable).
+    // A name its URL gave that a manifest cannot hold (on Windows, one
+    // Windows cannot hold).
     final probe = draft.manifest(
       sizes: {for (final f in draft.files) f.path: 0},
       installedAt: DateTime.utc(2026),
@@ -217,7 +218,7 @@ final class NativeV2Storage implements V2Storage {
   @override
   Future<void> removeReplaced(
     InstallationDraft draft, {
-    List<ModelSpec> active = const [],
+    List<ModelSpec> Function()? active,
   }) => _lane.run(() async {
     final manifests = ManifestStore(_store);
     final installed = {
@@ -231,23 +232,17 @@ final class NativeV2Storage implements V2Storage {
     // replaces nothing.
     final own = installed[draft.installationId];
     if (own == null) return;
-    // An active model's installation stays (two installs of one slot that
-    // ran at once: the one made active last keeps its files).
-    final keep = {
-      for (final spec in active)
-        ?(await _ownManifestOf(
-          spec,
-          manifests,
-          byRecords: false,
-        ))?.installationId,
-    };
+    final root = await _rootPath();
     for (final id in replacedInstallations(draft, installed.values)) {
       // Only an earlier install is replaced: of two installs of one slot
       // that ran at once, the later published one stays. One an install
-      // writes now publishes again.
+      // writes now publishes again. One an active model reads stays (the
+      // one made active last keeps its files): asked right before the
+      // delete, with no wait between, as an activation does not wait for
+      // this step.
       if (!installed[id]!.installedAt.isBefore(own.installedAt) ||
-          keep.contains(id) ||
-          _busy.contains(installationDirName(id))) {
+          _busy.contains(installationDirName(id)) ||
+          (active?.call() ?? const []).any((s) => _reads(s, id, root))) {
         continue;
       }
       // The install is complete (decision J): a failure here is said, and
@@ -256,7 +251,7 @@ final class NativeV2Storage implements V2Storage {
         await manifests.delete(id);
         // A file still open (Windows) stays: the sweep at the next start
         // deletes a directory no manifest names.
-        await _deleteBytes(Directory(v2FilePath(await _rootPath(), id, '')));
+        await _deleteBytes(Directory(v2FilePath(root, id, '')));
       } on Object catch (e) {
         warnInRelease(
           'Install storage: ${installed[id]!.displayName}, replaced by '
@@ -400,6 +395,25 @@ final class NativeV2Storage implements V2Storage {
           manifest,
     ];
     return candidates.length == 1 ? candidates.single : null;
+  }
+
+  /// Whether [spec] reads the installation [id] under [root]: its sources'
+  /// id, or one of its files ([FileSource]s, as a restored spec has them)
+  /// in that installation's directory. Synchronous: no wait between asking
+  /// and acting on the answer.
+  static bool _reads(ModelSpec spec, String id, String root) {
+    try {
+      if (InstallationDraft.of(spec).installationId == id) return true;
+    } on Error catch (e) {
+      if (e is! UnsupportedError && e is! ArgumentError) rethrow;
+    }
+    final dir = v2FilePath(root, id, '');
+    return spec.files.any(
+      (f) => switch (f.source) {
+        FileSource(:final path) => p.isWithin(dir, path),
+        _ => false,
+      },
+    );
   }
 
   /// The installations an install writes now: their bytes stay, as it

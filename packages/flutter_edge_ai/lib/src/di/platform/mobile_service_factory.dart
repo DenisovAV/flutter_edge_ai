@@ -121,10 +121,14 @@ V2Storage? createV2Storage({
 /// an open file) is said in release builds, and its record goes all the
 /// same: the name is install storage v2's now.
 @visibleForTesting
-Future<void> forgetLegacyName(ModelRepository legacy, String name) async {
+Future<void> forgetLegacyName(
+  ModelRepository legacy,
+  String name, {
+  @visibleForTesting bool? windows,
+}) async {
   final record = await legacy.loadModel(name);
   if (record == null) return;
-  if (record.source is! FileSource && !Platform.isWindows) {
+  if (record.source is! FileSource && !(windows ?? Platform.isWindows)) {
     final path = await coreCopyLocation(record);
     final shared =
         path != null &&

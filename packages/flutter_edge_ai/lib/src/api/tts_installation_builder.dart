@@ -359,7 +359,7 @@ class TtsInstallationBuilder {
     await release?.run(manager, spec);
     if (v2Draft != null) {
       // The installations it replaces go once it is in place (7.5).
-      await removeReplacedBy(v2Draft, active: activeModelsOf(manager));
+      await removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
     }
     progress?.complete();
 

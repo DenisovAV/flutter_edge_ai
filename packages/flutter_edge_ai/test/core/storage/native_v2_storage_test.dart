@@ -260,7 +260,28 @@ void main() {
       await installed(older, DateTime.utc(2026, 12, 1));
       await installed(newer, DateTime.utc(2026, 12, 2));
 
-      await v2.removeReplaced(InstallationDraft.of(newer), active: [older]);
+      await v2.removeReplaced(
+        InstallationDraft.of(newer),
+        active: () => [older],
+      );
+
+      expect(await v2.filesOf(older), isNotNull);
+    });
+
+    test('so does one a restored active model reads by its files', () async {
+      await installed(older, DateTime.utc(2026, 12, 1));
+      await installed(newer, DateTime.utc(2026, 12, 2));
+      final d = InstallationDraft.of(older);
+      final restored = InferenceModelSpec(
+        name: 'm',
+        modelSource: ModelSource.file(p.join(root.path, 'i', d.dir, 'm.task')),
+        modelType: ModelType.gemmaIt,
+      );
+
+      await v2.removeReplaced(
+        InstallationDraft.of(newer),
+        active: () => [restored],
+      );
 
       expect(await v2.filesOf(older), isNotNull);
     });

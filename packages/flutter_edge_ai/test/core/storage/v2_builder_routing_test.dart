@@ -17,7 +17,11 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai/src/di/platform/mobile_service_factory.dart'
+    show forgetLegacyName;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
+    show debugBundledResourcesAreCopies;
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
@@ -457,6 +461,69 @@ void main() {
         );
       },
     );
+
+    group('forgetLegacyName', () {
+      Future<File> legacyCopy(String name, ModelSource source) async {
+        await SharedPreferencesModelRepository().saveModel(
+          repo.ModelInfo(
+            id: name,
+            source: source,
+            installedAt: DateTime.utc(2026, 12),
+            sizeBytes: _bytes.length,
+            type: repo.ModelType.inference,
+            hasLoraWeights: false,
+          ),
+        );
+        return File(await ModelFileSystemManager.getModelFilePath('m.task'))
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(_bytes);
+      }
+
+      test('deletes core\'s copy and the record', () async {
+        final copy = await legacyCopy(
+          'm.task',
+          ModelSource.network('https://old.example/m.task'),
+        );
+        final legacy = SharedPreferencesModelRepository();
+
+        await forgetLegacyName(legacy, 'm.task', windows: false);
+
+        expect(copy.existsSync(), isFalse);
+        expect(await legacy.loadModel('m.task'), isNull);
+      });
+
+      test('on Windows keeps the copy (core\'s 2.8 directory is every '
+          'app\'s) and drops the record', () async {
+        final copy = await legacyCopy(
+          'm.task',
+          ModelSource.network('https://old.example/m.task'),
+        );
+        final legacy = SharedPreferencesModelRepository();
+
+        await forgetLegacyName(legacy, 'm.task', windows: true);
+
+        expect(copy.existsSync(), isTrue);
+        expect(await legacy.loadModel('m.task'), isNull);
+      });
+
+      test('keeps a copy another 2.8 record shares (an Android bundled '
+          'resource named as a download)', () async {
+        debugBundledResourcesAreCopies = true;
+        addTearDown(() => debugBundledResourcesAreCopies = null);
+        final copy = await legacyCopy(
+          'm.task',
+          ModelSource.network('https://old.example/m.task'),
+        );
+        await legacyCopy('other', ModelSource.bundled('m.task'));
+        final legacy = SharedPreferencesModelRepository();
+
+        await forgetLegacyName(legacy, 'm.task', windows: false);
+
+        expect(copy.existsSync(), isTrue);
+        expect(await legacy.loadModel('m.task'), isNull);
+        expect(await legacy.loadModel('other'), isNotNull);
+      });
+    });
 
     for (final role in roles) {
       group(role.label, () {

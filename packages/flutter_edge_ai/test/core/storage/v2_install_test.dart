@@ -97,6 +97,37 @@ void main() {
     expect(Directory(dirOf(embedder)).existsSync(), isFalse);
   });
 
+  test('a later install of a slot is published after the earlier one, '
+      'though the clock is within the same millisecond', () async {
+    final at = DateTime.utc(2026, 12, 7, 8);
+    final clock = [
+      at.add(const Duration(microseconds: 5000)),
+      at.add(const Duration(microseconds: 5400)),
+    ];
+    final timed = V2Install(
+      store: store,
+      root: temp.path,
+      lane: lane,
+      fetch: fetch.call,
+      excludeFromBackup: (_) async {},
+      now: () => clock.removeAt(0),
+    );
+    InstallationDraft from(String host) => InstallationDraft.of(
+      InferenceModelSpec(
+        name: 'm',
+        modelSource: ModelSource.network('https://$host/m.task'),
+        modelType: ModelType.gemmaIt,
+      ),
+    );
+    await timed.install(from('a.example'));
+    await timed.install(from('b.example'));
+
+    // As stored: a manifest keeps the millisecond.
+    final first = (await manifestOf(from('a.example')))!.manifest;
+    final second = (await manifestOf(from('b.example')))!.manifest;
+    expect(second.installedAt.isAfter(first.installedAt), isTrue);
+  });
+
   test('a fresh install transfers each file into its part, renames it and '
       'writes the manifest, then says the files are recorded', () async {
     final manifest = await installer.install(embedder);

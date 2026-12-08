@@ -525,7 +525,7 @@ index 15ee9fc..f963ce7 100644
         PrefillAfterRewindToStepZeroStartsFromZeroState) {
    ASSERT_NO_FATAL_FAILURE(CreateExecutor("magic_test_none.tflite",
 diff --git a/runtime/framework/resource_management/resource_manager.cc b/runtime/framework/resource_management/resource_manager.cc
-index 4a3d8b5..012983a 100644
+index 4a3d8b5..d35173b 100644
 --- a/runtime/framework/resource_management/resource_manager.cc
 +++ b/runtime/framework/resource_management/resource_manager.cc
 @@ -27,6 +27,7 @@
@@ -548,7 +548,7 @@ index 4a3d8b5..012983a 100644
    absl::StatusOr<std::unique_ptr<ProcessedContext>> SaveContext()
        const override {
      return llm_executor_->SaveContext();
-@@ -779,6 +785,51 @@ ResourceManager::AcquireExecutor() {
+@@ -779,6 +785,54 @@ ResourceManager::AcquireExecutor() {
    return std::make_unique<LockedLlmExecutor>(llm_executor_, std::move(lock));
  }
  
@@ -565,13 +565,16 @@ index 4a3d8b5..012983a 100644
 +                          outgoing_context->RetrieveRuntimeState());
 +    ABSL_ASSIGN_OR_RETURN(auto processed_context,
 +                          outgoing_context->RetrieveProcessedContext());
++    // The processed context first: it is the only store that can fail, so a
++    // handler gets the whole context or none of it (a handler left with a
++    // runtime config but no processed context would be restored without one).
++    ABSL_RETURN_IF_ERROR(
++        outgoing_handler->shared_processed_context()->SetProcessedContext(
++            std::move(processed_context)));
 +    ABSL_RETURN_IF_ERROR(
 +        outgoing_handler->SetRuntimeConfig(std::move(runtime_config)));
 +    ABSL_RETURN_IF_ERROR(
 +        outgoing_handler->SetRuntimeState(std::move(runtime_state)));
-+    ABSL_RETURN_IF_ERROR(
-+        outgoing_handler->shared_processed_context()->SetProcessedContext(
-+            std::move(processed_context)));
 +  }
 +
 +  // If the current handler has an audio context, update it from audio
@@ -600,7 +603,7 @@ index 4a3d8b5..012983a 100644
  absl::StatusOr<std::unique_ptr<LlmExecutor>>
  ResourceManager::AcquireExecutorWithContextHandler(
      std::shared_ptr<ContextHandler> new_context_handler) {
-@@ -822,27 +873,18 @@ ResourceManager::AcquireExecutorWithContextHandler(
+@@ -822,27 +876,18 @@ ResourceManager::AcquireExecutorWithContextHandler(
      ABSL_RETURN_IF_ERROR(llm_executor_->UpdateRuntimeState(*new_runtime_state));
    } else {
      // If the new handler is not sharing the same processed context with the
@@ -638,7 +641,7 @@ index 4a3d8b5..012983a 100644
      ABSL_ASSIGN_OR_RETURN(auto new_runtime_config,
                            new_context_handler->RetrieveRuntimeConfig());
      ABSL_ASSIGN_OR_RETURN(auto new_runtime_state,
-@@ -853,29 +895,75 @@ ResourceManager::AcquireExecutorWithContextHandler(
+@@ -853,29 +898,79 @@ ResourceManager::AcquireExecutorWithContextHandler(
      auto llm_context = std::make_unique<LlmContext>(
          std::move(new_processed_context), std::move(new_runtime_config),
          std::move(new_runtime_state));
@@ -670,12 +673,16 @@ index 4a3d8b5..012983a 100644
 +                                  llm_context->RetrieveRuntimeState());
 +            ABSL_ASSIGN_OR_RETURN(auto processed_context,
 +                                  llm_context->RetrieveProcessedContext());
++            // As in StoreContextAndSwitchAudio(): the processed context, the
++            // store that can fail, first, so the handler gets all of it or
++            // none.
++            ABSL_RETURN_IF_ERROR(
++                new_context_handler->shared_processed_context()
++                    ->SetProcessedContext(std::move(processed_context)));
 +            ABSL_RETURN_IF_ERROR(new_context_handler->SetRuntimeConfig(
 +                std::move(runtime_config)));
-+            ABSL_RETURN_IF_ERROR(
-+                new_context_handler->SetRuntimeState(std::move(runtime_state)));
-+            return new_context_handler->shared_processed_context()
-+                ->SetProcessedContext(std::move(processed_context));
++            return new_context_handler->SetRuntimeState(
++                std::move(runtime_state));
 +          }();
 +        } else {
 +          ABSL_LOG(ERROR) << "Context switch failed after the executor took "

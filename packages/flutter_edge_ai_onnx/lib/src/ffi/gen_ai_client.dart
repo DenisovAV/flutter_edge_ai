@@ -44,6 +44,7 @@ import 'package:flutter_edge_ai/engine.dart';
 import 'package:mutex/mutex.dart';
 
 import '../onnx_sampling.dart';
+import 'gen_ai_adapters.dart';
 import 'gen_ai_protocol.dart';
 import 'gen_ai_turns.dart';
 import 'gen_ai_worker.dart';
@@ -303,6 +304,10 @@ class GenAiFfiClient implements GenAiClient {
   final Map<int, Completer<void>> _streamDone = {};
   final Map<int, Completer<int>> _countPending = {};
 
+  /// [AcquireAdapterRequest]s sent and not answered yet, by id, with the path
+  /// each one names.
+  final Map<int, ({Completer<void> done, String path})> _adapterPending = {};
+
   /// The session of each turn in flight, by request id.
   final Map<int, int?> _streamSession = {};
 
@@ -531,6 +536,19 @@ class GenAiFfiClient implements GenAiClient {
       } else {
         completer.complete(msg.count!);
       }
+    } else if (msg is AcquireAdapterReply) {
+      final pending = _adapterPending.remove(msg.id);
+      if (pending == null) return;
+      final error = msg.error;
+      if (error == null) {
+        pending.done.complete();
+      } else if (msg.refused) {
+        pending.done.completeError(
+          ArgumentError.value(pending.path, 'loraPath', error),
+        );
+      } else {
+        pending.done.completeError(StateError(error));
+      }
     } else if (msg is ResetSessionAck) {
       if (msg.error case final error?) {
         // Not rethrown — resetSession() has no caller that could act on it —
@@ -671,6 +689,10 @@ class GenAiFfiClient implements GenAiClient {
       if (!c.isCompleted) c.completeError(error);
     }
     _countPending.clear();
+    for (final pending in _adapterPending.values) {
+      if (!pending.done.isCompleted) pending.done.completeError(error);
+    }
+    _adapterPending.clear();
   }
 
   /// The error a call gets once the client cannot serve it: [shutdown] ran,
@@ -876,6 +898,26 @@ class GenAiFfiClient implements GenAiClient {
     });
   }
 
+  /// See [acquireGenAiAdapter]. Serialized with the turns and token counts,
+  /// like [countTokens].
+  Future<void> _acquireAdapter(int? sessionId, String path) async {
+    if (_closed || !_loaded) {
+      throw _unusable('GenAiFfiClient is not loaded');
+    }
+    return _mutex.protect(() {
+      // Same recheck as `_runGenerateGuarded` — see its comment.
+      final commandPort = _commandPort;
+      if (_closed || commandPort == null) {
+        throw _unusable('GenAiFfiClient shut down');
+      }
+      final id = _nextId++;
+      final done = Completer<void>();
+      _adapterPending[id] = (done: done, path: path);
+      commandPort.send(AcquireAdapterRequest(id, sessionId, path));
+      return done.future;
+    });
+  }
+
   @override
   Future<void> stopGeneration({int? sessionId}) async {
     if (_waiting.containsKey(sessionId)) _stoppedWhileWaiting.add(sessionId);
@@ -1003,6 +1045,32 @@ Future<String>? unexpectedExitOf(GenAiClient client) => switch (client) {
   GenAiFfiClient() => client._unexpectedExit.future,
   _ => null,
 };
+
+/// Binds [sessionId] (null = the legacy session) of [client]'s model to the
+/// ORT-GenAI LoRA adapter (`.onnx_adapter`) at [path], for the session's
+/// lifetime: the worker loads it once per path and model, checks it with one
+/// token, and sets it on every generator the session creates; the session's
+/// [GenAiClient.resetSession] releases it, and the adapter is unloaded once
+/// no session holds it.
+///
+/// An adapter the model will not take — a file ORT-GenAI cannot load, a base
+/// without LoRA inputs — is an [ArgumentError] on `loraPath`; nothing is
+/// bound or kept loaded then. Only a [GenAiFfiClient] loads adapters: any
+/// other client gets an [UnsupportedError]. Not exported, like
+/// [unexpectedExitOf].
+Future<void> acquireGenAiAdapter(
+  GenAiClient client, {
+  int? sessionId,
+  required String path,
+}) async {
+  if (client is GenAiFfiClient) {
+    return client._acquireAdapter(sessionId, path);
+  }
+  throw UnsupportedError(
+    '${client.runtimeType} cannot load a LoRA adapter: only GenAiFfiClient '
+    'loads ORT-GenAI adapters (loraPath=$path).',
+  );
+}
 
 /// One turn on [client], guided by [guidance] (a JSON schema) when it is set,
 /// with how it ended. A [GenAiFfiClient] reports the end; any other client
@@ -1326,6 +1394,13 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
   /// What each session's generator holds, turn by turn; set up by [load].
   late final SessionTurns _turns;
 
+  /// The model's LoRA adapters (`OgaCreateAdapters`), created when the first
+  /// one is loaded and destroyed before the model.
+  ffi.Pointer<OgaAdapters>? _ogaAdapters;
+
+  @override
+  late final AdapterOps adapterOps = _FfiAdapterOps(this);
+
   /// Whether a failed rewind has been reported; once per model.
   bool _rewindFailureReported = false;
 
@@ -1600,6 +1675,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
   Future<GenAiTurnResult> generate(
     GenAiTurn turn, {
     String? guidance,
+    String? adapter,
     List<Map<String, String>>? seedHistory,
     required void Function(String piece) emit,
     required bool Function() stopRequested,
@@ -1630,6 +1706,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
             model,
             turn.searchOptions,
             guidance,
+            adapter: adapter,
           ));
       _turns.started(session, oga.OgaGenerator_GetSequenceCount(generator, 0));
 
@@ -1831,12 +1908,16 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     }
   }
 
+  /// A generator of [model] with [searchOptions] and [guidance], and with the
+  /// LoRA adapter [adapter] active when it is set — on every generator a
+  /// session creates, its first and each one after a dropped generator.
   ffi.Pointer<OgaGenerator> _createGenerator(
     OrtGenAiBindings oga,
     ffi.Pointer<OgaModel> model,
     Map<String, Object> searchOptions,
-    String? guidance,
-  ) {
+    String? guidance, {
+    String? adapter,
+  }) {
     final paramsOut = pkg_ffi.calloc<ffi.Pointer<OgaGeneratorParams>>();
     final ffi.Pointer<OgaGeneratorParams> params;
     try {
@@ -1904,15 +1985,31 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
         }
       }
       final genOut = pkg_ffi.calloc<ffi.Pointer<OgaGenerator>>();
+      final ffi.Pointer<OgaGenerator> generator;
       try {
         _check(
           oga.OgaCreateGenerator(model, params, genOut),
           'OgaCreateGenerator',
         );
-        return genOut.value;
+        generator = genOut.value;
       } finally {
         pkg_ffi.calloc.free(genOut);
       }
+      if (adapter != null) {
+        final nameC = adapter.toNativeUtf8();
+        try {
+          _check(
+            oga.OgaSetActiveAdapter(generator, _loadedAdapters, nameC.cast()),
+            'OgaSetActiveAdapter',
+          );
+        } catch (_) {
+          oga.OgaDestroyGenerator(generator);
+          rethrow;
+        } finally {
+          pkg_ffi.calloc.free(nameC);
+        }
+      }
+      return generator;
     } finally {
       pkg_ffi.calloc.free(maxLengthNameC);
       oga.OgaDestroyGeneratorParams(params);
@@ -1942,6 +2039,9 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       oga.OgaDestroySequences(sequences);
     }
   }
+
+  ffi.Pointer<OgaAdapters> get _loadedAdapters =>
+      _ogaAdapters ?? (throw StateError('No ORT-GenAI adapter is loaded'));
 
   @override
   void resetGenerator({int? sessionId}) {
@@ -2010,16 +2110,124 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     final oga = _oga;
     if (oga == null) return; // the libraries never opened: nothing to free.
     final generators = _generators.values.toList();
+    final adapters = _ogaAdapters;
     final tokenizer = _tokenizer;
     final model = _model;
     _generators.clear();
+    _ogaAdapters = null;
     _tokenizer = null;
     _model = null;
+    // Generators, then the adapters they use, then the model they belong to.
     for (final generator in generators) {
       oga.OgaDestroyGenerator(generator);
     }
+    // Every adapter with them, loaded or not: the loop's bindings die with
+    // the worker.
+    if (adapters != null) oga.OgaDestroyAdapters(adapters);
     if (tokenizer != null) oga.OgaDestroyTokenizer(tokenizer);
     if (model != null) oga.OgaDestroyModel(model);
+  }
+}
+
+/// [AdapterOps] over the engine's `OgaAdapters`, created at the first load.
+final class _FfiAdapterOps implements AdapterOps {
+  _FfiAdapterOps(this._engine);
+
+  final _FfiGenAiEngine _engine;
+
+  /// The path each loaded adapter came from, for the check's message.
+  final Map<String, String> _paths = {};
+
+  @override
+  void load(String path, String name) {
+    final engine = _engine;
+    final oga = engine._bindings;
+    var adapters = engine._ogaAdapters;
+    if (adapters == null) {
+      final out = pkg_ffi.calloc<ffi.Pointer<OgaAdapters>>();
+      try {
+        engine._check(
+          oga.OgaCreateAdapters(engine._loadedModel, out),
+          'OgaCreateAdapters',
+        );
+        adapters = engine._ogaAdapters = out.value;
+      } finally {
+        pkg_ffi.calloc.free(out);
+      }
+    }
+    final pathC = path.toNativeUtf8();
+    final nameC = name.toNativeUtf8();
+    try {
+      engine._check(
+        oga.OgaLoadAdapter(adapters, pathC.cast(), nameC.cast()),
+        'OgaLoadAdapter',
+      );
+    } on StateError catch (e) {
+      // A missing file, or one that is not an adapter ("The buffer does not
+      // appear to be…"): the adapter's fault, not the engine's.
+      throw GenAiAdapterRefusedException(
+        'ORT-GenAI could not load it as an adapter: ${e.message}',
+      );
+    } finally {
+      pkg_ffi.calloc.free(pathC);
+      pkg_ffi.calloc.free(nameC);
+    }
+    _paths[name] = path;
+  }
+
+  /// One token — token 0, which every vocabulary has — through a generator
+  /// with the adapter active: the forward pass is where ORT-GenAI finds an
+  /// adapter input the model does not have. The generator is as large as a
+  /// session's (`max_length` = the context window, whose KV cache it
+  /// allocates), because a smaller one can fail for reasons of its own
+  /// (Gemma 3 refuses one below its 512-token sliding window); it lives only
+  /// for the check.
+  @override
+  void check(String name) {
+    final engine = _engine;
+    final oga = engine._bindings;
+    ffi.Pointer<OgaGenerator>? generator;
+    final token = pkg_ffi.calloc<ffi.Int32>();
+    try {
+      generator = engine._createGenerator(
+        oga,
+        engine._loadedModel,
+        const {},
+        null,
+        adapter: name,
+      );
+      token.value = 0;
+      engine._check(
+        oga.OgaGenerator_AppendTokens(generator, token, 1),
+        'OgaGenerator_AppendTokens',
+      );
+    } on StateError catch (e) {
+      throw GenAiAdapterRefusedException(
+        adapterCheckRefusal(
+          e.message,
+          path: _paths[name] ?? name,
+          modelDir: engine._init.modelDir,
+        ),
+      );
+    } finally {
+      pkg_ffi.calloc.free(token);
+      if (generator != null) oga.OgaDestroyGenerator(generator);
+    }
+  }
+
+  @override
+  void unload(String name) {
+    final engine = _engine;
+    final nameC = name.toNativeUtf8();
+    try {
+      engine._check(
+        engine._bindings.OgaUnloadAdapter(engine._loadedAdapters, nameC.cast()),
+        'OgaUnloadAdapter',
+      );
+    } finally {
+      pkg_ffi.calloc.free(nameC);
+      _paths.remove(name);
+    }
   }
 }
 

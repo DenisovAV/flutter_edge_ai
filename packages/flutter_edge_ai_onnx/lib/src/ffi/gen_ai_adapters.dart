@@ -1,0 +1,158 @@
+// LoRA adapters on the ORT-GenAI path (#944): which adapter each session is
+// bound to, and when an adapter is loaded, checked and unloaded. Pure Dart
+// over [AdapterOps], so the rules are tested without a native library
+// (`test/gen_ai_adapters_test.dart`). The worker loop (`gen_ai_worker.dart`)
+// owns one per model over its engine's ops — `_FfiGenAiEngine`'s call
+// ORT-GenAI's `OgaAdapters`. src-only, not barrel-exported.
+//
+// What ORT-GenAI 0.20.0 does, measured on macOS arm64 with gemma-3-270m-it
+// (2026-12-08), and what each rule here answers:
+// - `OgaLoadAdapter` loads an `.onnx_adapter` onto the model, and
+//   `OgaSetActiveAdapter` puts it on one generator: an adapter is per session
+//   here, set on the session's generator each time one is created.
+// - It lets a generator change adapter mid-generation; a session here keeps
+//   the one it was opened with for its lifetime.
+// - `OgaUnloadAdapter` refuses an adapter a live generator still uses
+//   ("Adapter still in use"), so it is unloaded once the last session bound
+//   to it has been reset, which destroys its generator first.
+// - It takes an adapter onto a base without LoRA inputs without a word; the
+//   first generation then fails with "Invalid input name: …lora_B…". So
+//   every adapter is checked once, when it is loaded, with one token through
+//   a generator that has it active ([AdapterOps.check]).
+
+/// The adapter calls [SessionAdapters] makes on one model.
+abstract interface class AdapterOps {
+  /// `OgaLoadAdapter([path], [name])`. Throws
+  /// [GenAiAdapterRefusedException] when ORT-GenAI refuses the file.
+  void load(String path, String name);
+
+  /// Runs one token through a generator with the adapter [name] active and
+  /// destroys it. Throws [GenAiAdapterRefusedException] when the model
+  /// cannot run with the adapter.
+  void check(String name);
+
+  /// `OgaUnloadAdapter([name])`; no generator uses it any more.
+  void unload(String name);
+}
+
+/// An adapter this model will not take: a file ORT-GenAI cannot load, or a
+/// model that cannot run with it. The session asking for it gets an
+/// [ArgumentError] on its `loraPath`.
+final class GenAiAdapterRefusedException implements Exception {
+  const GenAiAdapterRefusedException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Each session's adapter (null keys the legacy session) and each loaded
+/// adapter's sessions.
+final class SessionAdapters {
+  SessionAdapters(this._ops);
+
+  final AdapterOps _ops;
+
+  /// Loaded adapters by path: their ORT-GenAI name and how many sessions are
+  /// bound to them.
+  final Map<String, ({String name, int sessions})> _loaded = {};
+
+  /// The path each bound session's adapter was loaded from.
+  final Map<int?, String> _sessionPath = {};
+
+  int _nextName = 0;
+
+  /// Binds [session] to the adapter at [path] for its lifetime, loading and
+  /// checking it first when no session holds it yet. A refusal binds
+  /// nothing and leaves nothing loaded. A session that already has an
+  /// adapter is a [StateError]: a session's adapter never changes.
+  void acquire(int? session, String path) {
+    if (_sessionPath[session] case final bound?) {
+      throw StateError(
+        'ONNX session ${session ?? '(createSession)'} already has the LoRA '
+        'adapter $bound; a session keeps its adapter for its lifetime',
+      );
+    }
+    final loaded = _loaded[path];
+    if (loaded != null) {
+      _loaded[path] = (name: loaded.name, sessions: loaded.sessions + 1);
+    } else {
+      final name = 'adapter${_nextName++}';
+      _ops.load(path, name);
+      try {
+        _ops.check(name);
+      } catch (e, st) {
+        // The check's generator is gone, so nothing holds the adapter. A
+        // failed unload must not hide why it was refused; `print`, because
+        // edgeAiLog is silent in release.
+        try {
+          _ops.unload(name);
+        } catch (unloadError) {
+          // ignore: avoid_print
+          print(
+            '[flutter_edge_ai_onnx] WARNING: unloading the refused LoRA '
+            'adapter $path failed: $unloadError',
+          );
+        }
+        Error.throwWithStackTrace(e, st);
+      }
+      _loaded[path] = (name: name, sessions: 1);
+    }
+    _sessionPath[session] = path;
+  }
+
+  /// The ORT-GenAI name of [session]'s adapter, or null when it has none:
+  /// what a generator created for it is given.
+  String? nameFor(int? session) => switch (_sessionPath[session]) {
+    final path? => _loaded[path]!.name,
+    null => null,
+  };
+
+  /// Unbinds [session], once its generator is destroyed; the adapter is
+  /// unloaded when no session is bound to it any more. A session without an
+  /// adapter is a no-op.
+  void release(int? session) {
+    final path = _sessionPath.remove(session);
+    if (path == null) return;
+    final loaded = _loaded[path]!;
+    if (loaded.sessions > 1) {
+      _loaded[path] = (name: loaded.name, sessions: loaded.sessions - 1);
+      return;
+    }
+    _loaded.remove(path);
+    _ops.unload(loaded.name);
+  }
+}
+
+/// What an adapter's check ([AdapterOps.check]) failing with ORT-GenAI's
+/// [ortMessage] means for the adapter at [path] on the model in [modelDir].
+String adapterCheckRefusal(
+  String ortMessage, {
+  required String path,
+  required String modelDir,
+}) {
+  if (ortMessage.contains('Invalid input name') &&
+      ortMessage.contains('lora_')) {
+    return 'cannot apply: the ONNX model $modelDir has no LoRA inputs, so '
+        'ORT-GenAI has nowhere to put the adapter $path ($ortMessage). Use a '
+        'base exported with every LoRA matrix as a graph input, and an '
+        '.onnx_adapter made for that base (flutter_edge_ai_onnx README, LoRA '
+        'adapters).';
+  }
+  return 'cannot apply the adapter $path to the ONNX model $modelDir: '
+      '$ortMessage';
+}
+
+/// [message] of a failed turn, with what to do when it is a base whose LoRA
+/// inputs have no default values run without an adapter ("Missing Input:
+/// …lora_A…"); any other failure is returned as it is.
+String loraTurnFailure(String message) {
+  if (!message.contains('Missing Input') || !message.contains('lora_')) {
+    return message;
+  }
+  return '$message. This ONNX model has LoRA inputs without zero default '
+      'values, so a session without an adapter cannot run on it: open the '
+      'session with an .onnx_adapter as its loraPath, or export the base with '
+      'zero default values for its LoRA inputs (flutter_edge_ai_onnx README, '
+      'LoRA adapters).';
+}

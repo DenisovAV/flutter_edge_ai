@@ -125,7 +125,8 @@ profile, not of the output's name, and should move there.
 
 ## Inference — `OnnxEngine`
 
-Text-only (v1): no vision, no audio, no LoRA. `openSession` / `openChat` open
+Text-only (v1): no vision, no audio. LoRA adapters: see
+[LoRA adapters](#lora-adapters) below. `openSession` / `openChat` open
 independent sessions on the same loaded model (on web, see below). Each holds its own ORT-GenAI
 generator, so its context
 is its own and closing it frees it; turns of different sessions run one at a
@@ -447,11 +448,59 @@ itself the first time you run inference. Each call runs a stateless
 persistent session), formatted with the model's own `chat_template`.
 `PreferredBackend.cpu` is WASM and `gpu` WebGPU, with the order, fallback
 and `backendFallback` of the native arm; unset is gpu: WebGPU first, then
-WASM. Same constraints as native — text-only, no vision, no audio, no
-LoRA. `openSession` / `openChat` sessions each keep their own history on the
-one pipeline, and their turns run one at a time. An open session holds no KV
+WASM. Same constraints as native — text-only, no vision, no audio — and no
+LoRA: `loraPath` throws `UnsupportedError` on the web. `openSession` /
+`openChat` sessions each keep their own history on the one pipeline, and
+their turns run one at a time. An open session holds no KV
 cache, only its history, so `maxConcurrentSessions` is unlimited unless you
 set it. See [Web setup](#web-setup) for the required `web/index.html` shim.
+
+### LoRA adapters
+
+A session's `loraPath` (`createSession`, `openSession`, `openChat`) loads an
+ORT-GenAI LoRA adapter on native hosts. Two files are needed, both made for the
+same base model:
+
+- **A base exported with LoRA inputs**: an ORT-GenAI model directory whose
+  `model.onnx` takes every LoRA matrix as a graph input (named as the model
+  builder names them, e.g. `model.layers.0.attn.q_proj.lora_A.MatMul.weight`),
+  each with a zero default value, so the base also runs without an adapter.
+  In an int4/int8 export the LoRA MatMuls must stay unquantized.
+- **An `.onnx_adapter`** with exactly those inputs, written with onnxruntime's
+  `AdapterFormat`.
+
+This package does not make these files. [litetune](https://litetune.dev)'s
+`convert onnx` exports ORT-GenAI folders, but its releases up to 0.11.0 write
+neither LoRA inputs nor `.onnx_adapter` files. Microsoft's route is Olive
+(`olive convert-adapters`, `olive generate-adapter`); whether its bases carry
+the zero defaults was not checked here. The model builder's `adapter_path`
+only bakes a LoRA into the weights.
+
+```dart
+final pirate = await model.openSession(
+  loraPath: '/path/to/pirate.onnx_adapter',
+);
+final plain = await model.openSession(); // the base, beside it
+```
+
+- Each path is loaded once per model and checked with one token through a
+  generator that has it active — a generator as large as a session's, for that
+  moment. Then it is set on every generator the session creates, and stays the
+  session's for its lifetime. It is unloaded when the last session using it is
+  closed. Other sessions of the model may use another adapter, or none.
+- Errors: a path that does not end in `.onnx_adapter`, a file ORT-GenAI cannot
+  load, and a base without LoRA inputs throw `ArgumentError` on `loraPath`.
+  The base check happens when the session opens. ORT-GenAI itself would take
+  the adapter and fail at the first turn.
+- A base whose LoRA inputs have no default values runs only with an adapter.
+  A session without one fails at its first turn, saying so.
+- Measured on macOS arm64 CPU with gemma-3-270m-it and a 15.2 MB rank-16
+  adapter, fp32 and int4 bases:
+  - Opening a session that loads the adapter took 35–86 ms (fp32) and 9 ms
+    (int4); opening one whose adapter is already loaded took 0 ms.
+  - Decode speed with and without the adapter was the same.
+  - Not run on Linux, Windows, Android or iOS.
+- On the web (Transformers.js) `loraPath` throws `UnsupportedError`.
 
 ## Embeddings — `OnnxEmbeddingBackend`
 
@@ -505,7 +554,7 @@ are native-only. See [Web setup](#web-setup).
 ## What v1 does not do
 
 - No vision, no audio, no multimodal input on the inference arm — text only.
-- No LoRA.
+- No LoRA on the web.
 - `openSession` / `openChat` sessions are independent and must be closed by
   their caller (see Inference above).
 

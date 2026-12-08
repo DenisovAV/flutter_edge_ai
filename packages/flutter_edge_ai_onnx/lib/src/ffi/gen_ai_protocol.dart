@@ -150,8 +150,9 @@ class StopSignal {
 }
 
 /// Main → worker: destroy [sessionId]'s live generator so its next turn starts
-/// fresh (and, for an opened session, so its KV cache is released). A null
-/// [sessionId] is the legacy session.
+/// fresh (and, for an opened session, so its KV cache is released), and
+/// release its LoRA adapter, if it has one. A null [sessionId] is the legacy
+/// session.
 class ResetSessionRequest extends QueuedRequest {
   const ResetSessionRequest([this.sessionId]);
   final int? sessionId;
@@ -163,6 +164,28 @@ class ResetSessionRequest extends QueuedRequest {
 class ResetSessionAck {
   const ResetSessionAck([this.error]);
   final String? error;
+}
+
+/// Main → worker: bind [sessionId] (null = the legacy session) to the LoRA
+/// adapter at [path] for the session's lifetime — loaded and checked once per
+/// path and model — so every generator the session creates has it active. A
+/// [ResetSessionRequest] for the session releases it.
+class AcquireAdapterRequest extends QueuedRequest {
+  const AcquireAdapterRequest(this.id, this.sessionId, this.path);
+  final int id;
+  final int? sessionId;
+  final String path;
+}
+
+/// Worker → main: reply to an [AcquireAdapterRequest]. [error] is null when
+/// the session is bound; [refused] says the error is the adapter's — a file
+/// ORT-GenAI cannot load, or a model that cannot run with it — and not a
+/// failure of the engine.
+class AcquireAdapterReply {
+  const AcquireAdapterReply(this.id, {this.error, this.refused = false});
+  final int id;
+  final String? error;
+  final bool refused;
 }
 
 /// Main → worker: tokenize [text] (no chat template) and report its length.

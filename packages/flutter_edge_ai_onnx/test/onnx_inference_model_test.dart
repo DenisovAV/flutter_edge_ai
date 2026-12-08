@@ -93,15 +93,18 @@ void main() {
       },
     );
 
-    test('loraPath throws UnsupportedError', () async {
-      final client = FakeGenAiClient();
-      final model = _model(client);
+    test(
+      'a loraPath that is not an .onnx_adapter throws ArgumentError',
+      () async {
+        final client = FakeGenAiClient();
+        final model = _model(client);
 
-      expect(
-        () => model.createSession(loraPath: '/tmp/lora.bin'),
-        throwsUnsupportedError,
-      );
-    });
+        await expectLater(
+          model.createSession(loraPath: '/tmp/lora.bin'),
+          throwsArgumentError,
+        );
+      },
+    );
 
     test('vision/audio modality request throws UnsupportedError', () async {
       final client = FakeGenAiClient();
@@ -201,7 +204,7 @@ void main() {
 
     test('rejects what the legacy session rejects', () async {
       final model = _model(FakeGenAiClient());
-      expect(() => model.openSession(loraPath: '/x'), throwsUnsupportedError);
+      await expectLater(model.openSession(loraPath: '/x'), throwsArgumentError);
       expect(
         () => model.openSession(enableVisionModality: true),
         throwsUnsupportedError,

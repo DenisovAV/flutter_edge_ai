@@ -18,6 +18,7 @@ import 'dart:isolate';
 
 import 'package:flutter_edge_ai/engine.dart';
 
+import 'gen_ai_adapters.dart';
 import 'gen_ai_client.dart' show GenAiGenerationStats, GenAiTurn;
 import 'gen_ai_protocol.dart';
 import 'load_probe_steps.dart' show ProbeWindowTooSmall;
@@ -63,13 +64,15 @@ abstract interface class GenAiWorkerEngine {
   /// worker.
   ///
   /// [guidance] is the session's JSON schema, set on a generator the turn
-  /// creates; null = unguided. [seedHistory], on a first turn, is the
-  /// conversation the new generator starts from, as text (after the system
-  /// message). A prompt that does not fit the context window throws
-  /// [GenAiContextFullException].
+  /// creates; null = unguided. [adapter] is the name of the session's LoRA
+  /// adapter ([adapterOps]), active on a generator the turn creates; null =
+  /// none. [seedHistory], on a first turn, is the conversation the new
+  /// generator starts from, as text (after the system message). A prompt
+  /// that does not fit the context window throws [GenAiContextFullException].
   Future<GenAiTurnResult> generate(
     GenAiTurn turn, {
     String? guidance,
+    String? adapter,
     List<Map<String, String>>? seedHistory,
     required void Function(String piece) emit,
     required bool Function() stopRequested,
@@ -87,6 +90,11 @@ abstract interface class GenAiWorkerEngine {
 
   /// Token count for [text] via the tokenizer's own encoder (no template).
   int countTokens(String text);
+
+  /// The model's LoRA adapter calls. The loop decides, through
+  /// [SessionAdapters], which session has which adapter and when one is
+  /// loaded, checked and unloaded; it is created once, after [load].
+  AdapterOps get adapterOps;
 
   /// Destroys [sessionId]'s live generator (null = the legacy session), so its
   /// next turn starts a fresh one. A session with no generator is a no-op.
@@ -274,6 +282,8 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
         queued.add(msg);
       case CountTokensRequest():
         queued.add(msg);
+      case AcquireAdapterRequest():
+        queued.add(msg);
       case ResetSessionRequest():
         // Unwind the session's generation in flight, if any — bounded to one
         // more token — so the reset runs right after it, not after a full
@@ -297,6 +307,10 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
     wake = null;
     waiting?.complete();
   });
+
+  // Which session has which LoRA adapter: bound by an AcquireAdapterRequest,
+  // given to every generator the session creates, released by its reset.
+  final adapters = SessionAdapters(engine.adapterOps);
 
   // A device type that cannot be read is null, as when the runtime cannot
   // say: the model is loaded and the caller reports it.
@@ -339,6 +353,7 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
         await _serve(
           request,
           engine,
+          adapters,
           init.replyTo,
           () =>
               closeRequested ||
@@ -373,6 +388,7 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
 Future<void> _serve(
   QueuedRequest request,
   GenAiWorkerEngine engine,
+  SessionAdapters adapters,
   SendPort replyTo,
   bool Function() stopRequested,
   bool Function() closeRequested,
@@ -410,6 +426,7 @@ Future<void> _serve(
         final GenAiTurnResult(:stats, :end) = await engine.generate(
           turn,
           guidance: guidance,
+          adapter: adapters.nameFor(turn.sessionId),
           seedHistory: seedHistory,
           emit: (piece) => replyTo.send(Chunk(id, piece)),
           stopRequested: stopRequested,
@@ -430,7 +447,7 @@ Future<void> _serve(
       } catch (e, st) {
         edgeAiLog('[GenAiFfiClient/worker] generate failed: $e\n$st');
         settle(null);
-        replyTo.send(GenerateError(id, '$e'));
+        replyTo.send(GenerateError(id, loraTurnFailure('$e')));
       }
     case CountTokensRequest(:final id, :final text):
       try {
@@ -438,9 +455,26 @@ Future<void> _serve(
       } catch (e) {
         replyTo.send(CountTokensReply(id, null, '$e'));
       }
+    case AcquireAdapterRequest(:final id, :final sessionId, :final path):
+      try {
+        adapters.acquire(sessionId, path);
+        replyTo.send(AcquireAdapterReply(id));
+      } on GenAiAdapterRefusedException catch (e) {
+        replyTo.send(AcquireAdapterReply(id, error: e.message, refused: true));
+      } catch (e, st) {
+        edgeAiLog('[GenAiFfiClient/worker] loading an adapter failed: $e\n$st');
+        replyTo.send(AcquireAdapterReply(id, error: '$e'));
+      }
     case ResetSessionRequest(:final sessionId):
       try {
-        engine.resetGenerator(sessionId: sessionId);
+        try {
+          engine.resetGenerator(sessionId: sessionId);
+        } finally {
+          // After the generator is gone: ORT-GenAI refuses to unload an
+          // adapter a live generator still uses. Released even when the reset
+          // threw, so the session's binding never outlives it.
+          adapters.release(sessionId);
+        }
         replyTo.send(const ResetSessionAck());
       } catch (e, st) {
         // Carried in the ack, not swallowed: the next turn may continue the
@@ -461,6 +495,8 @@ void _failUnstarted(QueuedRequest request, SendPort replyTo) {
       replyTo.send(GenerateError(id, closedBeforeRunMessage));
     case CountTokensRequest(:final id):
       replyTo.send(CountTokensReply(id, null, closedBeforeRunMessage));
+    case AcquireAdapterRequest(:final id):
+      replyTo.send(AcquireAdapterReply(id, error: closedBeforeRunMessage));
     case ResetSessionRequest():
       replyTo.send(const ResetSessionAck());
   }

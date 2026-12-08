@@ -1237,4 +1237,19 @@ void main() {
       },
     );
   });
+
+  test('a LoRA adapter is refused on the web: Transformers.js loads none '
+      '(#944 is native only)', () async {
+    final model = _model();
+    await expectLater(
+      model.openSession(loraPath: 'pirate.onnx_adapter'),
+      throwsUnsupportedError,
+    );
+    await expectLater(
+      model.createSession(loraPath: 'pirate.onnx_adapter'),
+      throwsUnsupportedError,
+    );
+    expect(model.sessions, isEmpty);
+    await model.close();
+  });
 }

@@ -30,6 +30,23 @@ index 839e19b..d54c63d 100644
          "@com_google_absl//absl/strings:string_view",
          "@com_google_absl//absl/types:span",
          "@litert//litert/cc:litert_environment",
+diff --git a/runtime/executor/fake_llm_executor.h b/runtime/executor/fake_llm_executor.h
+index e80c50b..b7321fb 100644
+--- a/runtime/executor/fake_llm_executor.h
++++ b/runtime/executor/fake_llm_executor.h
+@@ -123,8 +123,11 @@ class FakeLlmExecutor : public LlmExecutor {
+   absl::StatusOr<std::unique_ptr<LlmContext>> CreateNewContext(
+       std::optional<uint32_t> lora_id,
+       RuntimeConfig runtime_config) const override {
++    // flutter_edge_ai (section 42): a processed context, as a real executor's
++    // new context has one; ResourceManager refuses a handler without one.
+     return std::make_unique<LlmContext>(
+-        nullptr, std::make_unique<RuntimeConfig>(std::move(runtime_config)),
++        std::make_unique<FakeProcessedContext>(),
++        std::make_unique<RuntimeConfig>(std::move(runtime_config)),
+         std::make_unique<RuntimeState>());
+   };
+ 
 diff --git a/runtime/executor/llm_executor_base.h b/runtime/executor/llm_executor_base.h
 index df20393..52f9eb0 100644
 --- a/runtime/executor/llm_executor_base.h
@@ -291,7 +308,7 @@ index 490d5e5..5f1e217 100644
    // (linear/conv attention) state buffers.
    absl::StatusOr<std::unique_ptr<StateInterface>> CloneLocalOrRecurrentState()
 diff --git a/runtime/executor/llm_litert_compiled_model_executor_test.cc b/runtime/executor/llm_litert_compiled_model_executor_test.cc
-index 15ee9fc..f963ce7 100644
+index 15ee9fc..9498d98 100644
 --- a/runtime/executor/llm_litert_compiled_model_executor_test.cc
 +++ b/runtime/executor/llm_litert_compiled_model_executor_test.cc
 @@ -62,10 +62,13 @@
@@ -316,7 +333,7 @@ index 15ee9fc..f963ce7 100644
  using ::testing::Pointwise;
  using ::testing::status::StatusIs;
  
-@@ -2138,6 +2142,207 @@ TEST_F(LlmLiteRtCompiledModelExecutorLinearAttentionTest,
+@@ -2138,6 +2142,278 @@ TEST_F(LlmLiteRtCompiledModelExecutorLinearAttentionTest,
    EXPECT_THAT(value_cache_, Each(0));
  }
  
@@ -476,6 +493,77 @@ index 15ee9fc..f963ce7 100644
 +  EXPECT_EQ(key_cache_, expected_other_key_cache);
 +}
 +
++// A sampler whose next `failures` config updates fail.
++class FailingUpdateConfigSampler : public Sampler {
++ public:
++  explicit FailingUpdateConfigSampler(int* failures) : failures_(failures) {}
++
++  absl::Status SampleToIdAndScoreBuffer(
++      const TensorBuffer& logits_tensor, TensorBuffer& ids_tensor,
++      TensorBuffer* scores_tensor, absl::Span<const float> uniforms) override {
++    return absl::UnimplementedError("Not used by this test.");
++  }
++
++  absl::Status UpdateConfig(const proto::SamplerParameters& sampler_params,
++                            int batch_size) override {
++    if (*failures_ > 0) {
++      --*failures_;
++      return absl::InternalError("UpdateConfig failed.");
++    }
++    return absl::OkStatus();
++  }
++
++ private:
++  int* failures_;
++};
++
++// A switch that fails after `RestoreState()` swapped the incoming state in
++// hands that state back with the incoming context and puts the live one back.
++TEST_F(LlmLiteRtCompiledModelExecutorLinearAttentionTest,
++       FailedSwitchAfterTheSwapGivesTheIncomingStateBack) {
++  ASSERT_NO_FATAL_FAILURE(CreateExecutor("magic_test_none.tflite",
++                                         /*with_linear_attention_state=*/true));
++  FillStateBuffersBeforeEachGraphRun();
++  ASSERT_OK(Prefill());
++  ASSERT_OK_AND_ASSIGN(auto other_context, executor_->CloneContext());
++  StateInterface* other_state = StateOf(*other_context);
++
++  RecordStateBuffersBeforeEachGraphRun();
++  ASSERT_OK(Prefill());
++  const std::vector<uint8_t> expected_other_key_cache = key_cache_;
++  ASSERT_OK(executor_->Decode());
++  ASSERT_OK_AND_ASSIGN(auto context, executor_->CloneContext());
++  ASSERT_OK(Prefill());
++  const std::vector<uint8_t> expected_key_cache = key_cache_;
++  const std::vector<uint8_t> expected_value_cache = value_cache_;
++  ASSERT_OK(executor_->RestoreContext(std::move(context)));
++  ASSERT_NE(expected_key_cache, expected_other_key_cache);
++
++  // The sampler config update at the end of `RestoreContext()`, after the
++  // swap, fails once; the undo's own update succeeds.
++  int failures = 1;
++  TestableLlmLiteRtCompiledModelExecutorStatic::SetSamplerForTest(
++      executor_.get(), std::make_unique<FailingUpdateConfigSampler>(&failures));
++  absl::StatusOr<std::unique_ptr<LlmContext>> switched =
++      executor_->SwitchContext(other_context);
++  EXPECT_THAT(switched.status(), StatusIs(absl::StatusCode::kInternal));
++  EXPECT_FALSE(switched.status()
++                   .GetPayload(kContextSwitchUndoFailedPayload)
++                   .has_value());
++  EXPECT_EQ(failures, 0);
++  ASSERT_NE(other_context, nullptr);
++  EXPECT_EQ(StateOf(*other_context), other_state);
++
++  ASSERT_OK(Prefill());
++  EXPECT_EQ(key_cache_, expected_key_cache);
++  EXPECT_EQ(value_cache_, expected_value_cache);
++
++  ASSERT_OK_AND_ASSIGN(auto outgoing_context,
++                       executor_->SwitchContext(other_context));
++  ASSERT_OK(Prefill());
++  EXPECT_EQ(key_cache_, expected_other_key_cache);
++}
++
 +// A context past step 0 without its state is refused before anything moves:
 +// restoring it would keep the outgoing conversation's KV cache live.
 +TEST_F(LlmLiteRtCompiledModelExecutorLinearAttentionTest,
@@ -525,7 +613,7 @@ index 15ee9fc..f963ce7 100644
         PrefillAfterRewindToStepZeroStartsFromZeroState) {
    ASSERT_NO_FATAL_FAILURE(CreateExecutor("magic_test_none.tflite",
 diff --git a/runtime/framework/resource_management/resource_manager.cc b/runtime/framework/resource_management/resource_manager.cc
-index 4a3d8b5..d35173b 100644
+index 4a3d8b5..cdae5b3 100644
 --- a/runtime/framework/resource_management/resource_manager.cc
 +++ b/runtime/framework/resource_management/resource_manager.cc
 @@ -27,6 +27,7 @@
@@ -603,8 +691,32 @@ index 4a3d8b5..d35173b 100644
  absl::StatusOr<std::unique_ptr<LlmExecutor>>
  ResourceManager::AcquireExecutorWithContextHandler(
      std::shared_ptr<ContextHandler> new_context_handler) {
-@@ -822,27 +876,18 @@ ResourceManager::AcquireExecutorWithContextHandler(
-     ABSL_RETURN_IF_ERROR(llm_executor_->UpdateRuntimeState(*new_runtime_state));
+@@ -817,32 +871,46 @@ ResourceManager::AcquireExecutorWithContextHandler(
+                           new_context_handler->RetrieveRuntimeConfig());
+     ABSL_ASSIGN_OR_RETURN(auto new_runtime_state,
+                           new_context_handler->RetrieveRuntimeState());
+-    ABSL_RETURN_IF_ERROR(
+-        llm_executor_->UpdateRuntimeConfig(*new_runtime_config));
+-    ABSL_RETURN_IF_ERROR(llm_executor_->UpdateRuntimeState(*new_runtime_state));
++    // flutter_edge_ai (section 42): once the executor has taken (part of) the
++    // new runtime state, a failure must not leave current_handler_ naming the
++    // old handler: its next acquire would run on the new one's state.
++    absl::Status update =
++        llm_executor_->UpdateRuntimeConfig(*new_runtime_config);
++    if (update.ok()) {
++      update = llm_executor_->UpdateRuntimeState(*new_runtime_state);
++    }
++    if (update.ok()) {
++      update = StoreContextAndSwitchAudio(current_handler_, new_context_handler,
++                                          /*outgoing_context=*/nullptr);
++    }
++    if (!update.ok()) {
++      current_handler_ = nullptr;
++      return update;
++    }
++    current_handler_ = new_context_handler;
++    return std::make_unique<LockedLlmExecutor>(llm_executor_, std::move(lock),
++                                               current_handler_);
    } else {
      // If the new handler is not sharing the same processed context with the
 -    // current handler, clone the processed context to the new handler. Then
@@ -638,10 +750,17 @@ index 4a3d8b5..d35173b 100644
 +             "refusing to switch away from it.";
      }
 -
++    // A handler whose shared processed context the executor still holds
++    // (after a failed switch made this manager forget its current handler,
++    // a clone of that handler) has none to restore.
++    RET_CHECK(new_context_handler->shared_processed_context()
++                  ->HasProcessedContext())
++        << "The handler's processed context is not available; an earlier "
++           "context switch failed.";
      ABSL_ASSIGN_OR_RETURN(auto new_runtime_config,
                            new_context_handler->RetrieveRuntimeConfig());
      ABSL_ASSIGN_OR_RETURN(auto new_runtime_state,
-@@ -853,29 +898,79 @@ ResourceManager::AcquireExecutorWithContextHandler(
+@@ -853,28 +921,84 @@ ResourceManager::AcquireExecutorWithContextHandler(
      auto llm_context = std::make_unique<LlmContext>(
          std::move(new_processed_context), std::move(new_runtime_config),
          std::move(new_runtime_state));
@@ -736,12 +855,16 @@ index 4a3d8b5..d35173b 100644
 -        audio_executor->CloneContext(new_context_handler->GetAudioContext()));
 -    ABSL_RETURN_IF_ERROR(
 -        audio_executor->RestoreContext(std::move(audio_context_cloned)));
--  }
-+  ABSL_RETURN_IF_ERROR(StoreContextAndSwitchAudio(
-+      current_handler_, new_context_handler, /*outgoing_context=*/nullptr));
++  // The executor holds the new context (this manager had no current handler):
++  // if its audio context cannot be restored, no handler owns the executor's.
++  if (absl::Status audio = StoreContextAndSwitchAudio(
++          current_handler_, new_context_handler, /*outgoing_context=*/nullptr);
++      !audio.ok()) {
++    current_handler_ = nullptr;
++    return audio;
+   }
  
    current_handler_ = new_context_handler;
- 
 diff --git a/runtime/framework/resource_management/resource_manager.h b/runtime/framework/resource_management/resource_manager.h
 index 2d90b97..30329cd 100644
 --- a/runtime/framework/resource_management/resource_manager.h
@@ -762,10 +885,10 @@ index 2d90b97..30329cd 100644
    absl::Status MaybeCreateLitertEnv();
  
 diff --git a/runtime/framework/resource_management/resource_manager_test.cc b/runtime/framework/resource_management/resource_manager_test.cc
-index 13a97a8..56c2569 100644
+index 13a97a8..9451789 100644
 --- a/runtime/framework/resource_management/resource_manager_test.cc
 +++ b/runtime/framework/resource_management/resource_manager_test.cc
-@@ -176,6 +176,11 @@ struct ContextSwitchCounts {
+@@ -176,6 +176,13 @@ struct ContextSwitchCounts {
    int restored_contexts = 0;
    int updated_runtime_states = 0;
    std::vector<int> prefill_start_steps;
@@ -774,10 +897,12 @@ index 13a97a8..56c2569 100644
 +  // How many of the next `SwitchContext()` calls fail as a switch whose undo
 +  // failed too, after taking the incoming context.
 +  int switch_undo_failures = 0;
++  // How many of the next `UpdateRuntimeState()` calls fail.
++  int update_state_failures = 0;
  };
  
  // A fake executor that counts context installs.
-@@ -196,10 +201,26 @@ class ContextSwitchFakeLlmExecutor : public FakeLlmExecutor {
+@@ -196,10 +203,26 @@ class ContextSwitchFakeLlmExecutor : public FakeLlmExecutor {
    }
  
    absl::StatusOr<std::unique_ptr<LlmContext>> CloneContext() const override {
@@ -804,7 +929,18 @@ index 13a97a8..56c2569 100644
    using FakeLlmExecutor::RestoreContext;
    absl::Status RestoreContext(
        std::unique_ptr<LlmContext> llm_context) override {
-@@ -262,6 +283,126 @@ TEST(ResourceManagerTest, SwitchesToClonesByUpdatingRuntimeState) {
+@@ -217,6 +240,10 @@ class ContextSwitchFakeLlmExecutor : public FakeLlmExecutor {
+     return RuntimeState{.current_step = GetCurrentStep().value_or(0)};
+   }
+   absl::Status UpdateRuntimeState(const RuntimeState& runtime_state) override {
++    if (counts_->update_state_failures > 0) {
++      --counts_->update_state_failures;
++      return absl::InternalError("UpdateRuntimeState failed.");
++    }
+     ++counts_->updated_runtime_states;
+     return SetCurrentStep(runtime_state.current_step);
+   }
+@@ -262,6 +289,182 @@ TEST(ResourceManagerTest, SwitchesToClonesByUpdatingRuntimeState) {
    EXPECT_EQ(counts.updated_runtime_states, 2);
  }
  
@@ -926,6 +1062,62 @@ index 13a97a8..56c2569 100644
 +  EXPECT_FALSE(resource_manager->AcquireExecutorWithContextHandler(first).ok());
 +  EXPECT_FALSE(
 +      resource_manager->AcquireExecutorWithContextHandler(second).ok());
++}
++
++// After a failed switch made the manager forget its current handler, the
++// executor still holds that handler's shared processed context: a clone of the
++// handler is refused, not restored without one.
++TEST(ResourceManagerTest, RefusesACloneWhoseSharedContextTheExecutorHolds) {
++  ContextSwitchCounts counts;
++  ASSERT_OK_AND_ASSIGN(
++      auto resource_manager,
++      ResourceManager::Create(
++          /*model_resources=*/nullptr,
++          std::make_unique<ContextSwitchFakeLlmExecutor>(&counts),
++          /*vision_executor_settings=*/nullptr,
++          /*audio_executor_settings=*/nullptr, /*litert_env=*/nullptr));
++  ASSERT_OK_AND_ASSIGN(
++      std::shared_ptr<ContextHandler> first,
++      resource_manager->CreateContextHandler(SessionConfig::CreateDefault()));
++  ASSERT_OK_AND_ASSIGN(
++      std::shared_ptr<ContextHandler> second,
++      resource_manager->CreateContextHandler(SessionConfig::CreateDefault()));
++  ASSERT_OK(resource_manager->AcquireExecutorWithContextHandler(second));
++  ASSERT_OK_AND_ASSIGN(std::shared_ptr<ContextHandler> second_clone,
++                       resource_manager->CloneContextHandler(second));
++
++  counts.switch_undo_failures = 1;
++  EXPECT_FALSE(resource_manager->AcquireExecutorWithContextHandler(first).ok());
++  EXPECT_FALSE(
++      resource_manager->AcquireExecutorWithContextHandler(second_clone).ok());
++}
++
++// A failure after the executor took part of a clone's runtime state leaves no
++// current handler: the other clone fails instead of running on that state.
++TEST(ResourceManagerTest, ForgetsTheCurrentHandlerWhenASwitchToACloneFails) {
++  ContextSwitchCounts counts;
++  ASSERT_OK_AND_ASSIGN(
++      auto resource_manager,
++      ResourceManager::Create(
++          /*model_resources=*/nullptr,
++          std::make_unique<ContextSwitchFakeLlmExecutor>(&counts),
++          /*vision_executor_settings=*/nullptr,
++          /*audio_executor_settings=*/nullptr, /*litert_env=*/nullptr));
++  ASSERT_OK_AND_ASSIGN(
++      std::shared_ptr<ContextHandler> root,
++      resource_manager->CreateContextHandler(SessionConfig::CreateDefault()));
++  ASSERT_OK(resource_manager->AcquireExecutorWithContextHandler(root));
++  ASSERT_OK_AND_ASSIGN(std::shared_ptr<ContextHandler> clone_1,
++                       resource_manager->CloneContextHandler(root));
++  ASSERT_OK_AND_ASSIGN(std::shared_ptr<ContextHandler> clone_2,
++                       resource_manager->CloneContextHandler(root));
++  ASSERT_OK(resource_manager->AcquireExecutorWithContextHandler(clone_1));
++
++  counts.update_state_failures = 1;
++  EXPECT_FALSE(
++      resource_manager->AcquireExecutorWithContextHandler(clone_2).ok());
++  EXPECT_FALSE(
++      resource_manager->AcquireExecutorWithContextHandler(clone_1).ok());
 +}
 +
  absl::StatusOr<ExecutorInputs> MakeTextInputs(absl::Span<const int> tokens) {

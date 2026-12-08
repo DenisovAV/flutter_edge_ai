@@ -38,6 +38,9 @@ import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai/engine.dart' show TtsModelTypeManifest;
+
+import '../../catalog/catalog_fixtures.dart' as fixtures;
 
 // Clears FileSourceHandler's size floors: 1 MB for model files, 1 KB for
 // json and the like.
@@ -733,6 +736,108 @@ void main() {
 
         final manager = FlutterEdgeAiPlugin.instance.modelManager;
         expect(await loadable(manager.activeTtsModel), isTrue);
+      });
+
+      // TTS design B: a catalog bundle's files are the variant's, not the
+      // type's manifest; a restart restores every one of them.
+      List<String> activeVoiceFileNames() => [
+        for (final f
+            in FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel!.files)
+          f.prefsKey,
+      ];
+      final beyondManifest = fixtures.TestTts(
+        type: TtsModelType.inflect,
+        extra: ['inflect_static_fp16.tflite'],
+      );
+      final names = [for (final f in beyondManifest.files) f.installFilename];
+
+      test('a catalog TTS bundle with a file beyond its type\'s manifest is '
+          'restored after a restart with every file, from its '
+          'installation', () async {
+        await FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install();
+
+        await restart();
+
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        expect(activeVoiceFileNames(), names);
+        expect(await loadable(manager.activeTtsModel), isTrue);
+      });
+
+      // The 2.9 upgrade of an Inflect install 2.8 made (the type's manifest,
+      // on the 2.8 path). Seam rule B: the catalog bundle, whatever its files,
+      // is an installation of its own that takes the names it shares with the
+      // 2.8 install; activated, its identity names it, and a restart restores
+      // every file of it from its manifest.
+      Future<void> installWith28() async {
+        await useServicesOn28();
+        // The desktop shell keeps its manager, and with it the voice an
+        // earlier test made active.
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        await FlutterEdgeAi.installTts()
+            .fromNetwork(beyondManifest.baseUrl)
+            .ofType(TtsModelType.inflect)
+            .install();
+        ServiceRegistry.debugInstallStorageV2 = true;
+        await restart();
+        expect(activeVoiceFileNames(), TtsModelType.inflect.manifest);
+      }
+
+      for (final (what, variant) in [
+        ('beyond', beyondManifest),
+        (
+          'short of',
+          fixtures.TestTts(type: TtsModelType.inflect, dropLast: true),
+        ),
+        (
+          'as long as, with one file other than,',
+          fixtures.TestTts(
+            type: TtsModelType.inflect,
+            extra: ['inflect_other_fp16.tflite'],
+          )..files.removeAt(1),
+        ),
+      ]) {
+        test('upgrade: a catalog TTS bundle $what its type\'s manifest, over '
+            'an Inflect install 2.8 made and no longer active, is an '
+            'installation of its own, restored after a restart with every '
+            'file', () async {
+          await installWith28();
+          await FlutterEdgeAi.clearActiveTtsIdentity();
+
+          await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+          final prefs = await SharedPreferences.getInstance();
+          expect(
+            ActiveIdentityStore.read(
+              prefs,
+              ActiveIdentityKind.tts,
+            )![PreferencesKeys.activeInstallationId],
+            isNotNull,
+          );
+
+          await restart();
+
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          expect(activeVoiceFileNames(), [
+            for (final f in variant.files) f.installFilename,
+          ]);
+          expect(await loadable(manager.activeTtsModel), isTrue);
+        });
+      }
+
+      test('upgrade: a catalog TTS bundle over the active voice 2.8 installed '
+          'is refused before it downloads, naming uninstallTts', () async {
+        await installWith28();
+
+        await expectLater(
+          FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('FlutterEdgeAi.uninstallTts()'),
+            ),
+          ),
+        );
+        expect(activeVoiceFileNames(), TtsModelType.inflect.manifest);
       });
 
       test(

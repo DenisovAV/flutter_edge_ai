@@ -253,19 +253,20 @@ abstract base class SttVariant extends CatalogVariant {
   List<ModelArtifact> get files => [model, tokenizer];
 }
 
-/// A model `FlutterEdgeAi.installTts` installs: a bundle of files under one
-/// base URL. Its [files] are exactly what core fetches for [type] under
-/// [baseUrl] (`TtsModelType.manifest`, each at its fetch location): the
-/// install checks their sizes, and refuses with [ArgumentError] a variant
-/// whose files name another URL.
+/// A model `FlutterEdgeAi.installTts` installs: a bundle of files. Its
+/// [files] are exactly what `fromCatalog` installs, each from its own URL and
+/// under its URL's file name, whatever repository or order they come in; they
+/// need not be `TtsModelType.manifest` (which describes the other install
+/// sources). The install checks their sizes.
 abstract base class TtsVariant extends CatalogVariant {
   /// For subclasses.
   const TtsVariant();
 
-  /// The text-to-speech family; it decides which files the bundle holds.
+  /// The text-to-speech family: the runtime profile the bundle loads with.
   TtsModelType get type;
 
-  /// The pinned URL the bundle's files are fetched under.
+  /// The pinned URL of the model's own repository. `fromCatalog` fetches
+  /// each of [files] from its own URL.
   String get baseUrl;
 
   /// What to open the model with: pass it as `defaults:` to

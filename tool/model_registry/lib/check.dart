@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart';
 import 'package:yaml/yaml.dart';
 
 import 'dart_names.dart';
@@ -1034,8 +1035,19 @@ void _checkPublished(
         );
         continue;
       }
+      final grown = _grownBundle(
+        registryDir,
+        rel,
+        key.toString(),
+        value as Map,
+        now,
+        problems,
+      );
       for (final field in frozenFields) {
-        final was = (value as Map)[field];
+        if (grown && (field == 'install_filename' || field == 'sha256')) {
+          continue;
+        }
+        final was = value[field];
         if (was != now[field]) {
           problems.add(
             Problem(
@@ -1048,6 +1060,98 @@ void _checkPublished(
         }
       }
     }
+  }
+}
+
+/// The first `flutter_edge_ai` whose `fromCatalog` installs exactly the
+/// files a variant lists (TTS design B, 2026-12-06); up to 2.8 a TTS
+/// variant had to list exactly `TtsModelType.manifest`.
+final coreInstallsVariantFiles = Version(2, 9, 0);
+
+/// Whether the bundle [key] ([was], as `published/<package>/<version>.json`
+/// at [rel] froze it) only gained files since ([now]): every file it shipped
+/// is still listed under its install name with its sha256, and more are
+/// listed. That is allowed, instead of a new variant, only while the
+/// package requires a `flutter_edge_ai` from [coreInstallsVariantFiles]
+/// (an older one would refuse the longer list, or, for a type whose manifest
+/// it is not, install other files); otherwise it is a problem. A bundle
+/// whose files went or changed is not grown: the frozen fields say why.
+bool _grownBundle(
+  Directory registryDir,
+  String rel,
+  String key,
+  Map<Object?, Object?> was,
+  Map<String, Object?> now,
+  List<Problem> problems,
+) {
+  List<(String, String)>? pairs(Object? names, Object? shas) {
+    if (names is! String || shas is! String) return null;
+    final n = names.split(',');
+    final s = shas.split(',');
+    if (n.length != s.length) return null;
+    return [for (var i = 0; i < n.length; i++) (n[i], s[i])];
+  }
+
+  final before = pairs(was['install_filename'], was['sha256']);
+  final after = pairs(now['install_filename'], now['sha256']);
+  if (before == null ||
+      after == null ||
+      after.length <= before.length ||
+      !before.every(after.contains) ||
+      // Each file once: names that differ only by case are one file on
+      // macOS and Windows, and fromCatalog refuses them.
+      {for (final (name, _) in after) name.toLowerCase()}.length !=
+          after.length) {
+    return false;
+  }
+  final package = p.split(rel)[1];
+  final floor = _coreFloor(registryDir, package);
+  if (floor != null && floor >= coreInstallsVariantFiles) return true;
+  final added = [
+    for (final (name, _) in after)
+      if (!before.any((b) => b.$1 == name)) name,
+  ];
+  problems.add(
+    Problem(
+      rel,
+      key,
+      'gained ${added.join(', ')} after this release: a bundle may gain files '
+      'only while $package requires flutter_edge_ai '
+      '>=$coreInstallsVariantFiles (its fromCatalog installs a variant\'s '
+      'own files), and it requires '
+      '${floor == null ? 'no readable flutter_edge_ai' : '>=$floor'}',
+    ),
+  );
+  return true;
+}
+
+/// The lowest `flutter_edge_ai` [package]'s pubspec beside the registry
+/// allows, or null when there is none, it names no such dependency, or the
+/// constraint has no lower bound.
+Version? _coreFloor(Directory registryDir, String package) {
+  final pubspec = File(
+    p.join(
+      p.dirname(p.absolute(registryDir.path)),
+      'packages',
+      package,
+      'pubspec.yaml',
+    ),
+  );
+  if (!pubspec.existsSync()) return null;
+  try {
+    final doc = loadYaml(pubspec.readAsStringSync());
+    final dependencies = doc is Map ? doc['dependencies'] : null;
+    final constraint = dependencies is Map
+        ? dependencies['flutter_edge_ai']
+        : null;
+    if (constraint is! String) return null;
+    final parsed = VersionConstraint.parse(constraint);
+    if (parsed is! VersionRange) return null;
+    final min = parsed.min;
+    if (min == null) return null;
+    return parsed.includeMin ? min : min.nextPatch;
+  } on Exception {
+    return null;
   }
 }
 

@@ -31,9 +31,10 @@ Generated from it, checked in, never edited by hand:
   `backendsHere`); a backend withheld from it is in none of its answers.
 - `packages/flutter_edge_ai_speech/lib/src/catalog/generated/speech_catalog.g.dart`:
   `LiteRtSpeechModels`, speech-to-text and text-to-speech in one namespace
-  (`LiteRtSpeechModels.moonshineTiny.f32`). A TTS bundle's files are in the
-  order of `TtsModelType.manifest`; the package's test checks that core
-  fetches each of them from its pinned URL.
+  (`LiteRtSpeechModels.moonshineTiny.f32`). A TTS bundle's files are what
+  `fromCatalog` installs; the package's test checks that they hold the
+  type's manifest at the URLs core fetches it from, each under its URL's
+  file name.
 - `website/content/docs/registry.md` (the site's Model Registry page) and
   `website/web/models.json` (the same data): every variant, and on every
   host and backend one status:
@@ -110,8 +111,9 @@ Per kind:
   `preferred_backend: npu`.
 - **stt**: `stt_type` on the model; each variant has a `file` and a
   `tokenizer`.
-- **tts**: `tts_type` on the model; its one variant lists `files`, in the
-  order of `TtsModelType.manifest` in core.
+- **tts**: `tts_type` on the model; its one variant lists `files`: what
+  `fromCatalog` installs (from `flutter_edge_ai` 2.9.0). It holds the type's
+  `TtsModelType.manifest` and may add files the package's profile reads.
 
 Optional on any variant:
 - `withhold: {reason, issue}`: the package offers it on no backend.
@@ -147,7 +149,16 @@ Once a release ships a variant, these never change for its id:
 Changing one strands what users already have.
 
 New bytes mean a new variant, with a new slug, a new install file name and,
-for an embedder, a new profile id. Then deprecate the old variant. A variant
+for an embedder, a new profile id. Then deprecate the old variant.
+
+One exception: a bundle (a variant with `files`, today text-to-speech) may
+gain files, every file it shipped staying under its install name with its
+sha256, in the release of its package that requires `flutter_edge_ai`
+2.9.0 or later. From 2.9.0 `fromCatalog` installs exactly the files a variant
+lists; up to 2.8 a TTS variant had to list exactly its type's manifest, so an
+older core would refuse the longer list. `check` reads that floor from the
+package's `pubspec.yaml` and refuses the grown bundle while it allows an older
+core. Inflect-Nano-v2's bundle gains its fixed-length GPU graphs this way. A variant
 added to an existing family follows the family's pattern:
 - file names: `<stem>__rev-<12 hex of the revision>`;
 - EmbeddingGemma 2 profile ids: `-npu-<soc>`, and `-vis140` for the image
@@ -467,7 +478,9 @@ UPDATE_GOLDENS=1 flutter test test/catalog/litert_catalog_test.dart
 - an id or slug whose Dart name is not an identifier, is a reserved word, or
   clashes;
 - a generated file that is not what `generate` writes;
-- a frozen field changed after a release, or a published variant deleted;
+- a frozen field changed after a release, or a published variant deleted
+  (a bundle that only gained files passes while its package requires
+  `flutter_edge_ai` 2.9.0 or later);
 - a claim on a variant, host or backend that does not exist, on a withheld
   variant, or on a cell the package's snapshot does not run;
 - an evidence file that is malformed, names an unknown host or variant or a

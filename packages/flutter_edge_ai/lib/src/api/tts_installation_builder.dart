@@ -14,9 +14,10 @@ import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 
 /// Fluent builder for TTS (text-to-speech) model installation.
 ///
-/// The model is a bundle of files (see [TtsModelType.manifest]) installed from
-/// one base — [fromNetwork], [fromAsset], [fromFile] or [fromBundled] (the
-/// last one called wins) — plus [ofType]. Automatically sets the installed
+/// The model is a bundle of files installed from one base — [fromNetwork],
+/// [fromAsset], [fromFile] or [fromBundled] (the last one called wins) — plus
+/// [ofType]: the files of [TtsModelType.manifest]; or a model registry build
+/// with [fromCatalog]: the files its variant lists. Automatically sets the installed
 /// model as the active TTS model. TTS does not run on web, so [install] throws
 /// [UnsupportedError] there.
 ///
@@ -43,13 +44,19 @@ class TtsInstallationBuilder {
   /// The catalog variant this builder installs ([fromCatalog]).
   TtsVariant? _catalogVariant;
 
-  /// Install a model registry build: its pinned base URL, type and the size
-  /// of every file. The sizes are checked before the voice becomes active,
-  /// and [withProgress] weights by them without asking the network.
+  /// Install a model registry build: exactly the files the variant lists
+  /// (`TtsVariant.files`), each from its pinned URL, whatever repository or
+  /// order the registry gives them, with its type and the size of every
+  /// file. The bundle may differ from the type's [TtsModelType.manifest]
+  /// (Inflect-Nano-v2's adds the fixed-length graphs the GPU runs). The
+  /// sizes are checked before the voice becomes active, and [withProgress]
+  /// weights by them without asking the network.
   ///
   /// [install] throws, before anything downloads, [UnsupportedError] for a
-  /// variant whose `backendsHere` is empty, and [ArgumentError] when the
-  /// variant's files are not the type's bundle. When an active model of any
+  /// variant whose `backendsHere` is empty, and [ArgumentError] for a
+  /// variant that lists no file, a file twice, or a file under another name
+  /// than its URL's file name, and when [ofType] named another type after
+  /// it. When an active model of any
   /// kind reads a file of one of these names from another source (an older
   /// pin), it throws [StateError] before the download, naming that model
   /// and the call that uninstalls it: uninstall it first. Not on the web,
@@ -199,70 +206,43 @@ class TtsInstallationBuilder {
       );
     }
 
-    if (_catalogVariant case final variant?) {
+    final variant = _catalogVariant;
+    if (variant != null) {
       checkCatalogVariant(variant);
-      // The bundle's files come from the type: the catalog must list
-      // exactly those, once each, checked before the installer takes the
-      // active voice out of service. A file the type does not install would
-      // be neither downloaded nor checked.
-      final listed = [for (final f in variant.files) f.installFilename];
-      final bundle = ttsModelType.manifest.toSet();
-      final missing = [
-        for (final name in bundle)
-          if (!listed.contains(name)) name,
-      ];
-      final extra = {
-        for (final name in listed)
-          if (!bundle.contains(name)) name,
-      };
-      final twice = {
-        for (final name in listed)
-          if (listed.where((n) => n == name).length > 1) name,
-      };
-      final problems = [
-        if (missing.isNotEmpty) 'does not list ${missing.join(', ')}',
-        if (extra.isNotEmpty)
-          'lists ${extra.join(', ')}, which it does not install',
-        if (twice.isNotEmpty) 'lists ${twice.join(', ')} more than once',
-      ];
-      if (problems.isNotEmpty) {
+      // Its files are for its own type's runtime profile.
+      if (ttsModelType != variant.type) {
         throw ArgumentError.value(
-          variant,
-          'variant',
-          '${variant.id} ${problems.join('; ')}: a ${ttsModelType.name} '
-              'bundle installs exactly its own files',
+          ttsModelType,
+          'ofType',
+          '${variant.id} is a ${variant.type.name} bundle; it cannot be '
+              'installed as ${ttsModelType.name}',
         );
       }
+      _checkCatalogFiles(variant);
     }
 
-    final spec = TtsModelSpec.fromManifest(
-      name: _name ?? ttsModelType.name,
-      ttsModelType: ttsModelType,
-      sourceFor: (fn) => ttsModelType.sourceFor(fn, base),
-    );
+    // A catalog variant installs exactly its own files, from the URLs it
+    // lists (the registry owns the list); every other base installs the
+    // type's bundle ([TtsModelType.manifest]).
+    final spec = variant != null
+        ? TtsModelSpec(
+            name: _name ?? ttsModelType.name,
+            sources: [
+              for (final f in variant.files)
+                ModelSource.network(
+                  f.url,
+                  authToken: (base as TtsNetworkBase).token,
+                ),
+            ],
+            ttsModelType: ttsModelType,
+          )
+        : TtsModelSpec.fromManifest(
+            name: _name ?? ttsModelType.name,
+            ttsModelType: ttsModelType,
+            sourceFor: (fn) => ttsModelType.sourceFor(fn, base),
+          );
 
     await _requireLocalFiles(base, spec.files);
-
-    // A catalog variant's files are checked by size, so each must be the one
-    // this install downloads: the URL the variant lists for the name.
-    if (_catalogVariant case final variant?) {
-      final urls = {for (final f in variant.files) f.installFilename: f.url};
-      final elsewhere = [
-        for (final file in spec.files)
-          if (file.source case NetworkSource(
-            :final url,
-          ) when urls[file.prefsKey] != url)
-            file.filename,
-      ];
-      if (elsewhere.isNotEmpty) {
-        throw ArgumentError.value(
-          variant,
-          'variant',
-          '${variant.id} lists other URLs than this install downloads for '
-              '${elsewhere.join(', ')}',
-        );
-      }
-    }
 
     // NOTE: install-time legacy-file adoption (renaming an on-disk
     // pre-1.5.1-namespacing plain file onto the namespaced identity) was
@@ -366,6 +346,44 @@ class TtsInstallationBuilder {
     edgeAiLog('✅ TTS model installed and set as active: ${spec.name}');
 
     return TtsInstallation(spec: spec);
+  }
+
+  /// Refuses, before the installer takes the active voice out of service, a
+  /// catalog variant whose files cannot all be installed: none, one listed
+  /// twice (names that differ only by case included), or an install name that is not its URL's file name (core keeps
+  /// a TTS file under that name, namespaced by the type).
+  void _checkCatalogFiles(TtsVariant variant) {
+    final listed = [for (final f in variant.files) f.installFilename];
+    final elsewhere = [
+      for (final f in variant.files)
+        if (TtsBundleFile.fromSource(
+              ModelSource.network(f.url),
+              modelId: variant.type.name,
+            ).prefsKey !=
+            f.installFilename)
+          f.installFilename,
+    ];
+    // Names that differ only by case are one file on macOS and Windows.
+    final twice = {
+      for (final name in listed)
+        if (listed.where((n) => n.toLowerCase() == name.toLowerCase()).length >
+            1)
+          name,
+    };
+    final problems = [
+      if (listed.isEmpty) 'lists no file',
+      if (elsewhere.isNotEmpty)
+        'installs ${elsewhere.join(', ')} under another name than its '
+            "URL's file name",
+      if (twice.isNotEmpty) 'lists ${twice.join(', ')} more than once',
+    ];
+    if (problems.isNotEmpty) {
+      throw ArgumentError.value(
+        variant,
+        'variant',
+        '${variant.id} ${problems.join('; ')}',
+      );
+    }
   }
 
   /// Fails before any file is recorded when a local bundle is incomplete,

@@ -590,7 +590,9 @@ Directory watchableAncestor(Directory dir) {
 /// what is wrong: building from part of an override, or passing it over for
 /// the pinned release, would leave the developer testing bytes they did not
 /// mean to. A failed hook leaves no cached result, so the build fails again
-/// until the override is completed or removed.
+/// until the override is completed or removed. The message starts with
+/// `error:` because Flutter's Xcode, Linux and Windows builds show only
+/// such lines of a hook's output unless run verbose.
 bool requireCompleteOverride(
   String packageName,
   Directory dir,
@@ -606,7 +608,7 @@ bool requireCompleteOverride(
     default:
       throw BuildError(
         message:
-            '$packageName: the local prebuilt override $entity is not a '
+            'error: $packageName: the local prebuilt override $entity is not a '
             'directory. Remove it.',
       );
   }
@@ -617,7 +619,7 @@ bool requireCompleteOverride(
   if (missing.isNotEmpty) {
     throw BuildError(
       message:
-          '$packageName: the local prebuilt override $path lacks '
+          'error: $packageName: the local prebuilt override $path lacks '
           '${missing.join(', ')}. Add the missing files, or remove the '
           'directory.',
     );

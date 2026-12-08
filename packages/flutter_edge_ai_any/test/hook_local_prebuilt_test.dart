@@ -82,7 +82,7 @@ void main() {
     expect(
       run.stderr,
       contains(
-        'flutter_edge_ai_any: the local prebuilt override '
+        'error: flutter_edge_ai_any: the local prebuilt override '
         '${override().uri.toFilePath()} lacks libany_shim.so. Add the missing '
         'files, or remove the directory.',
       ),
@@ -120,7 +120,7 @@ void main() {
     expect(
       run.stderr,
       contains(
-        'flutter_edge_ai_any: the local prebuilt override ${override().path} is not a '
+        'error: flutter_edge_ai_any: the local prebuilt override ${override().path} is not a '
         'directory. Remove it.',
       ),
     );

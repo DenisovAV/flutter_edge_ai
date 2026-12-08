@@ -87,7 +87,7 @@ void main() {
     expect(
       run.stderr,
       contains(
-        'litertlm_dart: the local prebuilt override '
+        'error: litertlm_dart: the local prebuilt override '
         '${override().uri.toFilePath()} lacks ${_libraries.join(', ')}. Add the missing '
         'files, or remove the directory.',
       ),
@@ -106,7 +106,7 @@ void main() {
     expect(
       run.stderr,
       contains(
-        'litertlm_dart: the local prebuilt override '
+        'error: litertlm_dart: the local prebuilt override '
         '${override().uri.toFilePath()} lacks libStreamProxy.so, '
         'libLiteRtWebGpuAccelerator.so, libwebgpu_dawn.so. Add the missing '
         'files, or remove the directory.',
@@ -145,7 +145,7 @@ void main() {
     expect(
       run.stderr,
       contains(
-        'litertlm_dart: the local prebuilt override ${override().path} is not a '
+        'error: litertlm_dart: the local prebuilt override ${override().path} is not a '
         'directory. Remove it.',
       ),
     );

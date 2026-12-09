@@ -28,14 +28,14 @@ import 'transformers_web_resolver.dart';
 class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   const OnnxEngine({this.backendFallback = true});
 
-  /// As on the native arm, for a `preferredBackend` the app sets: `gpu` is
-  /// WebGPU, `cpu` WebAssembly, `npu` has nothing to run on in a browser.
-  /// With the fallback a backend that fails or is missing moves on to the
-  /// next (npu → gpu → cpu), each move printed; without it the request is
+  /// As on the native arm, in LiteRT-LM's order: `gpu` is WebGPU, `cpu`
+  /// WebAssembly, `npu` has nothing to run on in a browser, and no
+  /// `preferredBackend` is gpu (the web reads no `genai_config.json`). With
+  /// the fallback a backend that fails or is missing moves on to the next
+  /// (npu → gpu → cpu), each move printed; without it the first backend is
   /// the one attempt, and its failure a `BackendInitException`. The model
   /// loads with its first session (`openSession`, `openChat` or
-  /// `createSession`), so that is where the exception is thrown. With no `preferredBackend` a model is tried on WebGPU, then on
-  /// WebAssembly with a release-visible warning, whatever this says.
+  /// `createSession`), so that is where the exception is thrown.
   /// `InferenceModel.activeBackend` names which ran.
   final bool backendFallback;
 

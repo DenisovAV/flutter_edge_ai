@@ -46,9 +46,13 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
 
   final GenAiClient Function() _clientFactory;
 
-  /// Whether a model that cannot load on `preferredBackend` is tried on the
-  /// next backend: npu → gpu → cpu, gpu → cpu (the default), each step said
-  /// in a release-visible `[flutter_edge_ai] WARNING` line.
+  /// Whether a model that cannot load on a backend is tried on the next, in
+  /// LiteRT-LM's order: npu → gpu → cpu, gpu → cpu, cpu alone; with no
+  /// `preferredBackend`, the backend the model's `genai_config.json`
+  /// declares (its decoder's first execution provider), then gpu, then cpu —
+  /// gpu → cpu for a config that declares none, as a CPU export. Each step
+  /// is said in a release-visible `[flutter_edge_ai] WARNING` line, and every
+  /// attempt sets its own providers: the config's are never one.
   ///
   /// The GPU is ONNX Runtime's WebGPU execution provider, built into the
   /// macOS arm64 and Android arm64 builds this package bundles; the Linux and
@@ -61,21 +65,20 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// fails ends the fallback. When every backend tried fails, a
   /// [BackendInitException] lists those attempts.
   ///
-  /// With false, a load makes exactly one attempt, on `preferredBackend`, and
-  /// a failure throws a [BackendInitException] whose one attempt names
-  /// that backend and carries ORT-GenAI's own reason; a backend with no
-  /// provider here is refused without loading anything, and so is a loaded
-  /// model whose device ORT-GenAI reports as another or cannot name. A model
-  /// with no `preferredBackend` loads on the providers its `genai_config.json`
-  /// names, in either mode, and a failure keeps its own error.
+  /// With false, a load makes exactly one attempt, on the first backend of
+  /// that order (`preferredBackend`, else the declared one, else gpu), and a
+  /// failure throws a [BackendInitException] whose one attempt names that
+  /// backend and carries ORT-GenAI's own reason; a backend with no provider
+  /// here is refused without loading anything, and so is a loaded model
+  /// whose device ORT-GenAI reports as another or cannot name.
   ///
   /// `InferenceModel.activeBackend` names the device ORT-GenAI reports for
   /// the loaded model (`OgaModelGetDeviceType`), in both modes: `gpu` means
   /// the WebGPU provider runs it, though ONNX Runtime may still place
   /// operators WebGPU lacks on the CPU.
   ///
-  /// On web this is not applied: Transformers.js tries WebGPU, then
-  /// WebAssembly, with a warning when it falls back.
+  /// On web the same rule applies to WebGPU (gpu) and WebAssembly (cpu);
+  /// an unset backend is gpu there, as no config is read.
   final bool backendFallback;
 
   static GenAiClient _defaultClientFactory() => GenAiFfiClient();
@@ -245,48 +248,25 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       requested,
       platform: _platform,
       fallback: backendFallback,
+      declared: requested == null
+          ? onnxDeclaredBackend(
+              _readConfig(File('$modelDir/genai_config.json')),
+            )
+          : null,
     );
     final first = _clientFactory();
-
-    // No backend asked for: one load on the config's own providers, whose
-    // failure keeps its own error, as before.
-    if (requested == null) {
-      try {
-        await first.loadWithProviders(
-          modelDir,
-          contextWindow: contextWindow,
-          providers: null,
-        );
-      } on Object {
-        await _shutdownQuietly(first, modelDir);
-        rethrow;
-      }
-      return _checked(first, null, modelDir);
-    }
-
-    // The plan's order, the backends it skipped included: a skipped one goes
-    // through core's skip path, as LiteRT-LM's absent accelerators do — not
-    // an attempt while backends are left, the request's own failure when it
-    // is the only one.
-    const order = [
-      PreferredBackend.npu,
-      PreferredBackend.gpu,
-      PreferredBackend.cpu,
-    ];
     final providers = {
-      for (final attempt in plan.attempts) attempt.backend!: attempt.providers,
+      for (final attempt in plan.attempts) attempt.backend: attempt.providers,
     };
-    final backends = [
-      for (final backend in order)
-        if (providers.containsKey(backend) || plan.skipped.containsKey(backend))
-          backend,
-    ];
     var created = 0;
     final (
       :client,
       :activeBackend,
     ) = await initializeWithBackendFallback<GenAiClient>(
-      backends: backends,
+      // A skipped backend goes through core's skip path, as LiteRT-LM's
+      // absent accelerators do: no attempt while backends are left, the
+      // load's one failed attempt when it is the only one.
+      backends: plan.backends,
       logTag: _logTag,
       createClient: () => created++ == 0 ? first : _clientFactory(),
       initializeClient: (client, backend) async {
@@ -309,16 +289,12 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
           error is! StateError &&
           error is! _BackendNotBuiltIn,
       skipAttempt: (_, error) => error is _BackendNotBuiltIn,
-      skipNotice: (backend, error, rest) {
-        final next = rest.map((b) => b.name).join(' -> ');
-        final reason = (error as _BackendNotBuiltIn).message;
-        return backend == requested
-            ? '${backend.name} was requested, but $reason — trying $next '
-                  'instead. InferenceModel.activeBackend names what actually '
-                  'ran.'
-            : '${backend.name}, the next backend of the fallback, is not '
-                  'available either: $reason — trying $next instead.';
-      },
+      // LiteRT-LM's words (its adapter's skipNotice).
+      skipNotice: (backend, error, rest) =>
+          '${backend.name} was requested, but '
+          '${(error as _BackendNotBuiltIn).message} — trying '
+          '${rest.map((b) => b.name).join(' -> ')} instead. '
+          'InferenceModel.activeBackend names what actually ran.',
     );
     return _checked(client, activeBackend, modelDir);
   }
@@ -327,7 +303,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// check that throws releases it.
   Future<({GenAiClient client, PreferredBackend? activeBackend})> _checked(
     GenAiClient client,
-    PreferredBackend? backend,
+    PreferredBackend backend,
     String modelDir,
   ) async {
     try {
@@ -339,15 +315,15 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   }
 
   /// The backend [client]'s loaded model runs on, from its device type. One
-  /// that is not [backend] (when a backend was asked for) is a warning, or,
+  /// that is not [backend], the one the attempt loaded on, is a warning, or,
   /// without fallback, a [BackendInitException].
   PreferredBackend? _checkDevice(
     GenAiClient client,
-    PreferredBackend? backend,
+    PreferredBackend backend,
   ) {
     final deviceType = client.deviceType;
     final got = onnxBackendOfDeviceType(deviceType);
-    if (backend == null || got == backend) return got;
+    if (got == backend) return got;
     final what = got == null
         ? 'ORT-GenAI reports the device type '
               '${deviceType == null ? "as unknown" : '"$deviceType"'}'
@@ -403,11 +379,19 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// does not parse is left to ORT-GenAI, which fails the load with its own
   /// error.
   static int? _configTopK(File configFile) {
+    final search = switch (_readConfig(configFile)) {
+      final Map config => config['search'],
+      _ => null,
+    };
+    final topK = search is Map ? search['top_k'] : null;
+    return topK is num ? topK.toInt() : null;
+  }
+
+  /// [configFile] decoded, or null when it is not JSON (ORT-GenAI then
+  /// refuses it at load, with its own reason).
+  static Object? _readConfig(File configFile) {
     try {
-      final config = jsonDecode(configFile.readAsStringSync());
-      final search = config is Map ? config['search'] : null;
-      final topK = search is Map ? search['top_k'] : null;
-      return topK is num ? topK.toInt() : null;
+      return jsonDecode(configFile.readAsStringSync());
     } on FormatException {
       return null;
     }

@@ -131,12 +131,147 @@ InferenceModel _model(
 
 void main() {
   group('planOnnxLoad', () {
-    test('unset keeps the config\'s providers, one attempt', () {
+    test('unset, a config that declares nothing: gpu, then cpu, as a '
+        'generic .litertlm', () {
       final plan = planOnnxLoad(null, platform: 'macos', fallback: true);
-      expect(plan.attempts.single.backend, isNull);
-      expect(plan.attempts.single.providers, isNull);
+      expect(plan.attempts.map((a) => a.backend), [
+        PreferredBackend.gpu,
+        PreferredBackend.cpu,
+      ]);
+      expect(plan.attempts.map((a) => a.providers), [
+        [onnxWebGpuProvider],
+        isEmpty,
+      ]);
       expect(plan.skipped, isEmpty);
     });
+
+    test('unset: what the config declares first, then gpu, then cpu', () {
+      final cpuFirst = planOnnxLoad(
+        null,
+        platform: 'macos',
+        fallback: true,
+        declared: PreferredBackend.cpu,
+      );
+      expect(cpuFirst.attempts.map((a) => a.backend), [
+        PreferredBackend.cpu,
+        PreferredBackend.gpu,
+      ]);
+      final npuFirst = planOnnxLoad(
+        null,
+        platform: 'android',
+        fallback: true,
+        declared: PreferredBackend.npu,
+      );
+      expect(npuFirst.skipped.keys, [PreferredBackend.npu]);
+      expect(npuFirst.attempts.map((a) => a.backend), [
+        PreferredBackend.gpu,
+        PreferredBackend.cpu,
+      ]);
+      final gpuFirst = planOnnxLoad(
+        null,
+        platform: 'macos',
+        fallback: true,
+        declared: PreferredBackend.gpu,
+      );
+      expect(gpuFirst.attempts.map((a) => a.backend), [
+        PreferredBackend.gpu,
+        PreferredBackend.cpu,
+      ]);
+    });
+
+    test('unset without the fallback: the first of that order only', () {
+      final linux = planOnnxLoad(null, platform: 'linux', fallback: false);
+      expect(linux.attempts, isEmpty);
+      expect(linux.skipped.keys, [PreferredBackend.gpu]);
+      final declaredCpu = planOnnxLoad(
+        null,
+        platform: 'linux',
+        fallback: false,
+        declared: PreferredBackend.cpu,
+      );
+      expect(declaredCpu.attempts.single.backend, PreferredBackend.cpu);
+    });
+
+    test('an explicit request ignores what the config declares', () {
+      final plan = planOnnxLoad(
+        PreferredBackend.cpu,
+        platform: 'macos',
+        fallback: true,
+        declared: PreferredBackend.gpu,
+      );
+      expect(plan.attempts.single.backend, PreferredBackend.cpu);
+    });
+  });
+
+  group('onnxDeclaredBackend', () {
+    Map<String, Object?> config(List<Object?> providers) => {
+      'model': {
+        'decoder': {
+          'session_options': {'provider_options': providers},
+        },
+      },
+    };
+
+    test('the first provider of the decoder names the backend', () {
+      expect(
+        onnxDeclaredBackend(
+          config([
+            {'webgpu': <String, Object?>{}},
+          ]),
+        ),
+        PreferredBackend.gpu,
+      );
+      expect(
+        onnxDeclaredBackend(
+          config([
+            {'cuda': <String, Object?>{}},
+            {'webgpu': <String, Object?>{}},
+          ]),
+        ),
+        PreferredBackend.gpu,
+      );
+      expect(
+        onnxDeclaredBackend(
+          config([
+            {'dml': <String, Object?>{}},
+          ]),
+        ),
+        PreferredBackend.gpu,
+      );
+      expect(
+        onnxDeclaredBackend(
+          config([
+            {'QNN': <String, Object?>{}},
+          ]),
+        ),
+        PreferredBackend.npu,
+      );
+      expect(
+        onnxDeclaredBackend(
+          config([
+            {'cpu': <String, Object?>{}},
+          ]),
+        ),
+        PreferredBackend.cpu,
+      );
+    });
+
+    test(
+      'none, or one whose device is a provider option, declares nothing',
+      () {
+        expect(onnxDeclaredBackend(<String, Object?>{}), isNull);
+        expect(onnxDeclaredBackend(config([])), isNull);
+        expect(
+          onnxDeclaredBackend(
+            config([
+              {'OpenVINO': <String, Object?>{}},
+            ]),
+          ),
+          isNull,
+        );
+        expect(onnxDeclaredBackend('not a map'), isNull);
+      },
+    );
 
     test('cpu clears the providers', () {
       final plan = planOnnxLoad(
@@ -395,9 +530,9 @@ void main() {
       expect(
         run.printed.last,
         allOf(
-          isNot(contains('gpu was requested')),
-          contains('gpu, the next backend of the fallback'),
+          contains('gpu was requested, but'),
           contains('trying cpu instead'),
+          contains('activeBackend'),
         ),
       );
     });
@@ -667,20 +802,102 @@ void main() {
       },
     );
 
-    test(
-      'unset: the config\'s providers, activeBackend from the device',
-      () async {
-        OnnxEngine.debugPlatform = 'macos';
-        final clients = _Clients(deviceTypes: {0: 'WebGPU'});
-        final run = await _capture(
-          () => create(OnnxEngine(clientFactory: clients.call), null),
-        );
-        final model = _model(run);
-        expect(clients.created.single.loadedProviders, isNull);
-        expect(model.activeBackend, PreferredBackend.gpu);
-        expect(run.printed, isEmpty);
-      },
-    );
+    void declare(String provider) => File(modelPath).writeAsStringSync('''
+{"model": {"decoder": {"session_options": {"provider_options": [
+  {"$provider": {}}
+]}}}}''');
+
+    test('unset, a CPU export (no provider declared), on macOS: WebGPU, as '
+        'gpu', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final clients = _Clients(deviceTypes: {0: 'WebGPU'});
+      final run = await _capture(
+        () => create(OnnxEngine(clientFactory: clients.call), null),
+      );
+      final model = _model(run);
+      expect(clients.loaded.single.loadedProviders, [onnxWebGpuProvider]);
+      expect(model.activeBackend, PreferredBackend.gpu);
+      expect(run.printed, isEmpty);
+    });
+
+    test('unset, a config declaring cpu: the CPU first', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      declare('cpu');
+      final clients = _Clients();
+      final run = await _capture(
+        () => create(OnnxEngine(clientFactory: clients.call), null),
+      );
+      expect(_model(run).activeBackend, PreferredBackend.cpu);
+      expect(clients.loaded.single.loadedProviders, isEmpty);
+      expect(run.printed, isEmpty);
+    });
+
+    test('unset, a config declaring QNN: npu skipped with the notice, then '
+        'WebGPU', () async {
+      OnnxEngine.debugPlatform = 'android';
+      declare('qnn');
+      final clients = _Clients(deviceTypes: {0: 'WebGPU'});
+      final run = await _capture(
+        () => create(OnnxEngine(clientFactory: clients.call), null),
+      );
+      expect(_model(run).activeBackend, PreferredBackend.gpu);
+      expect(
+        run.printed.single,
+        allOf(
+          contains('npu was requested, but'),
+          contains('trying gpu -> cpu'),
+        ),
+      );
+    });
+
+    test('unset on Linux: gpu skipped with the notice, then the CPU', () async {
+      OnnxEngine.debugPlatform = 'linux';
+      final clients = _Clients();
+      final run = await _capture(
+        () => create(OnnxEngine(clientFactory: clients.call), null),
+      );
+      expect(_model(run).activeBackend, PreferredBackend.cpu);
+      expect(clients.loaded.single.loadedProviders, isEmpty);
+      expect(
+        run.printed.single,
+        allOf(
+          startsWith('[flutter_edge_ai] WARNING: [OnnxEngine] '),
+          contains('gpu was requested, but'),
+          contains('trying cpu instead'),
+        ),
+      );
+    });
+
+    test('unset, WebGPU failing: the CPU with one warning', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final clients = _Clients(failures: {0: StateError('webgpu broke')});
+      final run = await _capture(
+        () => create(OnnxEngine(clientFactory: clients.call), null),
+      );
+      expect(_model(run).activeBackend, PreferredBackend.cpu);
+      expect(clients.loaded.map((c) => c.loadedProviders), [
+        [onnxWebGpuProvider],
+        isEmpty,
+      ]);
+      expect(
+        run.printed.single,
+        allOf(contains('gpu backend failed'), contains('webgpu broke')),
+      );
+    });
+
+    test('unset with backendFallback: false is one gpu attempt', () async {
+      OnnxEngine.debugPlatform = 'linux';
+      final clients = _Clients();
+      final run = await _capture(
+        () => create(
+          OnnxEngine(clientFactory: clients.call, backendFallback: false),
+          null,
+        ),
+      );
+      final error = run.error! as BackendInitException;
+      expect(error.attempts.single.backend, PreferredBackend.gpu);
+      expect(clients.loaded, isEmpty);
+    });
 
     test(
       'activationDataType has no effect: said once, release-visible',
@@ -712,16 +929,24 @@ void main() {
       },
     );
 
-    test('unset load failing keeps its own error', () async {
-      OnnxEngine.debugPlatform = 'macos';
-      final failure = StateError('bad config');
-      final clients = _Clients(failures: {0: failure});
-      final run = await _capture(
-        () => create(OnnxEngine(clientFactory: clients.call), null),
-      );
-      expect(run.error, same(failure));
-      expect(clients.created.single.shutdownCalls, 1);
-    });
+    test(
+      'unset, every backend failing: BackendInitException naming each',
+      () async {
+        OnnxEngine.debugPlatform = 'macos';
+        final clients = _Clients(
+          failures: {0: StateError('webgpu broke'), 1: StateError('cpu broke')},
+        );
+        final run = await _capture(
+          () => create(OnnxEngine(clientFactory: clients.call), null),
+        );
+        final error = run.error! as BackendInitException;
+        expect(error.attempts.map((a) => a.backend), [
+          PreferredBackend.gpu,
+          PreferredBackend.cpu,
+        ]);
+        expect(clients.loaded.every((c) => c.shutdownCalls == 1), isTrue);
+      },
+    );
 
     test('cpu clears the providers and reports cpu', () async {
       OnnxEngine.debugPlatform = 'macos';

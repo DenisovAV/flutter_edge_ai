@@ -1,5 +1,5 @@
 ## Unreleased
-- `preferredBackend: gpu` runs on WebGPU on macOS and Android, with fallback; honest `activeBackend`; **breaking** for `GenAiClient` implementers (`loadWithProviders`, `deviceType`); needs core 2.9.0 (#945).
+- WebGPU on macOS and Android, LiteRT-LM's backend order and fallback (unset tries the GPU first); honest `activeBackend`; **breaking** for `GenAiClient` implementers; needs core 2.9.0 (#945).
 - A local `native/onnx_genai/prebuilt/` override added after the first build is now used.
 - A local prebuilt override missing a library fails the build.
 - A refused image or audio message leaves the chat unchanged (`validateMessage`); needs core 2.9.0.

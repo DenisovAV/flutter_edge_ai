@@ -9,10 +9,13 @@
 //   FLUTTER_GEMMA_ORT_GENAI_LIBS=/dir/with/both/dylibs
 //   ONNX_EP_GPU_MODEL_DIR=/dir/of/a/model/that/runs/on/WebGPU
 //   ONNX_EP_GPU_FAILING_MODEL_DIR=/dir/of/a/model/WebGPU/refuses
+//   ONNX_EP_CPU_EXPORT_MODEL_DIR=/dir/of/a/cpu/export/that/runs/on/WebGPU
 // then `flutter test test/onnx_execution_provider_host_smoke_test.dart`.
 // Measured with Qwen2.5-0.5B-Instruct int4 (`-e webgpu`) and
 // gemma-3-270m-it int4 (`-e cpu`: GroupQueryAttention with a sliding window,
-// which the WebGPU kernel refuses).
+// which the WebGPU kernel refuses); the CPU export, Qwen2.5-0.5B-Instruct int4
+// (`-e cpu`), which declares no provider. Unset follows LiteRT-LM's order:
+// what the config declares, then gpu, then cpu.
 import 'dart:async';
 import 'dart:io';
 
@@ -87,6 +90,7 @@ void main() {
   final libs = Platform.environment[genAiLibsDirEnvVar];
   final gpuModel = Platform.environment['ONNX_EP_GPU_MODEL_DIR'];
   final failingModel = Platform.environment['ONNX_EP_GPU_FAILING_MODEL_DIR'];
+  final cpuExport = Platform.environment['ONNX_EP_CPU_EXPORT_MODEL_DIR'];
   final haveLibs = libs != null && libs.isNotEmpty;
   final noGpuModel = !haveLibs || !_isModel(gpuModel)
       ? 'set $genAiLibsDirEnvVar and ONNX_EP_GPU_MODEL_DIR'
@@ -94,6 +98,60 @@ void main() {
   final noFailingModel = !haveLibs || !_isModel(failingModel)
       ? 'set $genAiLibsDirEnvVar and ONNX_EP_GPU_FAILING_MODEL_DIR'
       : null;
+  final noCpuExport = !haveLibs || !_isModel(cpuExport)
+      ? 'set $genAiLibsDirEnvVar and ONNX_EP_CPU_EXPORT_MODEL_DIR'
+      : null;
+
+  Iterable<String> warnings(List<String> printed) =>
+      printed.where((l) => l.contains('[flutter_edge_ai] WARNING'));
+
+  test('unset: a WebGPU export (declares webgpu) runs on WebGPU', () async {
+    final run = await _capturing(
+      () => _create(const OnnxEngine(), gpuModel!, null),
+    );
+    final model = run.value;
+    try {
+      expect(model.activeBackend, PreferredBackend.gpu);
+      expect(warnings(run.printed), isEmpty);
+      expect(await _answer(model), contains('Paris'));
+    } finally {
+      await model.close();
+    }
+  }, skip: noGpuModel);
+
+  test('unset: a CPU export (declares nothing) is tried on WebGPU first and '
+      'runs there', () async {
+    final run = await _capturing(
+      () => _create(const OnnxEngine(), cpuExport!, null),
+    );
+    final model = run.value;
+    try {
+      expect(model.activeBackend, PreferredBackend.gpu);
+      expect(warnings(run.printed), isEmpty);
+      expect(await _answer(model), contains('Paris'));
+    } finally {
+      await model.close();
+    }
+  }, skip: noCpuExport);
+
+  test('unset: a CPU export WebGPU refuses falls back to the CPU with one '
+      'warning', () async {
+    final run = await _capturing(
+      () => _create(const OnnxEngine(), failingModel!, null),
+    );
+    final model = run.value;
+    try {
+      expect(model.activeBackend, PreferredBackend.cpu);
+      expect(warnings(run.printed), hasLength(1));
+      expect(
+        warnings(run.printed).single,
+        contains('[OnnxEngine] gpu backend failed'),
+      );
+      expect(await _answer(model), contains('Paris'));
+    } finally {
+      await model.close();
+    }
+  }, skip: noFailingModel);
 
   test('gpu: a WebGPU-capable model runs on WebGPU and reports gpu', () async {
     final run = await _capturing(

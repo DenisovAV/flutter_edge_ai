@@ -207,11 +207,17 @@ cost of a full prefill, with one printed warning per model.
 
 ### Backends: CPU and WebGPU
 
-`preferredBackend` picks the model's ONNX Runtime execution provider:
+`preferredBackend` picks the model's ONNX Runtime execution provider, in
+LiteRT-LM's order: the requested backend first, then gpu, then cpu. With
+none requested, the first is what the model's `genai_config.json` declares
+(its decoder's first execution provider: `webgpu`, `cuda` or `dml` → gpu,
+`qnn` → npu, `cpu` → cpu), and a CPU export, which declares none, is tried on
+the GPU first, as a generic `.litertlm` is. Every attempt sets its own
+providers; the config's are never one.
 
 | `preferredBackend` | macOS arm64, Android arm64 | Linux, Windows, iOS |
 |---|---|---|
-| unset | the providers the model's `genai_config.json` names | same |
+| unset | the backend the model's `genai_config.json` declares, then WebGPU, then CPU; a CPU export: WebGPU, then CPU | the declared backend if it is the CPU; else CPU, with a warning |
 | `cpu` | CPU | CPU |
 | `gpu` | WebGPU (Metal on macOS, Vulkan on Android), then CPU | CPU, with a warning |
 | `npu` | WebGPU, then CPU, with a warning | CPU, with a warning |
@@ -247,9 +253,8 @@ released and rethrown as it is.
 
 `activeBackend` is the device ORT-GenAI reports for the loaded model
 (`OgaModelGetDeviceType`): `gpu` for WebGPU, `cpu` for the CPU, `null` when
-the runtime cannot say and no backend was requested (or, with fallback, with
-a warning). With `backendFallback: false` a requested backend whose device
-ORT-GenAI reports as another or cannot name refuses the load.
+the runtime cannot say (with a warning). With `backendFallback: false` a
+load whose device ORT-GenAI reports as another or cannot name is refused.
 It is never the request echoed back. The client the engine drives, `GenAiClient` (exported natively; `GenAiFfiClient` is the bundled one), selects providers with `loadWithProviders(dir, providers: …)` (null: the config's, empty: CPU, else exactly these) and reports `deviceType`; a client of your own implements both. `gpu` means the WebGPU provider runs the
 model; ONNX Runtime may still place operators WebGPU lacks on the CPU.
 Clearing or replacing providers applies to the decoder's session: a
@@ -271,14 +276,13 @@ on the GPU: that Qwen 0.5B decoded at 363–381 tok/s on the CPU and 296–348
 on WebGPU. Android's WebGPU path has not been measured on a phone yet.
 
 On web `activeBackend` is `null` until the first `openSession` loads the
-Transformers.js pipeline, then `gpu` (WebGPU) or `cpu` (WASM). A requested
-backend follows the native rule there — `gpu` is WebGPU, `cpu` WebAssembly,
-`npu` is skipped (a browser has none); with the fallback npu → gpu → cpu,
-each move printed, and with `backendFallback: false` one attempt whose
-failure is a `BackendInitException`, thrown by the first call that loads the
-pipeline (`openSession`, `openChat` or `createSession`).
-With no backend requested a model tries WebGPU, then WebAssembly with a
-warning. The web arm runs no load probe, as the LiteRT-LM web engine runs
+Transformers.js pipeline, then `gpu` (WebGPU) or `cpu` (WASM). The native
+rule holds there — `gpu` is WebGPU, `cpu` WebAssembly, `npu` is skipped (a
+browser has none), and no backend is gpu (the web reads no
+`genai_config.json`); with the fallback npu → gpu → cpu, each move printed,
+and with `backendFallback: false` one attempt whose failure is a
+`BackendInitException`, thrown by the first call that loads the pipeline
+(`openSession`, `openChat` or `createSession`). The web arm runs no load probe, as the LiteRT-LM web engine runs
 none: Transformers.js loads the model without generating, so a model that
 loads on WebGPU but cannot run there fails at its first turn, every turn,
 and does not fall back to WASM. Pin `PreferredBackend.cpu` for such a model.
@@ -393,9 +397,9 @@ downloads model bytes — and Transformers.js fetches and caches the repo
 itself the first time you run inference. Each call runs a stateless
 `pipeline()` and resends the full chat history (Transformers.js has no
 persistent session), formatted with the model's own `chat_template`.
-`PreferredBackend.cpu` is WASM and `gpu` WebGPU, with the fallback and
-`backendFallback` of the native arm; unset tries WebGPU first and falls back
-to WASM. Same constraints as native — text-only, no vision, no audio, no
+`PreferredBackend.cpu` is WASM and `gpu` WebGPU, with the order, fallback
+and `backendFallback` of the native arm; unset is gpu: WebGPU first, then
+WASM. Same constraints as native — text-only, no vision, no audio, no
 LoRA. `openSession` / `openChat` sessions each keep their own history on the
 one pipeline, and their turns run one at a time. An open session holds no KV
 cache, only its history, so `maxConcurrentSessions` is unlimited unless you

@@ -1180,6 +1180,35 @@ void main() {
       await model.close();
     });
 
+    test('unset is gpu, as in LiteRT-LM: with backendFallback: false one '
+        'WebGPU attempt, its failure a BackendInitException', () async {
+      _tf['failures'] = 1.toJS;
+      final model = _model(backendFallback: false);
+      final run = await _capture(model.openSession);
+      final error = run.error! as BackendInitException;
+      expect(error.attempts.single.backend, PreferredBackend.gpu);
+      expect(_devices, ['webgpu']);
+      await model.close();
+    });
+
+    test('unset with the fallback: WebGPU, then WebAssembly, with core\'s '
+        'warning', () async {
+      _tf['failures'] = 1.toJS;
+      final model = _model();
+      final run = await _capture(model.openSession);
+      expect(run.error, isNull);
+      expect(_devices, ['webgpu', 'wasm']);
+      expect(model.activeBackend, PreferredBackend.cpu);
+      expect(
+        run.printed.where((l) => l.contains('WARNING')).single,
+        allOf(
+          startsWith('[flutter_edge_ai] WARNING: [OnnxEngine] '),
+          contains('gpu backend failed'),
+        ),
+      );
+      await model.close();
+    });
+
     test(
       'activationDataType has no effect on the web either: said once',
       () async {

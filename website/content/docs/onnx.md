@@ -164,8 +164,11 @@ so it samples. On Web the seed is not applied yet and `topP` is ignored
 On native, `preferredBackend` picks the inference model's execution provider:
 `cpu` clears the providers of the model's `genai_config.json`, `gpu` runs it on
 ONNX Runtime's WebGPU provider on macOS arm64 (Metal) and Android arm64
-(Vulkan), whose bundled builds have it built in, and unset keeps the config's
-providers. The Linux, Windows and iOS builds have no GPU provider this package
+(Vulkan), whose bundled builds have it built in. As in LiteRT-LM, the
+requested backend is tried first, then gpu, then cpu; unset, the first is the
+backend the model's `genai_config.json` declares (its decoder's first
+execution provider), and a CPU export, which declares none, is tried on the
+GPU first. Every attempt sets its own providers. The Linux, Windows and iOS builds have no GPU provider this package
 uses, and no build has an NPU one. A backend that fails, or has no provider
 here, falls back npu → gpu → cpu with a `[flutter_edge_ai] WARNING` line, also
 in release builds (a backend with no provider here is skipped, not a failed
@@ -180,12 +183,11 @@ Embeddings run on plain ORT with no provider appended, which is CPU, and the
 embedder reports `cpu`.
 
 On Web `gpu` is WebGPU and `cpu` WASM; `npu` is skipped, as a browser has
-none. A requested backend falls back npu → gpu → cpu with a
+none, and unset is gpu. A backend falls back npu → gpu → cpu with a
 `[flutter_edge_ai] WARNING` line, also in release builds, or with
 `backendFallback: false` makes one attempt whose failure is a
 `BackendInitException`, thrown by the first session call (`openSession`,
-`openChat` or `createSession`: the pipeline loads then). With no backend
-requested a model tries WebGPU, then WASM with a warning. Nothing runs the
+`openChat` or `createSession`: the pipeline loads then). Nothing runs the
 model at load on Web (as with `.litertlm` there): a model that loads on WebGPU
 but cannot run there fails at its first turn and does not fall back; pin
 `cpu` for it. `activationDataType` has no effect on ONNX models anywhere: a model

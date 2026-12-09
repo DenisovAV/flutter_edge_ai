@@ -72,11 +72,11 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
   final int maxTokens;
 
   /// The caller's requested backend: `gpu` is WebGPU, `cpu` WebAssembly,
-  /// and `npu` has nothing to run on in a browser. Null tries WebGPU, then
-  /// WebAssembly with a warning.
+  /// and `npu` has nothing to run on in a browser. Null is gpu, as in
+  /// LiteRT-LM.
   final PreferredBackend? preferredBackend;
 
-  /// With a [preferredBackend]: whether a backend that fails or is missing
+  /// Whether a backend that fails or is missing
   /// moves on to the next (npu → gpu → cpu), each move printed, or is the
   /// load's one failed attempt, a [BackendInitException] thrown when the
   /// pipeline loads (the first session). The native arm's rule.
@@ -184,31 +184,10 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
     await transformersReady.toDart;
 
     final sw = Stopwatch()..start();
-    final requested = preferredBackend;
-    TransformersPipeline pipe;
-    PreferredBackend backend;
-    if (requested == null) {
-      try {
-        pipe = await _loadPipeline(repoId, device: 'webgpu');
-        backend = PreferredBackend.gpu;
-      } catch (e) {
-        // WebGPU unavailable, or its ONNX Runtime backend failed to
-        // initialize — retry on WASM (Transformers.js has no multi-backend
-        // try-list for `device`). Printed, not logged, so a release build
-        // says it too: the model runs on the CPU although the GPU was left
-        // to choose.
-        // ignore: avoid_print
-        print(
-          '[flutter_edge_ai] WARNING: ONNX WebGPU failed to load $repoId '
-          '($e) — trying WebAssembly (CPU) instead. '
-          'InferenceModel.activeBackend names what actually ran.',
-        );
-        pipe = await _loadPipeline(repoId, device: 'wasm');
-        backend = PreferredBackend.cpu;
-      }
-    } else {
-      (pipe, backend) = await _loadRequested(repoId, requested);
-    }
+    final (pipe, backend) = await _loadRequested(
+      repoId,
+      preferredBackend ?? PreferredBackend.gpu,
+    );
     if (kDebugMode) {
       edgeAiLog(
         '[OnnxWebInferenceModel/perf] pipeline($repoId, $backend): '

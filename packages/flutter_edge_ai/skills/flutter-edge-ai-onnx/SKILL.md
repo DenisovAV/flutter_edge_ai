@@ -41,7 +41,7 @@ await FlutterEdgeAi.installModel(
 final InferenceModel model = await FlutterEdgeAi.getActiveModel(maxTokens: 4096);
 ```
 
-A repo with several execution-provider folders resolves to its CPU/mobile folder; `installModel(modelType: …, fileType: ModelFileType.onnx).fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu)` installs its WebGPU (or generic GPU) export on macOS or Android, and `install.runtime?.preferredBackend` reports the backend the installed folder is built for. When the hint cannot be honoured, the CPU/mobile folder is installed and `install.notes` says why.
+A repo with several execution-provider folders resolves to its CPU/mobile folder; `installModel(modelType: …, fileType: ModelFileType.onnx).fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu)` installs its WebGPU (or generic GPU) export on macOS or Android, and `install.runtime?.preferredBackend` reports the backend the installed folder is built for. When the hint cannot be honoured, the CPU/mobile folder is installed and `install.notes` says why. Loading follows LiteRT-LM's order: the requested backend, then gpu, then cpu; with no `preferredBackend`, the backend `genai_config.json` declares comes first, and a CPU export (which declares none) is tried on WebGPU first, falling back to the CPU with one WARNING when WebGPU cannot run it. `activeBackend` says where it runs.
 
 A bundle shipped with the app:
 

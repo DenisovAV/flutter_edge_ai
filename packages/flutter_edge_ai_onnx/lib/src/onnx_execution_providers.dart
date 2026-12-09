@@ -40,58 +40,82 @@ PreferredBackend? onnxBackendOfDeviceType(String? deviceType) =>
       _ => null,
     };
 
-/// One model load: on [backend], with [providers] as the model's execution
-/// providers — null keeps the ones its `genai_config.json` names, an empty
-/// list clears them (ONNX Runtime's CPU provider), else exactly these.
-final class OnnxLoadAttempt {
-  const OnnxLoadAttempt(this.backend, this.providers)
-    : assert(
-        (backend == null) == (providers == null),
-        'only an attempt with no backend keeps the config\'s providers',
-      );
+/// The backend a model's `genai_config.json` ([config], decoded) declares:
+/// its decoder's first `provider_options` entry — `webgpu`, `cuda`, `dml`,
+/// `rocm`, `migraphx`, `NvTensorRtRtx` → gpu; `qnn`, `VitisAI`, `RyzenAI` →
+/// npu; `cpu` → cpu. Null when it declares none (a CPU export) or one whose
+/// device is a provider option (`OpenVINO`) or that this table does not
+/// know. Provider names are matched without case.
+PreferredBackend? onnxDeclaredBackend(Object? config) {
+  Object? at(Object? map, String key) => map is Map ? map[key] : null;
+  final providers = at(
+    at(at(at(config, 'model'), 'decoder'), 'session_options'),
+    'provider_options',
+  );
+  if (providers is! List || providers.isEmpty) return null;
+  final first = providers.first;
+  if (first is! Map || first.isEmpty) return null;
+  final name = '${first.keys.first}'.toLowerCase();
+  return switch (name) {
+    'webgpu' ||
+    'cuda' ||
+    'dml' ||
+    'rocm' ||
+    'migraphx' ||
+    'nvtensorrtrtx' => PreferredBackend.gpu,
+    'qnn' || 'vitisai' || 'ryzenai' => PreferredBackend.npu,
+    'cpu' => PreferredBackend.cpu,
+    _ => null,
+  };
+}
 
-  /// Null when the caller asked for no backend: the model's config decides.
-  final PreferredBackend? backend;
-  final List<String>? providers;
+/// One model load: on [backend], with [providers] as the model's execution
+/// providers — an empty list clears them (ONNX Runtime's CPU provider), else
+/// exactly these. The config's own providers are never an attempt.
+final class OnnxLoadAttempt {
+  const OnnxLoadAttempt(this.backend, this.providers);
+
+  final PreferredBackend backend;
+  final List<String> providers;
 
   @override
-  String toString() =>
-      backend == null ? 'config providers' : '${backend!.name}: $providers';
+  String toString() => '${backend.name}: $providers';
 }
 
 /// The attempts a load makes, in order, and the requested backends this host
 /// cannot run at all ([skipped]: backend → why), which are never attempted.
 final class OnnxLoadPlan {
-  OnnxLoadPlan(this.attempts, this.skipped)
-    : assert(
-        attempts.isNotEmpty || skipped.isNotEmpty,
-        'a plan with no attempt says why',
-      );
+  OnnxLoadPlan(this.backends, this.attempts, this.skipped)
+    : assert(backends.isNotEmpty, 'a plan names a backend');
 
+  /// Every backend of the load, in order: those [attempts] load on and those
+  /// [skipped].
+  final List<PreferredBackend> backends;
   final List<OnnxLoadAttempt> attempts;
   final Map<PreferredBackend, String> skipped;
 }
 
-/// The load plan for [requested] on [platform].
+/// The load plan for [requested] on [platform], in LiteRT-LM's order
+/// (`ffiBackendFallbackOrder` and its load plan):
 ///
-/// - Unset: one attempt with the providers the model's `genai_config.json`
-///   names, as before.
-/// - `cpu`: one attempt with the providers cleared.
-/// - `gpu`: WebGPU where it is built in ([onnxGpuProviderOn]); with
-///   [fallback], then the CPU.
-/// - `npu`: no build of this package has an NPU provider, so it is always
-///   skipped; with [fallback], then `gpu`'s attempts.
+/// - `npu`: npu, gpu, cpu. No build of this package has an NPU provider, so
+///   npu is always skipped.
+/// - `gpu`: gpu, cpu. The GPU is WebGPU where it is built in
+///   ([onnxGpuProviderOn]), skipped elsewhere.
+/// - `cpu`: cpu only, with the providers cleared.
+/// - Unset: what the model's config [declared] ([onnxDeclaredBackend]), then
+///   gpu, then cpu; a config that declares nothing (a CPU export) gets gpu,
+///   cpu, as a generic `.litertlm` does. Every attempt sets its providers:
+///   the config's own are never one.
 ///
-/// Without [fallback] a plan has at most one attempt; a request it skipped
-/// leaves it none.
+/// Without [fallback] only the first backend of that order is tried; a
+/// backend skipped there leaves the plan no attempt.
 OnnxLoadPlan planOnnxLoad(
   PreferredBackend? requested, {
   required String platform,
   required bool fallback,
+  PreferredBackend? declared,
 }) {
-  if (requested == null) {
-    return OnnxLoadPlan(const [OnnxLoadAttempt(null, null)], const {});
-  }
   final gpuHere = onnxGpuProviderOn(platform);
   final order = switch (requested) {
     PreferredBackend.npu => [
@@ -101,10 +125,12 @@ OnnxLoadPlan planOnnxLoad(
     ],
     PreferredBackend.gpu => [PreferredBackend.gpu, PreferredBackend.cpu],
     PreferredBackend.cpu => [PreferredBackend.cpu],
+    null => {?declared, PreferredBackend.gpu, PreferredBackend.cpu}.toList(),
   };
   final attempts = <OnnxLoadAttempt>[];
   final skipped = <PreferredBackend, String>{};
-  for (final backend in fallback ? order : order.take(1)) {
+  final backends = fallback ? order : order.take(1).toList();
+  for (final backend in backends) {
     switch (backend) {
       case PreferredBackend.npu:
         skipped[backend] =
@@ -123,5 +149,5 @@ OnnxLoadPlan planOnnxLoad(
         attempts.add(const OnnxLoadAttempt(PreferredBackend.cpu, []));
     }
   }
-  return OnnxLoadPlan(attempts, skipped);
+  return OnnxLoadPlan(backends, attempts, skipped);
 }

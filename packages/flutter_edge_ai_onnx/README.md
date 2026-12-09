@@ -213,7 +213,11 @@ none requested, the first is what the model's `genai_config.json` declares
 (its decoder's first execution provider: `webgpu`, `cuda` or `dml` → gpu,
 `qnn` → npu, `cpu` → cpu), and a CPU export, which declares none, is tried on
 the GPU first, as a generic `.litertlm` is. Every attempt sets its own
-providers; the config's are never one.
+providers; the config's are never one. On Linux, Windows and iOS, which have
+no GPU provider here, a load with no backend requested therefore prints the
+skipped-gpu warning and runs on the CPU, and with `backendFallback: false` it
+is refused (its one backend, gpu, is not there) unless the config declares
+`cpu`: request `PreferredBackend.cpu` there.
 
 | `preferredBackend` | macOS arm64, Android arm64 | Linux, Windows, iOS |
 |---|---|---|

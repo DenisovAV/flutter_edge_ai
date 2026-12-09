@@ -51,7 +51,8 @@ class LoadRefused {
   final String message;
 
   /// The caller's context window holds no turn: an [ArgumentError] on
-  /// `maxTokens` rather than an [UnsupportedError].
+  /// `contextWindow` (OnnxEngine's `maxTokens`) rather than an
+  /// [UnsupportedError].
   final bool windowTooSmall;
 }
 

@@ -74,7 +74,8 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// is refused at load and not retried, as an [Error], not an exception
   /// of the fallback: a `maxTokens` above the config's `context_length` (an
   /// [ArgumentError], before any load) or too small for a one-word turn
-  /// (an [ArgumentError] on `maxTokens`, at the first attempt), and a model
+  /// (an [ArgumentError] on the client's `contextWindow`, which is
+  /// `maxTokens`, at the first attempt), and a model
   /// no turn could run on (no chat template: an [UnsupportedError]).
   ///
   /// With false, a load makes exactly one attempt, on the first backend of

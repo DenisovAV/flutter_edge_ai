@@ -383,7 +383,12 @@ class GenAiFfiClient implements GenAiClient {
         if (!readyCompleter.isCompleted) {
           readyCompleter.completeError(
             msg.windowTooSmall
-                ? ArgumentError.value(contextWindow, 'maxTokens', msg.message)
+                ? ArgumentError.value(
+                    contextWindow,
+                    'contextWindow',
+                    '${msg.message} (OnnxEngine passes RuntimeConfig.maxTokens '
+                        'here)',
+                  )
                 : UnsupportedError(msg.message),
           );
         }

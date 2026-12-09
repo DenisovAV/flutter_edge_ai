@@ -640,11 +640,13 @@ void main() {
           providers: const [],
         ),
         throwsA(
-          isA<ArgumentError>().having(
-            (e) => '${e.message}',
-            'message',
-            contains('context window'),
-          ),
+          isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'contextWindow')
+              .having(
+                (e) => '${e.message}',
+                'message',
+                allOf(contains('context window'), contains('maxTokens')),
+              ),
         ),
       );
       await client.shutdown();

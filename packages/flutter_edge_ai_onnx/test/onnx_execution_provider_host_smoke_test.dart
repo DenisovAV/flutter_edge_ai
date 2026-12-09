@@ -10,6 +10,7 @@
 //   ONNX_EP_GPU_MODEL_DIR=/dir/of/a/model/that/runs/on/WebGPU
 //   ONNX_EP_GPU_FAILING_MODEL_DIR=/dir/of/a/model/WebGPU/refuses
 //   ONNX_EP_CPU_EXPORT_MODEL_DIR=/dir/of/a/cpu/export/that/runs/on/WebGPU
+//   ONNX_EP_GPU_EXPORT_CPU_FAILS_DIR=/dir/of/a/webgpu/export/the/CPU/cannot/run
 // then `flutter test test/onnx_execution_provider_host_smoke_test.dart`.
 // Measured with Qwen2.5-0.5B-Instruct int4 (`-e webgpu`) and
 // gemma-3-270m-it int4 (`-e cpu`: GroupQueryAttention with a sliding window,
@@ -104,10 +105,35 @@ Future<({List<String> printed, T value})> _capturing<T>(
 
 void main() {
   final libs = Platform.environment[genAiLibsDirEnvVar];
+  final haveLibs = libs != null && libs.isNotEmpty;
   final gpuModel = Platform.environment['ONNX_EP_GPU_MODEL_DIR'];
   final failingModel = Platform.environment['ONNX_EP_GPU_FAILING_MODEL_DIR'];
   final cpuExport = Platform.environment['ONNX_EP_CPU_EXPORT_MODEL_DIR'];
-  final haveLibs = libs != null && libs.isNotEmpty;
+  final gpuExportCpuFails =
+      Platform.environment['ONNX_EP_GPU_EXPORT_CPU_FAILS_DIR'];
+  final noGpuExportCpuFails = !haveLibs || !_isModel(gpuExportCpuFails)
+      ? 'set $genAiLibsDirEnvVar and ONNX_EP_GPU_EXPORT_CPU_FAILS_DIR'
+      : null;
+
+  test('cpu: a WebGPU export the CPU cannot run fails at load (the CPU load '
+      'of a GPU export is probed), not at its first turn', () async {
+    final run = await _capturing(() async {
+      try {
+        final model = await _create(
+          const OnnxEngine(backendFallback: false),
+          gpuExportCpuFails!,
+          PreferredBackend.cpu,
+        );
+        await model.close();
+        return 'loaded';
+      } on BackendInitException catch (e) {
+        return '$e';
+      }
+    });
+    // ignore: avoid_print
+    print('[ep smoke] cpu on a WebGPU export: ${run.value}');
+    expect(run.value, contains('probe'));
+  }, skip: noGpuExportCpuFails);
   final noGpuModel = !haveLibs || !_isModel(gpuModel)
       ? 'set $genAiLibsDirEnvVar and ONNX_EP_GPU_MODEL_DIR'
       : null;

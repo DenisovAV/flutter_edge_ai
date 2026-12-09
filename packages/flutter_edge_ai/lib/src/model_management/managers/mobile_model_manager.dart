@@ -1195,11 +1195,25 @@ class MobileModelManager extends ModelFileManager
       if (spec.replacePolicy == ModelReplacePolicy.replace) {
         await _handleModelSwitching(spec);
       }
-      final draft = await installThroughV2(
-        spec,
-        expected: const {},
-        active: activeModelsOf(this),
-      );
+      final InstallationDraft? draft;
+      try {
+        draft = await installThroughV2(
+          spec,
+          expected: const {},
+          active: activeModelsOf(this),
+        );
+      } on ModelStorageException {
+        rethrow;
+      } on ModelException {
+        rethrow;
+      } catch (e) {
+        // As the 2.8 path reports a failed install.
+        throw ModelStorageException(
+          'Failed to install ${spec.name}',
+          e,
+          '_ensureModelReady',
+        );
+      }
       await activateReplacing(this, spec, draft: draft);
       return;
     }
@@ -1230,7 +1244,18 @@ class MobileModelManager extends ModelFileManager
   /// at 100 once it is active; [token] for every download.
   Stream<DownloadProgress> _downloadThroughV2(ModelSpec spec, {String? token}) {
     final total = spec.files.length;
-    final controller = StreamController<DownloadProgress>();
+    // A subscription cancelled before the publish stops the download and
+    // activates nothing, as the 2.8 path's generator stopped; once
+    // published, the install completes and is made active (decision J).
+    // The cancel returns when the install has ended.
+    final cancel = CancelToken();
+    final ended = Completer<void>();
+    final controller = StreamController<DownloadProgress>(
+      onCancel: () {
+        cancel.cancel('the download was cancelled');
+        return ended.future;
+      },
+    );
     unawaited(() async {
       try {
         final draft = await installThroughV2(
@@ -1238,6 +1263,7 @@ class MobileModelManager extends ModelFileManager
           expected: const {},
           active: activeModelsOf(this),
           token: token,
+          cancelToken: cancel,
           progress: [
             for (var i = 0; i < total; i++)
               (int percent) => controller.add(
@@ -1260,8 +1286,19 @@ class MobileModelManager extends ModelFileManager
           ),
         );
       } catch (e, st) {
-        controller.addError(e, st);
+        if (cancel.isCancelled) return;
+        // As the 2.8 path reports a failed download.
+        controller.addError(
+          e is ModelException || e is DownloadException
+              ? e
+              : ModelDownloadException(
+                  'Failed to download model: ${spec.name}',
+                  e,
+                ),
+          st,
+        );
       } finally {
+        ended.complete();
         await controller.close();
       }
     }());

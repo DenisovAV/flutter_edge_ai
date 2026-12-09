@@ -7,6 +7,7 @@
 //
 // Run: flutter test test/core/storage/v2_takeover_test.dart
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -139,6 +140,8 @@ void main() {
   tearDown(() {
     _Downloads.count = 0;
     _Downloads.failing.clear();
+    _Downloads.stalled.clear();
+    _Downloads.cancelled.clear();
     ServiceRegistry.debugInstallStorageV2 = true;
     FlutterEdgeAiPlugin.instance = previous;
     ServiceRegistry.reset();
@@ -819,6 +822,60 @@ void main() {
       expect(_Downloads.tokens['https://a.example/m.task'], 'secret');
     });
 
+    test('a cancelled downloadModelWithProgress stops the download and '
+        'activates nothing', () async {
+      await restart();
+      _Downloads.stalled.add('https://a.example/m.task');
+      final started = Completer<void>();
+
+      final subscription = FlutterEdgeAiPlugin.instance.modelManager
+          .downloadModelWithProgress(specA)
+          .listen((_) {
+            if (!started.isCompleted) started.complete();
+          });
+      await started.future;
+      await subscription.cancel();
+
+      // The cancel returns once the install has ended: its part is gone.
+      final root = Directory(await testV2Root());
+      expect(
+        root
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.part')),
+        isEmpty,
+      );
+      expect(_Downloads.cancelled, contains('https://a.example/m.task'));
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+        isNull,
+      );
+      expect(
+        await FlutterEdgeAiPlugin.instance.modelManager.isModelInstalled(specA),
+        isFalse,
+      );
+    });
+
+    test('a failed install reports as the 2.8 path did', () async {
+      await restart();
+      _Downloads.failing.add('https://a.example/m.task');
+      final manager = FlutterEdgeAiPlugin.instance.modelManager;
+
+      await expectLater(
+        manager.ensureModelReadyFromSpec(specA),
+        throwsA(isA<ModelStorageException>()),
+      );
+      await expectLater(
+        manager.downloadModel(specA),
+        throwsA(isA<ModelDownloadException>()),
+      );
+      await expectLater(
+        manager.downloadModelWithProgress(specA).drain<void>(),
+        throwsA(isA<ModelDownloadException>()),
+      );
+      expect(manager.activeInferenceModel, isNull);
+    });
+
     test(
       'ensureModelReadyFromSpec of a fromFile spec stays on the 2.8 path',
       () async {
@@ -982,6 +1039,12 @@ final class _Downloads implements DownloadService {
   /// The token of each download, by URL.
   static final tokens = <String, String?>{};
 
+  /// URLs whose download waits, after its first progress, for its cancel.
+  static final stalled = <String>{};
+
+  /// URLs whose download was cancelled.
+  static final cancelled = <String>{};
+
   @override
   Future<void> download(
     String url,
@@ -1005,6 +1068,15 @@ final class _Downloads implements DownloadService {
     count++;
     tokens[url] = token;
     if (failing.contains(url)) throw const HttpException('refused');
+    if (stalled.contains(url)) {
+      await File(targetPath).writeAsBytes(_bytes.sublist(0, 1));
+      yield 10;
+      await cancelToken!.whenCancelled;
+      // A download takes a while to stop.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      cancelled.add(url);
+      cancelToken.throwIfCancelled();
+    }
     await File(targetPath).writeAsBytes(_bytes);
     yield 100;
   }

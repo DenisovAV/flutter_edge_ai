@@ -3,6 +3,8 @@
 // adapter hands such an error on, it adds one line in core's terms
 // ([withCoreHint]); the runtime's own text is kept as it is.
 
+import 'package:flutter_edge_ai/engine.dart'
+    show BackendInitAttemptFailure, BackendInitException;
 import 'package:litertlm_dart/internal.dart'
     show
         EmbedderEngineException,
@@ -17,8 +19,6 @@ import 'package:litertlm_dart/internal.dart'
         LiteRtLmEngineCreateException,
         NpuDispatchUnavailableException;
 import 'package:litertlm_dart/litertlm_dart.dart' show LiteRtLmNativeException;
-
-import '../litert_lm_load_errors.dart';
 
 final _backend = RegExp(r'Backend\.(cpu|gpu|npu)\(\)');
 

@@ -5,6 +5,8 @@ AbstainReason class final experimental
 AbstainSignalKind class final experimental
 ActivationDataType enum
 AssetSource class final
+BackendInitAttemptFailure class
+BackendInitException class
 BundledSource class final
 CancelToken class
 CanceledError class final
@@ -216,6 +218,7 @@ edgeAiLog function
 edgeAiLogLevel variable
 edgeAiLogLevel= variable-setter
 finalizeEmbedding function
+initializeWithBackendFallback function
 isDesktop getter
 isLiteRtLmFilename function
 meanPoolAndNormalize function

@@ -68,6 +68,9 @@ export 'src/registry/embedding_tokenizer_provider.dart'
 export 'src/registry/stt_backend_provider.dart' show SttBackendProvider;
 export 'src/registry/tts_backend_provider.dart' show TtsBackendProvider;
 export 'src/registry/skill_executor_provider.dart' show SkillExecutorProvider;
+// Why a model did not load on the backends an engine tried.
+export 'src/registry/backend_fallback.dart'
+    show BackendInitAttemptFailure, BackendInitException;
 // Hugging Face manifest-resolver seam: the contract initialize() accepts plus
 // the value types FlutterEdgeAi.resolveHuggingFace returns.
 export 'src/registry/hugging_face_resolver.dart'

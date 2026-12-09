@@ -245,6 +245,14 @@ Future<({Set<String> keys, String? unreadable})> _cacheUse({
 /// tab reads once never sees another tab's later writes, and a delete
 /// decides from the most this tab can see (localStorage still reaches it
 /// late, see `web_locks.dart`).
+///
+/// The reload replaces the shared instance's copy after it has read
+/// localStorage, so a set or remove of this tab landing in between (a cache
+/// entry's metadata, the restore's re-key) is in localStorage but no longer
+/// in this tab's copy until the next reload, and a read-modify-write of the
+/// record index from that copy could drop it. Kept: a read that leaves the
+/// instance alone needs its prefix, which `SharedPreferences.setPrefix`
+/// keeps private.
 Future<SharedPreferences> _reloadedPreferences() async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
@@ -627,8 +635,10 @@ const _freshEntryAge = Duration(hours: 1);
 /// old once stored. An entry without it (a release before it) is decided by
 /// [metadata], this tab's view of it: none visible (another tab may be
 /// storing it, its metadata not here yet) or any of it fresh (a tab of a
-/// release before Web Locks, which holds no lock) is recent. A Cache API
-/// error throws.
+/// release before Web Locks, which holds no lock) is recent; so an entry
+/// with neither stays until an uninstall or a replacement of its model
+/// deletes it. A time in the future (a clock set back since) keeps the
+/// entry until the clock passes it. A Cache API error throws.
 Future<bool> _storedRecently(
   String key, [
   Iterable<CacheMetadata>? metadata,

@@ -429,6 +429,29 @@ void main() {
       expect(await _inOpfs('${_mark}_root_file'), isTrue);
     });
 
+    for (final (spelling, url) in [
+      ('a default port', 'https://models.test:443/${_mark}_port.litertlm'),
+      ('an upper-case host', 'https://Models.TEST/${_mark}_case.litertlm'),
+      ('a host outside ASCII', 'https://modèles.test/${_mark}_idn.litertlm'),
+      ('a dot segment', 'https://models.test/a/../${_mark}_dots.litertlm'),
+    ]) {
+      test('keeps the entry of a URL with $spelling', () async {
+        await start(WebStorageMode.cacheApi);
+        _serve(url.toJS, Uint8List.fromList([25, 26]).toJS);
+        await _installLlm(url, '${_mark}_spelled.litertlm');
+
+        await sweepWebStoredBytes();
+
+        expect(
+          await ServiceRegistry.instance.modelRepository.isInstalled(
+            '${_mark}_spelled.litertlm',
+          ),
+          isTrue,
+        );
+        expect(await _cached(url), isTrue);
+      });
+    }
+
     test('keeps the entry of a record without a location (2.8\'s)', () async {
       await start(WebStorageMode.cacheApi);
       final url = _url([17, 18]);

@@ -375,11 +375,25 @@ String _cacheLockName(String key) =>
 /// The Web Lock an install holds on the OPFS file [name] while it writes it.
 String _opfsLockName(String name) => 'fea_store:opfs:$name';
 
-/// [key] as the Cache API lists it: resolved against the page; null for
-/// text that is no URL (a later release's record mentions all kinds).
+/// [key] as the Cache API lists it: the browser's own URL for it, resolved
+/// against the page (a non-ASCII host in punycode, the path as the browser
+/// spells it), not `dart:core`'s; null for text that is no URL (a later
+/// release's record mentions all kinds).
 String? _absoluteCacheKey(String key) {
-  final uri = Uri.tryParse(key);
-  return uri == null ? null : Uri.base.resolveUri(uri).toString();
+  try {
+    return _Url(key.toJS, _baseUri).href.toDart;
+  } catch (_) {
+    return null;
+  }
+}
+
+@JS('document.baseURI')
+external JSString get _baseUri;
+
+@JS('URL')
+extension type _Url._(JSObject _) implements JSObject {
+  external factory _Url(JSString url, JSString base);
+  external JSString get href;
 }
 
 /// Held by a web install from before it frees a replaced location until its

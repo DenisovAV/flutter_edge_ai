@@ -305,7 +305,8 @@ enabled on macOS arm64 (0.9.0), Windows x64 (0.10.0) and Linux x64
 contains `tokenizer.json`. Windows ARM64, Android, iOS and ONNX Web return a
 reason from `structuredOutputSupport` and throw
 `ResponseFormatUnsupportedException` if a format is requested; the Windows
-ARM64 archive contains guidance but stays disabled until its own run passes.
+ARM64 and Android arm64 archives contain guidance but stay disabled until
+their own runs pass.
 
 ```dart
 final format = ResponseFormat.jsonSchema({

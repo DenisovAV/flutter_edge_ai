@@ -371,7 +371,7 @@ _OrtBundle? _archivesFor(OS os, Architecture arch, {IOSSdk? iOSSdk}) {
               'native-onnx-genai-v0.20.0-b/onnxruntime-genai-android-0.20.0-b.zip',
         ],
         sha256:
-            '09dc97ac01987c0457fbb849fcb475e3a1f44d0428e527e58caab718b0326947',
+            'fd0ddb1cf2c8651b30f92496afd862d239997e55c6ad9a323c99d45343202d77',
         extractedLibPath: 'jni/arm64-v8a/libonnxruntime-genai.so',
         assetName: 'onnxruntime-genai',
       ),

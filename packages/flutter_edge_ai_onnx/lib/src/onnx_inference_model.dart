@@ -237,9 +237,9 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
   /// `json_schema` on each open session's own generator), on a
   /// [GenAiFfiClient] on macOS arm64, Linux x64 and Windows x64 with
   /// `tokenizer.json` in the model directory. Refused elsewhere, with the
-  /// reason: Windows ARM64, whose archive includes guidance, until it has
-  /// passed its run; Android and iOS, whose ORT-GenAI builds have none; any
-  /// other [GenAiClient]. `createSession` never takes a format.
+  /// reason: Windows ARM64 and Android arm64, whose archives include
+  /// guidance, until each has passed its run; iOS, whose ORT-GenAI build has
+  /// none; any other [GenAiClient]. `createSession` never takes a format.
   @override
   StructuredOutputSupport get engineStructuredOutputSupport =>
       switch (guidanceRefusalOf(client)) {

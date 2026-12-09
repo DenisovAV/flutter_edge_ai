@@ -38,10 +38,13 @@ AndroidGpuFamily androidGpuFamilyFrom(bool Function(String path) exists) {
 /// patch set): macOS arm64 (M5 Pro), Linux x86_64, Linux arm64 and Windows
 /// x86_64 (phase 1, "Probes"; Linux x86_64 and Windows again on the T4 VM and
 /// intel-ptl, L1 paid runs). Not run: Android CPU on a phone, iOS.
-/// native-v0.20.1-b (and native-v0.20.2) change the switch itself (patch_c_api.sh section 42:
-/// the live state is handed over, not copied): there the open-sessions
-/// suite (multiconv 3/3) ran on macOS arm64 and its memory probe on Linux
-/// x86_64; Windows x86_64 and Linux arm64 are not run on it yet.
+/// patch_c_api.sh section 42 (first built as the unpublished
+/// native-v0.20.1-b, first shipped in native-v0.20.2) changes the switch
+/// itself: the live state is handed over, not copied. On native-v0.20.1-b
+/// (the same section 42) the open-sessions suite (multiconv 3/3) ran on
+/// macOS arm64, Windows x86_64 and Linux arm64, and its memory probe on
+/// Linux x86_64, Windows x86_64 and Linux arm64; not re-run on
+/// native-v0.20.2 yet.
 const liteRtLmConversationsCpuAbis = {
   'macos_arm64',
   'linux_x64',

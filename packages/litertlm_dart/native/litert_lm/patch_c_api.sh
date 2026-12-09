@@ -14,7 +14,8 @@
 # 26. ThinkingBudgetConstraint copies a user bitmap by data() and vocabulary
 #     size (up to native-v0.19.1 the bitmap came from Google's libc++ provider)
 #
-# 28. Apple: Metal argument buffers stay on (Gemma 4 kernels exceed 31 slots)
+# 28. Apple: Metal argument buffers stay on (every run of this line is with them
+#     on; upstream's off mode, fixed for Gemma 4 in v0.20.2, is not measured here)
 # 29. Tool-call constraints from LLGuidance (every tool_choice), not FST
 # 31. FunctionGemma: tool-call arguments in the declared order under LLGuidance
 # 34. Android OpenCL: a work group that does not fit the compiled kernel fails
@@ -41,7 +42,8 @@
 # list first, as section 10b does for the litert archive. Section 38's label
 # changes on every platform (the LiteRT-LM ref, and section 36 leaves its list).
 #
-# native-v0.20.1-b: section 42 (LiteRT-LM source, every platform). Section 41
+# native-v0.20.1-b (built, never published; section 42 first ships in
+# native-v0.20.2): section 42 (LiteRT-LM source, every platform). Section 41
 # is native-v0.21.0's ML Drift WeightsDescription fix; the number is kept
 # free here so the two lines do not name different patches alike.
 #
@@ -1255,11 +1257,12 @@ echo "  OK: section 27: NPU KV caches in custom tensor buffers are aliased (upst
 # build answers text, image, audio, tools, thinking and a stopped turn at
 # ~120 tok/s. v0.20.2 (upstream #4886, third_party/ml_drift/
 # metal_buffer_limits.patch) fixes that failure for argument buffers off:
-# Metal's buffer arguments are 31 and GpuModelBuilder::Split binds at most
-# min(image, buffer) - 4 tensors per kernel. We keep them on: every device run
-# of this line is with them on, and Apple devices have not run upstream's mode
-# (not measured here, correctness or speed). Drop this section after an A/B on
-# a Mac and an iPhone with them off.
+# Metal's buffer arguments are 31, GpuModelBuilder::Split binds at most
+# max(8, min(image, buffer)) - 4 tensors per kernel (27 on Metal, was 32) and
+# Concat takes at most 27 inputs (was 28). We keep them on: every device run
+# of this line is with them on, and Apple devices have not run upstream's
+# mode (not measured here, correctness or speed). Drop this section after an
+# A/B on a Mac and an iPhone with them off.
 GPU_UTILS="$DIR/runtime/executor/litert_compiled_model_executor_utils.cc"
 if grep -q 'gpu_options.SetUseMetalArgumentBuffers(false);' "$GPU_UTILS"; then
   sed -i.bak 's/gpu_options\.SetUseMetalArgumentBuffers(false);/gpu_options.SetUseMetalArgumentBuffers(true);  \/\/ flutter_edge_ai section 28/' "$GPU_UTILS"
@@ -1359,16 +1362,19 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # LiteRT-LM v0.20.2 patches the ml_drift archive itself
 # (third_party/ml_drift/metal_buffer_limits.patch, #4886: Metal's buffer
 # arguments are 31, texture arguments per Apple family, and
-# GpuModelBuilder::Split binds at most min(image, buffer) - 4 tensors per
-# kernel on every API), with Bazel's default -p0. One archive has one
+# GpuModelBuilder::Split binds at most max(8, min(image, buffer)) - 4 tensors
+# per kernel on every API: 27 on Metal (was 32), on OpenCL 124 (was 128; Mali
+# keeps its own 4), on WebGPU as low as 4 where the adapter allows 4-8 storage
+# textures), with Bazel's default -p0. One archive has one
 # patch_args, so, as section 10b does for the litert archive, its patch joins
 # our -p1 list as flutter_gemma_ml_drift_upstream_p1.patch, the same diff with
 # a/ and b/ added, queued first, as upstream applies it to the pristine tree.
 # Sections 34, 35 and 37 then add theirs. Upstream's patch_cmds (v0.20.2 adds
 # three: the gl/BUILD flatc include, no -ldl on Windows, and VulkanInfo's
 # static_cast<uint32_t>(-1), which is why section 36 is gone) run after every
-# patch. The patch changes generated GPU graphs; section 38's label covers it
-# through the LiteRT-LM ref.
+# patch. The patch changes generated GPU graphs (Metal; on OpenCL only a
+# SPLIT of more than ~122 outputs, never on Mali; on WebGPU wide splits);
+# section 38's label covers it through the LiteRT-LM ref.
 export WORKSPACE_FILE="$DIR/WORKSPACE"
 UPSTREAM_MD_PATCH="$DIR/third_party/ml_drift/metal_buffer_limits.patch"
 [ -f "$UPSTREAM_MD_PATCH" ] || { echo "  ERROR: ml_drift: $UPSTREAM_MD_PATCH is gone; re-check the ml_drift archive's patches" >&2; exit 1; }
@@ -1636,8 +1642,8 @@ fi
 # OpenCL, OpenGL, Metal and WebGPU, and the OpenCL GetInOutRefs. Depth,
 # alignment and size checks are unchanged. Not the CL compiled-program cache
 # (program_cache.cc), which holds kernel binaries, not the graph.
-# Runs after section 34, which queues its own ML Drift patch on Android: ours
-# joins that list, or starts one.
+# Runs after section 34 (Android only) and after the block that turns
+# upstream's own ML Drift patch into our -p1 list: ours joins that list.
 # ---------------------------------------------------------------------------
 VT_SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 python3 << 'PYEOF' || exit 1
@@ -1667,15 +1673,9 @@ else:
     if entry in c:
         fail(f"{entry} is in WORKSPACE outside the ml_drift archive")
     pm = re.search(r'    patches = \[(.*?)\],\n', block, re.S)
-    if pm:
-        if 'patch_args = ["-p1"]' not in block:
-            fail("the ml_drift archive has patches without patch_args = [\"-p1\"]")
-        new_block = block[:pm.end(1)] + ', ' + entry + block[pm.end(1):]
-    else:
-        if 'patch_args' in block:
-            fail("the ml_drift archive has patch_args but no patches list")
-        new_block = block.replace(anchor, anchor + '    patches = [' + entry + '],\n'
-                                  '    patch_args = ["-p1"],\n', 1)
+    if not pm or 'patch_args = ["-p1"]' not in block:
+        fail("the ml_drift archive has no -p1 patches list (upstream's patch makes one)")
+    new_block = block[:pm.end(1)] + ', ' + entry + block[pm.end(1):]
     c = c[:start] + new_block + c[end:]
     open(ws, 'w').write(c)
     print("  OK: section 35: ml_drift archive applies patches/ml_drift_verifier_table_limit.patch")
@@ -1704,9 +1704,9 @@ cp "$VT_SRC_DIR/patches/ml_drift_verifier_table_limit.patch" \
 # and why it is not carried (performance-only tuning, kernels not selected at
 # 1b18771f, profiling and samples, OpenGL, clvk, docs and tests, upstream
 # build wiring). This patch and the ML Drift ref are inputs of section 38's
-# computed GPU cache label. It is queued first in the ml_drift archive,
-# so sections 34 and 35 apply on top of it (after upstream's own ML Drift patch). Drop it when the pin contains
-# e9229fa8.
+# computed GPU cache label. It is queued right after upstream's own ML Drift
+# patch, so sections 34 and 35 apply on top of both. Drop it when the pin
+# contains e9229fa8.
 # ---------------------------------------------------------------------------
 python3 << 'PYEOF' || exit 1
 import os, re
@@ -1738,7 +1738,8 @@ cp "$VT_SRC_DIR/patches/ml_drift_backports_e9229fa8.patch" \
   "$DIR/flutter_gemma_ml_drift_backports_e9229fa8.patch"
 
 # ---------------------------------------------------------------------------
-# Section 42 (native-v0.20.1-b, every platform): a conversation switch on the
+# Section 42 (first built as the unpublished native-v0.20.1-b, first shipped in
+# native-v0.20.2; every platform): a conversation switch on the
 # CPU moves the live KV cache / state to the outgoing conversation instead of
 # copying it (patches/executor_switch_context.patch, #920, LiteRT-LM #4933).
 # ResourceManager saved the outgoing context with CloneContext(), which

@@ -178,16 +178,19 @@ final _litertlmBundle = _NativeBundle(
   // 0.20.2: LiteRT-LM v0.20.2 (5a1cfa11) on v0.20.1's pins (LiteRT
   // 28e1e805, ML Drift 1b18771f), with 0.20.1-b's patch set (section 42
   // included; 0.20.1-b was never published). Upstream patches ML Drift's
-  // Metal binding limits and Split's fan-out (#4886), which changes
-  // generated GPU graphs; with the new LiteRT-LM ref, section 38's label
-  // changes on every platform (other 3aa6448e5100, android d489adde7160), so
-  // upgraded apps rebuild their GPU caches once. Sections 30 and 36 are
+  // Metal binding limits, Split's fan-out (max(8, min(image, buffer)) - 4 per
+  // kernel) and Concat's inputs (#4886): Metal graphs change (Split 32 -> 27,
+  // Concat 28 -> 27), OpenCL only for a Split of more than ~122 outputs (never
+  // Mali), WebGPU for wide Splits; with the new LiteRT-LM ref, section 38's
+  // label changes on every platform (other 3aa6448e5100, android
+  // d489adde7160), so upgraded apps rebuild their GPU caches once. Sections 30 and 36 are
   // upstream's now. Linux and Windows: CI run 48376074283; Apple and
   // Android: local builds (NDK r29). libLiteRtLm changes everywhere, and the
   // WebGPU accelerator on Linux and Windows; every other file is
   // byte-identical to 0.20.1-b's (the dispatches rebuilt from the pins),
   // except the Windows DLLs CI relinked (LiteRt, LiteRtDispatch,
-  // StreamProxy: same size, link stamps and MSVC anonymous-namespace names).
+  // StreamProxy: same size; link stamps, PDB GUID and MSVC anonymous-namespace
+  // RTTI names, no code difference).
   //
   // 0.20.1-b: libLiteRtLm rebuilt on all seven archives with section 42 (a
   // CPU conversation switch hands the live KV cache / state over instead of

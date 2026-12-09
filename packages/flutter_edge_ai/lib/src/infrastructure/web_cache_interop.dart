@@ -156,10 +156,6 @@ class WebCacheInterop {
     }
   }
 
-  /// The cache that keeps, for each entry of [cacheName], when its write
-  /// completed (ISO 8601 UTC text, under the entry's URL).
-  static String stampCacheName(String cacheName) => '${cacheName}_stored';
-
   /// Stores [body] in the cache under [url], reading it to its end: a
   /// download streams from the network into the cache.
   ///
@@ -175,16 +171,6 @@ class WebCacheInterop {
         }.jsify(),
       );
       await cache.put(url.toJS, response).toDart;
-      // When it was stored, written once the write completed, in the Cache
-      // API, which every tab sees at once (localStorage reaches another tab
-      // late): the start clean-up leaves an entry stored within the hour.
-      final stamps = await _caches.open(stampCacheName(cacheName).toJS).toDart;
-      await stamps
-          .put(
-            url.toJS,
-            _Response(DateTime.now().toUtc().toIso8601String().toJS, null),
-          )
-          .toDart;
     } catch (e) {
       edgeAiLog('[WebCacheInterop] ❌ put failed for $url: $e');
       rethrow;
@@ -203,26 +189,12 @@ class WebCacheInterop {
   Future<void> deleteStrict(String cacheName, String url) async {
     final cache = await _caches.open(cacheName.toJS).toDart;
     await cache.delete(url.toJS).toDart;
-    await _deleteStamp(cacheName, url);
-  }
-
-  /// Deletes the stamp [put] wrote for [url]; a stamp left behind costs a
-  /// few bytes and only keeps a re-download of the URL fresh, so a failure
-  /// is logged.
-  Future<void> _deleteStamp(String cacheName, String url) async {
-    try {
-      final stamps = await _caches.open(stampCacheName(cacheName).toJS).toDart;
-      await stamps.delete(url.toJS).toDart;
-    } catch (e) {
-      edgeAiLog('[WebCacheInterop] stamp of $url not deleted: $e');
-    }
   }
 
   /// Delete cached entry
   Future<bool> delete(String cacheName, String url) async {
     try {
       final result = await _cacheDeleteJS(cacheName.toJS, url.toJS).toDart;
-      await _deleteStamp(cacheName, url);
       return result.toDart;
     } catch (e) {
       edgeAiLog('[WebCacheInterop] ❌ delete failed for $url: $e');
@@ -234,7 +206,6 @@ class WebCacheInterop {
   Future<bool> deleteCache(String cacheName) async {
     try {
       final result = await _cacheDeleteCacheJS(cacheName.toJS).toDart;
-      await _cacheDeleteCacheJS(stampCacheName(cacheName).toJS).toDart;
       return result.toDart;
     } catch (e) {
       edgeAiLog('[WebCacheInterop] ❌ deleteCache failed: $e');

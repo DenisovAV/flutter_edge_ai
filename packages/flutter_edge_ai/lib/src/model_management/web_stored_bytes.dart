@@ -23,8 +23,6 @@ import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart'
     show ModelInfo, ModelRepository;
 import 'package:flutter_edge_ai/src/domain/cache_metadata.dart';
-import 'package:flutter_edge_ai/src/infrastructure/web_cache_interop.dart'
-    show WebCacheInterop;
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 
@@ -168,9 +166,15 @@ Future<bool> _cacheKeyInUse(
 ///   source.
 ///
 /// [unreadable] names a record whose location this release cannot read:
-/// it may store anywhere. This is this tab's view: localStorage reaches
-/// another tab late, so a record another tab wrote since may be missing
-/// (installs and uninstalls are one tab's at a time on the web).
+/// it may store anywhere. This is this tab's view, the preferences reloaded:
+/// localStorage still reaches another tab late (the experiment lost writes;
+/// it gave no bound on the delay), so a record another tab wrote that moment
+/// may be missing, and installs and uninstalls are one tab's at a
+/// time on the web. One window stays open for the start clean-up: another
+/// tab adopting an unrecorded old entry (a cache hit) and recording it just
+/// before this tab's clean-up reads; the freshness guard
+/// ([_freshEntryAge], the clean-up's and the eviction's only) does not cover
+/// it, as the entry's metadata is old.
 Future<({Set<String> keys, String? unreadable})> _cacheUse({
   Set<String> except = const {},
   Iterable<ModelFile> readFiles = const [],
@@ -202,13 +206,12 @@ Future<({Set<String> keys, String? unreadable})> _cacheUse({
     }
   }
 
-  for (final (name, text) in await _storedValues(
-    _recordPrefix,
-    records: true,
-  )) {
-    if (name == _recordIndex) continue;
+  final prefs = await _reloadedPreferences();
+  for (final name in prefs.getKeys()) {
+    if (!name.startsWith(_recordPrefix) || name == _recordIndex) continue;
     final id = name.substring(_recordPrefix.length);
     if (except.contains(id)) continue;
+    final text = prefs.get(name);
     try {
       final record = ModelInfo.fromJson(
         jsonDecode(text! as String) as Map<String, dynamic>,
@@ -221,13 +224,14 @@ Future<({Set<String> keys, String? unreadable})> _cacheUse({
     }
   }
   final records = ServiceRegistry.instance.modelRepository;
-  for (final record in await records.listInstalled()) {
-    if (!except.contains(record.id)) {
-      storedBy(record.id, record.webLocation, record.source);
+  // A page that stores nothing keeps its records in memory, not in the
+  // preferences.
+  if (ServiceRegistry.instance.webStorageMode == WebStorageMode.none) {
+    for (final record in await records.listInstalled()) {
+      if (!except.contains(record.id)) {
+        storedBy(record.id, record.webLocation, record.source);
+      }
     }
-  }
-  for (final mention in await records.listUnknownRecordFileNames()) {
-    mentioned(mention);
   }
   for (final file in readFiles) {
     final record = await records.loadModel(file.filename);
@@ -236,77 +240,14 @@ Future<({Set<String> keys, String? unreadable})> _cacheUse({
   return (keys: keys, unreadable: unreadable);
 }
 
-/// The stored preferences whose key starts with [prefix], each value as its
-/// writer stored it: read from localStorage itself, as it is now (the web
-/// SharedPreferences plugin's keys, under its prefix, JSON-encoded), and from
-/// this tab's SharedPreferences copy, which another tab's writes since it
-/// was read do not reach. Both, so a delete decides from the most this tab
-/// can see (a page whose preferences are not localStorage, in tests, has
-/// only the copy).
-///
-/// With [records], a localStorage key counts only when its value is a record
-/// whose key ends with [prefix] and the record's own id (the plugin's
-/// prefix, or one the app set, may hold [prefix] too).
-Future<List<(String, Object?)>> _storedValues(
-  String prefix, {
-  bool records = false,
-}) async {
-  final values = <(String, Object?)>[];
-  final storage = _localStorage;
-  if (storage != null) {
-    final keys = [
-      for (var i = 0; i < storage.length; i++) ?storage.key(i)?.toDart,
-    ];
-    // Under the plugin's prefix, `flutter.` or one the app set
-    // (SharedPreferences.setPrefix), which nothing stored names: any key
-    // holding [prefix] counts. One that is no record only keeps more.
-    for (final key in keys) {
-      if (!key.contains(prefix)) continue;
-      final text = storage.getItem(key.toJS)?.toDart;
-      Object? value;
-      try {
-        value = text == null ? null : jsonDecode(text);
-      } catch (_) {
-        value = text;
-      }
-      if (!records) {
-        values.add((key.substring(key.lastIndexOf(prefix)), value));
-        continue;
-      }
-      // A record holds its id, and its key ends with [prefix] and that id:
-      // an app prefix may itself hold [prefix], and so may the app's other
-      // keys, which are no records.
-      final id = _idIn(value);
-      if (id != null && key.endsWith('$prefix$id')) {
-        values.add(('$prefix$id', value));
-      }
-    }
-  }
+/// This tab's SharedPreferences, reloaded from localStorage first: a copy a
+/// tab reads once never sees another tab's later writes, and a delete
+/// decides from the most this tab can see (localStorage still reaches it
+/// late, see `web_locks.dart`).
+Future<SharedPreferences> _reloadedPreferences() async {
   final prefs = await SharedPreferences.getInstance();
-  for (final name in prefs.getKeys()) {
-    if (name.startsWith(prefix)) values.add((name, prefs.get(name)));
-  }
-  return values;
-}
-
-/// The `id` a stored record holds (a JSON text of an object), or null.
-String? _idIn(Object? value) {
-  try {
-    final json = value is String ? jsonDecode(value) : value;
-    final id = json is Map ? json['id'] : null;
-    return id is String ? id : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-@JS('localStorage')
-external _Storage? get _localStorage;
-
-extension type _Storage._(JSObject _) implements JSObject {
-  external int get length;
-  external JSString? key(int index);
-  external JSString? getItem(JSString key);
+  await prefs.reload();
+  return prefs;
 }
 
 /// The keys `SharedPreferencesModelRepository` stores records under.
@@ -378,12 +319,13 @@ WebDownloadService _webDownloadFor(String what) {
 /// stream downloads the new source anyway.
 ///
 /// It runs after [clearReplacedWebBytes], which leaves an OPFS file under
-/// the name to it when the record keeps it there.
+/// the name to it when the record keeps it there. One lane step, so an
+/// uninstall in this tab is ordered with it.
 Future<void> clearReplacedWebOpfsFile(
   String filename,
   NetworkSource source, {
   CancelToken? cancelToken,
-}) async {
+}) => ServiceRegistry.instance.lifecycleLane.runOrJoin(() async {
   final registry = ServiceRegistry.instance;
   final download = registry.downloadService;
   if (registry.webStorageMode != WebStorageMode.streaming ||
@@ -409,7 +351,7 @@ Future<void> clearReplacedWebOpfsFile(
     files.unregisterUrl(filename);
   }
   if (!recorded) await _deleteOpfsFile(filename, recorded: false);
-}
+});
 
 /// Before a web install stores [filename]'s bytes at [location]: when the
 /// record under that name stored its bytes elsewhere ([_ownedBytesOf]:
@@ -671,9 +613,11 @@ Future<Set<String>?> _keptCacheKeys() async {
   return use.keys;
 }
 
-/// An entry whose cache metadata is younger than this is left by the start
-/// clean-up: a tab of a release before Web Locks may be storing it, which
-/// holds no lock to see.
+/// The start clean-up deletes only an entry whose cache metadata this tab
+/// can see and whose metadata is all older than this: an entry with none
+/// visible (stored now, or by another tab whose metadata has not reached
+/// this one) or fresh metadata (a tab of a release before Web Locks may be
+/// storing it, which holds no lock to see) stays.
 const _freshEntryAge = Duration(hours: 1);
 
 /// At web start, after `initialize` (never inside it: the restore it waits
@@ -700,7 +644,7 @@ Future<void> startWebStoredBytes() async {
 
 /// The web half of recovery (PR W), as one lane step: deletes the entries of
 /// core's cache that nothing keeps ([_keptCacheKeys]), that no install
-/// stores now ([_unlessBeingStored]) and that are not fresh
+/// stores now ([_unlessBeingStored]) and whose metadata is visible and old
 /// ([_freshEntryAge]): bytes an install stored and never recorded (the page
 /// closed first), with their metadata. Never an OPFS file: the OPFS root is
 /// the origin's, and other libraries keep files there. Off on a page that
@@ -725,8 +669,10 @@ Future<void> sweepWebStoredBytes() async {
         for (final meta in metadata)
           if (_canonicalCacheKey(meta.cacheKey) == key) meta,
       ];
-      final storedAt = await _storedAt(WebCacheService.cacheName, entry);
-      if ((storedAt != null && now.difference(storedAt) < _freshEntryAge) ||
+      // Only an entry whose metadata this tab can see, and all of it old:
+      // one stored by an install now, or by another tab whose metadata has
+      // not reached this one, stays.
+      if (described.isEmpty ||
           described.any((m) => now.difference(m.timestamp) < _freshEntryAge)) {
         continue;
       }
@@ -744,13 +690,15 @@ Future<void> sweepWebStoredBytes() async {
   });
 }
 
-/// The metadata of core's cache entries, read as [_storedValues] reads.
-Future<List<CacheMetadata>> _cacheMetadata() async => [
-  for (final (_, value) in await _storedValues(
-    PreferencesKeys.webCacheMetadataPrefix,
-  ))
-    ?_metadataOf(value),
-];
+/// The metadata of core's cache entries, from the reloaded preferences.
+Future<List<CacheMetadata>> _cacheMetadata() async {
+  final prefs = await _reloadedPreferences();
+  return [
+    for (final name in prefs.getKeys())
+      if (name.startsWith(PreferencesKeys.webCacheMetadataPrefix))
+        ?_metadataOf(prefs.get(name)),
+  ];
+}
 
 CacheMetadata? _metadataOf(Object? value) {
   try {
@@ -759,26 +707,6 @@ CacheMetadata? _metadataOf(Object? value) {
   } catch (_) {
     return null;
   }
-}
-
-/// When the write of the entry [url] of the cache [name] completed: the
-/// stamp [WebCacheInterop.put] keeps in the Cache API, which every tab sees
-/// at once; null without one (stored before this release, or by another
-/// writer) or when it cannot be read.
-Future<DateTime?> _storedAt(String name, String url) async {
-  final caches = _caches;
-  if (caches == null) return null;
-  final opened = await _settle(
-    caches.open(WebCacheInterop.stampCacheName(name).toJS),
-  );
-  if (opened.value == null) return null;
-  final matched = await _settle((opened.value! as _Cache).match(url.toJS));
-  final response = matched.value;
-  if (response == null || !response.isA<JSObject>()) return null;
-  final read = await _settle((response as _CachedResponse).text());
-  final stamp = read.value;
-  if (stamp == null || !stamp.isA<JSString>()) return null;
-  return DateTime.tryParse((stamp as JSString).toDart);
 }
 
 /// The URLs of the entries of the cache [name], as the Cache API lists them.
@@ -811,11 +739,6 @@ extension type _CacheStorage._(JSObject _) implements JSObject {
 
 extension type _Cache._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> keys();
-  external JSPromise<JSAny?> match(JSString url);
-}
-
-extension type _CachedResponse._(JSObject _) implements JSObject {
-  external JSPromise<JSAny?> text();
 }
 
 extension type _Request._(JSObject _) implements JSObject {

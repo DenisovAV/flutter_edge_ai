@@ -34,6 +34,7 @@ import 'package:flutter_edge_ai/src/infrastructure/web_cache_interop_stub.dart'
     show WebModelBody;
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:flutter_edge_ai/src/lifecycle/web_locks.dart';
+import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart';
 import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
@@ -212,9 +213,25 @@ String _url(List<int> bytes) {
 Future<bool> _cached(String key) async =>
     (await _cacheHasJs(UrlUtils.normalizeUrl(key).toJS).toDart).toDart;
 
-/// Puts an entry under [key], as the handlers store it.
-Future<void> _put(String key) =>
+/// Puts an entry under [key], as the handlers store it, with no metadata.
+Future<void> _putBare(String key) =>
     _cachePutJs(UrlUtils.normalizeUrl(key).toJS).toDart;
+
+/// Puts an entry under [key] with metadata this tab sees, written [age] ago
+/// (two hours: older than anything the clean-up keeps as fresh).
+Future<void> _put(String key, {Duration age = const Duration(hours: 2)}) async {
+  await _putBare(key);
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString(
+    'web_cache_${key.hashCode.abs()}',
+    jsonEncode({
+      'url': key,
+      'sizeInBytes': 1,
+      'timestamp': DateTime.now().subtract(age).toIso8601String(),
+      'cacheKey': UrlUtils.normalizeUrl(key),
+    }),
+  );
+}
 
 Future<bool> _inOpfs(String name) async =>
     (await _opfsHasJs(name.toJS).toDart).toDart;
@@ -530,6 +547,26 @@ void main() {
       expect(await _inOpfs('${_mark}_root_file'), isTrue);
     });
 
+    test('is not part of the restore, which a lane step may wait for (an '
+        'uninstall that started during the page start)', () async {
+      // Inside the restore, the clean-up's lane step would queue behind
+      // such an uninstall step, which waits for the restore: neither ends.
+      // The window is microtasks wide, so this holds the rule itself: the
+      // restore alone deletes nothing.
+      await start(WebStorageMode.cacheApi);
+      final stray = 'https://models.test/${_mark}_not_in_restore.litertlm';
+      await _put(stray);
+      final manager =
+          FlutterEdgeAiPlugin.instance.modelManager as WebModelManager;
+
+      manager.forgetInitialization();
+      await manager.initialize();
+
+      expect(await _cached(stray), isTrue);
+      await startWebStoredBytes();
+      expect(await _cached(stray), isFalse, reason: 'the premise');
+    });
+
     test('keeps an asset\'s and a bundled file\'s entries, whatever their '
         'names', () async {
       await start(WebStorageMode.cacheApi);
@@ -647,47 +684,27 @@ void main() {
       expect(await _cached(stray), isTrue);
     });
 
-    test('keeps an entry stored within the hour, by its stamp in the Cache '
-        'API', () async {
+    test('keeps an entry whose metadata this tab cannot see (another tab '
+        'may be storing it, its metadata not here yet)', () async {
       await start(WebStorageMode.cacheApi);
-      final cache =
-          (ServiceRegistry.instance.downloadService as WebDownloadService)
-              .cacheService;
-      final fresh = 'https://models.test/${_mark}_fresh.litertlm';
-      await cache.cacheModel(fresh, WebModelBody.ofBytes(Uint8List(1)));
-      // No metadata to tell: another tab's, not yet in this one's view.
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('web_cache_${fresh.hashCode.abs()}');
+      final unseen = 'https://models.test/${_mark}_unseen.litertlm';
+      await _putBare(unseen);
 
       await sweepWebStoredBytes();
 
-      expect(await _cached(fresh), isTrue);
+      expect(await _cached(unseen), isTrue);
     });
 
-    test('keeps an unstamped entry whose metadata is fresh (a tab of an '
-        'older release may be storing it), and deletes an old one with its '
-        'metadata', () async {
+    test('keeps an entry whose metadata is fresh, and deletes an old one '
+        'with its metadata', () async {
       await start(WebStorageMode.cacheApi);
       // Cached for URLs with a query: the metadata is stored under that
       // URL, not under the entry's key.
       final fresh = 'https://models.test/${_mark}_fresh.litertlm?v=1';
       final old = 'https://models.test/${_mark}_old.litertlm?v=1';
+      await _put(fresh, age: const Duration(minutes: 5));
+      await _put(old);
       final prefs = await SharedPreferences.getInstance();
-      for (final (url, age) in [
-        (fresh, const Duration(minutes: 5)),
-        (old, const Duration(hours: 2)),
-      ]) {
-        await _put(url);
-        await prefs.setString(
-          'web_cache_${url.hashCode.abs()}',
-          jsonEncode({
-            'url': url,
-            'sizeInBytes': 1,
-            'timestamp': DateTime.now().subtract(age).toIso8601String(),
-            'cacheKey': UrlUtils.normalizeUrl(url),
-          }),
-        );
-      }
 
       await sweepWebStoredBytes();
 
@@ -803,6 +820,30 @@ void main() {
       expect(await _cached(stray), isFalse);
     });
 
+    test('an install clearing an OPFS file no record names waits for this '
+        'tab\'s running step too', () async {
+      await start(WebStorageMode.streaming);
+      const name = '${_mark}_opfs_after_step.litertlm';
+      await _opfsWriteJs(name.toJS).toDart;
+      final step = Completer<void>();
+      final running = ServiceRegistry.instance.lifecycleLane.run(
+        () => step.future,
+      );
+      var cleared = false;
+      final clear = clearReplacedWebOpfsFile(
+        name,
+        ModelSource.network('https://models.test/$name') as NetworkSource,
+      ).then((_) => cleared = true);
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(cleared, isFalse);
+      expect(await _inOpfs(name), isTrue);
+      step.complete();
+      await running;
+      await clear;
+      expect(await _inOpfs(name), isFalse, reason: 'the premise: it clears');
+    });
+
     test('a cache that cannot be listed is said in release builds', () async {
       await start(WebStorageMode.cacheApi);
 
@@ -824,26 +865,22 @@ void main() {
   });
 
   group('the cache\'s own eviction', () {
-    test('on a full quota keeps an old entry a record names, and deletes an '
-        'old one nothing keeps', () async {
+    test('on a full quota keeps old entries records name, whatever their '
+        'names, and deletes an old one nothing keeps', () async {
       await start(WebStorageMode.cacheApi);
       final recorded = _url([29, 30]);
       await _installLlm(recorded, '${_mark}_old_recorded.litertlm');
+      const path = 'models/${_mark}_[e]|v.litertlm';
+      final asset = ModelSource.asset(path) as AssetSource;
+      await _putBare(asset.normalizedPath);
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      ).fromAsset(path).install();
       final stray = 'https://models.test/${_mark}_old_stray.litertlm';
-      await _put(stray);
-      // Both entries' metadata says they are 40 days old.
-      final prefs = await SharedPreferences.getInstance();
-      final old = DateTime.now().subtract(const Duration(days: 40));
-      for (final url in [UrlUtils.normalizeUrl(recorded), stray]) {
-        await prefs.setString(
-          'web_cache_${url.hashCode.abs()}',
-          jsonEncode({
-            'url': url,
-            'sizeInBytes': 1,
-            'timestamp': old.toIso8601String(),
-            'cacheKey': url,
-          }),
-        );
+      // Every entry's metadata says it is 40 days old.
+      for (final key in [recorded, asset.normalizedPath, stray]) {
+        await _put(key, age: const Duration(days: 40));
       }
       final cache =
           (ServiceRegistry.instance.downloadService as WebDownloadService)
@@ -856,6 +893,7 @@ void main() {
       );
 
       expect(await _cached(recorded), isTrue);
+      expect(await _cached(asset.normalizedPath), isTrue);
       expect(await _cached(stray), isFalse);
     });
 

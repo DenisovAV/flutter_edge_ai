@@ -25,6 +25,7 @@
 @TestOn('chrome')
 library;
 
+import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -41,6 +42,9 @@ external JSPromise<JSBoolean> _cacheHasJs(JSString key);
 
 @JS('__twoTabs.cachePut')
 external JSPromise<JSAny?> _cachePutJs(JSString key);
+
+@JS('localStorage.setItem')
+external void _setItem(JSString key, JSString value);
 
 @JS('__twoTabs.holdEntry')
 external JSPromise<JSAny?> _holdEntryJs(JSString url);
@@ -100,6 +104,22 @@ window.__twoTabs = window.__twoTabs || (() => {
 Future<bool> _cacheHas(String key) async =>
     (await _cacheHasJs(key.toJS).toDart).toDart;
 
+/// Metadata for [url]'s entry, written two hours ago, as core's cache
+/// writes it: older than anything the start clean-up keeps as fresh.
+void _oldMetadata(String url) => _setItem(
+  'flutter.web_cache_${url.hashCode.abs()}'.toJS,
+  jsonEncode(
+    jsonEncode({
+      'url': url,
+      'sizeInBytes': 1,
+      'timestamp': DateTime.now()
+          .subtract(const Duration(hours: 2))
+          .toIso8601String(),
+      'cacheKey': url,
+    }),
+  ).toJS,
+);
+
 Future<void> _start() async {
   await FlutterEdgeAi.dispose();
   await FlutterEdgeAi.initialize(webStorageMode: WebStorageMode.cacheApi);
@@ -139,6 +159,7 @@ void main() {
     _eval(_helpers.toJS);
     // An entry no record names: another tab is storing it.
     await _cachePutJs(stray.toJS).toDart;
+    _oldMetadata(stray);
     await _holdEntryJs(stray.toJS).toDart;
     addTearDown(() => _releaseEntryJs(stray.toJS).toDart);
 

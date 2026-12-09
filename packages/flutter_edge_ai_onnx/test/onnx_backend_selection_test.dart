@@ -751,6 +751,30 @@ void main() {
       await model.close();
     });
 
+    test('the CPU fallback after a failed GPU probe runs no probe', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      // A probe that fails on every device: only the GPU attempt runs it.
+      File('${tempDir.path}/fake_config.json').writeAsStringSync(
+        '{"deviceType": "WebGPU", "failProbeEverywhere": true}',
+      );
+      final run = await _capture(
+        () => create(
+          OnnxEngine(
+            clientFactory: () =>
+                GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
+          ),
+          PreferredBackend.gpu,
+        ),
+      );
+      final model = _model(run);
+      expect(model.activeBackend, PreferredBackend.cpu);
+      expect(
+        run.printed.single,
+        contains('[OnnxEngine] gpu backend failed, trying the next candidate'),
+      );
+      await model.close();
+    });
+
     test('with backendFallback: false a GPU load that cannot run is a '
         'BackendInitException', () async {
       OnnxEngine.debugPlatform = 'macos';

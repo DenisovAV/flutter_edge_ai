@@ -251,7 +251,7 @@ in release builds (a failed attempt with `backendFallback: false` too, before
 the exception). A backend with no provider here is skipped, not a failed
 attempt, as LiteRT-LM skips an accelerator it does not have; requested
 alone (`backendFallback: false`) it is the load's one failed attempt.
-Every load first runs the model on a probe: a user message rendered through
+Every GPU load (WebGPU) first runs the model on a probe: a user message rendered through
 the model's own chat template, as a turn is, and grown to at least 32 tokens
 (or as many as a smaller context window holds: no turn there is longer)
 (ONNX Runtime's WebGPU provider compiles each shader at its first dispatch,
@@ -261,10 +261,11 @@ over the KV cache it wrote (skipped, with a warning, when the first token
 already ends the reply) — so a model a provider creates
 but cannot run at all (on WebGPU, an operator the GPU lacks, such as
 GatherBlockQuantized without shader-f16) fails at load and falls back,
-instead of failing every turn; a model that cannot run anywhere fails on
-every backend with its own error. Load time therefore includes that prefill
-and one decode step: on an M5 Pro about 0.5–1.2 s on WebGPU and 2–3.5 s on
-the CPU for Qwen2.5-0.5B int4, measured on a busy machine (2026-12-09).
+instead of failing every turn. A CPU load runs no probe (it exists for GPU
+drivers and shaders), the CPU fallback after a failed GPU attempt included,
+so a model that cannot run at all fails at its first turn there. A WebGPU
+load's time includes that prefill and one decode step: on an M5 Pro about
+0.5–1.2 s for Qwen2.5-0.5B int4, measured on a busy machine (2026-12-09).
 Prompts of 128 tokens or more select one more MatMulNBits kernel on Qualcomm
 GPUs, which the probe does not reach. A device that runs the model but computes wrong values is not
 caught. A failed attempt's model is freed

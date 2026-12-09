@@ -1,4 +1,4 @@
-// The steps of the probe every ONNX GenAI load runs (src-only).
+// The steps of the probe every ONNX GenAI load on a GPU runs (src-only).
 
 /// Runs the load probe: the prompt's prefill ([appendPrompt]), [nextToken]
 /// to sample from the prefill's logits, then [nextToken] again — the decode

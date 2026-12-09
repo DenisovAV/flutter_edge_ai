@@ -179,9 +179,9 @@ no notice (so Linux, Windows and iOS run it on the CPU, also with
 uses, and no build has an NPU one. A backend that fails, or has no provider
 here, falls back npu → gpu → cpu with a `[flutter_edge_ai] WARNING` line, also
 in release builds (a backend with no provider here is skipped, not a failed
-attempt); every load first prefills a probe of at least 32 tokens through the
-model's chat template and runs one decode step, so a model a provider cannot
-run falls back at load; `OnnxEngine(backendFallback: false)` instead makes one
+attempt); every GPU load first prefills a probe of at least 32 tokens through
+the model's chat template and runs one decode step, so a model the GPU cannot
+run falls back at load (a CPU load runs no probe); `OnnxEngine(backendFallback: false)` instead makes one
 attempt and throws core's `BackendInitException`. `activeBackend` is the device
 ORT-GenAI reports for the loaded model (`OgaModelGetDeviceType`), never the
 request. Whether a model runs on WebGPU depends on the model: on an M5 Pro a

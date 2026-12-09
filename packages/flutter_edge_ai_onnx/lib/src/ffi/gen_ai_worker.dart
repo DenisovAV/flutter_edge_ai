@@ -34,12 +34,13 @@ abstract interface class GenAiWorkerEngine {
   /// `WebGPU`, …); null when it cannot say. Read once, after [load].
   String? get deviceType;
 
-  /// Runs the loaded model for one token and frees everything that run
-  /// allocated: a model an execution provider creates but cannot run (on
-  /// WebGPU, an operator the device lacks, e.g. GatherBlockQuantized without
+  /// Runs the loaded model on a probe prompt (a prefill and one decode
+  /// step, `runLoadProbeSteps`) and frees everything that run allocated: a
+  /// model a GPU execution provider creates but cannot run (on WebGPU, an
+  /// operator the device lacks, e.g. GatherBlockQuantized without
   /// shader-f16) fails here, at load, instead of on every turn. Called by
-  /// the worker after every [load]; a throw fails the load as a [load] throw
-  /// does.
+  /// the worker after a [load] whose [deviceType] is not `CPU`; a throw fails
+  /// the load as a [load] throw does.
   Future<void> probe();
 
   /// Runs one turn, passing each decoded piece to [emit]. Between tokens it
@@ -187,13 +188,13 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
 
   try {
     await engine.load();
-    // Every model is run once before it is reported loaded, so one its
-    // device cannot run fails the load (and the engine's backend fallback
-    // takes it), as a LiteRT-LM engine that cannot run fails at create. The
-    // CPU is probed too, so a model that cannot run anywhere fails on every
-    // backend with its own error instead of being reported as a GPU failure
-    // and loaded on a CPU it fails every turn on.
-    await engine.probe();
+    // A model on a GPU is run once before it is reported loaded, so one its
+    // driver or shaders cannot run fails the load (and the engine's backend
+    // fallback takes it), as a LiteRT-LM engine compiles its GPU programs at
+    // create. A CPU load is not probed: the probe catches nothing there and
+    // would cost every load seconds, the CPU fallback after a failed GPU
+    // attempt included.
+    if (engine.deviceType != 'CPU') await engine.probe();
   } catch (e, st) {
     edgeAiLog('[GenAiFfiClient/worker] load failed: $e\n$st');
     // The error goes FIRST, so a native close that never returns cannot hold

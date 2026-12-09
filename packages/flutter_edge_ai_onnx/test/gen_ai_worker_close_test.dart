@@ -585,19 +585,16 @@ void main() {
       expect(_linesOf(log), ['load', 'providers ["WebGPU"]', 'probe', 'close']);
     });
 
-    test('a CPU load is probed too, so a model that cannot run anywhere '
-        'fails at load on every backend', () async {
+    test('a CPU load runs no probe: it exists for GPU drivers and shaders, '
+        'and would only cost the CPU load time', () async {
       final log = logFor('probe_cpu');
       final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
-      await expectLater(
-        client.loadWithProviders(
-          config(log, {'failProbeEverywhere': true}),
-          providers: const [],
-        ),
-        throwsA(isA<StateError>()),
+      await client.loadWithProviders(
+        config(log, {'failProbeEverywhere': true}),
+        providers: const [],
       );
       await client.shutdown();
-      expect(_linesOf(log), ['load', 'providers []', 'probe', 'close']);
+      expect(_linesOf(log), ['load', 'providers []', 'close']);
     });
 
     test('a client whose load failed cannot load again', () async {

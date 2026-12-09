@@ -38,7 +38,7 @@ Future<InferenceModel> _create(
   print(
     '[ep smoke] load ${dir.split('/').last} '
     '${backend?.name ?? 'unset'} -> ${model.activeBackend?.name}: '
-    '${sw.elapsedMilliseconds} ms (probe included)',
+    '${sw.elapsedMilliseconds} ms (a GPU load includes the probe)',
   );
   return model;
 }

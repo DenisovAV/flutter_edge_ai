@@ -278,8 +278,10 @@ each move printed, and with `backendFallback: false` one attempt whose
 failure is a `BackendInitException`, thrown by the first call that loads the
 pipeline (`openSession`, `openChat` or `createSession`).
 With no backend requested a model tries WebGPU, then WebAssembly with a
-warning. The web arm runs no load probe: Transformers.js loads the model
-without generating.
+warning. The web arm runs no load probe, as the LiteRT-LM web engine runs
+none: Transformers.js loads the model without generating, so a model that
+loads on WebGPU but cannot run there fails at its first turn, every turn,
+and does not fall back to WASM. Pin `PreferredBackend.cpu` for such a model.
 
 ### Model layout: a directory, not a file
 

@@ -184,8 +184,11 @@ none. A requested backend falls back npu → gpu → cpu with a
 `[flutter_edge_ai] WARNING` line, also in release builds, or with
 `backendFallback: false` makes one attempt whose failure is a
 `BackendInitException`, thrown by the first session call (`openSession`,
-`openChat` or `createSession`: the pipeline loads then). With no backend requested a model tries WebGPU, then WASM with a
-warning. `activationDataType` has no effect on ONNX models anywhere: a model
+`openChat` or `createSession`: the pipeline loads then). With no backend
+requested a model tries WebGPU, then WASM with a warning. Nothing runs the
+model at load on Web (as with `.litertlm` there): a model that loads on WebGPU
+but cannot run there fails at its first turn and does not fall back; pin
+`cpu` for it. `activationDataType` has no effect on ONNX models anywhere: a model
 runs in the precision it was exported in, and setting it prints one warning
 the first time.
 

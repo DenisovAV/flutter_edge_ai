@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
@@ -1192,9 +1193,28 @@ void main() {
           'installs and replaces it, restored after a restart with every '
           'file', () async {
         await installWith28();
+        final from28 = [
+          for (final f
+              in FlutterEdgeAiPlugin
+                  .instance
+                  .modelManager
+                  .activeTtsModel!
+                  .files)
+            f.filename,
+        ];
+        _FixtureDownloadService.downloaded.clear();
 
         await FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install();
 
+        expect(
+          _FixtureDownloadService.downloaded,
+          hasLength(names.length - from28.length),
+          reason: 'only the files 2.8 did not install are downloaded',
+        );
+        final legacy = SharedPreferencesModelRepository();
+        for (final name in from28) {
+          expect(await legacy.loadModel(name), isNull, reason: name);
+        }
         expect(activeVoiceFileNames(), names);
         await restart();
         expect(activeVoiceFileNames(), names);
@@ -2126,6 +2146,9 @@ class _FixtureDownloadService implements DownloadService {
 
   final Uint8List bytes;
 
+  /// Every URL downloaded with progress, in this process.
+  static final downloaded = <String>[];
+
   @override
   Future<void> download(
     String url,
@@ -2147,6 +2170,7 @@ class _FixtureDownloadService implements DownloadService {
     bool? foreground,
   }) async* {
     if (url.contains('/broken/')) throw Exception('download failed: $url');
+    downloaded.add(url);
     await File(targetPath).writeAsBytes(bytes);
     yield 100;
   }

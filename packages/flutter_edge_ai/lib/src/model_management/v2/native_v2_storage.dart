@@ -534,62 +534,48 @@ final class NativeV2Storage implements V2Storage {
   }
 
   /// A name is either 2.8 or install storage v2 (PR 2c, C3): at start,
-  /// before the active models are restored, a 2.8 record of a name an
-  /// installed manifest lists is settled in one lane step:
-  /// - of the same source (left by a process death between an install's
-  ///   publish and its forget, or the same model 2.8 wrote while the app was
-  ///   downgraded), it goes with core's copy (`forgetLegacyName`'s rules);
-  /// - of another source (another model a downgraded 2.8 installed), the
-  ///   later install answers for the name, as everywhere: a record newer
-  ///   than the manifest takes the installation whole away, as a 2.8 install
-  ///   does (`clearFor`); an older one goes.
-  ///
-  /// Not a name whose v2 file is not there (an optional file a process
-  /// death kept from moving in): its 2.8 copy stays. Under the sentinel and
-  /// the root lock, as the sweep; a failure is said in release builds.
+  /// before the active models are restored, the 2.8 record of a name an
+  /// installed manifest lists, of the manifest's role and from its source,
+  /// goes with core's copy (`forgetLegacyName`'s rules), in one lane step:
+  /// left by a process death between an install's publish and its forget,
+  /// or the same model 2.8 wrote while the app was downgraded. Not when the
+  /// installation's own file of the name is not there (an optional file a
+  /// death kept from moving in). A record of another source or role (a
+  /// model a downgraded 2.8 installed) stays: its identity is never
+  /// restored onto this installation (C2). Nothing here goes by the clock,
+  /// and no installation is removed. Under the sentinel and the root lock,
+  /// as the sweep; a failure is said in release builds.
   Future<void> _settleLegacyNames() async {
     if (await _store.read(rootSentinelKey) == null || !await _ownRoot()) {
       return;
     }
     await _lane.run(() async {
       final root = await _rootPath();
-      final manifests = ManifestStore(_store);
-      for (final stored in await manifests.readAll()) {
+      for (final stored in await ManifestStore(_store).readAll()) {
         if (stored case OwnManifest(
           :final manifest,
         ) when manifest.state == InstallationState.installed) {
-          try {
-            // Every name first: the whole manifest is settled one way.
-            final sources = manifestSources(manifest);
-            final records = <String, ModelInfo>{};
-            for (final file in manifest.files) {
+          final sources = manifestSources(manifest);
+          for (final file in manifest.files) {
+            try {
               final record = await _legacy.loadModel(file.path);
-              if (record != null &&
-                  await File(
+              if (record == null ||
+                  record.type.name != manifest.role ||
+                  record.source is FileSource ||
+                  canonicalSource(record.source) !=
+                      canonicalSource(sources[file.path]!) ||
+                  !await File(
                     v2FilePath(root, manifest.installationId, file.path),
                   ).exists()) {
-                records[file.path] = record;
+                continue;
               }
+              await _forgetLegacy(file.path);
+            } on Object catch (e) {
+              warnInRelease(
+                'Install storage: the 2.8 record of ${file.path} could not '
+                'be removed ($e).',
+              );
             }
-            final newerOther = records.entries.any(
-              (e) =>
-                  (e.value.source is FileSource ||
-                      canonicalSource(e.value.source) !=
-                          canonicalSource(sources[e.key]!)) &&
-                  e.value.installedAt.isAfter(manifest.installedAt),
-            );
-            if (newerOther) {
-              await _uninstallManifest(manifests, manifest);
-              continue;
-            }
-            for (final name in records.keys) {
-              await _forgetLegacy(name);
-            }
-          } on Object catch (e) {
-            warnInRelease(
-              'Install storage: the 2.8 records of ${manifest.displayName}\'s '
-              'names could not be settled ($e).',
-            );
           }
         }
       }

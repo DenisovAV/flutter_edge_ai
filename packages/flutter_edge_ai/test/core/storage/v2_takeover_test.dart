@@ -264,6 +264,35 @@ void main() {
     expect(p.isWithin(await testV2Root(), source.path), isTrue);
   });
 
+  test('install(activate: false) from another source over the active 2.8 '
+      'model (review C1) is refused: after a restart the active model is '
+      'still the 2.8 one, on its own bytes', () async {
+    final copies = await installedBy28(_roles.first);
+    final legacy = SharedPreferencesModelRepository();
+
+    // Refused before anything is written: the active model keeps its name.
+    await expectLater(
+      FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+      ).fromNetwork('https://b.example/m.task').install(activate: false),
+      throwsA(isA<StateError>()),
+    );
+    await restart();
+
+    final source =
+        FlutterEdgeAiPlugin
+                .instance
+                .modelManager
+                .activeInferenceModel!
+                .files
+                .single
+                .source
+            as FileSource;
+    expect(source.path, copies['m.task']);
+    expect(File(copies['m.task']!).existsSync(), isTrue);
+    expect(await legacy.loadModel('m.task'), isNotNull);
+  });
+
   test(
     'an install that fails after deciding a takeover (another file\'s '
     'download refused) leaves the 2.8 copy and its record where they were',
@@ -416,42 +445,75 @@ void main() {
     );
   });
 
-  test('after a downgrade that installed and activated another source under '
-      'the name, the later install answers: the v2 installation goes, and '
-      'the 2.8 model is restored', () async {
-    await restart();
-    await installM();
-    final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
-    // 2.8, downgraded, installed the name from another source after it
-    // and made it active: its record, its copy, an identity with no
-    // installation.
-    final other = await legacyRecord(
-      recorded: _bytes.length,
-      onDisk: _bytes.length,
-      source: ModelSource.network('https://b.example/m.task'),
-      installedAt: DateTime.utc(2100),
-    );
-    await _dropInstallationId('inference');
+  test(
+    'a downgrade\'s install of the name from another source (after the v2 install) '
+    'keeps its 2.8 record and copy, and its identity is never restored '
+    'onto the v2 model (nothing goes by the clock)',
+    () async {
+      await restart();
+      await installM();
+      final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
+      final other = await legacyRecord(
+        recorded: _bytes.length,
+        onDisk: _bytes.length,
+        source: ModelSource.network('https://b.example/m.task'),
+        installedAt: DateTime.utc(2100),
+      );
+      await _dropInstallationId('inference');
 
-    await restart();
+      for (var start = 0; start < 2; start++) {
+        await restart();
+        expect(
+          FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+          isNull,
+          reason: 'start $start',
+        );
+      }
+      expect(other.existsSync(), isTrue);
+      expect(v2File.existsSync(), isTrue);
+      // Both, by design here: the strict checker at tear-down holds the rule
+      // for every other state.
+      await SharedPreferencesModelRepository().deleteModel('m.task');
+    },
+  );
 
-    expect(v2File.existsSync(), isFalse);
-    final source =
-        FlutterEdgeAiPlugin
-                .instance
-                .modelManager
-                .activeInferenceModel!
-                .files
-                .single
-                .source
-            as FileSource;
-    expect(source.path, other.path);
-  });
-  test('at start, a downgrade\'s newer 2.8 install of one name from another '
-      'source keeps every 2.8 record of the model, the same-source ones '
-      'included, and takes the v2 installation away', () async {
+  test(
+    'a downgrade\'s install of the name from another source (with an older clock) '
+    'keeps its 2.8 record and copy, and its identity is never restored '
+    'onto the v2 model (nothing goes by the clock)',
+    () async {
+      await restart();
+      await installM();
+      final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
+      final other = await legacyRecord(
+        recorded: _bytes.length,
+        onDisk: _bytes.length,
+        source: ModelSource.network('https://b.example/m.task'),
+        installedAt: DateTime.utc(2000),
+      );
+      await _dropInstallationId('inference');
+
+      for (var start = 0; start < 2; start++) {
+        await restart();
+        expect(
+          FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+          isNull,
+          reason: 'start $start',
+        );
+      }
+      expect(other.existsSync(), isTrue);
+      expect(v2File.existsSync(), isTrue);
+      // Both, by design here: the strict checker at tear-down holds the rule
+      // for every other state.
+      await SharedPreferencesModelRepository().deleteModel('m.task');
+    },
+  );
+
+  test('at start, of one installation\'s 2.8 records the same-source one '
+      'goes and another source\'s stays; the installation stays', () async {
     await restart();
-    await _roles[1].install(expect: false);
+    final spec = await _roles[1].install(expect: false);
+    final v2Paths = await pathsOf(spec);
     final legacy = SharedPreferencesModelRepository();
     final copies = <String, File>{};
     for (final (name, url) in [
@@ -479,15 +541,40 @@ void main() {
 
     await restart();
 
-    for (final MapEntry(key: name, value: copy) in copies.entries) {
-      expect(await legacy.loadModel(name), isNotNull, reason: name);
-      expect(copy.existsSync(), isTrue, reason: name);
-      expect(
-        p.isWithin(await testV2Root(), await FlutterEdgeAi.getModelPath(name)),
-        isFalse,
-        reason: name,
-      );
+    expect(await legacy.loadModel('e.tflite'), isNull);
+    expect(copies['e.tflite']!.existsSync(), isFalse);
+    expect(await legacy.loadModel('e.json'), isNotNull);
+    expect(copies['e.json']!.existsSync(), isTrue);
+    for (final path in v2Paths.values) {
+      expect(File(path).existsSync(), isTrue, reason: path);
     }
+    await legacy.deleteModel('e.json');
+  });
+
+  test('at start, a same-source 2.8 record of another role under a name an '
+      'installation lists stays (another model\'s file)', () async {
+    await restart();
+    await installM();
+    final copy = await legacyRecord(
+      recorded: _bytes.length,
+      onDisk: _bytes.length,
+    );
+    // The same name and source, recorded for an embedder.
+    final prefs = await SharedPreferences.getInstance();
+    final record = jsonDecode(prefs.getString('model_m.task')!) as Map;
+    await prefs.setString(
+      'model_m.task',
+      jsonEncode({...record, 'type': 'ModelType.embedding'}),
+    );
+
+    await restart();
+
+    expect(
+      await SharedPreferencesModelRepository().loadModel('m.task'),
+      isNotNull,
+    );
+    expect(copy.existsSync(), isTrue);
+    await SharedPreferencesModelRepository().deleteModel('m.task');
   });
 
   test('at start, a 2.8 record of a name install storage v2 holds goes, '

@@ -30,8 +30,9 @@ import urllib.request
 import zipfile
 
 # LiteRT-LM tag the native bundles are built from (build_*.sh DEFAULT_REF).
-LITERTLM_REF = "12e5b6543934ee7a8707dbf8b8093dd232ce52d9"  # v0.20.1
-# Google's Android library for the same LiteRT-LM release: its
+LITERTLM_REF = "5a1cfa11ddc9c46c81a9641224ab4204c1ae8f83"  # v0.20.2
+# Google's Android library for the same LiteRT-LM release (0.20.1: Google
+# published no 0.20.2 AAR; v0.20.2 changes no dependency): its
 # THIRD_PARTY_NOTICE.txt is Google's own list for the code the runtime links.
 LITERTLM_AAR = (
     "https://dl.google.com/android/maven2/com/google/ai/edge/litertlm/"

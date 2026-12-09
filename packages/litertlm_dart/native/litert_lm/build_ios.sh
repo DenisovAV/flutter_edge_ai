@@ -8,7 +8,7 @@
 #
 # Usage:
 #   ./build_ios.sh [ref]
-#   ./build_ios.sh 12e5b654       # v0.20.1 (the default)
+#   ./build_ios.sh 5a1cfa11       # v0.20.2 (the default)
 
 set -euo pipefail
 
@@ -41,7 +41,7 @@ fi
 # v0.20.0. Build from an exact release commit. Since v0.20.0 the Metal
 # accelerator is compiled from the same tree and linked into libLiteRtLm, so
 # the old source/prebuilt accelerator mismatch cannot happen any more.
-DEFAULT_REF="12e5b6543934ee7a8707dbf8b8093dd232ce52d9"
+DEFAULT_REF="5a1cfa11ddc9c46c81a9641224ab4204c1ae8f83"   # v0.20.2
 TARGET_REF="${VERSION:-$DEFAULT_REF}"
 echo "Checking out $TARGET_REF..."
 git checkout -f "$TARGET_REF"

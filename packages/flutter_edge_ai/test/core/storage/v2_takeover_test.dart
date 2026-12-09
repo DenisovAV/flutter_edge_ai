@@ -551,10 +551,9 @@ void main() {
     await legacy.deleteModel('e.json');
   });
 
-  test('at start, a same-source 2.8 record of another role under a name an '
-      'installation lists stays (another model\'s file)', () async {
+  test('a 2.8 copy of another role is not taken over (downloaded); the 2.8 '
+      'record goes after the publish, as #957\'s forget takes it', () async {
     await restart();
-    await installM();
     final copy = await legacyRecord(
       recorded: _bytes.length,
       onDisk: _bytes.length,
@@ -566,15 +565,16 @@ void main() {
       'model_m.task',
       jsonEncode({...record, 'type': 'ModelType.embedding'}),
     );
+    _Downloads.count = 0;
 
-    await restart();
+    await installM();
 
+    expect(_Downloads.count, 1, reason: 'not taken over');
+    expect(copy.existsSync(), isFalse);
     expect(
       await SharedPreferencesModelRepository().loadModel('m.task'),
-      isNotNull,
+      isNull,
     );
-    expect(copy.existsSync(), isTrue);
-    await SharedPreferencesModelRepository().deleteModel('m.task');
   });
 
   test('at start, a 2.8 record of a name install storage v2 holds goes, '

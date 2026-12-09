@@ -56,10 +56,16 @@ typedef PartFetch =
 const String rootSentinelKey = 'root';
 const String rootSentinelValue = '{"schema":1}';
 
-/// Core's 2.8 copy of a file name, the source its record names, and
-/// whether it may be moved (not on Windows) (`legacyCopyOf`): what an
-/// install of the same source takes over.
-typedef LegacyCopy = ({String path, ModelSource source, bool movable});
+/// Core's 2.8 copy of a file name, the source and role (`inference`,
+/// `embedding`, `stt`, `tts`) its record names, and whether it may be moved
+/// (not on Windows) (`legacyCopyOf`): what an install of the same source and
+/// role takes over.
+typedef LegacyCopy = ({
+  String path,
+  ModelSource source,
+  String role,
+  bool movable,
+});
 
 /// Installs [InstallationDraft]s under one v2 root.
 final class V2Install {
@@ -452,6 +458,7 @@ final class V2Install {
       }
       final want = expectedSizes[file.path];
       if (copy == null ||
+          copy.role != draft.role ||
           canonicalSource(copy.source) != canonicalSource(file.source) ||
           (want != null && want != await _sizeOf(copy.path))) {
         continue;

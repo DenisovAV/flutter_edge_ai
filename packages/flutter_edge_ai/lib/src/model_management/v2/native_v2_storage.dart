@@ -535,14 +535,15 @@ final class NativeV2Storage implements V2Storage {
 
   /// A name is either 2.8 or install storage v2 (PR 2c, C3): at start,
   /// before the active models are restored, the 2.8 record of a name an
-  /// installed manifest lists, of the manifest's role and from its source,
-  /// goes with core's copy (`forgetLegacyName`'s rules), in one lane step:
+  /// installed manifest lists, from its source, goes with core's copy
+  /// (`forgetLegacyName`'s rules), as `removeReplaced` would have taken it,
+  /// in one lane step:
   /// left by a process death between an install's publish and its forget,
   /// or the same model 2.8 wrote while the app was downgraded. Not when the
   /// installation's own file of the name is not there (an optional file a
-  /// death kept from moving in). A record of another source or role (a
-  /// model a downgraded 2.8 installed) stays: its identity is never
-  /// restored onto this installation (C2). Nothing here goes by the clock,
+  /// death kept from moving in). A record of another source (a model a
+  /// downgraded 2.8 installed) stays: its identity is never restored onto
+  /// this installation (C2). Nothing here goes by the clock,
   /// and no installation is removed. Under the sentinel and the root lock,
   /// as the sweep; a failure is said in release builds.
   Future<void> _settleLegacyNames() async {
@@ -560,7 +561,6 @@ final class NativeV2Storage implements V2Storage {
             try {
               final record = await _legacy.loadModel(file.path);
               if (record == null ||
-                  record.type.name != manifest.role ||
                   record.source is FileSource ||
                   canonicalSource(record.source) !=
                       canonicalSource(sources[file.path]!) ||

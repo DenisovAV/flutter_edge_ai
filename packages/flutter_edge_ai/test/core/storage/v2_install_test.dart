@@ -150,6 +150,7 @@ void main() {
         legacyCopy: (name) async => (
           path: copy.path,
           source: ModelSource.network('https://example.com/m.task'),
+          role: 'inference',
           movable: false,
         ),
       );
@@ -196,6 +197,7 @@ void main() {
               ? 'https://example.com/emb.tflite'
               : 'https://example.com/t.model',
         ),
+        role: 'embedding',
         movable: true,
       ),
     );
@@ -244,6 +246,7 @@ void main() {
                 ? 'https://example.com/emb.tflite'
                 : 'https://example.com/t.model',
           ),
+          role: 'embedding',
           movable: true,
         ),
       );

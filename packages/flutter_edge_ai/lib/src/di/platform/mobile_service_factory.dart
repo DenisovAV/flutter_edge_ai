@@ -138,6 +138,7 @@ Future<LegacyCopy?> legacyCopyOf(
   return (
     path: path,
     source: record.source,
+    role: record.type.name,
     movable: !(windows ?? Platform.isWindows),
   );
 }

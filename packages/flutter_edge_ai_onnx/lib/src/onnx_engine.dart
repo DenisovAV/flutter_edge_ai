@@ -53,13 +53,13 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// The GPU is ONNX Runtime's WebGPU execution provider, built into the
   /// macOS arm64 and Android arm64 builds this package bundles; the Linux and
   /// Windows builds have no GPU provider, and the iOS build's CoreML and
-  /// XNNPACK providers are not used. No build has an NPU provider. A backend
-  /// with no provider here is never attempted. The attempts run through
-  /// core's `initializeWithBackendFallback`: a failed attempt's native model
-  /// is freed before the next attempt loads, however long that takes, and a
-  /// release that fails ends the fallback. When every backend fails, a
-  /// [BackendInitException] lists them, the ones with no provider here
-  /// first.
+  /// XNNPACK providers are not used. No build has an NPU provider. The
+  /// attempts run through core's `initializeWithBackendFallback`: a backend
+  /// with no provider here is skipped with its own warning line and is not
+  /// one of the attempts, a failed attempt's native model is freed before
+  /// the next attempt loads, however long that takes, and a release that
+  /// fails ends the fallback. When every backend tried fails, a
+  /// [BackendInitException] lists those attempts.
   ///
   /// With false, a load makes exactly one attempt, on `preferredBackend`, and
   /// a failure throws a [BackendInitException] whose one attempt names

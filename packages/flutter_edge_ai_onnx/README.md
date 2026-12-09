@@ -229,8 +229,9 @@ in release builds (a failed attempt with `backendFallback: false` too, before
 the exception). A backend with no provider here is skipped, not a failed
 attempt, as LiteRT-LM skips an accelerator it does not have; requested
 alone (`backendFallback: false`) it is the load's one failed attempt.
-Every load first runs the model for two tokens — the prefill, then one decode
-step over the KV cache it wrote — so a model a provider creates
+Every load first runs the model on a short prompt — the prefill, then one
+decode step over the KV cache it wrote (skipped, with a warning, when the
+first token already ends the reply) — so a model a provider creates
 but cannot run at all (on WebGPU, an operator the GPU lacks, such as
 GatherBlockQuantized without shader-f16) fails at load and falls back,
 instead of failing every turn; a model that cannot run anywhere fails on
@@ -258,7 +259,7 @@ On the web `backendFallback` applies to a requested backend: see below.
 
 `activationDataType` has no effect on ONNX models, natively or on the web: a
 model runs in the precision it was exported in. Setting it prints one
-`[flutter_edge_ai] WARNING` line per app run.
+`[flutter_edge_ai] WARNING` line, the first time a model is created with it.
 
 Whether a model runs on WebGPU depends on the model. On an M5 Pro (macOS,
 WebGPU over Metal): Qwen2.5-0.5B-Instruct int4 runs on WebGPU both as a
@@ -274,7 +275,8 @@ Transformers.js pipeline, then `gpu` (WebGPU) or `cpu` (WASM). A requested
 backend follows the native rule there — `gpu` is WebGPU, `cpu` WebAssembly,
 `npu` is skipped (a browser has none); with the fallback npu → gpu → cpu,
 each move printed, and with `backendFallback: false` one attempt whose
-failure is a `BackendInitException`, thrown by that first `openSession`.
+failure is a `BackendInitException`, thrown by the first call that loads the
+pipeline (`openSession`, `openChat` or `createSession`).
 With no backend requested a model tries WebGPU, then WebAssembly with a
 warning. The web arm runs no load probe: Transformers.js loads the model
 without generating.

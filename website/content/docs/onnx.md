@@ -183,10 +183,11 @@ On Web `gpu` is WebGPU and `cpu` WASM; `npu` is skipped, as a browser has
 none. A requested backend falls back npu → gpu → cpu with a
 `[flutter_edge_ai] WARNING` line, also in release builds, or with
 `backendFallback: false` makes one attempt whose failure is a
-`BackendInitException`, thrown by the first `openSession` (the pipeline loads
-then). With no backend requested a model tries WebGPU, then WASM with a
+`BackendInitException`, thrown by the first session call (`openSession`,
+`openChat` or `createSession`: the pipeline loads then). With no backend requested a model tries WebGPU, then WASM with a
 warning. `activationDataType` has no effect on ONNX models anywhere: a model
-runs in the precision it was exported in, and setting it prints one warning.
+runs in the precision it was exported in, and setting it prints one warning
+the first time.
 
 ## Structured JSON output
 

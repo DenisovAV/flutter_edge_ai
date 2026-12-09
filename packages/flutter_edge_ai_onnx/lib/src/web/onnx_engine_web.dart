@@ -33,8 +33,8 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// With the fallback a backend that fails or is missing moves on to the
   /// next (npu → gpu → cpu), each move printed; without it the request is
   /// the one attempt, and its failure a `BackendInitException`. The model
-  /// loads with its first session, so that is where the exception is
-  /// thrown. With no `preferredBackend` a model is tried on WebGPU, then on
+  /// loads with its first session (`openSession`, `openChat` or
+  /// `createSession`), so that is where the exception is thrown. With no `preferredBackend` a model is tried on WebGPU, then on
   /// WebAssembly with a release-visible warning, whatever this says.
   /// `InferenceModel.activeBackend` names which ran.
   final bool backendFallback;

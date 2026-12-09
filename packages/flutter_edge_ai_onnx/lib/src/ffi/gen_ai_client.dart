@@ -1420,7 +1420,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
         isDone: () => oga.OgaGenerator_IsDone(generator),
         onDoneBeforeDecode: () => GenAiFfiClient._warn(
           "the load probe's first token ended the reply, so no decode step "
-          'ran on $_deviceType before the first turn.',
+          'ran on ${_deviceType ?? 'its device'} before the first turn.',
         ),
       );
     } finally {

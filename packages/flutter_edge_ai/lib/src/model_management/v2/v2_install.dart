@@ -27,6 +27,8 @@ import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/handlers/fetched_file.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_id.dart'
+    show canonicalSource;
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
@@ -54,6 +56,17 @@ typedef PartFetch =
 const String rootSentinelKey = 'root';
 const String rootSentinelValue = '{"schema":1}';
 
+/// Core's 2.8 copy of a file name, the source and role (`inference`,
+/// `embedding`, `stt`, `tts`) its record names, and whether it may be moved
+/// (not on Windows) (`legacyCopyOf`): what an install of the same source and
+/// role takes over.
+typedef LegacyCopy = ({
+  String path,
+  ModelSource source,
+  String role,
+  bool movable,
+});
+
 /// Installs [InstallationDraft]s under one v2 root.
 final class V2Install {
   V2Install({
@@ -62,6 +75,7 @@ final class V2Install {
     required this._lane,
     required this._fetch,
     required this._excludeFromBackup,
+    this._legacyCopy,
     DateTime Function()? now,
   }) : _store = store,
        _manifests = ManifestStore(store),
@@ -77,6 +91,10 @@ final class V2Install {
   /// its plan creates it and before any file is written into it (D3); a
   /// failure refuses the install (`excludeFromBackup` of the v2 root).
   final Future<void> Function(String directory) _excludeFromBackup;
+
+  /// Core's 2.8 copy of a name, which a file of the same source takes over
+  /// instead of downloading; null in tests that have no 2.8 records.
+  final Future<LegacyCopy?> Function(String name)? _legacyCopy;
   final DateTime Function() _now;
 
   /// The installs between their plan and their end, by installation id:
@@ -171,11 +189,18 @@ final class V2Install {
     InstallationDraft draft, {
     Map<String, int> expectedSizes = const {},
     List<ModelSpec> active = const [],
+    bool activates = true,
+    String? token,
     CancelToken? cancelToken,
     List<void Function(int percent)?> progress = const [],
   }) async {
     final plan = await _lane.run(
-      () => _plan(draft, expectedSizes: expectedSizes, active: active),
+      () => _plan(
+        draft,
+        expectedSizes: expectedSizes,
+        active: active,
+        activates: activates,
+      ),
     );
     if (plan.joined case final first?) {
       try {
@@ -193,6 +218,8 @@ final class V2Install {
           draft,
           expectedSizes: expectedSizes,
           active: active,
+          activates: activates,
+          token: token,
           cancelToken: cancelToken,
           progress: progress,
         );
@@ -219,6 +246,7 @@ final class V2Install {
         draft,
         plan,
         expectedSizes: expectedSizes,
+        token: token,
         cancelToken: cancelToken,
         progress: progress,
       );
@@ -272,6 +300,7 @@ final class V2Install {
     InstallationDraft draft,
     _Plan plan, {
     required Map<String, int> expectedSizes,
+    required String? token,
     required CancelToken? cancelToken,
     required List<void Function(int percent)?> progress,
   }) async {
@@ -286,6 +315,13 @@ final class V2Install {
         if (!plan.toWrite.contains(file)) continue;
         final part = '${finalPathOf(draft, file)}.part';
         final onProgress = i < progress.length ? progress[i] : null;
+        // A 2.8 copy taken over is moved in at the publish, once the
+        // manifest is written: nothing to transfer.
+        if (plan.takeOver[file] case final copy?) {
+          fetched[file] = FetchedFile((await _sizeOf(copy)) ?? 0);
+          onProgress?.call(100);
+          continue;
+        }
         // A kept part of another size than expected is checked, and
         // refused, at publish: the same source would give the same bytes.
         if (_finished[part] case final done?
@@ -299,7 +335,13 @@ final class V2Install {
         cancelToken?.throwIfCancelled();
         written.add(part);
         final got = await _fetch(
-          file.source,
+          // A token given to the call (the manager's download API) for a
+          // download; the installation's id has none.
+          switch (file.source) {
+            NetworkSource(:final url, :final foreground) when token != null =>
+              NetworkSource(url, authToken: token, foreground: foreground),
+            final source => source,
+          },
           part,
           cancelToken: cancelToken,
           onProgress: onProgress,
@@ -345,6 +387,7 @@ final class V2Install {
     InstallationDraft draft, {
     required Map<String, int> expectedSizes,
     required List<ModelSpec> active,
+    required bool activates,
   }) async {
     if (_inFlight[draft.installationId] case final first?) {
       return _Plan.joining(first.future);
@@ -400,14 +443,55 @@ final class V2Install {
     }
     if (toWrite.isEmpty) return _Plan(previous, toWrite);
 
+    // Core's 2.8 copy of a file from the same source (at its recorded size,
+    // and the expected one) is taken over: moved into the installation at
+    // the publish, once the manifest is written, not downloaded (PR 2c,
+    // decision M); its record goes after (removeReplaced), as for a
+    // download. Not on Windows (`movable`), nor one an active model reads
+    // when this install does not make it active: that model keeps its file.
+    // Either way it is the same model's 2.8 copy ([sameModel]): the
+    // active-file refusal below does not count it, as this install never
+    // writes over it.
+    final sameModel = <DraftFile, String>{};
+    final takeOver = <DraftFile, String>{};
+    for (final file in toWrite) {
+      final LegacyCopy? copy;
+      try {
+        copy = await _legacyCopy?.call(file.path);
+      } on Object catch (e) {
+        // Only an optimisation: the file downloads.
+        warnInRelease(
+          'Install storage: the 2.8 copy of ${file.path} could not be '
+          'read ($e); it is downloaded.',
+        );
+        continue;
+      }
+      final want = expectedSizes[file.path];
+      if (copy == null ||
+          copy.role != draft.role ||
+          canonicalSource(copy.source) != canonicalSource(file.source) ||
+          (want != null && want != await _sizeOf(copy.path))) {
+        continue;
+      }
+      final path = copy.path;
+      sameModel[file] = path;
+      if (copy.movable &&
+          (activates || !active.any((m) => _readsFile(m, file, path)))) {
+        takeOver[file] = path;
+      }
+    }
+
     // A file an active model reads by its name is not written under an
     // expectation, as a 2.8 install refuses it: one of this installation of
     // another size is kept, any other refused before anything downloads.
-    // Except the active model of the slot this install replaces (Q3: new
-    // first, made active, the old installation removed after), in every
-    // role: it reads its own installation's directory, which this one never
-    // writes. A file another model reads (another slot or role) is still
-    // refused, and so is a 2.8 copy, which is no installation.
+    // Except the same model, which this install never writes over:
+    // - the active model of the slot this install replaces (Q3: new first,
+    //   made active, the old installation removed after), in every role: it
+    //   reads its own installation's directory;
+    // - the active model of its role reading the same-source 2.8 copy this
+    //   install takes over or downloads beside (PR 2c).
+    // A file another model reads (another slot, role or source) is still
+    // refused.
     final replaced = replacedInstallations(draft, [
       for (final m in all)
         if (m case OwnManifest(
@@ -415,12 +499,17 @@ final class V2Install {
         ) when manifest.state == InstallationState.installed)
           manifest,
     ]);
+    bool isSameModel(ModelSpec model, DraftFile file) =>
+        replaced.any((id) => specReadsInstallation(model, id, _root)) ||
+        (installationRoleOf(model) == draft.role &&
+            sameModel[file] != null &&
+            _readsFile(model, file, sameModel[file]!));
     for (final file in toWrite) {
       final want = expectedSizes[file.path];
       if (want == null) continue;
       for (final model in active) {
         if (!model.files.any((f) => f.filename == file.path)) continue;
-        if (replaced.any((id) => specReadsInstallation(model, id, _root))) {
+        if (isSameModel(model, file)) {
           continue;
         }
         final size = await _sizeOf(finalPathOf(draft, file));
@@ -462,7 +551,7 @@ final class V2Install {
     // Its error reaches each joiner; with none, it is the install's own.
     _inFlight[draft.installationId] = Completer<InstallationManifest>()
       ..future.ignore();
-    return _Plan(previous, toWrite);
+    return _Plan(previous, toWrite, takeOver: takeOver);
   }
 
   Future<InstallationManifest> _publish(
@@ -488,6 +577,20 @@ final class V2Install {
       sizes[file.path] = size!;
     }
     for (final file in plan.toWrite) {
+      if (plan.takeOver[file] case final copy?) {
+        // The 2.8 copy, still as it was checked: it is the user's model,
+        // never deleted here.
+        final size = await _sizeOf(copy);
+        if (size != fetched[file]!.sizeBytes) {
+          throw StateError(
+            '${file.path} of ${draft.displayName} (its 2.8 copy) changed '
+            'while it was being installed; install ${draft.displayName} '
+            'again.',
+          );
+        }
+        sizes[file.path] = size!;
+        continue;
+      }
       final part = '${finalPathOf(draft, file)}.part';
       final size = await _sizeOf(part);
       final want = expectedSizes[file.path] ?? fetched[file]!.sizeBytes;
@@ -519,6 +622,7 @@ final class V2Install {
       sizes[file.path] = size!;
     }
     for (final file in plan.toWrite) {
+      if (plan.takeOver.containsKey(file)) continue;
       final target = finalPathOf(draft, file);
       // A file the stored manifest names is replaced, never deleted: a
       // failure after this leaves bytes of the size this install checked.
@@ -533,6 +637,65 @@ final class V2Install {
       rev: (plan.previous?.rev ?? 0) + 1,
     );
     await _manifests.put(manifest);
+    // The taken-over 2.8 copies move in now, after the manifest: until
+    // here they stay where their records say. A process death between
+    // leaves a manifest whose file is missing, dropped at the next start
+    // (decision F) for a required file, kept without it for an optional one
+    // (a LoRA), and the 2.8 copy where it was either way. One between two
+    // moves of a multi-file takeover leaves a manifest missing a required
+    // file, dropped at start with the copies moved before (downloaded again
+    // at the next install: an accepted limit, as R1). A move that fails
+    // takes the manifest back, and the copies moved before it back to
+    // their 2.8 paths: nothing of a 2.8 copy is lost.
+    final moved = <(String copy, String target, bool renamed)>[];
+    for (final MapEntry(key: file, value: copy) in plan.takeOver.entries) {
+      final target = finalPathOf(draft, file);
+      try {
+        try {
+          await File(copy).rename(target);
+          moved.add((copy, target, true));
+        } on FileSystemException catch (e) {
+          // Another volume: copied instead; the 2.8 copy goes with its
+          // record after, as for a download.
+          warnInRelease(
+            'Install storage: ${file.path} was copied from its 2.8 copy, '
+            'not moved ($e).',
+          );
+          await File(copy).copy(target);
+          moved.add((copy, target, false));
+        }
+      } on FileSystemException catch (e) {
+        for (final (copy, target, renamed) in moved.reversed) {
+          try {
+            renamed
+                ? await File(target).rename(copy)
+                : await File(target).delete();
+          } on FileSystemException catch (undo) {
+            warnInRelease(
+              'Install storage: $target could not be put back at $copy '
+              '($undo).',
+            );
+          }
+        }
+        // The previous manifest only while every required file it names
+        // is still as it recorded (this publish may have replaced one), as
+        // decision F would keep it: else none, and the next start sweeps
+        // what is left.
+        final previous = plan.previous;
+        if (previous != null && await _intact(draft, previous)) {
+          await _manifests.put(previous);
+        } else {
+          await _manifests.delete(draft.installationId);
+        }
+        throw ModelStorageException(
+          '${draft.displayName} was not installed: its 2.8 copy of '
+              '${file.path} could not be moved into its installation ($e). '
+              'Install it again.',
+          e,
+          'install',
+        );
+      }
+    }
     // Published: not an install that runs any more, in the same lane step
     // (an uninstall after it takes it whole). Its joiners still wait for
     // the end of [install]. In the lane step, the entry is this install's.
@@ -542,6 +705,22 @@ final class V2Install {
 }
 
 extension on V2Install {
+  /// Whether every required file [manifest] names is in [draft]'s
+  /// directory at the size it recorded: what decision F keeps at start.
+  Future<bool> _intact(
+    InstallationDraft draft,
+    InstallationManifest manifest,
+  ) async {
+    for (final f in manifest.files) {
+      if (!f.required) continue;
+      if (await _sizeOf(v2FilePath(_root, draft.installationId, f.path)) !=
+          f.sizeBytes) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// Now, to the millisecond a manifest stores, or just after the latest
   /// install of another installation naming one of [draft]'s files: the
   /// later install answers for a name, and replaces the earlier one of its
@@ -565,11 +744,16 @@ extension on V2Install {
 }
 
 final class _Plan {
-  _Plan(this.previous, this.toWrite) : joined = null;
+  _Plan(this.previous, this.toWrite, {this.takeOver = const {}})
+    : joined = null;
 
   _Plan.joining(Future<InstallationManifest> this.joined)
     : previous = null,
-      toWrite = const [];
+      toWrite = const [],
+      takeOver = const {};
+
+  /// The files of [toWrite] whose 2.8 copy (by path) is taken over.
+  final Map<DraftFile, String> takeOver;
 
   /// The install of the same installation this one joins.
   final Future<InstallationManifest>? joined;
@@ -595,6 +779,15 @@ bool specReadsInstallation(ModelSpec spec, String id, String root) {
     },
   );
 }
+
+/// Whether [model] reads [file]'s name from the file at [path].
+bool _readsFile(ModelSpec model, DraftFile file, String path) =>
+    model.files.any(
+      (f) =>
+          f.filename == file.path &&
+          f.source is FileSource &&
+          (f.source as FileSource).path == path,
+    );
 
 String? _installationIdOf(ModelSpec spec) {
   try {

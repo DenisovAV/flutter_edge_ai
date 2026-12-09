@@ -266,7 +266,7 @@ class MobileModelManager extends ModelFileManager
     final modelTypeName = identity?[PreferencesKeys.activeInferenceModelType];
     final fileTypeName = identity?[PreferencesKeys.activeInferenceFileType];
     final filename = identity?[PreferencesKeys.activeInferenceFilename];
-    final installationId = identity?[PreferencesKeys.activeInstallationId];
+    var installationId = identity?[PreferencesKeys.activeInstallationId];
 
     if (modelTypeName == null || fileTypeName == null || filename == null) {
       return;
@@ -304,6 +304,11 @@ class MobileModelManager extends ModelFileManager
     // install-check cannot desync. Reconstructing via `FileSource(path)` (the
     // single-file path below) would re-derive a BARE leaf filename, missing the
     // subpath repo key, and `isModelInstalled` would be false every launch.
+    installationId ??= await _installationOfNames('inference', [
+      filename,
+      ?identity?[PreferencesKeys.activeInferenceLoraFilename],
+    ]);
+
     if (fileType == ModelFileType.onnx && filename.contains('/')) {
       await _restoreActiveInferenceDirectory(
         filename,
@@ -399,6 +404,24 @@ class MobileModelManager extends ModelFileManager
       return null;
     }
     return location;
+  }
+
+  /// The installation an active identity that names none is restored from
+  /// (PR 2c): when one of its [names] is held by install storage v2 (its 2.8
+  /// copy taken over, or its record forgotten), the one installed
+  /// installation of [role] listing all of them; null when its names are
+  /// 2.8's, or when none or several do (the restore then says why).
+  Future<String?> _installationOfNames(String role, List<String> names) async {
+    final repository = ServiceRegistry.instance.modelRepository;
+    for (final name in names) {
+      if ((await repository.loadModel(name))?.v2Path != null) {
+        return ServiceRegistry.instance.v2Storage?.installationListing(
+          role,
+          names,
+        );
+      }
+    }
+    return null;
   }
 
   /// Where the active model's file [name] is: in its installation
@@ -638,16 +661,22 @@ class MobileModelManager extends ModelFileManager
         // being there does not mean the embedder still is; its records do.
         // A record with no tokenizer file (schema v2, a container; schema v3,
         // a file its backend reads without one) has no tokenizer file to find.
+        final installationId =
+            record.installationId ??
+            await _installationOfNames('embedding', [
+              record.modelFilename!,
+              if (!record.isSelfContained) record.tokenizerFilename!,
+            ]);
         final modelPath = await _activeFileLocation(
           record.modelFilename!,
-          record.installationId,
+          installationId,
         );
         if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
         String? tokenizerPath;
         if (!record.isSelfContained) {
           tokenizerPath = await _activeFileLocation(
             record.tokenizerFilename!,
-            record.installationId,
+            installationId,
           );
           if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) {
             return;
@@ -800,13 +829,17 @@ class MobileModelManager extends ModelFileManager
     final tokenizerFilename =
         identity?[PreferencesKeys.activeSttTokenizerFilename];
     final sttModelTypeName = identity?[PreferencesKeys.activeSttModelType];
-    final installationId = identity?[PreferencesKeys.activeInstallationId];
+    var installationId = identity?[PreferencesKeys.activeInstallationId];
 
     if (modelFilename == null ||
         tokenizerFilename == null ||
         sttModelTypeName == null) {
       return;
     }
+    installationId ??= await _installationOfNames('stt', [
+      modelFilename,
+      tokenizerFilename,
+    ]);
     // Keys written one by one by an older release can come from two models.
     if (!ActiveIdentityStore.sttModelMatchesSource(
       modelFilename,
@@ -885,7 +918,7 @@ class MobileModelManager extends ModelFileManager
     final identity = ActiveIdentityStore.read(prefs, ActiveIdentityKind.tts);
     final name = identity?[PreferencesKeys.activeTtsName];
     final typeName = identity?[PreferencesKeys.activeTtsModelType];
-    final installationId = identity?[PreferencesKeys.activeInstallationId];
+    var installationId = identity?[PreferencesKeys.activeInstallationId];
     if (name == null || typeName == null) return;
 
     final TtsModelType ttsModelType;
@@ -897,6 +930,10 @@ class MobileModelManager extends ModelFileManager
       );
       return;
     }
+    installationId ??= await _installationOfNames('tts', [
+      for (final fn in ttsModelType.manifest)
+        FileNameUtils.namespaced(ttsModelType.name, fn),
+    ]);
 
     if (installationId != null) {
       final files = await ServiceRegistry.instance.v2Storage
@@ -1033,6 +1070,13 @@ class MobileModelManager extends ModelFileManager
     }
   }
 
+  /// The replace policy's cleanup of background_downloader's tasks of a
+  /// type but the names kept, when set: a host test has no downloader
+  /// storage (it runs in an isolate of its own, through plugins).
+  @visibleForTesting
+  Future<void> Function(ModelManagementType type, Set<String> keep)?
+  debugCleanupTasksOfType;
+
   /// Handles model switching according to replace policy
   Future<void> _handleModelSwitching(ModelSpec spec) async {
     // If replace policy, clean up every OTHER model of this type before
@@ -1045,7 +1089,9 @@ class MobileModelManager extends ModelFileManager
 
       // Clean up tasks first: their files are deleted through the records,
       // which keep a file the app installed with `fromFile`.
-      await _cleanupAllTasksOfType(spec.type, keep: own);
+      await (debugCleanupTasksOfType ??
+          (type, keep) =>
+              _cleanupAllTasksOfType(type, keep: keep))(spec.type, own);
 
       // Delete all installed models of this type from ModelRepository
       final installedFiles = await getInstalledModels(spec.type);
@@ -1055,6 +1101,19 @@ class MobileModelManager extends ModelFileManager
       for (final filename in installedFiles) {
         if (own.contains(filename)) continue;
         try {
+          // Another model's 2.8 record beside a name install storage v2
+          // holds (PR 2c keeps one there): it goes with its copy when it is
+          // of this type and no active model reads that copy; otherwise it
+          // stays, as the 2.8 model it is.
+          if ((await repository.loadModel(filename))?.v2Path != null) {
+            final v2 = registry.v2Storage!;
+            final legacy = await v2.legacyRecordOf(filename);
+            if (legacy != null &&
+                legacy.type == _toRepoType(spec.type) &&
+                !await _activeReadsLegacyCopy(filename, legacy)) {
+              await v2.forgetLegacyRecord(filename);
+            }
+          }
           await _uninstallFile(filename, repository);
         } catch (e) {
           edgeAiLog('Failed to delete model file $filename: $e');
@@ -1149,11 +1208,141 @@ class MobileModelManager extends ModelFileManager
       await _activateModel(spec);
       return;
     }
+    await _ensureInitialized();
+    // Seam rule B: a network or asset spec installs through install storage
+    // v2 and replaces the installation of its slot once active, as the
+    // builders do. The replace policy clears the type's other models after
+    // that, new first, when a file was transferred or the spec was not
+    // active yet (an earlier call published it, and its activation failed):
+    // calling this again for the active model changes nothing.
+    final v2 = ServiceRegistry.instance.v2Storage;
+    if (v2 != null && await v2.draftFor(spec) != null) {
+      final wasActive = await isActiveInstallation(this, spec);
+      var transfers = false;
+      final InstallationDraft? draft;
+      try {
+        draft = await installThroughV2(
+          spec,
+          expected: const {},
+          active: activeModelsOf(this),
+          beforeInstalling: (ready) async =>
+              transfers = ready.length < spec.files.length,
+        );
+      } on ModelStorageException {
+        rethrow;
+      } on ModelException {
+        rethrow;
+      } catch (e) {
+        // As the 2.8 path reports a failed install.
+        throw ModelStorageException(
+          'Failed to install ${spec.name}',
+          e,
+          '_ensureModelReady',
+        );
+      }
+      await activateReplacing(this, spec, draft: draft);
+      if ((transfers || !wasActive) &&
+          spec.replacePolicy == ModelReplacePolicy.replace) {
+        await _handleModelSwitching(spec);
+      }
+      return;
+    }
+    // A fromFile or bundled spec: the 2.8 path, as the builders take it.
+    if (await prepareLegacyInstall(spec, check: () async {})) {
+      await activateReplacing(this, spec, draft: null);
+      return;
+    }
     final release = await _ensureModelReadySpec(spec);
 
     // Set as active model (automatically routes by type)
     await _activateModel(spec);
     await release.run(this, spec);
+  }
+
+  /// Whether [spec] is downloaded through install storage v2 (seam rule
+  /// B): every file from the network, and a draft for it. Throws what
+  /// `draftFor` throws for a network spec it cannot hold.
+  Future<bool> _downloadsThroughV2(ModelSpec spec) async {
+    final v2 = ServiceRegistry.instance.v2Storage;
+    return v2 != null &&
+        spec.files.every((f) => f.source is NetworkSource) &&
+        await v2.draftFor(spec) != null;
+  }
+
+  /// [spec] downloaded through install storage v2 and made active, as the
+  /// builders do, with one progress event per file percent and a last one
+  /// at 100 once it is active; [token] for every download.
+  Stream<DownloadProgress> _downloadThroughV2(ModelSpec spec, {String? token}) {
+    final total = spec.files.length;
+    // A subscription cancelled before the publish stops the download and
+    // activates nothing, as the 2.8 path's generator stopped; once
+    // published, the install completes and is made active (decision J).
+    // The cancel returns when the install has ended.
+    final cancel = CancelToken();
+    final ended = Completer<void>();
+    final controller = StreamController<DownloadProgress>(
+      onCancel: () {
+        cancel.cancel('the download was cancelled');
+        return ended.future;
+      },
+    );
+    unawaited(() async {
+      try {
+        final draft = await installThroughV2(
+          spec,
+          expected: const {},
+          active: activeModelsOf(this),
+          token: token,
+          cancelToken: cancel,
+          progress: [
+            for (var i = 0; i < total; i++)
+              (int percent) => controller.add(
+                DownloadProgress(
+                  currentFileIndex: i,
+                  totalFiles: total,
+                  currentFileProgress: percent,
+                  currentFileName: spec.files[i].filename,
+                ),
+              ),
+          ],
+        );
+        await activateReplacing(this, spec, draft: draft);
+        controller.add(
+          DownloadProgress(
+            currentFileIndex: total,
+            totalFiles: total,
+            currentFileProgress: 100,
+            currentFileName: 'Complete',
+          ),
+        );
+      } catch (e, st) {
+        // The cancel's own end. Anything else after a cancel (the activation
+        // of an install published meanwhile) has no listener left: said in
+        // release builds.
+        if (cancel.isCancelled) {
+          if (CancelToken.isCancel(e)) return;
+          warnInRelease(
+            'Install storage: ${spec.name} after its download was '
+            'cancelled: $e',
+          );
+          return;
+        }
+        // As the 2.8 path reports a failed download.
+        controller.addError(
+          e is ModelException || e is DownloadException
+              ? e
+              : ModelDownloadException(
+                  'Failed to download model: ${spec.name}',
+                  e,
+                ),
+          st,
+        );
+      } finally {
+        ended.complete();
+        await controller.close();
+      }
+    }());
+    return controller.stream;
   }
 
   /// Downloads a model with progress tracking
@@ -1169,6 +1358,10 @@ class MobileModelManager extends ModelFileManager
     );
 
     try {
+      if (await _downloadsThroughV2(spec)) {
+        yield* _downloadThroughV2(spec, token: token);
+        return;
+      }
       yield* _downloadModelWithProgress(spec, token: token);
       edgeAiLog('UnifiedModelManager: Download completed - ${spec.name}');
 
@@ -1299,6 +1492,10 @@ class MobileModelManager extends ModelFileManager
     edgeAiLog('UnifiedModelManager: Starting download - ${spec.name}');
 
     try {
+      if (await _downloadsThroughV2(spec)) {
+        await _downloadThroughV2(spec, token: token).drain<void>();
+        return;
+      }
       await for (final _ in _downloadModelWithProgress(spec, token: token)) {
         // Just consume the stream without emitting progress
       }
@@ -1387,6 +1584,20 @@ class MobileModelManager extends ModelFileManager
       final registry = ServiceRegistry.instance;
       final repository = registry.modelRepository;
 
+      // The names install storage v2 holds before the uninstall, and the
+      // sources of the spec's own installation: a 2.8 record beside such a
+      // name is this spec's only from the same source and role (PR 2c keeps
+      // another model's there).
+      final v2Held = {
+        for (final file in spec.files)
+          if ((await repository.loadModel(file.filename))?.v2Path != null)
+            file.filename,
+      };
+      final ownId = await registry.v2Storage?.installationOf(spec);
+      final ownSources = ownId == null
+          ? null
+          : await registry.v2Storage?.sourcesOfInstallation(ownId);
+
       // The spec's own install storage v2 installation, and no other: one of
       // another model naming a file of it keeps its own copy.
       final ownV2 = await registry.v2Storage?.uninstall(spec) ?? const {};
@@ -1412,7 +1623,30 @@ class MobileModelManager extends ModelFileManager
         // another installation's (of another role: the spec's own went
         // above), and stays. A 2.8 record of one of its own names (left by
         // a process death before its install forgot it) goes with it.
-        if ((await repository.loadModel(file.filename))?.v2Path != null) {
+        final record = await repository.loadModel(file.filename);
+        if (record?.v2Path != null) {
+          // Another installation answers for the name: a 2.8 record of this
+          // spec's own beside it (a model PR 2c keeps there) goes alone.
+          // Kept only while an active model reads that 2.8 copy itself, not
+          // the installation's file of the name.
+          final v2 = registry.v2Storage!;
+          final legacy = await v2.legacyRecordOf(file.filename);
+          if (legacy != null &&
+              await _isSpecsRecord(spec, file, legacy, ownSources)) {
+            // Another role's active model: this role's is the one going.
+            if (!await _activeReadsLegacyCopy(
+              file.filename,
+              legacy,
+              exceptType: spec.type,
+            )) {
+              await v2.forgetLegacyRecord(file.filename);
+            }
+          }
+          continue;
+        }
+        if (record != null &&
+            v2Held.contains(file.filename) &&
+            !await _isSpecsRecord(spec, file, record, ownSources)) {
           continue;
         }
         if (read.contains(file.filename)) {
@@ -1449,6 +1683,52 @@ class MobileModelManager extends ModelFileManager
         'deleteModel',
       );
     }
+  }
+
+  /// Whether an active model, of another type than [exceptType], reads the
+  /// 2.8 copy of [legacy] (the record of [name]) itself.
+  Future<bool> _activeReadsLegacyCopy(
+    String name,
+    repo.ModelInfo legacy, {
+    ModelManagementType? exceptType,
+  }) async {
+    final at = await restoredFileLocation(legacy);
+    return [
+      ?activeInferenceModel,
+      ?activeEmbeddingModel,
+      ?activeSttModel,
+      ?activeTtsModel,
+    ].any(
+      (m) =>
+          m.type != exceptType &&
+          m.files.any(
+            (f) =>
+                f.filename == name &&
+                f.source is FileSource &&
+                (f.source as FileSource).path == at,
+          ),
+    );
+  }
+
+  /// Whether the 2.8 [record] of [file]'s name is [spec]'s own: of its role,
+  /// and from its source (the file's, its installation's [ownSources], or
+  /// the record's own location a restored spec's file names).
+  Future<bool> _isSpecsRecord(
+    ModelSpec spec,
+    ModelFile file,
+    repo.ModelInfo record,
+    Map<String, ModelSource>? ownSources,
+  ) async {
+    if (record.type != _toRepoType(spec.type)) return false;
+    if (sameModelSource(file.source, record.source)) return true;
+    if (ownSources?[file.filename] case final source?
+        when sameModelSource(source, record.source)) {
+      return true;
+    }
+    return switch (file.source) {
+      FileSource(:final path) => path == await restoredFileLocation(record),
+      _ => false,
+    };
   }
 
   repo.ModelType _toRepoType(ModelManagementType type) => switch (type) {

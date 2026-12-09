@@ -128,6 +128,146 @@ void main() {
     expect(second.installedAt.isAfter(first.installedAt), isTrue);
   });
 
+  test(
+    'a 2.8 copy that may not be moved (Windows) is downloaded, and the '
+    'active model reading it is not counted against an expectation',
+    () async {
+      fetch.sizes['https://example.com/m.task'] = 1000;
+      final copy = File(p.join(temp.path, 'legacy', 'm.task'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(Uint8List(1000));
+      final spec = InferenceModelSpec(
+        name: 'm',
+        modelSource: ModelSource.network('https://example.com/m.task'),
+        modelType: ModelType.gemmaIt,
+      );
+      final windows = V2Install(
+        store: store,
+        root: temp.path,
+        lane: lane,
+        fetch: fetch.call,
+        excludeFromBackup: (_) async {},
+        legacyCopy: (name) async => (
+          path: copy.path,
+          source: ModelSource.network('https://example.com/m.task'),
+          role: 'inference',
+          movable: false,
+        ),
+      );
+
+      await windows.install(
+        InstallationDraft.of(spec),
+        expectedSizes: {'m.task': 1000},
+        active: [
+          InferenceModelSpec(
+            name: 'm',
+            modelSource: ModelSource.file(copy.path),
+            modelType: ModelType.gemmaIt,
+          ),
+        ],
+      );
+
+      expect(fetch.parts, hasLength(1), reason: 'downloaded');
+      expect(copy.existsSync(), isTrue, reason: 'not moved');
+    },
+  );
+
+  test('a takeover move that fails puts the copies moved before it back '
+      'and takes the manifest back', () async {
+    final model = File(p.join(temp.path, 'legacy', 'emb.tflite'))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(Uint8List(1000));
+    final tokenizer = File(p.join(temp.path, 'legacy', 'tok'))
+      ..writeAsBytesSync(Uint8List(300));
+    // Its target is taken by a directory that is not empty: the move and
+    // the copy of the second file both fail.
+    File(p.join(finalOf(embedder, 'emb__t.model'), 'x'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('x');
+    final failing = V2Install(
+      store: store,
+      root: temp.path,
+      lane: lane,
+      fetch: fetch.call,
+      excludeFromBackup: (_) async {},
+      legacyCopy: (name) async => (
+        path: name == 'emb.tflite' ? model.path : tokenizer.path,
+        source: ModelSource.network(
+          name == 'emb.tflite'
+              ? 'https://example.com/emb.tflite'
+              : 'https://example.com/t.model',
+        ),
+        role: 'embedding',
+        movable: true,
+      ),
+    );
+
+    await expectLater(
+      failing.install(embedder),
+      throwsA(isA<ModelStorageException>()),
+    );
+
+    expect(model.existsSync(), isTrue, reason: 'put back');
+    expect(tokenizer.existsSync(), isTrue);
+    expect(await manifestOf(embedder), isNull);
+    expect(fetch.parts, isEmpty, reason: 'nothing downloaded');
+  });
+
+  test(
+    'a failed takeover in a reinstall that replaced a file of the '
+    'installation leaves no manifest naming bytes it no longer has',
+    () async {
+      if (Platform.isWindows) return; // directory permissions differ
+      await installer.install(embedder);
+      final model = File(p.join(temp.path, 'legacy', 'emb.tflite'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(Uint8List(1200));
+      // A copy that can be neither moved (its directory is read-only) nor
+      // copied (the file is unreadable).
+      final locked = Directory(p.join(temp.path, 'locked'))..createSync();
+      final tokenizer = File(p.join(locked.path, 'tok'))
+        ..writeAsBytesSync(Uint8List(400));
+      Process.runSync('chmod', ['000', tokenizer.path]);
+      Process.runSync('chmod', ['555', locked.path]);
+      addTearDown(() {
+        Process.runSync('chmod', ['755', locked.path]);
+        Process.runSync('chmod', ['644', tokenizer.path]);
+      });
+      final failing = V2Install(
+        store: store,
+        root: temp.path,
+        lane: lane,
+        fetch: fetch.call,
+        excludeFromBackup: (_) async {},
+        legacyCopy: (name) async => (
+          path: name == 'emb.tflite' ? model.path : tokenizer.path,
+          source: ModelSource.network(
+            name == 'emb.tflite'
+                ? 'https://example.com/emb.tflite'
+                : 'https://example.com/t.model',
+          ),
+          role: 'embedding',
+          movable: true,
+        ),
+      );
+
+      await expectLater(
+        failing.install(
+          embedder,
+          expectedSizes: {'emb.tflite': 1200, 'emb__t.model': 400},
+        ),
+        throwsA(isA<ModelStorageException>()),
+      );
+
+      expect(model.existsSync(), isTrue, reason: 'put back');
+      expect(
+        await manifestOf(embedder),
+        isNull,
+        reason: 'the previous manifest named the model file this replaced',
+      );
+    },
+  );
+
   test('a fresh install transfers each file into its part, renames it and '
       'writes the manifest, then says the files are recorded', () async {
     final manifest = await installer.install(embedder);

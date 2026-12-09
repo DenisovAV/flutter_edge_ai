@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
@@ -899,30 +900,28 @@ void main() {
             },
           );
 
-        test('${role.name}: a replacement from the same source of an active '
-            'model the manager made ready in this process (2.8 path) closes the '
-            'model the cache built from it', () async {
+        test('${role.name}: the manager API installs a network spec through '
+            'install storage v2 (seam rule B), so the builder\'s install from '
+            'the same source is that installation: the model the cache built '
+            'stays open', () async {
           role.register();
           addTearDown(EngineRegistry.instance.reset);
           await role.clear();
-          // The public manager API installs on the 2.8 path and keeps the
-          // caller's network spec active.
           await FlutterEdgeAiPlugin.instance.modelManager
               .ensureModelReadyFromSpec(role.spec('https://example.com/b89'));
           final manager = FlutterEdgeAiPlugin.instance.modelManager;
-          final before = role.active(manager)!;
+          expect(
+            await ServiceRegistry.instance.v2Storage!.installationOf(
+              role.active(manager)!,
+            ),
+            isNotNull,
+          );
           final live = await role.getActive();
 
           await role.install('https://example.com/b89');
 
-          expect(
-            role.isClosed(live),
-            isTrue,
-            reason: 'closed before its files go',
-          );
-          expect(role.active(manager), isNot(same(before)));
-          final next = await role.getActive();
-          expect(next, isNot(same(live)));
+          expect(role.isClosed(live), isFalse);
+          expect(await role.getActive(), same(live));
           await role.uninstall();
         });
 
@@ -1185,21 +1184,44 @@ void main() {
         });
       }
 
+      // Gate A (until 2c this was refused before it downloaded): PR 2c takes
+      // the active voice's same-source 2.8 copies over, so the catalog
+      // bundle installs over it and replaces it.
       test('upgrade: a catalog TTS bundle over the active voice 2.8 installed '
-          'is refused before it downloads, naming uninstallTts', () async {
+          'installs and replaces it, restored after a restart with every '
+          'file', () async {
         await installWith28();
+        final from28 = [
+          for (final f
+              in FlutterEdgeAiPlugin
+                  .instance
+                  .modelManager
+                  .activeTtsModel!
+                  .files)
+            f.filename,
+        ];
+        _FixtureDownloadService.downloaded.clear();
 
-        await expectLater(
-          FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install(),
-          throwsA(
-            isA<StateError>().having(
-              (e) => e.message,
-              'message',
-              contains('FlutterEdgeAi.uninstallTts()'),
-            ),
-          ),
+        await FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install();
+
+        expect(
+          _FixtureDownloadService.downloaded,
+          hasLength(names.length - from28.length),
+          reason: 'only the files 2.8 did not install are downloaded',
         );
-        expect(activeVoiceFileNames(), TtsModelType.inflect.manifest);
+        final legacy = SharedPreferencesModelRepository();
+        for (final name in from28) {
+          expect(await legacy.loadModel(name), isNull, reason: name);
+        }
+        expect(activeVoiceFileNames(), names);
+        await restart();
+        expect(activeVoiceFileNames(), names);
+        expect(
+          await loadable(
+            FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel,
+          ),
+          isTrue,
+        );
       });
 
       test(
@@ -2122,6 +2144,9 @@ class _FixtureDownloadService implements DownloadService {
 
   final Uint8List bytes;
 
+  /// Every URL downloaded with progress, in this process.
+  static final downloaded = <String>[];
+
   @override
   Future<void> download(
     String url,
@@ -2143,6 +2168,7 @@ class _FixtureDownloadService implements DownloadService {
     bool? foreground,
   }) async* {
     if (url.contains('/broken/')) throw Exception('download failed: $url');
+    downloaded.add(url);
     await File(targetPath).writeAsBytes(bytes);
     yield 100;
   }

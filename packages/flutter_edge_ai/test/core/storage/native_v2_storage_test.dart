@@ -318,6 +318,33 @@ void main() {
     });
   });
 
+  test('installationListing: the one installation of a role listing the '
+      'names, none when a 2.8 record of one names another source or is an '
+      'app\'s file', () async {
+    final spec = llm('https://a.example/m.task');
+    await publish(spec, DateTime.utc(2026, 12, 1));
+    final id = InstallationDraft.of(spec).installationId;
+    expect(await v2.installationListing('inference', ['m.task']), id);
+    expect(await v2.installationListing('embedding', ['m.task']), isNull);
+
+    Future<void> record(ModelSource source) => legacy.saveModel(
+      repo.ModelInfo(
+        id: 'm.task',
+        source: source,
+        installedAt: DateTime.utc(2026),
+        sizeBytes: 1,
+        type: repo.ModelType.inference,
+        hasLoraWeights: false,
+      ),
+    );
+    await record(ModelSource.network('https://a.example/m.task'));
+    expect(await v2.installationListing('inference', ['m.task']), id);
+    await record(ModelSource.network('https://b.example/m.task'));
+    expect(await v2.installationListing('inference', ['m.task']), isNull);
+    await record(ModelSource.file('/user/m.task'));
+    expect(await v2.installationListing('inference', ['m.task']), isNull);
+  });
+
   test('removeReplaced forgets the 2.8 records of the names the new '
       'installation took', () async {
     final next = llm('https://b.example/m.task');
@@ -526,7 +553,8 @@ void main() {
           tokenizerFilename: 'shared.json',
         );
 
-        await publish(newer, DateTime.utc(2026, 12, 9));
+        // After the kept-part install, which takes the real clock.
+        await publish(newer, DateTime.utc(2100));
         await storage.removeReplaced(InstallationDraft.of(newer));
 
         expect(await storage.filesOf(a), isNull);

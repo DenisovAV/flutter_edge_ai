@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show FileExpectation, activeModelsOf;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/domain/model_source.dart' show FileSource;
 import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart'
     show embedderCacheOf;
 import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
@@ -44,6 +45,8 @@ Future<InstallationDraft?> installThroughV2(
   ModelSpec spec, {
   required Map<String, FileExpectation> expected,
   required List<ModelSpec> active,
+  bool activates = true,
+  String? token,
   CancelToken? cancelToken,
   List<void Function(int percent)?> progress = const [],
   Future<void> Function(Map<String, int> ready)? beforeInstalling,
@@ -64,6 +67,8 @@ Future<InstallationDraft?> installThroughV2(
     draft,
     expectedSizes: expectedSizes,
     active: active,
+    activates: activates,
+    token: token,
     cancelToken: cancelToken,
     progress: progress,
   );
@@ -174,6 +179,32 @@ Future<ModelSpec?> _activeOfSlot(
     return model;
   }
   return null;
+}
+
+/// Whether [spec]'s installed installation is the active model of its
+/// role: the role's active identity names it, or the active model reads its
+/// files (restored from it by name, C2, with no id written). Stable across
+/// a restart, which rebuilds the active spec from its files.
+Future<bool> isActiveInstallation(
+  ModelFileManager manager,
+  ModelSpec spec,
+) async {
+  final v2 = ServiceRegistry.instance.v2Storage;
+  final id = await v2?.installationOf(spec);
+  if (id == null) return false;
+  if (await _activeInstallationIdOf(spec) == id) return true;
+  final paths = {...?(await v2!.filesOfInstallation(id))?.values};
+  final role = installationRoleOf(spec);
+  return activeModelsOf(manager).any(
+    (m) =>
+        installationRoleOf(m) == role &&
+        m.files.any(
+          (f) => switch (f.source) {
+            FileSource(:final path) => paths.contains(path),
+            _ => false,
+          },
+        ),
+  );
 }
 
 /// The installation the active identity of [model]'s role names, or null

@@ -1484,6 +1484,10 @@ class FlutterEdgeAi {
   /// uninstalled by its name, the `spec.name` its install returned: every
   /// file of it and its directory go.
   ///
+  /// It removes the model that answers for [modelId]; another model kept
+  /// under that name (a model an earlier version of the app installed
+  /// there) answers next, and a second call removes it.
+  ///
   /// A file a newer version of the app installed — as a kind of model this
   /// version does not know — is not uninstalled: a [ModelStorageException]
   /// says so, and nothing is deleted.

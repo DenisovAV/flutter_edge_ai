@@ -3,7 +3,12 @@
 ## flutter_edge_ai (next minor): an install replaces the active model of its slot
 
 Native network and asset installs go into a directory of their own (install
-storage v2). An install over the active model of its own slot (the same model
+storage v2): the builders, and `ModelFileManager.ensureModelReadyFromSpec`,
+`downloadModel` and `downloadModelWithProgress` alike, whose files no longer
+land in core's 2.8 directory. A model an earlier release installed, installed
+again from the same source, is moved into its directory instead of downloaded
+again (on Windows, where that directory is shared by every app, it is
+downloaded). An install over the active model of its own slot (the same model
 file or directory; a voice of the same type), with or without an
 `expectedSize`, is no longer refused with "uninstall that model first":
 
@@ -18,8 +23,8 @@ file or directory; a voice of the same type), with or without an
   Calling `install()` again makes the new one active without a download.
 
 An install that would write a file another model reads (of another slot or
-role, or an active model of its slot that the 2.8 path installed) is still
-refused before the download when it carries an `expectedSize`.
+role, or an active model an earlier release installed from another source)
+is still refused before the download when it carries an `expectedSize`.
 `installTts().fromCatalog` installs exactly the files the variant lists.
 
 ## flutter_edge_ai (next minor): a chat reports the media its session takes

@@ -63,7 +63,8 @@ abstract interface class ModelRepository {
 }
 
 /// Thrown by [ModelInfo.fromJson] for a record naming a model type or a source
-/// type this release does not know. Whether it is a later release's record or
+/// type this release does not know, or keeping a `location` that is not
+/// text. Whether it is a later release's record or
 /// a corrupt one is decided by [ModelInfo.isForeignRecord].
 final class UnknownModelRecordException implements Exception {
   const UnknownModelRecordException(this.reason);
@@ -88,6 +89,12 @@ class ModelInfo {
   /// installed manifest; null for a 2.8 record. Not stored with the record.
   final String? v2Path;
 
+  /// Where a web install stored the file's bytes (`WebLocation`'s text),
+  /// stored as `location`; null for a record written without one (2.8's, a
+  /// native one, a `fromFile` one). 2.8 reads known keys only and ignores
+  /// it.
+  final String? webLocation;
+
   const ModelInfo({
     required this.id,
     required this.source,
@@ -96,6 +103,7 @@ class ModelInfo {
     required this.type,
     required this.hasLoraWeights,
     this.v2Path,
+    this.webLocation,
   });
 
   Map<String, dynamic> toJson() => {
@@ -105,6 +113,7 @@ class ModelInfo {
     'sizeBytes': sizeBytes,
     'type': type.toString(),
     'hasLoraWeights': hasLoraWeights,
+    'location': ?webLocation,
   };
 
   /// Throws [FormatException] when [json] does not have the shape every
@@ -124,6 +133,10 @@ class ModelInfo {
     if (sourceType != null && !_knownSourceTypes.contains(sourceType)) {
       throw UnknownModelRecordException('source type $sourceType');
     }
+    final location = json['location'];
+    if (location != null && location is! String) {
+      throw const UnknownModelRecordException('a location that is not text');
+    }
     return ModelInfo(
       id: json['id'] as String,
       source: _sourceFromJson(json['source'] as Map<String, dynamic>),
@@ -131,18 +144,24 @@ class ModelInfo {
       sizeBytes: json['sizeBytes'] as int,
       type: type,
       hasLoraWeights: json['hasLoraWeights'] as bool,
+      webLocation: location as String?,
     );
   }
 
   /// Whether [json], stored under [id], is a later release's record, which
   /// this release keeps as it is: a record of the shared shape
   /// ([_hasRecordShape]) whose `id` is [id] (the record names itself) and
-  /// whose `type` or `source.type` this release does not know. Anything else
-  /// that fails [ModelInfo.fromJson] is corrupt.
+  /// whose `type` or `source.type` this release does not know, or whose
+  /// `location` is not text. Anything else that fails [ModelInfo.fromJson]
+  /// is corrupt.
   static bool isForeignRecord(Map<String, dynamic> json, String id) {
     if (!_hasRecordShape(json) || json['id'] != id) return false;
     final typeName = json['type'] as String;
     if (!ModelType.values.any((e) => e.toString() == typeName)) return true;
+    // `location` is text in every release that writes it (B124): another
+    // kind of value is a later release's.
+    final location = json['location'];
+    if (location != null && location is! String) return true;
     final sourceType = _sourceTypeOf(json);
     return sourceType != null && !_knownSourceTypes.contains(sourceType);
   }
@@ -152,6 +171,10 @@ class ModelInfo {
   /// `hasLoraWeights`, and a `source` object with a string `type` and, for a
   /// source type this release knows, its string field. Checked before the
   /// type is read, so a malformed record is corrupt, never foreign.
+  ///
+  /// `location` is a reserved key, not part of the shape: text where a web
+  /// install wrote it (B124), absent elsewhere. A record whose `location` is
+  /// anything else is a later release's ([isForeignRecord]), kept as it is.
   static bool _hasRecordShape(Map<String, dynamic> json) {
     final installedAt = json['installedAt'];
     final source = json['source'];

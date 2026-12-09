@@ -3,6 +3,8 @@ import 'package:flutter_edge_ai/src/handlers/source_handler.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
+import 'package:flutter_edge_ai/src/model_management/web_location.dart';
+import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:path/path.dart' as path;
 
 /// Handles installation of models from external file paths (WEB PLATFORM)
@@ -56,6 +58,10 @@ class WebFileSourceHandler implements SourceHandler {
 
     // Register URL with WebFileSystemService
     // This allows MediaPipe to look up the URL via getUrl()
+    // An installed record of the name that stored bytes frees them first
+    // (B124): this install stores none. Before the URL is registered, which
+    // the replacement unregisters.
+    await clearReplacedWebBytes(filename, const WebNoLocation().encode());
     fileSystem.registerUrl(filename, validatedUrl);
 
     // Save metadata to repository
@@ -69,7 +75,7 @@ class WebFileSourceHandler implements SourceHandler {
       hasLoraWeights: false,
     );
 
-    await repository.saveModel(modelInfo);
+    await saveWebRecord(repository, modelInfo);
   }
 
   @override
@@ -97,6 +103,10 @@ class WebFileSourceHandler implements SourceHandler {
     final filename = targetFilename ?? path.basename(source.path);
 
     // Register URL with WebFileSystemService
+    // An installed record of the name that stored bytes frees them first
+    // (B124): this install stores none. Before the URL is registered, which
+    // the replacement unregisters.
+    await clearReplacedWebBytes(filename, const WebNoLocation().encode());
     fileSystem.registerUrl(filename, validatedUrl);
 
     yield 100;
@@ -111,7 +121,7 @@ class WebFileSourceHandler implements SourceHandler {
       hasLoraWeights: false,
     );
 
-    await repository.saveModel(modelInfo);
+    await saveWebRecord(repository, modelInfo);
   }
 
   @override

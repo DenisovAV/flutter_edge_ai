@@ -7,6 +7,7 @@ import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
+import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:path/path.dart' as path;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
@@ -88,6 +89,19 @@ class WebNetworkSourceHandler implements SourceHandler {
         (_isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
 
     try {
+      // Where the bytes go (B124). An installed record of the name that
+      // stored its bytes elsewhere frees them first. The order of these two
+      // steps matters: [clearReplacedWebBytes] reads the record, which
+      // [clearReplacedWebOpfsFile] may delete, and leaves an OPFS file under
+      // the name to it.
+      final location = switch (downloadService) {
+        final WebDownloadService web => web.locationOf(source.url, filename),
+        final other => throw StateError(
+          'A web install needs core\'s web download service, not '
+          '${other.runtimeType}.',
+        ),
+      };
+      await clearReplacedWebBytes(filename, location, cancelToken: cancelToken);
       // A streaming download keeps an OPFS file already under this name:
       // one another source wrote, or a failed download left, goes first.
       await clearReplacedWebOpfsFile(
@@ -118,9 +132,10 @@ class WebNetworkSourceHandler implements SourceHandler {
         sizeBytes: -1, // Web doesn't track size (blob URL)
         type: modelType,
         hasLoraWeights: false,
+        webLocation: location,
       );
 
-      await repository.saveModel(modelInfo);
+      await saveWebRecord(repository, modelInfo);
     } on DownloadCancelledException {
       edgeAiLog('[WebNetworkSourceHandler] ⏸️  Installation cancelled');
       rethrow;

@@ -293,6 +293,13 @@ class WebModelManager extends ModelFileManager
           sizeBytes: await fs.getFileSize(persistedFilename),
           type: repoType,
           hasLoraWeights: false,
+          // The bytes stay where the plain name's install stored them. That
+          // record is a release's from before the namespacing, which wrote no
+          // location, so this is null unless that release's plain name
+          // collided with a later install's record.
+          webLocation: (await repository.loadModel(
+            persistedFilename,
+          ))?.webLocation,
         ),
       );
       edgeAiLog(
@@ -699,10 +706,11 @@ class WebModelManager extends ModelFileManager
     };
 
     for (final file in spec.files) {
-      // Freed from the spec's own source, its cache key: another record of
-      // that key may be gone already, its uninstallModel having kept these
-      // bytes for this model (a file of the same name another role reads is
-      // refused there, so only a shared cache key gets here that way).
+      // What the file's record says it stored (B124), else what the spec's
+      // own source stored: another record of a shared cache key may be gone
+      // already, its uninstallModel having kept these bytes for this model
+      // (a file of the same name another role reads is refused there, so
+      // only a shared cache key gets here that way).
       await deleteWebStoredBytes(
         file.filename,
         file.source,

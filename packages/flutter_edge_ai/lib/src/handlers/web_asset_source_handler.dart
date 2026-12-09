@@ -8,6 +8,7 @@ import 'package:flutter_edge_ai/src/infrastructure/web_cache_interop_stub.dart'
     show WebModelBody;
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
+import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:path/path.dart' as path;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
@@ -76,6 +77,13 @@ class WebAssetSourceHandler implements SourceHandler {
     final cacheKey = source.normalizedPath; // Already has 'assets/' prefix
 
     try {
+      // An installed record of the name that keeps another location frees
+      // it first (B124).
+      await clearReplacedWebBytes(
+        filename,
+        cacheService.locationOf(cacheKey),
+        cancelToken: cancelToken,
+      );
       // Use unified caching helper (cache key is already normalized, no '?' added)
       yield* cacheService.getOrCacheAndRegisterWithProgress(
         cacheKey: cacheKey,
@@ -117,9 +125,10 @@ class WebAssetSourceHandler implements SourceHandler {
         sizeBytes: -1,
         type: modelType,
         hasLoraWeights: false,
+        webLocation: cacheService.locationOf(cacheKey),
       );
 
-      await repository.saveModel(modelInfo);
+      await saveWebRecord(repository, modelInfo);
     } catch (e) {
       edgeAiLog('[WebAssetSourceHandler] ❌ Failed to install asset: $e');
       rethrow;

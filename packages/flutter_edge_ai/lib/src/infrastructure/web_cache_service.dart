@@ -12,6 +12,7 @@
 /// - Persistent storage support
 library;
 
+import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -187,14 +188,22 @@ class WebCacheService {
     }
   }
 
+  /// Where an install through this service stores the bytes of
+  /// [cacheKey], as its record keeps it (B124): its entry in [cacheName],
+  /// or nothing when caching is off.
+  String locationOf(String cacheKey) => enableCache
+      ? WebCacheLocation(cacheName, cacheKey).encode()
+      : const WebNoLocation().encode();
+
   /// Deletes the entry stored under [cacheKey] (the key the install passed to
   /// [getOrCacheAndRegisterWithProgress]) and its metadata. No entry is no
   /// error. A Cache API failure throws, and so does an entry still there
   /// afterwards ([StateError]), so an uninstall that calls this before it
-  /// deletes its record can be retried.
-  Future<void> deleteEntry(String cacheKey) async {
+  /// deletes its record can be retried. Returns whether there was an entry.
+  Future<bool> deleteEntry(String cacheKey) async {
     final normalizedUrl = UrlUtils.normalizeUrl(cacheKey);
-    if (await _cacheInterop.hasStrict(cacheName, normalizedUrl)) {
+    final existed = await _cacheInterop.hasStrict(cacheName, normalizedUrl);
+    if (existed) {
       await _cacheInterop.deleteStrict(cacheName, normalizedUrl);
       if (await _cacheInterop.hasStrict(cacheName, normalizedUrl)) {
         throw StateError(
@@ -205,6 +214,7 @@ class WebCacheService {
     }
     await _deleteMetadata(cacheKey);
     if (normalizedUrl != cacheKey) await _deleteMetadata(normalizedUrl);
+    return existed;
   }
 
   /// Clear all cache

@@ -464,16 +464,18 @@ same base model:
 - **A base exported with LoRA inputs**: an ORT-GenAI model directory whose
   `model.onnx` takes every LoRA matrix as a graph input (named as the model
   builder names them, e.g. `model.layers.0.attn.q_proj.lora_A.MatMul.weight`),
-  each with a zero default value, so the base also runs without an adapter.
+  each of which **must** have a zero default value, so the base also runs
+  without an adapter.
   In an int4/int8 export the LoRA MatMuls must stay unquantized.
 - **An `.onnx_adapter`** with exactly those inputs, written with onnxruntime's
   `AdapterFormat`.
 
 This package does not make these files. [litetune](https://litetune.dev)'s
-`convert onnx` exports ORT-GenAI folders, but its releases up to 0.11.0 write
+`convert onnx` exports ORT-GenAI folders, but its releases up to 0.11.1 write
 neither LoRA inputs nor `.onnx_adapter` files. Microsoft's route is Olive
-(`olive convert-adapters`, `olive generate-adapter`); whether its bases carry
-the zero defaults was not checked here. The model builder's `adapter_path`
+(`olive convert-adapters`, `olive generate-adapter`); its `ExtractAdapters`
+pass writes zero defaults of rank 0 for the LoRA inputs (olive-ai 0.13.0
+source), but no Olive base was run here. The model builder's `adapter_path`
 only bakes a LoRA into the weights.
 
 ```dart
@@ -511,7 +513,7 @@ final plain = await model.openSession(); // the base, beside it
   Any other failure of the load or the check (out of memory, say) keeps its
   own error.
 - A base whose LoRA inputs have no default values is refused when it loads,
-  saying so: every load is checked with a turn that has no adapter.
+  naming the input: every load is checked with a turn that has no adapter.
 - Measured on macOS arm64 CPU with gemma-3-270m-it and a 15.2 MB rank-16
   adapter, fp32 and int4 bases:
   - Opening a session that loads the adapter took 35–86 ms (fp32) and 9 ms

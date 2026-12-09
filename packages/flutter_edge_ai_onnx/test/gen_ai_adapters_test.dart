@@ -335,7 +335,17 @@ void main() {
         'Missing Input: model.layers.0.attn.k_proj.lora_A.MatMul.weight',
       );
       expect(message, contains('Missing Input'));
-      expect(message, contains('zero default'));
+      // Names the input, says every LoRA input needs a zero default and
+      // where such bases come from.
+      expect(
+        message,
+        contains(
+          'LoRA input model.layers.0.attn.k_proj.lora_A.MatMul.weight '
+          'has no default value',
+        ),
+      );
+      expect(message, contains('must carry a zero default'));
+      expect(message, contains('Olive'));
     });
 
     test('any other load failure is left as it is', () {

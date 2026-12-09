@@ -219,8 +219,11 @@ String loraLoadFailure(String message) {
   if (!message.contains('Missing Input') || !message.contains('lora_')) {
     return message;
   }
-  return '$message. This ONNX model has LoRA inputs without zero default '
-      'values, and its load is checked with a turn that has no adapter, so it '
-      'cannot be loaded: export the base with zero default values for its LoRA '
-      'inputs (flutter_edge_ai_onnx README, LoRA adapters).';
+  final input = RegExp(r'Missing Input: (\S+)').firstMatch(message)?.group(1);
+  return '$message. The LoRA input ${input ?? '(unnamed)'} has no default '
+      'value, so this ONNX model cannot be loaded: its load is checked with a '
+      'turn that has no adapter. A base for LoRA adapters must carry a zero '
+      'default value for every LoRA input, so that it also runs without one '
+      "(Olive's ExtractAdapters, behind `olive generate-adapter`, writes "
+      'them; see the flutter_edge_ai_onnx README, LoRA adapters).';
 }

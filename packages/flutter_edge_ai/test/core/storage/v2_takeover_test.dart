@@ -423,19 +423,28 @@ void main() {
       await installM();
       // 2.8, downgraded, installed the name from another source and made it
       // active: its record, its copy, an identity with no installation.
-      await legacyRecord(
+      final other = await legacyRecord(
         recorded: _bytes.length,
         onDisk: _bytes.length,
         source: ModelSource.network('https://b.example/m.task'),
       );
       await _dropInstallationId('inference');
 
-      await restart();
-
-      expect(
-        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
-        isNull,
-      );
+      // Not at the first start, nor at a later one: the other model's 2.8
+      // record and copy stay (C3 leaves another source), so C2 never
+      // restores its identity onto the v2 model.
+      for (var start = 0; start < 2; start++) {
+        await restart();
+        expect(
+          FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+          isNull,
+          reason: 'start $start',
+        );
+      }
+      expect(other.existsSync(), isTrue);
+      // Both, by design here: the strict checker at tear-down holds the
+      // rule for every other state.
+      await SharedPreferencesModelRepository().deleteModel('m.task');
     },
   );
 

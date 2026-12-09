@@ -531,10 +531,13 @@ final class NativeV2Storage implements V2Storage {
   }
 
   /// A name is either 2.8 or install storage v2 (PR 2c): at start, the 2.8
-  /// record of every name an installed manifest lists goes, with core's copy
-  /// (`forgetLegacyName`'s rules), in one lane step: left by a process death
-  /// between an install's publish and its forget, or written by 2.8 while
-  /// the app was downgraded. Under the sentinel and the root lock, as the
+  /// record of a name an installed manifest lists, from the same source,
+  /// goes with core's copy (`forgetLegacyName`'s rules), in one lane step:
+  /// left by a process death between an install's publish and its forget,
+  /// or the same model written by 2.8 while the app was downgraded. A
+  /// record of another source (another model a downgraded 2.8 installed)
+  /// stays: its identity is not restored onto the v2 model (C2), and it is
+  /// the app's to uninstall. Under the sentinel and the root lock, as the
   /// sweep; a failure is said in release builds.
   Future<void> _forgetLegacyOfInstalledNames() async {
     if (await _store.read(rootSentinelKey) == null || !await _ownRoot()) {
@@ -546,9 +549,16 @@ final class NativeV2Storage implements V2Storage {
         if (stored case OwnManifest(
           :final manifest,
         ) when manifest.state == InstallationState.installed) {
+          final sources = manifestSources(manifest);
           for (final file in manifest.files) {
             try {
-              if (await _legacy.loadModel(file.path) == null) continue;
+              final record = await _legacy.loadModel(file.path);
+              if (record == null ||
+                  record.source is FileSource ||
+                  canonicalSource(record.source) !=
+                      canonicalSource(sources[file.path]!)) {
+                continue;
+              }
               // Not a name whose v2 file is not there (an optional file a
               // process death kept from moving in): its 2.8 copy stays.
               if (!await File(

@@ -624,7 +624,10 @@ final class V2Install {
     // here they stay where their records say. A process death between
     // leaves a manifest whose file is missing, dropped at the next start
     // (decision F) for a required file, kept without it for an optional one
-    // (a LoRA), and the 2.8 copy where it was either way. A move that fails
+    // (a LoRA), and the 2.8 copy where it was either way. One between two
+    // moves of a multi-file takeover leaves a manifest missing a required
+    // file, dropped at start with the copies moved before (downloaded again
+    // at the next install: an accepted limit, as R1). A move that fails
     // takes the manifest back, and the copies moved before it back to
     // their 2.8 paths: nothing of a 2.8 copy is lost.
     final moved = <(String copy, String target, bool renamed)>[];

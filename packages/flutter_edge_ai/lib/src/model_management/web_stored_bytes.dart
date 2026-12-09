@@ -314,8 +314,7 @@ Future<void> clearReplacedWebBytes(
           except: {filename},
           readFiles: readFiles,
         )) {
-      await download!.cacheService.deleteEntry(cacheKey);
-      deletedPart = true;
+      deletedPart = await download!.cacheService.deleteEntry(cacheKey);
     }
     if (opfsName != null) {
       await _deleteOpfsFile(opfsName, recorded: owned.recorded);

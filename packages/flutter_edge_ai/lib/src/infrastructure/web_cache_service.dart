@@ -199,10 +199,11 @@ class WebCacheService {
   /// [getOrCacheAndRegisterWithProgress]) and its metadata. No entry is no
   /// error. A Cache API failure throws, and so does an entry still there
   /// afterwards ([StateError]), so an uninstall that calls this before it
-  /// deletes its record can be retried.
-  Future<void> deleteEntry(String cacheKey) async {
+  /// deletes its record can be retried. Returns whether there was an entry.
+  Future<bool> deleteEntry(String cacheKey) async {
     final normalizedUrl = UrlUtils.normalizeUrl(cacheKey);
-    if (await _cacheInterop.hasStrict(cacheName, normalizedUrl)) {
+    final existed = await _cacheInterop.hasStrict(cacheName, normalizedUrl);
+    if (existed) {
       await _cacheInterop.deleteStrict(cacheName, normalizedUrl);
       if (await _cacheInterop.hasStrict(cacheName, normalizedUrl)) {
         throw StateError(
@@ -213,6 +214,7 @@ class WebCacheService {
     }
     await _deleteMetadata(cacheKey);
     if (normalizedUrl != cacheKey) await _deleteMetadata(normalizedUrl);
+    return existed;
   }
 
   /// Clear all cache

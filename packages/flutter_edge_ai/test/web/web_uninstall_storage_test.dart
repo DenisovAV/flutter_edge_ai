@@ -1710,6 +1710,29 @@ void main() {
         expect('$error', contains('part'));
       },
     );
+
+    test(
+      'a failure with nothing deleted says the model stays installed',
+      () async {
+        // A 2.8 streaming record: its bytes in OPFS, no cache entry.
+        await start(WebStorageMode.streaming);
+        const name = '${_mark}_28_opfs_only.litertlm';
+        await _installLlm(_url([235, 236]), name);
+        await _dropLocation(name);
+
+        await restart(WebStorageMode.cacheApi);
+        _failNextOpfsRemove();
+        Object? error;
+        try {
+          await _installLlm(_url([237, 238]), name);
+        } catch (e) {
+          error = e;
+        }
+
+        expect(await _inOpfs(name), isTrue);
+        expect('$error', contains('stays installed'));
+      },
+    );
   });
 
   group('an active reader and the same source', () {

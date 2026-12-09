@@ -50,7 +50,7 @@ This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.1, our build `native-v0.20.1-b` |
+| Native | LiteRT-LM 0.20.2, our build `native-v0.20.2` |
 | Web | `@litert-lm/core` 0.20.0 |
 
 `dart pub add litertlm_dart` writes the same caret constraint. A later
@@ -876,7 +876,7 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   copied the whole KV cache and state, and freed the live one. On Linux
   glibc keeps the freed copies, so the process grows: Qwen3.5 0.8B at 4096
   tokens, 100 switches between two of four conversations, +931 to +2217 MiB
-  of anonymous memory. From 0.20.1+2 (`native-v0.20.1-b`) a switch between
+  of anonymous memory. From 0.20.2 (`native-v0.20.2`) a switch between
   conversations that have run hands the state over instead (at most +28 MiB
   on the same run; after the engine closes, the process still holds 235 to
   394 MiB more than before it was created, against 1243 to 2563 MiB up to

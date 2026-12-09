@@ -12,8 +12,8 @@ no engine by default — you opt in by registering `LiteRtLmEngine()`.) It runs
 JVM, no gRPC — and it is the **primary desktop engine** (macOS, Windows, Linux);
 [ONNX Runtime](/docs/onnx) also runs on desktop, and macOS and Windows can additionally
 use [Built-in AI](/docs/builtin-ai). The native library is fetched at build time via
-**Native Assets** (SHA256-verified, from the `native-v0.20.1-b` GitHub release,
-containing LiteRT-LM 0.20.1), so there is no manual native setup.
+**Native Assets** (SHA256-verified, from the `native-v0.20.2` GitHub release,
+containing LiteRT-LM 0.20.2), so there is no manual native setup.
 
 From 1.21.0 the runtime and the native build live in
 [litertlm_dart](https://pub.dev/packages/litertlm_dart), which this package

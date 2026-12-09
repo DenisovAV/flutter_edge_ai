@@ -16,6 +16,7 @@ final class _Ops implements AdapterOps {
   @override
   void load(String path, String name) {
     calls.add('load:$path:$name');
+    if (loadError case final e?) throw e;
     if (refuseLoad case final message?) {
       throw GenAiAdapterRefusedException(message);
     }
@@ -24,9 +25,15 @@ final class _Ops implements AdapterOps {
 
   String? failUnload;
 
+  /// Thrown as is by [load] / [check], as the FFI ops throw ORT-GenAI's own
+  /// error.
+  Object? loadError;
+  Object? checkError;
+
   @override
   void check(String name, String path) {
     calls.add('check:$name');
+    if (checkError case final e?) throw e;
     if (refuseCheck case final message?) {
       throw GenAiAdapterRefusedException(message);
     }
@@ -179,6 +186,87 @@ void main() {
     });
   });
 
+  group('what an ORT-GenAI failure means', () {
+    test('a check that finds an input the base does not have is a refusal '
+        'naming the base', () {
+      final ops = _Ops()
+        ..checkError = StateError(
+          'ORT-GenAI OgaGenerator_AppendTokens failed: Invalid input name: '
+          'model.layers.0.attn.q_proj.lora_B.MatMul.weight',
+        );
+      expect(
+        () =>
+            SessionAdapters(ops, modelDir: '/m').acquire(1, '/a.onnx_adapter'),
+        throwsA(
+          isA<GenAiAdapterRefusedException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('/m'), contains('no LoRA inputs')),
+          ),
+        ),
+      );
+      expect(ops.loaded, isEmpty);
+    });
+
+    for (final mismatch in [
+      'Got invalid dimensions for input: model.layers.0.attn.q_proj.lora_A.'
+          'MatMul.weight for the following indices',
+      'Unexpected input data type. Actual: (tensor(float16)) , expected: '
+          '(tensor(float))',
+      "Non-zero status code returned while running MatMul node. Name:'/model/"
+          "layers.0/attn/q_proj/lora_A/MatMul' Status Message: Shape mismatch "
+          'attempting to re-use buffer. {1,16,1} != {1,16,16}',
+    ]) {
+      test('a mismatch is a refusal: $mismatch', () {
+        final ops = _Ops()
+          ..checkError = StateError(
+            'ORT-GenAI OgaGenerator_AppendTokens failed: $mismatch',
+          );
+        expect(
+          () => SessionAdapters(ops).acquire(1, '/a.onnx_adapter'),
+          throwsA(isA<GenAiAdapterRefusedException>()),
+        );
+      });
+    }
+
+    test('a check that fails for another reason keeps its own error', () {
+      final error = StateError(
+        'ORT-GenAI OgaGenerator_AppendTokens failed: std::bad_alloc',
+      );
+      final ops = _Ops()..checkError = error;
+      expect(
+        () => SessionAdapters(ops).acquire(1, '/a.onnx_adapter'),
+        throwsA(same(error)),
+      );
+      expect(ops.loaded, isEmpty);
+    });
+
+    test('a file ORT-GenAI cannot read as an adapter is a refusal; any other '
+        'load failure keeps its own error', () {
+      final ops = _Ops()
+        ..loadError = StateError(
+          'ORT-GenAI OgaLoadAdapter failed: The buffer does not appear to be '
+          'a valid lora parameter format',
+        );
+      expect(
+        () => SessionAdapters(ops).acquire(1, '/a.onnx_adapter'),
+        throwsA(
+          isA<GenAiAdapterRefusedException>().having(
+            (e) => e.message,
+            'message',
+            contains('does not appear'),
+          ),
+        ),
+      );
+      final oom = StateError('ORT-GenAI OgaLoadAdapter failed: bad_alloc');
+      ops.loadError = oom;
+      expect(
+        () => SessionAdapters(ops).acquire(1, '/a.onnx_adapter'),
+        throwsA(same(oom)),
+      );
+    });
+  });
+
   group('adapterCheckRefusal', () {
     test('an adapter input the base does not have: the base has no slots', () {
       final message = adapterCheckRefusal(
@@ -203,27 +291,20 @@ void main() {
     });
   });
 
-  group('loraTurnFailure', () {
-    test('a LoRA input left unfed: the base needs an adapter or zero '
-        'defaults', () {
-      final message = loraTurnFailure(
-        'ORT-GenAI OgaGenerator_AppendTokenSequences (prefill) failed: '
+  group('loraLoadFailure', () {
+    test('a load probe stopped by a LoRA input without a default says the '
+        'base needs zero defaults', () {
+      final message = loraLoadFailure(
+        'ORT-GenAI OgaGenerator_AppendTokenSequences (probe on CPU) failed: '
         'Missing Input: model.layers.0.attn.k_proj.lora_A.MatMul.weight',
-        withAdapter: false,
       );
       expect(message, contains('Missing Input'));
       expect(message, contains('zero default'));
-      expect(message, contains('loraPath'));
     });
 
-    test('any other failure is left as it is', () {
-      const other = 'ORT-GenAI OgaGenerator_GenerateNextToken failed: boom';
-      expect(loraTurnFailure(other, withAdapter: false), other);
-      const unrelated = 'Missing Input: input_ids';
-      expect(loraTurnFailure(unrelated, withAdapter: false), unrelated);
-      const missing = 'Missing Input: model.layers.0.attn.k_proj.lora_A';
-      // A session with an adapter: the hint would be wrong advice.
-      expect(loraTurnFailure(missing, withAdapter: true), missing);
+    test('any other load failure is left as it is', () {
+      const other = 'OgaCreateModel failed: no such file';
+      expect(loraLoadFailure(other), other);
     });
   });
 }

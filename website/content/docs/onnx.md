@@ -247,12 +247,20 @@ final plain = await model.openSession(); // the base, beside it
   model may use another adapter, or none.
 - Opening a session with an adapter waits for a turn another session is
   running, as `sizeInTokens` does: the model serves one call at a time.
-- Errors: a path that does not end in `.onnx_adapter`, a file ORT-GenAI cannot
-  load, and a base without LoRA inputs throw `ArgumentError` on `loraPath`.
-  The base check happens when the session opens. ORT-GenAI itself would take
-  the adapter and fail at the first turn.
-- A base whose LoRA inputs have no default values runs only with an adapter.
-  A session without one fails at its first turn, saying so.
+- Errors, all `ArgumentError` on `loraPath`:
+  - a path that does not end in `.onnx_adapter`, or has no file: checked
+    first, so on the legacy `createSession` lane it does not cost the live
+    session;
+  - a file ORT-GenAI cannot read as an adapter;
+  - an adapter that does not fit the base: names, dtype or shapes of its LoRA
+    inputs, a base without LoRA inputs, or an adapter covering only some of
+    the inputs at a rank the defaults do not share. This is found when the
+    session opens; ORT-GenAI itself would take the adapter and fail at the
+    first turn.
+  Any other failure of the load or the check (out of memory, say) keeps its
+  own error.
+- A base whose LoRA inputs have no default values is refused when it loads,
+  saying so: every load is checked with a turn that has no adapter.
 - Measured on macOS arm64 CPU with gemma-3-270m-it and a 15.2 MB rank-16
   adapter, fp32 and int4 bases:
   - Opening a session that loads the adapter took 35–86 ms (fp32) and 9 ms

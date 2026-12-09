@@ -16,6 +16,8 @@
 //   ONNX_LORA_INT4_BASE_DIR=/dir   the same, int4, LoRA MatMuls kept fp32
 //   ONNX_LORA_NO_DEFAULTS_DIR=/dir base with LoRA inputs, no default values
 //   ONNX_LORA_NO_SLOTS_DIR=/dir    base exported without LoRA inputs
+//   ONNX_LORA_PROVIDERS=WebGPU     optional: load on WebGPU (outside a
+//                                  sandbox that hides Metal)
 // Gemma 3 needs a context of at least 512 (its sliding window).
 import 'dart:async';
 import 'dart:io';
@@ -48,9 +50,23 @@ Object _skipUnless(String? dir, {bool adapter = true}) {
   return false;
 }
 
+/// `ONNX_LORA_PROVIDERS=WebGPU` loads on that execution provider (the
+/// engine's `preferredBackend: gpu` on macOS arm64); unset keeps the
+/// model's own.
+final _providers = _env('ONNX_LORA_PROVIDERS')?.split(',');
+
 Future<OnnxInferenceModel> _load(String dir) async {
   final client = GenAiFfiClient();
-  await client.load(dir, contextWindow: _context);
+  await client.loadWithProviders(
+    dir,
+    contextWindow: _context,
+    providers: _providers,
+  );
+  // ignore: avoid_print
+  print('[lora] loaded $dir on ${client.deviceType}');
+  if (_providers case [final provider]) {
+    expect(client.deviceType, provider);
+  }
   final model = OnnxInferenceModel(
     client: client,
     maxTokens: _context,
@@ -217,14 +233,12 @@ void main() {
   );
 
   test(
-    'a base whose LoRA inputs have no defaults runs with the adapter, and '
-    'a session without one fails saying why',
+    'a base whose LoRA inputs have no defaults is refused at load, saying '
+    'why: the load is probed with a turn that has no adapter',
     () async {
-      final model = await _load(_env('ONNX_LORA_NO_DEFAULTS_DIR')!);
-      final plain = await _open(model);
       Object? error;
       try {
-        await _ask(plain);
+        await _load(_env('ONNX_LORA_NO_DEFAULTS_DIR')!);
       } catch (e) {
         error = e;
       }
@@ -232,8 +246,6 @@ void main() {
       print('[lora] no defaults: $error');
       expect(error, isA<StateError>());
       expect('$error', contains('zero default'));
-      final adapted = await _open(model, loraPath: _adapter);
-      expect(_isPirate(await _ask(adapted)), isTrue);
     },
     skip: _skipUnless(_env('ONNX_LORA_NO_DEFAULTS_DIR')),
     timeout: const Timeout(Duration(minutes: 5)),

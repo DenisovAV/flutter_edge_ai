@@ -32,6 +32,7 @@
 //   call in a Linux VM with another process writing (measured), the worker
 //   blocked and deaf to the client meanwhile. Gates use `<log>.release`.
 // - `failLoad`: `load` throws after it "allocated" something.
+// - `failLoadMessage`: `load` throws a [StateError] with this message.
 // - `deviceType`: what the loaded model reports as its device (default
 //   `CPU`; null = the runtime cannot say; always `CPU` for an empty provider
 //   list). A load asked for providers logs `providers <json list>` after
@@ -99,10 +100,10 @@
 // (`SessionAdapters`) over adapter calls that only log: `adapter-load:<path>`, `adapter-check:<path>`,
 // `adapter-unload:<path>`, and `activate:<session>:<path>` when a "generator"
 // is created for a session bound to an adapter. Engine configuration:
-// - `adapterLoadRefusal`: the load of every adapter is refused with this
-//   message, as ORT-GenAI refuses a file it cannot parse.
-// - `adapterCheckFailure`: the check of every adapter fails with this
-//   ORT-GenAI message, read as the real engine reads its probe's failure.
+// - `adapterLoadRefusal`: the load of every adapter throws a [StateError]
+//   with this ORT-GenAI message, as the real ops do.
+// - `adapterCheckFailure`: the check of every adapter throws a [StateError]
+//   with this ORT-GenAI message, as the real ops do.
 // - `adapterCheckEngineFailure`: the check itself cannot run (its generator
 //   is not created) and throws a [StateError] with this message.
 // - `gateAdapterCheck`: the check blocks on the gate after it logs.
@@ -157,7 +158,7 @@ final class _LoggedAdapterOps implements AdapterOps {
   void load(String path, String name) {
     _engine._log('adapter-load:$path');
     if (_engine._config['adapterLoadRefusal'] case final String message) {
-      throw GenAiAdapterRefusedException(message);
+      throw StateError(message);
     }
     _paths[name] = path;
   }
@@ -169,9 +170,7 @@ final class _LoggedAdapterOps implements AdapterOps {
       _engine._blockUntilReleased();
     }
     if (_engine._config['adapterCheckFailure'] case final String message) {
-      throw GenAiAdapterRefusedException(
-        adapterCheckRefusal(message, path: path, modelDir: 'fake'),
-      );
+      throw StateError(message);
     }
     if (_engine._config['adapterCheckEngineFailure'] case final String m) {
       throw StateError(m);
@@ -297,6 +296,9 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     }
     if (_config['failLoad'] == true) {
       throw StateError('fake GenAI engine refused to load');
+    }
+    if (_config['failLoadMessage'] case final String message) {
+      throw StateError(message);
     }
     if (_config['gateLoad'] == true) _blockUntilReleased();
     final dieAfterMs = _config['dieAfterMs'];

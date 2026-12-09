@@ -31,8 +31,10 @@ List<String> _adapterLines(File log) => [
       line,
 ];
 
-const _pirate = '/adapters/pirate.onnx_adapter';
-const _robot = '/adapters/robot.onnx_adapter';
+/// Adapter files that exist (the fake engine never reads them): a missing
+/// file is refused before anything reaches the worker.
+late final String _pirate;
+late final String _robot;
 
 /// One turn of [session]; [script] is the fake engine's turn script.
 Future<String> _ask(
@@ -47,7 +49,15 @@ Future<String> _ask(
 
 void main() {
   late Directory tmp;
-  setUpAll(() async => tmp = await Directory.systemTemp.createTemp('lora_w'));
+  setUpAll(() async {
+    tmp = await Directory.systemTemp.createTemp('lora_w');
+    _pirate = (File(
+      '${tmp.path}/pirate.onnx_adapter',
+    )..writeAsStringSync('x')).path;
+    _robot = (File(
+      '${tmp.path}/robot.onnx_adapter',
+    )..writeAsStringSync('x')).path;
+  });
   tearDownAll(() => tmp.delete(recursive: true));
 
   Future<(OnnxInferenceModel, File)> loaded(
@@ -182,7 +192,7 @@ void main() {
       extra: {
         'adapterLoadRefusal':
             'ORT-GenAI OgaLoadAdapter failed: The buffer does not appear '
-            'to be a valid adapter format',
+            'to be a valid lora parameter format',
       },
     );
     await expectLater(
@@ -227,26 +237,6 @@ void main() {
       'adapter-unload:$_pirate',
     ]);
     expect(model.sessions, isEmpty);
-  });
-
-  test('a session without an adapter on a base whose LoRA inputs have no '
-      'defaults fails with what to do', () async {
-    final (model, _) = await loaded('no-defaults');
-    final session = await model.openSession();
-    await expectLater(
-      _ask(session, {
-        'throwMessage':
-            'ORT-GenAI OgaGenerator_AppendTokenSequences (prefill) failed: '
-            'Missing Input: model.layers.0.attn.k_proj.lora_A.MatMul.weight',
-      }),
-      throwsA(
-        isA<StateError>().having(
-          (e) => e.message,
-          'message',
-          allOf(contains('zero default'), contains('loraPath')),
-        ),
-      ),
-    );
   });
 
   test('the cap counts a session still loading its adapter', () async {
@@ -407,5 +397,84 @@ void main() {
       ),
     );
     await closing;
+  });
+
+  test('a missing adapter file is refused before the live legacy session is '
+      'closed, and before anything reaches the worker', () async {
+    final (model, log) = await loaded('missing-file');
+    final live = await model.createSession();
+    final missing = '${tmp.path}/missing.onnx_adapter';
+    await expectLater(
+      model.createSession(loraPath: missing),
+      throwsA(
+        isA<ArgumentError>().having((e) => '$e', 'message', contains(missing)),
+      ),
+    );
+    expect(model.session, same(live));
+    expect(_linesOf(log), isNot(contains('reset')));
+    await expectLater(
+      model.openSession(loraPath: missing),
+      throwsArgumentError,
+    );
+    expect(_adapterLines(log), isEmpty);
+  });
+
+  test('a check that fails for a reason other than the adapter keeps its own '
+      'error', () async {
+    final (model, log) = await loaded(
+      'check-oom',
+      extra: {
+        'adapterCheckFailure':
+            'ORT-GenAI OgaGenerator_AppendTokens failed: std::bad_alloc',
+      },
+    );
+    await expectLater(
+      model.openSession(loraPath: _pirate),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('bad_alloc'),
+        ),
+      ),
+    );
+    expect(_linesOf(log), contains('adapter-unload:$_pirate'));
+  });
+
+  test('a load that fails for a reason other than the file keeps its own '
+      'error', () async {
+    final (model, _) = await loaded(
+      'load-oom',
+      extra: {
+        'adapterLoadRefusal': 'ORT-GenAI OgaLoadAdapter failed: std::bad_alloc',
+      },
+    );
+    await expectLater(
+      model.openSession(loraPath: _pirate),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('a base whose LoRA inputs have no defaults fails its load probe '
+      'saying why', () async {
+    final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+    await expectLater(
+      client.load(
+        jsonEncode({
+          'failLoadMessage':
+              'ORT-GenAI OgaGenerator_AppendTokenSequences (probe on CPU) '
+              'failed: Missing Input: '
+              'model.layers.0.attn.k_proj.lora_A.MatMul.weight',
+        }),
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('Missing Input'), contains('zero default')),
+        ),
+      ),
+    );
+    await client.shutdown();
   });
 }

@@ -22,15 +22,14 @@
 
 /// The adapter calls [SessionAdapters] makes on one model.
 abstract interface class AdapterOps {
-  /// `OgaLoadAdapter([path], [name])`. Throws
-  /// [GenAiAdapterRefusedException] when ORT-GenAI refuses the file.
+  /// `OgaLoadAdapter([path], [name])`. Throws ORT-GenAI's own error; which
+  /// failures are the file's is decided by [SessionAdapters].
   void load(String path, String name);
 
   /// Runs one token through a generator with the adapter [name], loaded
-  /// from [path], active and destroys it. Throws
-  /// [GenAiAdapterRefusedException] when the model cannot run with the
-  /// adapter, and any other error when the check itself could not run (a
-  /// generator that could not be created: not the adapter's fault).
+  /// from [path], active and destroys it. Throws ORT-GenAI's own error;
+  /// which failures are a mismatch between the adapter and the model is
+  /// decided by [SessionAdapters].
   void check(String name, String path);
 
   /// `OgaUnloadAdapter([name])`; no generator uses it any more.
@@ -51,9 +50,12 @@ final class GenAiAdapterRefusedException implements Exception {
 /// Each session's adapter (null keys the legacy session) and each loaded
 /// adapter's sessions.
 final class SessionAdapters {
-  SessionAdapters(this._ops);
+  SessionAdapters(this._ops, {this.modelDir = 'this model'});
 
   final AdapterOps _ops;
+
+  /// The model's directory, for the refusals' messages.
+  final String modelDir;
 
   /// Loaded adapters by path: their ORT-GenAI name and how many sessions are
   /// bound to them.
@@ -80,7 +82,16 @@ final class SessionAdapters {
       _loaded[path] = (name: loaded.name, sessions: loaded.sessions + 1);
     } else {
       final name = 'adapter${_nextName++}';
-      _ops.load(path, name);
+      try {
+        _ops.load(path, name);
+      } catch (e) {
+        // Only a file ORT-GenAI cannot read as an adapter is the adapter's
+        // fault; any other failure keeps its own error.
+        if (adapterFileRefusal(_messageOf(e)) case final refusal?) {
+          throw GenAiAdapterRefusedException(refusal);
+        }
+        rethrow;
+      }
       try {
         _ops.check(name, path);
       } catch (e, st) {
@@ -95,6 +106,17 @@ final class SessionAdapters {
             '[flutter_edge_ai_onnx] WARNING: unloading the refused LoRA '
             'adapter $path failed, so it stays loaded until the model is '
             'closed: $unloadError\n$unloadStack',
+          );
+        }
+        // Only a mismatch between the adapter and the model is a refusal;
+        // anything else — out of memory, say — keeps its own error.
+        final message = _messageOf(e);
+        if (isAdapterMismatch(message)) {
+          Error.throwWithStackTrace(
+            GenAiAdapterRefusedException(
+              adapterCheckRefusal(message, path: path, modelDir: modelDir),
+            ),
+            st,
           );
         }
         Error.throwWithStackTrace(e, st);
@@ -128,6 +150,33 @@ final class SessionAdapters {
   }
 }
 
+String _messageOf(Object error) =>
+    error is StateError ? error.message : '$error';
+
+/// Whether ORT-GenAI's [message] for a failed check says the adapter does not
+/// fit the model: ONNX Runtime's validation of the adapter's inputs (name,
+/// dtype, rank, fixed dimensions), or a LoRA MatMul whose shapes do not
+/// agree (a rank the model's other LoRA inputs do not share).
+bool isAdapterMismatch(String message) =>
+    message.contains('Invalid input name') ||
+    message.contains('Unexpected input data type') ||
+    message.contains('Invalid rank for input') ||
+    message.contains('Got invalid dimensions for input') ||
+    (message.contains('Shape mismatch') && message.contains('lora'));
+
+/// What ORT-GenAI's [message] for a failed `OgaLoadAdapter` means when it is
+/// the file's fault — not an adapter, an unsupported format version, a file
+/// that could not be opened — or null for any other failure.
+String? adapterFileRefusal(String message) {
+  const fileFaults = [
+    'does not appear to be a valid lora parameter format',
+    'Unsupported lora format version',
+    'Invalid fd',
+  ];
+  if (!fileFaults.any(message.contains)) return null;
+  return 'ORT-GenAI could not load it as an adapter: $message';
+}
+
 /// What an adapter's check ([AdapterOps.check]) failing with ORT-GenAI's
 /// [ortMessage] means for the adapter at [path] on the model in [modelDir].
 String adapterCheckRefusal(
@@ -148,20 +197,16 @@ String adapterCheckRefusal(
       '$ortMessage';
 }
 
-/// [message] of a failed turn of a session [withAdapter] or without one,
-/// with what to do when it is a base whose LoRA inputs have no default
-/// values run without an adapter ("Missing Input: …lora_A…"); any other
-/// failure, and any failure of a session with an adapter, is returned as it
-/// is.
-String loraTurnFailure(String message, {required bool withAdapter}) {
-  if (withAdapter ||
-      !message.contains('Missing Input') ||
-      !message.contains('lora_')) {
+/// [message] of a failed load, with what to do when the load's probe (one
+/// turn without an adapter) was stopped by a LoRA input that has no default
+/// value ("Missing Input: …lora_A…"): such a base cannot be loaded, with or
+/// without an adapter. Any other failure is returned as it is.
+String loraLoadFailure(String message) {
+  if (!message.contains('Missing Input') || !message.contains('lora_')) {
     return message;
   }
   return '$message. This ONNX model has LoRA inputs without zero default '
-      'values, so a session without an adapter cannot run on it: open the '
-      'session with an .onnx_adapter as its loraPath, or export the base with '
-      'zero default values for its LoRA inputs (flutter_edge_ai_onnx README, '
-      'LoRA adapters).';
+      'values, and its load is checked with a turn that has no adapter, so it '
+      'cannot be loaded: export the base with zero default values for its LoRA '
+      'inputs (flutter_edge_ai_onnx README, LoRA adapters).';
 }

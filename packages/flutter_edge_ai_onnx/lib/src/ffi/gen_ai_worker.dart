@@ -310,7 +310,7 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
 
   // Which session has which LoRA adapter: bound by an AcquireAdapterRequest,
   // given to every generator the session creates, released by its reset.
-  final adapters = SessionAdapters(engine.adapterOps);
+  final adapters = SessionAdapters(engine.adapterOps, modelDir: init.modelDir);
 
   // A device type that cannot be read is null, as when the runtime cannot
   // say: the model is loaded and the caller reports it.
@@ -447,15 +447,7 @@ Future<void> _serve(
       } catch (e, st) {
         edgeAiLog('[GenAiFfiClient/worker] generate failed: $e\n$st');
         settle(null);
-        replyTo.send(
-          GenerateError(
-            id,
-            loraTurnFailure(
-              '$e',
-              withAdapter: adapters.nameFor(turn.sessionId) != null,
-            ),
-          ),
-        );
+        replyTo.send(GenerateError(id, '$e'));
       }
     case CountTokensRequest(:final id, :final text):
       try {

@@ -2144,9 +2144,6 @@ final class _FfiAdapterOps implements AdapterOps {
 
   @override
   void load(String path, String name) {
-    if (!File(path).existsSync()) {
-      throw const GenAiAdapterRefusedException('there is no file at this path');
-    }
     final engine = _engine;
     final oga = engine._bindings;
     var adapters = engine._ogaAdapters;
@@ -2169,13 +2166,6 @@ final class _FfiAdapterOps implements AdapterOps {
         oga.OgaLoadAdapter(adapters, pathC.cast(), nameC.cast()),
         'OgaLoadAdapter',
       );
-    } on StateError catch (e) {
-      // A file that is not an adapter ("The buffer does not appear to
-      // be…"), or one ORT cannot read: the adapter's fault, not the
-      // engine's.
-      throw GenAiAdapterRefusedException(
-        'ORT-GenAI could not load it as an adapter: ${e.message}',
-      );
     } finally {
       pkg_ffi.calloc.free(pathC);
       pkg_ffi.calloc.free(nameC);
@@ -2188,11 +2178,9 @@ final class _FfiAdapterOps implements AdapterOps {
   /// session's (`max_length` = the context window, whose KV cache it
   /// allocates), because a smaller one can fail for reasons of its own
   /// (Gemma 3 refuses one below its 512-token sliding window); it lives only
-  /// for the check. Only the adapter's steps — making it active, and the
-  /// token's forward pass — are a refusal, ORT-GenAI's message kept in it (a
-  /// forward pass that fails for another reason, such as memory, is reported
-  /// the same way); a generator that cannot be created (out of memory for its
-  /// KV cache, say) is the engine's failure, a [StateError].
+  /// for the check. Every failure is thrown as ORT-GenAI reports it;
+  /// [SessionAdapters] refuses the adapter only for a mismatch with the
+  /// model.
   @override
   void check(String name, String path) {
     final engine = _engine;
@@ -2217,14 +2205,6 @@ final class _FfiAdapterOps implements AdapterOps {
       engine._check(
         oga.OgaGenerator_AppendTokens(generator, token, 1),
         'OgaGenerator_AppendTokens',
-      );
-    } on StateError catch (e) {
-      throw GenAiAdapterRefusedException(
-        adapterCheckRefusal(
-          e.message,
-          path: path,
-          modelDir: engine._init.modelDir,
-        ),
       );
     } finally {
       pkg_ffi.calloc.free(nameC);

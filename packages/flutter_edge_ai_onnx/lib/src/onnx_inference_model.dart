@@ -6,6 +6,7 @@
 // `InferenceModel.createChat` and core's `openChat`, which route through
 // `createSession`/`openSession`, are inherited unchanged.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
@@ -283,6 +284,11 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
             'exported with LoRA inputs',
       );
     }
+    // Checked here, as LiteRT-LM's adapter checks it, before the legacy
+    // lane closes its live session: a path with no file must not cost it.
+    if (loraPath != null && !File(loraPath).existsSync()) {
+      throw ArgumentError.value(loraPath, 'loraPath', 'is not a file');
+    }
     if (enableVisionModality == true || enableAudioModality == true) {
       throw UnsupportedError(
         'Vision/audio modalities are not supported on the ONNX GenAI '
@@ -298,14 +304,20 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
   /// (a generator as large as a session's, for that moment), and set on
   /// every generator the session creates; it stays the session's for its
   /// lifetime, and is unloaded once the last session using it is closed.
-  /// Another session of the same model may have another adapter or none. A
-  /// path that is not an `.onnx_adapter`, a file ORT-GenAI cannot load and
-  /// a model without LoRA inputs are an [ArgumentError] on `loraPath`. On
-  /// the legacy lane the previous session is closed before the adapter is
-  /// loaded, so an adapter refused there costs it.
+  /// Another session of the same model may have another adapter or none.
   ///
-  /// A model whose LoRA inputs have no default values runs only with an
-  /// adapter: a session without one fails at its first turn, saying so.
+  /// A path that is not an `.onnx_adapter` or has no file is an
+  /// [ArgumentError] on `loraPath` before anything else happens, as
+  /// LiteRT-LM's adapter checks it, so on the legacy lane it does not cost
+  /// the live session. A file ORT-GenAI cannot read as an adapter, and an
+  /// adapter that does not fit the model (names, dtype or shapes of its LoRA
+  /// inputs, or a model without them) are an [ArgumentError] too, found by
+  /// the load and the check after the legacy lane has closed its previous
+  /// session. Any other failure of the load or the check keeps its own
+  /// error.
+  ///
+  /// A model whose LoRA inputs have no default values is refused when it
+  /// loads: the load is checked with a turn that has no adapter.
   @override
   Future<InferenceModelSession> createSession({
     double? temperature,

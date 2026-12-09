@@ -228,8 +228,11 @@ attempt are said in `[flutter_edge_ai] WARNING: [OnnxEngine] …` lines, also
 in release builds (a failed attempt with `backendFallback: false` too, before
 the exception; a backend with no provider here is then only in the
 exception).
-A failed attempt's model is freed before the next loads, and a release that
-fails ends the fallback. When every backend fails, or with
+A model loaded on a device other than the CPU is first run for one token, so
+a model the provider creates but cannot run (on WebGPU, an operator the GPU
+lacks, such as GatherBlockQuantized without shader-f16) fails at load and
+falls back, instead of failing every turn. A failed attempt's model is freed
+before the next loads, and a release that fails ends the fallback. When every backend fails, or with
 `OnnxEngine(backendFallback: false)` after its one attempt, the load throws
 core's `BackendInitException` (from `flutter_edge_ai.dart`) with ORT-GenAI's
 own reason; a backend with no provider here is one of its attempts, refused

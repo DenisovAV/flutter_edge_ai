@@ -1389,6 +1389,37 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
   @override
   String? get deviceType => _deviceType;
 
+  @override
+  Future<void> probe() async {
+    final oga = _bindings;
+    final model = _loadedModel;
+    final generator = _createGenerator(oga, model, const {}, null);
+    final sequencesOut = pkg_ffi.calloc<ffi.Pointer<OgaSequences>>();
+    ffi.Pointer<OgaSequences>? sequences;
+    final textC = 'Hi'.toNativeUtf8();
+    try {
+      _check(oga.OgaCreateSequences(sequencesOut), 'OgaCreateSequences');
+      sequences = sequencesOut.value;
+      _check(
+        oga.OgaTokenizerEncode(_loadedTokenizer, textC.cast(), sequences),
+        'OgaTokenizerEncode (probe)',
+      );
+      _check(
+        oga.OgaGenerator_AppendTokenSequences(generator, sequences),
+        'OgaGenerator_AppendTokenSequences (probe on $_deviceType)',
+      );
+      _check(
+        oga.OgaGenerator_GenerateNextToken(generator),
+        'OgaGenerator_GenerateNextToken (probe on $_deviceType)',
+      );
+    } finally {
+      pkg_ffi.calloc.free(textC);
+      if (sequences != null) oga.OgaDestroySequences(sequences);
+      pkg_ffi.calloc.free(sequencesOut);
+      oga.OgaDestroyGenerator(generator);
+    }
+  }
+
   /// Creates the model with exactly [providers] as its execution providers,
   /// in order — none = ONNX Runtime's CPU provider — in place of the ones
   /// its `genai_config.json` names.

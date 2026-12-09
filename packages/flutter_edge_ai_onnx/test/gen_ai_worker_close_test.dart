@@ -502,7 +502,8 @@ void main() {
         config(log, {'deviceType': 'WebGPU'}),
         providers: const ['WebGPU'],
       );
-      expect(_linesOf(log), ['load', 'providers ["WebGPU"]']);
+      // A WebGPU load is probed with one token before it is reported loaded.
+      expect(_linesOf(log), ['load', 'providers ["WebGPU"]', 'probe']);
       expect(client.deviceType, 'WebGPU');
       await client.shutdown();
     });
@@ -561,6 +562,38 @@ void main() {
           ),
         );
       }, zoneSpecification: _capturePrintsInto(printed));
+    });
+
+    test('a load on a device other than the CPU is probed with one token; '
+        'a probe that fails fails the load and frees it', () async {
+      final log = logFor('probe_fails');
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      await expectLater(
+        client.loadWithProviders(
+          config(log, {'deviceType': 'WebGPU', 'failProbe': true}),
+          providers: const ['WebGPU'],
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('GatherBlockQuantized'),
+          ),
+        ),
+      );
+      await client.shutdown();
+      expect(_linesOf(log), ['load', 'providers ["WebGPU"]', 'probe', 'close']);
+    });
+
+    test('a CPU load is not probed', () async {
+      final log = logFor('probe_cpu');
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      await client.loadWithProviders(
+        config(log, {'failProbe': true}),
+        providers: const [],
+      );
+      expect(_linesOf(log), ['load', 'providers []']);
+      await client.shutdown();
     });
 
     test('a client whose load failed cannot load again', () async {

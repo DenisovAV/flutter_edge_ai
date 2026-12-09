@@ -33,8 +33,11 @@
 //   blocked and deaf to the client meanwhile. Gates use `<log>.release`.
 // - `failLoad`: `load` throws after it "allocated" something.
 // - `deviceType`: what the loaded model reports as its device (default
-//   `CPU`; null = the runtime cannot say). A load asked for providers logs
-//   `providers <json list>` after `load`.
+//   `CPU`; null = the runtime cannot say; always `CPU` for an empty provider
+//   list). A load asked for providers logs `providers <json list>` after
+//   `load`.
+// - `failProbe`: the one-token probe the worker runs after a load on a
+//   device other than the CPU throws, as a model a GPU loads but cannot run.
 // - `gateLoad`: `load` blocks on the gate.
 // - `gateClose`: `close` blocks on the gate before it logs.
 // - `throwOnClose`: `close` throws.
@@ -125,11 +128,23 @@ class _ScriptedEngine implements GenAiWorkerEngine {
   /// The execution providers the client asked for ([WorkerInit.providers]).
   final List<String>? _providers;
 
-  /// `deviceType` in the engine configuration; `CPU` when it sets none.
+  /// `deviceType` in the engine configuration (`CPU` when it sets none);
+  /// a load asked for no providers at all (an empty list) is on the CPU.
   @override
-  String? get deviceType => _config.containsKey('deviceType')
-      ? _config['deviceType'] as String?
-      : 'CPU';
+  String? get deviceType {
+    if (_providers case final p? when p.isEmpty) return 'CPU';
+    return _config.containsKey('deviceType')
+        ? _config['deviceType'] as String?
+        : 'CPU';
+  }
+
+  @override
+  Future<void> probe() async {
+    _log('probe');
+    if (_config['failProbe'] == true) {
+      throw StateError('fake probe: GatherBlockQuantized requires f16');
+    }
+  }
 
   static Map<String, dynamic> _configOf(String modelDir) {
     final file = File('$modelDir/fake_config.json');

@@ -12,6 +12,7 @@ import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_gen_ai_client.dart';
+import 'fakes/fake_gen_ai_worker.dart';
 
 InferenceModelSpec _spec() => InferenceModelSpec(
   name: 'test-onnx',
@@ -458,6 +459,59 @@ void main() {
       expect(run.error, same(bug));
       expect(clients.created, hasLength(1));
       expect(clients.created.single.shutdownCalls, 1);
+    });
+
+    test('a GPU load that cannot run (its probe fails) falls back to the CPU '
+        'through the real client, with a warning', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      File(
+        '${tempDir.path}/fake_config.json',
+      ).writeAsStringSync('{"deviceType": "WebGPU", "failProbe": true}');
+      final run = await _capture(
+        () => create(
+          OnnxEngine(
+            clientFactory: () =>
+                GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
+          ),
+          PreferredBackend.gpu,
+        ),
+      );
+      final model = _model(run);
+      expect(model.activeBackend, PreferredBackend.cpu);
+      expect(
+        run.printed.single,
+        allOf(
+          contains(
+            '[OnnxEngine] gpu backend failed, trying the next candidate',
+          ),
+          contains('GatherBlockQuantized'),
+        ),
+      );
+      await model.close();
+    });
+
+    test('with backendFallback: false a GPU load that cannot run is a '
+        'BackendInitException', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      File(
+        '${tempDir.path}/fake_config.json',
+      ).writeAsStringSync('{"deviceType": "WebGPU", "failProbe": true}');
+      final run = await _capture(
+        () => create(
+          OnnxEngine(
+            clientFactory: () =>
+                GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
+            backendFallback: false,
+          ),
+          PreferredBackend.gpu,
+        ),
+      );
+      final error = run.error! as BackendInitException;
+      expect(error.attempts.single.backend, PreferredBackend.gpu);
+      expect(
+        '${error.attempts.single.error}',
+        contains('GatherBlockQuantized'),
+      );
     });
 
     test('the exception lists a skipped backend too', () async {

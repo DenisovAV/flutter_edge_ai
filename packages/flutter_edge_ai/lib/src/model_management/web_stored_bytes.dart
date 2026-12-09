@@ -117,15 +117,20 @@ Future<void> deleteWebStoredBytes(
 
 /// Whether [key] in core's Cache API cache is used by something else than
 /// the records named in [except]: a file of [readFiles] (active models),
-/// by its record's location, else by its source; or an installed record. A
-/// record whose location this release cannot read may store anywhere, so
-/// it counts as using [key]: bytes stay rather than going from under it.
+/// by its record's location, else by its source; an installed record; or a
+/// later release's record that mentions it (its source or location; such a
+/// record is not listed, and this release keeps what it names). A record
+/// whose location this release cannot read may store anywhere, so it counts
+/// as using [key]: bytes stay rather than going from under it.
 Future<bool> _cacheKeyInUse(
   String key, {
   required Set<String> except,
   required Iterable<ModelFile> readFiles,
 }) async {
   final records = ServiceRegistry.instance.modelRepository;
+  for (final name in await records.listUnknownRecordFileNames()) {
+    if (name == key || UrlUtils.normalizeUrl(name) == key) return true;
+  }
   for (final file in readFiles) {
     final record = await records.loadModel(file.filename);
     if (_storesUnder(record?.webLocation, record?.source ?? file.source, key)) {

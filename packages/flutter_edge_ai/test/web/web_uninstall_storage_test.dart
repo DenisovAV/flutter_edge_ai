@@ -26,6 +26,7 @@
 @TestOn('browser')
 library;
 
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -1547,6 +1548,38 @@ void main() {
           '${_mark}_unknown_form.litertlm',
         ),
       );
+
+      await FlutterEdgeAi.uninstallModel(name);
+
+      expect(await _cached(url), isTrue);
+    });
+
+    test('a later release\'s record of the same URL keeps the entry', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([223, 224]);
+      const name = '${_mark}_beside_foreign.litertlm';
+      await _installLlm(url, name);
+      // A record a later release wrote: its location is not text, so this
+      // release keeps it and does not list it.
+      const foreign = '${_mark}_foreign.litertlm';
+      final prefs = await SharedPreferences.getInstance();
+      final json = jsonDecode(prefs.getString('model_$name')!) as Map;
+      await prefs.setString(
+        'model_$foreign',
+        jsonEncode({
+          ...json,
+          'id': foreign,
+          'location': {'kind': 'later'},
+        }),
+      );
+      await prefs.setString(
+        'model_index',
+        jsonEncode([
+          ...(jsonDecode(prefs.getString('model_index')!) as List),
+          foreign,
+        ]),
+      );
+      addTearDown(() => prefs.remove('model_$foreign'));
 
       await FlutterEdgeAi.uninstallModel(name);
 

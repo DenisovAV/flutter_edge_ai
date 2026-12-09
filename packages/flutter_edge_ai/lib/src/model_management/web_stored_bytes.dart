@@ -197,11 +197,15 @@ Future<void> clearReplacedWebBytes(
   if (record == null) return;
   final recorded = _recordedLocationOf(record);
   if (recorded?.encode() == location) return;
-  // A 2.8 record under a name the new install streams into OPFS: the file
-  // there may be this very source's, which the download keeps, and
-  // [clearReplacedWebOpfsFile] tells by the record's source; its record
-  // stays for that.
-  if (recorded == null && location == WebOpfsLocation(filename).encode()) {
+  // A 2.8 record under a name the new install streams into OPFS, with an
+  // OPFS file there: that file may be this very source's, which the
+  // download keeps (by the same check), and [clearReplacedWebOpfsFile]
+  // tells by the record's source; its record stays for that. With no file
+  // there, the record's bytes can only be its cache entry, searched for
+  // below.
+  if (recorded == null &&
+      location == WebOpfsLocation(filename).encode() &&
+      await _opfsHoldsFile(filename)) {
     return;
   }
 
@@ -256,6 +260,14 @@ Future<void> clearReplacedWebBytes(
   if (opfsName != null) {
     await _deleteOpfsFile(opfsName, recorded: opfsRecorded);
   }
+}
+
+/// Whether the page's OPFS has [name], as the streaming download asks
+/// before it keeps a file.
+Future<bool> _opfsHoldsFile(String name) async {
+  final download = ServiceRegistry.instance.downloadService;
+  return download is WebDownloadService &&
+      (await download.opfsService?.isModelCached(name) ?? false);
 }
 
 /// Whether another installed record than [id] stores its bytes under

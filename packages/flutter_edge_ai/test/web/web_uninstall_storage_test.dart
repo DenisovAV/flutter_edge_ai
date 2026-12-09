@@ -1163,6 +1163,27 @@ void main() {
       expect(await _opfsBytes(_nameOf(url)), 3);
     });
 
+    test('the same source again on a streaming page over a 2.8 cacheApi '
+        'record frees its cache entry', () async {
+      final url = _url([155, 156]);
+      final spec = InferenceModelSpec(
+        name: '${_mark}_cache_to_stream_28',
+        modelSource: ModelSource.network(url),
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      );
+      await restart(WebStorageMode.cacheApi);
+      await FlutterEdgeAiPlugin.instance.modelManager.downloadModel(spec);
+      await _dropLocation(_nameOf(url));
+      expect(await _cached(url), isTrue, reason: 'the premise');
+
+      await restart(WebStorageMode.streaming);
+      await FlutterEdgeAiPlugin.instance.modelManager.downloadModel(spec);
+
+      expect(await _cached(url), isFalse);
+      expect(await _opfsBytes(_nameOf(url)), 2);
+    });
+
     test('the same source again keeps the file, not downloads it', () async {
       final url = _url([1, 2, 3]);
       final spec = InferenceModelSpec(

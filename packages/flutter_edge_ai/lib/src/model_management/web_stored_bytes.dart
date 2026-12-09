@@ -10,12 +10,21 @@ import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/model_management/web_location.dart';
+import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart'
+    show ModelInfo;
 
-/// Deletes the bytes the web install of the file [id] from [source] stored:
-/// its Cache API entry (`WebStorageMode.cacheApi`, and an asset or bundled
-/// file in any mode that caches) and its OPFS file (a network file installed
-/// under `WebStorageMode.streaming`). The OPFS file is looked for whatever
-/// the page's mode is now: the records outlive a change of mode. Called by
+/// Deletes the bytes the web install of the file [id] from [source] stored.
+/// When [id]'s record keeps where they are (B124), exactly that goes,
+/// whatever the page's mode is now: its Cache API entry, or its OPFS file
+/// (gone when not found; any other failure, a SecurityError included,
+/// throws), or nothing. A record without one (2.8's, or a record already
+/// gone) is searched for as before: its Cache API entry (`WebStorageMode.cacheApi`,
+/// and an asset or bundled file in any mode that caches) and its OPFS file
+/// (a network file installed under `WebStorageMode.streaming`), looked for
+/// whatever the page's mode is now; a SecurityError there counts as no
+/// OPFS file. Called by
 /// an uninstall after the model reading the file is closed and before its
 /// record is deleted, so a failure leaves the uninstall retryable; the
 /// record may already be gone, when another model's uninstall kept the
@@ -49,19 +58,65 @@ Future<void> deleteWebStoredBytes(
   final read = [for (final model in readers) ...model.files];
   if (read.any((file) => file.filename == id)) return;
 
+  Future<bool> shared(String key) async =>
+      read.any((file) => _cacheKeyOf(file.source) == key) ||
+      (await registry.modelRepository.listInstalled()).any(
+        (other) => !removing.contains(other.id) && _storedKeyOf(other) == key,
+      );
+
+  final record = await registry.modelRepository.loadModel(id);
+  if (_recordedLocationOf(record) case final location?) {
+    switch (location) {
+      case WebNoLocation():
+        return;
+      case WebOpfsLocation(:final name):
+        await _deleteOpfsFile(name, recorded: true);
+      case WebCacheLocation(:final cacheName, :final key):
+        if (cacheName != WebCacheService.cacheName) {
+          throw StateError(
+            'The web uninstall of $id: its bytes are in the cache '
+            '$cacheName, which this release does not keep.',
+          );
+        }
+        if (!await shared(key)) await download.cacheService.deleteEntry(key);
+    }
+    return;
+  }
+
   final key = _cacheKeyOf(source);
-  if (key != null) {
-    final shared =
-        read.any((file) => _cacheKeyOf(file.source) == key) ||
-        (await registry.modelRepository.listInstalled()).any(
-          (other) =>
-              !removing.contains(other.id) && _cacheKeyOf(other.source) == key,
-        );
-    if (!shared) await download.cacheService.deleteEntry(key);
+  if (key != null && !await shared(key)) {
+    await download.cacheService.deleteEntry(key);
   }
 
   // A streaming install keeps a network file in OPFS under its file name.
-  if (source is NetworkSource) await _deleteOpfsFile(id);
+  if (source is NetworkSource) await _deleteOpfsFile(id, recorded: false);
+}
+
+/// Where [record]'s install stored its bytes, when it keeps that; null for
+/// no record or one without a location. A location this release does not
+/// write throws [StateError]: the uninstall keeps the record.
+WebLocation? _recordedLocationOf(ModelInfo? record) {
+  final text = record?.webLocation;
+  if (text == null) return null;
+  try {
+    return WebLocation.parse(text);
+  } on FormatException {
+    throw StateError(
+      'The web record of ${record!.id} keeps a location this release does '
+      'not know: $text',
+    );
+  }
+}
+
+/// The Cache API key [record]'s bytes are stored under: its recorded entry,
+/// none for another recorded location, else its source's key.
+String? _storedKeyOf(ModelInfo record) {
+  final text = record.webLocation;
+  if (text == null) return _cacheKeyOf(record.source);
+  return switch (WebLocation.tryParse(text)) {
+    WebCacheLocation(:final key) => key,
+    _ => null,
+  };
 }
 
 /// Before a streaming install downloads [filename] from [source]: unless
@@ -101,7 +156,7 @@ Future<void> clearReplacedWebOpfsFile(
   if (registry.fileSystemService case final WebFileSystemService files) {
     files.unregisterUrl(filename);
   }
-  await _deleteOpfsFile(filename);
+  await _deleteOpfsFile(filename, recorded: false);
 }
 
 /// Whether another installed record than [id] stores its bytes under
@@ -112,10 +167,12 @@ Future<bool> webStoredBytesSharedByAnother(
   String id,
   ModelSource source,
 ) async {
-  final key = _cacheKeyOf(source);
+  final records = ServiceRegistry.instance.modelRepository;
+  final record = await records.loadModel(id);
+  final key = record == null ? _cacheKeyOf(source) : _storedKeyOf(record);
   if (key == null) return false;
-  return (await ServiceRegistry.instance.modelRepository.listInstalled()).any(
-    (other) => other.id != id && _cacheKeyOf(other.source) == key,
+  return (await records.listInstalled()).any(
+    (other) => other.id != id && _storedKeyOf(other) == key,
   );
 }
 
@@ -144,9 +201,11 @@ extension type _Directory._(JSObject _) implements JSObject {
 /// `opfs_helper.js` writes it, through OPFS itself rather than the helper,
 /// which a page in another mode may not load and which reads every error as
 /// "not there". The file is absent when the page has no
-/// `navigator.storage.getDirectory`, `getDirectory()` rejects with
-/// SecurityError, or `removeEntry` answers NotFoundError. Every other
-/// failure throws, so the uninstall keeps the record and can be retried.
+/// `navigator.storage.getDirectory`, or `removeEntry` answers NotFoundError;
+/// also when `getDirectory()` rejects with SecurityError, unless the record
+/// keeps this file as where its bytes are ([recorded]): then that throws,
+/// as every other failure does, so the uninstall keeps the record and can be
+/// retried.
 ///
 /// A SecurityError is a storage-policy refusal for the whole context (a
 /// private window, site data blocked, a sandboxed iframe), not a passing
@@ -156,12 +215,12 @@ extension type _Directory._(JSObject _) implements JSObject {
 /// how browsers describe the refusal, not measured; Firefox and Safari were
 /// not run. Recording where an install stored its bytes is left to the
 /// install-storage design that follows.
-Future<void> _deleteOpfsFile(String name) async {
+Future<void> _deleteOpfsFile(String name, {required bool recorded}) async {
   final storage = _storage;
   if (storage == null || !storage.has('getDirectory')) return;
   final opened = await _settle(storage.getDirectory());
   if (opened.error case final error?) {
-    if (error.name == 'SecurityError') return;
+    if (error.name == 'SecurityError' && !recorded) return;
     throw StateError('OPFS could not be opened to delete $name: $error');
   }
   final removed = await _settle(

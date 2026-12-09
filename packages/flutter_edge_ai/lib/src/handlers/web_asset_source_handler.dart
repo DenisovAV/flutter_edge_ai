@@ -117,6 +117,7 @@ class WebAssetSourceHandler implements SourceHandler {
         sizeBytes: -1,
         type: modelType,
         hasLoraWeights: false,
+        webLocation: cacheService.locationOf(cacheKey),
       );
 
       await repository.saveModel(modelInfo);

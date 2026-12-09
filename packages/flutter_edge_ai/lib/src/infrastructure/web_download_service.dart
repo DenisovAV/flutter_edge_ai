@@ -16,6 +16,7 @@ import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_opfs_interop_stub.dart'
     if (dart.library.js_interop) 'package:flutter_edge_ai/src/infrastructure/web_opfs_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
+import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 
 /// JavaScript AbortController for cancelling fetch requests
 @JS('AbortController')
@@ -79,6 +80,17 @@ class WebDownloadService implements DownloadService {
     }
   }
 
+  /// Where [downloadWithProgress] of [url] to [targetPath] stores the
+  /// bytes, as its record keeps it (B124): the OPFS file when it streams,
+  /// else what the cache service stores. The branch below decides by the
+  /// same test.
+  String locationOf(String url, String targetPath) => _streams
+      ? WebOpfsLocation(targetPath).encode()
+      : cacheService.locationOf(UrlUtils.normalizeUrl(url));
+
+  bool get _streams =>
+      webStorageMode == WebStorageMode.streaming && opfsService != null;
+
   @override
   Stream<int> downloadWithProgress(
     String url,
@@ -91,27 +103,9 @@ class WebDownloadService implements DownloadService {
     // Check cancellation before starting
     cancelToken?.throwIfCancelled();
 
-    // STREAMING MODE: Use OPFS for large models
-    if (webStorageMode == WebStorageMode.streaming) {
-      if (opfsService == null) {
-        edgeAiLog(
-          '[WARNING] OPFS not available, falling back to cacheApi mode',
-        );
-        edgeAiLog(
-          '[WARNING] Large models (>2GB) may fail with ArrayBuffer limit',
-        );
-        edgeAiLog(
-          '[WARNING] Use a browser that supports OPFS (Chrome 86+, Edge 86+, Safari 15.2+)',
-        );
-        // Fall back to cache API mode
-        yield* _downloadToCache(
-          url,
-          targetPath,
-          token: token,
-          cancelToken: cancelToken,
-        );
-        return;
-      }
+    // STREAMING MODE: Use OPFS for large models (the test [locationOf]
+    // records the location by).
+    if (_streams) {
       yield* _downloadToOPFS(
         url,
         targetPath,
@@ -119,6 +113,15 @@ class WebDownloadService implements DownloadService {
         cancelToken: cancelToken,
       );
       return;
+    }
+    if (webStorageMode == WebStorageMode.streaming) {
+      edgeAiLog('[WARNING] OPFS not available, falling back to cacheApi mode');
+      edgeAiLog(
+        '[WARNING] Large models (>2GB) may fail with ArrayBuffer limit',
+      );
+      edgeAiLog(
+        '[WARNING] Use a browser that supports OPFS (Chrome 86+, Edge 86+, Safari 15.2+)',
+      );
     }
 
     // CACHE API / NONE MODES: Use blob URLs

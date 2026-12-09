@@ -12,6 +12,7 @@
 /// - Persistent storage support
 library;
 
+import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -186,6 +187,13 @@ class WebCacheService {
       rethrow;
     }
   }
+
+  /// Where an install through this service stores the bytes of
+  /// [cacheKey], as its record keeps it (B124): its entry in [cacheName],
+  /// or nothing when caching is off.
+  String locationOf(String cacheKey) => enableCache
+      ? WebCacheLocation(cacheName, cacheKey).encode()
+      : const WebNoLocation().encode();
 
   /// Deletes the entry stored under [cacheKey] (the key the install passed to
   /// [getOrCacheAndRegisterWithProgress]) and its metadata. No entry is no

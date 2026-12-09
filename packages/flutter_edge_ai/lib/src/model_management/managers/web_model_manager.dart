@@ -293,6 +293,10 @@ class WebModelManager extends ModelFileManager
           sizeBytes: await fs.getFileSize(persistedFilename),
           type: repoType,
           hasLoraWeights: false,
+          // The bytes stay where the plain name's install stored them.
+          webLocation: (await repository.loadModel(
+            persistedFilename,
+          ))?.webLocation,
         ),
       );
       edgeAiLog(

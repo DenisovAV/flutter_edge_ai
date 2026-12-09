@@ -88,6 +88,12 @@ class ModelInfo {
   /// installed manifest; null for a 2.8 record. Not stored with the record.
   final String? v2Path;
 
+  /// Where a web install stored the file's bytes (`WebLocation`'s text),
+  /// stored as `location`; null for a record written without one (2.8's, a
+  /// native one, a `fromFile` one). 2.8 reads known keys only and ignores
+  /// it.
+  final String? webLocation;
+
   const ModelInfo({
     required this.id,
     required this.source,
@@ -96,6 +102,7 @@ class ModelInfo {
     required this.type,
     required this.hasLoraWeights,
     this.v2Path,
+    this.webLocation,
   });
 
   Map<String, dynamic> toJson() => {
@@ -105,6 +112,7 @@ class ModelInfo {
     'sizeBytes': sizeBytes,
     'type': type.toString(),
     'hasLoraWeights': hasLoraWeights,
+    'location': ?webLocation,
   };
 
   /// Throws [FormatException] when [json] does not have the shape every
@@ -131,6 +139,7 @@ class ModelInfo {
       sizeBytes: json['sizeBytes'] as int,
       type: type,
       hasLoraWeights: json['hasLoraWeights'] as bool,
+      webLocation: json['location'] as String?,
     );
   }
 
@@ -161,7 +170,8 @@ class ModelInfo {
         json['hasLoraWeights'] is! bool ||
         installedAt is! String ||
         DateTime.tryParse(installedAt) == null ||
-        source is! Map<String, dynamic>) {
+        source is! Map<String, dynamic> ||
+        json['location'] is! String?) {
       return false;
     }
     final sourceType = source['type'];

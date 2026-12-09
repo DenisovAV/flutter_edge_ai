@@ -7,6 +7,7 @@ import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
+import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:path/path.dart' as path;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
@@ -118,6 +119,12 @@ class WebNetworkSourceHandler implements SourceHandler {
         sizeBytes: -1, // Web doesn't track size (blob URL)
         type: modelType,
         hasLoraWeights: false,
+        // Where the bytes went (B124); unknown with another download
+        // service, whose record then gets the search rule of a 2.8 record.
+        webLocation: switch (downloadService) {
+          final WebDownloadService web => web.locationOf(source.url, filename),
+          _ => null,
+        },
       );
 
       await repository.saveModel(modelInfo);

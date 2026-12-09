@@ -67,6 +67,7 @@ Future<OnnxInferenceModel> _load(String dir) async {
     contextWindow: _context,
     providers: _providers,
   );
+  addTearDown(client.shutdown);
   // ignore: avoid_print
   print('[lora] loaded $dir on ${client.deviceType}');
   if (_providers case [final provider]) {

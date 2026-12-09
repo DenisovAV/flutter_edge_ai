@@ -190,10 +190,12 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
       _opening++;
       try {
         await acquireGenAiAdapter(client, sessionId: sessionId, path: loraPath);
-      } catch (_) {
+      } catch (e) {
         // A close that overtook the load is the reason, not the client's
-        // shutdown that followed from it.
-        if (_isClosed) throw _closedError();
+        // shutdown that followed from it; the load's own error goes with it.
+        if (_isClosed) {
+          throw StateError('${_closedError().message} (loading $loraPath: $e)');
+        }
         rethrow;
       } finally {
         _opening--;
@@ -396,8 +398,12 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
         // legacy session's adapter.
         try {
           await acquireGenAiAdapter(client, path: loraPath);
-        } catch (_) {
-          if (_isClosed) throw closedMeanwhile();
+        } catch (e) {
+          if (_isClosed) {
+            throw StateError(
+              '${closedMeanwhile().message} (loading $loraPath: $e)',
+            );
+          }
           rethrow;
         }
         if (_isClosed) throw closedMeanwhile();

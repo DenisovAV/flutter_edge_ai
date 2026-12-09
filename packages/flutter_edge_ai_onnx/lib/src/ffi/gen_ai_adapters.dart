@@ -155,8 +155,11 @@ String _messageOf(Object error) =>
 
 /// Whether ORT-GenAI's [message] for a failed check says the adapter does not
 /// fit the model: ONNX Runtime's validation of the adapter's inputs (name,
-/// dtype, rank, fixed dimensions), or a LoRA MatMul whose shapes do not
-/// agree (a rank the model's other LoRA inputs do not share).
+/// dtype, rank, fixed dimensions), or — a heuristic, from the one case
+/// measured — ORT's "Shape mismatch attempting to re-use buffer" on a LoRA
+/// MatMul, which an adapter covering only some inputs at a rank their
+/// defaults do not share produced. ONNX Runtime skips symbolic dimensions in
+/// its input validation, so a rank conflict shows up only there.
 bool isAdapterMismatch(String message) =>
     message.contains('Invalid input name') ||
     message.contains('Unexpected input data type') ||
@@ -171,6 +174,8 @@ String? adapterFileRefusal(String message) {
   const fileFaults = [
     'does not appear to be a valid lora parameter format',
     'Unsupported lora format version',
+    // A file that could not be opened (measured: a missing one; the main
+    // isolate now refuses that first, so a file removed or unreadable since).
     'Invalid fd',
   ];
   if (!fileFaults.any(message.contains)) return null;

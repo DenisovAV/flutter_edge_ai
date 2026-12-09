@@ -258,6 +258,14 @@ void main() {
           ),
         ),
       );
+      ops.loadError = StateError(
+        'ORT-GenAI OgaLoadAdapter failed: MemoryMapAdapterFile '
+        '[ONNXRuntimeError] : 2 : INVALID_ARGUMENT : Invalid fd was supplied: -1',
+      );
+      expect(
+        () => SessionAdapters(ops).acquire(1, '/a.onnx_adapter'),
+        throwsA(isA<GenAiAdapterRefusedException>()),
+      );
       final oom = StateError('ORT-GenAI OgaLoadAdapter failed: bad_alloc');
       ops.loadError = oom;
       expect(

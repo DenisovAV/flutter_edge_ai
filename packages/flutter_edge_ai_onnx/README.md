@@ -517,7 +517,9 @@ final plain = await model.openSession(); // the base, beside it
   - Opening a session that loads the adapter took 35–86 ms (fp32) and 9 ms
     (int4); opening one whose adapter is already loaded took 0 ms.
   - Decode speed with and without the adapter was the same.
-  - On WebGPU (Metal, `preferredBackend: gpu`), with a Qwen2.5-0.5B-Instruct
+  - On WebGPU (Metal; the client loaded with the WebGPU provider, as
+    `preferredBackend: gpu` does, without the engine's fallback), with a
+    Qwen2.5-0.5B-Instruct
     int4 WebGPU export whose LoRA inputs are fp16 (rank-16 adapter, 17.6 MB):
     the adapter's answer and the base's answer side by side, 74–80 tok/s
     with the adapter and 87–90 tok/s without. gemma-3-270m CPU exports do

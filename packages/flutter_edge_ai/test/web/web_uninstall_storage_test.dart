@@ -537,6 +537,121 @@ void main() {
     });
   });
 
+  group('an install over a name whose record keeps another location', () {
+    // The same source again is installed already: nothing is replaced.
+    test('a cacheApi install of a new source over a streaming one frees its '
+        'OPFS file', () async {
+      await start(WebStorageMode.streaming);
+      const name = '${_mark}_moved_mode.litertlm';
+      await _installLlm(_url([114, 115]), name);
+      expect(await _inOpfs(name), isTrue, reason: 'the premise');
+
+      await restart(WebStorageMode.cacheApi);
+      final url = _url([128, 129]);
+      await _installLlm(url, name);
+
+      expect(await _inOpfs(name), isFalse);
+      expect(await _cached(url), isTrue);
+      expect(
+        await _locationOf(name),
+        WebCacheLocation(_cacheName, UrlUtils.normalizeUrl(url)).encode(),
+      );
+    });
+
+    test('an asset installed under a streamed network file\'s name frees '
+        'its OPFS file', () async {
+      await start(WebStorageMode.streaming);
+      const name = '${_mark}_asset_over.litertlm';
+      await _installLlm(_url([116, 117]), name);
+      const path = 'models/$name';
+      final key = ModelSource.asset(path) as AssetSource;
+      await _seedCache(key.normalizedPath, [118, 119]);
+
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      ).fromAsset(path).install();
+
+      expect(await _inOpfs(name), isFalse);
+    });
+
+    test('a streaming install of a new source over a cacheApi one frees its '
+        'cache entry', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([120, 121]);
+      const name = '${_mark}_to_opfs.litertlm';
+      await _installLlm(url, name);
+      expect(await _cached(url), isTrue, reason: 'the premise');
+
+      await restart(WebStorageMode.streaming);
+      await _installLlm(_url([130, 131]), name);
+
+      expect(await _cached(url), isFalse);
+      expect(await _inOpfs(name), isTrue);
+    });
+
+    test('a bundled file installed under a streamed network file\'s name '
+        'frees its OPFS file', () async {
+      await start(WebStorageMode.streaming);
+      const name = '${_mark}_bundled_over.litertlm';
+      await _installLlm(_url([132, 133]), name);
+      await _seedCache(name, [134, 135]);
+
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      ).fromBundled(name).install();
+
+      expect(await _inOpfs(name), isFalse);
+    });
+
+    test('a replaced cache entry another record stores under stays', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([136, 137]);
+      const name = '${_mark}_shared_a.litertlm';
+      await _installLlm(url, name);
+      await _installLlm(url, '${_mark}_shared_b.litertlm');
+
+      await restart(WebStorageMode.streaming);
+      await _installLlm(_url([138, 139]), name);
+
+      expect(await _cached(url), isTrue, reason: 'shared_b stores there');
+    });
+  });
+
+  group('an active model of another role', () {
+    test(
+      'that reads the same URL from OPFS keeps no cache entry alive',
+      () async {
+        await start(WebStorageMode.streaming);
+        final model = _url([122, 123], extension: 'tflite');
+        final tokenizer = _url([124, 125], extension: 'json');
+        await FlutterEdgeAi.installStt()
+            .modelFromNetwork(model)
+            .tokenizerFromNetwork(tokenizer)
+            .ofType(SttModelType.moonshine)
+            .install();
+        expect(await _inOpfs(_nameOf(model)), isTrue, reason: 'the premise');
+
+        await restart(WebStorageMode.cacheApi);
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork(model, filename: '${_mark}_reader.tflite')
+            .tokenizerFromNetwork(
+              _url([126, 127], extension: 'json'),
+              filename: '${_mark}_reader.json',
+            )
+            .install();
+        expect(await _cached(model), isTrue, reason: 'the premise');
+
+        await FlutterEdgeAi.uninstallEmbedder();
+
+        // The STT model reads its OPFS file, not this entry.
+        expect(await _cached(model), isFalse);
+        expect(await _inOpfs(_nameOf(model)), isTrue);
+      },
+    );
+  });
+
   group('a recorded location this release does not keep', () {
     for (final (what, location) in [
       ('another cache', 'cache:other_cache|key'),

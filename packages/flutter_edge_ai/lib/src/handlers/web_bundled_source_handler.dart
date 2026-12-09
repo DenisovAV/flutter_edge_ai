@@ -5,6 +5,7 @@ import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart'
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_js_interop.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
+import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
 /// Handles installation of models from native bundled resources (WEB PLATFORM)
@@ -78,6 +79,13 @@ class WebBundledSourceHandler implements SourceHandler {
     final targetPath = targetFilename ?? resourceName;
 
     try {
+      // An installed record of the name that keeps another location frees
+      // it first (B124).
+      await clearReplacedWebBytes(
+        targetPath,
+        cacheService.locationOf(cacheKey),
+        cancelToken: cancelToken,
+      );
       // Use unified caching helper
       yield* cacheService.getOrCacheAndRegisterWithProgress(
         cacheKey: cacheKey,

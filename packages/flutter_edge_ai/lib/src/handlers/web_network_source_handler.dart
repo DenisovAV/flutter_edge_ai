@@ -89,6 +89,21 @@ class WebNetworkSourceHandler implements SourceHandler {
         (_isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
 
     try {
+      // Where the bytes go (B124); unknown with another download service,
+      // whose record then gets the search rule of a 2.8 record. An installed
+      // record of the name that keeps another location frees it first,
+      // before the step below can delete that record.
+      final location = switch (downloadService) {
+        final WebDownloadService web => web.locationOf(source.url, filename),
+        _ => null,
+      };
+      if (location != null) {
+        await clearReplacedWebBytes(
+          filename,
+          location,
+          cancelToken: cancelToken,
+        );
+      }
       // A streaming download keeps an OPFS file already under this name:
       // one another source wrote, or a failed download left, goes first.
       await clearReplacedWebOpfsFile(
@@ -119,12 +134,7 @@ class WebNetworkSourceHandler implements SourceHandler {
         sizeBytes: -1, // Web doesn't track size (blob URL)
         type: modelType,
         hasLoraWeights: false,
-        // Where the bytes went (B124); unknown with another download
-        // service, whose record then gets the search rule of a 2.8 record.
-        webLocation: switch (downloadService) {
-          final WebDownloadService web => web.locationOf(source.url, filename),
-          _ => null,
-        },
+        webLocation: location,
       );
 
       await repository.saveModel(modelInfo);

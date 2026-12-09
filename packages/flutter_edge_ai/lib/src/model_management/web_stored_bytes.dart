@@ -58,13 +58,23 @@ Future<void> deleteWebStoredBytes(
   final read = [for (final model in readers) ...model.files];
   if (read.any((file) => file.filename == id)) return;
 
-  Future<bool> shared(String key) async =>
-      read.any((file) => _cacheKeyOf(file.source) == key) ||
-      (await registry.modelRepository.listInstalled()).any(
-        (other) => !removing.contains(other.id) && _storedKeyOf(other) == key,
-      );
+  final records = registry.modelRepository;
+  Future<bool> shared(String key) async {
+    for (final file in read) {
+      // Where the reader's bytes are: its record's location, else its
+      // source's key.
+      final record = await records.loadModel(file.filename);
+      final readKey = record == null
+          ? _cacheKeyOf(file.source)
+          : _storedKeyOf(record);
+      if (readKey == key) return true;
+    }
+    return (await records.listInstalled()).any(
+      (other) => !removing.contains(other.id) && _storedKeyOf(other) == key,
+    );
+  }
 
-  final record = await registry.modelRepository.loadModel(id);
+  final record = await records.loadModel(id);
   if (_recordedLocationOf(record) case final location?) {
     switch (location) {
       case WebNoLocation():
@@ -157,6 +167,52 @@ Future<void> clearReplacedWebOpfsFile(
     files.unregisterUrl(filename);
   }
   await _deleteOpfsFile(filename, recorded: false);
+}
+
+/// Before a web install stores [filename]'s bytes at [location]: when the
+/// record under that name keeps another location (installed in another
+/// storage mode, or from another cache key), deletes that record, then the
+/// bytes there, unless another installed record stores its bytes there too.
+/// The new install would otherwise put its record over the old one and
+/// leave the old bytes with no record naming them. The record goes first,
+/// as [clearReplacedWebOpfsFile] does: a delete that fails part-way never
+/// leaves a record over missing bytes, and an install that then fails
+/// leaves the name uninstalled. A [cancelToken] already cancelled deletes
+/// nothing. A record without a location (2.8's) is left to the search its
+/// uninstall runs.
+Future<void> clearReplacedWebBytes(
+  String filename,
+  String location, {
+  CancelToken? cancelToken,
+}) async {
+  final registry = ServiceRegistry.instance;
+  final records = registry.modelRepository;
+  final record = await records.loadModel(filename);
+  final old = _recordedLocationOf(record);
+  if (old == null || old.encode() == location) return;
+  cancelToken?.throwIfCancelled();
+  await records.deleteModel(filename);
+  if (registry.fileSystemService case final WebFileSystemService files) {
+    files.unregisterUrl(filename);
+  }
+  switch (old) {
+    case WebNoLocation():
+      return;
+    case WebOpfsLocation(:final name):
+      await _deleteOpfsFile(name, recorded: true);
+    case WebCacheLocation(:final key):
+      final download = registry.downloadService;
+      if (download is! WebDownloadService) {
+        throw StateError(
+          'The replaced web install of $filename needs core\'s web download '
+          'service, not ${download.runtimeType}.',
+        );
+      }
+      final shared = (await records.listInstalled()).any(
+        (other) => _storedKeyOf(other) == key,
+      );
+      if (!shared) await download.cacheService.deleteEntry(key);
+  }
 }
 
 /// Whether another installed record than [id] stores its bytes under

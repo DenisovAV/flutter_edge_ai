@@ -115,7 +115,7 @@ class WebBundledSourceHandler implements SourceHandler {
         webLocation: cacheService.locationOf(cacheKey),
       );
 
-      await repository.saveModel(modelInfo);
+      await saveWebRecord(repository, modelInfo);
     } catch (e) {
       edgeAiLog(
         '[WebBundledSourceHandler] ❌ Failed to install bundled resource: $e',

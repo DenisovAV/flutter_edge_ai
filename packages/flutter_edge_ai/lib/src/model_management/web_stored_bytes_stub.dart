@@ -23,10 +23,3 @@ Future<void> clearReplacedWebOpfsFile(
   NetworkSource source, {
   CancelToken? cancelToken,
 }) async {}
-
-/// Native: no browser storage to free before a web install.
-Future<void> clearReplacedWebBytes(
-  String filename,
-  String location, {
-  CancelToken? cancelToken,
-}) async {}

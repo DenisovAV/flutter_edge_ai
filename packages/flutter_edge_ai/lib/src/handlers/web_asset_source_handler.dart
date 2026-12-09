@@ -128,7 +128,7 @@ class WebAssetSourceHandler implements SourceHandler {
         webLocation: cacheService.locationOf(cacheKey),
       );
 
-      await repository.saveModel(modelInfo);
+      await saveWebRecord(repository, modelInfo);
     } catch (e) {
       edgeAiLog('[WebAssetSourceHandler] ❌ Failed to install asset: $e');
       rethrow;

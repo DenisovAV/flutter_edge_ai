@@ -1,13 +1,16 @@
-// On the web, uninstalling a model frees the bytes its install stored: the
-// Cache API entry (WebStorageMode.cacheApi; assets and bundled files too) or
-// the OPFS file (WebStorageMode.streaming, found in any mode). Bytes another
-// installed file or an active model still uses stay, a delete that fails
-// keeps the record so the uninstall can be retried, and WebStorageMode.none,
-// which stores nothing, deletes nothing.
+// On the web, an install records where it stored the bytes (B124): the
+// Cache API entry (WebStorageMode.cacheApi; assets and bundled files in any
+// mode that caches) or the OPFS file (WebStorageMode.streaming). Uninstalling
+// frees exactly that, whatever the page's mode is then; a record without a
+// location (2.8's) is searched for as #909 does. Bytes another installed
+// file or an active model still uses stay, a delete that fails keeps the
+// record so the uninstall can be retried, and WebStorageMode.none, which
+// stores nothing, deletes nothing.
 //
-// A streaming install of a new source under an installed name downloads it
-// instead of keeping the old OPFS file, or the empty file a failed download
-// left; the same source again keeps the file.
+// An install of a new source under an installed name frees what the old
+// record stored, in any mode, bytes before record; a streaming install also
+// downloads instead of keeping the old OPFS file, or the empty file a failed
+// download left (#917); the same source again keeps the file.
 //
 // The test page loads neither of the page scripts an app loads, so the suite
 // evaluates web_page_script_stand_ins.js (the calls core makes on
@@ -107,6 +110,15 @@ external void _allowGetDirectory();
 @JS('__uninstallTest.failNextOpfsRemove')
 external void _failNextOpfsRemove();
 
+@JS('__uninstallTest.opfsRemove')
+external JSPromise<JSAny?> _opfsRemove(JSString name);
+
+@JS('__uninstallTest.hideStorage')
+external void _hideStorage();
+
+@JS('__uninstallTest.showStorage')
+external void _showStorage();
+
 @JS('__uninstallTest.reset')
 external JSPromise<JSAny?> _reset(JSString cache, JSString mark);
 
@@ -184,6 +196,14 @@ window.__uninstallTest = {
     failOnce(FileSystemDirectoryHandle.prototype, 'removeEntry',
       () => new DOMException('removeEntry failed', 'InvalidStateError'));
   },
+  async opfsRemove(name) {
+    const dir = await navigator.storage.getDirectory();
+    await dir.removeEntry(name);
+  },
+  hideStorage() {
+    Object.defineProperty(navigator, 'storage', {value: undefined, configurable: true});
+  },
+  showStorage() { delete navigator.storage; },
   async reset(cache, mark) {
     const c = await caches.open(cache);
     for (const request of await c.keys()) {
@@ -409,7 +429,7 @@ void main() {
         const name = '${_mark}_rec_opfs.litertlm';
         await _installLlm(_url([92, 93]), name);
 
-        expect(await _locationOf(name), const WebOpfsLocation(name).encode());
+        expect(await _locationOf(name), WebOpfsLocation(name).encode());
       },
     );
 
@@ -448,7 +468,7 @@ void main() {
 
       expect(
         await _locationOf(name),
-        const WebCacheLocation(_cacheName, name).encode(),
+        WebCacheLocation(_cacheName, name).encode(),
       );
     });
 
@@ -1304,7 +1324,7 @@ void main() {
       expect(((await recordOf(name))!.source as NetworkSource).url, older);
     });
 
-    test('a record delete that fails leaves the record and its file', () async {
+    Future<_DeleteFailsOnce> failingRecords() async {
       final records = _DeleteFailsOnce();
       ServiceRegistry.reset();
       await ServiceRegistry.initialize(
@@ -1312,17 +1332,46 @@ void main() {
         modelRepository: records,
       );
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
-      const name = '${_mark}_record_first.litertlm';
-      final older = _url([1, 2, 3]);
-      await _installLlm(older, name);
+      return records;
+    }
+
+    test(
+      'a record delete that fails leaves a 2.8 record and its file',
+      () async {
+        final records = await failingRecords();
+        const name = '${_mark}_record_first.litertlm';
+        final older = _url([1, 2, 3]);
+        await _installLlm(older, name);
+        await _dropLocation(name);
+
+        records.failNextDelete();
+        await expectLater(
+          _installLlm(_url([9, 9, 9, 9, 9]), name),
+          throwsA(isA<StateError>()),
+        );
+        expect(((await recordOf(name))!.source as NetworkSource).url, older);
+        expect(await _opfsBytes(name), 3, reason: 'the file the record names');
+      },
+    );
+
+    test('a record delete that fails after a recorded file went leaves the '
+        'record, which the next install replaces', () async {
+      // A recorded file goes before its record (B124): a refusal keeps both,
+      // and a record over a missing file is what the next install repairs.
+      final records = await failingRecords();
+      const name = '${_mark}_bytes_first.litertlm';
+      await _installLlm(_url([1, 2, 3]), name);
 
       records.failNextDelete();
       await expectLater(
         _installLlm(_url([9, 9, 9, 9, 9]), name),
         throwsA(isA<StateError>()),
       );
-      expect(((await recordOf(name))!.source as NetworkSource).url, older);
-      expect(await _opfsBytes(name), 3, reason: 'the file the record names');
+
+      final newest = _url([7, 7, 7, 7]);
+      await _installLlm(newest, name);
+      expect(((await recordOf(name))!.source as NetworkSource).url, newest);
+      expect(await _opfsBytes(name), 4);
     });
 
     test(
@@ -1370,6 +1419,309 @@ void main() {
 
       expect(await _cached(url), isTrue);
     });
+  });
+
+  group('a replacement keeps the old record when its bytes cannot go', () {
+    test('a recorded OPFS file refused by a SecurityError', () async {
+      await start(WebStorageMode.streaming);
+      const name = '${_mark}_keep_opfs.litertlm';
+      await _installLlm(_url([170, 171]), name);
+      final before = await _locationOf(name);
+
+      await restart(WebStorageMode.cacheApi);
+      _failNextGetDirectory('SecurityError'.toJS);
+      await expectLater(_installLlm(_url([172, 173]), name), throwsA(anything));
+      expect(await _locationOf(name), before);
+      expect(await _inOpfs(name), isTrue);
+
+      await _installLlm(_url([174, 175]), name);
+      expect(await _inOpfs(name), isFalse);
+    });
+
+    test('a recorded cache entry whose delete fails', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([176, 177]);
+      const name = '${_mark}_keep_cache.litertlm';
+      await _installLlm(url, name);
+      final before = await _locationOf(name);
+
+      await restart(WebStorageMode.streaming);
+      _failNextCacheDelete();
+      await expectLater(_installLlm(_url([178, 179]), name), throwsA(anything));
+      expect(await _locationOf(name), before);
+      expect(await _cached(url), isTrue);
+    });
+
+    test(
+      '#917\'s step on a recorded OPFS file refused by a SecurityError',
+      () async {
+        await start(WebStorageMode.streaming);
+        const name = '${_mark}_keep_917.litertlm';
+        final older = _url([180, 181]);
+        await _installLlm(older, name);
+
+        _failNextGetDirectory('SecurityError'.toJS);
+        await expectLater(
+          _installLlm(_url([182, 183]), name),
+          throwsA(anything),
+        );
+        expect(
+          ((await ServiceRegistry.instance.modelRepository.loadModel(
+                    name,
+                  ))!.source
+                  as NetworkSource)
+              .url,
+          older,
+        );
+        expect(await _inOpfs(name), isTrue);
+      },
+    );
+
+    test('a cancelled install of a new source over another mode\'s record '
+        'deletes nothing', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([184, 185]);
+      const name = '${_mark}_cancel_cross.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      final newer = ModelSource.network(_url([186, 187]));
+      await expectLater(
+        ServiceRegistry.instance.sourceHandlerRegistry
+            .getHandler(newer)!
+            .install(
+              newer,
+              cancelToken: CancelToken()..cancel(),
+              targetFilename: name,
+            ),
+        throwsA(isA<DownloadCancelledException>()),
+      );
+      expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
+      expect(await _cached(url), isTrue);
+    });
+
+    test(
+      'a cancelled asset install over a streamed record deletes nothing',
+      () async {
+        await start(WebStorageMode.streaming);
+        const name = '${_mark}_cancel_asset.litertlm';
+        await _installLlm(_url([188, 189]), name);
+        final asset = ModelSource.asset('models/$name') as AssetSource;
+
+        await expectLater(
+          ServiceRegistry.instance.sourceHandlerRegistry
+              .getHandler(asset)!
+              .install(
+                asset,
+                cancelToken: CancelToken()..cancel(),
+                targetFilename: name,
+              ),
+          throwsA(isA<DownloadCancelledException>()),
+        );
+        expect(await _inOpfs(name), isTrue);
+      },
+    );
+  });
+
+  group('bytes something else may use stay', () {
+    test('a record whose location this release cannot read keeps an entry '
+        'of the same key', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([190, 191]);
+      const name = '${_mark}_beside_unknown.litertlm';
+      await _installLlm(url, name);
+      await SharedPreferencesModelRepository().saveModel(
+        repo.ModelInfo(
+          id: '${_mark}_unknown_form.litertlm',
+          source: ModelSource.network(url),
+          installedAt: DateTime.utc(2026, 12, 9),
+          sizeBytes: -1,
+          type: repo.ModelType.inference,
+          hasLoraWeights: false,
+          webLocation:
+              '${WebCacheLocation(_cacheName, UrlUtils.normalizeUrl(url)).encode()}|v2',
+        ),
+      );
+      addTearDown(
+        () => SharedPreferencesModelRepository().deleteModel(
+          '${_mark}_unknown_form.litertlm',
+        ),
+      );
+
+      await FlutterEdgeAi.uninstallModel(name);
+
+      expect(await _cached(url), isTrue);
+    });
+
+    test(
+      'a 2.8 record handed to #917\'s step loses its unused cache entry',
+      () async {
+        // 2.8 installed it through the Cache API; an OPFS file sits under the
+        // name too (a failed earlier stream).
+        final url = _url([192, 193]);
+        final spec = InferenceModelSpec(
+          name: '${_mark}_28_both',
+          modelSource: ModelSource.network(url),
+          modelType: ModelType.gemma4,
+          fileType: ModelFileType.litertlm,
+        );
+        await start(WebStorageMode.cacheApi);
+        await FlutterEdgeAiPlugin.instance.modelManager.downloadModel(spec);
+        await _dropLocation(_nameOf(url));
+        await _opfsWrite(
+          _nameOf(url).toJS,
+          Uint8List.fromList([192, 193]).toJS,
+        ).toDart;
+
+        await restart(WebStorageMode.streaming);
+        await FlutterEdgeAiPlugin.instance.modelManager.downloadModel(spec);
+
+        expect(await _cached(url), isFalse);
+        expect(await _inOpfs(_nameOf(url)), isTrue);
+      },
+    );
+  });
+
+  group('an active reader and the same source', () {
+    test(
+      'an active model whose record is gone keeps the entry it reads',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        final model = _url([215, 216], extension: 'tflite');
+        await FlutterEdgeAi.installStt()
+            .modelFromNetwork(model)
+            .tokenizerFromNetwork(_url([217, 218], extension: 'json'))
+            .ofType(SttModelType.moonshine)
+            .install();
+        // The active STT model's own record is gone (its bytes are not).
+        await SharedPreferencesModelRepository().deleteModel(_nameOf(model));
+        const name = '${_mark}_beside_reader.tflite';
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork(model, filename: name)
+            .tokenizerFromNetwork(
+              _url([219, 220], extension: 'json'),
+              filename: '${_mark}_beside_reader.json',
+            )
+            .install();
+
+        await FlutterEdgeAi.uninstallEmbedder();
+
+        expect(await _cached(model), isTrue, reason: 'the STT model reads it');
+      },
+    );
+
+    test('a 2.8 record installed again from its source keeps its entry and '
+        'is not fetched again', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([221, 222]);
+      final spec = InferenceModelSpec(
+        name: '${_mark}_28_same_cache',
+        modelSource: ModelSource.network(url),
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      );
+      final manager = FlutterEdgeAiPlugin.instance.modelManager;
+      await manager.downloadModel(spec);
+      await _dropLocation(_nameOf(url));
+
+      await manager.downloadModel(spec);
+
+      expect(_fetchCount(url.toJS), 1);
+      expect(await _cached(url), isTrue);
+      expect(
+        await _locationOf(_nameOf(url)),
+        WebCacheLocation(_cacheName, UrlUtils.normalizeUrl(url)).encode(),
+      );
+    });
+  });
+
+  group('a recorded OPFS file', () {
+    test(
+      'on a page with no OPFS keeps its record, and the retry frees it',
+      () async {
+        await start(WebStorageMode.streaming);
+        const name = '${_mark}_no_api.litertlm';
+        await _installLlm(_url([196, 197]), name);
+
+        await restart(WebStorageMode.cacheApi);
+        _hideStorage();
+        try {
+          await expectLater(
+            FlutterEdgeAi.uninstallModel(name),
+            throwsA(anything),
+          );
+        } finally {
+          _showStorage();
+        }
+        expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
+
+        await FlutterEdgeAi.uninstallModel(name);
+        expect(await _inOpfs(name), isFalse);
+      },
+    );
+
+    test('already gone is uninstalled', () async {
+      await start(WebStorageMode.streaming);
+      const name = '${_mark}_gone.litertlm';
+      await _installLlm(_url([198, 199]), name);
+      await _opfsRemove(name.toJS).toDart;
+
+      await restart(WebStorageMode.cacheApi);
+      await FlutterEdgeAi.uninstallModel(name);
+
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+    });
+  });
+
+  group('the common replacements', () {
+    test(
+      'a new source over a 2.8 streaming record on a streaming page',
+      () async {
+        await start(WebStorageMode.streaming);
+        const name = '${_mark}_28_new_url.litertlm';
+        await _installLlm(_url([1, 2, 3]), name);
+        await _dropLocation(name);
+
+        await _installLlm(_url([4, 5, 6, 7, 8]), name);
+
+        expect(await _opfsBytes(name), 5);
+        expect(await _locationOf(name), WebOpfsLocation(name).encode());
+      },
+    );
+
+    test(
+      'a new source over a recorded cacheApi install frees the old entry',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        final url = _url([200, 201]);
+        const name = '${_mark}_cache_new_url.litertlm';
+        await _installLlm(url, name);
+
+        await _installLlm(_url([202, 203]), name);
+
+        expect(await _cached(url), isFalse);
+      },
+    );
+
+    test(
+      'the same source again on a cacheApi page is not fetched again',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        final url = _url([204, 205]);
+        final spec = InferenceModelSpec(
+          name: '${_mark}_cache_same',
+          modelSource: ModelSource.network(url),
+          modelType: ModelType.gemma4,
+          fileType: ModelFileType.litertlm,
+        );
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        await manager.downloadModel(spec);
+        await manager.downloadModel(spec);
+
+        expect(_fetchCount(url.toJS), 1);
+        expect(await _cached(url), isTrue);
+      },
+    );
   });
 }
 

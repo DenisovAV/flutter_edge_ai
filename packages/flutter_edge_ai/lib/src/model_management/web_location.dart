@@ -9,26 +9,31 @@
 sealed class WebLocation {
   const WebLocation();
 
-  /// Throws [FormatException] for anything this release does not write.
+  /// The location [text] encodes. Only the text [encode] writes is read, so
+  /// two texts of one location never differ; anything else (another form,
+  /// a later release's) throws [FormatException].
   factory WebLocation.parse(String text) {
+    final WebLocation location;
     try {
-      return _parse(text);
+      location = _read(text);
     } on ArgumentError {
-      // A malformed percent-escape.
+      // A malformed percent-escape, or a field the constructors refuse.
       throw FormatException('not a web location', text);
     }
+    if (location.encode() != text) {
+      throw FormatException('not a web location', text);
+    }
+    return location;
   }
 
-  static WebLocation _parse(String text) {
+  static WebLocation _read(String text) {
     if (text == 'none') return const WebNoLocation();
     if (text.startsWith('opfs:')) {
-      final name = Uri.decodeComponent(text.substring(5));
-      if (name.isEmpty) throw FormatException('empty OPFS name', text);
-      return WebOpfsLocation(name);
+      return WebOpfsLocation(Uri.decodeComponent(text.substring(5)));
     }
     if (text.startsWith('cache:')) {
       final parts = text.substring(6).split('|');
-      if (parts.length == 2 && parts.every((p) => p.isNotEmpty)) {
+      if (parts.length == 2) {
         return WebCacheLocation(
           Uri.decodeComponent(parts[0]),
           Uri.decodeComponent(parts[1]),
@@ -51,9 +56,14 @@ sealed class WebLocation {
   String encode();
 }
 
-/// A Cache API entry: [key] in the cache [cacheName].
+/// A Cache API entry: [key] in the cache [cacheName], neither empty.
 final class WebCacheLocation extends WebLocation {
-  const WebCacheLocation(this.cacheName, this.key);
+  WebCacheLocation(this.cacheName, this.key) {
+    if (cacheName.isEmpty) {
+      throw ArgumentError.value(cacheName, 'cacheName', 'is empty');
+    }
+    if (key.isEmpty) throw ArgumentError.value(key, 'key', 'is empty');
+  }
 
   final String cacheName;
   final String key;
@@ -63,9 +73,15 @@ final class WebCacheLocation extends WebLocation {
       'cache:${Uri.encodeComponent(cacheName)}|${Uri.encodeComponent(key)}';
 }
 
-/// A file at the root of the page's OPFS.
+/// A file at the root of the page's OPFS: [name] is not empty and has no
+/// `/` (a root entry; a path in a directory is not one this release
+/// writes or deletes).
 final class WebOpfsLocation extends WebLocation {
-  const WebOpfsLocation(this.name);
+  WebOpfsLocation(this.name) {
+    if (name.isEmpty || name.contains('/')) {
+      throw ArgumentError.value(name, 'name', 'is not an OPFS root file name');
+    }
+  }
 
   final String name;
 

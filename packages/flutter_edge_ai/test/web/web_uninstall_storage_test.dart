@@ -1586,6 +1586,44 @@ void main() {
       expect(await _cached(url), isTrue);
     });
 
+    test('a later release\'s record that names the entry by its location '
+        'alone keeps it', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([225, 226]);
+      const name = '${_mark}_beside_foreign_location.litertlm';
+      await _installLlm(url, name);
+      // A type this release does not know, another source, and the entry
+      // only in its location.
+      const foreign = '${_mark}_foreign_location.litertlm';
+      final prefs = await SharedPreferences.getInstance();
+      final json = jsonDecode(prefs.getString('model_$name')!) as Map;
+      await prefs.setString(
+        'model_$foreign',
+        jsonEncode({
+          ...json,
+          'id': foreign,
+          'type': 'ModelType.later',
+          'source': {'type': 'network', 'url': 'https://models.test/other'},
+          'location': WebCacheLocation(
+            _cacheName,
+            UrlUtils.normalizeUrl(url),
+          ).encode(),
+        }),
+      );
+      await prefs.setString(
+        'model_index',
+        jsonEncode([
+          ...(jsonDecode(prefs.getString('model_index')!) as List),
+          foreign,
+        ]),
+      );
+      addTearDown(() => prefs.remove('model_$foreign'));
+
+      await FlutterEdgeAi.uninstallModel(name);
+
+      expect(await _cached(url), isTrue);
+    });
+
     test(
       'a 2.8 record handed to #917\'s step loses its unused cache entry',
       () async {

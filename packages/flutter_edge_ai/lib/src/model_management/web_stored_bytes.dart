@@ -130,6 +130,13 @@ Future<bool> _cacheKeyInUse(
   final records = ServiceRegistry.instance.modelRepository;
   for (final name in await records.listUnknownRecordFileNames()) {
     if (name == key || UrlUtils.normalizeUrl(name) == key) return true;
+    // Its recorded location, in the form this release writes.
+    if (WebLocation.tryParse(name) case WebCacheLocation(
+      :final cacheName,
+      key: final stored,
+    ) when cacheName == WebCacheService.cacheName && stored == key) {
+      return true;
+    }
   }
   for (final file in readFiles) {
     final record = await records.loadModel(file.filename);

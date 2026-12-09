@@ -249,6 +249,7 @@ final class NativeV2Storage implements V2Storage {
     Map<String, int> expectedSizes = const {},
     List<ModelSpec> active = const [],
     bool activates = true,
+    String? token,
     CancelToken? cancelToken,
     List<void Function(int percent)?> progress = const [],
   }) async => (await _installerOf()).install(
@@ -256,6 +257,7 @@ final class NativeV2Storage implements V2Storage {
     expectedSizes: expectedSizes,
     active: active,
     activates: activates,
+    token: token,
     cancelToken: cancelToken,
     progress: progress,
   );

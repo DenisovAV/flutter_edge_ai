@@ -44,6 +44,7 @@ abstract interface class V2Storage {
     Map<String, int> expectedSizes,
     List<ModelSpec> active,
     bool activates,
+    String? token,
     CancelToken? cancelToken,
     List<void Function(int percent)?> progress,
   });

@@ -755,24 +755,90 @@ void main() {
         isTrue,
       );
     });
+  });
 
-    test('ensureModelReadyFromSpec (the manager API, 2.8 path) of another '
-        'source under a v2 name writes that model\'s 2.8 record beside the '
-        'installation, and leaves the installation', () async {
+  group('the manager API installs network specs through install storage v2 '
+      '(seam rule B)', () {
+    final specA = InferenceModelSpec(
+      name: 'm',
+      modelSource: ModelSource.network('https://a.example/m.task'),
+      modelType: ModelType.gemmaIt,
+    );
+    final specB = InferenceModelSpec(
+      name: 'm',
+      modelSource: ModelSource.network('https://b.example/m.task'),
+      modelType: ModelType.gemmaIt,
+    );
+    final installs = <String, Future<void> Function(ModelSpec spec)>{
+      'ensureModelReadyFromSpec': (spec) => FlutterEdgeAiPlugin
+          .instance
+          .modelManager
+          .ensureModelReadyFromSpec(spec),
+      'downloadModel': (spec) =>
+          FlutterEdgeAiPlugin.instance.modelManager.downloadModel(spec),
+      'downloadModelWithProgress': (spec) async {
+        final events = await FlutterEdgeAiPlugin.instance.modelManager
+            .downloadModelWithProgress(spec)
+            .toList();
+        expect(events.last.currentFileProgress, 100);
+      },
+    };
+    for (final MapEntry(key: what, value: install) in installs.entries) {
+      test('$what: files under the v2 root, no 2.8 record, active; another '
+          'source replaces it once in place', () async {
+        await restart();
+        final legacy = SharedPreferencesModelRepository();
+
+        await install(specA);
+        final first = File(await FlutterEdgeAi.getModelPath('m.task'));
+        expect(p.isWithin(await testV2Root(), first.path), isTrue);
+        expect(await legacy.loadModel('m.task'), isNull);
+        expect(
+          FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+          isNotNull,
+        );
+
+        await install(specB);
+        final second = File(await FlutterEdgeAi.getModelPath('m.task'));
+        expect(p.isWithin(await testV2Root(), second.path), isTrue);
+        expect(second.path, isNot(first.path));
+        expect(first.existsSync(), isFalse, reason: 'replaced');
+        expect(await legacy.loadModel('m.task'), isNull);
+      });
+    }
+
+    test('downloadModel\'s token reaches the download', () async {
       await restart();
-      await installM();
-      final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
+      _Downloads.tokens.clear();
 
-      await FlutterEdgeAiPlugin.instance.modelManager.ensureModelReadyFromSpec(
-        specB,
+      await FlutterEdgeAiPlugin.instance.modelManager.downloadModel(
+        specA,
+        token: 'secret',
       );
 
-      final record = await SharedPreferencesModelRepository().loadModel(
-        'm.task',
-      );
-      expect((record!.source as NetworkSource).url, 'https://b.example/m.task');
-      expect(v2File.existsSync(), isTrue);
+      expect(_Downloads.tokens['https://a.example/m.task'], 'secret');
     });
+
+    test(
+      'ensureModelReadyFromSpec of a fromFile spec stays on the 2.8 path',
+      () async {
+        await restart();
+        final dir = await Directory.systemTemp.createTemp('fea_user_');
+        addTearDown(() => dir.delete(recursive: true));
+        final own = File(p.join(dir.path, 'm.task'))..writeAsBytesSync(_bytes);
+
+        await FlutterEdgeAiPlugin.instance.modelManager
+            .ensureModelReadyFromSpec(
+              InferenceModelSpec(
+                name: 'm',
+                modelSource: ModelSource.file(own.path),
+                modelType: ModelType.gemmaIt,
+              ),
+            );
+
+        expect(await FlutterEdgeAi.getModelPath('m.task'), own.path);
+      },
+    );
   });
 
   test('at start, a 2.8 record of a name install storage v2 holds goes, '
@@ -913,6 +979,9 @@ final class _Downloads implements DownloadService {
   /// URLs whose download fails.
   static final failing = <String>{};
 
+  /// The token of each download, by URL.
+  static final tokens = <String, String?>{};
+
   @override
   Future<void> download(
     String url,
@@ -934,6 +1003,7 @@ final class _Downloads implements DownloadService {
     bool? foreground,
   }) async* {
     count++;
+    tokens[url] = token;
     if (failing.contains(url)) throw const HttpException('refused');
     await File(targetPath).writeAsBytes(_bytes);
     yield 100;

@@ -1186,11 +1186,86 @@ class MobileModelManager extends ModelFileManager
       await _activateModel(spec);
       return;
     }
+    await _ensureInitialized();
+    // Seam rule B: a network or asset spec installs through install storage
+    // v2 and replaces the installation of its slot once active, as the
+    // builders do; the replace policy still clears the type's other models.
+    final v2 = ServiceRegistry.instance.v2Storage;
+    if (v2 != null && await v2.draftFor(spec) != null) {
+      if (spec.replacePolicy == ModelReplacePolicy.replace) {
+        await _handleModelSwitching(spec);
+      }
+      final draft = await installThroughV2(
+        spec,
+        expected: const {},
+        active: activeModelsOf(this),
+      );
+      await activateReplacing(this, spec, draft: draft);
+      return;
+    }
+    // A fromFile or bundled spec: the 2.8 path, as the builders take it.
+    if (await prepareLegacyInstall(spec, check: () async {})) {
+      await activateReplacing(this, spec, draft: null);
+      return;
+    }
     final release = await _ensureModelReadySpec(spec);
 
     // Set as active model (automatically routes by type)
     await _activateModel(spec);
     await release.run(this, spec);
+  }
+
+  /// Whether [spec] is downloaded through install storage v2 (seam rule
+  /// B): every file from the network, and a draft for it. Throws what
+  /// `draftFor` throws for a network spec it cannot hold.
+  Future<bool> _downloadsThroughV2(ModelSpec spec) async {
+    final v2 = ServiceRegistry.instance.v2Storage;
+    return v2 != null &&
+        spec.files.every((f) => f.source is NetworkSource) &&
+        await v2.draftFor(spec) != null;
+  }
+
+  /// [spec] downloaded through install storage v2 and made active, as the
+  /// builders do, with one progress event per file percent and a last one
+  /// at 100 once it is active; [token] for every download.
+  Stream<DownloadProgress> _downloadThroughV2(ModelSpec spec, {String? token}) {
+    final total = spec.files.length;
+    final controller = StreamController<DownloadProgress>();
+    unawaited(() async {
+      try {
+        final draft = await installThroughV2(
+          spec,
+          expected: const {},
+          active: activeModelsOf(this),
+          token: token,
+          progress: [
+            for (var i = 0; i < total; i++)
+              (int percent) => controller.add(
+                DownloadProgress(
+                  currentFileIndex: i,
+                  totalFiles: total,
+                  currentFileProgress: percent,
+                  currentFileName: spec.files[i].filename,
+                ),
+              ),
+          ],
+        );
+        await activateReplacing(this, spec, draft: draft);
+        controller.add(
+          DownloadProgress(
+            currentFileIndex: total,
+            totalFiles: total,
+            currentFileProgress: 100,
+            currentFileName: 'Complete',
+          ),
+        );
+      } catch (e, st) {
+        controller.addError(e, st);
+      } finally {
+        await controller.close();
+      }
+    }());
+    return controller.stream;
   }
 
   /// Downloads a model with progress tracking
@@ -1206,6 +1281,10 @@ class MobileModelManager extends ModelFileManager
     );
 
     try {
+      if (await _downloadsThroughV2(spec)) {
+        yield* _downloadThroughV2(spec, token: token);
+        return;
+      }
       yield* _downloadModelWithProgress(spec, token: token);
       edgeAiLog('UnifiedModelManager: Download completed - ${spec.name}');
 
@@ -1336,6 +1415,10 @@ class MobileModelManager extends ModelFileManager
     edgeAiLog('UnifiedModelManager: Starting download - ${spec.name}');
 
     try {
+      if (await _downloadsThroughV2(spec)) {
+        await _downloadThroughV2(spec, token: token).drain<void>();
+        return;
+      }
       await for (final _ in _downloadModelWithProgress(spec, token: token)) {
         // Just consume the stream without emitting progress
       }

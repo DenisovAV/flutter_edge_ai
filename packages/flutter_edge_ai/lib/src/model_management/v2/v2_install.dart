@@ -190,6 +190,7 @@ final class V2Install {
     Map<String, int> expectedSizes = const {},
     List<ModelSpec> active = const [],
     bool activates = true,
+    String? token,
     CancelToken? cancelToken,
     List<void Function(int percent)?> progress = const [],
   }) async {
@@ -218,6 +219,7 @@ final class V2Install {
           expectedSizes: expectedSizes,
           active: active,
           activates: activates,
+          token: token,
           cancelToken: cancelToken,
           progress: progress,
         );
@@ -244,6 +246,7 @@ final class V2Install {
         draft,
         plan,
         expectedSizes: expectedSizes,
+        token: token,
         cancelToken: cancelToken,
         progress: progress,
       );
@@ -297,6 +300,7 @@ final class V2Install {
     InstallationDraft draft,
     _Plan plan, {
     required Map<String, int> expectedSizes,
+    required String? token,
     required CancelToken? cancelToken,
     required List<void Function(int percent)?> progress,
   }) async {
@@ -331,7 +335,13 @@ final class V2Install {
         cancelToken?.throwIfCancelled();
         written.add(part);
         final got = await _fetch(
-          file.source,
+          // A token given to the call (the manager's download API) for a
+          // download; the installation's id has none.
+          switch (file.source) {
+            NetworkSource(:final url, :final foreground) when token != null =>
+              NetworkSource(url, authToken: token, foreground: foreground),
+            final source => source,
+          },
           part,
           cancelToken: cancelToken,
           onProgress: onProgress,

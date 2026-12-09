@@ -900,30 +900,28 @@ void main() {
             },
           );
 
-        test('${role.name}: a replacement from the same source of an active '
-            'model the manager made ready in this process (2.8 path) closes the '
-            'model the cache built from it', () async {
+        test('${role.name}: the manager API installs a network spec through '
+            'install storage v2 (seam rule B), so the builder\'s install from '
+            'the same source is that installation: the model the cache built '
+            'stays open', () async {
           role.register();
           addTearDown(EngineRegistry.instance.reset);
           await role.clear();
-          // The public manager API installs on the 2.8 path and keeps the
-          // caller's network spec active.
           await FlutterEdgeAiPlugin.instance.modelManager
               .ensureModelReadyFromSpec(role.spec('https://example.com/b89'));
           final manager = FlutterEdgeAiPlugin.instance.modelManager;
-          final before = role.active(manager)!;
+          expect(
+            await ServiceRegistry.instance.v2Storage!.installationOf(
+              role.active(manager)!,
+            ),
+            isNotNull,
+          );
           final live = await role.getActive();
 
           await role.install('https://example.com/b89');
 
-          expect(
-            role.isClosed(live),
-            isTrue,
-            reason: 'closed before its files go',
-          );
-          expect(role.active(manager), isNot(same(before)));
-          final next = await role.getActive();
-          expect(next, isNot(same(live)));
+          expect(role.isClosed(live), isFalse);
+          expect(await role.getActive(), same(live));
           await role.uninstall();
         });
 

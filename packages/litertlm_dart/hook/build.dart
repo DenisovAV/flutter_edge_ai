@@ -183,14 +183,14 @@ final _litertlmBundle = _NativeBundle(
   // Concat 28 -> 27), OpenCL only for a Split of more than ~122 outputs (never
   // Mali), WebGPU for wide Splits; with the new LiteRT-LM ref, section 38's
   // label changes on every platform (other 3aa6448e5100, android
-  // d489adde7160), so upgraded apps rebuild their GPU caches once. Sections 30 and 36 are
-  // upstream's now. Linux and Windows: CI run 48376074283; Apple and
-  // Android: local builds (NDK r29). libLiteRtLm changes everywhere, and the
-  // WebGPU accelerator on Linux and Windows; every other file is
-  // byte-identical to 0.20.1-b's (the dispatches rebuilt from the pins),
-  // except the Windows DLLs CI relinked (LiteRt, LiteRtDispatch,
-  // StreamProxy: same size; link stamps, PDB GUID and MSVC anonymous-namespace
-  // RTTI names, no code difference).
+  // d489adde7160), so upgraded apps rebuild their GPU caches once. Sections
+  // 30 and 36 are upstream's now. Linux and Windows: CI run 48376074283;
+  // Apple and Android: local builds (NDK r29). libLiteRtLm changes
+  // everywhere, and the WebGPU accelerator on Linux and Windows; every other
+  // file is byte-identical to 0.20.1-b's (the dispatches rebuilt from the
+  // pins), except the Windows DLLs CI relinked (LiteRt, LiteRtDispatch,
+  // StreamProxy: same size; link stamps, PDB GUID and MSVC
+  // anonymous-namespace RTTI names, no code difference).
   //
   // 0.20.1-b: libLiteRtLm rebuilt on all seven archives with section 42 (a
   // CPU conversation switch hands the live KV cache / state over instead of

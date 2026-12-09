@@ -1394,40 +1394,90 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
   Future<void> probe() async {
     final oga = _bindings;
     final model = _loadedModel;
-    final generator = _createGenerator(oga, model, const {}, null);
-    ffi.Pointer<ffi.Pointer<OgaSequences>>? sequencesOut;
-    ffi.Pointer<OgaSequences>? sequences;
-    ffi.Pointer<pkg_ffi.Utf8>? textC;
+    // A prompt of at least loadProbeMinPromptTokens tokens, rendered through
+    // the model's own chat template as a turn is, so the prefill shaders a
+    // first turn compiles are compiled here (see loadProbeMessage).
+    final message = loadProbeMessage((candidate) {
+      final counted = _encodeProbe(oga, _renderProbe(oga, candidate));
+      try {
+        return oga.OgaSequencesGetSequenceCount(counted, 0);
+      } finally {
+        oga.OgaDestroySequences(counted);
+      }
+    });
+    final prompt = _encodeProbe(oga, _renderProbe(oga, message));
+    ffi.Pointer<OgaGenerator>? generator;
     try {
-      sequencesOut = pkg_ffi.calloc<ffi.Pointer<OgaSequences>>();
-      textC = 'Hi'.toNativeUtf8();
-      _check(oga.OgaCreateSequences(sequencesOut), 'OgaCreateSequences');
-      sequences = sequencesOut.value;
-      _check(
-        oga.OgaTokenizerEncode(_loadedTokenizer, textC.cast(), sequences),
-        'OgaTokenizerEncode (probe)',
-      );
-      final prompt = sequences;
+      final gen = generator = _createGenerator(oga, model, const {}, null);
       runLoadProbeSteps(
         appendPrompt: () => _check(
-          oga.OgaGenerator_AppendTokenSequences(generator, prompt),
+          oga.OgaGenerator_AppendTokenSequences(gen, prompt),
           'OgaGenerator_AppendTokenSequences (probe on $_deviceType)',
         ),
         nextToken: () => _check(
-          oga.OgaGenerator_GenerateNextToken(generator),
+          oga.OgaGenerator_GenerateNextToken(gen),
           'OgaGenerator_GenerateNextToken (probe on $_deviceType)',
         ),
-        isDone: () => oga.OgaGenerator_IsDone(generator),
+        isDone: () => oga.OgaGenerator_IsDone(gen),
         onDoneBeforeDecode: () => GenAiFfiClient._warn(
           "the load probe's first token ended the reply, so no decode step "
           'ran on ${_deviceType ?? 'its device'} before the first turn.',
         ),
       );
     } finally {
-      if (textC != null) pkg_ffi.calloc.free(textC);
+      oga.OgaDestroySequences(prompt);
+      if (generator != null) oga.OgaDestroyGenerator(generator);
+    }
+  }
+
+  /// [message] as one user turn through the model's own chat template, with
+  /// the generation prompt, as a turn renders it.
+  String _renderProbe(OrtGenAiBindings oga, String message) {
+    final messagesC = jsonEncode([
+      {'role': 'user', 'content': message},
+    ]).toNativeUtf8();
+    final templatedOut = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
+    try {
+      _check(
+        oga.OgaTokenizerApplyChatTemplate(
+          _loadedTokenizer,
+          ffi.nullptr,
+          messagesC.cast(),
+          ffi.nullptr,
+          true,
+          templatedOut,
+        ),
+        'OgaTokenizerApplyChatTemplate (probe)',
+      );
+      return templatedOut.value.cast<pkg_ffi.Utf8>().toDartString();
+    } finally {
+      pkg_ffi.calloc.free(messagesC);
+      if (templatedOut.value != ffi.nullptr) {
+        oga.OgaDestroyString(templatedOut.value);
+      }
+      pkg_ffi.calloc.free(templatedOut);
+    }
+  }
+
+  /// [text] encoded into new sequences, which the caller destroys.
+  ffi.Pointer<OgaSequences> _encodeProbe(OrtGenAiBindings oga, String text) {
+    final sequencesOut = pkg_ffi.calloc<ffi.Pointer<OgaSequences>>();
+    final textC = text.toNativeUtf8();
+    ffi.Pointer<OgaSequences>? sequences;
+    try {
+      _check(oga.OgaCreateSequences(sequencesOut), 'OgaCreateSequences');
+      sequences = sequencesOut.value;
+      _check(
+        oga.OgaTokenizerEncode(_loadedTokenizer, textC.cast(), sequences),
+        'OgaTokenizerEncode (probe)',
+      );
+      return sequences;
+    } on Object {
       if (sequences != null) oga.OgaDestroySequences(sequences);
-      if (sequencesOut != null) pkg_ffi.calloc.free(sequencesOut);
-      oga.OgaDestroyGenerator(generator);
+      rethrow;
+    } finally {
+      pkg_ffi.calloc.free(textC);
+      pkg_ffi.calloc.free(sequencesOut);
     }
   }
 

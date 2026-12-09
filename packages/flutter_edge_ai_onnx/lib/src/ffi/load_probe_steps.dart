@@ -24,3 +24,35 @@ void runLoadProbeSteps({
   }
   nextToken();
 }
+
+/// The fewest prompt tokens the load probe prefills. ONNX Runtime's WebGPU
+/// provider compiles each shader at its first dispatch, and the prompt
+/// length picks the shader: MatMulNBits takes a tiled kernel from 4 tokens,
+/// and GroupQueryAttention its dense flash-attention prefill from 32 (ORT
+/// 1.32.0 `flash_attention.cc`), where a 1-token prompt runs neither. A
+/// first real turn is 30-40 tokens with a chat template, so the probe
+/// reaches the shaders a turn compiles. 128 tokens and above select yet
+/// another MatMulNBits kernel on Qualcomm, which this probe does not reach.
+const loadProbeMinPromptTokens = 32;
+
+const _probeSentence =
+    'The quick brown fox jumps over the lazy dog beside the quiet river. ';
+
+/// The probe's user message: [_probeSentence], repeated until the prompt the
+/// model's chat template renders from it has at least
+/// [loadProbeMinPromptTokens] tokens, as [promptTokens] counts them (the
+/// template applied, then encoded). A tokenizer that stays short after eight
+/// sentences is a [StateError]: a shorter probe would pass a model whose
+/// first turn crashes.
+String loadProbeMessage(int Function(String message) promptTokens) {
+  var tokens = 0;
+  for (var sentences = 1; sentences <= 8; sentences++) {
+    final message = _probeSentence * sentences;
+    tokens = promptTokens(message);
+    if (tokens >= loadProbeMinPromptTokens) return message.trimRight();
+  }
+  throw StateError(
+    'the load probe could not build a prompt of $loadProbeMinPromptTokens '
+    'tokens: eight sentences made $tokens',
+  );
+}

@@ -26,4 +26,29 @@ void main() {
     );
     expect(steps, ['prefill', 'next', 'done']);
   });
+
+  // ONNX Runtime's WebGPU provider compiles a shader at the first dispatch
+  // of each shape: below 4 prompt tokens and below 32 the MatMulNBits and
+  // attention prefill run other shaders than a real turn does (on a Galaxy
+  // S24 the 36-token first turn crashed the driver after a 1-token probe).
+  group('loadProbeMessage', () {
+    test('the rendered prompt reaches at least 32 tokens', () {
+      // One token per word, and a template that adds none: the worst case.
+      int words(String message) =>
+          message.split(' ').where((w) => w.isNotEmpty).length;
+      final message = loadProbeMessage(words);
+      expect(words(message), greaterThanOrEqualTo(loadProbeMinPromptTokens));
+      expect(loadProbeMinPromptTokens, 32);
+    });
+
+    test('a template that already makes it long keeps one sentence', () {
+      final message = loadProbeMessage((m) => 40 + m.length ~/ 100);
+      expect(message.split('. ').where((s) => s.isNotEmpty), hasLength(1));
+    });
+
+    test('a tokenizer that never reaches 32 is a StateError, not a short '
+        'probe', () {
+      expect(() => loadProbeMessage((_) => 3), throwsStateError);
+    });
+  });
 }

@@ -31,6 +31,22 @@ Future<InferenceModel> _create(
   OnnxEngine engine,
   String dir,
   PreferredBackend? backend,
+) async {
+  final sw = Stopwatch()..start();
+  final model = await _createModel(engine, dir, backend);
+  // ignore: avoid_print
+  print(
+    '[ep smoke] load ${dir.split('/').last} '
+    '${backend?.name ?? 'unset'} -> ${model.activeBackend?.name}: '
+    '${sw.elapsedMilliseconds} ms (probe included)',
+  );
+  return model;
+}
+
+Future<InferenceModel> _createModel(
+  OnnxEngine engine,
+  String dir,
+  PreferredBackend? backend,
 ) => engine.createModel(
   InferenceModelSpec(
     name: 'ep-smoke',

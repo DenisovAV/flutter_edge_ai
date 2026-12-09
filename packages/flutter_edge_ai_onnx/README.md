@@ -220,15 +220,26 @@ explicit request: there an unset load runs on the CPU, also with
 `backendFallback: false`. An explicit `gpu` there keeps its warning and falls
 back to the CPU, or is refused with `backendFallback: false`.
 
-| `preferredBackend` | macOS arm64, Android arm64 | Linux, Windows, iOS |
+| `preferredBackend` | macOS arm64 | Android arm64, Linux, Windows, iOS |
 |---|---|---|
 | unset | the backend the model's `genai_config.json` declares, then WebGPU, then CPU; a CPU export: WebGPU, then CPU | CPU, no warning |
 | `cpu` | CPU | CPU |
-| `gpu` | WebGPU (Metal on macOS, Vulkan on Android), then CPU | CPU, with a warning |
+| `gpu` | WebGPU (Metal), then CPU | CPU, with a warning |
 | `npu` | WebGPU, then CPU, with a warning | CPU, with a warning |
 
 WebGPU is built into the ONNX Runtime this package bundles for macOS arm64 and
-Android arm64 (Dawn over Metal and over Vulkan). The Linux and Windows builds
+Android arm64 (Dawn over Metal and over Vulkan), and is used on macOS only.
+**On Android it is off** until a GPU is measured stable and faster than the
+CPU (`onnxWebGpuMeasuredAndroid`, keyed by GPU family, empty): on Google's
+Developer Device Platform (2026-12-09, ONNX Runtime 1.32.0, Qwen2.5-0.5B-Instruct
+int4) a Galaxy S24 (Adreno 750, driver 0744.18, Android 14) loaded the model on
+WebGPU and then, at the first 36-token turn, crashed in the driver's shader
+compiler (`libllvm-qgl.so`, a SIGSEGV on a Dawn pipeline-compile thread that
+kills the app and that no Dart code can catch) on ONNX Runtime's
+Qualcomm-only shaders; a Pixel 8a (Mali-G715) ran it but decoded at
+23–26 tok/s against 74–98 on its CPU. So on Android an explicit `gpu` says why
+and runs on the CPU, `backendFallback: false` refuses it, and an unset load
+runs on the CPU with no notice. The Linux and Windows builds
 have no GPU execution provider. The iOS build has CoreML and XNNPACK, which
 this package does not use: CoreML runs none of the contrib operators an
 ORT-GenAI model is made of, and ORT-GenAI reports no device for it. No build
@@ -240,14 +251,21 @@ in release builds (a failed attempt with `backendFallback: false` too, before
 the exception). A backend with no provider here is skipped, not a failed
 attempt, as LiteRT-LM skips an accelerator it does not have; requested
 alone (`backendFallback: false`) it is the load's one failed attempt.
-Every load first runs the model on a short prompt — the prefill, then one
-decode step over the KV cache it wrote (skipped, with a warning, when the
-first token already ends the reply) — so a model a provider creates
+Every load first runs the model on a probe: a user message rendered through
+the model's own chat template, as a turn is, and grown to at least 32 tokens
+(ONNX Runtime's WebGPU provider compiles each shader at its first dispatch,
+and the prompt length picks the shader: a tiled MatMulNBits from 4 tokens,
+the dense flash-attention prefill from 32), prefilled, then one decode step
+over the KV cache it wrote (skipped, with a warning, when the first token
+already ends the reply) — so a model a provider creates
 but cannot run at all (on WebGPU, an operator the GPU lacks, such as
 GatherBlockQuantized without shader-f16) fails at load and falls back,
 instead of failing every turn; a model that cannot run anywhere fails on
-every backend with its own error. Load time therefore includes a short
-prefill and one decode step. A device that runs the model but computes wrong values is not
+every backend with its own error. Load time therefore includes that prefill
+and one decode step: on an M5 Pro about 0.5–1.2 s on WebGPU and 2–3.5 s on
+the CPU for Qwen2.5-0.5B int4, measured on a busy machine (2026-12-09).
+Prompts of 128 tokens or more select one more MatMulNBits kernel on Qualcomm
+GPUs, which the probe does not reach. A device that runs the model but computes wrong values is not
 caught. A failed attempt's model is freed
 before the next loads, and a release that fails ends the fallback. When every backend fails, or with
 `OnnxEngine(backendFallback: false)` after its one attempt, the load throws
@@ -278,7 +296,7 @@ gemma-3-270m-it int4 `-e cpu` export does not load there (its
 GroupQueryAttention uses a sliding-window cache the WebGPU kernel does not
 implement) and falls back to the CPU. A small model is not necessarily faster
 on the GPU: that Qwen 0.5B decoded at 363–381 tok/s on the CPU and 296–348
-on WebGPU. Android's WebGPU path has not been measured on a phone yet.
+on WebGPU. On Android WebGPU is off (above).
 
 On web `activeBackend` is `null` until the first `openSession` loads the
 Transformers.js pipeline, then `gpu` (WebGPU) or `cpu` (WASM). The native
@@ -334,12 +352,13 @@ final install = await FlutterEdgeAi.installModel(
 ).fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu).install();
 ```
 
-On macOS or Android the resolver then picks a `*webgpu*` folder, else a
+On macOS the resolver then picks a `*webgpu*` folder, else a
 generic `gpu/…` one, else the CPU one. `install.runtime?.preferredBackend` is
 the backend the installed folder is built for (gpu, cpu, or null for a
 foreign provider's export or an unlabeled folder, whose config decides). When the hint cannot be honoured (a host with no
 GPU provider, a repo with no GPU folder, `npu`) the CPU/mobile folder is
-installed and `install.notes` says why. An explicit
+installed and `install.notes` says why; on Android, where WebGPU is off, a
+`gpu` hint installs the CPU/mobile folder with that note. An explicit
 `OnnxHuggingFaceResolver(variant: …)` still pins a folder and wins over the
 hint. A folder built for a provider no build of this package uses
 (CUDA, DirectML, TensorRT, CoreML, QNN, OpenVINO) is never picked over

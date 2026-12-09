@@ -193,7 +193,8 @@ class InferenceInstallationBuilder {
   ///   its own choice and says so in [InferenceInstallation.notes]; the ONNX
   ///   resolver (`flutter_edge_ai_onnx`, from its release that requires core
   ///   2.9.0) installs the folder built for that backend (a WebGPU or generic
-  ///   GPU export for `gpu` on macOS and Android) and, when it cannot,
+  ///   GPU export for `gpu` on macOS) and, when it cannot (Android included,
+  ///   where its WebGPU is off),
   ///   installs the CPU/mobile one and says why in the notes; a resolver that
   ///   does not read it resolves as without it. The backend the resolver
   ///   reports for what it installed is

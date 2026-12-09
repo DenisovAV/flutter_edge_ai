@@ -33,12 +33,13 @@ import 'hf/hf_fetch_web.dart' if (dart.library.io) 'hf/hf_fetch_io.dart';
 /// EP selection: pass [variant] (the exact folder, e.g.
 /// `cpu_and_mobile/cpu-int4-…`) to pin one. Otherwise the folder follows the
 /// `preferredBackend` given to [resolve]:
-/// - `gpu` on macOS and Android, whose bundled ONNX Runtime has the WebGPU
-///   execution provider built in: a WebGPU folder (`*webgpu*`), else a
+/// - `gpu` on macOS, whose bundled ONNX Runtime runs the WebGPU execution
+///   provider ([onnxWebGpuOffReason]): a WebGPU folder (`*webgpu*`), else a
 ///   generic GPU folder (`gpu/…`) not built for CUDA, DirectML, TensorRT,
 ///   ROCm, CoreML, QNN or OpenVINO, else the CPU folder, with a note that a
 ///   GPU load tries that export on WebGPU.
-/// - `gpu` elsewhere (Linux, Windows, iOS: no GPU provider used), `cpu`,
+/// - `gpu` elsewhere (Android: WebGPU off until a GPU is measured; Linux,
+///   Windows, iOS: no GPU provider), `cpu`,
 ///   `npu` (no NPU provider bundled) or none: a CPU/mobile folder.
 ///
 /// With no such folder, the sole/first variant. A folder built for a provider

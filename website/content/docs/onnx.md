@@ -87,7 +87,8 @@ and tokenizer files. `OnnxEngine` takes the tracked `genai_config.json`'s
 picks an execution-provider folder, and downloads every file in it. A repo with
 several EP variants resolves to a **CPU/mobile** folder; pass
 `preferredBackend: PreferredBackend.gpu` (core 2.9.0) to install its WebGPU (or
-generic GPU) export on macOS or Android:
+generic GPU) export on macOS (on Android, where WebGPU is off, it installs
+the CPU/mobile folder and says why):
 
 ```dart
 final install = await FlutterEdgeAi.installModel(
@@ -163,8 +164,12 @@ so it samples. On Web the seed is not applied yet and `topP` is ignored
 `chat_template` on Web) — the engine never builds turn markers itself.
 On native, `preferredBackend` picks the inference model's execution provider:
 `cpu` clears the providers of the model's `genai_config.json`, `gpu` runs it on
-ONNX Runtime's WebGPU provider on macOS arm64 (Metal) and Android arm64
-(Vulkan), whose bundled builds have it built in. As in LiteRT-LM, the
+ONNX Runtime's WebGPU provider on macOS arm64 (Metal). Android arm64's build
+has WebGPU too, but it is off until a GPU is measured: on 2026-12-09 a Galaxy
+S24 (Adreno 750) crashed in its driver's shader compiler at the first real
+turn (a SIGSEGV that kills the app) and a Pixel 8a (Mali-G715) decoded 3.5x
+slower than its CPU, so on Android `gpu` runs on the CPU with a warning, or is
+refused with `backendFallback: false`. As in LiteRT-LM, the
 requested backend is tried first, then gpu, then cpu; unset, the first is the
 backend the model's `genai_config.json` declares (its decoder's first
 execution provider), and a CPU export, which declares none, is tried on the
@@ -174,8 +179,9 @@ no notice (so Linux, Windows and iOS run it on the CPU, also with
 uses, and no build has an NPU one. A backend that fails, or has no provider
 here, falls back npu → gpu → cpu with a `[flutter_edge_ai] WARNING` line, also
 in release builds (a backend with no provider here is skipped, not a failed
-attempt); every load runs a prefill and one decode step first, so a model a
-provider cannot run falls back at load; `OnnxEngine(backendFallback: false)` instead makes one
+attempt); every load first prefills a probe of at least 32 tokens through the
+model's chat template and runs one decode step, so a model a provider cannot
+run falls back at load; `OnnxEngine(backendFallback: false)` instead makes one
 attempt and throws core's `BackendInitException`. `activeBackend` is the device
 ORT-GenAI reports for the loaded model (`OgaModelGetDeviceType`), never the
 request. Whether a model runs on WebGPU depends on the model: on an M5 Pro a

@@ -11,6 +11,8 @@
 // graph is read here, as `readLiteRtLmMainLoraInputCount` reads a `.litertlm`'s
 // LoRA inputs: statically, names only. `ModelProto.graph` (7) →
 // `GraphProto.initializer` (5) → `TensorProto.name` (8), and
+// `GraphProto.sparse_initializer` (15) → `SparseTensorProto.values` (1) →
+// `TensorProto.name` (8), and
 // `GraphProto.input` (11) → `ValueInfoProto.name` (1); every other field —
 // nodes, tensor bytes — is skipped by its length, so a 2 GB inline
 // `model.onnx` is not read into memory, and external data is never opened.
@@ -42,6 +44,13 @@ import 'dart:typed_data';
         } else if (field == 5) {
           final name = reader.stringField(start, end, 8);
           if (name != null) initializers.add(name);
+        } else if (field == 15) {
+          // A sparse initializer: its name is its values tensor's (field 1).
+          reader.fields(start, end, (field, wire, start, end) {
+            if (field != 1 || wire != 2) return;
+            final name = reader.stringField(start, end, 8);
+            if (name != null) initializers.add(name);
+          });
         }
       });
     });

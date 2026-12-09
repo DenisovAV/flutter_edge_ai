@@ -60,6 +60,7 @@ List<int> _tensor(String name, {int rawBytes = 4}) => [
 List<int> _model({
   required List<String> inputs,
   required List<String> initializers,
+  List<String> sparseInitializers = const [],
   int rawBytes = 4,
 }) {
   final graph = <int>[
@@ -67,6 +68,14 @@ List<int> _model({
     ..._str(2, 'main'),
     for (final name in initializers)
       ..._ld(5, _tensor(name, rawBytes: rawBytes)),
+    // SparseTensorProto: values (1, a TensorProto carrying the name),
+    // indices (2), dims (3).
+    for (final name in sparseInitializers)
+      ..._ld(15, [
+        ..._ld(1, _tensor(name)),
+        ..._ld(2, _tensor('')),
+        ..._int(3, 1),
+      ]),
     for (final name in inputs) ..._ld(11, _valueInfo(name)),
   ];
   return [
@@ -152,6 +161,17 @@ void main() {
     test('none when every LoRA input has an initializer', () {
       final dir = modelDir(
         _model(inputs: ['input_ids', ..._lora], initializers: _lora),
+      );
+      expect(onnxLoraInputsWithoutDefault(dir), isEmpty);
+    });
+
+    test('a sparse initializer is a default too, as ONNX Runtime reads it', () {
+      final dir = modelDir(
+        _model(
+          inputs: _lora,
+          initializers: [_lora[0]],
+          sparseInitializers: [_lora[1]],
+        ),
       );
       expect(onnxLoraInputsWithoutDefault(dir), isEmpty);
     });

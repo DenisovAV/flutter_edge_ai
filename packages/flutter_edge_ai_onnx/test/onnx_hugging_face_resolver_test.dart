@@ -139,7 +139,19 @@ void main() {
     ],
   ]);
 
-  for (final platform in ['macos', 'android']) {
+  test('native: gpu on Android installs the CPU folder: WebGPU is off there '
+      'until a GPU is measured', () async {
+    final r = await _resolver(epTree).make.resolve(
+      'org/repo',
+      platform: 'android',
+      preferredBackend: PreferredBackend.gpu,
+    );
+    expect(r.directoryName, 'org__repo__cpu_and_mobile__cpu-int4');
+    expect(r.runtime.preferredBackend, PreferredBackend.cpu);
+    expect(r.notes.join(' '), contains('WebGPU on Android is not enabled'));
+  });
+
+  for (final platform in ['macos']) {
     test('native: gpu on $platform picks the WebGPU folder first', () async {
       final r = await _resolver(epTree).make.resolve(
         'org/repo',

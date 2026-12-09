@@ -158,7 +158,7 @@ void main() {
       ]);
       final npuFirst = planOnnxLoad(
         null,
-        platform: 'android',
+        platform: 'macos',
         fallback: true,
         declared: PreferredBackend.npu,
       );
@@ -305,7 +305,7 @@ void main() {
       expect(plan.attempts.single.providers, isEmpty);
     });
 
-    for (final platform in ['macos', 'android']) {
+    for (final platform in ['macos']) {
       test('gpu on $platform is WebGPU, then the CPU', () {
         final plan = planOnnxLoad(
           PreferredBackend.gpu,
@@ -338,7 +338,7 @@ void main() {
     test('npu is always skipped, then gpu\'s attempts', () {
       final plan = planOnnxLoad(
         PreferredBackend.npu,
-        platform: 'android',
+        platform: 'macos',
         fallback: true,
       );
       expect(plan.skipped.keys, [PreferredBackend.npu]);
@@ -398,6 +398,93 @@ void main() {
     ]) {
       expect(onnxBackendOfDeviceType(unknown), isNull, reason: '$unknown');
     }
+  });
+
+  group('Android WebGPU is off until a GPU is measured (DDP 2026-12-09)', () {
+    test('onnxWebGpuOffReason: macOS runs it; Android names why it is off; '
+        'other hosts have none', () {
+      expect(onnxWebGpuMeasuredAndroid, isEmpty);
+      expect(onnxWebGpuOffReason('macos'), isNull);
+      for (final family in [null, 'adreno', 'mali']) {
+        expect(
+          onnxWebGpuOffReason('android', androidGpuFamily: family),
+          allOf(
+            contains('WebGPU on Android is not enabled'),
+            contains('Adreno 750'),
+            contains('Mali-G715'),
+          ),
+          reason: '$family',
+        );
+      }
+      expect(
+        onnxWebGpuOffReason('linux'),
+        contains('no GPU execution provider'),
+      );
+    });
+
+    test('a measured Android GPU family turns it on, that family only', () {
+      expect(
+        onnxWebGpuOffReason(
+          'android',
+          androidGpuFamily: 'mali',
+          measuredAndroid: {'mali'},
+        ),
+        isNull,
+      );
+      expect(
+        onnxWebGpuOffReason(
+          'android',
+          androidGpuFamily: 'adreno',
+          measuredAndroid: {'mali'},
+        ),
+        isNotNull,
+      );
+      final plan = planOnnxLoad(
+        PreferredBackend.gpu,
+        platform: 'android',
+        fallback: true,
+        androidGpuFamily: 'mali',
+        measuredAndroid: {'mali'},
+      );
+      expect(plan.attempts.first.providers, [onnxWebGpuProvider]);
+    });
+
+    test('explicit gpu on Android: skipped with the reason, then the CPU', () {
+      final plan = planOnnxLoad(
+        PreferredBackend.gpu,
+        platform: 'android',
+        fallback: true,
+        androidGpuFamily: 'adreno',
+      );
+      expect(plan.attempts.single.backend, PreferredBackend.cpu);
+      expect(
+        plan.skipped[PreferredBackend.gpu],
+        contains('WebGPU on Android is not enabled'),
+      );
+      final strict = planOnnxLoad(
+        PreferredBackend.gpu,
+        platform: 'android',
+        fallback: false,
+      );
+      expect(strict.attempts, isEmpty);
+      expect(strict.skipped.keys, [PreferredBackend.gpu]);
+    });
+
+    test('unset on Android: the CPU, nothing skipped, a declared webgpu '
+        'left out', () {
+      for (final declared in [null, PreferredBackend.gpu]) {
+        for (final fallback in [true, false]) {
+          final plan = planOnnxLoad(
+            null,
+            platform: 'android',
+            fallback: fallback,
+            declared: declared,
+          );
+          expect(plan.backends, [PreferredBackend.cpu], reason: '$declared');
+          expect(plan.skipped, isEmpty);
+        }
+      }
+    });
   });
 
   test('onnxGpuProviderOn: WebGPU ships in the macOS and Android builds', () {
@@ -511,8 +598,8 @@ void main() {
       );
     });
 
-    test('npu on Android: a warning, then WebGPU', () async {
-      OnnxEngine.debugPlatform = 'android';
+    test('npu on macOS: a warning, then WebGPU', () async {
+      OnnxEngine.debugPlatform = 'macos';
       final clients = _Clients(deviceTypes: {0: 'WebGPU'});
       final run = await _capture(
         () => create(
@@ -856,7 +943,7 @@ void main() {
 
     test('unset, a config declaring QNN: npu is left out without a notice, '
         'then WebGPU', () async {
-      OnnxEngine.debugPlatform = 'android';
+      OnnxEngine.debugPlatform = 'macos';
       declare('qnn');
       final clients = _Clients(deviceTypes: {0: 'WebGPU'});
       final run = await _capture(
@@ -864,6 +951,50 @@ void main() {
       );
       expect(_model(run).activeBackend, PreferredBackend.gpu);
       expect(run.printed, isEmpty);
+    });
+
+    test('Android: explicit gpu says why WebGPU is off and runs on the CPU; '
+        'strict refuses it; unset is the CPU in silence', () async {
+      OnnxEngine.debugPlatform = 'android';
+      declare('webgpu');
+      final clients = _Clients();
+      final gpu = await _capture(
+        () => create(
+          OnnxEngine(clientFactory: clients.call),
+          PreferredBackend.gpu,
+        ),
+      );
+      expect(_model(gpu).activeBackend, PreferredBackend.cpu);
+      expect(
+        gpu.printed.single,
+        allOf(
+          contains('gpu was requested, but'),
+          contains('WebGPU on Android is not enabled'),
+          contains('trying cpu instead'),
+        ),
+      );
+      expect(clients.loaded.single.loadedProviders, isEmpty);
+
+      final strict = await _capture(
+        () => create(
+          OnnxEngine(clientFactory: clients.call, backendFallback: false),
+          PreferredBackend.gpu,
+        ),
+      );
+      final error = strict.error! as BackendInitException;
+      expect(error.attempts.single.backend, PreferredBackend.gpu);
+      expect(
+        '${error.attempts.single.error}',
+        contains('WebGPU on Android is not enabled'),
+      );
+      expect(clients.loaded, hasLength(1));
+
+      final unset = await _capture(
+        () => create(OnnxEngine(clientFactory: clients.call), null),
+      );
+      expect(_model(unset).activeBackend, PreferredBackend.cpu);
+      expect(unset.printed, isEmpty);
+      expect(clients.loaded.last.loadedProviders, isEmpty);
     });
 
     test(

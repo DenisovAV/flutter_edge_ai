@@ -149,6 +149,16 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
 
   static String get _platform => debugPlatform ?? Platform.operatingSystem;
 
+  /// The Android GPU family, from the driver's device node as LiteRT-LM's
+  /// open-session backing reads it: `/dev/kgsl-3d0` is Adreno, `/dev/mali0`
+  /// Mali; null for another or none. WebGPU runs only on a family in
+  /// [onnxWebGpuMeasuredAndroid].
+  static String? _androidGpuFamily() {
+    if (File('/dev/kgsl-3d0').existsSync()) return 'adreno';
+    if (File('/dev/mali0').existsSync()) return 'mali';
+    return null;
+  }
+
   /// Cap on concurrent `openSession` sessions when the app sets none: each
   /// open session holds a KV cache of `max_length` x 2 x layers x KV heads x
   /// head size x dtype size (771 MiB at 1024 on Phi-3.5-mini int4), so a phone gets 2 and a desktop none.
@@ -250,6 +260,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       requested,
       platform: _platform,
       fallback: backendFallback,
+      androidGpuFamily: _platform == 'android' ? _androidGpuFamily() : null,
       declared: requested == null
           ? onnxDeclaredBackend(
               _readConfig(File('$modelDir/genai_config.json')),

@@ -20,6 +20,44 @@ const onnxWebGpuProvider = 'WebGPU';
 bool onnxGpuProviderOn(String? platform) =>
     platform == 'macos' || platform == 'android';
 
+/// The Android GPU families (`adreno`, `mali`: what a process can tell from
+/// `/dev/kgsl-3d0` and `/dev/mali0`) whose WebGPU path has been measured
+/// stable and at least as fast as the CPU, as `liteRtLmEmbeddingGpuMeasured`
+/// does for LiteRT-LM. Empty: on DDP 2026-12-09, with ONNX Runtime 1.32.0 and
+/// Qwen2.5-0.5B-Instruct int4, a Galaxy S24 (Adreno 750, driver 0744.18,
+/// Android 14) loaded the model on WebGPU, then crashed (SIGSEGV in the
+/// driver's shader compiler, `libllvm-qgl.so`, on a Dawn pipeline-compile
+/// thread, which no Dart code can catch) at the first 36-token prefill, on
+/// ONNX Runtime's Qualcomm-only shaders; a Pixel 8a (Mali-G715) ran it but
+/// decoded at 23-26 tok/s against 74-98 on its CPU. The WebGPU path stays
+/// built in for a family measured later.
+const Set<String> onnxWebGpuMeasuredAndroid = <String>{};
+
+/// Why this package does not put a model on WebGPU on [platform] — on
+/// Android, for a GPU of [androidGpuFamily] not in [measuredAndroid] — or
+/// null when it does (macOS arm64, a measured Android family).
+String? onnxWebGpuOffReason(
+  String? platform, {
+  String? androidGpuFamily,
+  Set<String> measuredAndroid = onnxWebGpuMeasuredAndroid,
+}) {
+  if (platform == 'macos') return null;
+  if (platform == 'android') {
+    if (androidGpuFamily != null &&
+        measuredAndroid.contains(androidGpuFamily)) {
+      return null;
+    }
+    return 'WebGPU on Android is not enabled: no Android GPU has been '
+        'measured stable and faster than the CPU with it (a Galaxy S24, '
+        'Adreno 750, crashed in its driver compiling ONNX Runtime\'s WebGPU '
+        'shaders; a Pixel 8a, Mali-G715, ran 3.5x slower than its CPU)';
+  }
+  return 'the ONNX Runtime flutter_edge_ai_onnx bundles on '
+      '${platform ?? "this platform"} has no GPU execution provider (WebGPU '
+      'is built into the macOS arm64 and Android arm64 builds only, and is '
+      'off on Android until a GPU is measured)';
+}
+
 /// The backend an ORT-GenAI model runs on, from its device type
 /// (`OgaModelGetDeviceType`, ORT-GenAI 0.20's `to_string(DeviceType)`):
 /// `CPU` → cpu, `WebGPU`/`DirectML`/`CUDA`/`NvTensorRtRtx`/`AMDGPU` → gpu,
@@ -100,13 +138,14 @@ final class OnnxLoadPlan {
 ///
 /// - `npu`: npu, gpu, cpu. No build of this package has an NPU provider, so
 ///   npu is always skipped.
-/// - `gpu`: gpu, cpu. The GPU is WebGPU where it is built in
-///   ([onnxGpuProviderOn]), skipped elsewhere.
+/// - `gpu`: gpu, cpu. The GPU is WebGPU where it runs
+///   ([onnxWebGpuOffReason]: macOS arm64, and an Android GPU family in
+///   [measuredAndroid] — none yet), skipped elsewhere with that reason.
 /// - `cpu`: cpu only, with the providers cleared.
 /// - Unset: what the model's config [declared] ([onnxDeclaredBackend]), then
 ///   gpu, then cpu, keeping only the backends this host runs: nothing was
 ///   requested, so nothing is skipped with a notice. A config that declares
-///   nothing (a CPU export) gets gpu, cpu on macOS and Android, as a generic
+///   nothing (a CPU export) gets gpu, cpu where WebGPU runs, as a generic
 ///   `.litertlm` does, and cpu elsewhere. Every attempt sets its providers:
 ///   the config's own are never one.
 ///
@@ -117,8 +156,15 @@ OnnxLoadPlan planOnnxLoad(
   required String platform,
   required bool fallback,
   PreferredBackend? declared,
+  String? androidGpuFamily,
+  Set<String> measuredAndroid = onnxWebGpuMeasuredAndroid,
 }) {
-  final gpuHere = onnxGpuProviderOn(platform);
+  final gpuOff = onnxWebGpuOffReason(
+    platform,
+    androidGpuFamily: androidGpuFamily,
+    measuredAndroid: measuredAndroid,
+  );
+  final gpuHere = gpuOff == null;
   final order = switch (requested) {
     PreferredBackend.npu => [
       PreferredBackend.npu,
@@ -128,8 +174,8 @@ OnnxLoadPlan planOnnxLoad(
     PreferredBackend.gpu => [PreferredBackend.gpu, PreferredBackend.cpu],
     PreferredBackend.cpu => [PreferredBackend.cpu],
     // Unset asked for nothing, so nothing is skipped with a notice: a
-    // backend this host cannot run (npu anywhere, gpu off macOS and
-    // Android) is left out, as LiteRT-LM says "requested, but" only for an
+    // backend this host cannot run (npu anywhere, gpu where WebGPU does
+    // not run) is left out, as LiteRT-LM says "requested, but" only for an
     // explicit request.
     null => [
       for (final backend in {
@@ -152,10 +198,7 @@ OnnxLoadPlan planOnnxLoad(
             'flutter_edge_ai_onnx bundles no NPU execution provider on '
             '$platform';
       case PreferredBackend.gpu when !gpuHere:
-        skipped[backend] =
-            'the ONNX Runtime flutter_edge_ai_onnx bundles on $platform has no '
-            'GPU execution provider (WebGPU is built into the macOS arm64 and '
-            'Android arm64 builds only)';
+        skipped[backend] = gpuOff;
       case PreferredBackend.gpu:
         attempts.add(
           const OnnxLoadAttempt(PreferredBackend.gpu, [onnxWebGpuProvider]),

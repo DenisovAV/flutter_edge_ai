@@ -12,7 +12,7 @@ import 'package:flutter_edge_ai/engine.dart'
         sanitizeHfDirName;
 
 import 'hf/hf_fetch_types.dart';
-import 'onnx_execution_providers.dart' show onnxGpuProviderOn;
+import 'onnx_execution_providers.dart' show onnxWebGpuOffReason;
 import 'hf/hf_fetch_web.dart' if (dart.library.io) 'hf/hf_fetch_io.dart';
 
 /// [HuggingFaceResolver] for ONNX (ORT-GenAI) models.
@@ -282,17 +282,16 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
       if (_looksForeignProvider(folder))
         'Selected "$folder", an export for an execution provider no build of '
             'flutter_edge_ai_onnx uses (it runs CPU everywhere and WebGPU on '
-            'macOS arm64 and Android arm64) — it may fail to load. Install a '
+            'macOS arm64) — it may fail to load. Install a '
             'CPU/mobile or WebGPU variant: fromHuggingFace(repo, '
             'preferredBackend: …) or OnnxHuggingFaceResolver(variant: …).'
-      else if (_looksWebGpuOrGpu(folder) && onnxGpuProviderOn(platform))
+      else if (_looksWebGpuOrGpu(folder) &&
+          onnxWebGpuOffReason(platform) == null)
         'Installed the GPU variant "$folder": load it with preferredBackend '
             'gpu to run it on the WebGPU execution provider.'
       else if (_looksWebGpuOrGpu(folder))
-        'Selected the GPU variant "$folder", but the ONNX Runtime bundled on '
-            '${platform ?? "this platform"} has no GPU execution provider '
-            '(WebGPU is bundled on macOS arm64 and Android arm64 only) — it '
-            'may fail to load. Install a CPU/mobile variant instead.'
+        'Selected the GPU variant "$folder", but ${onnxWebGpuOffReason(platform)} '
+            '— it may fail to load. Install a CPU/mobile variant instead.'
       else if (folderBackend == PreferredBackend.cpu)
         'Installed the CPU execution-provider variant "$folderName".'
       else
@@ -332,10 +331,8 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
         : switch (hint) {
             PreferredBackend.npu =>
               'flutter_edge_ai_onnx bundles no NPU execution provider',
-            PreferredBackend.gpu when !onnxGpuProviderOn(platform) =>
-              'the ONNX Runtime bundled on ${platform ?? "this platform"} '
-                  'has no GPU execution provider (WebGPU is bundled on macOS '
-                  'arm64 and Android arm64 only)',
+            PreferredBackend.gpu when onnxWebGpuOffReason(platform) != null =>
+              onnxWebGpuOffReason(platform)!,
             PreferredBackend.gpu =>
               'the repo has no WebGPU or generic GPU variant (a GPU load '
                   'tries this export on WebGPU; InferenceModel.activeBackend '
@@ -370,8 +367,10 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
     }
     if (folders.length == 1) return folders.first;
     // [folders] is sorted, so every branch below is deterministic.
+    // Android has WebGPU built in but off until a GPU is measured; an
+    // install cannot tell which GPU will load it, so it takes the CPU folder.
     if (preferredBackend == PreferredBackend.gpu &&
-        onnxGpuProviderOn(platform)) {
+        onnxWebGpuOffReason(platform) == null) {
       final usable = folders.where((f) => !_looksForeignProvider(f));
       final webGpu = usable.where(_webGpuRe.hasMatch);
       if (webGpu.isNotEmpty) return webGpu.first;

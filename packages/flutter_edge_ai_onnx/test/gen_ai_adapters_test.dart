@@ -174,6 +174,34 @@ void main() {
       expect(ops.loaded, isEmpty);
     });
 
+    test('a refused adapter whose unload failed is checked again from what '
+        'is still loaded, not loaded a second time', () {
+      final ops = _Ops()
+        ..refuseCheck = 'Invalid input name: x.lora_B'
+        ..failUnload = 'Adapter still in use';
+      final adapters = SessionAdapters(ops);
+      expect(
+        () => adapters.acquire(1, '/a.onnx_adapter'),
+        throwsA(isA<GenAiAdapterRefusedException>()),
+      );
+      expect(
+        () => adapters.acquire(2, '/a.onnx_adapter'),
+        throwsA(isA<GenAiAdapterRefusedException>()),
+      );
+      expect(ops.calls.where((c) => c.startsWith('load:')), hasLength(1));
+      expect(ops.calls.where((c) => c.startsWith('check:')), hasLength(2));
+      // Once the unload works, the adapter goes; a later open loads afresh.
+      ops.failUnload = null;
+      expect(
+        () => adapters.acquire(3, '/a.onnx_adapter'),
+        throwsA(isA<GenAiAdapterRefusedException>()),
+      );
+      expect(ops.calls.last, 'unload:adapter0');
+      ops.refuseCheck = null;
+      adapters.acquire(4, '/a.onnx_adapter');
+      expect(ops.calls.where((c) => c.startsWith('load:')), hasLength(2));
+    });
+
     test('an engine failure of the check is not a refusal, and unloads', () {
       final failing = _ThrowingCheckOps();
       final other = SessionAdapters(failing);

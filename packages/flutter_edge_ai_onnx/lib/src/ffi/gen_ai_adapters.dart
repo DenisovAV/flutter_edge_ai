@@ -64,6 +64,11 @@ final class SessionAdapters {
   /// The path each bound session's adapter was loaded from.
   final Map<int?, String> _sessionPath = {};
 
+  /// Refused adapters whose unload failed, by path: still loaded, bound to
+  /// no session. The next session naming the path checks this one again
+  /// instead of loading a second copy.
+  final Map<String, String> _stranded = {};
+
   int _nextName = 0;
 
   /// Binds [session] to the adapter at [path] for its lifetime, loading and
@@ -81,16 +86,19 @@ final class SessionAdapters {
     if (loaded != null) {
       _loaded[path] = (name: loaded.name, sessions: loaded.sessions + 1);
     } else {
-      final name = 'adapter${_nextName++}';
-      try {
-        _ops.load(path, name);
-      } catch (e) {
-        // Only a file ORT-GenAI cannot read as an adapter is the adapter's
-        // fault; any other failure keeps its own error.
-        if (adapterFileRefusal(_messageOf(e)) case final refusal?) {
-          throw GenAiAdapterRefusedException(refusal);
+      final stranded = _stranded.remove(path);
+      final name = stranded ?? 'adapter${_nextName++}';
+      if (stranded == null) {
+        try {
+          _ops.load(path, name);
+        } catch (e) {
+          // Only a file ORT-GenAI cannot read as an adapter is the adapter's
+          // fault; any other failure keeps its own error.
+          if (adapterFileRefusal(_messageOf(e)) case final refusal?) {
+            throw GenAiAdapterRefusedException(refusal);
+          }
+          rethrow;
         }
-        rethrow;
       }
       try {
         _ops.check(name, path);
@@ -101,11 +109,12 @@ final class SessionAdapters {
         try {
           _ops.unload(name);
         } catch (unloadError, unloadStack) {
+          _stranded[path] = name;
           // ignore: avoid_print
           print(
             '[flutter_edge_ai_onnx] WARNING: unloading the refused LoRA '
-            'adapter $path failed, so it stays loaded until the model is '
-            'closed: $unloadError\n$unloadStack',
+            'adapter $path failed, so it stays loaded until a later unload '
+            'succeeds or the model is closed: $unloadError\n$unloadStack',
           );
         }
         // Only a mismatch between the adapter and the model is a refusal;

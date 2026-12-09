@@ -751,6 +751,49 @@ void main() {
       await model.close();
     });
 
+    test('a probe prompt no turn could render is fatal at load: no "gpu '
+        'backend failed", no CPU attempt', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      File('${tempDir.path}/fake_config.json').writeAsStringSync(
+        '{"deviceType": "WebGPU", "failRenderEverywhere": true}',
+      );
+      var created = 0;
+      final run = await _capture(
+        () => create(
+          OnnxEngine(
+            clientFactory: () {
+              created++;
+              return GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+            },
+          ),
+          PreferredBackend.gpu,
+        ),
+      );
+      expect(run.error, isA<UnsupportedError>());
+      expect('${run.error}', contains('Empty chat template'));
+      expect(created, 1);
+      expect(run.printed.where((l) => l.contains('backend failed')), isEmpty);
+    });
+
+    test('maxTokens above the config\'s context_length is refused before any '
+        'load', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      File(modelPath).writeAsStringSync('{"model": {"context_length": 512}}');
+      final clients = _Clients();
+      final run = await _capture(
+        () => create(OnnxEngine(clientFactory: clients.call), null),
+      );
+      expect(
+        run.error,
+        isA<ArgumentError>().having(
+          (e) => '${e.message}',
+          'message',
+          contains('context_length (512'),
+        ),
+      );
+      expect(clients.loaded, isEmpty);
+    });
+
     test('the CPU fallback after a failed GPU probe runs no probe', () async {
       OnnxEngine.debugPlatform = 'macos';
       // A probe that fails on every device: only the GPU attempt runs it.

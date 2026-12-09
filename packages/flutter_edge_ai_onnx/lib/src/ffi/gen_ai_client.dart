@@ -47,6 +47,7 @@ import '../onnx_sampling.dart';
 import 'gen_ai_protocol.dart';
 import 'gen_ai_turns.dart';
 import 'gen_ai_worker.dart';
+import '../onnx_execution_providers.dart' show onnxDeclaredBackend;
 import 'load_probe_steps.dart';
 import 'ort_genai_bindings.g.dart';
 import 'ort_telemetry.dart';
@@ -375,6 +376,12 @@ class GenAiFfiClient implements GenAiClient {
         loadFailureReported = true;
         if (!readyCompleter.isCompleted) {
           readyCompleter.completeError(StateError(msg));
+        }
+      } else if (msg is LoadRefused) {
+        // Not a device's failure: the engine's fallback does not retry it.
+        loadFailureReported = true;
+        if (!readyCompleter.isCompleted) {
+          readyCompleter.completeError(UnsupportedError(msg.message));
         }
       } else if (msg is List) {
         uncaughtDuringLoad = _describeUncaught(msg);
@@ -1391,24 +1398,47 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
   String? get deviceType => _deviceType;
 
   @override
+  Future<void> checkPrompt() async {
+    final oga = _bindings;
+    oga.OgaDestroySequences(
+      _encodeProbe(oga, _renderProbe(oga, _probeMessage(oga))),
+    );
+  }
+
+  @override
+  bool get declaresAccelerator {
+    final Object? config;
+    try {
+      config = jsonDecode(
+        File('${_init.modelDir}/genai_config.json').readAsStringSync(),
+      );
+    } on FormatException {
+      return false;
+    }
+    final declared = onnxDeclaredBackend(config);
+    return declared != null && declared != PreferredBackend.cpu;
+  }
+
+  /// A prompt of at least loadProbeMinPromptTokens tokens, rendered through
+  /// the model's own chat template as a turn is, so the prefill shaders a
+  /// first turn compiles are compiled at load (see loadProbeMessage). Capped
+  /// as a turn is (`promptFits`: one slot left for the reply): no turn is
+  /// longer. A prompt that leaves no room for the decode step ends the probe
+  /// at its first token (IsDone), which runLoadProbeSteps says.
+  String _probeMessage(OrtGenAiBindings oga) => loadProbeMessage((candidate) {
+    final counted = _encodeProbe(oga, _renderProbe(oga, candidate));
+    try {
+      return oga.OgaSequencesGetSequenceCount(counted, 0);
+    } finally {
+      oga.OgaDestroySequences(counted);
+    }
+  }, maxPromptTokens: _init.contextWindow - 1);
+
+  @override
   Future<void> probe() async {
     final oga = _bindings;
     final model = _loadedModel;
-    // A prompt of at least loadProbeMinPromptTokens tokens, rendered through
-    // the model's own chat template as a turn is, so the prefill shaders a
-    // first turn compiles are compiled here (see loadProbeMessage).
-    // Capped as a turn is (`promptFits`: one slot left for the reply): no
-    // turn is longer. A prompt that leaves no room for the decode step ends
-    // the probe at its first token (IsDone), which runLoadProbeSteps says.
-    final message = loadProbeMessage((candidate) {
-      final counted = _encodeProbe(oga, _renderProbe(oga, candidate));
-      try {
-        return oga.OgaSequencesGetSequenceCount(counted, 0);
-      } finally {
-        oga.OgaDestroySequences(counted);
-      }
-    }, maxPromptTokens: _init.contextWindow - 1);
-    final prompt = _encodeProbe(oga, _renderProbe(oga, message));
+    final prompt = _encodeProbe(oga, _renderProbe(oga, _probeMessage(oga)));
     ffi.Pointer<OgaGenerator>? generator;
     try {
       final gen = generator = _createGenerator(oga, model, const {}, null);

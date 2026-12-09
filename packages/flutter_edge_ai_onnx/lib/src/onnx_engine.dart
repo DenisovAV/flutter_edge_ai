@@ -228,6 +228,19 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
 
     noteOnnxActivationDataType(config.activationDataType);
     final configTopK = _configTopK(configFile);
+    // ORT-GenAI refuses a max_length above the model's context_length when a
+    // generator is created, at every turn on every backend: refused here,
+    // before any load, as no backend can fix it.
+    if (_configContextLength(configFile) case final contextLength?
+        when config.maxTokens > contextLength) {
+      throw ArgumentError.value(
+        config.maxTokens,
+        'maxTokens',
+        'is more than this model\'s context_length ($contextLength, '
+            'genai_config.json): ORT-GenAI refuses a longer window. Load it '
+            'with maxTokens $contextLength or less',
+      );
+    }
     final (:client, :activeBackend) = await _load(
       modelDir,
       contextWindow: config.maxTokens,
@@ -395,6 +408,16 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     };
     final topK = search is Map ? search['top_k'] : null;
     return topK is num ? topK.toInt() : null;
+  }
+
+  /// `model.context_length` from [configFile], or null when it sets none.
+  static int? _configContextLength(File configFile) {
+    final model = switch (_readConfig(configFile)) {
+      final Map config => config['model'],
+      _ => null,
+    };
+    final length = model is Map ? model['context_length'] : null;
+    return length is num ? length.toInt() : null;
   }
 
   /// [configFile] decoded, or null when it is not JSON (ORT-GenAI then

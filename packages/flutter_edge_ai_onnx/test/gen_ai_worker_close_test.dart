@@ -503,7 +503,12 @@ void main() {
         providers: const ['WebGPU'],
       );
       // A WebGPU load is probed with one token before it is reported loaded.
-      expect(_linesOf(log), ['load', 'providers ["WebGPU"]', 'probe']);
+      expect(_linesOf(log), [
+        'load',
+        'providers ["WebGPU"]',
+        'render',
+        'probe',
+      ]);
       expect(client.deviceType, 'WebGPU');
       await client.shutdown();
     });
@@ -582,7 +587,13 @@ void main() {
         ),
       );
       await client.shutdown();
-      expect(_linesOf(log), ['load', 'providers ["WebGPU"]', 'probe', 'close']);
+      expect(_linesOf(log), [
+        'load',
+        'providers ["WebGPU"]',
+        'render',
+        'probe',
+        'close',
+      ]);
     });
 
     test('a CPU load runs no probe: it exists for GPU drivers and shaders, '
@@ -594,7 +605,53 @@ void main() {
         providers: const [],
       );
       await client.shutdown();
-      expect(_linesOf(log), ['load', 'providers []', 'close']);
+      expect(_linesOf(log), ['load', 'providers []', 'render', 'close']);
+    });
+
+    test('a prompt no turn could render (no chat template, a window too '
+        'small) refuses the load on every device, as an UnsupportedError: '
+        'no backend can fix it', () async {
+      final log = logFor('render_fails');
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      await expectLater(
+        client.loadWithProviders(
+          config(log, {'failRenderEverywhere': true}),
+          providers: const [],
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains('Empty chat template'),
+          ),
+        ),
+      );
+      await client.shutdown();
+      expect(_linesOf(log), ['load', 'providers []', 'render', 'close']);
+    });
+
+    test('a CPU load of a model whose config declares an accelerator (a GPU '
+        'export on the CPU) is probed', () async {
+      final log = logFor('probe_cpu_gpu_export');
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      await expectLater(
+        client.loadWithProviders(
+          config(log, {
+            'declaresAccelerator': true,
+            'failProbeEverywhere': true,
+          }),
+          providers: const [],
+        ),
+        throwsA(isA<StateError>()),
+      );
+      await client.shutdown();
+      expect(_linesOf(log), [
+        'load',
+        'providers []',
+        'render',
+        'probe',
+        'close',
+      ]);
     });
 
     test('a client whose load failed cannot load again', () async {

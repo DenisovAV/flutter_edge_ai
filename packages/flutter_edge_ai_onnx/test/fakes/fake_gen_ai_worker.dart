@@ -141,13 +141,33 @@ class _ScriptedEngine implements GenAiWorkerEngine {
         : 'CPU';
   }
 
+  /// Whether a test asks about the probe (or its prompt): only then are
+  /// `render` and `probe` logged, so the many logs that do not stay as they
+  /// were.
+  bool get _logsProbe =>
+      _config['logProbe'] == true ||
+      _config['failProbe'] == true ||
+      _config['failProbeEverywhere'] == true ||
+      _config['failRenderEverywhere'] == true ||
+      _config['declaresAccelerator'] == true;
+
+  @override
+  Future<void> checkPrompt() async {
+    if (_logsProbe) _log('render');
+    // `failRenderEverywhere`: the tokenizer has no chat template (any device).
+    if (_config['failRenderEverywhere'] == true) {
+      throw StateError('Empty chat template.');
+    }
+  }
+
+  @override
+  bool get declaresAccelerator => _config['declaresAccelerator'] == true;
+
   @override
   Future<void> probe() async {
     // Logged only when a test asks about the probe, so the many logs that
     // predate it keep their lines.
-    if (_config['logProbe'] == true ||
-        _config['failProbe'] == true ||
-        _config['failProbeEverywhere'] == true) {
+    if (_logsProbe) {
       _log('probe');
     }
     // `failProbe`: the accelerator cannot run it (the CPU can);

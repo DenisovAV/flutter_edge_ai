@@ -43,6 +43,18 @@ abstract interface class GenAiWorkerEngine {
   /// the load as a [load] throw does.
   Future<void> probe();
 
+  /// Renders and encodes the probe prompt (`loadProbeMessage`) and frees
+  /// it, running no model: cheap, so every load does it. A throw means no
+  /// turn could run on any device (no chat template, a context window that
+  /// holds no turn), and the load is refused, never retried on another
+  /// backend.
+  Future<void> checkPrompt();
+
+  /// Whether the model's `genai_config.json` declares an execution provider
+  /// other than the CPU (a GPU or NPU export): such a model is probed on the
+  /// CPU too, where a kernel it needs may be missing.
+  bool get declaresAccelerator;
+
   /// Runs one turn, passing each decoded piece to [emit]. Between tokens it
   /// must yield with a zero-duration timer (`await Future<void>(() {})`) and
   /// return as soon as [stopRequested] reports true: that yield is how a
@@ -194,12 +206,25 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
     // create. A CPU load is not probed: the probe catches nothing there and
     // would cost every load seconds, the CPU fallback after a failed GPU
     // attempt included.
-    if (engine.deviceType != 'CPU') await engine.probe();
+    try {
+      await engine.checkPrompt();
+    } catch (e) {
+      throw _NoTurnFits('$e');
+    }
+    // A CPU export on the CPU is not probed; a GPU export on the CPU is, as
+    // the CPU may lack a kernel the export uses.
+    if (engine.deviceType != 'CPU' || engine.declaresAccelerator) {
+      await engine.probe();
+    }
   } catch (e, st) {
     edgeAiLog('[GenAiFfiClient/worker] load failed: $e\n$st');
     // The error goes FIRST, so a native close that never returns cannot hold
     // the caller too.
-    init.replyTo.send('ONNX GenAI worker failed to load: $e');
+    init.replyTo.send(
+      e is _NoTurnFits
+          ? LoadRefused('ONNX GenAI model cannot run a turn: ${e.message}')
+          : 'ONNX GenAI worker failed to load: $e',
+    );
     // Then what the load allocated is freed, in this same isolate — never by
     // killing it, which would skip the close. The client is still listening
     // and reports a close that fails.
@@ -448,4 +473,10 @@ String? _closeEngine(GenAiWorkerEngine engine) {
     edgeAiLog('[GenAiFfiClient/worker] close failed: $e\n$st');
     return '$e\n$st';
   }
+}
+
+/// [GenAiWorkerEngine.checkPrompt] failed: no backend can fix it.
+final class _NoTurnFits implements Exception {
+  _NoTurnFits(this.message);
+  final String message;
 }

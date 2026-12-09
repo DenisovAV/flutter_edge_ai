@@ -41,6 +41,15 @@ class WorkerInit {
   final EdgeAiLogLevel logLevel;
 }
 
+/// Worker → main: the model loaded, but no turn could run on it on any
+/// device (the probe prompt could not be rendered: no chat template, or a
+/// context window that holds no turn). The client fails the load with an
+/// [UnsupportedError], which the engine's backend fallback does not retry.
+class LoadRefused {
+  LoadRefused(this.message);
+  final String message;
+}
+
 /// Worker → main: load succeeded, here is the command port.
 class Ready {
   Ready(this.commandPort, {this.deviceType});

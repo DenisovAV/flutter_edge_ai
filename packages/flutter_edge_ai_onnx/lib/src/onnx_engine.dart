@@ -317,10 +317,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// The backend [client]'s loaded model runs on, from its device type. One
   /// that is not [backend], the one the attempt loaded on, is a warning, or,
   /// without fallback, a [BackendInitException].
-  PreferredBackend? _checkDevice(
-    GenAiClient client,
-    PreferredBackend backend,
-  ) {
+  PreferredBackend? _checkDevice(GenAiClient client, PreferredBackend backend) {
     final deviceType = client.deviceType;
     final got = onnxBackendOfDeviceType(deviceType);
     if (got == backend) return got;

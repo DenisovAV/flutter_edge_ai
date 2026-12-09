@@ -169,6 +169,11 @@ model to the engine that handles its file type. For RAG, register
     notices about model files that are gone stay in the debug log in this
     mode.
 
+  On the web, install and uninstall models from one tab of the app at a time:
+  install records are not kept consistent between tabs (see
+  [Troubleshooting → Web](/docs/troubleshooting#web), with the start clean-up
+  of unrecorded downloads).
+
 <Info>
 
 Use `WebStorageMode.streaming` when shipping `.litertlm` web models — the

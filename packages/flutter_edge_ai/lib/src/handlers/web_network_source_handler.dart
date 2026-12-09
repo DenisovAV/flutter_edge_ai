@@ -91,11 +91,7 @@ class WebNetworkSourceHandler implements SourceHandler {
 
     WebLockHold? hold;
     try {
-      // Where the bytes go (B124). An installed record of the name that
-      // stored its bytes elsewhere frees them first. The order of these two
-      // steps matters: [clearReplacedWebBytes] reads the record, which
-      // [clearReplacedWebOpfsFile] may delete, and leaves an OPFS file under
-      // the name to it.
+      // Where the bytes go (B124).
       final location = switch (downloadService) {
         final WebDownloadService web => web.locationOf(source.url, filename),
         final other => throw StateError(
@@ -106,6 +102,11 @@ class WebNetworkSourceHandler implements SourceHandler {
       // Held until the record is written, so no uninstall, replacement or
       // sweep, in this tab or another, deletes the bytes meanwhile (PR W).
       hold = await holdStoreLocation(location, filename);
+      // An installed record of the name that stored its bytes elsewhere
+      // frees them first. The order of these two steps matters:
+      // [clearReplacedWebBytes] reads the record, which
+      // [clearReplacedWebOpfsFile] may delete, and leaves an OPFS file under
+      // the name to it.
       await clearReplacedWebBytes(filename, location, cancelToken: cancelToken);
       // A streaming download keeps an OPFS file already under this name:
       // one another source wrote, or a failed download left, goes first.

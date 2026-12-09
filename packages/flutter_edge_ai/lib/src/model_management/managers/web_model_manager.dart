@@ -17,8 +17,6 @@ import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart';
 import 'package:flutter_edge_ai/src/model_management/restored_filename.dart';
 import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
-import 'package:flutter_edge_ai/src/lifecycle/web_locks.dart'
-    show webLocksAvailable;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show activeModelsOf;
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
@@ -89,21 +87,6 @@ class WebModelManager extends ModelFileManager
         );
         edgeAiLog('WebModelManager: $kind restore failed at\n$st');
       }
-    }
-    // PR W: without Web Locks another tab's steps and installs cannot be
-    // seen, so the app has to stay in one tab, and the start clean-up is
-    // off (Sasha 2026-12-09).
-    if (!webLocksAvailable &&
-        ServiceRegistry.instance.webStorageMode != WebStorageMode.none) {
-      warnInRelease(
-        'This browser has no Web Locks (navigator.locks): keep the app open '
-        'in one tab, or two tabs can delete or lose each other\'s models.',
-      );
-    }
-    try {
-      await sweepWebStoredBytes();
-    } catch (e) {
-      warnInRelease('Web install storage: the start clean-up failed: $e');
     }
     edgeAiLog('WebModelManager initialized');
   }

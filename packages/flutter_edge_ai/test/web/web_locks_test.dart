@@ -1,18 +1,19 @@
-// Web install storage across tabs (PR W): every lane step of every tab of
-// the origin runs under one Web Lock and starts from the stored
-// preferences; an install holds a Web Lock on where it stores bytes until
-// its record is written, so no uninstall, replacement or start clean-up, in
-// this tab or another, deletes them; the clean-up deletes core's cache
-// entries nothing keeps; and a browser without Web Locks keeps main's
-// behaviour.
+// Web install storage and other tabs (PR W): an install holds a Web Lock on
+// where it stores bytes until its record is written, so no uninstall,
+// replacement, start clean-up or cache eviction, in this tab or another,
+// deletes them; the start clean-up deletes core's cache entries nothing
+// keeps; and a page without Web Locks is told to keep to one tab.
+//
+// Records are not kept consistent across tabs: localStorage reaches another
+// tab late (measured, see web_locks.dart), so installs and uninstalls are
+// one tab's at a time. These tests are about bytes.
 //
 // The second tab is a same-origin iframe: it shares this page's
 // localStorage, Cache API, OPFS and Web Locks, and holds locks as a client
 // of its own, as another tab does. The suite runs the real web
 // SharedPreferences plugin over localStorage (as
-// install_state_store_web_test.dart does), so what the iframe writes is what
-// another tab writes, and evaluates web_page_script_stand_ins.js for the
-// page scripts core calls.
+// install_state_store_web_test.dart does) and evaluates
+// web_page_script_stand_ins.js for the page scripts core calls.
 //
 // tool/test_all.sh runs it under dart2js and dart2wasm; by hand:
 //   flutter test --platform chrome test/web/web_locks_test.dart
@@ -32,8 +33,6 @@ import 'package:flutter_edge_ai/src/infrastructure/web_cache_interop_stub.dart'
     if (dart.library.js_interop) 'package:flutter_edge_ai/src/infrastructure/web_cache_interop.dart'
     show WebModelBody;
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
-import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart'
-    show WebModelManager;
 import 'package:flutter_edge_ai/src/lifecycle/web_locks.dart';
 import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
@@ -61,10 +60,10 @@ extension type _Response._(JSObject _) implements JSObject {
 external void _serve(JSString url, JSUint8Array bytes);
 
 @JS('__locksTest.stall')
-external void _stall(JSString url);
+external void _stallJs(JSString url);
 
 @JS('__locksTest.unstall')
-external void _unstall(JSString url);
+external void _unstallJs(JSString url);
 
 @JS('__locksTest.cacheHas')
 external JSPromise<JSBoolean> _cacheHasJs(JSString key);
@@ -79,19 +78,16 @@ external JSPromise<JSAny?> _opfsWriteJs(JSString name);
 external JSPromise<JSBoolean> _opfsHasJs(JSString name);
 
 @JS('__locksTest.tabHold')
-external JSPromise<JSAny?> _tabHold(JSString name, JSString mode);
+external JSPromise<JSAny?> _tabHoldJs(JSString name, JSString mode);
 
 @JS('__locksTest.tabRelease')
-external void _tabRelease(JSString name);
-
-@JS('__locksTest.tabSet')
-external void _tabSetJs(JSString key, JSString value);
-
-/// The other tab stores [value] under the preference [key].
-void _tabSet(String key, String value) => _tabSetJs(key.toJS, value.toJS);
+external void _tabReleaseJs(JSString name);
 
 @JS('__locksTest.failNextCachePut')
 external void _failNextCachePut();
+
+@JS('__locksTest.failNextCachesOpen')
+external void _failNextCachesOpen();
 
 @JS('__locksTest.hideLocks')
 external void _hideLocks();
@@ -104,6 +100,8 @@ external JSPromise<JSAny?> _reset(JSString cache, JSString mark);
 
 const _helpers = r'''
 const served = new Map();
+const stalled = new Map();
+const unstallers = new Map();
 const realFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
   const url = typeof input === 'string' ? input : input.url;
@@ -115,8 +113,6 @@ window.fetch = (input, init) => {
   const gate = stalled.get(url);
   return gate ? gate.then(respond) : Promise.resolve(respond());
 };
-const stalled = new Map();
-const unstallers = new Map();
 let frame = null;
 const tab = () => {
   if (!frame) {
@@ -158,14 +154,20 @@ window.__locksTest = {
     });
   },
   tabRelease(name) { const r = holds.get(name); if (r) { holds.delete(name); r(); } },
-  // The other tab writes a stored preference (the plugin's prefix).
-  tabSet(key, value) { tab().localStorage.setItem('flutter.' + key, value); },
   // The next Cache.put rejects as a full quota does.
   failNextCachePut() {
     const real = Cache.prototype.put;
     Cache.prototype.put = function () {
       Cache.prototype.put = real;
       return Promise.reject(new DOMException('quota', 'QuotaExceededError'));
+    };
+  },
+  // The next caches.open rejects.
+  failNextCachesOpen() {
+    const real = CacheStorage.prototype.open;
+    CacheStorage.prototype.open = function () {
+      CacheStorage.prototype.open = real;
+      return Promise.reject(new DOMException('refused', 'SecurityError'));
     };
   },
   hideLocks() {
@@ -175,7 +177,7 @@ window.__locksTest = {
   async reset(cache, mark) {
     const c = await caches.open(cache);
     for (const request of await c.keys()) {
-      if (request.url.includes(mark)) await c.delete(request);
+      if (decodeURIComponent(request.url).includes(mark)) await c.delete(request);
     }
     const dir = await navigator.storage.getDirectory();
     for await (const name of dir.keys()) {
@@ -193,24 +195,90 @@ String _url(List<int> bytes) {
   return url;
 }
 
+/// Whether the cache has [key], stored as the handlers store it.
 Future<bool> _cached(String key) async =>
     (await _cacheHasJs(UrlUtils.normalizeUrl(key).toJS).toDart).toDart;
+
+/// Puts an entry under [key], as the handlers store it.
+Future<void> _put(String key) =>
+    _cachePutJs(UrlUtils.normalizeUrl(key).toJS).toDart;
 
 Future<bool> _inOpfs(String name) async =>
     (await _opfsHasJs(name.toJS).toDart).toDart;
 
-/// The other tab's lock on where an install stores [location].
-String _storeLock(WebLocation location) => switch (location) {
-  WebCacheLocation(:final key) => 'fea_store:cache:${Uri.base.resolve(key)}',
-  WebOpfsLocation(:final name) => 'fea_store:opfs:$name',
-  WebNoLocation() => throw ArgumentError('no lock'),
-};
+Future<void> _tabHold(String name, String mode) =>
+    _tabHoldJs(name.toJS, mode.toJS).toDart;
+
+void _tabRelease(String name) => _tabReleaseJs(name.toJS);
+
+String _cacheLock(String key) =>
+    webStoreLockName(WebCacheLocation(_cacheName, key));
 
 Future<void> _installLlm(String url, String filename) =>
     FlutterEdgeAi.installModel(
       modelType: ModelType.gemma4,
       fileType: ModelFileType.litertlm,
     ).fromNetwork(url, filename: filename).install();
+
+/// A stored record of [id] from [url], as [fields] change it; [indexed]
+/// false leaves it out of the record index.
+Future<void> _storeRecord(
+  String id,
+  String url, {
+  Map<String, Object?> fields = const {},
+  bool indexed = true,
+}) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString(
+    'model_$id',
+    jsonEncode({
+      'id': id,
+      'source': {'type': 'network', 'url': url},
+      'installedAt': DateTime.utc(2026, 12, 9).toIso8601String(),
+      'sizeBytes': -1,
+      'type': 'ModelType.inference',
+      'hasLoraWeights': false,
+      ...fields,
+    }),
+  );
+  if (indexed) {
+    final index = prefs.getString('model_index');
+    await prefs.setString(
+      'model_index',
+      jsonEncode([
+        ...(index == null ? const [] : jsonDecode(index) as List),
+        id,
+      ]),
+    );
+  }
+}
+
+/// [body] with release warnings collected.
+Future<List<String>> _warningsOf(Future<void> Function() body) async {
+  final warnings = <String>[];
+  await runZoned(
+    body,
+    zoneSpecification: ZoneSpecification(
+      print: (self, parent, zone, line) {
+        if (line.startsWith('[flutter_edge_ai] WARNING:')) warnings.add(line);
+        parent.print(zone, line);
+      },
+    ),
+  );
+  return warnings;
+}
+
+/// Whether the lock [name] becomes taken within a second (an install
+/// holding it).
+Future<bool> _becomesHeld(String name) async {
+  for (var i = 0; i < 50; i++) {
+    final probe = await tryAcquireWebLock(name, what: 'the test');
+    if (probe == null) return true;
+    await probe.release();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+  return false;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -242,73 +310,103 @@ void main() {
     SharedPreferences.resetStatic();
   });
 
-  group('the lane across tabs', () {
-    test('a step waits while another tab runs one', () async {
-      await start(WebStorageMode.cacheApi);
-      await _tabHold('fea_lane'.toJS, 'exclusive'.toJS).toDart;
-      var ran = false;
-      final step = ServiceRegistry.instance.lifecycleLane.run(
-        () async => ran = true,
+  group('lock names', () {
+    test('are fixed: two releases in two tabs must agree on them', () {
+      expect(
+        webStoreLockName(WebOpfsLocation('m.litertlm')),
+        'fea_store:opfs:m.litertlm',
       );
-
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect(ran, isFalse, reason: 'the other tab holds the lane');
-      _tabRelease('fea_lane'.toJS);
-      await step;
-      expect(ran, isTrue);
+      expect(
+        webStoreLockName(
+          WebCacheLocation(_cacheName, 'https://models.test/m.litertlm?x=1'),
+        ),
+        'fea_store:cache:https://models.test/m.litertlm',
+      );
+      expect(
+        webStoreLockName(WebCacheLocation(_cacheName, 'assets/m.litertlm')),
+        'fea_store:cache:${Uri.base.resolve('assets/m.litertlm')}',
+      );
+      expect(
+        () => webStoreLockName(const WebNoLocation()),
+        throwsArgumentError,
+      );
     });
 
-    test('a step reads what another tab stored', () async {
-      await start(WebStorageMode.cacheApi);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('${_mark}_probe'), isNull, reason: 'the premise');
-      _tabSet('${_mark}_probe', jsonEncode('from the other tab'));
-
-      final seen = await ServiceRegistry.instance.lifecycleLane.run(
-        () async =>
-            (await SharedPreferences.getInstance()).getString('${_mark}_probe'),
-      );
-
-      expect(seen, 'from the other tab');
-    });
-
-    test(
-      'an install keeps the record another tab installed meanwhile',
-      () async {
-        await start(WebStorageMode.cacheApi);
-        // Both tabs read the stored records at start, before either install.
-        await SharedPreferences.getInstance();
-        const other = '${_mark}_other.litertlm';
-        _tabSet(
-          'model_$other',
-          jsonEncode(
-            jsonEncode({
-              'id': other,
-              'source': {'type': 'network', 'url': 'https://models.test/o'},
-              'installedAt': DateTime.utc(2026, 12, 9).toIso8601String(),
-              'sizeBytes': -1,
-              'type': 'ModelType.inference',
-              'hasLoraWeights': false,
-              'location': 'none',
-            }),
+    test('a refused request names the lock and what it was for', () async {
+      // Web Locks refuse names starting with '-'.
+      await expectLater(
+        tryAcquireWebLock('-bad', what: 'the test'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('-bad'), contains('the test')),
           ),
-        );
-        _tabSet('model_index', jsonEncode(jsonEncode([other])));
+        ),
+      );
+    });
 
-        const name = '${_mark}_mine.litertlm';
-        await _installLlm(_url([1, 2]), name);
+    test('a released lock is free at once', () async {
+      final hold = await acquireWebLock('${_mark}_release', what: 'the test');
+      await hold.release();
 
-        final ids = [
-          for (final r
-              in await ServiceRegistry.instance.modelRepository.listInstalled())
-            r.id,
-        ];
-        expect(ids, containsAll([name, other]));
-      },
-    );
+      final again = await tryAcquireWebLock('${_mark}_release', what: 'test');
+      expect(again, isNotNull);
+      await again!.release();
+    });
   });
 
   group('bytes an install stores now', () {
+    test(
+      'an install holds where it stores until its record is written',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        final url = _url([21, 22]);
+        _stallJs(url.toJS);
+        final install = _installLlm(url, '${_mark}_storing.litertlm');
+
+        final held = await _becomesHeld(_cacheLock(url));
+        _unstallJs(url.toJS);
+        await install;
+
+        expect(held, isTrue, reason: 'held while the download runs');
+        final after = await tryAcquireWebLock(_cacheLock(url), what: 'test');
+        expect(after, isNotNull, reason: 'released once recorded');
+        await after!.release();
+      },
+    );
+
+    test('a bundled install holds its entry too', () async {
+      await start(WebStorageMode.cacheApi);
+      const name = '${_mark}_bundled.litertlm';
+      _serve('/$name'.toJS, Uint8List.fromList([1, 2]).toJS);
+      _stallJs('/$name'.toJS);
+      final install = FlutterEdgeAi.installModel(
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      ).fromBundled(name).install();
+
+      final held = await _becomesHeld(_cacheLock(name));
+      _unstallJs('/$name'.toJS);
+      await install;
+
+      expect(held, isTrue);
+    });
+
+    test('two installs of one URL share its entry\'s lock', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([23, 24]);
+      await _tabHold(_cacheLock(url), 'shared');
+      addTearDown(() => _tabRelease(_cacheLock(url)));
+
+      // The other tab stores the same URL: this install does not wait.
+      await _installLlm(
+        url,
+        '${_mark}_shared.litertlm',
+      ).timeout(const Duration(seconds: 10));
+      expect(await _cached(url), isTrue);
+    });
+
     test(
       'another tab storing a cache entry keeps it from an uninstall',
       () async {
@@ -316,11 +414,8 @@ void main() {
         final url = _url([3, 4]);
         const name = '${_mark}_held.litertlm';
         await _installLlm(url, name);
-        final lock = _storeLock(
-          WebCacheLocation(_cacheName, UrlUtils.normalizeUrl(url)),
-        );
-        await _tabHold(lock.toJS, 'shared'.toJS).toDart;
-        addTearDown(() => _tabRelease(lock.toJS));
+        await _tabHold(_cacheLock(url), 'shared');
+        addTearDown(() => _tabRelease(_cacheLock(url)));
 
         await FlutterEdgeAi.uninstallModel(name);
 
@@ -334,18 +429,15 @@ void main() {
       final older = _url([5, 6]);
       const name = '${_mark}_replaced.litertlm';
       await _installLlm(older, name);
-      final lock = _storeLock(
-        WebCacheLocation(_cacheName, UrlUtils.normalizeUrl(older)),
-      );
-      await _tabHold(lock.toJS, 'shared'.toJS).toDart;
-      addTearDown(() => _tabRelease(lock.toJS));
+      await _tabHold(_cacheLock(older), 'shared');
+      addTearDown(() => _tabRelease(_cacheLock(older)));
 
       await _installLlm(_url([7, 8]), name);
 
       expect(await _cached(older), isTrue);
     });
 
-    test('this tab\'s own install in flight keeps the replaced entry '
+    test('this tab\'s own install in flight keeps a replaced entry '
         '(#971\'s race)', () async {
       await start(WebStorageMode.cacheApi);
       final shared = _url([9, 10]);
@@ -354,10 +446,11 @@ void main() {
       // An install of another name from the same URL has stored the entry
       // and not yet written its record: it holds the entry's lock.
       final hold = await acquireWebLock(
-        _storeLock(WebCacheLocation(_cacheName, UrlUtils.normalizeUrl(shared))),
+        _cacheLock(shared),
+        what: 'the test',
         shared: true,
       );
-      addTearDown(() => hold?.release());
+      addTearDown(hold.release);
 
       await _installLlm(_url([11, 12]), name);
 
@@ -365,44 +458,13 @@ void main() {
     });
 
     test(
-      'an install holds where it stores until its record is written',
-      () async {
-        await start(WebStorageMode.cacheApi);
-        final url = _url([21, 22]);
-        _stall(url.toJS);
-        final lock = _storeLock(
-          WebCacheLocation(_cacheName, UrlUtils.normalizeUrl(url)),
-        );
-        final install = _installLlm(url, '${_mark}_storing.litertlm');
-
-        var held = false;
-        for (var i = 0; i < 50 && !held; i++) {
-          final probe = await acquireWebLock(lock, ifAvailable: true);
-          if (probe == null) {
-            held = true;
-          } else {
-            await probe.release();
-            await Future<void>.delayed(const Duration(milliseconds: 20));
-          }
-        }
-        expect(held, isTrue, reason: 'held while the download runs');
-        _unstall(url.toJS);
-        await install;
-
-        final after = await acquireWebLock(lock, ifAvailable: true);
-        expect(after, isNotNull, reason: 'released once recorded');
-        await after!.release();
-      },
-    );
-
-    test(
-      'another tab writing the OPFS file refuses this install of it',
+      'another tab writing an OPFS file refuses this install of it',
       () async {
         await start(WebStorageMode.streaming);
         const name = '${_mark}_contended.litertlm';
-        final lock = _storeLock(WebOpfsLocation(name));
-        await _tabHold(lock.toJS, 'exclusive'.toJS).toDart;
-        addTearDown(() => _tabRelease(lock.toJS));
+        final lock = webStoreLockName(WebOpfsLocation(name));
+        await _tabHold(lock, 'exclusive');
+        addTearDown(() => _tabRelease(lock));
 
         await expectLater(
           _installLlm(_url([13, 14]), name),
@@ -411,83 +473,143 @@ void main() {
         expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
       },
     );
+
+    test(
+      'an uninstall that keeps an OPFS file another tab writes says so',
+      () async {
+        await start(WebStorageMode.streaming);
+        const name = '${_mark}_opfs_kept.litertlm';
+        await _installLlm(_url([15, 16]), name);
+        final lock = webStoreLockName(WebOpfsLocation(name));
+        await _tabHold(lock, 'exclusive');
+        addTearDown(() => _tabRelease(lock));
+
+        final warnings = await _warningsOf(
+          () => FlutterEdgeAi.uninstallModel(name),
+        );
+
+        expect(await _inOpfs(name), isTrue);
+        expect(warnings, hasLength(1));
+      },
+    );
   });
 
   group('the start clean-up', () {
-    test('deletes an entry nothing keeps, and only that', () async {
+    test('runs at initialize, and deletes an entry nothing keeps, and only '
+        'that', () async {
       await start(WebStorageMode.cacheApi);
-      final recorded = _url([15, 16]);
+      final recorded = _url([17, 18]);
       await _installLlm(recorded, '${_mark}_recorded.litertlm');
       final stray = 'https://models.test/${_mark}_stray.litertlm';
-      await _cachePutJs(stray.toJS).toDart;
+      await _put(stray);
       await _opfsWriteJs('${_mark}_root_file'.toJS).toDart;
 
-      await sweepWebStoredBytes();
+      await FlutterEdgeAi.initialize(webStorageMode: WebStorageMode.cacheApi);
 
       expect(await _cached(stray), isFalse);
       expect(await _cached(recorded), isTrue);
       expect(await _inOpfs('${_mark}_root_file'), isTrue);
     });
 
-    for (final (spelling, url) in [
-      ('a default port', 'https://models.test:443/${_mark}_port.litertlm'),
-      ('an upper-case host', 'https://Models.TEST/${_mark}_case.litertlm'),
-      ('a host outside ASCII', 'https://modèles.test/${_mark}_idn.litertlm'),
-      ('a dot segment', 'https://models.test/a/../${_mark}_dots.litertlm'),
-    ]) {
-      test('keeps the entry of a URL with $spelling', () async {
-        await start(WebStorageMode.cacheApi);
-        _serve(url.toJS, Uint8List.fromList([25, 26]).toJS);
-        await _installLlm(url, '${_mark}_spelled.litertlm');
+    test('keeps an asset\'s and a bundled file\'s entries, whatever their '
+        'names', () async {
+      await start(WebStorageMode.cacheApi);
+      const path = 'models/${_mark}_[a]|b.litertlm';
+      final asset = ModelSource.asset(path) as AssetSource;
+      await _put(asset.normalizedPath);
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      ).fromAsset(path).install();
+      const bundled = '${_mark}_b|c.litertlm';
+      await _put(bundled);
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      ).fromBundled(bundled).install();
 
-        await sweepWebStoredBytes();
+      await sweepWebStoredBytes();
 
-        expect(
-          await ServiceRegistry.instance.modelRepository.isInstalled(
-            '${_mark}_spelled.litertlm',
-          ),
-          isTrue,
-        );
-        expect(await _cached(url), isTrue);
-      });
-    }
+      expect(await _cached(asset.normalizedPath), isTrue);
+      expect(await _cached(bundled), isTrue);
+    });
 
     test('keeps the entry of a record without a location (2.8\'s)', () async {
       await start(WebStorageMode.cacheApi);
-      final url = _url([17, 18]);
-      const name = '${_mark}_28.litertlm';
-      await _installLlm(url, name);
-      final prefs = await SharedPreferences.getInstance();
-      final json =
-          jsonDecode(prefs.getString('model_$name')!) as Map<String, dynamic>;
-      await prefs.setString(
-        'model_$name',
-        jsonEncode(json..remove('location')),
-      );
+      final url = _url([19, 20]);
+      await _put(url);
+      await _storeRecord('${_mark}_28.litertlm', url);
 
       await sweepWebStoredBytes();
 
       expect(await _cached(url), isTrue);
     });
 
-    test('keeps an entry a later release\'s record names', () async {
+    test('keeps the entry of a record the index lost', () async {
       await start(WebStorageMode.cacheApi);
-      final url = 'https://models.test/${_mark}_later.litertlm';
-      await _cachePutJs(url.toJS).toDart;
-      final prefs = await SharedPreferences.getInstance();
-      const foreign = '${_mark}_later.litertlm';
-      await prefs.setString(
-        'model_$foreign',
-        jsonEncode({
-          'id': foreign,
-          'source': {'type': 'network', 'url': url},
-          'installedAt': DateTime.utc(2026, 12, 9).toIso8601String(),
-          'sizeBytes': -1,
-          'type': 'ModelType.later',
-          'hasLoraWeights': false,
-        }),
+      final url = _url([25, 26]);
+      await _put(url);
+      await _storeRecord('${_mark}_unindexed.litertlm', url, indexed: false);
+
+      await sweepWebStoredBytes();
+
+      expect(await _cached(url), isTrue);
+    });
+
+    for (final byLocation in [false, true]) {
+      test(
+        'keeps an entry a later release\'s record names '
+        '${byLocation ? 'by its location alone' : 'by its source'}',
+        () async {
+          await start(WebStorageMode.cacheApi);
+          final url = 'https://models.test/${_mark}_later.litertlm?v=2';
+          await _put(url);
+          await _storeRecord(
+            '${_mark}_later.litertlm',
+            byLocation ? 'https://models.test/other' : url,
+            fields: {
+              'type': 'ModelType.later',
+              if (byLocation)
+                'location': WebCacheLocation(
+                  _cacheName,
+                  UrlUtils.normalizeUrl(url),
+                ).encode(),
+            },
+          );
+
+          await sweepWebStoredBytes();
+
+          expect(await _cached(url), isTrue);
+        },
       );
-      await prefs.setString('model_index', jsonEncode([foreign]));
+    }
+
+    test('keeps everything while a record\'s location cannot be read, and '
+        'says which', () async {
+      await start(WebStorageMode.cacheApi);
+      final stray = 'https://models.test/${_mark}_stray_unread.litertlm';
+      await _put(stray);
+      await _storeRecord(
+        '${_mark}_unread.litertlm',
+        'https://models.test/x',
+        fields: {'location': 'idb:later'},
+      );
+
+      final warnings = await _warningsOf(sweepWebStoredBytes);
+
+      expect(await _cached(stray), isTrue);
+      expect(warnings.single, contains('${_mark}_unread.litertlm'));
+    });
+
+    test('keeps an entry an active model reads', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([27, 28]);
+      const name = '${_mark}_active.litertlm';
+      await _installLlm(url, name);
+      // The active model's record is gone; its bytes are not.
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('model_$name');
+      await prefs.setString('model_index', jsonEncode(<String>[]));
 
       await sweepWebStoredBytes();
 
@@ -497,20 +619,80 @@ void main() {
     test('keeps an entry another tab is storing', () async {
       await start(WebStorageMode.cacheApi);
       final stray = 'https://models.test/${_mark}_storing.litertlm';
-      await _cachePutJs(stray.toJS).toDart;
-      final lock = _storeLock(WebCacheLocation(_cacheName, stray));
-      await _tabHold(lock.toJS, 'shared'.toJS).toDart;
-      addTearDown(() => _tabRelease(lock.toJS));
+      await _put(stray);
+      await _tabHold(_cacheLock(stray), 'shared');
+      addTearDown(() => _tabRelease(_cacheLock(stray)));
 
       await sweepWebStoredBytes();
 
       expect(await _cached(stray), isTrue);
     });
 
+    test('keeps a fresh entry (a tab of an older release may be storing '
+        'it), and deletes an old one with its metadata', () async {
+      await start(WebStorageMode.cacheApi);
+      final cache =
+          (ServiceRegistry.instance.downloadService as WebDownloadService)
+              .cacheService;
+      final fresh = 'https://models.test/${_mark}_fresh.litertlm';
+      // Cached for a URL with a query: its metadata is stored under that
+      // URL, not under the entry's key.
+      final old = 'https://models.test/${_mark}_old.litertlm?v=1';
+      for (final url in [fresh, old]) {
+        await cache.cacheModel(url, WebModelBody.ofBytes(Uint8List(1)));
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final oldKey = 'web_cache_${old.hashCode.abs()}';
+      final meta = jsonDecode(prefs.getString(oldKey)!) as Map;
+      await prefs.setString(
+        oldKey,
+        jsonEncode({
+          ...meta,
+          'timestamp': DateTime.now()
+              .subtract(const Duration(hours: 2))
+              .toIso8601String(),
+        }),
+      );
+
+      await sweepWebStoredBytes();
+
+      expect(await _cached(fresh), isTrue);
+      expect(await _cached(old), isFalse);
+      expect(prefs.getString(oldKey), isNull, reason: 'its metadata too');
+    });
+
+    test('waits for this tab\'s running step', () async {
+      await start(WebStorageMode.cacheApi);
+      final stray = 'https://models.test/${_mark}_after_step.litertlm';
+      await _put(stray);
+      final step = Completer<void>();
+      final running = ServiceRegistry.instance.lifecycleLane.run(
+        () => step.future,
+      );
+      var swept = false;
+      final sweep = sweepWebStoredBytes().then((_) => swept = true);
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(swept, isFalse);
+      step.complete();
+      await running;
+      await sweep;
+      expect(await _cached(stray), isFalse);
+    });
+
+    test('a cache that cannot be listed is said in release builds', () async {
+      await start(WebStorageMode.cacheApi);
+
+      _failNextCachesOpen();
+      final warnings = await _warningsOf(startWebStoredBytes);
+
+      expect(warnings.single, contains('clean-up'));
+    });
+
     test('deletes nothing on a page that stores nothing', () async {
       await start(WebStorageMode.none);
       final stray = 'https://models.test/${_mark}_none.litertlm';
-      await _cachePutJs(stray.toJS).toDart;
+      await _put(stray);
 
       await sweepWebStoredBytes();
 
@@ -522,10 +704,10 @@ void main() {
     test('on a full quota keeps an old entry a record names, and deletes an '
         'old one nothing keeps', () async {
       await start(WebStorageMode.cacheApi);
-      final recorded = _url([23, 24]);
+      final recorded = _url([29, 30]);
       await _installLlm(recorded, '${_mark}_old_recorded.litertlm');
       final stray = 'https://models.test/${_mark}_old_stray.litertlm';
-      await _cachePutJs(stray.toJS).toDart;
+      await _put(stray);
       // Both entries' metadata says they are 40 days old.
       final prefs = await SharedPreferences.getInstance();
       final old = DateTime.now().subtract(const Duration(days: 40));
@@ -554,74 +736,59 @@ void main() {
       expect(await _cached(stray), isFalse);
     });
 
-    test('keeps an entry a record names', () async {
-      await start(WebStorageMode.cacheApi);
-      final url = _url([19, 20]);
-      await _installLlm(url, '${_mark}_evict_kept.litertlm');
-      var deleted = false;
+    test(
+      'keeps everything while a record\'s location cannot be read',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        await _storeRecord(
+          '${_mark}_unread_evict.litertlm',
+          'https://models.test/x',
+          fields: {'location': 'idb:later'},
+        );
+        var deleted = false;
 
-      final ran = await deleteCacheEntryUnlessKept(
-        UrlUtils.normalizeUrl(url),
-        () async => deleted = true,
-      );
+        final ran = await deleteCacheEntryUnlessKept(
+          'https://models.test/${_mark}_evict_stray.litertlm',
+          () async => deleted = true,
+        );
 
-      expect((ran, deleted), (false, false));
-    });
-
-    test('deletes an entry nothing keeps', () async {
-      await start(WebStorageMode.cacheApi);
-      var deleted = false;
-
-      final ran = await deleteCacheEntryUnlessKept(
-        'https://models.test/${_mark}_evict_stray.litertlm',
-        () async => deleted = true,
-      );
-
-      expect((ran, deleted), (true, true));
-    });
+        expect((ran, deleted), (false, false));
+      },
+    );
   });
 
-  group('a browser without Web Locks', () {
-    test('is told, once at start, to keep the app in one tab', () async {
-      await start(WebStorageMode.cacheApi);
-      _hideLocks();
-      addTearDown(_showLocksAgain);
-      final warnings = <String>[];
-      final manager =
-          FlutterEdgeAiPlugin.instance.modelManager as WebModelManager;
+  group('a page without Web Locks', () {
+    test(
+      'is told at start to keep to one tab, and the clean-up is off',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        _hideLocks();
+        addTearDown(_showLocksAgain);
+        expect(webLocksAvailable, isFalse);
+        final stray = 'https://models.test/${_mark}_no_locks.litertlm';
+        await _put(stray);
 
-      manager.forgetInitialization();
-      await runZoned(
-        manager.ensureInitialized,
-        zoneSpecification: ZoneSpecification(
-          print: (self, parent, zone, line) {
-            if (line.startsWith('[flutter_edge_ai] WARNING:')) {
-              warnings.add(line);
-            }
-            parent.print(zone, line);
-          },
-        ),
-      );
+        final warnings = await _warningsOf(startWebStoredBytes);
 
-      expect(warnings, hasLength(1));
-    });
+        expect(warnings.single, contains('one tab at a time'));
+        expect(await _cached(stray), isTrue);
+      },
+    );
 
-    test('runs steps, and the start clean-up deletes nothing', () async {
-      await start(WebStorageMode.cacheApi);
-      _hideLocks();
-      addTearDown(_showLocksAgain);
-      expect(webLocksAvailable, isFalse);
-      final stray = 'https://models.test/${_mark}_no_locks.litertlm';
-      await _cachePutJs(stray.toJS).toDart;
+    test(
+      'installs and uninstalls as before: an OPFS install is not refused',
+      () async {
+        await start(WebStorageMode.streaming);
+        _hideLocks();
+        addTearDown(_showLocksAgain);
+        const name = '${_mark}_no_locks.litertlm';
 
-      final ran = await ServiceRegistry.instance.lifecycleLane.run(
-        () async => true,
-      );
-      await sweepWebStoredBytes();
-
-      expect(ran, isTrue);
-      expect(await _cached(stray), isTrue);
-    });
+        await _installLlm(_url([31, 32]), name);
+        expect(await _inOpfs(name), isTrue);
+        await FlutterEdgeAi.uninstallModel(name);
+        expect(await _inOpfs(name), isFalse);
+      },
+    );
   });
 }
 

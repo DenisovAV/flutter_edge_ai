@@ -1,9 +1,6 @@
 import 'dart:async';
 
 import 'zone_safe_tail.dart';
-import 'package:flutter_edge_ai/src/lifecycle/web_locks_stub.dart'
-    if (dart.library.js_interop) 'package:flutter_edge_ai/src/lifecycle/web_locks.dart'
-    show acrossTabs;
 
 /// Runs the steps that change what is installed or active one at a time:
 /// the lane of one `ServiceRegistry`, a FIFO in this isolate. The order holds
@@ -65,10 +62,8 @@ final class LifecycleLane {
     return previous
         .then((_) {
           if (_retired) throw _retiredError();
-          // On the web, the step also holds the lane's Web Lock, so the
-          // steps of every tab of the origin run one at a time (PR W).
           return runZoned(
-            () => acrossTabs(() => Future<T>.sync(step)),
+            () => Future<T>.sync(step),
             zoneValues: {_stepZone: ended},
           );
         })

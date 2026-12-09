@@ -21,7 +21,9 @@
 ///
 /// Reads come from this engine's view: the SharedPreferences implementation
 /// reads its in-memory cache, so a write by another tab or engine shows only
-/// after a reload. Cross-tab consistency (a reload under a lock) is PR W's.
+/// after a reload. A reload under a Web Lock would not make it consistent on
+/// the web: localStorage reaches another tab's renderer late (measured, see
+/// `web_locks.dart`), so the web keeps installs to one tab at a time.
 ///
 /// Keys passed in are relative to the namespace.
 library;

@@ -1,17 +1,19 @@
 /// Web Locks (`navigator.locks`) for install storage on the web (PR W): the
-/// lane's lock across tabs ([acrossTabs]) and the locks named by where an
-/// install stores bytes ([acquireWebLock]). The browser releases the locks
-/// of a tab that closes, so none outlives its holder.
+/// locks an install holds on where it stores bytes, and the probes that
+/// keep a delete away from them. The browser releases the locks of a tab
+/// that closes, so none outlives its holder.
+///
+/// They order code, not storage: localStorage reaches another tab's renderer
+/// asynchronously, so a Web Lock does not make two tabs' records consistent
+/// (measured in Chrome 158: two tabs incrementing one localStorage counter
+/// 500 times each under one exclusive lock ended at 815 to 989, one tab
+/// alone at 1000). The records stay one tab's at a time; these locks keep
+/// bytes safe, which they guard without reading localStorage.
 library;
 
 import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
-
-import 'package:shared_preferences/shared_preferences.dart';
-
-/// The lock every lane step of every tab of the origin takes.
-const laneLockName = 'fea_lane';
 
 @JS('navigator.locks')
 external _LockManager? get _locks;
@@ -24,8 +26,8 @@ extension type _LockManager._(JSObject _) implements JSObject {
   );
 }
 
-/// Whether the page has `navigator.locks` (Chrome 69, Firefox 96,
-/// Safari 15.4 and later).
+/// Whether the page has `navigator.locks`: Chrome 69, Firefox 96 and
+/// Safari 15.4 and later, on a page served over HTTPS (or localhost).
 bool get webLocksAvailable {
   final locks = _locks;
   return locks != null && locks.has('request');
@@ -48,13 +50,27 @@ final class WebLockHold {
   }
 }
 
-/// Requests the Web Lock [name], exclusive unless [shared], and returns
-/// once it is held. With [ifAvailable], returns null at once when another
-/// holder (another tab, or this one: locks are not re-entrant) has it.
-/// Without `navigator.locks` it returns a hold at once ([webLocksAvailable]
-/// tells; core says so once at start). A refused request throws.
-Future<WebLockHold?> acquireWebLock(
+/// Takes the Web Lock [name], exclusive unless [shared], and returns once it
+/// is held. Without `navigator.locks` it returns at once (nothing can be
+/// held then). A refused request throws [StateError] naming [name] and
+/// [what] it was for.
+Future<WebLockHold> acquireWebLock(
   String name, {
+  required String what,
+  bool shared = false,
+}) async => (await _request(name, what: what, shared: shared))!;
+
+/// Takes the Web Lock [name] exclusively if no one holds it, else returns
+/// null at once: another tab, or this one (Web Locks are not re-entrant).
+/// Without `navigator.locks` nothing can tell, and it returns a hold (read
+/// as free). A refused request throws [StateError] naming [name] and
+/// [what].
+Future<WebLockHold?> tryAcquireWebLock(String name, {required String what}) =>
+    _request(name, what: what, ifAvailable: true);
+
+Future<WebLockHold?> _request(
+  String name, {
+  required String what,
   bool shared = false,
   bool ifAvailable = false,
 }) async {
@@ -85,22 +101,13 @@ Future<WebLockHold?> acquireWebLock(
   final ended = requested.then<void>(
     (_) {},
     onError: (Object e) {
-      if (!granted.isCompleted) granted.completeError(e);
+      if (!granted.isCompleted) {
+        granted.completeError(
+          StateError('The Web Lock $name for $what was refused: $e'),
+        );
+      }
     },
   );
   if (!await granted.future) return null;
   return WebLockHold._(released, ended);
-}
-
-/// Runs a lane [step] holding [laneLockName], so the steps of every tab of
-/// the origin run one at a time, after reloading the stored preferences,
-/// which another tab may have written since this one read them.
-Future<T> acrossTabs<T>(Future<T> Function() step) async {
-  final hold = await acquireWebLock(laneLockName);
-  try {
-    await (await SharedPreferences.getInstance()).reload();
-    return await step();
-  } finally {
-    await hold!.release();
-  }
 }

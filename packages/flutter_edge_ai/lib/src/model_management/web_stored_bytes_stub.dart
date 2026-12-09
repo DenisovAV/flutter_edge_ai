@@ -23,3 +23,6 @@ Future<void> clearReplacedWebOpfsFile(
   NetworkSource source, {
   CancelToken? cancelToken,
 }) async {}
+
+/// Native: no browser storage, so nothing to clean up at start.
+Future<void> startWebStoredBytes() async {}

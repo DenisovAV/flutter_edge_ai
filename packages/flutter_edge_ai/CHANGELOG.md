@@ -7,6 +7,7 @@
 - **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
 - **Breaking:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.
 - `InferenceChat` counts the user's text and every image, trims before a turn too, and reports its `contextWindow` (#821).
+- A chat turn refused or stopped right after a trim or restore no longer loses the replayed history.
 - **Breaking:** `addQueryChunk`'s `prefix` flag no longer pins a message; use `systemInstruction`.
 - Web uninstalls delete the model's Cache API entry or OPFS file, not only its record.
 - Web streaming installs of a new source under an installed name download it, not reuse the old file.

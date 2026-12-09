@@ -1134,7 +1134,12 @@ enum TurnEnd {
 /// long for what the context window had left, together with `end`
 /// [TurnEnd.contextLimit]. The engine's context is as it was before the
 /// turn, and [InferenceChat] takes the turn's messages back out of its
-/// history.
+/// history; when the turn was the first after the chat replayed its history
+/// into a new session, the replay went out with it, and the chat replays the
+/// history again at its next call. A history the engine cannot hold
+/// although the chat's count says it fits (a long
+/// `clearHistory(replayHistory:)`, for one) is refused again on every turn,
+/// until [InferenceChat.clearHistory] replays a shorter one.
 final class ContextLimitException implements Exception {
   const ContextLimitException(this.message);
 

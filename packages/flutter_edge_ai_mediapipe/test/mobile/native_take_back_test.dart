@@ -523,4 +523,55 @@ void main() {
     await expectLater(second.recreateNative!(), throwsStateError);
     expect(created, 2);
   });
+
+  // A chat's replay (a trim, clearHistory(replayHistory:)) is staged into the
+  // turn about to run, so a turn taken back took it out of the native session
+  // too; the chat rebuilds its session at the next call, once (#913).
+  test('a chat turn taken back after a restore: the next message reaches a '
+      'session given the restored history', () async {
+    _record([
+      'addQueryChunk',
+      'generateResponseAsync',
+      'stopGeneration',
+      'closeSession',
+    ]);
+    final events = _Events();
+    var created = 0;
+    final chat = InferenceChat(
+      sessionCreator: () async {
+        created++;
+        return MobileInferenceModelSession(
+          modelType: ModelType.gemmaIt,
+          fileType: ModelFileType.task,
+          onClose: () {},
+          recreateNative: () async {},
+        );
+      },
+      maxTokens: 1024,
+      tokenBuffer: 0,
+    );
+    _record(['sizeInTokens'], replies: {'sizeInTokens': 1});
+    await chat.initSession();
+    await chat.clearHistory(
+      replayHistory: const [
+        _q1,
+        Message(text: 'A1', isUser: false),
+      ],
+    );
+    await chat.addQueryChunk(_q2);
+    final text = chat.generateChatResponseAsync().toList();
+    await pumpEventQueue();
+    events.current.error(code: 'ERROR', message: 'decode failed');
+    await expectLater(text, throwsA(anything));
+    expect(created, 2);
+
+    final before = _calls.length;
+    await chat.addQueryChunk(const Message(text: 'Q3', isUser: true));
+    expect(created, 3, reason: 'one rebuild');
+    final sent = _chunks('addQueryChunk', from: before);
+    expect(sent, hasLength(3));
+    expect(sent[0], contains('Q1'));
+    expect(sent[1], contains('A1'));
+    expect(sent[2], contains('Q3'));
+  });
 }

@@ -354,6 +354,35 @@ void main() {
     await chat.close();
   });
 
+  // ONNX stages what a session is given until the next turn sends it, so a
+  // turn refused right after a replay took the replay with it (#913).
+  test('a chat turn refused right after a restore: the next turn sends the '
+      'restored messages', () async {
+    final client = FakeGenAiClient(chunksToEmit: ['ok']);
+    final chat = InferenceChat(
+      sessionCreator: () async => _session(client),
+      maxTokens: 4096,
+      fileType: ModelFileType.onnx,
+    );
+    await chat.initSession();
+    await chat.clearHistory(
+      replayHistory: const [
+        Message(text: 'aaaa', isUser: true),
+        Message(text: 'reply', isUser: false),
+      ],
+    );
+    await chat.addQuery(const Message(text: 'cc', isUser: true));
+    client.generateError = Exception('refused');
+    await expectLater(chat.generateChatResponse(), throwsException);
+    client.generateError = null;
+    await chat.addQuery(const Message(text: 'dd', isUser: true));
+    await chat.generateChatResponse();
+    final sent = client.generateCalls.last.userContent;
+    expect(sent, allOf(contains('aaaa'), contains('reply'), contains('dd')));
+    expect(sent, isNot(contains('cc')));
+    await chat.close();
+  });
+
   group('sizeInTokens / getSessionMetrics', () {
     test('sizeInTokens delegates to client.countTokens', () async {
       final client = FakeGenAiClient();

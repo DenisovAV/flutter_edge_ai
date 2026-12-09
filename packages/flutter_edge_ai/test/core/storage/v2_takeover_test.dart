@@ -551,6 +551,33 @@ void main() {
     await legacy.deleteModel('e.json');
   });
 
+  test('at start, a same-source 2.8 record of another role under a name an '
+      'installation lists stays (another model\'s file)', () async {
+    await restart();
+    await installM();
+    final copy = await legacyRecord(
+      recorded: _bytes.length,
+      onDisk: _bytes.length,
+    );
+    // The same name and source, recorded for an embedder.
+    final prefs = await SharedPreferences.getInstance();
+    final record = jsonDecode(prefs.getString('model_m.task')!) as Map;
+    await prefs.setString(
+      'model_m.task',
+      jsonEncode({...record, 'type': 'ModelType.embedding'}),
+    );
+
+    await restart();
+
+    expect(
+      await SharedPreferencesModelRepository().loadModel('m.task'),
+      isNotNull,
+    );
+    expect(copy.existsSync(), isTrue);
+    // Both, by design here: the strict checker holds the rule elsewhere.
+    await SharedPreferencesModelRepository().deleteModel('m.task');
+  });
+
   test('a 2.8 copy of another role is not taken over (downloaded); the 2.8 '
       'record goes after the publish, as #957\'s forget takes it', () async {
     await restart();

@@ -213,15 +213,16 @@ none requested, the first is what the model's `genai_config.json` declares
 (its decoder's first execution provider: `webgpu`, `cuda` or `dml` → gpu,
 `qnn` → npu, `cpu` → cpu), and a CPU export, which declares none, is tried on
 the GPU first, as a generic `.litertlm` is. Every attempt sets its own
-providers; the config's are never one. On Linux, Windows and iOS, which have
-no GPU provider here, a load with no backend requested therefore prints the
-skipped-gpu warning and runs on the CPU, and with `backendFallback: false` it
-is refused (its one backend, gpu, is not there) unless the config declares
-`cpu`: request `PreferredBackend.cpu` there.
+providers; the config's are never one. With no backend requested, a backend
+this host cannot run (npu anywhere, gpu on Linux, Windows and iOS) is left
+out without a notice, as LiteRT-LM says "requested, but …" only for an
+explicit request: there an unset load runs on the CPU, also with
+`backendFallback: false`. An explicit `gpu` there keeps its warning and falls
+back to the CPU, or is refused with `backendFallback: false`.
 
 | `preferredBackend` | macOS arm64, Android arm64 | Linux, Windows, iOS |
 |---|---|---|
-| unset | the backend the model's `genai_config.json` declares, then WebGPU, then CPU; a CPU export: WebGPU, then CPU | the declared backend if it is the CPU; else CPU, with a warning |
+| unset | the backend the model's `genai_config.json` declares, then WebGPU, then CPU; a CPU export: WebGPU, then CPU | CPU, no warning |
 | `cpu` | CPU | CPU |
 | `gpu` | WebGPU (Metal on macOS, Vulkan on Android), then CPU | CPU, with a warning |
 | `npu` | WebGPU, then CPU, with a warning | CPU, with a warning |

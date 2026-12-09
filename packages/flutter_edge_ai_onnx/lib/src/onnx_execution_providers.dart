@@ -104,8 +104,10 @@ final class OnnxLoadPlan {
 ///   ([onnxGpuProviderOn]), skipped elsewhere.
 /// - `cpu`: cpu only, with the providers cleared.
 /// - Unset: what the model's config [declared] ([onnxDeclaredBackend]), then
-///   gpu, then cpu; a config that declares nothing (a CPU export) gets gpu,
-///   cpu, as a generic `.litertlm` does. Every attempt sets its providers:
+///   gpu, then cpu, keeping only the backends this host runs: nothing was
+///   requested, so nothing is skipped with a notice. A config that declares
+///   nothing (a CPU export) gets gpu, cpu on macOS and Android, as a generic
+///   `.litertlm` does, and cpu elsewhere. Every attempt sets its providers:
 ///   the config's own are never one.
 ///
 /// Without [fallback] only the first backend of that order is tried; a
@@ -125,7 +127,20 @@ OnnxLoadPlan planOnnxLoad(
     ],
     PreferredBackend.gpu => [PreferredBackend.gpu, PreferredBackend.cpu],
     PreferredBackend.cpu => [PreferredBackend.cpu],
-    null => {?declared, PreferredBackend.gpu, PreferredBackend.cpu}.toList(),
+    // Unset asked for nothing, so nothing is skipped with a notice: a
+    // backend this host cannot run (npu anywhere, gpu off macOS and
+    // Android) is left out, as LiteRT-LM says "requested, but" only for an
+    // explicit request.
+    null => [
+      for (final backend in {
+        ?declared,
+        PreferredBackend.gpu,
+        PreferredBackend.cpu,
+      })
+        if (backend == PreferredBackend.cpu ||
+            (backend == PreferredBackend.gpu && gpuHere))
+          backend,
+    ],
   };
   final attempts = <OnnxLoadAttempt>[];
   final skipped = <PreferredBackend, String>{};

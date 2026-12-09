@@ -168,7 +168,9 @@ ONNX Runtime's WebGPU provider on macOS arm64 (Metal) and Android arm64
 requested backend is tried first, then gpu, then cpu; unset, the first is the
 backend the model's `genai_config.json` declares (its decoder's first
 execution provider), and a CPU export, which declares none, is tried on the
-GPU first. Every attempt sets its own providers. The Linux, Windows and iOS builds have no GPU provider this package
+GPU first; a backend the host cannot run is left out of an unset load with
+no notice (so Linux, Windows and iOS run it on the CPU, also with
+`backendFallback: false`). Every attempt sets its own providers. The Linux, Windows and iOS builds have no GPU provider this package
 uses, and no build has an NPU one. A backend that fails, or has no provider
 here, falls back npu → gpu → cpu with a `[flutter_edge_ai] WARNING` line, also
 in release builds (a backend with no provider here is skipped, not a failed

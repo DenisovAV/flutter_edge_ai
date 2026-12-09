@@ -162,7 +162,10 @@ void main() {
         fallback: true,
         declared: PreferredBackend.npu,
       );
-      expect(npuFirst.skipped.keys, [PreferredBackend.npu]);
+      // Unset asked for nothing: what cannot run here is left out, not
+      // skipped with a notice.
+      expect(npuFirst.skipped, isEmpty);
+      expect(npuFirst.backends, [PreferredBackend.gpu, PreferredBackend.cpu]);
       expect(npuFirst.attempts.map((a) => a.backend), [
         PreferredBackend.gpu,
         PreferredBackend.cpu,
@@ -179,10 +182,29 @@ void main() {
       ]);
     });
 
+    test('unset on a host with no GPU provider: what runs here only, '
+        'nothing skipped', () {
+      for (final platform in ['linux', 'windows', 'ios']) {
+        final plan = planOnnxLoad(null, platform: platform, fallback: true);
+        expect(plan.backends, [PreferredBackend.cpu], reason: platform);
+        expect(plan.skipped, isEmpty, reason: platform);
+        final declaredGpu = planOnnxLoad(
+          null,
+          platform: platform,
+          fallback: true,
+          declared: PreferredBackend.gpu,
+        );
+        expect(declaredGpu.backends, [PreferredBackend.cpu], reason: platform);
+        expect(declaredGpu.skipped, isEmpty, reason: platform);
+      }
+    });
+
     test('unset without the fallback: the first of that order only', () {
       final linux = planOnnxLoad(null, platform: 'linux', fallback: false);
-      expect(linux.attempts, isEmpty);
-      expect(linux.skipped.keys, [PreferredBackend.gpu]);
+      expect(linux.attempts.single.backend, PreferredBackend.cpu);
+      expect(linux.skipped, isEmpty);
+      final mac = planOnnxLoad(null, platform: 'macos', fallback: false);
+      expect(mac.attempts.single.backend, PreferredBackend.gpu);
       final declaredCpu = planOnnxLoad(
         null,
         platform: 'linux',
@@ -832,8 +854,8 @@ void main() {
       expect(run.printed, isEmpty);
     });
 
-    test('unset, a config declaring QNN: npu skipped with the notice, then '
-        'WebGPU', () async {
+    test('unset, a config declaring QNN: npu is left out without a notice, '
+        'then WebGPU', () async {
       OnnxEngine.debugPlatform = 'android';
       declare('qnn');
       final clients = _Clients(deviceTypes: {0: 'WebGPU'});
@@ -841,31 +863,35 @@ void main() {
         () => create(OnnxEngine(clientFactory: clients.call), null),
       );
       expect(_model(run).activeBackend, PreferredBackend.gpu);
-      expect(
-        run.printed.single,
-        allOf(
-          contains('npu was requested, but'),
-          contains('trying gpu -> cpu'),
-        ),
-      );
+      expect(run.printed, isEmpty);
     });
 
-    test('unset on Linux: gpu skipped with the notice, then the CPU', () async {
+    test(
+      'unset on Linux: the CPU, no notice (nothing was requested)',
+      () async {
+        OnnxEngine.debugPlatform = 'linux';
+        declare('webgpu');
+        final clients = _Clients();
+        final run = await _capture(
+          () => create(OnnxEngine(clientFactory: clients.call), null),
+        );
+        expect(_model(run).activeBackend, PreferredBackend.cpu);
+        expect(clients.loaded.single.loadedProviders, isEmpty);
+        expect(run.printed, isEmpty);
+      },
+    );
+
+    test('explicit gpu on Linux keeps the notice, then the CPU', () async {
       OnnxEngine.debugPlatform = 'linux';
       final clients = _Clients();
       final run = await _capture(
-        () => create(OnnxEngine(clientFactory: clients.call), null),
-      );
-      expect(_model(run).activeBackend, PreferredBackend.cpu);
-      expect(clients.loaded.single.loadedProviders, isEmpty);
-      expect(
-        run.printed.single,
-        allOf(
-          startsWith('[flutter_edge_ai] WARNING: [OnnxEngine] '),
-          contains('gpu was requested, but'),
-          contains('trying cpu instead'),
+        () => create(
+          OnnxEngine(clientFactory: clients.call),
+          PreferredBackend.gpu,
         ),
       );
+      expect(_model(run).activeBackend, PreferredBackend.cpu);
+      expect(run.printed.single, contains('gpu was requested, but'));
     });
 
     test('unset, WebGPU failing: the CPU with one warning', () async {
@@ -885,19 +911,39 @@ void main() {
       );
     });
 
-    test('unset with backendFallback: false is one gpu attempt', () async {
-      OnnxEngine.debugPlatform = 'linux';
-      final clients = _Clients();
-      final run = await _capture(
-        () => create(
-          OnnxEngine(clientFactory: clients.call, backendFallback: false),
-          null,
-        ),
-      );
-      final error = run.error! as BackendInitException;
-      expect(error.attempts.single.backend, PreferredBackend.gpu);
-      expect(clients.loaded, isEmpty);
-    });
+    test(
+      'unset with backendFallback: false on Linux loads on the CPU',
+      () async {
+        OnnxEngine.debugPlatform = 'linux';
+        final clients = _Clients();
+        final run = await _capture(
+          () => create(
+            OnnxEngine(clientFactory: clients.call, backendFallback: false),
+            null,
+          ),
+        );
+        expect(_model(run).activeBackend, PreferredBackend.cpu);
+        expect(clients.loaded.single.loadedProviders, isEmpty);
+        expect(run.printed, isEmpty);
+      },
+    );
+
+    test(
+      'unset with backendFallback: false on macOS is one WebGPU attempt',
+      () async {
+        OnnxEngine.debugPlatform = 'macos';
+        final clients = _Clients(failures: {0: StateError('webgpu broke')});
+        final run = await _capture(
+          () => create(
+            OnnxEngine(clientFactory: clients.call, backendFallback: false),
+            null,
+          ),
+        );
+        final error = run.error! as BackendInitException;
+        expect(error.attempts.single.backend, PreferredBackend.gpu);
+        expect(clients.loaded, hasLength(1));
+      },
+    );
 
     test(
       'activationDataType has no effect: said once, release-visible',

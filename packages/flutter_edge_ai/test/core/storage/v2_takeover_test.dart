@@ -955,6 +955,25 @@ void main() {
         expect(await manager().isModelInstalled(specO), isTrue);
       });
 
+      test(
+        'the active model restored from its installation without an id '
+        '(C2) is the active one: calling ensure for it changes nothing',
+        () async {
+          await installedBy28(_roles.first);
+          await FlutterEdgeAi.installModel(
+            modelType: ModelType.gemmaIt,
+          ).fromNetwork('https://a.example/m.task').install(activate: false);
+          await FlutterEdgeAi.installModel(
+            modelType: ModelType.gemmaIt,
+          ).fromNetwork('https://a.example/o.task').install(activate: false);
+
+          await start();
+          await manager().ensureModelReadyFromSpec(replacing);
+
+          expect(await manager().isModelInstalled(specO), isTrue);
+        },
+      );
+
       test('a model installed earlier but not active (its activation failed '
           'after the publish) removes the others when made active', () async {
         await start();

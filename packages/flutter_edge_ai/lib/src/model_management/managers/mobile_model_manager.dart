@@ -1217,7 +1217,7 @@ class MobileModelManager extends ModelFileManager
     // calling this again for the active model changes nothing.
     final v2 = ServiceRegistry.instance.v2Storage;
     if (v2 != null && await v2.draftFor(spec) != null) {
-      final wasActive = await isActiveInstallation(spec);
+      final wasActive = await isActiveInstallation(this, spec);
       var transfers = false;
       final InstallationDraft? draft;
       try {

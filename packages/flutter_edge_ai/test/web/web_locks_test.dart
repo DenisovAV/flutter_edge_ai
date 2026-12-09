@@ -266,6 +266,11 @@ Future<void> _storeRecord(
   }
 }
 
+@JS('localStorage.getItem')
+external JSString? _getItem(JSString key);
+
+bool _storageHasKey(String key) => _getItem(key.toJS) != null;
+
 /// [body] with release warnings collected.
 Future<List<String>> _warningsOf(Future<void> Function() body) async {
   final warnings = <String>[];
@@ -306,11 +311,12 @@ void main() {
 
   /// A page start in [mode] over the real web preferences (localStorage),
   /// emptied, as a first visit.
-  Future<void> start(WebStorageMode mode) async {
+  Future<void> start(WebStorageMode mode, {String? prefix}) async {
     await _reset(_cacheName.toJS, _mark.toJS).toDart;
     SharedPreferencesStorePlatform.instance = SharedPreferencesPlugin();
     await SharedPreferencesStorePlatform.instance.clear();
     SharedPreferences.resetStatic();
+    if (prefix != null) SharedPreferences.setPrefix(prefix);
     ServiceRegistry.reset();
     await ServiceRegistry.initialize(webStorageMode: mode);
     FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
@@ -694,15 +700,40 @@ void main() {
       );
     });
 
-    test('reads another tab\'s records under the app\'s own preferences '
-        'prefix, indexed or not', () async {
-      SharedPreferences.resetStatic();
-      SharedPreferences.setPrefix('app_$_mark.');
+    test('an uninstall under an app prefix that holds "model_" frees its '
+        'entry', () async {
       addTearDown(() {
         SharedPreferences.resetStatic();
         SharedPreferences.setPrefix('flutter.');
       });
-      await start(WebStorageMode.cacheApi);
+      await start(WebStorageMode.cacheApi, prefix: 'my_model_app.');
+      expect(
+        _storageHasKey('my_model_app.model_index'),
+        isFalse,
+        reason: 'the premise: nothing stored yet',
+      );
+      final url = _url([33, 34]);
+      const name = '${_mark}_model_prefix.litertlm';
+      await _installLlm(url, name);
+
+      expect(
+        _storageHasKey('my_model_app.model_$name'),
+        isTrue,
+        reason: 'the premise: stored under the app prefix',
+      );
+
+      await FlutterEdgeAi.uninstallModel(name);
+
+      expect(await _cached(url), isFalse);
+    });
+
+    test('reads another tab\'s records under the app\'s own preferences '
+        'prefix, indexed or not', () async {
+      addTearDown(() {
+        SharedPreferences.resetStatic();
+        SharedPreferences.setPrefix('flutter.');
+      });
+      await start(WebStorageMode.cacheApi, prefix: 'app_$_mark.');
       final url = 'https://models.test/${_mark}_prefixed.litertlm';
       await _put(url);
       const id = '${_mark}_prefixed.litertlm';

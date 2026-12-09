@@ -202,7 +202,10 @@ Future<({Set<String> keys, String? unreadable})> _cacheUse({
     }
   }
 
-  for (final (name, text) in await _storedValues(_recordPrefix)) {
+  for (final (name, text) in await _storedValues(
+    _recordPrefix,
+    records: true,
+  )) {
     if (name == _recordIndex) continue;
     final id = name.substring(_recordPrefix.length);
     if (except.contains(id)) continue;
@@ -240,7 +243,14 @@ Future<({Set<String> keys, String? unreadable})> _cacheUse({
 /// was read do not reach. Both, so a delete decides from the most this tab
 /// can see (a page whose preferences are not localStorage, in tests, has
 /// only the copy).
-Future<List<(String, Object?)>> _storedValues(String prefix) async {
+///
+/// With [records], a localStorage key counts only when its value is a record
+/// whose key ends with [prefix] and the record's own id (the plugin's
+/// prefix, or one the app set, may hold [prefix] too).
+Future<List<(String, Object?)>> _storedValues(
+  String prefix, {
+  bool records = false,
+}) async {
   final values = <(String, Object?)>[];
   final storage = _localStorage;
   if (storage != null) {
@@ -251,9 +261,7 @@ Future<List<(String, Object?)>> _storedValues(String prefix) async {
     // (SharedPreferences.setPrefix), which nothing stored names: any key
     // holding [prefix] counts. One that is no record only keeps more.
     for (final key in keys) {
-      final at = key.indexOf(prefix);
-      if (at < 0) continue;
-      final storePrefix = key.substring(0, at);
+      if (!key.contains(prefix)) continue;
       final text = storage.getItem(key.toJS)?.toDart;
       Object? value;
       try {
@@ -261,7 +269,17 @@ Future<List<(String, Object?)>> _storedValues(String prefix) async {
       } catch (_) {
         value = text;
       }
-      values.add((key.substring(storePrefix.length), value));
+      if (!records) {
+        values.add((key.substring(key.lastIndexOf(prefix)), value));
+        continue;
+      }
+      // A record holds its id, and its key ends with [prefix] and that id:
+      // an app prefix may itself hold [prefix], and so may the app's other
+      // keys, which are no records.
+      final id = _idIn(value);
+      if (id != null && key.endsWith('$prefix$id')) {
+        values.add(('$prefix$id', value));
+      }
     }
   }
   final prefs = await SharedPreferences.getInstance();
@@ -269,6 +287,17 @@ Future<List<(String, Object?)>> _storedValues(String prefix) async {
     if (name.startsWith(prefix)) values.add((name, prefs.get(name)));
   }
   return values;
+}
+
+/// The `id` a stored record holds (a JSON text of an object), or null.
+String? _idIn(Object? value) {
+  try {
+    final json = value is String ? jsonDecode(value) : value;
+    final id = json is Map ? json['id'] : null;
+    return id is String ? id : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 @JS('localStorage')

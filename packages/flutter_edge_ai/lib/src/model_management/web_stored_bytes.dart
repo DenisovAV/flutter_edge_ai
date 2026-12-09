@@ -23,6 +23,7 @@ import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart'
     show ModelInfo, ModelRepository;
 import 'package:flutter_edge_ai/src/domain/cache_metadata.dart';
+import 'package:flutter_edge_ai/src/infrastructure/web_cache_interop.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 
@@ -173,8 +174,8 @@ Future<bool> _cacheKeyInUse(
 /// time on the web. One window stays open for the start clean-up: another
 /// tab adopting an unrecorded old entry (a cache hit) and recording it just
 /// before this tab's clean-up reads; the freshness guard
-/// ([_freshEntryAge], the clean-up's and the eviction's only) does not cover
-/// it, as the entry's metadata is old.
+/// ([_storedRecently], the clean-up's and the eviction's only) does not
+/// cover it: a cache hit writes no new time on the entry.
 Future<({Set<String> keys, String? unreadable})> _cacheUse({
   Set<String> except = const {},
   Iterable<ModelFile> readFiles = const [],
@@ -613,12 +614,54 @@ Future<Set<String>?> _keptCacheKeys() async {
   return use.keys;
 }
 
-/// The start clean-up deletes only an entry whose cache metadata this tab
-/// can see and whose metadata is all older than this: an entry with none
-/// visible (stored now, or by another tab whose metadata has not reached
-/// this one) or fresh metadata (a tab of a release before Web Locks may be
-/// storing it, which holds no lock to see) stays.
+/// The start clean-up and the quota eviction keep an entry stored within
+/// this ([_storedRecently]).
 const _freshEntryAge = Duration(hours: 1);
+
+/// Whether the entry [key] of core's cache was stored within
+/// [_freshEntryAge], read once its owner lock is held. By the time on the
+/// entry itself ([WebCacheInterop.storedAtHeader]), which every tab sees as
+/// soon as it is stored (measured, Chrome 158), so an entry another tab
+/// stored again stays though this tab still sees its old metadata. That
+/// time is when the write started: a download longer than the hour reads as
+/// old once stored. An entry without it (a release before it) is decided by
+/// [metadata], this tab's view of it: none visible (another tab may be
+/// storing it, its metadata not here yet) or any of it fresh (a tab of a
+/// release before Web Locks, which holds no lock) is recent. A Cache API
+/// error throws.
+Future<bool> _storedRecently(
+  String key, [
+  Iterable<CacheMetadata>? metadata,
+]) async {
+  final now = DateTime.now();
+  final storedAt = await _storedAtStrict(WebCacheService.cacheName, key);
+  if (storedAt != null) return now.difference(storedAt) < _freshEntryAge;
+  if (metadata == null) return false;
+  return metadata.isEmpty ||
+      metadata.any((m) => now.difference(m.timestamp) < _freshEntryAge);
+}
+
+/// The time [WebCacheInterop.storedAtHeader] on the entry [key] of the cache
+/// [name]: null for an entry without one (or with one that does not read)
+/// and for no entry. A refusal throws.
+Future<DateTime?> _storedAtStrict(String name, String key) async {
+  final caches = _caches;
+  if (caches == null) {
+    throw StateError('This page has no Cache API to read $name.');
+  }
+  final opened = await _settle(caches.open(name.toJS));
+  if (opened.error case final error?) {
+    throw StateError('The cache $name could not be opened: $error');
+  }
+  final matched = await _settle((opened.value! as _Cache).match(key.toJS));
+  if (matched.error case final error?) {
+    throw StateError('The entry $key of $name could not be read: $error');
+  }
+  final response = matched.value as _Response?;
+  final text = response?.headers.get(WebCacheInterop.storedAtHeader.toJS);
+  final millis = text == null ? null : int.tryParse(text.toDart);
+  return millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis);
+}
 
 /// At web start, after `initialize` (never inside it: the restore it waits
 /// for can run a lane step that waits for it): says once, in release
@@ -644,8 +687,8 @@ Future<void> startWebStoredBytes() async {
 
 /// The web half of recovery (PR W), as one lane step: deletes the entries of
 /// core's cache that nothing keeps ([_keptCacheKeys]), that no install
-/// stores now ([_unlessBeingStored]) and whose metadata is visible and old
-/// ([_freshEntryAge]): bytes an install stored and never recorded (the page
+/// stores now ([_unlessBeingStored]) and that were not stored recently
+/// ([_storedRecently]): bytes an install stored and never recorded (the page
 /// closed first), with their metadata. Never an OPFS file: the OPFS root is
 /// the origin's, and other libraries keep files there. Off on a page that
 /// stores nothing, and without `navigator.locks` (another tab's install
@@ -661,7 +704,6 @@ Future<void> sweepWebStoredBytes() async {
     final kept = await _keptCacheKeys();
     if (kept == null) return;
     final metadata = await _cacheMetadata();
-    final now = DateTime.now();
     for (final entry in await _listCacheStrict(WebCacheService.cacheName)) {
       final key = _canonicalCacheKey(entry);
       if (kept.contains(key)) continue;
@@ -669,16 +711,13 @@ Future<void> sweepWebStoredBytes() async {
         for (final meta in metadata)
           if (_canonicalCacheKey(meta.cacheKey) == key) meta,
       ];
-      // Only an entry whose metadata this tab can see, and all of it old:
-      // one stored by an install now, or by another tab whose metadata has
-      // not reached this one, stays.
-      if (described.isEmpty ||
-          described.any((m) => now.difference(m.timestamp) < _freshEntryAge)) {
-        continue;
-      }
       final deleted = await _unlessBeingStored(
         _cacheLockName(entry),
-        () => cache.deleteEntry(entry),
+        // Read under the lock: an install that stored the entry again has
+        // released it by now, and its time is on the entry.
+        () async =>
+            !await _storedRecently(entry, described) &&
+            await cache.deleteEntry(entry),
         what: 'the start clean-up',
       );
       if (deleted) {
@@ -739,6 +778,15 @@ extension type _CacheStorage._(JSObject _) implements JSObject {
 
 extension type _Cache._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> keys();
+  external JSPromise<JSAny?> match(JSString key);
+}
+
+extension type _Response._(JSObject _) implements JSObject {
+  external _Headers get headers;
+}
+
+extension type _Headers._(JSObject _) implements JSObject {
+  external JSString? get(JSString name);
 }
 
 extension type _Request._(JSObject _) implements JSObject {
@@ -747,7 +795,9 @@ extension type _Request._(JSObject _) implements JSObject {
 
 /// For the cache's own eviction of old entries: runs [delete] of the entry
 /// [key] only when nothing keeps it ([_keptCacheKeys], from this tab's
-/// records) and no install stores there now; returns whether it ran.
+/// records), no install stores there now and the time on the entry itself
+/// is not within the hour ([_storedRecently]; its metadata, which chose it,
+/// may be another download's); returns whether it ran.
 Future<bool> deleteCacheEntryUnlessKept(
   String key,
   Future<void> Function() delete,
@@ -755,6 +805,7 @@ Future<bool> deleteCacheEntryUnlessKept(
   final kept = await _keptCacheKeys();
   if (kept == null || kept.contains(_canonicalCacheKey(key))) return false;
   return _unlessBeingStored(_cacheLockName(key), () async {
+    if (await _storedRecently(key)) return false;
     await delete();
     return true;
   }, what: 'the cache eviction');

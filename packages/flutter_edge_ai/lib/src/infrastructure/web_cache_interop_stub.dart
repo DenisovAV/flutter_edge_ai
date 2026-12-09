@@ -43,6 +43,13 @@ class StorageQuota {
 
 /// Stub implementation of WebCacheInterop for non-web platforms
 class WebCacheInterop {
+  /// The header of each entry [put] stores: when the write started, in
+  /// milliseconds since the epoch. A fixed format: tabs of two releases read
+  /// each other's. The start clean-up and the quota eviction read it from the
+  /// entry itself, which every tab sees as soon as it is stored (measured),
+  /// unlike the entry's metadata in localStorage.
+  static const storedAtHeader = 'x-flutter-edge-ai-stored-at';
+
   WebCacheInterop() {
     throw UnsupportedError('WebCacheInterop is only available on web platform');
   }

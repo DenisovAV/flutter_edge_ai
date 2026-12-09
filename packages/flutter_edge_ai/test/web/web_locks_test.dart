@@ -31,7 +31,7 @@ import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_interop_stub.dart'
     if (dart.library.js_interop) 'package:flutter_edge_ai/src/infrastructure/web_cache_interop.dart'
-    show WebModelBody;
+    show WebCacheInterop, WebModelBody;
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:flutter_edge_ai/src/lifecycle/web_locks.dart';
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart';
@@ -71,6 +71,16 @@ external JSPromise<JSBoolean> _cacheHasJs(JSString key);
 
 @JS('__locksTest.cachePut')
 external JSPromise<JSAny?> _cachePutJs(JSString key);
+
+@JS('__locksTest.header')
+external JSPromise<JSString?> _headerJs(JSString key, JSString name);
+
+@JS('__locksTest.cachePutAt')
+external JSPromise<JSAny?> _cachePutAtJs(
+  JSString key,
+  JSString header,
+  JSString value,
+);
 
 @JS('__locksTest.opfsWrite')
 external JSPromise<JSAny?> _opfsWriteJs(JSString name);
@@ -142,6 +152,14 @@ window.__locksTest = {
   },
   async cachePut(key) {
     await (await caches.open('flutter_gemma_models')).put(key, new Response('x'));
+  },
+  async header(key, name) {
+    const hit = await (await caches.open('flutter_gemma_models')).match(key);
+    return hit ? hit.headers.get(name) : null;
+  },
+  async cachePutAt(key, header, value) {
+    await (await caches.open('flutter_gemma_models'))
+        .put(key, new Response('x', {headers: {[header]: value}}));
   },
   async opfsWrite(name) {
     const dir = await navigator.storage.getDirectory();
@@ -217,10 +235,16 @@ Future<bool> _cached(String key) async =>
 Future<void> _putBare(String key) =>
     _cachePutJs(UrlUtils.normalizeUrl(key).toJS).toDart;
 
-/// Puts an entry under [key] with metadata this tab sees, written [age] ago
-/// (two hours: older than anything the clean-up keeps as fresh).
-Future<void> _put(String key, {Duration age = const Duration(hours: 2)}) async {
-  await _putBare(key);
+/// Puts an entry under [key] whose own time says it was stored [age] ago, as
+/// core's cache writes it now, with no metadata.
+Future<void> _putStamped(String key, Duration age) => _cachePutAtJs(
+  UrlUtils.normalizeUrl(key).toJS,
+  WebCacheInterop.storedAtHeader.toJS,
+  '${DateTime.now().subtract(age).millisecondsSinceEpoch}'.toJS,
+).toDart;
+
+/// Old metadata for [key] this tab sees, written [age] ago.
+Future<void> _oldMetadata(String key, Duration age) async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.setString(
     'web_cache_${key.hashCode.abs()}',
@@ -231,6 +255,13 @@ Future<void> _put(String key, {Duration age = const Duration(hours: 2)}) async {
       'cacheKey': UrlUtils.normalizeUrl(key),
     }),
   );
+}
+
+/// Puts an entry under [key] with metadata this tab sees, written [age] ago
+/// (two hours: older than anything the clean-up keeps as fresh).
+Future<void> _put(String key, {Duration age = const Duration(hours: 2)}) async {
+  await _putBare(key);
+  await _oldMetadata(key, age);
 }
 
 Future<bool> _inOpfs(String name) async =>
@@ -684,6 +715,46 @@ void main() {
       expect(await _cached(stray), isTrue);
     });
 
+    test('decides by the time on the entry itself when it has one: keeps '
+        'one stored again within the hour whose old metadata is all this tab '
+        'sees, and deletes an old one with no metadata', () async {
+      await start(WebStorageMode.cacheApi);
+      // Another tab stored the URL again; its new metadata and record have
+      // not reached this tab, the old metadata has.
+      final again = 'https://models.test/${_mark}_again.litertlm';
+      await _putStamped(again, const Duration(minutes: 1));
+      await _oldMetadata(again, const Duration(days: 2));
+      final old = 'https://models.test/${_mark}_stamped_old.litertlm';
+      await _putStamped(old, const Duration(hours: 2));
+
+      await sweepWebStoredBytes();
+
+      expect(await _cached(again), isTrue);
+      expect(await _cached(old), isFalse);
+    });
+
+    test('the time an install writes on the entry is in a fixed format: '
+        'tabs of two releases must agree on it', () async {
+      await start(WebStorageMode.cacheApi);
+      expect(WebCacheInterop.storedAtHeader, 'x-flutter-edge-ai-stored-at');
+      final cache =
+          (ServiceRegistry.instance.downloadService as WebDownloadService)
+              .cacheService;
+      final url = 'https://models.test/${_mark}_header.litertlm';
+      final before = DateTime.now().millisecondsSinceEpoch;
+      await cache.cacheModel(url, WebModelBody.ofBytes(Uint8List(1)));
+      final stamped = int.parse(
+        (await _headerJs(
+          UrlUtils.normalizeUrl(url).toJS,
+          WebCacheInterop.storedAtHeader.toJS,
+        ).toDart)!.toDart,
+      );
+      expect(
+        stamped,
+        inInclusiveRange(before, DateTime.now().millisecondsSinceEpoch),
+      );
+    });
+
     test('keeps an entry whose metadata this tab cannot see (another tab '
         'may be storing it, its metadata not here yet)', () async {
       await start(WebStorageMode.cacheApi);
@@ -895,6 +966,25 @@ void main() {
       expect(await _cached(recorded), isTrue);
       expect(await _cached(asset.normalizedPath), isTrue);
       expect(await _cached(stray), isFalse);
+    });
+
+    test('on a full quota keeps an entry stored again within the hour, '
+        'whatever its metadata says', () async {
+      await start(WebStorageMode.cacheApi);
+      final again = 'https://models.test/${_mark}_evict_again.litertlm';
+      await _putStamped(again, const Duration(minutes: 1));
+      await _oldMetadata(again, const Duration(days: 40));
+      final cache =
+          (ServiceRegistry.instance.downloadService as WebDownloadService)
+              .cacheService;
+
+      _failNextCachePut();
+      await cache.cacheModel(
+        'https://models.test/${_mark}_new2.litertlm',
+        WebModelBody.ofBytes(Uint8List.fromList([1])),
+      );
+
+      expect(await _cached(again), isTrue);
     });
 
     test(

@@ -3,22 +3,12 @@
 // attempts of a load and the backends left out, with why. Pure Dart, no
 // `dart:io`, so the web-safe Hugging Face resolver reads the same table.
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_edge_ai/engine.dart' show PreferredBackend;
 
 /// The name ORT-GenAI's `OgaConfigAppendProvider` and ONNX Runtime know the
 /// WebGPU execution provider by.
 const onnxWebGpuProvider = 'WebGPU';
-
-/// Whether the ONNX Runtime this package bundles for [platform] (a lowercase
-/// key: `macos`, `android`, `ios`, `linux`, `windows`, `web`) has a GPU
-/// execution provider this package uses: WebGPU, built into the macOS arm64
-/// build (Dawn over Metal) and the Android arm64 AAR (Dawn over Vulkan). The
-/// Linux and Windows archives are CPU-only builds. iOS's ORT-GenAI
-/// xcframework has no WebGPU; its CoreML and XNNPACK providers are not used
-/// (CoreML runs none of the contrib operators an ORT-GenAI model is made of,
-/// and ORT-GenAI reports no device type for it).
-bool onnxGpuProviderOn(String? platform) =>
-    platform == 'macos' || platform == 'android';
 
 /// The Android GPU families (`adreno`, `mali`: what a process can tell from
 /// `/dev/kgsl-3d0` and `/dev/mali0`) whose WebGPU path has been measured
@@ -33,18 +23,25 @@ bool onnxGpuProviderOn(String? platform) =>
 /// built in for a family measured later.
 const Set<String> onnxWebGpuMeasuredAndroid = <String>{};
 
+/// Overrides [onnxWebGpuMeasuredAndroid] in tests. Never set outside `test/`.
+@visibleForTesting
+Set<String>? debugOnnxWebGpuMeasuredAndroid;
+
 /// Why this package does not put a model on WebGPU on [platform] — on
 /// Android, for a GPU of [androidGpuFamily] not in [measuredAndroid] — or
 /// null when it does (macOS arm64, a measured Android family).
 String? onnxWebGpuOffReason(
   String? platform, {
   String? androidGpuFamily,
-  Set<String> measuredAndroid = onnxWebGpuMeasuredAndroid,
+  Set<String>? measuredAndroid,
 }) {
   if (platform == 'macos') return null;
   if (platform == 'android') {
-    if (androidGpuFamily != null &&
-        measuredAndroid.contains(androidGpuFamily)) {
+    final measured =
+        measuredAndroid ??
+        debugOnnxWebGpuMeasuredAndroid ??
+        onnxWebGpuMeasuredAndroid;
+    if (androidGpuFamily != null && measured.contains(androidGpuFamily)) {
       return null;
     }
     return 'WebGPU on Android is not enabled: no Android GPU has been '
@@ -157,7 +154,7 @@ OnnxLoadPlan planOnnxLoad(
   required bool fallback,
   PreferredBackend? declared,
   String? androidGpuFamily,
-  Set<String> measuredAndroid = onnxWebGpuMeasuredAndroid,
+  Set<String>? measuredAndroid,
 }) {
   final gpuOff = onnxWebGpuOffReason(
     platform,

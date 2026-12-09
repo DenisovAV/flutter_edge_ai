@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_edge_ai/engine.dart';
 
+import 'android_gpu_family.dart';
 import 'ffi/gen_ai_client.dart';
 import 'onnx_execution_providers.dart';
 import 'onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
@@ -149,16 +150,6 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
 
   static String get _platform => debugPlatform ?? Platform.operatingSystem;
 
-  /// The Android GPU family, from the driver's device node as LiteRT-LM's
-  /// open-session backing reads it: `/dev/kgsl-3d0` is Adreno, `/dev/mali0`
-  /// Mali; null for another or none. WebGPU runs only on a family in
-  /// [onnxWebGpuMeasuredAndroid].
-  static String? _androidGpuFamily() {
-    if (File('/dev/kgsl-3d0').existsSync()) return 'adreno';
-    if (File('/dev/mali0').existsSync()) return 'mali';
-    return null;
-  }
-
   /// Cap on concurrent `openSession` sessions when the app sets none: each
   /// open session holds a KV cache of `max_length` x 2 x layers x KV heads x
   /// head size x dtype size (771 MiB at 1024 on Phi-3.5-mini int4), so a phone gets 2 and a desktop none.
@@ -273,7 +264,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       requested,
       platform: _platform,
       fallback: backendFallback,
-      androidGpuFamily: _platform == 'android' ? _androidGpuFamily() : null,
+      androidGpuFamily: _platform == 'android' ? androidGpuFamily() : null,
       declared: requested == null
           ? onnxDeclaredBackend(
               _readConfig(File('$modelDir/genai_config.json')),
@@ -315,12 +306,18 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
           error is! StateError &&
           error is! _BackendNotBuiltIn,
       skipAttempt: (_, error) => error is _BackendNotBuiltIn,
-      // LiteRT-LM's words (its adapter's skipNotice).
-      skipNotice: (backend, error, rest) =>
-          '${backend.name} was requested, but '
-          '${(error as _BackendNotBuiltIn).message} — trying '
-          '${rest.map((b) => b.name).join(' -> ')} instead. '
-          'InferenceModel.activeBackend names what actually ran.',
+      // "Requested" only for the backend that was: a later step of the
+      // fallback is named as one.
+      skipNotice: (backend, error, rest) {
+        final reason = (error as _BackendNotBuiltIn).message;
+        final next = rest.map((b) => b.name).join(' -> ');
+        return backend == requested
+            ? '${backend.name} was requested, but $reason — trying $next '
+                  'instead. InferenceModel.activeBackend names what actually '
+                  'ran.'
+            : '${backend.name}, the next backend of the fallback, is not '
+                  'available either: $reason — trying $next instead.';
+      },
     );
     return _checked(client, activeBackend, modelDir);
   }

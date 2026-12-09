@@ -10,6 +10,8 @@ import 'package:flutter_edge_ai/engine.dart'
     show ModelFileType, PreferredBackend;
 import 'package:flutter_edge_ai_onnx/flutter_edge_ai_onnx.dart'
     show OnnxHuggingFaceResolver;
+import 'package:flutter_edge_ai_onnx/src/android_gpu_family.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A repo shipping a CPU variant (with external `.onnx_data`) and a CUDA
@@ -138,6 +140,25 @@ void main() {
       {'type': 'file', 'path': '$folder/tokenizer.json'},
     ],
   ]);
+
+  test(
+    'native: once an Android GPU family is measured, a gpu install on '
+    'that family takes the WebGPU folder, as the engine then loads it',
+    () async {
+      debugAndroidGpuFamily = 'mali';
+      debugOnnxWebGpuMeasuredAndroid = {'mali'};
+      addTearDown(() {
+        debugAndroidGpuFamily = null;
+        debugOnnxWebGpuMeasuredAndroid = null;
+      });
+      final r = await _resolver(epTree).make.resolve(
+        'org/repo',
+        platform: 'android',
+        preferredBackend: PreferredBackend.gpu,
+      );
+      expect(r.directoryName, 'org__repo__webgpu__webgpu-int4');
+    },
+  );
 
   test('native: gpu on Android installs the CPU folder: WebGPU is off there '
       'until a GPU is measured', () async {

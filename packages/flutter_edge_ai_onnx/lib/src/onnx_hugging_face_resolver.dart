@@ -12,6 +12,7 @@ import 'package:flutter_edge_ai/engine.dart'
         sanitizeHfDirName;
 
 import 'hf/hf_fetch_types.dart';
+import 'android_gpu_family.dart';
 import 'onnx_execution_providers.dart' show onnxWebGpuOffReason;
 import 'hf/hf_fetch_web.dart' if (dart.library.io) 'hf/hf_fetch_io.dart';
 
@@ -286,12 +287,11 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
             'macOS arm64) — it may fail to load. Install a '
             'CPU/mobile or WebGPU variant: fromHuggingFace(repo, '
             'preferredBackend: …) or OnnxHuggingFaceResolver(variant: …).'
-      else if (_looksWebGpuOrGpu(folder) &&
-          onnxWebGpuOffReason(platform) == null)
+      else if (_looksWebGpuOrGpu(folder) && _webGpuOff(platform) == null)
         'Installed the GPU variant "$folder": load it with preferredBackend '
             'gpu to run it on the WebGPU execution provider.'
       else if (_looksWebGpuOrGpu(folder))
-        'Selected the GPU variant "$folder", but ${onnxWebGpuOffReason(platform)} '
+        'Selected the GPU variant "$folder", but ${_webGpuOff(platform)} '
             '— it may fail to load. Install a CPU/mobile variant instead.'
       else if (folderBackend == PreferredBackend.cpu)
         'Installed the CPU execution-provider variant "$folderName".'
@@ -332,8 +332,8 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
         : switch (hint) {
             PreferredBackend.npu =>
               'flutter_edge_ai_onnx bundles no NPU execution provider',
-            PreferredBackend.gpu when onnxWebGpuOffReason(platform) != null =>
-              onnxWebGpuOffReason(platform)!,
+            PreferredBackend.gpu when _webGpuOff(platform) != null =>
+              _webGpuOff(platform)!,
             PreferredBackend.gpu =>
               'the repo has no WebGPU or generic GPU variant (a GPU load '
                   'tries this export on WebGPU; InferenceModel.activeBackend '
@@ -371,7 +371,7 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
     // Android has WebGPU built in but off until a GPU is measured; an
     // install cannot tell which GPU will load it, so it takes the CPU folder.
     if (preferredBackend == PreferredBackend.gpu &&
-        onnxWebGpuOffReason(platform) == null) {
+        _webGpuOff(platform) == null) {
       final usable = folders.where((f) => !_looksForeignProvider(f));
       final webGpu = usable.where(_webGpuRe.hasMatch);
       if (webGpu.isNotEmpty) return webGpu.first;
@@ -415,3 +415,10 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
   static bool _looksForeignProvider(String folder) =>
       _foreignProviderRe.hasMatch(folder);
 }
+
+/// Whether WebGPU is off for an install on [platform], by the rule the engine
+/// loads by: on Android, for this device's GPU family.
+String? _webGpuOff(String? platform) => onnxWebGpuOffReason(
+  platform,
+  androidGpuFamily: platform == 'android' ? androidGpuFamily() : null,
+);

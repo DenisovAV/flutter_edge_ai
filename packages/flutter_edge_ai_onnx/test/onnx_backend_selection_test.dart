@@ -487,14 +487,6 @@ void main() {
     });
   });
 
-  test('onnxGpuProviderOn: WebGPU ships in the macOS and Android builds', () {
-    expect(onnxGpuProviderOn('macos'), isTrue);
-    expect(onnxGpuProviderOn('android'), isTrue);
-    for (final p in ['ios', 'linux', 'windows', 'web', 'unknown', null]) {
-      expect(onnxGpuProviderOn(p), isFalse, reason: '$p');
-    }
-  });
-
   group('OnnxEngine.createModel backend selection', () {
     late Directory tempDir;
     late String modelPath;
@@ -639,9 +631,13 @@ void main() {
       expect(
         run.printed.last,
         allOf(
-          contains('gpu was requested, but'),
+          // Only npu was requested: gpu is the next step of the fallback.
+          isNot(contains('gpu was requested')),
+          contains(
+            'gpu, the next backend of the fallback, is not available '
+            'either',
+          ),
           contains('trying cpu instead'),
-          contains('activeBackend'),
         ),
       );
     });

@@ -895,7 +895,7 @@ void main() {
       });
 
       test('with a size, an install over the active embedder\'s file from '
-          'another source is refused before it downloads', () async {
+          'another source replaces it, new first (Q3)', () async {
         await ServiceRegistry.initialize(downloadService: download);
         await FlutterEdgeAi.installEmbedder()
             .modelFromNetwork('https://example.com/old/shared-eg2.litertlm')
@@ -909,18 +909,16 @@ void main() {
             sizeBytes: _fakeModelBytes.length,
           ),
         );
-        await expectLater(
-          installIt(ModelFileType.litertlm),
-          throwsA(
-            isA<StateError>().having(
-              (e) => e.message,
-              'message',
-              contains('the active embedding model shared-eg2 reads'),
-            ),
-          ),
+        await installIt(ModelFileType.litertlm);
+        expect(download.requestedUrls, [
+          'https://huggingface.co/o/e/resolve/abc/shared-eg2.litertlm',
+        ]);
+        expect(
+          (FlutterEdgeAi.activeEmbedderSpec!.files.first.source
+                  as NetworkSource)
+              .url,
+          'https://huggingface.co/o/e/resolve/abc/shared-eg2.litertlm',
         );
-        expect(download.requestedUrls, isEmpty);
-        expect(FlutterEdgeAi.activeEmbedderSpec?.name, 'shared-eg2');
       });
     });
 

@@ -4,7 +4,6 @@ import 'package:flutter_edge_ai/src/api/v2_route.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
-import 'package:flutter_edge_ai/src/model_management/model_activation.dart';
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
 import 'package:flutter_edge_ai/src/registry/hugging_face_resolver_registry.dart';
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
@@ -69,10 +68,12 @@ class EmbeddingInstallationBuilder {
   /// sizes are checked before the model becomes active (not on the web),
   /// and [withProgress] weights by them without asking the network.
   ///
-  /// When an active model of any kind reads a file of the same name from
-  /// another source (an older pin), [install] throws [StateError] before
-  /// the download (not on the web), naming that model and the call that
-  /// uninstalls it: uninstall it first.
+  /// When another active model (of another slot or role, or one the 2.8
+  /// path installed) reads a file of the same name from another source,
+  /// [install] throws [StateError] before the download (not on the web),
+  /// naming that model and the call that uninstalls it: uninstall it first.
+  /// The active embedder of its own slot is replaced instead (see
+  /// [install]).
   ///
   /// [install] throws [UnsupportedError] before anything downloads for a
   /// variant whose `backendsHere` is empty (it does not run in this runtime).
@@ -400,14 +401,26 @@ class EmbeddingInstallationBuilder {
   /// - [UnsupportedError] for a [fromCatalog] variant that does not run here,
   ///   and on the web for a file over 2 GiB unless the app uses
   ///   `WebStorageMode.streaming`
-  /// - [StateError] when a file with an `expectedSize` would replace one an
-  ///   active model of any kind reads (not on the web)
+  /// - [StateError] when a file with an `expectedSize` would replace one
+  ///   another model reads (one of another slot or role, or an active model
+  ///   of its slot that the 2.8 path installed; not on the web)
   ///
-  /// and later [DownloadCancelledException] if cancelled via the cancel token,
+  /// and later [StateError] when the embedder it replaces did not close in
+  /// time (see below), [DownloadCancelledException] if cancelled via the
+  /// cancel token,
   /// [ModelValidationException] if a file is not its `expectedSize` once
   /// installed (the first such file is then deleted with its record, unless
   /// an active model reads it), or
   /// an [Exception] on installation failure.
+  ///
+  /// Over the active embedder of its own slot (the same model file), the new
+  /// one is installed first, in its own directory, made active, and the old one
+  /// is removed after it. The embedder `getActiveEmbedder` built from the old
+  /// one, the handle the app holds included, is closed first: a running
+  /// embedding ends first, and `getActiveEmbedder` waits until then. When that
+  /// close does not end in time, [install] throws [StateError]: the new one is
+  /// installed but not active, and calling [install] again makes it active
+  /// without a download.
   ///
   /// Note: This method is idempotent - a file already installed from the same
   /// source is skipped and the spec is just (re-)set as active. One installed
@@ -577,12 +590,7 @@ class EmbeddingInstallationBuilder {
     }
 
     // AUTO-SET as active embedding model (even if already installed)
-    await activateInstalledModel(manager, spec);
-    await release?.run(manager, spec);
-    if (v2Draft != null) {
-      // The installations it replaces go once it is in place (7.5).
-      await removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
-    }
+    await activateReplacing(manager, spec, draft: v2Draft, release: release);
     progress?.complete();
 
     edgeAiLog('✅ Embedding model installed and set as active: ${spec.name}');

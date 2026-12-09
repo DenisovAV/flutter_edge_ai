@@ -551,6 +551,171 @@ void main() {
     );
   });
 
+  // TTS design B (2026-12-06): a published bundle may gain files, instead of
+  // a new variant, together with a release that requires the core whose
+  // fromCatalog installs a variant's own files.
+  group('a published bundle that gained files', () {
+    List<String> problemsWith(
+      Map<String, Object?> entry, {
+      String? coreConstraint,
+      Map<String, Object?>? snapshot,
+    }) {
+      final root = Directory.systemTemp.createTempSync('registry_root');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final registry = _registry(
+        [entry],
+        extraFiles: {
+          'published/flutter_edge_ai_speech/0.7.2.json': jsonEncode({
+            'variants': {
+              'tiny-tts/bundle': snapshot ?? frozenValues(_variant(_tts(), 0)),
+            },
+          }),
+        },
+      );
+      final moved = registry.renameSync(p.join(root.path, 'model_registry'));
+      addTearDown(() => moved.renameSync(registry.path));
+      final package = p.join(root.path, 'packages', 'flutter_edge_ai_speech');
+      File(p.join(package, 'CHANGELOG.md'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          '## Unreleased\n- More files.\n\n'
+          '## 0.7.2\n- Model catalog: `LiteRtSpeechModels`.\n',
+        );
+      if (coreConstraint != null) {
+        File(p.join(package, 'pubspec.yaml')).writeAsStringSync(
+          'name: flutter_edge_ai_speech\n'
+          'dependencies:\n'
+          '  flutter_edge_ai: $coreConstraint\n',
+        );
+      }
+      return [
+        for (final x in checkRegistry(Directory(moved.path)).problems) '$x',
+      ];
+    }
+
+    final grown = _with(_tts(), (e) {
+      (_variant(e, 0)['files'] as List).add(
+        _artifact('c_static.tflite', sha: _shaNpu),
+      );
+    });
+
+    test('passes when the package requires flutter_edge_ai >=2.9.0', () {
+      for (final constraint in [
+        '^2.9.0',
+        "'>=2.9.0 <3.0.0'",
+        '^2.10.1',
+        // A pre-release of the first core with design B.
+        '^2.9.0-dev.3',
+        "'>=2.9.0-0 <3.0.0'",
+      ]) {
+        expect(
+          problemsWith(grown, coreConstraint: constraint),
+          isEmpty,
+          reason: constraint,
+        );
+      }
+    });
+
+    test('fails while the package allows an older flutter_edge_ai, or names '
+        'none', () {
+      for (final constraint in ['^2.8.0', "'>=2.8.5 <3.0.0'", 'any', null]) {
+        expect(
+          problemsWith(grown, coreConstraint: constraint),
+          contains(
+            allOf(
+              contains('gained c_static.tflite after this release'),
+              contains('requires flutter_edge_ai >=2.9.0'),
+            ),
+          ),
+          reason: '$constraint',
+        );
+      }
+    });
+
+    test('the problem says why the floor is not read', () {
+      for (final (constraint, why) in [
+        ('^2.8.0', 'it requires >=2.8.0'),
+        ('any', 'it allows any flutter_edge_ai (any)'),
+        ('not-a-version', 'its pubspec does not read'),
+        (null, 'packages/flutter_edge_ai_speech/pubspec.yaml is missing'),
+      ]) {
+        expect(
+          problemsWith(grown, coreConstraint: constraint),
+          contains(contains(why)),
+          reason: '$constraint',
+        );
+      }
+    });
+
+    test('an old file moved to another url is a frozen field, once the '
+        'snapshot records urls', () {
+      final moved = _with(grown, (e) {
+        ((_variant(e, 0)['files'] as List)[0] as Map)['revision'] = 'f' * 40;
+      });
+      expect(
+        problemsWith(moved, coreConstraint: '^2.9.0'),
+        contains(contains('.url: frozen since this release')),
+      );
+      // A snapshot written before urls were frozen holds none to keep.
+      expect(
+        problemsWith(
+          moved,
+          coreConstraint: '^2.9.0',
+          snapshot: frozenValues(_variant(_tts(), 0))..remove('url'),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a file that went, or changed, is still a frozen field', () {
+      for (final (what, entry) in [
+        (
+          'a file went',
+          _with(_tts(), (e) {
+            final files = _variant(e, 0)['files'] as List;
+            files
+              ..removeAt(1)
+              ..add(_artifact('c_static.tflite', sha: _shaNpu))
+              ..add(_artifact('d_static.tflite', sha: _shaArtisan));
+          }),
+        ),
+        (
+          'a file changed',
+          _with(grown, (e) {
+            ((_variant(e, 0)['files'] as List)[0] as Map)['sha256'] = 'e' * 64;
+          }),
+        ),
+        (
+          'a file listed again',
+          _with(_tts(), (e) {
+            final files = _variant(e, 0)['files'] as List;
+            files.add(files.first);
+          }),
+        ),
+        (
+          'a file listed again under another case',
+          _with(_tts(), (e) {
+            final files = _variant(e, 0)['files'] as List;
+            files.add({...files.first as Map, 'install_filename': 'A.tflite'});
+          }),
+        ),
+        (
+          'only the order changed',
+          _with(_tts(), (e) {
+            final files = _variant(e, 0)['files'] as List;
+            files.add(files.removeAt(0));
+          }),
+        ),
+      ]) {
+        expect(
+          problemsWith(entry, coreConstraint: '^2.9.0'),
+          contains(contains('frozen since this release')),
+          reason: what,
+        );
+      }
+    });
+  });
+
   group('a released catalog has its published snapshots', () {
     List<String> problemsWith(String changelog, Map<String, String> files) {
       final root = Directory.systemTemp.createTempSync('registry_root');
@@ -905,6 +1070,8 @@ void main() {
       'x.',
       'a?.bin',
       'dir/x.bin',
+      // A published bundle joins its file names with commas.
+      'voice,en.tflite',
     ]) {
       expect(isPortableFileName(bad), isFalse, reason: bad);
     }

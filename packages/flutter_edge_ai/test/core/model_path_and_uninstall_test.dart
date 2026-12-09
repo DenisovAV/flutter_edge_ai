@@ -812,12 +812,20 @@ void main() {
       await closing.future;
       // Meanwhile: the name installed again from another source, and made
       // active.
-      await FlutterEdgeAi.installModel(
+      // It replaces the active model of its slot: published, then made
+      // active once the removal running in the cache ends.
+      final installing = FlutterEdgeAi.installModel(
         modelType: ModelType.gemmaIt,
         fileType: ModelFileType.task,
       ).fromNetwork('https://b.example/m/m.task').install();
+      await _until(() async {
+        final source = (await records().loadModel('m.task'))?.source;
+        return source is NetworkSource &&
+            source.url == 'https://b.example/m/m.task';
+      });
       release.complete();
       final error = await uninstall;
+      await installing;
 
       expect(error, isA<StateError>());
       expect(
@@ -1392,4 +1400,15 @@ class _Recognizer extends SpeechRecognizer with CloseNotifier {
     closeCalls++;
     fireCloseListeners();
   }
+}
+
+/// Waits until [done] holds: an install that replaces the active model
+/// publishes its files, then waits for the removal running in its role's
+/// cache before it is made active (Q3).
+Future<void> _until(Future<bool> Function() done) async {
+  for (var i = 0; i < 2000; i++) {
+    if (await done()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  fail('timed out');
 }

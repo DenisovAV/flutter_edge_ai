@@ -140,15 +140,16 @@ class PreferencesKeys {
   static const String activeSttTokenizerSource = 'active_stt_tokenizer_source';
 
   // ============================================================================
-  // Active TTS model identity (simplified vs. STT: the manifest re-derives the
-  // bundle filenames on restore, so only name + type need persisting)
+  // Active TTS model identity: name + type. Its files come from the
+  // installation it names, or, naming none (the 2.8 path: 2.8's own, fromFile,
+  // fromBundled), from the type's manifest
   // ============================================================================
 
   /// Filename-independent identity of the active TTS model: its display name.
   static const String activeTtsName = 'active_tts_name';
 
-  /// `TtsModelType.name` of the active TTS model — the manifest re-derives the
-  /// bundle filenames on restore, so only name + type need persisting.
+  /// `TtsModelType.name` of the active TTS model: the runtime profile it
+  /// loads with.
   static const String activeTtsModelType = 'active_tts_model_type';
 
   /// A field of the inference, STT and TTS identity records, never a key of

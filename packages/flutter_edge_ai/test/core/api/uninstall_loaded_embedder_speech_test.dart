@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,18 +27,24 @@ import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_pass.dart';
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
+import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
+    show attachSpeechModelCaches, sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
     show debugBundledResourcesAreCopies;
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
     show activateInstalledModel;
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
+import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
 import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai/engine.dart' show TtsModelTypeManifest;
+
+import '../../catalog/catalog_fixtures.dart' as fixtures;
 
 // Clears FileSourceHandler's size floors: 1 MB for model files, 1 KB for
 // json and the like.
@@ -684,6 +691,263 @@ void main() {
           .tokenizerFromNetwork('https://example.com/b89/emb_tok.json')
           .install();
 
+      // Q3, one rule for every role (Sasha, 2026-12-08): an install that
+      // replaces the active model of its own slot (role and main path; a
+      // voice by its type) goes into its own directory, is made active, and
+      // the old installation goes after it; the model the role's cache built
+      // from the old one is closed first. A failed replacement keeps the old
+      // one active and open.
+      test('inference: a replacement without activating it is refused, and '
+          'the active model stays active and open', () async {
+        const role = _Replaced.inference;
+        role.register();
+        addTearDown(EngineRegistry.instance.reset);
+        await role.clear();
+        await role.install('https://example.com/b89');
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        final live = await role.getActive();
+        final before = role.active(manager)!;
+        final v2 = ServiceRegistry.instance.v2Storage!;
+        final oldId = await v2.installationOf(before);
+
+        await expectLater(
+          FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+              .fromNetwork('https://example.com/b89v2/llm.task')
+              .install(activate: false),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('install(activate: false) would replace llm.task'),
+            ),
+          ),
+        );
+
+        expect(role.isClosed(live), isFalse);
+        expect(role.active(manager), before);
+        expect(await v2.filesOfInstallation(oldId!), isNotNull);
+        expect(await role.getActive(), same(live));
+        await role.uninstall();
+      });
+
+      test('a replacement whose removal fails before the new model is active '
+          'says so, leaves the old one active, and a second install makes the '
+          'new one active', () async {
+        const role = _Replaced.tts;
+        role.register();
+        await role.clear();
+        await role.install('https://example.com/b89');
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        final live = await role.getActive();
+        final before = role.active(manager)!;
+        final shell = FlutterEdgeAiPlugin.instance;
+        final removal = ttsRemovalOf(shell)!;
+        // As when the old model's close runs past the gate's deadline.
+        attachSpeechModelCaches(
+          shell,
+          stt: sttRemovalOf(shell)!,
+          tts: (names, remove) async => throw TimeoutException('close'),
+        );
+        addTearDown(
+          () => attachSpeechModelCaches(
+            shell,
+            stt: sttRemovalOf(shell)!,
+            tts: removal,
+          ),
+        );
+
+        await expectLater(
+          role.install('https://example.com/b89v2'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('matcha is installed but not active'),
+                contains('call install() again'),
+              ),
+            ),
+          ),
+        );
+        expect(role.active(manager), before);
+        expect(role.isClosed(live), isFalse);
+
+        attachSpeechModelCaches(shell, stt: sttRemovalOf(shell)!, tts: removal);
+        await role.install('https://example.com/b89v2');
+        expect(role.active(manager), isNot(before));
+        expect(role.isClosed(live), isTrue);
+        await role.uninstall();
+      });
+
+      test('an error from inside the replacement step (after the old model '
+          'closed) is passed on unchanged', () async {
+        const role = _Replaced.tts;
+        role.register();
+        await role.clear();
+        await role.install('https://example.com/b89');
+        await role.getActive();
+        final shell = FlutterEdgeAiPlugin.instance;
+        final removal = ttsRemovalOf(shell)!;
+        addTearDown(
+          () => attachSpeechModelCaches(
+            shell,
+            stt: sttRemovalOf(shell)!,
+            tts: removal,
+          ),
+        );
+        attachSpeechModelCaches(
+          shell,
+          stt: sttRemovalOf(shell)!,
+          tts: (names, remove) async {
+            await remove();
+            throw StateError('from the step');
+          },
+        );
+
+        await expectLater(
+          role.install('https://example.com/b89v2'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'from the step',
+            ),
+          ),
+        );
+        attachSpeechModelCaches(shell, stt: sttRemovalOf(shell)!, tts: removal);
+        await role.uninstall();
+      });
+
+      for (final role in _Replaced.values) {
+        test(
+          '${role.name}: a replacement of the active model is made active, '
+          'the old installation goes, and the cached model is closed',
+          () async {
+            role.register();
+            addTearDown(EngineRegistry.instance.reset);
+            await role.clear();
+            await role.install('https://example.com/b89');
+            final manager = FlutterEdgeAiPlugin.instance.modelManager;
+            final live = await role.getActive();
+            final before = role.active(manager)!;
+            final v2 = ServiceRegistry.instance.v2Storage!;
+            final oldId = await v2.installationOf(before);
+            expect(oldId, isNotNull);
+            // The same installation again replaces nothing: its model stays.
+            await role.install('https://example.com/b89');
+            expect(role.isClosed(live), isFalse, reason: 'installed again');
+            expect(await role.getActive(), same(live));
+
+            await role.install('https://example.com/b89v2');
+
+            expect(
+              role.isClosed(live),
+              isTrue,
+              reason: 'closed before its files go',
+            );
+            final after = role.active(manager)!;
+            expect(after, isNot(before));
+            expect(await v2.installationOf(after), isNot(oldId));
+            expect(await v2.filesOfInstallation(oldId!), isNull);
+            final next = await role.getActive();
+            expect(next, isNot(same(live)));
+            expect(role.isClosed(next), isFalse);
+            await role.uninstall();
+          },
+        );
+
+        for (final (what, base) in [
+          ('another source', 'https://example.com/b89v2'),
+          ('the same source', 'https://example.com/b89'),
+        ])
+          test(
+            '${role.name}: a replacement from $what of an active model the '
+            '2.8 path installed closes the model the cache built from it',
+            () async {
+              await useServicesOn28();
+              role.register();
+              addTearDown(EngineRegistry.instance.reset);
+              await role.clear();
+              await role.install('https://example.com/b89');
+              ServiceRegistry.debugInstallStorageV2 = true;
+              await restart();
+              role.register();
+              final manager = FlutterEdgeAiPlugin.instance.modelManager;
+              final before = role.active(manager)!;
+              expect(
+                await ServiceRegistry.instance.v2Storage!.installationOf(
+                  before,
+                ),
+                isNull,
+                reason: 'installed on the 2.8 path',
+              );
+              final live = await role.getActive();
+
+              // No expected size: nothing refuses it (decision A refuses only
+              // under an expectation).
+              await role.install(base);
+
+              expect(
+                role.isClosed(live),
+                isTrue,
+                reason: 'closed before its files go',
+              );
+              expect(role.active(manager), isNot(before));
+              final next = await role.getActive();
+              expect(next, isNot(same(live)));
+              await role.uninstall();
+            },
+          );
+
+        test('${role.name}: a replacement from the same source of an active '
+            'model the manager made ready in this process (2.8 path) closes the '
+            'model the cache built from it', () async {
+          role.register();
+          addTearDown(EngineRegistry.instance.reset);
+          await role.clear();
+          // The public manager API installs on the 2.8 path and keeps the
+          // caller's network spec active.
+          await FlutterEdgeAiPlugin.instance.modelManager
+              .ensureModelReadyFromSpec(role.spec('https://example.com/b89'));
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          final before = role.active(manager)!;
+          final live = await role.getActive();
+
+          await role.install('https://example.com/b89');
+
+          expect(
+            role.isClosed(live),
+            isTrue,
+            reason: 'closed before its files go',
+          );
+          expect(role.active(manager), isNot(same(before)));
+          final next = await role.getActive();
+          expect(next, isNot(same(live)));
+          await role.uninstall();
+        });
+
+        test('${role.name}: a failed replacement keeps the active model active '
+            'and open', () async {
+          role.register();
+          addTearDown(EngineRegistry.instance.reset);
+          await role.clear();
+          await role.install('https://example.com/b89');
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          final live = await role.getActive();
+          final before = role.active(manager)!;
+
+          await expectLater(
+            role.install('https://example.com/broken'),
+            throwsA(predicate((e) => '$e'.contains('download failed'))),
+          );
+
+          expect(role.isClosed(live), isFalse);
+          expect(role.active(manager), before);
+          expect(await role.getActive(), same(live));
+          await role.uninstall();
+        });
+      }
+
       test('restore by installation: an active speech model restored after a '
           'restart reads its own files, so uninstalling an embedder of the '
           'same URL installed later leaves it loadable', () async {
@@ -733,6 +997,209 @@ void main() {
 
         final manager = FlutterEdgeAiPlugin.instance.modelManager;
         expect(await loadable(manager.activeTtsModel), isTrue);
+      });
+
+      // TTS design B: a catalog bundle's files are the variant's, not the
+      // type's manifest; a restart restores every one of them.
+      List<String> activeVoiceFileNames() => [
+        for (final f
+            in FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel!.files)
+          f.prefsKey,
+      ];
+      final beyondManifest = fixtures.TestTts(
+        type: TtsModelType.inflect,
+        extra: ['inflect_static_fp16.tflite'],
+      );
+      final names = [for (final f in beyondManifest.files) f.installFilename];
+
+      test('a catalog TTS bundle with a file beyond its type\'s manifest is '
+          'restored after a restart with every file, from its '
+          'installation', () async {
+        await FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install();
+
+        await restart();
+
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        expect(activeVoiceFileNames(), names);
+        expect(await loadable(manager.activeTtsModel), isTrue);
+      });
+
+      /// What [body] has core say through `restoreNotice` (debugPrint).
+      Future<List<String>> noticesOf(Future<void> Function() body) async {
+        final printed = <String>[];
+        final previous = debugPrint;
+        debugPrint = (message, {wrapWidth}) => printed.add('$message');
+        try {
+          await body();
+        } finally {
+          debugPrint = previous;
+        }
+        return printed;
+      }
+
+      test('a TTS identity whose installation is not installed restores no '
+          'voice, and says so', () async {
+        // The desktop shell keeps its manager and the voice an earlier test
+        // made active.
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        await FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install();
+        final spec = FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel!;
+        // Gone behind the identity's back.
+        await ServiceRegistry.instance.v2Storage!.uninstall(spec);
+
+        final notices = await noticesOf(restart);
+
+        expect(
+          FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel,
+          isNull,
+        );
+        expect(
+          notices,
+          contains(contains('active TTS restore: its installation tts:')),
+        );
+        expect(notices, contains(contains('is not installed')));
+      });
+
+      test('a TTS identity naming an installation of another role restores '
+          'no voice, and says so', () async {
+        await installSameUrlEmbedder();
+        final embedder =
+            FlutterEdgeAiPlugin.instance.modelManager.activeEmbeddingModel!;
+        final id = await ServiceRegistry.instance.v2Storage!.installationOf(
+          embedder,
+        );
+        await ActiveIdentityStore.write(
+          await SharedPreferences.getInstance(),
+          ActiveIdentityKind.tts,
+          {
+            PreferencesKeys.activeInstallationId: id!,
+            PreferencesKeys.activeTtsName: 'inflect',
+            PreferencesKeys.activeTtsModelType: 'inflect',
+          },
+        );
+
+        final notices = await noticesOf(restart);
+
+        expect(
+          FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel,
+          isNull,
+        );
+        expect(notices, contains(contains('is not a voice of type inflect')));
+      });
+
+      test('a TTS identity whose installation lost a file restores no voice, '
+          'and says so', () async {
+        // The desktop shell keeps its manager and the voice an earlier test
+        // made active.
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        await FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install();
+        final spec = FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel!;
+        final files = await ServiceRegistry.instance.v2Storage!.filesOf(spec);
+        File(files!.values.last).deleteSync();
+
+        final notices = await noticesOf(restart);
+
+        expect(
+          FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel,
+          isNull,
+        );
+        // The start drops an installation with a file gone (decision F)
+        // before the restore reads it.
+        expect(notices, contains(contains('a file of it gone')));
+      });
+
+      test('a catalog voice that replaces the active one closes the '
+          'synthesizer built from it; installing the same one again keeps '
+          'it', () async {
+        final backend = _FakeTtsBackend();
+        TtsRegistry.instance.registerAll([backend]);
+        // The desktop shell keeps its manager and the voice an earlier test
+        // made active.
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        await FlutterEdgeAi.installTts()
+            .fromCatalog(fixtures.TestTts())
+            .install();
+        final first = await FlutterEdgeAi.getActiveTts();
+
+        await FlutterEdgeAi.installTts()
+            .fromCatalog(fixtures.TestTts(revision: 'f' * 40))
+            .install();
+
+        expect(backend.built.first.closeCalls, 1);
+        final second = await FlutterEdgeAi.getActiveTts();
+        expect(second, isNot(same(first)));
+
+        await FlutterEdgeAi.installTts()
+            .fromCatalog(fixtures.TestTts(revision: 'f' * 40))
+            .install();
+        expect(backend.built.last.closeCalls, 0);
+        expect(await FlutterEdgeAi.getActiveTts(), same(second));
+        // The desktop shell keeps its synthesizer for the next test.
+        await FlutterEdgeAi.uninstallTts();
+      });
+
+      // The 2.9 upgrade of an Inflect install 2.8 made (the type's manifest,
+      // on the 2.8 path). Seam rule B: the catalog bundle, whatever its files,
+      // is an installation of its own that takes the names it shares with the
+      // 2.8 install; activated, its identity names it, and a restart restores
+      // every file of it from its manifest.
+      Future<void> installWith28() async {
+        await useServicesOn28();
+        // The desktop shell keeps its manager, and with it the voice an
+        // earlier test made active.
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        await FlutterEdgeAi.installTts()
+            .fromNetwork(beyondManifest.baseUrl)
+            .ofType(TtsModelType.inflect)
+            .install();
+        ServiceRegistry.debugInstallStorageV2 = true;
+        await restart();
+        expect(activeVoiceFileNames(), TtsModelType.inflect.manifest);
+      }
+
+      for (final (what, variant) in [('beyond', beyondManifest)]) {
+        test('upgrade: a catalog TTS bundle $what its type\'s manifest, over '
+            'an Inflect install 2.8 made and no longer active, is an '
+            'installation of its own, restored after a restart with every '
+            'file', () async {
+          await installWith28();
+          await FlutterEdgeAi.clearActiveTtsIdentity();
+
+          await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+          final prefs = await SharedPreferences.getInstance();
+          expect(
+            ActiveIdentityStore.read(
+              prefs,
+              ActiveIdentityKind.tts,
+            )![PreferencesKeys.activeInstallationId],
+            isNotNull,
+          );
+
+          await restart();
+
+          final manager = FlutterEdgeAiPlugin.instance.modelManager;
+          expect(activeVoiceFileNames(), [
+            for (final f in variant.files) f.installFilename,
+          ]);
+          expect(await loadable(manager.activeTtsModel), isTrue);
+        });
+      }
+
+      test('upgrade: a catalog TTS bundle over the active voice 2.8 installed '
+          'is refused before it downloads, naming uninstallTts', () async {
+        await installWith28();
+
+        await expectLater(
+          FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('FlutterEdgeAi.uninstallTts()'),
+            ),
+          ),
+        );
+        expect(activeVoiceFileNames(), TtsModelType.inflect.manifest);
       });
 
       test(
@@ -1317,6 +1784,151 @@ enum _Role {
   };
 }
 
+/// A model of each role installed under one slot from [base] (another base
+/// is another source of the same slot); `/broken/` fails its download.
+enum _Replaced {
+  inference,
+  embedder,
+  stt,
+  tts;
+
+  void register() => switch (this) {
+    _Replaced.inference =>
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_FakeEngine()]),
+    _Replaced.embedder => EmbeddingRegistry.instance.registerAll([
+      _FakeEmbeddingBackend(),
+    ]),
+    _Replaced.stt => SttRegistry.instance.registerAll([_FakeSttBackend()]),
+    _Replaced.tts => TtsRegistry.instance.registerAll([_FakeTtsBackend()]),
+  };
+
+  Future<void> install(String base) => switch (this) {
+    _Replaced.inference => FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('$base/llm.task').install(),
+    _Replaced.embedder =>
+      FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('$base/embedder.tflite')
+          .tokenizerFromNetwork('$base/tokenizer.json')
+          .install(),
+    _Replaced.stt =>
+      FlutterEdgeAi.installStt()
+          .modelFromNetwork('$base/stt.tflite')
+          .tokenizerFromNetwork('$base/stt_tokenizer.json')
+          .ofType(SttModelType.moonshine)
+          .install(),
+    _Replaced.tts =>
+      FlutterEdgeAi.installTts()
+          .fromNetwork('$base/matcha/')
+          .ofType(TtsModelType.matcha)
+          .install(),
+  };
+
+  /// The spec [install] installs from [base], as an app would hand it to
+  /// the manager's `ensureModelReadyFromSpec`.
+  ModelSpec spec(String base) => switch (this) {
+    _Replaced.inference => InferenceModelSpec(
+      name: 'llm',
+      modelSource: ModelSource.network('$base/llm.task'),
+      modelType: ModelType.gemmaIt,
+    ),
+    _Replaced.embedder => EmbeddingModelSpec(
+      name: 'embedder',
+      modelSource: ModelSource.network('$base/embedder.tflite'),
+      tokenizerSource: ModelSource.network('$base/tokenizer.json'),
+    ),
+    _Replaced.stt => SttModelSpec(
+      name: 'stt',
+      modelSource: ModelSource.network('$base/stt.tflite'),
+      tokenizerSource: ModelSource.network('$base/stt_tokenizer.json'),
+      sttModelType: SttModelType.moonshine,
+    ),
+    _Replaced.tts => TtsModelSpec(
+      name: 'matcha',
+      sources: [
+        for (final fn in TtsModelType.matcha.manifest)
+          ModelSource.network('$base/matcha/$fn'),
+      ],
+      ttsModelType: TtsModelType.matcha,
+    ),
+  };
+
+  Future<Object> getActive() async => switch (this) {
+    _Replaced.inference => await FlutterEdgeAi.getActiveModel(maxTokens: 1024),
+    _Replaced.embedder => await FlutterEdgeAi.getActiveEmbedder(),
+    _Replaced.stt => await FlutterEdgeAi.getActiveStt(),
+    _Replaced.tts => await FlutterEdgeAi.getActiveTts(),
+  };
+
+  bool isClosed(Object model) => switch (model) {
+    InferenceModel() => model.isClosed,
+    EmbeddingModel() => model.isClosed,
+    _FakeSpeechRecognizer() => model.closeCalls > 0,
+    _FakeSpeechSynthesizer() => model.closeCalls > 0,
+    _ => throw StateError('not a fake: ${model.runtimeType}'),
+  };
+
+  ModelSpec? active(ModelFileManager manager) => switch (this) {
+    _Replaced.inference => manager.activeInferenceModel,
+    _Replaced.embedder => manager.activeEmbeddingModel,
+    _Replaced.stt => manager.activeSttModel,
+    _Replaced.tts => manager.activeTtsModel,
+  };
+
+  /// The desktop shell keeps its manager and cached models between tests.
+  Future<void> clear() => switch (this) {
+    _Replaced.inference =>
+      FlutterEdgeAiPlugin.instance.modelManager.clearActiveInferenceIdentity(),
+    _Replaced.embedder => FlutterEdgeAi.clearActiveEmbeddingIdentity(),
+    _Replaced.stt => FlutterEdgeAi.clearActiveSttIdentity(),
+    _Replaced.tts => FlutterEdgeAi.clearActiveTtsIdentity(),
+  };
+
+  Future<void> uninstall() async => switch (this) {
+    _Replaced.inference => await FlutterEdgeAi.uninstallModel('llm.task'),
+    _Replaced.embedder => await FlutterEdgeAi.uninstallEmbedder(),
+    _Replaced.stt => await FlutterEdgeAi.uninstallStt(),
+    _Replaced.tts => await FlutterEdgeAi.uninstallTts(),
+  };
+}
+
+final class _FakeEngine implements InferenceEngineProvider {
+  @override
+  String get name => 'Fake';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(InferenceModelSpec spec) => true;
+
+  @override
+  Future<InferenceModel> createModel(
+    InferenceModelSpec spec,
+    RuntimeConfig config,
+  ) async => _FakeInferenceModel();
+}
+
+final class _FakeInferenceModel with CloseNotifier implements InferenceModel {
+  bool _closed = false;
+
+  @override
+  bool get isClosed => _closed;
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    fireCloseListeners();
+  }
+
+  // The shell only closes and listens to the model it caches.
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 enum _Shell {
   mobile,
   desktop;
@@ -1517,6 +2129,7 @@ class _FixtureDownloadService implements DownloadService {
     String? token,
     CancelToken? cancelToken,
   }) async {
+    if (url.contains('/broken/')) throw Exception('download failed: $url');
     await File(targetPath).writeAsBytes(bytes);
   }
 
@@ -1529,6 +2142,7 @@ class _FixtureDownloadService implements DownloadService {
     CancelToken? cancelToken,
     bool? foreground,
   }) async* {
+    if (url.contains('/broken/')) throw Exception('download failed: $url');
     await File(targetPath).writeAsBytes(bytes);
     yield 100;
   }

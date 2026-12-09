@@ -283,8 +283,8 @@ void main() {
   });
 
   for (final v2 in [true, false]) {
-    test('uninstallEmbedder deletes nothing when the same model was installed '
-        'again with other files while it was closing '
+    test('uninstallEmbedder and the same model installed again with other '
+        'files while it was closing: the replacement ends active '
         '(${v2 ? 'install storage v2' : 'the 2.8 path'})', () async {
       if (!v2) {
         // fromFile, bundled and adopted installs take the 2.8 path.
@@ -300,32 +300,42 @@ void main() {
       final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
       await closeGate.entered;
 
-      // The same name, another tokenizer file.
-      await FlutterEdgeAi.installEmbedder()
+      // The same name, another tokenizer file: on install storage v2 it
+      // replaces the active model of its slot, published, then made active
+      // once the removal running in the cache ends.
+      final installing = FlutterEdgeAi.installEmbedder()
           .modelFromNetwork('https://example.com/b125/b.tflite')
           .tokenizerFromNetwork(
             'https://example.com/b125/other_tok.json',
             filename: 'b_other_tok.json',
           )
           .install();
+      if (v2) {
+        await _until(() => FlutterEdgeAi.isModelInstalled('b_other_tok.json'));
+      } else {
+        // On the 2.8 path nothing in the install waits for the cache.
+        await installing;
+      }
 
       closeGate.open();
       final error = await uninstall;
+      await installing;
 
-      expect(error, isA<StateError>());
-      expect(
-        '$error',
-        contains(
-          'b was installed again with other files (b.tflite, '
-          'b_other_tok.json)',
-        ),
-      );
       if (v2) {
-        // Its main file's installation replaced the old one (7.5), whose
-        // tokenizer went with it: nothing of it to advise.
-        expect('$error', isNot(contains('stay installed')));
+        // The replacement is made active only after the uninstall's removal
+        // (Q3, inside the role's cache): the uninstall took the old
+        // installation, its tokenizer with it, and the new one is active.
+        expect(error, isNull);
         expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isFalse);
       } else {
+        expect(error, isA<StateError>());
+        expect(
+          '$error',
+          contains(
+            'b was installed again with other files (b.tflite, '
+            'b_other_tok.json)',
+          ),
+        );
         expect(
           '$error',
           contains('stay installed: b_tok.json;'),
@@ -354,17 +364,27 @@ void main() {
       final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
       await closeGate.entered;
 
-      // The same file names, from other sources: a replacement.
-      await FlutterEdgeAi.installEmbedder()
+      // The same file names, from other sources: a replacement, published,
+      // then made active once the removal running in the cache ends.
+      final installing = FlutterEdgeAi.installEmbedder()
           .modelFromNetwork('https://example.com/other/b.tflite')
           .tokenizerFromNetwork(
             'https://example.com/other/b_tok.json',
             filename: 'b_tok.json',
           )
           .install();
+      await _until(() async {
+        final source =
+            (await ServiceRegistry.instance.modelRepository.loadModel(
+              'b.tflite',
+            ))?.source;
+        return source is NetworkSource &&
+            source.url == 'https://example.com/other/b.tflite';
+      });
 
       closeGate.open();
       final error = await uninstall;
+      await installing;
 
       expect(error, isA<StateError>());
       expect('$error', contains('b was installed again from other sources'));
@@ -634,4 +654,15 @@ class _FixtureDownloadService implements DownloadService {
     await File(targetPath).writeAsBytes(bytes);
     yield 100;
   }
+}
+
+/// Waits until [done] holds: an install that replaces the active model
+/// publishes its files, then waits for the removal running in its role's
+/// cache before it is made active (Q3).
+Future<void> _until(Future<bool> Function() done) async {
+  for (var i = 0; i < 2000; i++) {
+    if (await done()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  fail('timed out');
 }

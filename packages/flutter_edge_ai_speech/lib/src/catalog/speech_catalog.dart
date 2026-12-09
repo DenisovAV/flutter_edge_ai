@@ -227,7 +227,8 @@ final class LiteRtTtsVariant extends TtsVariant {
   @override
   final String baseUrl;
 
-  /// Every file of the bundle, in the order of `TtsModelType.manifest`.
+  /// Every file of the bundle: what `installTts().fromCatalog` installs. It
+  /// holds every file of `TtsModelType.manifest` and may list more.
   @override
   final List<ModelArtifact> files;
 

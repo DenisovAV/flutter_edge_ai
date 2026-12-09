@@ -1,9 +1,29 @@
 // Web-safe: on the web the registry holds no install storage v2, and each
 // call here returns at once.
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
-    show FileExpectation;
+    show FileExpectation, activeModelsOf;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart'
+    show embedderCacheOf;
+import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
+import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart'
+    show inferenceModelCacheOf;
+import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
+    show sttRemovalOf, ttsRemovalOf;
+import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
+import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart'
+    show ActiveEmbeddingIdentityRecord;
+import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
+import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
+    show CopyRelease;
+import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
+    show activateInstalledModel;
+import 'package:flutter_edge_ai/src/model_management/v2/replacement.dart'
+    show slotOf;
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
@@ -74,4 +94,124 @@ Future<bool> prepareLegacyInstall(
   await check();
   await v2?.clearFor(spec);
   return false;
+}
+
+/// Makes [spec] active when [activate] (then [release] runs), and removes
+/// the installations [draft] replaces (7.5). When [spec] replaces the active
+/// model of its own slot (its role and main path; a voice by its type),
+/// whatever installed it, both run inside the removal of the role's cache
+/// (Q3, new first): the model the cache built from it is closed before its
+/// files go, and none is built meanwhile.
+///
+/// Throws [StateError] when that removal fails before [spec] is active (the
+/// old model's close runs past its deadline): [spec] is installed but not
+/// active, and the old model stays active; calling install() again makes
+/// it active without a download.
+Future<void> activateReplacing(
+  ModelFileManager manager,
+  ModelSpec spec, {
+  required InstallationDraft? draft,
+  bool activate = true,
+  CopyRelease? release,
+}) async {
+  // Whether the removal got as far as running this: an error from inside
+  // it is the activation's or the removal's own, passed on unchanged.
+  var entered = false;
+  Future<void> activateAndRemove() async {
+    entered = true;
+    if (activate) {
+      await activateInstalledModel(manager, spec);
+      await release?.run(manager, spec);
+    }
+    if (draft != null) {
+      await removeReplacedBy(draft, active: () => activeModelsOf(manager));
+    }
+  }
+
+  final replaced = activate && draft != null
+      ? await _activeOfSlot(manager, spec, draft)
+      : null;
+  final removal = replaced == null ? null : _cacheRemovalOf(spec);
+  if (removal == null) return activateAndRemove();
+  try {
+    await removal({
+      for (final f in replaced!.files) f.filename,
+    }, activateAndRemove);
+  } on Object catch (e, st) {
+    if (entered) rethrow;
+    Error.throwWithStackTrace(
+      StateError(
+        '${spec.name} is installed but not active: the model built from '
+        '${replaced!.name}, which it replaces, did not close ($e). '
+        '${replaced.name} stays active; call install() again to make '
+        '${spec.name} active, without a download.',
+      ),
+      st,
+    );
+  }
+}
+
+/// The active model of [spec]'s own slot that [draft] replaces, whatever
+/// installed it (an install storage v2 installation or the 2.8 path), or
+/// null; not [draft]'s own installation, installed again.
+///
+/// Which installation the active model is comes from its active identity,
+/// which an activation names it in (absent for a 2.8-path install), not from
+/// its sources: a network spec the 2.8 path installed has the sources of the
+/// installation [draft] now publishes, and reads its own 2.8 copy.
+Future<ModelSpec?> _activeOfSlot(
+  ModelFileManager manager,
+  ModelSpec spec,
+  InstallationDraft draft,
+) async {
+  final role = installationRoleOf(spec);
+  final slot = slotOf(spec);
+  for (final model in activeModelsOf(manager)) {
+    if (installationRoleOf(model) != role || slotOf(model) != slot) continue;
+    if (await _activeInstallationIdOf(model) == draft.installationId) {
+      continue;
+    }
+    return model;
+  }
+  return null;
+}
+
+/// The installation the active identity of [model]'s role names, or null
+/// (none, or one the 2.8 path installed).
+Future<String?> _activeInstallationIdOf(ModelSpec model) async {
+  final prefs = await SharedPreferences.getInstance();
+  String? field(ActiveIdentityKind kind) => ActiveIdentityStore.read(
+    prefs,
+    kind,
+  )?[PreferencesKeys.activeInstallationId];
+  return switch (model) {
+    InferenceModelSpec() => field(ActiveIdentityKind.inference),
+    SttModelSpec() => field(ActiveIdentityKind.stt),
+    TtsModelSpec() => field(ActiveIdentityKind.tts),
+    EmbeddingModelSpec() => ActiveEmbeddingIdentityRecord.tryDecode(
+      prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
+    )?.installationId,
+    _ => null,
+  };
+}
+
+/// The removal of the shell's cache for [spec]'s role, or null when it
+/// keeps none.
+Future<void> Function(Set<String> names, Future<void> Function() remove)?
+_cacheRemovalOf(ModelSpec spec) {
+  final shell = FlutterEdgeAiPlugin.instance;
+  switch (spec) {
+    case InferenceModelSpec():
+      return inferenceModelCacheOf(shell)?.closeForRemovalOfAny;
+    case EmbeddingModelSpec():
+      final cache = embedderCacheOf(shell);
+      if (cache == null) return null;
+      return (names, remove) =>
+          cache.closeForRemovalOfFiles(names, remove, label: spec.name);
+    case SttModelSpec():
+      return sttRemovalOf(shell);
+    case TtsModelSpec():
+      return ttsRemovalOf(shell);
+  }
+  return null;
 }

@@ -468,9 +468,18 @@ void main() {
           ),
         ),
       ]);
-    await install();
+    // It replaces the active model of its slot: published, then made active
+    // once the removal running in the cache ends.
+    final installing = install();
+    await _until(() async {
+      final source = (await ServiceRegistry.instance.modelRepository.loadModel(
+        '$_modelId/model.onnx',
+      ))?.source;
+      return source is NetworkSource && source.url.contains('/rev2/');
+    });
     release.complete();
     final error = await uninstall;
+    await installing;
 
     expect(error, isA<StateError>());
     expect('$error', contains('installed again from another source'));
@@ -1052,4 +1061,15 @@ final class _Pass extends EmbeddingPass {
 
   @override
   Future<void> close() async {}
+}
+
+/// Waits until [done] holds: an install that replaces the active model
+/// publishes its files, then waits for the removal running in its role's
+/// cache before it is made active (Q3).
+Future<void> _until(Future<bool> Function() done) async {
+  for (var i = 0; i < 2000; i++) {
+    if (await done()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  fail('timed out');
 }

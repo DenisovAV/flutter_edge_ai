@@ -109,21 +109,35 @@ void main() {
     expect(export, contains('debugSpeechCatalogOnWeb'));
   });
 
-  test('every TTS bundle is the files core installs, at the pinned URLs', () {
+  // fromCatalog installs exactly a variant's files (core 2.9.0), each under
+  // its URL's file name. Every bundle holds its type's manifest at the URLs a
+  // fromNetwork install of the model's repository fetches; a bundle may list
+  // more files (model_registry/README.md, "Frozen fields").
+  test('every TTS bundle holds its type\'s files at the pinned URLs, each '
+      'once (ignoring case), under its URL\'s file name', () {
     for (final model in LiteRtSpeechModels.tts) {
       for (final v in model.variants) {
-        final manifest = v.type.manifest;
+        final urls = {for (final f in v.files) f.installFilename: f.url};
+        // Names that differ only by case are one file on macOS and Windows,
+        // and core refuses them.
         expect(
-          v.files.map((f) => f.installFilename),
-          manifest,
-          reason: '${v.id}: files in TtsModelType.manifest order',
+          {for (final f in v.files) f.installFilename.toLowerCase()},
+          hasLength(v.files.length),
+          reason: '${v.id}: twice',
         );
-        for (final (i, name) in manifest.indexed) {
+        for (final f in v.files) {
+          expect(
+            Uri.parse(f.url).pathSegments.last,
+            f.installFilename,
+            reason: '${v.id}: ${f.installFilename}',
+          );
+        }
+        for (final name in v.type.manifest) {
           final url = switch (v.type.fetchLocationFor(name)) {
             TtsRelativeSuffix(:final suffix) => '${v.baseUrl}$suffix',
             TtsAbsoluteUrl(:final url) => url,
           };
-          expect(url, v.files[i].url, reason: '${v.id}: $name');
+          expect(urls[name], url, reason: '${v.id}: $name');
         }
       }
     }

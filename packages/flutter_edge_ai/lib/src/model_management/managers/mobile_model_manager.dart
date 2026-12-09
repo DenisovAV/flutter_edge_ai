@@ -865,16 +865,21 @@ class MobileModelManager extends ModelFileManager
     edgeAiLog('[ModelManager] restored active STT model: $modelFilename');
   }
 
-  /// Mirror of [_restoreActiveSttModel] for TTS. The bundle files are
-  /// re-derived from [TtsModelType.manifest]; each is resolved to its local
-  /// path (namespaced by [FileNameUtils.namespaced] — TTS restore does not
-  /// persist per-file filenames the way Inference/Embedding/STT do, since
-  /// _persistActiveTtsIdentity only stores `name` + `ttsModelType`, so the
-  /// namespaced on-disk filename must be re-derived here, matching exactly
-  /// what TtsBundleFile.fromSource computes at install time) and required
-  /// to exist. Where the file lives comes from its repository record: a file
-  /// used in place (`fromFile`, or `fromBundled` on iOS) is found where it
-  /// was installed from, the rest in the managed directory.
+  /// Mirror of [_restoreActiveSttModel] for TTS. A catalog variant installs
+  /// its own list of files, which may differ from [TtsModelType.manifest];
+  /// it is always an install storage v2 installation (`draftFor`).
+  ///
+  /// - An identity naming an install storage v2 installation: every file
+  ///   that installation's manifest lists, in its order, from there only.
+  /// - Otherwise (an install on the 2.8 path, whose files are always the
+  ///   type's [TtsModelType.manifest]): each name of the manifest, resolved
+  ///   from its repository record under its namespaced name
+  ///   ([FileNameUtils.namespaced], as [TtsBundleFile.fromSource] names it at
+  ///   install): a file used in place
+  ///   (`fromFile`, or `fromBundled` on iOS) where it was installed from, the
+  ///   rest in the managed directory.
+  ///
+  /// Every file must exist, or the role starts without an active model.
   Future<void> _restoreActiveTtsModel() async {
     final prefs = await SharedPreferences.getInstance();
     final identity = ActiveIdentityStore.read(prefs, ActiveIdentityKind.tts);
@@ -893,23 +898,60 @@ class MobileModelManager extends ModelFileManager
       return;
     }
 
+    if (installationId != null) {
+      final files = await ServiceRegistry.instance.v2Storage
+          ?.filesOfInstallation(installationId);
+      if (files == null || files.isEmpty) {
+        restoreNotice(
+          '[ModelManager] active TTS restore: its installation '
+          '$installationId is not installed (uninstalled; a file of it gone, '
+          'or not restored with the app\'s data, so the start dropped it; or '
+          'written by a newer release) — skipping',
+        );
+        return;
+      }
+      // A voice's files are namespaced by its type (TtsBundleFile), so an
+      // installation of another role or voice type names other files.
+      final prefix = '${ttsModelType.name}__';
+      if (!files.keys.every((f) => f.startsWith(prefix))) {
+        restoreNotice(
+          '[ModelManager] active TTS restore: its installation '
+          '$installationId is not a voice of type ${ttsModelType.name} — skipping',
+        );
+        return;
+      }
+      final fs = ServiceRegistry.instance.fileSystemService;
+      for (final MapEntry(key: file, value: path) in files.entries) {
+        if (!await fs.fileExists(path)) {
+          restoreNotice(
+            '[ModelManager] active TTS restore: $file is missing from its '
+            'installation $installationId — skipping',
+          );
+          return;
+        }
+      }
+      _activeTtsModel = TtsModelSpec(
+        name: name,
+        sources: [for (final path in files.values) FileSource(path)],
+        ttsModelType: ttsModelType,
+      );
+      edgeAiLog('[ModelManager] restored active TTS model: $name');
+      return;
+    }
+
+    final bundle = ttsModelType.manifest;
     final fs = ServiceRegistry.instance.fileSystemService;
     final repository = ServiceRegistry.instance.modelRepository;
-    final paths = <String, String>{};
-    for (final fn in ttsModelType.manifest) {
+    final paths = <String>[];
+    for (final fn in bundle) {
       final namespacedFn = FileNameUtils.namespaced(ttsModelType.name, fn);
       final String? p;
       try {
         // No record, not installed — whatever is left at its path.
-        final record = installationId == null
-            ? await repository.loadModel(namespacedFn)
-            : null;
-        p = installationId != null
-            // In its own installation, and only there.
-            ? await _activeFileLocation(namespacedFn, installationId)
-            // An identity naming no installation names 2.8 files: an install
-            // storage v2 file of the name is another model's.
-            : record?.v2Path != null
+        final record = await repository.loadModel(namespacedFn);
+        // An identity naming no installation names 2.8 files: an install
+        // storage v2 file of the name is another model's.
+        p = record?.v2Path != null
             ? null
             : switch (record?.source) {
                 null => null,
@@ -936,13 +978,13 @@ class MobileModelManager extends ModelFileManager
         );
         return;
       }
-      paths[fn] = p;
+      paths.add(p);
     }
 
-    _activeTtsModel = TtsModelSpec.fromManifest(
+    _activeTtsModel = TtsModelSpec(
       name: name,
+      sources: [for (final p in paths) FileSource(p)],
       ttsModelType: ttsModelType,
-      sourceFor: (fn) => FileSource(paths[fn]!),
     );
     edgeAiLog('[ModelManager] restored active TTS model: $name');
   }

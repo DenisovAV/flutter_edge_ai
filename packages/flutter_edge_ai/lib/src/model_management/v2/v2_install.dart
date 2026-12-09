@@ -403,11 +403,26 @@ final class V2Install {
     // A file an active model reads by its name is not written under an
     // expectation, as a 2.8 install refuses it: one of this installation of
     // another size is kept, any other refused before anything downloads.
+    // Except the active model of the slot this install replaces (Q3: new
+    // first, made active, the old installation removed after), in every
+    // role: it reads its own installation's directory, which this one never
+    // writes. A file another model reads (another slot or role) is still
+    // refused, and so is a 2.8 copy, which is no installation.
+    final replaced = replacedInstallations(draft, [
+      for (final m in all)
+        if (m case OwnManifest(
+          :final manifest,
+        ) when manifest.state == InstallationState.installed)
+          manifest,
+    ]);
     for (final file in toWrite) {
       final want = expectedSizes[file.path];
       if (want == null) continue;
       for (final model in active) {
         if (!model.files.any((f) => f.filename == file.path)) continue;
+        if (replaced.any((id) => specReadsInstallation(model, id, _root))) {
+          continue;
+        }
         final size = await _sizeOf(finalPathOf(draft, file));
         if (_installationIdOf(model) == draft.installationId && size != null) {
           throw ModelValidationException.mismatch(
@@ -564,6 +579,21 @@ final class _Plan {
 
   /// The files transferred; the others are installed intact.
   final List<DraftFile> toWrite;
+}
+
+/// Whether [spec] reads the installation [id] under [root]: its sources'
+/// id, or one of its files ([FileSource]s, as a restored spec has them) in
+/// that installation's directory. Synchronous: no wait between asking and
+/// acting on the answer.
+bool specReadsInstallation(ModelSpec spec, String id, String root) {
+  if (_installationIdOf(spec) == id) return true;
+  final dir = v2FilePath(root, id, '');
+  return spec.files.any(
+    (f) => switch (f.source) {
+      FileSource(:final path) => p.isWithin(dir, path),
+      _ => false,
+    },
+  );
 }
 
 String? _installationIdOf(ModelSpec spec) {

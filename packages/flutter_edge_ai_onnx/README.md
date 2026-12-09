@@ -253,6 +253,7 @@ attempt, as LiteRT-LM skips an accelerator it does not have; requested
 alone (`backendFallback: false`) it is the load's one failed attempt.
 Every load first runs the model on a probe: a user message rendered through
 the model's own chat template, as a turn is, and grown to at least 32 tokens
+(or as many as a smaller context window holds: no turn there is longer)
 (ONNX Runtime's WebGPU provider compiles each shader at its first dispatch,
 and the prompt length picks the shader: a tiled MatMulNBits from 4 tokens,
 the dense flash-attention prefill from 32), prefilled, then one decode step

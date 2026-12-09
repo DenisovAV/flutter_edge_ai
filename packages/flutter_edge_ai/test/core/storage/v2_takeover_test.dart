@@ -312,12 +312,13 @@ void main() {
     required int onDisk,
     String id = 'm.task',
     ModelSource? source,
+    DateTime? installedAt,
   }) async {
     await SharedPreferencesModelRepository().saveModel(
       repo.ModelInfo(
         id: id,
         source: source ?? ModelSource.network('https://a.example/m.task'),
-        installedAt: DateTime.utc(2026, 12),
+        installedAt: installedAt ?? DateTime.utc(2026, 12),
         sizeBytes: recorded,
         type: repo.ModelType.inference,
         hasLoraWeights: false,
@@ -415,39 +416,37 @@ void main() {
     );
   });
 
-  test(
-    'after a downgrade that activated another source under the name, '
-    'the identity is not restored onto the install storage v2 model',
-    () async {
-      await restart();
-      await installM();
-      // 2.8, downgraded, installed the name from another source and made it
-      // active: its record, its copy, an identity with no installation.
-      final other = await legacyRecord(
-        recorded: _bytes.length,
-        onDisk: _bytes.length,
-        source: ModelSource.network('https://b.example/m.task'),
-      );
-      await _dropInstallationId('inference');
+  test('after a downgrade that installed and activated another source under '
+      'the name, the later install answers: the v2 installation goes, and '
+      'the 2.8 model is restored', () async {
+    await restart();
+    await installM();
+    final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
+    // 2.8, downgraded, installed the name from another source after it
+    // and made it active: its record, its copy, an identity with no
+    // installation.
+    final other = await legacyRecord(
+      recorded: _bytes.length,
+      onDisk: _bytes.length,
+      source: ModelSource.network('https://b.example/m.task'),
+      installedAt: DateTime.utc(2100),
+    );
+    await _dropInstallationId('inference');
 
-      // Not at the first start, nor at a later one: the other model's 2.8
-      // record and copy stay (C3 leaves another source), so C2 never
-      // restores its identity onto the v2 model.
-      for (var start = 0; start < 2; start++) {
-        await restart();
-        expect(
-          FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
-          isNull,
-          reason: 'start $start',
-        );
-      }
-      expect(other.existsSync(), isTrue);
-      // Both, by design here: the strict checker at tear-down holds the
-      // rule for every other state.
-      await SharedPreferencesModelRepository().deleteModel('m.task');
-    },
-  );
+    await restart();
 
+    expect(v2File.existsSync(), isFalse);
+    final source =
+        FlutterEdgeAiPlugin
+                .instance
+                .modelManager
+                .activeInferenceModel!
+                .files
+                .single
+                .source
+            as FileSource;
+    expect(source.path, other.path);
+  });
   test('at start, a 2.8 record of a name install storage v2 holds goes, '
       'with core\'s copy (a death between publish and forget, or a '
       'downgrade)', () async {

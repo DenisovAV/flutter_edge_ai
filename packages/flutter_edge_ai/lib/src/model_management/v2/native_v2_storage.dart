@@ -508,13 +508,17 @@ final class NativeV2Storage implements V2Storage {
   }
 
   @override
-  Future<void> dropUninstalled() => dropUninstalledInstalls(
-    store: _store,
-    root: _rootPath,
-    lane: _lane,
-    ownsRoot: _ownRoot,
-    installing: () => _installer?.installingDirs ?? const {},
-  );
+  Future<void> dropUninstalled() async {
+    await dropUninstalledInstalls(
+      store: _store,
+      root: _rootPath,
+      lane: _lane,
+      ownsRoot: _ownRoot,
+      installing: () => _installer?.installingDirs ?? const {},
+    );
+    // Before the active models are restored: they read what it leaves.
+    await _settleLegacyNames();
+  }
 
   @override
   Future<void> recover() async {
@@ -527,25 +531,30 @@ final class NativeV2Storage implements V2Storage {
       ownsRoot: _ownRoot,
       installing: () => _installer?.installingDirs ?? const {},
     );
-    await _forgetLegacyOfInstalledNames();
   }
 
-  /// A name is either 2.8 or install storage v2 (PR 2c): at start, the 2.8
-  /// record of a name an installed manifest lists, from the same source,
-  /// goes with core's copy (`forgetLegacyName`'s rules), in one lane step:
-  /// left by a process death between an install's publish and its forget,
-  /// or the same model written by 2.8 while the app was downgraded. A
-  /// record of another source (another model a downgraded 2.8 installed)
-  /// stays: its identity is not restored onto the v2 model (C2), and it is
-  /// the app's to uninstall. Under the sentinel and the root lock, as the
-  /// sweep; a failure is said in release builds.
-  Future<void> _forgetLegacyOfInstalledNames() async {
+  /// A name is either 2.8 or install storage v2 (PR 2c, C3): at start,
+  /// before the active models are restored, a 2.8 record of a name an
+  /// installed manifest lists is settled in one lane step:
+  /// - of the same source (left by a process death between an install's
+  ///   publish and its forget, or the same model 2.8 wrote while the app was
+  ///   downgraded), it goes with core's copy (`forgetLegacyName`'s rules);
+  /// - of another source (another model a downgraded 2.8 installed), the
+  ///   later install answers for the name, as everywhere: a record newer
+  ///   than the manifest takes the installation whole away, as a 2.8 install
+  ///   does (`clearFor`); an older one goes.
+  ///
+  /// Not a name whose v2 file is not there (an optional file a process
+  /// death kept from moving in): its 2.8 copy stays. Under the sentinel and
+  /// the root lock, as the sweep; a failure is said in release builds.
+  Future<void> _settleLegacyNames() async {
     if (await _store.read(rootSentinelKey) == null || !await _ownRoot()) {
       return;
     }
     await _lane.run(() async {
       final root = await _rootPath();
-      for (final stored in await ManifestStore(_store).readAll()) {
+      final manifests = ManifestStore(_store);
+      for (final stored in await manifests.readAll()) {
         if (stored case OwnManifest(
           :final manifest,
         ) when manifest.state == InstallationState.installed) {
@@ -554,23 +563,24 @@ final class NativeV2Storage implements V2Storage {
             try {
               final record = await _legacy.loadModel(file.path);
               if (record == null ||
-                  record.source is FileSource ||
-                  canonicalSource(record.source) !=
-                      canonicalSource(sources[file.path]!)) {
+                  !await File(
+                    v2FilePath(root, manifest.installationId, file.path),
+                  ).exists()) {
                 continue;
               }
-              // Not a name whose v2 file is not there (an optional file a
-              // process death kept from moving in): its 2.8 copy stays.
-              if (!await File(
-                v2FilePath(root, manifest.installationId, file.path),
-              ).exists()) {
-                continue;
+              final same =
+                  record.source is! FileSource &&
+                  canonicalSource(record.source) ==
+                      canonicalSource(sources[file.path]!);
+              if (!same && record.installedAt.isAfter(manifest.installedAt)) {
+                await _uninstallManifest(manifests, manifest);
+                break;
               }
               await _forgetLegacy(file.path);
             } on Object catch (e) {
               warnInRelease(
                 'Install storage: the 2.8 record of ${file.path} could not '
-                'be removed ($e).',
+                'be settled ($e).',
               );
             }
           }

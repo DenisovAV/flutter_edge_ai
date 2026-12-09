@@ -22,7 +22,11 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart'
     show ModelInfo, ModelRepository;
+import 'package:flutter_edge_ai/src/domain/cache_metadata.dart';
+import 'package:flutter_edge_ai/src/infrastructure/web_cache_interop.dart'
+    show WebCacheInterop;
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
+import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 
 /// Deletes the bytes the web install of the file [id] from [source] stored
 /// ([_ownedBytesOf]): what [id]'s record says it stored (B124), whatever
@@ -198,12 +202,10 @@ Future<({Set<String> keys, String? unreadable})> _cacheUse({
     }
   }
 
-  final prefs = await SharedPreferences.getInstance();
-  for (final name in prefs.getKeys()) {
-    if (!name.startsWith(_recordPrefix) || name == _recordIndex) continue;
+  for (final (name, text) in await _storedValues(_recordPrefix)) {
+    if (name == _recordIndex) continue;
     final id = name.substring(_recordPrefix.length);
     if (except.contains(id)) continue;
-    final text = prefs.get(name);
     try {
       final record = ModelInfo.fromJson(
         jsonDecode(text! as String) as Map<String, dynamic>,
@@ -229,6 +231,46 @@ Future<({Set<String> keys, String? unreadable})> _cacheUse({
     storedBy(file.filename, record?.webLocation, record?.source ?? file.source);
   }
   return (keys: keys, unreadable: unreadable);
+}
+
+/// The stored preferences whose key starts with [prefix], each value as its
+/// writer stored it: read from localStorage itself, as it is now (the
+/// web SharedPreferences plugin's `flutter.` keys, JSON-encoded), and from
+/// this tab's SharedPreferences copy, which another tab's writes since it
+/// was read do not reach. Both, so a delete decides from the most this tab
+/// can see (a page whose preferences are not localStorage, in tests, has
+/// only the copy).
+Future<List<(String, Object?)>> _storedValues(String prefix) async {
+  final values = <(String, Object?)>[];
+  final storage = _localStorage;
+  if (storage != null) {
+    for (var i = 0; i < storage.length; i++) {
+      final key = storage.key(i)?.toDart;
+      if (key == null || !key.startsWith('flutter.$prefix')) continue;
+      final text = storage.getItem(key.toJS)?.toDart;
+      Object? value;
+      try {
+        value = text == null ? null : jsonDecode(text);
+      } catch (_) {
+        value = text;
+      }
+      values.add((key.substring('flutter.'.length), value));
+    }
+  }
+  final prefs = await SharedPreferences.getInstance();
+  for (final name in prefs.getKeys()) {
+    if (name.startsWith(prefix)) values.add((name, prefs.get(name)));
+  }
+  return values;
+}
+
+@JS('localStorage')
+external _Storage? get _localStorage;
+
+extension type _Storage._(JSObject _) implements JSObject {
+  external int get length;
+  external JSString? key(int index);
+  external JSString? getItem(JSString key);
 }
 
 /// The keys `SharedPreferencesModelRepository` stores records under.
@@ -638,7 +680,7 @@ Future<void> sweepWebStoredBytes() async {
     final cache = _webDownloadFor('the web start clean-up').cacheService;
     final kept = await _keptCacheKeys();
     if (kept == null) return;
-    final metadata = await cache.entryMetadata();
+    final metadata = await _cacheMetadata();
     final now = DateTime.now();
     for (final entry in await _listCacheStrict(WebCacheService.cacheName)) {
       final key = _canonicalCacheKey(entry);
@@ -647,7 +689,9 @@ Future<void> sweepWebStoredBytes() async {
         for (final meta in metadata)
           if (_canonicalCacheKey(meta.cacheKey) == key) meta,
       ];
-      if (described.any((m) => now.difference(m.timestamp) < _freshEntryAge)) {
+      final storedAt = await _storedAt(WebCacheService.cacheName, entry);
+      if ((storedAt != null && now.difference(storedAt) < _freshEntryAge) ||
+          described.any((m) => now.difference(m.timestamp) < _freshEntryAge)) {
         continue;
       }
       final deleted = await _unlessBeingStored(
@@ -662,6 +706,41 @@ Future<void> sweepWebStoredBytes() async {
       }
     }
   });
+}
+
+/// The metadata of core's cache entries, read as [_storedValues] reads.
+Future<List<CacheMetadata>> _cacheMetadata() async => [
+  for (final (_, value) in await _storedValues(
+    PreferencesKeys.webCacheMetadataPrefix,
+  ))
+    ?_metadataOf(value),
+];
+
+CacheMetadata? _metadataOf(Object? value) {
+  try {
+    final json = value is String ? jsonDecode(value) : value;
+    return CacheMetadata.fromJson((json as Map).cast<String, dynamic>());
+  } catch (_) {
+    return null;
+  }
+}
+
+/// When the entry [url] of the cache [name] was stored: its
+/// [WebCacheInterop.storedAtHeader], read from the Cache API, which every
+/// tab sees at once; null without one (stored before this release, or by
+/// another writer) or when it cannot be read.
+Future<DateTime?> _storedAt(String name, String url) async {
+  final caches = _caches;
+  if (caches == null) return null;
+  final opened = await _settle(caches.open(name.toJS));
+  if (opened.value == null) return null;
+  final matched = await _settle((opened.value! as _Cache).match(url.toJS));
+  final response = matched.value;
+  if (response == null || !response.isA<JSObject>()) return null;
+  final stamp = (response as _CachedResponse).headers
+      .get(WebCacheInterop.storedAtHeader.toJS)
+      ?.toDart;
+  return stamp == null ? null : DateTime.tryParse(stamp);
 }
 
 /// The URLs of the entries of the cache [name], as the Cache API lists them.
@@ -694,6 +773,15 @@ extension type _CacheStorage._(JSObject _) implements JSObject {
 
 extension type _Cache._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> keys();
+  external JSPromise<JSAny?> match(JSString url);
+}
+
+extension type _CachedResponse._(JSObject _) implements JSObject {
+  external _Headers get headers;
+}
+
+extension type _Headers._(JSObject _) implements JSObject {
+  external JSString? get(JSString name);
 }
 
 extension type _Request._(JSObject _) implements JSObject {

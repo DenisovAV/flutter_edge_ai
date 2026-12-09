@@ -95,6 +95,14 @@ external void _hideLocks();
 @JS('__locksTest.showLocks')
 external void _showLocks();
 
+@JS('__locksTest.tabSet')
+external void _tabSetJs(JSString key, JSString value);
+
+/// The other tab stores [value] under the preference [key], as the web
+/// SharedPreferences plugin writes it.
+void _tabSet(String key, String value) =>
+    _tabSetJs(key.toJS, jsonEncode(value).toJS);
+
 @JS('__locksTest.reset')
 external JSPromise<JSAny?> _reset(JSString cache, JSString mark);
 
@@ -154,6 +162,7 @@ window.__locksTest = {
     });
   },
   tabRelease(name) { const r = holds.get(name); if (r) { holds.delete(name); r(); } },
+  tabSet(key, value) { tab().localStorage.setItem('flutter.' + key, value); },
   // The next Cache.put rejects as a full quota does.
   failNextCachePut() {
     const real = Cache.prototype.put;
@@ -628,37 +637,82 @@ void main() {
       expect(await _cached(stray), isTrue);
     });
 
-    test('keeps a fresh entry (a tab of an older release may be storing '
-        'it), and deletes an old one with its metadata', () async {
+    test('keeps an entry stored within the hour, by its stamp in the Cache '
+        'API', () async {
       await start(WebStorageMode.cacheApi);
       final cache =
           (ServiceRegistry.instance.downloadService as WebDownloadService)
               .cacheService;
       final fresh = 'https://models.test/${_mark}_fresh.litertlm';
-      // Cached for a URL with a query: its metadata is stored under that
-      // URL, not under the entry's key.
-      final old = 'https://models.test/${_mark}_old.litertlm?v=1';
-      for (final url in [fresh, old]) {
-        await cache.cacheModel(url, WebModelBody.ofBytes(Uint8List(1)));
-      }
+      await cache.cacheModel(fresh, WebModelBody.ofBytes(Uint8List(1)));
+      // No metadata to tell: another tab's, not yet in this one's view.
       final prefs = await SharedPreferences.getInstance();
-      final oldKey = 'web_cache_${old.hashCode.abs()}';
-      final meta = jsonDecode(prefs.getString(oldKey)!) as Map;
-      await prefs.setString(
-        oldKey,
-        jsonEncode({
-          ...meta,
-          'timestamp': DateTime.now()
-              .subtract(const Duration(hours: 2))
-              .toIso8601String(),
-        }),
-      );
+      await prefs.remove('web_cache_${fresh.hashCode.abs()}');
+
+      await sweepWebStoredBytes();
+
+      expect(await _cached(fresh), isTrue);
+    });
+
+    test('keeps an unstamped entry whose metadata is fresh (a tab of an '
+        'older release may be storing it), and deletes an old one with its '
+        'metadata', () async {
+      await start(WebStorageMode.cacheApi);
+      // Cached for URLs with a query: the metadata is stored under that
+      // URL, not under the entry's key.
+      final fresh = 'https://models.test/${_mark}_fresh.litertlm?v=1';
+      final old = 'https://models.test/${_mark}_old.litertlm?v=1';
+      final prefs = await SharedPreferences.getInstance();
+      for (final (url, age) in [
+        (fresh, const Duration(minutes: 5)),
+        (old, const Duration(hours: 2)),
+      ]) {
+        await _put(url);
+        await prefs.setString(
+          'web_cache_${url.hashCode.abs()}',
+          jsonEncode({
+            'url': url,
+            'sizeInBytes': 1,
+            'timestamp': DateTime.now().subtract(age).toIso8601String(),
+            'cacheKey': UrlUtils.normalizeUrl(url),
+          }),
+        );
+      }
 
       await sweepWebStoredBytes();
 
       expect(await _cached(fresh), isTrue);
       expect(await _cached(old), isFalse);
-      expect(prefs.getString(oldKey), isNull, reason: 'its metadata too');
+      expect(
+        prefs.getString('web_cache_${old.hashCode.abs()}'),
+        isNull,
+        reason: 'its metadata too',
+      );
+    });
+
+    test('keeps the entry of a record another tab wrote after this tab read '
+        'its preferences', () async {
+      await start(WebStorageMode.cacheApi);
+      await SharedPreferences.getInstance();
+      final url = 'https://models.test/${_mark}_other_tab.litertlm';
+      await _put(url);
+      const id = '${_mark}_other_tab.litertlm';
+      _tabSet(
+        'model_$id',
+        jsonEncode({
+          'id': id,
+          'source': {'type': 'network', 'url': url},
+          'installedAt': DateTime.utc(2026, 12, 9).toIso8601String(),
+          'sizeBytes': -1,
+          'type': 'ModelType.inference',
+          'hasLoraWeights': false,
+          'location': WebCacheLocation(_cacheName, url).encode(),
+        }),
+      );
+
+      await sweepWebStoredBytes();
+
+      expect(await _cached(url), isTrue);
     });
 
     test('waits for this tab\'s running step', () async {

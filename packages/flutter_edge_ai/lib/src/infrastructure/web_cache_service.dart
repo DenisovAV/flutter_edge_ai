@@ -301,9 +301,6 @@ class WebCacheService {
     }
   }
 
-  /// The metadata of every cached entry: what it was cached for and when.
-  Future<List<CacheMetadata>> entryMetadata() => _getAllMetadata();
-
   /// Forgets the metadata of the entry cached for [url] (the start clean-up
   /// deletes the entry under the browser's spelling of its key, which is not
   /// the spelling its metadata is stored under).

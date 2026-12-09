@@ -156,6 +156,10 @@ class WebCacheInterop {
     }
   }
 
+  /// The response header [put] stamps an entry with: when it was stored, in
+  /// ISO 8601 UTC.
+  static const storedAtHeader = 'X-Fea-Stored-At';
+
   /// Stores [body] in the cache under [url], reading it to its end: a
   /// download streams from the network into the cache.
   ///
@@ -167,7 +171,13 @@ class WebCacheInterop {
       final response = _Response(
         body.body,
         {
-          'headers': {'Content-Type': 'application/octet-stream'},
+          'headers': {
+            'Content-Type': 'application/octet-stream',
+            // When it was stored, read by the start clean-up from the Cache
+            // API itself, which every tab sees at once (localStorage does
+            // not).
+            storedAtHeader: DateTime.now().toUtc().toIso8601String(),
+          },
         }.jsify(),
       );
       await cache.put(url.toJS, response).toDart;

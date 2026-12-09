@@ -16,6 +16,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fakes/fake_gen_ai_client.dart';
 
 // --- a minimal protobuf writer for ModelProto ---------------------------
+//
+// A message is a list of byte chunks: a large tensor body is one chunk,
+// written to the file as it is, never copied or spread into a List<int>.
+
+final class _Msg {
+  final List<Uint8List> parts = [];
+  int length = 0;
+
+  _Msg add(List<int> bytes) {
+    final chunk = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    parts.add(chunk);
+    length += chunk.length;
+    return this;
+  }
+
+  _Msg addAll(Iterable<_Msg> messages) {
+    for (final m in messages) {
+      parts.addAll(m.parts);
+      length += m.length;
+    }
+    return this;
+  }
+}
 
 List<int> _varint(int value) {
   final out = <int>[];
@@ -28,62 +51,76 @@ List<int> _varint(int value) {
   return out;
 }
 
-List<int> _ld(int field, List<int> bytes) => [
-  ..._varint(field << 3 | 2),
-  ..._varint(bytes.length),
-  ...bytes,
-];
+_Msg _msg(List<_Msg> fields) => _Msg().addAll(fields);
 
-List<int> _int(int field, int value) => [
-  ..._varint(field << 3),
-  ..._varint(value),
-];
+_Msg _ld(int field, _Msg body) => _Msg()
+    .add([..._varint(field << 3 | 2), ..._varint(body.length)])
+    .addAll([body]);
 
-List<int> _str(int field, String s) => _ld(field, utf8.encode(s));
+_Msg _int(int field, int value) =>
+    _Msg().add([..._varint(field << 3), ..._varint(value)]);
+
+_Msg _str(int field, String s) => _ld(field, _Msg().add(utf8.encode(s)));
+
+/// A fixed64 (wire type 1) field.
+_Msg _fixed64(int field) =>
+    _Msg().add([..._varint(field << 3 | 1), ...Uint8List(8)]);
+
+/// A fixed32 (wire type 5) field.
+_Msg _fixed32(int field) =>
+    _Msg().add([..._varint(field << 3 | 5), ...Uint8List(4)]);
 
 /// ValueInfoProto with [name] (field 1) and a type (field 2) after it.
-List<int> _valueInfo(String name) => [
-  ..._str(1, name),
-  ..._ld(2, [..._int(1, 1)]),
-];
+_Msg _valueInfo(String name) => _msg([_str(1, name), _ld(2, _int(1, 1))]);
 
-/// TensorProto: dims (1), data_type (2), name (8), raw_data (9).
-List<int> _tensor(String name, {int rawBytes = 4}) => [
-  ..._int(1, 1),
-  ..._int(2, 1),
-  ..._str(8, name),
-  ..._ld(9, Uint8List(rawBytes)),
-];
+/// TensorProto: dims (1), data_type (2), float_data unpacked (4, fixed32),
+/// name (8), raw_data (9), double_data unpacked (10, fixed64).
+_Msg _tensor(String name, {int rawBytes = 4}) => _msg([
+  _int(1, 1),
+  _int(2, 1),
+  _fixed32(4),
+  _str(8, name),
+  _ld(9, _Msg().add(Uint8List(rawBytes))),
+  _fixed64(10),
+]);
 
 /// ModelProto: ir_version (1), producer (2), graph (7) with nodes (1),
-/// initializers (5) and inputs (11), then opset_import (8).
-List<int> _model({
+/// initializers (5), sparse initializers (15) and inputs (11), then
+/// opset_import (8). [bigInitializer], when set, is one more initializer of
+/// [bigBytes] bytes.
+_Msg _model({
   required List<String> inputs,
   required List<String> initializers,
   List<String> sparseInitializers = const [],
-  int rawBytes = 4,
+  String? bigInitializer,
+  int bigBytes = 0,
 }) {
-  final graph = <int>[
-    ..._ld(1, [..._str(4, 'MatMul'), ..._str(1, 'x')]),
-    ..._str(2, 'main'),
-    for (final name in initializers)
-      ..._ld(5, _tensor(name, rawBytes: rawBytes)),
+  final graph = _msg([
+    _ld(1, _msg([_str(4, 'MatMul'), _str(1, 'x')])),
+    _str(2, 'main'),
+    if (bigInitializer != null)
+      _ld(5, _tensor(bigInitializer, rawBytes: bigBytes)),
+    for (final name in initializers) _ld(5, _tensor(name)),
     // SparseTensorProto: values (1, a TensorProto carrying the name),
     // indices (2), dims (3).
     for (final name in sparseInitializers)
-      ..._ld(15, [
-        ..._ld(1, _tensor(name)),
-        ..._ld(2, _tensor('')),
-        ..._int(3, 1),
-      ]),
-    for (final name in inputs) ..._ld(11, _valueInfo(name)),
-  ];
-  return [
-    ..._int(1, 10),
-    ..._str(2, 'onnxruntime-genai'),
-    ..._ld(7, graph),
-    ..._ld(8, [..._int(2, 21)]),
-  ];
+      _ld(15, _msg([_ld(1, _tensor(name)), _ld(2, _tensor('')), _int(3, 1)])),
+    for (final name in inputs) _ld(11, _valueInfo(name)),
+  ]);
+  return _msg([
+    _int(1, 10),
+    _str(2, 'onnxruntime-genai'),
+    _ld(7, graph),
+    _ld(8, _int(2, 21)),
+  ]);
+}
+
+Uint8List _flat(_Msg m) {
+  final b = BytesBuilder(copy: false);
+  for (final p in m.parts) {
+    b.add(p);
+  }
+  return b.takeBytes();
 }
 
 const _lora = [
@@ -96,14 +133,21 @@ void main() {
   setUp(() async => tmp = await Directory.systemTemp.createTemp('lora_in'));
   tearDown(() => tmp.delete(recursive: true));
 
-  String modelDir(
-    List<int> model, {
-    Object? decoder,
-    String file = 'model.onnx',
-  }) {
+  String modelDir(Object model, {Object? decoder, String file = 'model.onnx'}) {
     final dir = Directory('${tmp.path}/m${tmp.listSync().length}')
       ..createSync();
-    File('${dir.path}/$file').writeAsBytesSync(model);
+    final out = File('${dir.path}/$file').openSync(mode: FileMode.write);
+    try {
+      if (model is _Msg) {
+        for (final part in model.parts) {
+          out.writeFromSync(part);
+        }
+      } else {
+        out.writeFromSync(model as List<int>);
+      }
+    } finally {
+      out.closeSync();
+    }
     File('${dir.path}/genai_config.json').writeAsStringSync(
       jsonEncode({
         'model': {
@@ -128,19 +172,22 @@ void main() {
       final dir = modelDir(
         _model(
           inputs: [..._lora],
-          initializers: ['big', ..._lora],
-          rawBytes: 64 << 20,
+          initializers: _lora,
+          bigInitializer: 'big',
+          bigBytes: 64 << 20,
         ),
       );
       final names = onnxGraphNames('$dir/model.onnx');
       expect(names.inputs, _lora);
+      expect(names.initializers, {'big', ..._lora});
       expect(File('$dir/model.onnx').lengthSync(), greaterThan(64 << 20));
       expect(names.bytesRead, lessThan(1 << 20));
     });
 
     test('a truncated or garbage model.onnx is a FormatException', () {
       final whole = _model(inputs: _lora, initializers: const []);
-      final truncated = modelDir(whole.sublist(0, whole.length - 7));
+      final flat = _flat(whole);
+      final truncated = modelDir(flat.sublist(0, flat.length - 7));
       expect(
         () => onnxGraphNames('$truncated/model.onnx'),
         throwsFormatException,
@@ -176,6 +223,55 @@ void main() {
       expect(onnxLoraInputsWithoutDefault(dir), isEmpty);
     });
 
+    test('DoRA and LoHa inputs (Olive names them dora_*, hada_*) are '
+        'checked too', () {
+      const dora = 'model.layers.0.attn.q_proj.dora_A.weight';
+      const loha = 'model.layers.0.attn.q_proj.hada_w1_a';
+      final dir = modelDir(
+        _model(inputs: ['input_ids', dora, loha], initializers: const []),
+      );
+      expect(onnxLoraInputsWithoutDefault(dir), [dora, loha]);
+    });
+
+    test('a decoder file named .ONNX (any case) is read', () {
+      final dir = modelDir(
+        _model(inputs: _lora, initializers: const []),
+        file: 'MODEL.ONNX',
+      );
+      expect(onnxLoraInputsWithoutDefault(dir), _lora);
+    });
+
+    test('an ORT-format (.ort) decoder is left to ORT-GenAI', () {
+      final dir = modelDir(
+        utf8.encode('\x00\x00\x00\x00ORTM not protobuf'),
+        file: 'model.ORT',
+      );
+      expect(onnxLoraInputsWithoutDefault(dir), isEmpty);
+    });
+
+    test('a length past the end of the file is the StateError naming it, '
+        'also one that overflows', () {
+      // 2^63 - 1: adding it to the body's position wraps around.
+      final huge = modelDir(const [
+        0x3a, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f, //
+      ]);
+      expect(
+        () => onnxLoraInputsWithoutDefault(huge),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('model.onnx'),
+          ),
+        ),
+      );
+      final pastEnd = modelDir(const [0x3a, 0xff, 0xff, 0x03, 0x00]);
+      expect(
+        () => onnxLoraInputsWithoutDefault(pastEnd),
+        throwsA(isA<StateError>()),
+      );
+    });
+
     test('names each LoRA input without one; other inputs are not LoRA', () {
       final dir = modelDir(
         _model(inputs: ['input_ids', ..._lora], initializers: [_lora[0]]),
@@ -200,7 +296,7 @@ void main() {
       );
       File(
         '$dir/stage1.onnx',
-      ).writeAsBytesSync(_model(inputs: ['x'], initializers: const []));
+      ).writeAsBytesSync(_flat(_model(inputs: ['x'], initializers: const [])));
       expect(onnxLoraInputsWithoutDefault(dir), _lora);
     });
 

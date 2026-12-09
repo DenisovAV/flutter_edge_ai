@@ -262,11 +262,19 @@ final plain = await model.openSession(); // the base, beside it
     first turn.
   Any other failure of the load or the check (out of memory, say) keeps its
   own error.
-- A base whose LoRA inputs have no default values is refused when it loads,
-  on every backend, before any is tried, with an `UnsupportedError` naming
-  the input. The decoder graph's input and initializer names are read from
-  `model.onnx` (names only: tensor bytes are skipped and external data is
-  never opened; 1.5 ms and 0.3 MB read for Phi-3.5-mini int4 on macOS).
+- A base whose adapter inputs have no default values is refused when it
+  loads, on every backend, before any is tried, with an `UnsupportedError`
+  naming the input. Adapter inputs are those whose names contain `lora_`,
+  `dora_` or `hada_` (LoRA, and Olive's DoRA and LoHa). The decoder graph's
+  input and initializer names are read from each `.onnx` decoder file named
+  in `genai_config.json` (names only: tensor bytes are skipped and external
+  data is never opened; an ORT-format `.ort` decoder is not read). Measured on
+  macOS with the files cached: Phi-3.5-mini int4 (49 MiB `model.onnx`,
+  weights in external data) 0.28 MB read in 6-7 ms; gemma-3-270m with all
+  weights inline (1.1 GB `model.onnx`) 2.1 MB read in 7-10 ms.
+- Because of that read, a `.onnx` decoder file whose graph cannot be read
+  (truncated, not ONNX) is a `StateError` naming the file at load, for every
+  ONNX model, LoRA or not.
 - Measured on macOS arm64 CPU with gemma-3-270m-it and a 15.2 MB rank-16
   adapter, fp32 and int4 bases:
   - Opening a session that loads the adapter took 35–86 ms (fp32) and 9 ms

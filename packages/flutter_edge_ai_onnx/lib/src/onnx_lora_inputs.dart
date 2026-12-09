@@ -67,16 +67,20 @@ import 'dart:typed_data';
   }
 }
 
-/// The LoRA inputs (names containing `lora_`) of the decoder graph(s) named
-/// in [modelDir]'s `genai_config.json` that have no initializer of the same
-/// name — the inputs a run without an adapter cannot feed. Every pipeline
-/// stage is read. A config that names no decoder file, or a file that is not
-/// there, adds nothing: ORT-GenAI reports those at load.
+/// The adapter inputs (names containing `lora_`, `dora_` or `hada_`) of the
+/// decoder graph(s) named in [modelDir]'s `genai_config.json` that have no
+/// initializer of the same name — the inputs a run without an adapter cannot
+/// feed. Every pipeline stage is read; only `.onnx` files (any case). A
+/// config that names no decoder file, or a file that is not there, adds
+/// nothing: ORT-GenAI reports those at load.
 ///
 /// Throws [StateError] naming the file when a graph cannot be read.
 List<String> onnxLoraInputsWithoutDefault(String modelDir) {
   final missing = <String>[];
   for (final name in _decoderFiles(modelDir)) {
+    // An ORT-format (.ort, FlatBuffers) decoder is left to ORT-GenAI: this
+    // reads ONNX protobuf only.
+    if (!name.toLowerCase().endsWith('.onnx')) continue;
     final path = '$modelDir/$name';
     if (!File(path).existsSync()) continue;
     final ({List<String> inputs, Set<String> initializers, int bytesRead})
@@ -90,13 +94,18 @@ List<String> onnxLoraInputsWithoutDefault(String modelDir) {
       );
     }
     for (final input in graph.inputs) {
-      if (input.contains('lora_') && !graph.initializers.contains(input)) {
+      if (_adapterInput.hasMatch(input) &&
+          !graph.initializers.contains(input)) {
         missing.add(input);
       }
     }
   }
   return missing;
 }
+
+/// The inputs an adapter feeds, by name: LoRA (`lora_A`/`lora_B`), and
+/// Olive's DoRA (`dora_A`/`dora_B`/`dora_M`) and LoHa (`hada_w1_a`, …).
+final _adapterInput = RegExp('lora_|dora_|hada_');
 
 /// The refusal of a model whose LoRA inputs [missing] have no default value,
 /// naming the first.
@@ -137,7 +146,11 @@ List<String> _decoderFiles(String modelDir) {
 }
 
 /// Protobuf fields read from a file by position: tags and lengths are read,
-/// field bodies only when asked for, through a small window buffer.
+/// field bodies only when asked for, through a small window buffer, refilled
+/// at each jump. 8 KB holds a tag, a name and a length, and packs many small
+/// fields: on a 1.1 GB inline gemma-3-270m `model.onnx` it read 2.1 MB
+/// (64 KB: 9.8 MB), 7-10 ms either way on macOS with the file cached; it runs
+/// on the calling isolate.
 final class _Reader {
   _Reader(this._file, this.length);
 
@@ -145,7 +158,7 @@ final class _Reader {
   final int length;
   int bytesRead = 0;
 
-  static const _window = 64 * 1024;
+  static const _window = 8 * 1024;
   Uint8List _buffer = Uint8List(0);
   int _bufferStart = 0;
 
@@ -197,8 +210,15 @@ final class _Reader {
           p = afterTag + 8;
         case 2:
           final (size, body) = _varint(afterTag);
+          // Compared before it is added: a crafted length near 2^63 would
+          // wrap the sum around.
+          if (size < 0 || size > end - body) {
+            throw const FormatException(
+              'truncated: a field runs past its message',
+            );
+          }
           p = body + size;
-          if (size < 0 || p > end) {
+          if (p > end) {
             throw const FormatException(
               'truncated: a field runs past its '
               'message',

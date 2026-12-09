@@ -941,6 +941,20 @@ void main() {
         expect(await manager().isModelInstalled(replacing), isTrue);
       });
 
+      test('after a restart, calling it again for the active model changes '
+          'nothing (the active spec is rebuilt from its files)', () async {
+        await start();
+        await manager().ensureModelReadyFromSpec(replacing);
+        await FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromNetwork('https://a.example/o.task').install(activate: false);
+
+        await start();
+        await manager().ensureModelReadyFromSpec(replacing);
+
+        expect(await manager().isModelInstalled(specO), isTrue);
+      });
+
       test('a model installed earlier but not active (its activation failed '
           'after the publish) removes the others when made active', () async {
         await start();

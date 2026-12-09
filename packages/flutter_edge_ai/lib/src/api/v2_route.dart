@@ -180,6 +180,14 @@ Future<ModelSpec?> _activeOfSlot(
   return null;
 }
 
+/// Whether the active identity of [spec]'s role names [spec]'s installed
+/// installation: stable across a restart, which rebuilds the active spec
+/// from its files.
+Future<bool> isActiveInstallation(ModelSpec spec) async {
+  final id = await ServiceRegistry.instance.v2Storage?.installationOf(spec);
+  return id != null && await _activeInstallationIdOf(spec) == id;
+}
+
 /// The installation the active identity of [model]'s role names, or null
 /// (none, or one the 2.8 path installed).
 Future<String?> _activeInstallationIdOf(ModelSpec model) async {

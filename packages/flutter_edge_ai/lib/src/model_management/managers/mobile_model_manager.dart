@@ -1467,12 +1467,31 @@ class MobileModelManager extends ModelFileManager
         if (record?.v2Path != null) {
           // Another installation answers for the name: a 2.8 record of this
           // spec's own beside it (a model PR 2c keeps there) goes alone.
+          // Kept only while an active model reads that 2.8 copy itself, not
+          // the installation's file of the name.
           final v2 = registry.v2Storage!;
           final legacy = await v2.legacyRecordOf(file.filename);
           if (legacy != null &&
-              !read.contains(file.filename) &&
               await _isSpecsRecord(spec, file, legacy, ownSources)) {
-            await v2.forgetLegacyRecord(file.filename);
+            final at = await restoredFileLocation(legacy);
+            final readsCopy =
+                [
+                  ?activeInferenceModel,
+                  ?activeEmbeddingModel,
+                  ?activeSttModel,
+                  ?activeTtsModel,
+                ].any(
+                  (m) =>
+                      // Another role's: this role's active model is going.
+                      m.type != spec.type &&
+                      m.files.any(
+                        (f) =>
+                            f.filename == file.filename &&
+                            f.source is FileSource &&
+                            (f.source as FileSource).path == at,
+                      ),
+                );
+            if (!readsCopy) await v2.forgetLegacyRecord(file.filename);
           }
           continue;
         }

@@ -671,6 +671,66 @@ void main() {
       );
     });
 
+    Future<File> otherRoleRecord({
+      String url = 'https://a.example/m.task',
+    }) async {
+      final copy = await legacyRecord(
+        recorded: _bytes.length,
+        onDisk: _bytes.length,
+        source: ModelSource.network(url),
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final record = jsonDecode(prefs.getString('model_m.task')!) as Map;
+      await prefs.setString(
+        'model_m.task',
+        jsonEncode({...record, 'type': 'ModelType.embedding'}),
+      );
+      return copy;
+    }
+
+    test('the uninstall of the v2 model by a spec whose URL changed still '
+        'finds its installation beside another role\'s 2.8 record', () async {
+      await restart();
+      await installM();
+      final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
+      final copy = await otherRoleRecord();
+
+      await FlutterEdgeAiPlugin.instance.modelManager.deleteModel(
+        InferenceModelSpec(
+          name: 'm',
+          modelSource: ModelSource.network('https://moved.example/m.task'),
+          modelType: ModelType.gemmaIt,
+        ),
+      );
+
+      expect(v2File.existsSync(), isFalse);
+      expect(copy.existsSync(), isTrue, reason: 'another role\'s');
+    });
+
+    test('the uninstall of a hidden 2.8 model of another role takes it, '
+        'though the active v2 model reads the installation\'s file of the '
+        'name', () async {
+      await restart();
+      await installM();
+      final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
+      final copy = await otherRoleRecord(url: 'https://b.example/m.task');
+
+      await FlutterEdgeAiPlugin.instance.modelManager.deleteModel(
+        EmbeddingModelSpec(
+          name: 'm',
+          modelSource: ModelSource.network('https://b.example/m.task'),
+          tokenizerSource: ModelSource.network('https://b.example/t.json'),
+        ),
+      );
+
+      expect(copy.existsSync(), isFalse);
+      expect(
+        await SharedPreferencesModelRepository().loadModel('m.task'),
+        isNull,
+      );
+      expect(v2File.existsSync(), isTrue);
+    });
+
     test('a downgrade\'s model, installed again from its source on 2.9, '
         'takes its 2.8 copy over and replaces the v2 model', () async {
       final (v2File, other) = await both();

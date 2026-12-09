@@ -423,9 +423,12 @@ final class NativeV2Storage implements V2Storage {
       for (final file in spec.files)
         if (file.source case FileSource(:final path))
           path
-        // Not a name with a 2.8 record: that record is the spec's (a model
-        // PR 2c keeps beside an installation of another source).
-        else if (byRecords && await _legacy.loadModel(file.filename) == null)
+        // Not a name with a 2.8 record of the spec's role: that record may
+        // be the spec's (a model PR 2c keeps beside an installation of
+        // another source).
+        else if (byRecords &&
+            (await _legacy.loadModel(file.filename))?.type.name !=
+                installationRoleOf(spec))
           ?(await records.loadModel(file.filename))?.v2Path,
     ];
     if (paths.isEmpty) return null;

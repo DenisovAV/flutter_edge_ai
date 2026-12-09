@@ -16,6 +16,7 @@
 //   ONNX_LORA_INT4_BASE_DIR=/dir   the same, int4, LoRA MatMuls kept fp32
 //   ONNX_LORA_NO_DEFAULTS_DIR=/dir base with LoRA inputs, no default values
 //   ONNX_LORA_NO_SLOTS_DIR=/dir    base exported without LoRA inputs
+//   ONNX_LORA_MODEL_TYPE=qwen      optional: a Qwen base (default Gemma)
 //   ONNX_LORA_PROVIDERS=WebGPU     optional: load on WebGPU (outside a
 //                                  sandbox that hides Metal)
 // Gemma 3 needs a context of at least 512 (its sliding window).
@@ -51,9 +52,13 @@ Object _skipUnless(String? dir, {bool adapter = true}) {
 }
 
 /// `ONNX_LORA_PROVIDERS=WebGPU` loads on that execution provider (the
-/// engine's `preferredBackend: gpu` on macOS arm64); unset keeps the
-/// model's own.
-final _providers = _env('ONNX_LORA_PROVIDERS')?.split(',');
+/// engine's `preferredBackend: gpu` on macOS arm64), `cpu` on the CPU; unset
+/// keeps the model's own.
+final _providers = switch (_env('ONNX_LORA_PROVIDERS')) {
+  'cpu' => const <String>[],
+  final String names => names.split(','),
+  null => null,
+};
 
 Future<OnnxInferenceModel> _load(String dir) async {
   final client = GenAiFfiClient();
@@ -70,7 +75,9 @@ Future<OnnxInferenceModel> _load(String dir) async {
   final model = OnnxInferenceModel(
     client: client,
     maxTokens: _context,
-    modelType: ModelType.gemmaIt,
+    modelType: _env('ONNX_LORA_MODEL_TYPE') == 'qwen'
+        ? ModelType.qwen
+        : ModelType.gemmaIt,
     activeBackend: null,
     onClose: () {},
   );

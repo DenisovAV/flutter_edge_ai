@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai/src/chat.dart' show chatTurnErrorEndTimeout;
 import 'package:flutter_edge_ai/src/structured/structured_session.dart'
     show StructuredSession;
 import 'package:flutter_test/flutter_test.dart';
@@ -45,6 +46,21 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
   /// Whether each turn says how it ended, as a structured one needs.
   bool endsTurns = false;
 
+  /// When set, the next turn says it ended so.
+  TurnEnd? endWith;
+
+  /// When set, the next turn fails with it and its text never closes.
+  Object? failOpen;
+
+  /// When set, close() never completes.
+  bool closeHangs = false;
+
+  /// When set, the next turn's text waits for it before it streams.
+  Completer<void>? holdUntil;
+
+  /// Whether addQueryChunk takes an event-loop turn, as a platform call does.
+  static bool addYields = false;
+
   /// Called with each message the session is given, after it is staged.
   void Function(Message message)? onQuery;
 
@@ -62,6 +78,25 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
     failWith = null;
     final late = failAfterChunks;
     failAfterChunks = null;
+    final endedAs = endWith;
+    endWith = null;
+    if (holdUntil case final gate?) {
+      holdUntil = null;
+      return EngineTurn(
+        text: () async* {
+          await gate.future;
+          yield* Stream.fromIterable(chunks ?? [reply]);
+        }(),
+        end: endedAs == null ? null : gate.future.then((_) => endedAs),
+      );
+    }
+    if (failOpen case final error?) {
+      failOpen = null;
+      return EngineTurn(
+        text: (StreamController<String>()..addError(error)).stream,
+        end: null,
+      );
+    }
     if (late != null) {
       return EngineTurn(
         text: () async* {
@@ -75,7 +110,11 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
       text: failure == null
           ? Stream.fromIterable(chunks ?? [reply])
           : Stream<String>.error(failure),
-      end: endsTurns ? Future.value(TurnEnd.endOfSequence) : null,
+      end: endedAs != null
+          ? Future.value(endedAs)
+          : endsTurns
+          ? Future.value(TurnEnd.endOfSequence)
+          : null,
     );
   }
 
@@ -102,6 +141,7 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
 
   @override
   Future<void> addQueryChunk(Message message) async {
+    if (addYields) await Future<void>.delayed(Duration.zero);
     _checkOpen();
     if (_addFails?.call(message) ?? false) throw StateError('add failed');
     staged.add(message);
@@ -122,6 +162,7 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
     // A real gap, as a native close has: a caller that does not await it
     // sees the session still open.
     await Future<void>.delayed(Duration.zero);
+    if (closeHangs) await Completer<void>().future;
     closed = true;
     if (closeFails case final error?) throw error;
   }
@@ -129,6 +170,12 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
 
 /// When set, the chats' sessionCreator throws it.
 Object? _createFails;
+
+/// When set, called as the chats' sessionCreator opens a session.
+void Function()? _onCreate;
+
+/// When set, the next session the chats open fails its first turn with it.
+Object? _nextCreatedFails;
 
 /// How many sessions the chats asked for, failed ones included.
 int _createCalls = 0;
@@ -154,6 +201,8 @@ Future<(InferenceChat, List<_Session>)> _chat({
   bool structured = false,
 }) async {
   _createFails = null;
+  _onCreate = null;
+  _nextCreatedFails = null;
   _addFails = null;
   _refuses = null;
   final sessions = <_Session>[];
@@ -162,8 +211,11 @@ Future<(InferenceChat, List<_Session>)> _chat({
     sessionCreator: () async {
       _createCalls++;
       if (_createFails case final error?) throw error;
+      _onCreate?.call();
       final s = _Session(reply, chunks: chunks, raw: raw)
-        ..endsTurns = structured;
+        ..endsTurns = structured
+        ..failWith = _nextCreatedFails;
+      _nextCreatedFails = null;
       s.onQuery = (_) => watch.log.add('session.add');
       sessions.add(s);
       // Core's structured session over the engine's, as openChat builds it.
@@ -1868,6 +1920,408 @@ void main() {
       expect(chat.fullHistory, isEmpty);
     });
   });
+
+  // A turn taken back right after a replay (a trim, a restore) takes the
+  // replay with it on an engine that stages what it is given until a turn
+  // sends it. The next call rebuilds the session, once, and nothing runs
+  // between the turn's end and its error (#913).
+  group('a turn taken back', () {
+    const restored = [
+      Message(text: 'aaaa', isUser: true),
+      Message(text: 'r', isUser: false),
+    ];
+
+    /// The session the next turn runs on was given exactly the history the
+    /// window counts, the turn's reply aside.
+    void expectSessionHoldsWindow(InferenceChat chat, _Session last) {
+      final held = [for (final m in chat.contextWindow.messages!) m.text];
+      expect(_texts(last), held.sublist(0, held.length - 1));
+    }
+
+    for (final (name, endTurn) in [
+      (
+        'failed',
+        (InferenceChat chat, _Session s) async {
+          s.failWith = StateError('refused');
+          await expectLater(_reply(chat), throwsStateError);
+        },
+      ),
+      (
+        'stopped before any text',
+        (InferenceChat chat, _Session s) async {
+          s
+            ..reply = ''
+            ..endWith = TurnEnd.stopped;
+          expect(await _reply(chat), isEmpty);
+        },
+      ),
+    ]) {
+      test('$name after a restore: the next call rebuilds the session once, '
+          'the turn itself opens none', () async {
+        final (chat, sessions) = await _chat(maxTokens: 1024);
+        await chat.clearHistory(replayHistory: restored);
+        await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+        await endTurn(chat, sessions.last);
+        expect(sessions, hasLength(2), reason: 'nothing runs at the end');
+        expect(chat.fullHistory, hasLength(2));
+
+        await chat.addQueryChunk(const Message(text: 'dd', isUser: true));
+        expect(sessions, hasLength(3));
+        expect(_texts(sessions.last), ['aaaa', 'r', 'dd']);
+        await _reply(chat);
+        expect(sessions, hasLength(3), reason: 'one rebuild per take-back');
+        expectSessionHoldsWindow(chat, sessions.last);
+      });
+
+      test('$name on a session that was never replayed, or after a turn '
+          'the model answered: nothing is rebuilt', () async {
+        final (chat, sessions) = await _chat(maxTokens: 1024);
+        await chat.addQueryChunk(const Message(text: 'aaaa', isUser: true));
+        await _reply(chat);
+        await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+        await endTurn(chat, sessions.last);
+        await chat.addQueryChunk(const Message(text: 'dd', isUser: true));
+        await _reply(chat);
+        expect(sessions, hasLength(1));
+      });
+    }
+
+    test('a restore answered at once and refused: the next turn rebuilds '
+        'the session with the restored messages', () async {
+      final (chat, sessions) = await _chat(maxTokens: 1024);
+      await chat.clearHistory(
+        replayHistory: const [
+          ...restored,
+          Message(text: 'q', isUser: true),
+        ],
+      );
+      sessions.last.failWith = StateError('refused');
+      await expectLater(_reply(chat), throwsStateError);
+      expect(chat.fullHistory, hasLength(3));
+      await _reply(chat);
+      expect(sessions, hasLength(3));
+      expect(_texts(sessions.last), ['aaaa', 'r', 'q']);
+    });
+
+    test('an error whose text never closes is delivered at the bound, '
+        'whatever the session\'s close does', () async {
+      final bound = chatTurnErrorEndTimeout;
+      chatTurnErrorEndTimeout = const Duration(milliseconds: 50);
+      addTearDown(() => chatTurnErrorEndTimeout = bound);
+      final (chat, sessions) = await _chat(maxTokens: 1024);
+      await chat.clearHistory(replayHistory: restored);
+      await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+      sessions.last
+        ..failOpen = StateError('refused')
+        ..closeHangs = true;
+      await expectLater(
+        _reply(chat).timeout(const Duration(seconds: 2)),
+        throwsStateError,
+      );
+    });
+
+    test('a chat closed after a take-back opens no session', () async {
+      final (chat, sessions) = await _chat(maxTokens: 1024);
+      await chat.clearHistory(replayHistory: restored);
+      await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+      sessions.last.failWith = StateError('refused');
+      final turn = expectLater(_reply(chat), throwsStateError);
+      await chat.close();
+      await turn;
+      await expectLater(
+        chat.addQueryChunk(const Message(text: 'dd', isUser: true)),
+        throwsStateError,
+      );
+      await expectLater(chat.generateChatResponse(), throwsStateError);
+      await expectLater(
+        chat.generateChatResponseAsync().toList(),
+        throwsA(anything),
+      );
+      expect(sessions, hasLength(2));
+    });
+
+    test('a rebuild through the hooks: messages the engine\'s way, then '
+        'replayFinished', () async {
+      final hooks = _ReplayHooks();
+      final (chat, sessions) = await _chat(maxTokens: 1024, hooks: hooks);
+      await chat.clearHistory(replayHistory: restored);
+      final replays = hooks.replays;
+      await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+      sessions.last.failWith = StateError('refused');
+      await expectLater(_reply(chat), throwsStateError);
+      hooks.queued.clear();
+      await chat.addQueryChunk(const Message(text: 'dd', isUser: true));
+      // Asked about 'dd' first, then the rebuild queues the history.
+      expect(hooks.queued, ['dd', 'aaaa', 'r']);
+      expect(hooks.replays, replays + 1);
+      expect(_texts(sessions.last), ['aaaa', 'r', 'dd']);
+    });
+
+    for (final streamed in [true, false]) {
+      test('a hooked turn after a taken-back core turn runs on the rebuilt '
+          'session (${streamed ? 'streamed' : 'blocking'})', () async {
+        final hooks = _LaterHookedHooks();
+        final (chat, sessions) = await _chat(maxTokens: 1024, hooks: hooks);
+        await chat.clearHistory(replayHistory: restored);
+        await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+        sessions.last.failWith = StateError('refused');
+        await expectLater(_reply(chat), throwsStateError);
+
+        hooks.hooked = true;
+        if (streamed) {
+          await chat.generateChatResponseAsync().toList();
+        } else {
+          await chat.generateChatResponse();
+        }
+        expect(sessions, hasLength(3));
+        expect(hooks.ranOn, same(sessions.last));
+        expect(_texts(sessions.last), ['aaaa', 'r']);
+      });
+    }
+
+    test('a session that keeps the transcript itself is not rebuilt', () async {
+      final (chat, sessions) = await _chat(
+        maxTokens: 1024,
+        hooks: _TranscriptHooks(),
+      );
+      await chat.clearHistory(replayHistory: restored);
+      await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+      sessions.last.failWith = StateError('refused');
+      await expectLater(_reply(chat), throwsStateError);
+      await chat.addQueryChunk(const Message(text: 'dd', isUser: true));
+      expect(sessions, hasLength(2));
+    });
+
+    test('a rebuild that fails is the next call\'s error, printed, and every '
+        'later call\'s', () async {
+      final (chat, sessions) = await _chat(maxTokens: 1024);
+      await chat.clearHistory(replayHistory: restored);
+      await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+      sessions.last.failWith = StateError('refused');
+      await expectLater(
+        _reply(chat),
+        throwsA(isA<StateError>().having((e) => e.message, 'm', 'refused')),
+      );
+      _createFails = StateError('no session');
+      final printed = <String>[];
+      final noSession = throwsA(
+        isA<StateError>().having((e) => e.message, 'm', 'no session'),
+      );
+      await runZoned(
+        () => expectLater(
+          chat.addQueryChunk(const Message(text: 'dd', isUser: true)),
+          noSession,
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+      expect(printed, [contains('could not rebuild its session')]);
+      // Kept until clearHistory, as a failed trim is.
+      _createFails = null;
+      await expectLater(chat.generateChatResponse(), noSession);
+      await chat.clearHistory();
+      await chat.addQueryChunk(const Message(text: 'ee', isUser: true));
+    });
+
+    test('a chat closed while it rebuilds closes the new session, and '
+        'latches nothing', () async {
+      final (chat, sessions) = await _chat(maxTokens: 1024);
+      await chat.clearHistory(replayHistory: restored);
+      await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+      sessions.last.failWith = StateError('refused');
+      await expectLater(_reply(chat), throwsStateError);
+      _onCreate = () => unawaited(chat.close());
+      final printed = <String>[];
+      await runZoned(
+        () => expectLater(
+          chat.addQueryChunk(const Message(text: 'dd', isUser: true)),
+          throwsStateError,
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+      expect(printed, isEmpty, reason: 'a close is not a failed rebuild');
+      expect(sessions, hasLength(3));
+      expect(sessions.last.closed, isTrue);
+      expect(_texts(sessions.last), isEmpty);
+    });
+
+    test('after a turn the model answered, nothing is rebuilt', () async {
+      final (chat, sessions) = await _chat(maxTokens: 1024);
+      await chat.clearHistory(replayHistory: restored);
+      await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+      await _reply(chat);
+      await chat.addQueryChunk(const Message(text: 'dd', isUser: true));
+      sessions.last.failWith = StateError('refused');
+      await expectLater(_reply(chat), throwsStateError);
+      await chat.addQueryChunk(const Message(text: 'ee', isUser: true));
+      expect(sessions, hasLength(2));
+    });
+
+    test('a clear after a take-back leaves nothing to rebuild', () async {
+      final (chat, sessions) = await _chat(maxTokens: 1024);
+      await chat.clearHistory(replayHistory: restored);
+      await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+      sessions.last.failWith = StateError('refused');
+      await expectLater(_reply(chat), throwsStateError);
+      await chat.clearHistory();
+      await chat.addQueryChunk(const Message(text: 'dd', isUser: true));
+      expect(sessions, hasLength(3));
+    });
+
+    test(
+      'a clear with nothing to replay leaves no replay to rebuild',
+      () async {
+        final (chat, sessions) = await _chat(maxTokens: 1024);
+        await chat.clearHistory(replayHistory: restored);
+        await chat.clearHistory();
+        await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+        sessions.last.failWith = StateError('refused');
+        await expectLater(_reply(chat), throwsStateError);
+        await chat.addQueryChunk(const Message(text: 'dd', isUser: true));
+        expect(sessions, hasLength(3));
+      },
+    );
+
+    for (final streamed in [true, false]) {
+      test('a hooked turn sends the replay: a failed core turn after it '
+          'rebuilds nothing (${streamed ? 'streamed' : 'blocking'})', () async {
+        final hooks = _LaterHookedHooks();
+        final (chat, sessions) = await _chat(maxTokens: 1024, hooks: hooks);
+        await chat.clearHistory(replayHistory: restored);
+        hooks.hooked = true;
+        if (streamed) {
+          await chat.generateChatResponseAsync().toList();
+        } else {
+          await chat.generateChatResponse();
+        }
+        hooks.hooked = false;
+        await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+        sessions.last.failWith = StateError('refused');
+        await expectLater(_reply(chat), throwsStateError);
+        await chat.addQueryChunk(const Message(text: 'dd', isUser: true));
+        expect(sessions, hasLength(2));
+      });
+    }
+
+    test(
+      'overlapping calls share one rebuild, and a clear waits for it',
+      () async {
+        final (chat, sessions) = await _chat(maxTokens: 1024);
+        await chat.clearHistory(replayHistory: restored);
+        await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+        sessions.last.failWith = StateError('refused');
+        await expectLater(_reply(chat), throwsStateError);
+        await Future.wait([
+          chat.addQueryChunk(const Message(text: 'dd', isUser: true)),
+          chat.addQueryChunk(const Message(text: 'ee', isUser: true)),
+        ]);
+        expect(sessions, hasLength(3), reason: 'one rebuild');
+
+        sessions.last.failWith = StateError('refused');
+        await expectLater(_reply(chat), throwsStateError);
+        // A replay that takes event-loop turns, as a platform session's
+        // does, and a clear asked while it runs.
+        _Session.addYields = true;
+        addTearDown(() => _Session.addYields = false);
+        Future<void>? clearing;
+        _onCreate = () => clearing ??= chat.clearHistory();
+        try {
+          await chat.addQueryChunk(const Message(text: 'ff', isUser: true));
+        } on StateError {
+          // The clear may close the session the message was going to.
+        }
+        await clearing;
+        expect(
+          [for (final s in sessions.sublist(0, sessions.length - 1)) s.closed],
+          everyElement(isTrue),
+          reason: 'no session left open behind the chat',
+        );
+      },
+    );
+
+    test('an empty reply sent the replay', () async {
+      final (chat, sessions) = await _chat(maxTokens: 1024);
+      await chat.clearHistory(replayHistory: restored);
+      await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+      sessions.last.reply = '';
+      expect(await _reply(chat), isEmpty);
+      await chat.addQueryChunk(const Message(text: 'dd', isUser: true));
+      sessions.last.failWith = StateError('refused');
+      await expectLater(_reply(chat), throwsStateError);
+      await chat.addQueryChunk(const Message(text: 'ee', isUser: true));
+      expect(sessions, hasLength(2));
+    });
+
+    test(
+      'a turn whose consumer took text and let go sent the replay',
+      () async {
+        final (chat, sessions) = await _chat(
+          maxTokens: 1024,
+          chunks: ['x', 'y'],
+        );
+        await chat.clearHistory(replayHistory: restored);
+        await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+        await for (final _ in chat.generateChatResponseAsync()) {
+          break;
+        }
+        await chat.addQueryChunk(const Message(text: 'dd', isUser: true));
+        sessions.last.failWith = StateError('refused');
+        await expectLater(_reply(chat), throwsStateError);
+        await chat.addQueryChunk(const Message(text: 'ee', isUser: true));
+        expect(sessions, hasLength(2));
+      },
+    );
+
+    test('a trim in the same call rebuilds once', () async {
+      // 'aaaa' and 'r' hold 5 of 12; 'd' * 8 reaches the limit, so the trim
+      // drops 'aaaa' and rebuilds, which also settles the take-back.
+      final (chat, sessions) = await _chat(maxTokens: 12);
+      await chat.clearHistory(replayHistory: restored);
+      await chat.addQueryChunk(const Message(text: 'cc', isUser: true));
+      sessions.last.failWith = StateError('refused');
+      await expectLater(_reply(chat), throwsStateError);
+      await chat.addQueryChunk(Message(text: 'd' * 8, isUser: true));
+      expect(sessions, hasLength(3));
+      expect(_texts(sessions.last), ['r', 'd' * 8]);
+    });
+  });
+}
+
+/// Hooks that record what a rebuild queues the engine's way (it queues
+/// nothing itself: null lets core's session take the message) and each
+/// replayFinished.
+final class _ReplayHooks extends ChatTurnHooks {
+  final queued = <String>[];
+  int replays = 0;
+
+  @override
+  Future<void>? addQueryChunk(InferenceModelSession session, Message message) {
+    queued.add(message.text);
+    return null;
+  }
+
+  @override
+  Future<void> replayFinished(InferenceModelSession session) async => replays++;
+}
+
+/// Hooks that leave turns to core until [hooked], then run them
+/// themselves, recording the session.
+final class _LaterHookedHooks extends ChatTurnHooks {
+  bool hooked = false;
+  InferenceModelSession? ranOn;
+
+  @override
+  Stream<ModelResponse>? responses(
+    InferenceModelSession session, {
+    required int tokenBuffer,
+  }) {
+    if (!hooked) return null;
+    ranOn = session;
+    return Stream.value(const TextResponse('h'));
+  }
 }
 
 /// Hooks that queue a message the engine's way, as llama's do.

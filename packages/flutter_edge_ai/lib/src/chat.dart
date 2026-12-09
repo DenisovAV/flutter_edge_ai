@@ -21,6 +21,7 @@ import 'package:meta/meta.dart' show experimental;
 import 'package:mutex/mutex.dart';
 
 import 'model.dart';
+
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
 /// Default maximum length for function call buffer before flushing as text.
@@ -242,6 +243,26 @@ class InferenceChat {
 
   /// [stopGeneration] was called during the current core turn.
   bool _stopAskedThisTurn = false;
+
+  /// The session was given the history again (a trim, a rebuild, a
+  /// [clearHistory] replay) and no turn has reached the model since.
+  /// LiteRT-LM, ONNX, MediaPipe and built-in AI stage what they are given
+  /// until the next turn sends it, so a turn taken back takes the replay
+  /// with it, and the session has to be given the history again
+  /// ([_rebuildPending]).
+  bool _replayUnsent = false;
+
+  /// A turn taken back took an unsent replay with it ([_replayUnsent]): the
+  /// next call rebuilds the session from the history first
+  /// ([_rebuildAfterTakeBack]).
+  bool _rebuildPending = false;
+
+  /// The rebuild in progress, which overlapping calls and [clearHistory]
+  /// wait for.
+  Future<void>? _rebuilding;
+
+  /// [close] was called: no rebuild opens a session after it.
+  bool _closed = false;
 
   /// Determines if model history should be cleared after each turn
   /// FunctionGemma requires single-turn mode (no multi-turn context)
@@ -529,6 +550,8 @@ class InferenceChat {
     } else {
       await _trimBeforeTurn(messageToSend, incoming: toolsSize + size);
     }
+    // After the trim, which rebuilds the session itself when it drops.
+    await _rebuildAfterTakeBack();
 
     _stagedFrom ??= (
       full: _fullHistory.length,
@@ -591,8 +614,18 @@ class InferenceChat {
   /// before the error reaches the caller (for an input too long for the
   /// context window the error is a [ContextLimitException]). A stop is not a
   /// failure and keeps what was generated; a turn stopped before any text is
-  /// taken back as well. Turns an engine runs through
-  /// [ChatTurnHooks.responses] keep their own history.
+  /// taken back as well. When the turn taken back was the first after the
+  /// chat replayed its history into a new session (a trim,
+  /// `clearHistory(replayHistory:)`), the replay went out with it on engines
+  /// that stage what they are given until a turn sends it (LiteRT-LM, ONNX,
+  /// MediaPipe, built-in AI), so the next [addQueryChunk],
+  /// [generateChatResponse] or [generateChatResponseAsync] first replays the
+  /// history into a new session. A rebuild that fails is
+  /// that call's error and every later call's, until [clearHistory]; a
+  /// closed chat does not rebuild. A history the engine cannot hold
+  /// although the chat's count says it fits is refused again on every
+  /// turn, until [clearHistory] replays a shorter one. Turns an engine runs
+  /// through [ChatTurnHooks.responses] keep their own history.
   ///
   /// In a chat with a [responseFormat] the reply is text, and a reply that
   /// fails the format's check is committed to [fullHistory], then thrown: a
@@ -605,11 +638,16 @@ class InferenceChat {
   @nonVirtual
   Future<ModelResponse> generateChatResponse() async {
     _throwIfRebuildFailed();
+    // Before the hooks choose the turn: a hooked turn runs on the session.
+    await _runDeferredTrim();
     if (responseFormat != null) {
       return _collectResponses(_streamingTurn(_streamStructuredResponse));
     }
     final hooked = _hooks.responses(_engine(session), tokenBuffer: tokenBuffer);
-    if (hooked != null) return _collectResponses(hooked);
+    if (hooked != null) {
+      _replayUnsent = false;
+      return _collectResponses(hooked);
+    }
     await _runDeferredTrim();
     return _generateCoreResponse();
   }
@@ -667,6 +705,7 @@ class InferenceChat {
     Timer? bound;
 
     void takeBack() {
+      if (_replayUnsent) _rebuildPending = true;
       if (staged == null) return;
       _fullHistory.length = staged.full;
       _modelHistory.length = staged.model;
@@ -702,12 +741,17 @@ class InferenceChat {
       finished = true;
       bound?.cancel();
       final failed = failure;
+      var takenBack = false;
       if (failed != null) {
-        if (takesBack?.call(failed.$1) ?? true) takeBack();
+        takenBack = takesBack?.call(failed.$1) ?? true;
+        if (takenBack) takeBack();
         out.addError(failed.$1, failed.$2);
       } else if (!sawText && await wasStopped()) {
+        takenBack = true;
         takeBack();
       }
+      // The turn reached the model, and the replay with it.
+      if (!takenBack) _replayUnsent = false;
       // Its done ends the consumer's subscription, and onCancel lets the
       // source go: a failed text that never closes is not held.
       await out.close();
@@ -736,6 +780,9 @@ class InferenceChat {
       // cancelled before any text ends as its engine ends it.)
       onCancel: () {
         bound?.cancel();
+        // Text reached the consumer: the turn, and a replay with it, went
+        // out.
+        if (sawText) _replayUnsent = false;
         return source?.cancel();
       },
     );
@@ -946,8 +993,18 @@ class InferenceChat {
   /// before the error reaches the caller (for an input too long for the
   /// context window the error is a [ContextLimitException]). A stop is not a
   /// failure and keeps what was generated; a turn stopped before any text is
-  /// taken back as well. Turns an engine runs through
-  /// [ChatTurnHooks.responses] keep their own history.
+  /// taken back as well. When the turn taken back was the first after the
+  /// chat replayed its history into a new session (a trim,
+  /// `clearHistory(replayHistory:)`), the replay went out with it on engines
+  /// that stage what they are given until a turn sends it (LiteRT-LM, ONNX,
+  /// MediaPipe, built-in AI), so the next [addQueryChunk],
+  /// [generateChatResponse] or [generateChatResponseAsync] first replays the
+  /// history into a new session. A rebuild that fails is
+  /// that call's error and every later call's, until [clearHistory]; a
+  /// closed chat does not rebuild. A history the engine cannot hold
+  /// although the chat's count says it fits is refused again on every
+  /// turn, until [clearHistory] replays a shorter one. Turns an engine runs
+  /// through [ChatTurnHooks.responses] keep their own history.
   ///
   /// In a chat with a [responseFormat] the stream yields the reply's text,
   /// and a reply that fails the format's check is committed to
@@ -964,6 +1021,13 @@ class InferenceChat {
     if (_failedRebuild case (:final error, :final stack)) {
       return Stream.error(error, stack);
     }
+    // Before the hooks choose the turn: a hooked turn runs on the session.
+    if ((_rebuildPending || _trimDeferred) && !_closed) {
+      return () async* {
+        await _runDeferredTrim();
+        yield* generateChatResponseAsync();
+      }();
+    }
     _lastTurnTakenBack = false;
     // Without a session yet, core's stream fails when it is listened to, as
     // it always has.
@@ -971,10 +1035,12 @@ class InferenceChat {
     if (current != null && responseFormatOf(current) != null) {
       return _streamingTurn(_streamStructuredResponse);
     }
-    return (current == null
-            ? null
-            : _hooks.responses(_engine(current), tokenBuffer: tokenBuffer)) ??
-        _streamingTurn(_streamCoreResponse);
+    final hooked = current == null
+        ? null
+        : _hooks.responses(_engine(current), tokenBuffer: tokenBuffer);
+    if (hooked == null) return _streamingTurn(_streamCoreResponse);
+    _replayUnsent = false;
+    return hooked;
   }
 
   /// One turn of a chat with a [responseFormat], over core's structured
@@ -1087,15 +1153,18 @@ class InferenceChat {
     }
   }
 
-  /// The trim a message queued during a streamed turn put off: the stream
-  /// has ended, so the messages queued since (a tool response with its call
-  /// among them) are kept and replayed together.
+  /// The trim a message queued during a streamed turn put off (the stream
+  /// has ended, so the messages queued since, a tool response with its call
+  /// among them, are kept and replayed together), then the rebuild a
+  /// taken-back turn left, unless the trim rebuilt the session.
   Future<void> _runDeferredTrim() async {
-    if (!_trimDeferred) return;
-    // Cleared only once the trim ran: a count that throws leaves it for the
-    // retry, which must not send the queued messages over the limit.
-    await _trimBeforeTurn(null, incoming: 0);
-    _trimDeferred = false;
+    if (_trimDeferred) {
+      // Cleared only once the trim ran: a count that throws leaves it for
+      // the retry, which must not send the queued messages over the limit.
+      await _trimBeforeTurn(null, incoming: 0);
+      _trimDeferred = false;
+    }
+    await _rebuildAfterTakeBack();
   }
 
   void _throwIfRebuildFailed() {
@@ -1935,15 +2004,56 @@ class InferenceChat {
     }
   }
 
-  /// A new session holding the prefixes and [_modelHistory].
+  /// A new session holding the prefixes and [_modelHistory], given to it
+  /// the engine's way when its hooks queue messages, then
+  /// [ChatTurnHooks.replayFinished]. A chat closed meanwhile closes the new
+  /// session and throws.
   Future<void> _replayIntoNewSession() async {
     await session.close();
     session = await sessionCreator!();
-    for (final prefix in _prefixes) {
-      await session.addQueryChunk(prefix);
+    if (_closed) {
+      await session.close();
+      throw StateError('The chat was closed while it rebuilt its session.');
     }
-    for (final message in _modelHistory) {
-      await session.addQueryChunk(message);
+    final replay = [..._prefixes, ..._modelHistory];
+    for (final message in replay) {
+      await (_hooks.addQueryChunk(_engine(session), message) ??
+          session.addQueryChunk(message));
+    }
+    await _hooks.replayFinished(_engine(session));
+    _rebuildPending = false;
+    _replayUnsent = replay.isNotEmpty;
+  }
+
+  /// The rebuild a taken-back turn left for the next call
+  /// ([_rebuildPending]), one at a time; none on a closed chat, and none for
+  /// a session that keeps the transcript itself (its engine takes the turn
+  /// back). A rebuild that fails is this call's error and every later
+  /// call's, until [clearHistory].
+  Future<void> _rebuildAfterTakeBack() =>
+      _rebuilding ??= _rebuildOnce().whenComplete(() => _rebuilding = null);
+
+  Future<void> _rebuildOnce() async {
+    if (!_rebuildPending || _closed) return;
+    if (_hooks.history(_engine(session)) != null) {
+      _rebuildPending = false;
+      return;
+    }
+    try {
+      await _replayIntoNewSession();
+    } catch (error, stack) {
+      // A close during the rebuild is not a failure to report.
+      if (_closed) rethrow;
+      _failedRebuild = (error: error, stack: stack);
+      // A release build is where a failed rebuild shows, and edgeAiLog is
+      // silent there.
+      // ignore: avoid_print
+      print(
+        '[flutter_edge_ai] WARNING: InferenceChat could not rebuild its '
+        'session after a turn was taken back ($error); every call fails '
+        'with this error until clearHistory.',
+      );
+      rethrow;
     }
   }
 
@@ -2011,6 +2121,8 @@ class InferenceChat {
     _modelHistory.clear();
     _currentTokens = 0;
     _toolsInstructionSent = false;
+    _replayUnsent = false;
+    _rebuildPending = false;
   }
 
   /// Starts the chat over on a new session, replaying [replayHistory] into
@@ -2023,6 +2135,12 @@ class InferenceChat {
   /// when the window still starts at 0, and also when it throws: the
   /// history is reset before anything that can fail.
   Future<void> clearHistory({List<Message>? replayHistory}) async {
+    // A rebuild in progress would replace the session after the restart.
+    try {
+      await _rebuilding;
+    } catch (_) {
+      // Its error is the call's that started it; the clear starts over.
+    }
     _resetHistory();
     try {
       await _restart(replayHistory);
@@ -2047,6 +2165,7 @@ class InferenceChat {
       // The replay stages every message as one turn, which no trim drops,
       // so the clear's event is the only one.
       _stagedFrom = null;
+      _replayUnsent = _prefixes.isNotEmpty || _modelHistory.isNotEmpty;
     } catch (error, stack) {
       try {
         _resetHistory();
@@ -2082,6 +2201,7 @@ class InferenceChat {
   /// the stream's listeners: one paused in an `await for` body that calls
   /// this gets its done event once it resumes.
   Future<void> close() async {
+    _closed = true;
     try {
       await session.close();
     } finally {

@@ -1,0 +1,610 @@
+// Install storage v2, PR 2c: a model 2.8 installed, installed again from the
+// same source on 2.9, takes over its 2.8 copy (moved into its installation,
+// not downloaded), even while it is the active model and under an expected
+// size; an active identity that names no installation is restored from the
+// one installation of its role listing its names; and at start a 2.8 record
+// of a name install storage v2 holds goes.
+//
+// Run: flutter test test/core/storage/v2_takeover_test.dart
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai/src/di/platform/mobile_service_factory.dart'
+    show legacyCopyOf;
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
+    show v2FilePath;
+import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
+import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
+    show debugBundledResourcesAreCopies;
+import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/services/download_service.dart';
+import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
+
+import '../../support/temp_path_provider.dart';
+import '../../support/v2_invariants.dart';
+import '../../support/v2_test_root.dart';
+
+/// Over the 1 MiB core requires of a model file.
+final _bytes = Uint8List(1024 * 1024 + 16);
+
+/// One role's network install from `https://a.example/`, with an expected
+/// size on each file when [expect] (as a catalog install has).
+final class _Role {
+  const _Role(this.label, this.install, {this.expects = true});
+  final String label;
+  final Future<ModelSpec> Function({required bool expect}) install;
+
+  /// Whether its builder takes an expected size.
+  final bool expects;
+}
+
+ModelSpec? _activeOf(String label) {
+  final m = FlutterEdgeAiPlugin.instance.modelManager;
+  return switch (label) {
+    'inference' => m.activeInferenceModel,
+    'embedding' => m.activeEmbeddingModel,
+    'stt' => m.activeSttModel,
+    _ => m.activeTtsModel,
+  };
+}
+
+final _roles = <_Role>[
+  _Role(
+    'inference',
+    ({required expect}) async =>
+        (await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+                .fromNetwork(
+                  'https://a.example/m.task',
+                  expectedSize: expect ? _bytes.length : null,
+                )
+                .install())
+            .spec,
+  ),
+  _Role(
+    'embedding',
+    ({required expect}) async =>
+        (await FlutterEdgeAi.installEmbedder()
+                .modelFromNetwork(
+                  'https://a.example/e.tflite',
+                  expectedSize: expect ? _bytes.length : null,
+                )
+                .tokenizerFromNetwork(
+                  'https://a.example/e.json',
+                  filename: 'e.json',
+                  expectedSize: expect ? _bytes.length : null,
+                )
+                .install())
+            .spec,
+  ),
+  _Role(
+    'stt',
+    ({required expect}) async =>
+        (await FlutterEdgeAi.installStt()
+                .modelFromNetwork(
+                  'https://a.example/s.tflite',
+                  expectedSize: expect ? _bytes.length : null,
+                )
+                .tokenizerFromNetwork(
+                  'https://a.example/s.json',
+                  expectedSize: expect ? _bytes.length : null,
+                )
+                .ofType(SttModelType.moonshine)
+                .install())
+            .spec,
+  ),
+  _Role(
+    'tts',
+    ({required expect}) async =>
+        (await FlutterEdgeAi.installTts()
+                .fromNetwork('https://a.example/matcha/')
+                .ofType(TtsModelType.matcha)
+                .install())
+            .spec,
+    expects: false,
+  ),
+];
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late FlutterEdgeAiPlugin previous;
+
+  Future<void> restart({bool v2 = true}) async {
+    ServiceRegistry.reset();
+    ServiceRegistry.debugInstallStorageV2 = v2;
+    FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+    await ServiceRegistry.initialize(downloadService: _Downloads());
+    await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+  }
+
+  setUp(() async {
+    await useTempPathProvider();
+    // Runs before the temporary paths go (tear-downs run last first).
+    addTearDown(expectStorageInvariants);
+    SharedPreferences.setMockInitialValues({});
+    previous = FlutterEdgeAiPlugin.instance;
+  });
+
+  tearDown(() {
+    _Downloads.count = 0;
+    _Downloads.failing.clear();
+    ServiceRegistry.debugInstallStorageV2 = true;
+    FlutterEdgeAiPlugin.instance = previous;
+    ServiceRegistry.reset();
+  });
+
+  /// Where [spec]'s files are now, by name.
+  Future<Map<String, String>> pathsOf(ModelSpec spec) async => {
+    for (final f in spec.files)
+      f.filename: await FlutterEdgeAi.getModelPath(f.filename),
+  };
+
+  /// The model installed by 2.8 (its record, core's copy, its identity),
+  /// then a 2.9 start with it active.
+  Future<Map<String, String>> installedBy28(_Role role) async {
+    await restart(v2: false);
+    final spec = await role.install(expect: false);
+    final copies = await pathsOf(spec);
+    for (final path in copies.values) {
+      expect(p.isWithin(await testV2Root(), path), isFalse, reason: path);
+      expect(File(path).existsSync(), isTrue, reason: path);
+    }
+    await restart();
+    expect(_activeOf(role.label), isNotNull, reason: 'the 2.8 model active');
+    return copies;
+  }
+
+  for (final role in _roles) {
+    group(role.label, () {
+      test('installed again from its source, a model 2.8 installed takes '
+          'over its copy: nothing downloaded, the 2.8 record gone, the copy '
+          'moved into its installation', () async {
+        final copies = await installedBy28(role);
+        _Downloads.count = 0;
+
+        final spec = await role.install(expect: false);
+
+        expect(_Downloads.count, 0, reason: 'no download');
+        final legacy = SharedPreferencesModelRepository();
+        for (final MapEntry(key: name, value: at) in (await pathsOf(
+          spec,
+        )).entries) {
+          expect(p.isWithin(await testV2Root(), at), isTrue, reason: name);
+          expect(File(at).existsSync(), isTrue, reason: name);
+          expect(File(copies[name]!).existsSync(), isFalse, reason: name);
+          expect(await legacy.loadModel(name), isNull, reason: name);
+        }
+      });
+
+      test(
+        'under an expected size, while the 2.8 model is active (a '
+        'catalog install over it, gate A): installs and replaces it',
+        skip: role.expects
+            ? false
+            : 'the builder takes no expected size: nothing is refused',
+        () async {
+          await installedBy28(role);
+          _Downloads.count = 0;
+
+          await role.install(expect: true);
+
+          expect(_Downloads.count, 0);
+          for (final f in _activeOf(role.label)!.files) {
+            expect(
+              p.isWithin(
+                await testV2Root(),
+                await FlutterEdgeAi.getModelPath(f.filename),
+              ),
+              isTrue,
+              reason: f.filename,
+            );
+          }
+        },
+      );
+
+      test('an active identity that names no installation is restored from '
+          'the one installation of its role listing its names', () async {
+        await installedBy28(role);
+        await role.install(expect: false);
+        // As 2.8 wrote it: no installation id.
+        await _dropInstallationId(role.label);
+
+        await restart();
+
+        final active = _activeOf(role.label);
+        expect(active, isNotNull);
+        for (final f in active!.files) {
+          final source = f.source as FileSource;
+          expect(
+            p.isWithin(await testV2Root(), source.path),
+            isTrue,
+            reason: f.filename,
+          );
+        }
+      });
+    });
+  }
+
+  test('install(activate: false) over the active 2.8 model: after a restart '
+      'the active model is restored from the new installation', () async {
+    await installedBy28(_roles.first);
+
+    final copies = await pathsOf(
+      FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel!,
+    );
+    _Downloads.count = 0;
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('https://a.example/m.task').install(activate: false);
+    // The active model keeps its file: not taken over, downloaded.
+    expect(_Downloads.count, 1);
+    expect(File(copies['m.task']!).existsSync(), isTrue);
+    await restart();
+
+    final source =
+        FlutterEdgeAiPlugin
+                .instance
+                .modelManager
+                .activeInferenceModel!
+                .files
+                .single
+                .source
+            as FileSource;
+    expect(p.isWithin(await testV2Root(), source.path), isTrue);
+  });
+
+  test(
+    'an install that fails after deciding a takeover (another file\'s '
+    'download refused) leaves the 2.8 copy and its record where they were',
+    () async {
+      final copies = await installedBy28(_roles[1]);
+      _Downloads.failing.add('https://c.example/e.json');
+      _Downloads.count = 0;
+
+      await expectLater(
+        FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://a.example/e.tflite')
+            .tokenizerFromNetwork(
+              'https://c.example/e.json',
+              filename: 'e.json',
+            )
+            .install(),
+        throwsA(anything),
+      );
+
+      expect(_Downloads.count, 1, reason: 'only the tokenizer was tried');
+      expect(File(copies['e.tflite']!).existsSync(), isTrue);
+      expect(
+        await SharedPreferencesModelRepository().loadModel('e.tflite'),
+        isNotNull,
+      );
+    },
+  );
+
+  test('from another source, a 2.8 copy is not taken over: downloaded, and '
+      'the copy goes with its record after the publish', () async {
+    final copies = await installedBy28(_roles.first);
+    _Downloads.count = 0;
+
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('https://b.example/m.task').install();
+
+    expect(_Downloads.count, 1);
+    expect(File(copies['m.task']!).existsSync(), isFalse);
+  });
+
+  /// A 2.8 record of `m.task` from `https://a.example/m.task` of
+  /// [recorded] bytes, with core's copy of [onDisk] bytes.
+  Future<File> legacyRecord({
+    required int recorded,
+    required int onDisk,
+    String id = 'm.task',
+    ModelSource? source,
+  }) async {
+    await SharedPreferencesModelRepository().saveModel(
+      repo.ModelInfo(
+        id: id,
+        source: source ?? ModelSource.network('https://a.example/m.task'),
+        installedAt: DateTime.utc(2026, 12),
+        sizeBytes: recorded,
+        type: repo.ModelType.inference,
+        hasLoraWeights: false,
+      ),
+    );
+    return File(
+        await ServiceRegistry.instance.fileSystemService.getReadTargetPath(
+          'm.task',
+        ),
+      )
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(Uint8List(onDisk));
+  }
+
+  Future<void> installM({int? expectedSize}) async =>
+      FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+          .fromNetwork('https://a.example/m.task', expectedSize: expectedSize)
+          .install();
+
+  test('a 2.8 copy of another size than its record is not taken over: '
+      'downloaded', () async {
+    await restart();
+    await legacyRecord(recorded: _bytes.length, onDisk: _bytes.length + 1);
+    _Downloads.count = 0;
+
+    await installM();
+
+    expect(_Downloads.count, 1);
+  });
+
+  test('a 2.8 copy of another size than expected is not taken over: '
+      'downloaded', () async {
+    await restart();
+    final small = _bytes.length + 1;
+    await legacyRecord(recorded: small, onDisk: small);
+    _Downloads.count = 0;
+
+    await installM(expectedSize: _bytes.length);
+
+    expect(_Downloads.count, 1);
+  });
+
+  test('a 2.8 copy another 2.8 record shares is not taken over (an Android '
+      'bundled resource named as a download)', () async {
+    debugBundledResourcesAreCopies = true;
+    addTearDown(() => debugBundledResourcesAreCopies = null);
+    await restart();
+    final copy = await legacyRecord(
+      recorded: _bytes.length,
+      onDisk: _bytes.length,
+    );
+    await legacyRecord(
+      recorded: _bytes.length,
+      onDisk: _bytes.length,
+      id: 'other',
+      source: ModelSource.bundled('m.task'),
+    );
+    _Downloads.count = 0;
+
+    await installM();
+
+    expect(_Downloads.count, 1);
+    expect(copy.existsSync(), isTrue, reason: 'the other record reads it');
+  });
+
+  test('an identity that names no installation is not restored when two '
+      'installations of its role list its names', () async {
+    await installedBy28(_roles.first);
+    await installM();
+    // A second installation of the name (as a replacement a process death
+    // interrupted leaves it): its manifest and file.
+    final other = InstallationDraft.of(
+      InferenceModelSpec(
+        name: 'm',
+        modelSource: ModelSource.network('https://b.example/m.task'),
+        modelType: ModelType.gemmaIt,
+      ),
+    );
+    await ManifestStore(SharedPreferencesInstallStateStore()).put(
+      other.manifest(
+        sizes: {'m.task': _bytes.length},
+        installedAt: DateTime.utc(2026, 12),
+      ),
+    );
+    File(v2FilePath(await testV2Root(), other.installationId, 'm.task'))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(_bytes);
+    await _dropInstallationId('inference');
+
+    await restart();
+
+    expect(
+      FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+      isNull,
+    );
+  });
+
+  test(
+    'after a downgrade that activated another source under the name, '
+    'the identity is not restored onto the install storage v2 model',
+    () async {
+      await restart();
+      await installM();
+      // 2.8, downgraded, installed the name from another source and made it
+      // active: its record, its copy, an identity with no installation.
+      await legacyRecord(
+        recorded: _bytes.length,
+        onDisk: _bytes.length,
+        source: ModelSource.network('https://b.example/m.task'),
+      );
+      await _dropInstallationId('inference');
+
+      await restart();
+
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+        isNull,
+      );
+    },
+  );
+
+  test('at start, a 2.8 record of a name install storage v2 holds goes, '
+      'with core\'s copy (a death between publish and forget, or a '
+      'downgrade)', () async {
+    await restart();
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    ).fromNetwork('https://a.example/m.task').install();
+    final legacy = SharedPreferencesModelRepository();
+    // Core's 2.8 directory, not the v2 file the name resolves to now.
+    final copy =
+        File(
+            await ServiceRegistry.instance.fileSystemService.getReadTargetPath(
+              'm.task',
+            ),
+          )
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(_bytes);
+    await legacy.saveModel(
+      repo.ModelInfo(
+        id: 'm.task',
+        source: ModelSource.network('https://a.example/m.task'),
+        installedAt: DateTime.utc(2026, 12),
+        sizeBytes: _bytes.length,
+        type: repo.ModelType.inference,
+        hasLoraWeights: false,
+      ),
+    );
+
+    await restart();
+
+    expect(await legacy.loadModel('m.task'), isNull);
+    expect(copy.existsSync(), isFalse);
+    expect(
+      p.isWithin(
+        await testV2Root(),
+        await FlutterEdgeAi.getModelPath('m.task'),
+      ),
+      isTrue,
+    );
+  });
+
+  test(
+    'at start, the 2.8 record of a name whose v2 file is not there (an '
+    'optional file a death kept from moving in) stays, with its copy',
+    () async {
+      await restart();
+      await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+          .fromNetwork('https://a.example/m.task')
+          .withLoraFromNetwork('https://a.example/l.bin')
+          .install();
+      const lora = 'm__l.bin';
+      File(await FlutterEdgeAi.getModelPath(lora)).deleteSync();
+      final legacy = SharedPreferencesModelRepository();
+      await legacy.saveModel(
+        repo.ModelInfo(
+          id: lora,
+          source: ModelSource.network('https://a.example/l.bin'),
+          installedAt: DateTime.utc(2026, 12),
+          sizeBytes: _bytes.length,
+          type: repo.ModelType.inference,
+          hasLoraWeights: false,
+        ),
+      );
+      final copy =
+          File(
+              await ServiceRegistry.instance.fileSystemService
+                  .getReadTargetPath(lora),
+            )
+            ..createSync(recursive: true)
+            ..writeAsBytesSync(_bytes);
+
+      await restart();
+
+      expect(await legacy.loadModel(lora), isNotNull);
+      expect(copy.existsSync(), isTrue);
+      // Both, by design here: the strict checker at tear-down holds the rule.
+      await legacy.deleteModel(lora);
+    },
+  );
+
+  test('on Windows a copy is known but not movable (core\'s 2.8 directory '
+      'is every app\'s)', () async {
+    await restart();
+    await SharedPreferencesModelRepository().saveModel(
+      repo.ModelInfo(
+        id: 'm.task',
+        source: ModelSource.network('https://a.example/m.task'),
+        installedAt: DateTime.utc(2026, 12),
+        sizeBytes: _bytes.length,
+        type: repo.ModelType.inference,
+        hasLoraWeights: false,
+      ),
+    );
+    File(await ModelFileSystemManager.getModelFilePath('m.task'))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(_bytes);
+    final legacy = SharedPreferencesModelRepository();
+
+    expect(
+      (await legacyCopyOf(legacy, 'm.task', windows: false))!.movable,
+      isTrue,
+    );
+    expect(
+      (await legacyCopyOf(legacy, 'm.task', windows: true))!.movable,
+      isFalse,
+    );
+  });
+}
+
+/// Removes the installation id from [label]'s active identity, as 2.8
+/// wrote it.
+Future<void> _dropInstallationId(String label) async {
+  final prefs = await SharedPreferences.getInstance();
+  if (label == 'embedding') {
+    final key = PreferencesKeys.activeEmbeddingIdentityRecord;
+    final record = jsonDecode(prefs.getString(key)!) as Map<String, dynamic>;
+    expect(record.remove('installationId'), isNotNull, reason: 'the premise');
+    await prefs.setString(key, jsonEncode(record));
+    return;
+  }
+  final key = switch (label) {
+    'inference' => PreferencesKeys.activeInferenceIdentity,
+    'stt' => PreferencesKeys.activeSttIdentity,
+    _ => PreferencesKeys.activeTtsIdentity,
+  };
+  final identity = jsonDecode(prefs.getString(key)!) as Map<String, dynamic>;
+  expect(
+    identity.remove(PreferencesKeys.activeInstallationId),
+    isNotNull,
+    reason: 'the premise',
+  );
+  await prefs.setString(key, jsonEncode(identity));
+}
+
+final class _Downloads implements DownloadService {
+  static int count = 0;
+
+  /// URLs whose download fails.
+  static final failing = <String>{};
+
+  @override
+  Future<void> download(
+    String url,
+    String targetPath, {
+    String? token,
+    CancelToken? cancelToken,
+  }) async {
+    count++;
+    await File(targetPath).writeAsBytes(_bytes);
+  }
+
+  @override
+  Stream<int> downloadWithProgress(
+    String url,
+    String targetPath, {
+    String? token,
+    int maxRetries = 10,
+    CancelToken? cancelToken,
+    bool? foreground,
+  }) async* {
+    count++;
+    if (failing.contains(url)) throw const HttpException('refused');
+    await File(targetPath).writeAsBytes(_bytes);
+    yield 100;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}

@@ -18,6 +18,7 @@ import '../../model_management/install_rule.dart' show coreCopyLocation;
 import '../service_registry.dart';
 import '../../model_management/v2/asset_fetch.dart';
 import '../../model_management/v2/native_v2_storage.dart';
+import '../../model_management/v2/v2_install.dart' show LegacyCopy;
 import '../../model_management/v2/v2_root.dart';
 import '../../model_management/v2/v2_storage.dart';
 import '../../services/asset_loader.dart';
@@ -110,7 +111,65 @@ V2Storage? createV2Storage({
           taskForId: FileDownloader().taskForId,
         ),
   forgetLegacy: (name) => forgetLegacyName(legacy, name),
+  legacyCopy: (name) => legacyCopyOf(legacy, name),
 );
+
+/// Core's 2.8 copy of [name] in [legacy] (never an app's `fromFile` file)
+/// and its record's source, when it is there at the recorded size and no
+/// other 2.8 record's copy is that file; null otherwise. What an install of
+/// the same source takes over instead of downloading (PR 2c). On Windows,
+/// where core's 2.8 directory is shared by every app (r21), it is not
+/// movable: the install downloads, but it is still known as the active
+/// model's file.
+@visibleForTesting
+Future<LegacyCopy?> legacyCopyOf(
+  ModelRepository legacy,
+  String name, {
+  @visibleForTesting bool? windows,
+}) async {
+  final record = await legacy.loadModel(name);
+  if (record == null) return null;
+  final path = await _legacyCopyPath(record);
+  if (path == null || await _sharedCopy(legacy, name, path)) return null;
+  final file = File(path);
+  if (!await file.exists() || await file.length() != record.sizeBytes) {
+    return null;
+  }
+  return (
+    path: path,
+    source: record.source,
+    movable: !(windows ?? Platform.isWindows),
+  );
+}
+
+/// Where core wrote its 2.8 copy of [record]: never the pre-0.15.1
+/// Documents fallback a read of the name may take on desktop (a folder
+/// other apps share); null for an app's `fromFile` file.
+Future<String?> _legacyCopyPath(ModelInfo record) async =>
+    switch (record.source) {
+      FileSource() => null,
+      BundledSource() => coreCopyLocation(record),
+      _ => ServiceRegistry.instance.fileSystemService.getWriteTargetPath(
+        record.id,
+      ),
+    };
+
+/// Whether another 2.8 record of [legacy] than [name] has its copy at
+/// [path] (an Android bundled resource named as a download).
+Future<bool> _sharedCopy(
+  ModelRepository legacy,
+  String name,
+  String path,
+) async {
+  for (final other in await legacy.listInstalled()) {
+    if (other.id != name &&
+        other.source is! FileSource &&
+        await _legacyCopyPath(other) == path) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /// Forgets the 2.8 record [name] in [legacy] with core's copy under it (an
 /// app's `fromFile` file stays, and what its install registered goes), as
@@ -129,20 +188,8 @@ Future<void> forgetLegacyName(
   final record = await legacy.loadModel(name);
   if (record == null) return;
   if (record.source is! FileSource && !(windows ?? Platform.isWindows)) {
-    final path = await coreCopyLocation(record);
-    final shared =
-        path != null &&
-        await () async {
-          for (final other in await legacy.listInstalled()) {
-            if (other.id != name &&
-                other.source is! FileSource &&
-                await coreCopyLocation(other) == path) {
-              return true;
-            }
-          }
-          return false;
-        }();
-    if (path != null && !shared) {
+    final path = await _legacyCopyPath(record);
+    if (path != null && !await _sharedCopy(legacy, name, path)) {
       try {
         final file = File(path);
         if (await file.exists()) await file.delete();

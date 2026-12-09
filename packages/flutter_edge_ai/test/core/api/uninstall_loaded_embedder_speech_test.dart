@@ -1185,21 +1185,25 @@ void main() {
         });
       }
 
+      // Gate A (until 2c this was refused before it downloaded): PR 2c takes
+      // the active voice's same-source 2.8 copies over, so the catalog
+      // bundle installs over it and replaces it.
       test('upgrade: a catalog TTS bundle over the active voice 2.8 installed '
-          'is refused before it downloads, naming uninstallTts', () async {
+          'installs and replaces it, restored after a restart with every '
+          'file', () async {
         await installWith28();
 
-        await expectLater(
-          FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install(),
-          throwsA(
-            isA<StateError>().having(
-              (e) => e.message,
-              'message',
-              contains('FlutterEdgeAi.uninstallTts()'),
-            ),
+        await FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install();
+
+        expect(activeVoiceFileNames(), names);
+        await restart();
+        expect(activeVoiceFileNames(), names);
+        expect(
+          await loadable(
+            FlutterEdgeAiPlugin.instance.modelManager.activeTtsModel,
           ),
+          isTrue,
         );
-        expect(activeVoiceFileNames(), TtsModelType.inflect.manifest);
       });
 
       test(

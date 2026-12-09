@@ -43,6 +43,7 @@ abstract interface class V2Storage {
     InstallationDraft draft, {
     Map<String, int> expectedSizes,
     List<ModelSpec> active,
+    bool activates,
     CancelToken? cancelToken,
     List<void Function(int percent)?> progress,
   });
@@ -77,6 +78,13 @@ abstract interface class V2Storage {
   /// files' paths (not by name records: a spec the 2.8 path installed has
   /// none); null when it has none. What an active identity names.
   Future<String?> installationOf(ModelSpec spec);
+
+  /// The one installed installation of [role] listing every one of [names],
+  /// or null when none or several do, or a 2.8 record of one of the names
+  /// names another source: what an active identity that names no
+  /// installation is restored from once its names are install storage v2's
+  /// (PR 2c).
+  Future<String?> installationListing(String role, List<String> names);
 
   /// The files of the installed installation [installationId], each name to
   /// its path; null when it is not installed.

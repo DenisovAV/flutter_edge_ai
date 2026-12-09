@@ -44,6 +44,7 @@ Future<InstallationDraft?> installThroughV2(
   ModelSpec spec, {
   required Map<String, FileExpectation> expected,
   required List<ModelSpec> active,
+  bool activates = true,
   CancelToken? cancelToken,
   List<void Function(int percent)?> progress = const [],
   Future<void> Function(Map<String, int> ready)? beforeInstalling,
@@ -64,6 +65,7 @@ Future<InstallationDraft?> installThroughV2(
     draft,
     expectedSizes: expectedSizes,
     active: active,
+    activates: activates,
     cancelToken: cancelToken,
     progress: progress,
   );

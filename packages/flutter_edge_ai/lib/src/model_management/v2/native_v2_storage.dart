@@ -9,6 +9,8 @@ import 'package:flutter/foundation.dart' show TargetPlatform, visibleForTesting;
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_id.dart'
+    show canonicalSource;
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
@@ -41,6 +43,7 @@ final class NativeV2Storage implements V2Storage {
     required this._replay,
     required this._partIsHeld,
     required this._forgetLegacy,
+    this._legacyCopy,
     TargetPlatform? platform,
   }) : _platform = platform ?? hostPlatform();
 
@@ -56,6 +59,10 @@ final class NativeV2Storage implements V2Storage {
   /// Forgets the 2.8 record of a name, and core's copy under it (never an
   /// app's `fromFile` file): a name is either 2.8 or install storage v2.
   final Future<void> Function(String name) _forgetLegacy;
+
+  /// Core's 2.8 copy of a name, which an install of the same source takes
+  /// over (`legacyCopyOf`).
+  final Future<LegacyCopy?> Function(String name)? _legacyCopy;
 
   /// The root, once opened: a failure is not kept, the next use tries again.
   String? _root;
@@ -80,6 +87,7 @@ final class NativeV2Storage implements V2Storage {
       lane: _lane,
       fetch: _fetch,
       excludeFromBackup: excludeFromBackup,
+      legacyCopy: _legacyCopy,
     );
   }
 
@@ -194,6 +202,34 @@ final class NativeV2Storage implements V2Storage {
       };
 
   @override
+  Future<String?> installationListing(String role, List<String> names) async {
+    final matches = [
+      for (final stored in await ManifestStore(_store).readAll())
+        if (stored case OwnManifest(:final manifest)
+            when manifest.role == role &&
+                manifest.state == InstallationState.installed &&
+                names.every((n) => manifest.files.any((f) => f.path == n)))
+          manifest,
+    ];
+    if (matches.length != 1) return null;
+    final match = matches.single;
+    // A 2.8 record of one of the names from another source (written while
+    // the app was downgraded, or kept for the active model an install of
+    // another source did not replace) says the identity is that model.
+    final sources = manifestSources(match);
+    for (final name in names) {
+      final record = await _legacy.loadModel(name);
+      if (record != null &&
+          (record.source is FileSource ||
+              canonicalSource(record.source) !=
+                  canonicalSource(sources[name]!))) {
+        return null;
+      }
+    }
+    return match.installationId;
+  }
+
+  @override
   Future<Map<String, int>> readyFiles(
     InstallationDraft draft, {
     Map<String, int> expectedSizes = const {},
@@ -205,12 +241,14 @@ final class NativeV2Storage implements V2Storage {
     InstallationDraft draft, {
     Map<String, int> expectedSizes = const {},
     List<ModelSpec> active = const [],
+    bool activates = true,
     CancelToken? cancelToken,
     List<void Function(int percent)?> progress = const [],
   }) async => (await _installerOf()).install(
     draft,
     expectedSizes: expectedSizes,
     active: active,
+    activates: activates,
     cancelToken: cancelToken,
     progress: progress,
   );
@@ -265,7 +303,22 @@ final class NativeV2Storage implements V2Storage {
     // names it took go, with core's copies, as a 2.8 install replaced the
     // file under its name. The install is complete (decision J): a failure
     // here is said, and the record stays for its uninstall to take.
+    // A 2.8 file an active model still reads (installed with
+    // `install(activate: false)`) stays until the next start (C3), which
+    // restores that model from this installation first.
+    final installs = p.join(root, v2InstallsDir);
+    final readers = active?.call() ?? const <ModelSpec>[];
     for (final file in draft.files) {
+      if (readers.any(
+        (m) => m.files.any(
+          (f) =>
+              f.filename == file.path &&
+              f.source is FileSource &&
+              !p.isWithin(installs, (f.source as FileSource).path),
+        ),
+      )) {
+        continue;
+      }
       try {
         await _forgetLegacy(file.path);
       } on Object catch (e) {
@@ -464,15 +517,57 @@ final class NativeV2Storage implements V2Storage {
   );
 
   @override
-  Future<void> recover() => recoverV2Installs(
-    store: _store,
-    root: _rootPath,
-    lane: _lane,
-    replay: _replay,
-    partIsHeld: _partIsHeld,
-    ownsRoot: _ownRoot,
-    installing: () => _installer?.installingDirs ?? const {},
-  );
+  Future<void> recover() async {
+    await recoverV2Installs(
+      store: _store,
+      root: _rootPath,
+      lane: _lane,
+      replay: _replay,
+      partIsHeld: _partIsHeld,
+      ownsRoot: _ownRoot,
+      installing: () => _installer?.installingDirs ?? const {},
+    );
+    await _forgetLegacyOfInstalledNames();
+  }
+
+  /// A name is either 2.8 or install storage v2 (PR 2c): at start, the 2.8
+  /// record of every name an installed manifest lists goes, with core's copy
+  /// (`forgetLegacyName`'s rules), in one lane step: left by a process death
+  /// between an install's publish and its forget, or written by 2.8 while
+  /// the app was downgraded. Under the sentinel and the root lock, as the
+  /// sweep; a failure is said in release builds.
+  Future<void> _forgetLegacyOfInstalledNames() async {
+    if (await _store.read(rootSentinelKey) == null || !await _ownRoot()) {
+      return;
+    }
+    await _lane.run(() async {
+      final root = await _rootPath();
+      for (final stored in await ManifestStore(_store).readAll()) {
+        if (stored case OwnManifest(
+          :final manifest,
+        ) when manifest.state == InstallationState.installed) {
+          for (final file in manifest.files) {
+            try {
+              if (await _legacy.loadModel(file.path) == null) continue;
+              // Not a name whose v2 file is not there (an optional file a
+              // process death kept from moving in): its 2.8 copy stays.
+              if (!await File(
+                v2FilePath(root, manifest.installationId, file.path),
+              ).exists()) {
+                continue;
+              }
+              await _forgetLegacy(file.path);
+            } on Object catch (e) {
+              warnInRelease(
+                'Install storage: the 2.8 record of ${file.path} could not '
+                'be removed ($e).',
+              );
+            }
+          }
+        }
+      }
+    });
+  }
 
   /// The roots this process holds the lock of, kept open for its life: an
   /// exclusive lock on `<root>/.lock` says no other running instance of the

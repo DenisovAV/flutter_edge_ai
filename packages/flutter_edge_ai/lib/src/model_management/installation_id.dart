@@ -107,9 +107,9 @@ Object? _sorted(Object? value) => switch (value) {
 /// - asset: `asset:<AssetSource.normalizedPath>`;
 /// - bundled: `bundled:<resource name>`.
 ///
-/// A `fromFile` source ([FileSource]) is refused with [ArgumentError]: its
-/// canonical form (the app's own roots per platform) comes with the PR that
-/// writes such installations (PR 2c).
+/// A `fromFile` source ([FileSource]) is refused with [ArgumentError]: under
+/// seam rule B a `fromFile` install stays on the 2.8 path, so no
+/// installation is made of one.
 String canonicalSource(ModelSource source) => switch (source) {
   NetworkSource(:final url) => 'network:${_canonicalUrl(url)}',
   AssetSource(:final normalizedPath) => 'asset:$normalizedPath',

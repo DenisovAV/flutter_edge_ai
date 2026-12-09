@@ -28,6 +28,7 @@ import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 
 import '../../support/temp_path_provider.dart';
+import '../../support/v2_invariants.dart';
 import '../../support/v2_test_root.dart';
 
 /// Over the 1 MiB core requires of a model file.
@@ -39,6 +40,8 @@ void main() {
 
   setUp(() async {
     await useTempPathProvider();
+    // The strict checker, before the temporary paths go.
+    addTearDown(expectStorageInvariants);
     SharedPreferences.setMockInitialValues({});
     previous = FlutterEdgeAiPlugin.instance;
     FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();

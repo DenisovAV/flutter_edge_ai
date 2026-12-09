@@ -86,6 +86,14 @@ abstract interface class V2Storage {
   /// (PR 2c).
   Future<String?> installationListing(String role, List<String> names);
 
+  /// The 2.8 record of [name], which [records] hides behind an
+  /// installation of the name: another model's kept beside it (PR 2c).
+  Future<ModelInfo?> legacyRecordOf(String name);
+
+  /// Forgets the 2.8 record of [name] with core's copy (`forgetLegacyName`'s
+  /// rules), and no installation's file. A lane step, joined from one.
+  Future<void> forgetLegacyRecord(String name);
+
   /// The files of the installed installation [installationId], each name to
   /// its path; null when it is not installed.
   Future<Map<String, String>?> filesOfInstallation(String installationId);

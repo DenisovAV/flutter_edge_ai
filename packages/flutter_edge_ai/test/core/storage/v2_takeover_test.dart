@@ -471,9 +471,6 @@ void main() {
       }
       expect(other.existsSync(), isTrue);
       expect(v2File.existsSync(), isTrue);
-      // Both, by design here: the strict checker at tear-down holds the rule
-      // for every other state.
-      await SharedPreferencesModelRepository().deleteModel('m.task');
     },
   );
 
@@ -503,9 +500,6 @@ void main() {
       }
       expect(other.existsSync(), isTrue);
       expect(v2File.existsSync(), isTrue);
-      // Both, by design here: the strict checker at tear-down holds the rule
-      // for every other state.
-      await SharedPreferencesModelRepository().deleteModel('m.task');
     },
   );
 
@@ -548,7 +542,6 @@ void main() {
     for (final path in v2Paths.values) {
       expect(File(path).existsSync(), isTrue, reason: path);
     }
-    await legacy.deleteModel('e.json');
   });
 
   test('at start, a same-source 2.8 record of another role under a name an '
@@ -574,8 +567,6 @@ void main() {
       isNotNull,
     );
     expect(copy.existsSync(), isTrue);
-    // Both, by design here: the strict checker holds the rule elsewhere.
-    await SharedPreferencesModelRepository().deleteModel('m.task');
   });
 
   test('a 2.8 copy of another role is not taken over (downloaded); the 2.8 '
@@ -602,6 +593,126 @@ void main() {
       await SharedPreferencesModelRepository().loadModel('m.task'),
       isNull,
     );
+  });
+
+  group('another model\'s 2.8 record kept beside an installation of the '
+      'name (review I-A)', () {
+    final specA = InferenceModelSpec(
+      name: 'm',
+      modelSource: ModelSource.network('https://a.example/m.task'),
+      modelType: ModelType.gemmaIt,
+    );
+    final specB = InferenceModelSpec(
+      name: 'm',
+      modelSource: ModelSource.network('https://b.example/m.task'),
+      modelType: ModelType.gemmaIt,
+    );
+    Future<(File, File)> both() async {
+      await restart();
+      await installM();
+      final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
+      final other = await legacyRecord(
+        recorded: _bytes.length,
+        onDisk: _bytes.length,
+        source: ModelSource.network('https://b.example/m.task'),
+      );
+      return (v2File, other);
+    }
+
+    test('the uninstall of the v2 model leaves the other model\'s 2.8 copy '
+        'and record', () async {
+      final (v2File, other) = await both();
+
+      await FlutterEdgeAiPlugin.instance.modelManager.deleteModel(specA);
+
+      expect(v2File.existsSync(), isFalse);
+      expect(other.existsSync(), isTrue);
+      expect(
+        await SharedPreferencesModelRepository().loadModel('m.task'),
+        isNotNull,
+      );
+    });
+
+    test('the uninstall of the other model reaches its 2.8 copy and leaves '
+        'the v2 installation', () async {
+      final (v2File, other) = await both();
+
+      await FlutterEdgeAiPlugin.instance.modelManager.deleteModel(specB);
+
+      expect(other.existsSync(), isFalse);
+      expect(
+        await SharedPreferencesModelRepository().loadModel('m.task'),
+        isNull,
+      );
+      expect(v2File.existsSync(), isTrue);
+    });
+
+    test('the uninstall of the v2 model leaves a same-source 2.8 record of '
+        'another role (review M-B)', () async {
+      await restart();
+      await installM();
+      final copy = await legacyRecord(
+        recorded: _bytes.length,
+        onDisk: _bytes.length,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final record = jsonDecode(prefs.getString('model_m.task')!) as Map;
+      await prefs.setString(
+        'model_m.task',
+        jsonEncode({...record, 'type': 'ModelType.embedding'}),
+      );
+
+      await FlutterEdgeAiPlugin.instance.modelManager.deleteModel(specA);
+
+      expect(copy.existsSync(), isTrue);
+      expect(
+        await SharedPreferencesModelRepository().loadModel('m.task'),
+        isNotNull,
+      );
+    });
+
+    test('a downgrade\'s model, installed again from its source on 2.9, '
+        'takes its 2.8 copy over and replaces the v2 model', () async {
+      final (v2File, other) = await both();
+      _Downloads.count = 0;
+
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+      ).fromNetwork('https://b.example/m.task').install();
+
+      expect(_Downloads.count, 0);
+      expect(other.existsSync(), isFalse, reason: 'moved in');
+      expect(v2File.existsSync(), isFalse, reason: 'replaced');
+      expect(
+        await SharedPreferencesModelRepository().loadModel('m.task'),
+        isNull,
+      );
+      expect(
+        p.isWithin(
+          await testV2Root(),
+          await FlutterEdgeAi.getModelPath('m.task'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('ensureModelReadyFromSpec (the manager API, 2.8 path) of another '
+        'source under a v2 name writes that model\'s 2.8 record beside the '
+        'installation, and leaves the installation', () async {
+      await restart();
+      await installM();
+      final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
+
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureModelReadyFromSpec(
+        specB,
+      );
+
+      final record = await SharedPreferencesModelRepository().loadModel(
+        'm.task',
+      );
+      expect((record!.source as NetworkSource).url, 'https://b.example/m.task');
+      expect(v2File.existsSync(), isTrue);
+    });
   });
 
   test('at start, a 2.8 record of a name install storage v2 holds goes, '
@@ -679,8 +790,6 @@ void main() {
 
       expect(await legacy.loadModel(lora), isNotNull);
       expect(copy.existsSync(), isTrue);
-      // Both, by design here: the strict checker at tear-down holds the rule.
-      await legacy.deleteModel(lora);
     },
   );
 

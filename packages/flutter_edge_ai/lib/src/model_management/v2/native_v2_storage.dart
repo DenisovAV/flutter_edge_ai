@@ -202,6 +202,13 @@ final class NativeV2Storage implements V2Storage {
       };
 
   @override
+  Future<ModelInfo?> legacyRecordOf(String name) => _legacy.loadModel(name);
+
+  @override
+  Future<void> forgetLegacyRecord(String name) =>
+      _lane.runOrJoin(() => _forgetLegacy(name));
+
+  @override
   Future<String?> installationListing(String role, List<String> names) async {
     final matches = [
       for (final stored in await ManifestStore(_store).readAll())
@@ -416,7 +423,9 @@ final class NativeV2Storage implements V2Storage {
       for (final file in spec.files)
         if (file.source case FileSource(:final path))
           path
-        else if (byRecords)
+        // Not a name with a 2.8 record: that record is the spec's (a model
+        // PR 2c keeps beside an installation of another source).
+        else if (byRecords && await _legacy.loadModel(file.filename) == null)
           ?(await records.loadModel(file.filename))?.v2Path,
     ];
     if (paths.isEmpty) return null;
@@ -544,7 +553,11 @@ final class NativeV2Storage implements V2Storage {
   /// downgraded 2.8 installed) stays: its identity is never restored onto
   /// this installation (C2). So does one of another role: another model's,
   /// which this installation never took over (a takeover is of its own
-  /// role), and which `removeReplaced` keeps while an active model reads it. Nothing here goes by the clock,
+  /// role), and which `removeReplaced` keeps while an active model reads it.
+  /// Such a model is not restored at start while an installation holds its
+  /// name (C2 finds none of its role, and the name answers from install
+  /// storage v2); its record and file stay for its own uninstall
+  /// (`deleteModel` takes a 2.8 record of the spec's source and role only). Nothing here goes by the clock,
   /// and no installation is removed. Under the sentinel and the root lock,
   /// as the sweep; a failure is said in release builds.
   Future<void> _settleLegacyNames() async {

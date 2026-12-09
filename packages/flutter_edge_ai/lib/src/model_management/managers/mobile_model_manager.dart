@@ -1424,6 +1424,20 @@ class MobileModelManager extends ModelFileManager
       final registry = ServiceRegistry.instance;
       final repository = registry.modelRepository;
 
+      // The names install storage v2 holds before the uninstall, and the
+      // sources of the spec's own installation: a 2.8 record beside such a
+      // name is this spec's only from the same source and role (PR 2c keeps
+      // another model's there).
+      final v2Held = {
+        for (final file in spec.files)
+          if ((await repository.loadModel(file.filename))?.v2Path != null)
+            file.filename,
+      };
+      final ownId = await registry.v2Storage?.installationOf(spec);
+      final ownSources = ownId == null
+          ? null
+          : await registry.v2Storage?.sourcesOfInstallation(ownId);
+
       // The spec's own install storage v2 installation, and no other: one of
       // another model naming a file of it keeps its own copy.
       final ownV2 = await registry.v2Storage?.uninstall(spec) ?? const {};
@@ -1449,7 +1463,22 @@ class MobileModelManager extends ModelFileManager
         // another installation's (of another role: the spec's own went
         // above), and stays. A 2.8 record of one of its own names (left by
         // a process death before its install forgot it) goes with it.
-        if ((await repository.loadModel(file.filename))?.v2Path != null) {
+        final record = await repository.loadModel(file.filename);
+        if (record?.v2Path != null) {
+          // Another installation answers for the name: a 2.8 record of this
+          // spec's own beside it (a model PR 2c keeps there) goes alone.
+          final v2 = registry.v2Storage!;
+          final legacy = await v2.legacyRecordOf(file.filename);
+          if (legacy != null &&
+              !read.contains(file.filename) &&
+              await _isSpecsRecord(spec, file, legacy, ownSources)) {
+            await v2.forgetLegacyRecord(file.filename);
+          }
+          continue;
+        }
+        if (record != null &&
+            v2Held.contains(file.filename) &&
+            !await _isSpecsRecord(spec, file, record, ownSources)) {
           continue;
         }
         if (read.contains(file.filename)) {
@@ -1486,6 +1515,27 @@ class MobileModelManager extends ModelFileManager
         'deleteModel',
       );
     }
+  }
+
+  /// Whether the 2.8 [record] of [file]'s name is [spec]'s own: of its role,
+  /// and from its source (the file's, its installation's [ownSources], or
+  /// the record's own location a restored spec's file names).
+  Future<bool> _isSpecsRecord(
+    ModelSpec spec,
+    ModelFile file,
+    repo.ModelInfo record,
+    Map<String, ModelSource>? ownSources,
+  ) async {
+    if (record.type != _toRepoType(spec.type)) return false;
+    if (sameModelSource(file.source, record.source)) return true;
+    if (ownSources?[file.filename] case final source?
+        when sameModelSource(source, record.source)) {
+      return true;
+    }
+    return switch (file.source) {
+      FileSource(:final path) => path == await restoredFileLocation(record),
+      _ => false,
+    };
   }
 
   repo.ModelType _toRepoType(ModelManagementType type) => switch (type) {

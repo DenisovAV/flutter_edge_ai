@@ -212,6 +212,53 @@ void main() {
     });
   });
 
+  // A scripted resolver: this checks what core forwards and returns on the
+  // directory path, not which folder the ONNX resolver picks for the hint
+  // (flutter_edge_ai_onnx's own tests hold that).
+  test('a preferredBackend hint reaches the resolver, and the backend of the '
+      'directory it picked comes back on install.runtime', () async {
+    await ServiceRegistry.initialize(downloadService: download);
+    const gpuDir = ResolvedHfModel(
+      file: 'genai_config.json',
+      url:
+          'https://huggingface.co/org/repo/resolve/main/webgpu/genai_config.json',
+      fileType: ModelFileType.onnx,
+      family: ModelType.qwen3,
+      directoryName: 'org__repo__webgpu',
+      runtime: ModelRuntimeDefaults(preferredBackend: PreferredBackend.gpu),
+      files: [
+        ResolvedHfFile(
+          name: 'genai_config.json',
+          url:
+              'https://huggingface.co/org/repo/resolve/main/webgpu/genai_config.json',
+        ),
+        ResolvedHfFile(
+          name: 'model.onnx',
+          url: 'https://huggingface.co/org/repo/resolve/main/webgpu/model.onnx',
+        ),
+        ResolvedHfFile(
+          name: 'tokenizer.json',
+          url:
+              'https://huggingface.co/org/repo/resolve/main/webgpu/tokenizer.json',
+        ),
+      ],
+    );
+    final resolver = _ScriptedResolver(ModelFileType.onnx, gpuDir);
+    HuggingFaceResolverRegistry.instance.registerAll([resolver]);
+
+    final install =
+        await FlutterEdgeAi.installModel(
+              modelType: ModelType.general,
+              fileType: ModelFileType.onnx,
+            )
+            .fromHuggingFace('org/repo', preferredBackend: PreferredBackend.gpu)
+            .install();
+
+    expect(resolver.lastBackend, PreferredBackend.gpu);
+    expect(install.spec.name, 'org__repo__webgpu');
+    expect(install.runtime?.preferredBackend, PreferredBackend.gpu);
+  });
+
   test('progress says 100 only once the directory model is active', () async {
     await ServiceRegistry.initialize(downloadService: download);
     HuggingFaceResolverRegistry.instance.registerAll([
@@ -957,6 +1004,7 @@ class _ScriptedResolver implements HuggingFaceResolver {
   _ScriptedResolver(this.forFileType, this.result);
   final ModelFileType forFileType;
   final ResolvedHfModel result;
+  PreferredBackend? lastBackend;
   @override
   String get name => 'scripted-dir';
   @override
@@ -972,7 +1020,10 @@ class _ScriptedResolver implements HuggingFaceResolver {
     String? token,
     String? platform,
     PreferredBackend? preferredBackend,
-  }) async => result;
+  }) async {
+    lastBackend = preferredBackend;
+    return result;
+  }
 }
 
 class _FixedPathProviderPlatform extends PathProviderPlatform {

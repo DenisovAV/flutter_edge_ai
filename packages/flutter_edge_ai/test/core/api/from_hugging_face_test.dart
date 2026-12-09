@@ -78,6 +78,70 @@ void main() {
       );
     });
 
+    test('an explicit file with a preferredBackend throws: the hint picks '
+        'the file, and the file is already named', () {
+      expect(
+        () =>
+            FlutterEdgeAi.installModel(
+              modelType: ModelType.general,
+              fileType: ModelFileType.litertlm,
+            ).fromHuggingFace(
+              'org/repo',
+              file: 'model.litertlm',
+              preferredBackend: PreferredBackend.gpu,
+            ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.name,
+            'name',
+            'preferredBackend',
+          ),
+        ),
+      );
+    });
+
+    test('a refused file + preferredBackend call leaves the earlier source '
+        'in place', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      const url = 'https://example.com/earlier.litertlm';
+      final builder = FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.litertlm,
+      ).fromNetwork(url);
+      expect(
+        () => builder.fromHuggingFace(
+          'org/repo',
+          file: 'model.litertlm',
+          preferredBackend: PreferredBackend.gpu,
+        ),
+        throwsArgumentError,
+      );
+      await builder.install();
+      expect(download.requestedUrls, [url]);
+    });
+
+    test('an empty file with a preferredBackend reports the empty file', () {
+      expect(
+        () => FlutterEdgeAi.installModel(modelType: ModelType.general)
+            .fromHuggingFace(
+              'org/repo',
+              file: ' ',
+              preferredBackend: PreferredBackend.gpu,
+            ),
+        throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'file')),
+      );
+    });
+
+    test('an explicit file with preferredBackend null is accepted', () {
+      expect(
+        () => FlutterEdgeAi.installModel(
+          modelType: ModelType.general,
+          fileType: ModelFileType.litertlm,
+        ).fromHuggingFace('org/repo', file: 'model.litertlm'),
+        returnsNormally,
+      );
+    });
+
     test('an explicit but empty file throws', () {
       expect(
         () => FlutterEdgeAi.installModel(
@@ -263,6 +327,135 @@ void main() {
       expect(resolver.resolveCalls, 0);
       expect(install.runtime, isNull);
       expect(install.spec.modelType, ModelType.gemmaIt);
+    });
+  });
+
+  group('preferredBackend hint', () {
+    ResolvedHfModel resolution({PreferredBackend? runtimeBackend}) =>
+        ResolvedHfModel(
+          file: 'model.litertlm',
+          url: 'https://huggingface.co/org/repo/resolve/sha1/model.litertlm',
+          fileType: ModelFileType.litertlm,
+          runtime: ModelRuntimeDefaults(preferredBackend: runtimeBackend),
+        );
+
+    test('is forwarded to the resolver', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      final resolver = _ScriptedResolver(
+        forFileType: ModelFileType.litertlm,
+        result: resolution(runtimeBackend: PreferredBackend.gpu),
+      );
+      HuggingFaceResolverRegistry.instance.registerAll([resolver]);
+
+      final install =
+          await FlutterEdgeAi.installModel(
+                modelType: ModelType.general,
+                fileType: ModelFileType.litertlm,
+              )
+              .fromHuggingFace(
+                'org/repo',
+                preferredBackend: PreferredBackend.gpu,
+              )
+              .install();
+
+      expect(resolver.resolveCalls, 1);
+      expect(resolver.lastBackend, PreferredBackend.gpu);
+      expect(install.runtime?.preferredBackend, PreferredBackend.gpu);
+    });
+
+    test('left unset, the resolver gets no hint and the install is as '
+        'before', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      final resolver = _ScriptedResolver(
+        forFileType: ModelFileType.litertlm,
+        result: resolution(runtimeBackend: PreferredBackend.cpu),
+      );
+      HuggingFaceResolverRegistry.instance.registerAll([resolver]);
+
+      final install = await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.litertlm,
+      ).fromHuggingFace('org/repo').install();
+
+      expect(resolver.resolveCalls, 1);
+      expect(resolver.lastBackend, isNull);
+      expect(install.runtime?.preferredBackend, PreferredBackend.cpu);
+      expect(
+        download.requestedUrls,
+        contains('https://huggingface.co/org/repo/resolve/sha1/model.litertlm'),
+      );
+    });
+
+    test(
+      'the backend the resolver reports is the one returned, even when it '
+      'is not the hint (a pinned variant, or none for that backend)',
+      () async {
+        await ServiceRegistry.initialize(downloadService: download);
+        final resolver = _ScriptedResolver(
+          forFileType: ModelFileType.litertlm,
+          result: resolution(runtimeBackend: PreferredBackend.cpu),
+        );
+        HuggingFaceResolverRegistry.instance.registerAll([resolver]);
+
+        final install =
+            await FlutterEdgeAi.installModel(
+                  modelType: ModelType.general,
+                  fileType: ModelFileType.litertlm,
+                )
+                .fromHuggingFace(
+                  'org/repo',
+                  preferredBackend: PreferredBackend.gpu,
+                )
+                .install();
+
+        expect(resolver.lastBackend, PreferredBackend.gpu);
+        expect(install.runtime?.preferredBackend, PreferredBackend.cpu);
+      },
+    );
+
+    test('core does not copy the hint into runtime when the resolver '
+        'reports no backend', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      HuggingFaceResolverRegistry.instance.registerAll([
+        _ScriptedResolver(
+          forFileType: ModelFileType.litertlm,
+          result: resolution(),
+        ),
+      ]);
+
+      final install =
+          await FlutterEdgeAi.installModel(
+                modelType: ModelType.general,
+                fileType: ModelFileType.litertlm,
+              )
+              .fromHuggingFace(
+                'org/repo',
+                preferredBackend: PreferredBackend.gpu,
+              )
+              .install();
+
+      expect(install.runtime, isNotNull);
+      expect(install.runtime!.preferredBackend, isNull);
+    });
+
+    test('a later fromHuggingFace without the hint drops it', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      final resolver = _ScriptedResolver(
+        forFileType: ModelFileType.litertlm,
+        result: resolution(),
+      );
+      HuggingFaceResolverRegistry.instance.registerAll([resolver]);
+
+      await FlutterEdgeAi.installModel(
+            modelType: ModelType.general,
+            fileType: ModelFileType.litertlm,
+          )
+          .fromHuggingFace('org/repo', preferredBackend: PreferredBackend.gpu)
+          .fromHuggingFace('org/repo')
+          .install();
+
+      expect(resolver.resolveCalls, 1);
+      expect(resolver.lastBackend, isNull);
     });
   });
 
@@ -1048,6 +1241,7 @@ class _ScriptedResolver implements HuggingFaceResolver {
   final Object? throwError;
   int resolveCalls = 0;
   String? lastToken;
+  PreferredBackend? lastBackend;
   void Function()? onResolve;
 
   @override
@@ -1064,6 +1258,7 @@ class _ScriptedResolver implements HuggingFaceResolver {
   }) async {
     resolveCalls++;
     lastToken = token;
+    lastBackend = preferredBackend;
     onResolve?.call();
     if (throwError != null) throw throwError!;
     return result!;

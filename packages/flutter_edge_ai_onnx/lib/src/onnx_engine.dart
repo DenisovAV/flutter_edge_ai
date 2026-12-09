@@ -416,5 +416,5 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
 /// refusal before any load, which core's fallback loop skips while backends
 /// are left. An [UnsupportedError], as the refusal of the request alone is.
 final class _BackendNotBuiltIn extends UnsupportedError {
-  _BackendNotBuiltIn(String super.message);
+  _BackendNotBuiltIn(super.message);
 }

@@ -47,6 +47,7 @@ import '../onnx_sampling.dart';
 import 'gen_ai_protocol.dart';
 import 'gen_ai_turns.dart';
 import 'gen_ai_worker.dart';
+import 'load_probe_steps.dart';
 import 'ort_genai_bindings.g.dart';
 import 'ort_telemetry.dart';
 
@@ -1406,13 +1407,21 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
         oga.OgaTokenizerEncode(_loadedTokenizer, textC.cast(), sequences),
         'OgaTokenizerEncode (probe)',
       );
-      _check(
-        oga.OgaGenerator_AppendTokenSequences(generator, sequences),
-        'OgaGenerator_AppendTokenSequences (probe on $_deviceType)',
-      );
-      _check(
-        oga.OgaGenerator_GenerateNextToken(generator),
-        'OgaGenerator_GenerateNextToken (probe on $_deviceType)',
+      final prompt = sequences;
+      runLoadProbeSteps(
+        appendPrompt: () => _check(
+          oga.OgaGenerator_AppendTokenSequences(generator, prompt),
+          'OgaGenerator_AppendTokenSequences (probe on $_deviceType)',
+        ),
+        nextToken: () => _check(
+          oga.OgaGenerator_GenerateNextToken(generator),
+          'OgaGenerator_GenerateNextToken (probe on $_deviceType)',
+        ),
+        isDone: () => oga.OgaGenerator_IsDone(generator),
+        onDoneBeforeDecode: () => GenAiFfiClient._warn(
+          "the load probe's first token ended the reply, so no decode step "
+          'ran on $_deviceType before the first turn.',
+        ),
       );
     } finally {
       if (textC != null) pkg_ffi.calloc.free(textC);

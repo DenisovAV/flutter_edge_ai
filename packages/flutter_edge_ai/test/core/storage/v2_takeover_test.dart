@@ -447,6 +447,49 @@ void main() {
             as FileSource;
     expect(source.path, other.path);
   });
+  test('at start, a downgrade\'s newer 2.8 install of one name from another '
+      'source keeps every 2.8 record of the model, the same-source ones '
+      'included, and takes the v2 installation away', () async {
+    await restart();
+    await _roles[1].install(expect: false);
+    final legacy = SharedPreferencesModelRepository();
+    final copies = <String, File>{};
+    for (final (name, url) in [
+      ('e.tflite', 'https://a.example/e.tflite'),
+      ('e.json', 'https://c.example/e.json'),
+    ]) {
+      await legacy.saveModel(
+        repo.ModelInfo(
+          id: name,
+          source: ModelSource.network(url),
+          installedAt: DateTime.utc(2100),
+          sizeBytes: _bytes.length,
+          type: repo.ModelType.embedding,
+          hasLoraWeights: false,
+        ),
+      );
+      copies[name] =
+          File(
+              await ServiceRegistry.instance.fileSystemService
+                  .getReadTargetPath(name),
+            )
+            ..createSync(recursive: true)
+            ..writeAsBytesSync(_bytes);
+    }
+
+    await restart();
+
+    for (final MapEntry(key: name, value: copy) in copies.entries) {
+      expect(await legacy.loadModel(name), isNotNull, reason: name);
+      expect(copy.existsSync(), isTrue, reason: name);
+      expect(
+        p.isWithin(await testV2Root(), await FlutterEdgeAi.getModelPath(name)),
+        isFalse,
+        reason: name,
+      );
+    }
+  });
+
   test('at start, a 2.8 record of a name install storage v2 holds goes, '
       'with core\'s copy (a death between publish and forget, or a '
       'downgrade)', () async {

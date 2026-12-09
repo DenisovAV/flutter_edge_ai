@@ -558,31 +558,38 @@ final class NativeV2Storage implements V2Storage {
         if (stored case OwnManifest(
           :final manifest,
         ) when manifest.state == InstallationState.installed) {
-          final sources = manifestSources(manifest);
-          for (final file in manifest.files) {
-            try {
+          try {
+            // Every name first: the whole manifest is settled one way.
+            final sources = manifestSources(manifest);
+            final records = <String, ModelInfo>{};
+            for (final file in manifest.files) {
               final record = await _legacy.loadModel(file.path);
-              if (record == null ||
-                  !await File(
+              if (record != null &&
+                  await File(
                     v2FilePath(root, manifest.installationId, file.path),
                   ).exists()) {
-                continue;
+                records[file.path] = record;
               }
-              final same =
-                  record.source is! FileSource &&
-                  canonicalSource(record.source) ==
-                      canonicalSource(sources[file.path]!);
-              if (!same && record.installedAt.isAfter(manifest.installedAt)) {
-                await _uninstallManifest(manifests, manifest);
-                break;
-              }
-              await _forgetLegacy(file.path);
-            } on Object catch (e) {
-              warnInRelease(
-                'Install storage: the 2.8 record of ${file.path} could not '
-                'be settled ($e).',
-              );
             }
+            final newerOther = records.entries.any(
+              (e) =>
+                  (e.value.source is FileSource ||
+                      canonicalSource(e.value.source) !=
+                          canonicalSource(sources[e.key]!)) &&
+                  e.value.installedAt.isAfter(manifest.installedAt),
+            );
+            if (newerOther) {
+              await _uninstallManifest(manifests, manifest);
+              continue;
+            }
+            for (final name in records.keys) {
+              await _forgetLegacy(name);
+            }
+          } on Object catch (e) {
+            warnInRelease(
+              'Install storage: the 2.8 records of ${manifest.displayName}\'s '
+              'names could not be settled ($e).',
+            );
           }
         }
       }

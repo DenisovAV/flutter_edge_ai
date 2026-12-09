@@ -638,7 +638,7 @@ const _freshEntryAge = Duration(hours: 1);
 /// release before Web Locks, which holds no lock) is recent; so an entry
 /// with neither stays until an uninstall or a replacement of its model
 /// deletes it. A time in the future (a clock set back since) keeps the
-/// entry until the clock passes it. A Cache API error throws.
+/// entry until an hour after the clock passes it. A Cache API error throws.
 Future<bool> _storedRecently(
   String key, [
   Iterable<CacheMetadata>? metadata,

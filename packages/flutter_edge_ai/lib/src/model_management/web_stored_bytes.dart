@@ -234,8 +234,8 @@ Future<({Set<String> keys, String? unreadable})> _cacheUse({
 }
 
 /// The stored preferences whose key starts with [prefix], each value as its
-/// writer stored it: read from localStorage itself, as it is now (the
-/// web SharedPreferences plugin's `flutter.` keys, JSON-encoded), and from
+/// writer stored it: read from localStorage itself, as it is now (the web
+/// SharedPreferences plugin's keys, under its prefix, JSON-encoded), and from
 /// this tab's SharedPreferences copy, which another tab's writes since it
 /// was read do not reach. Both, so a delete decides from the most this tab
 /// can see (a page whose preferences are not localStorage, in tests, has
@@ -244,9 +244,22 @@ Future<List<(String, Object?)>> _storedValues(String prefix) async {
   final values = <(String, Object?)>[];
   final storage = _localStorage;
   if (storage != null) {
-    for (var i = 0; i < storage.length; i++) {
-      final key = storage.key(i)?.toDart;
-      if (key == null || !key.startsWith('flutter.$prefix')) continue;
+    final keys = [
+      for (var i = 0; i < storage.length; i++) ?storage.key(i)?.toDart,
+    ];
+    // The plugin's prefix: `flutter.`, or one the app set
+    // (SharedPreferences.setPrefix), told by the record index's key.
+    final prefixes = {
+      'flutter.',
+      for (final key in keys)
+        if (key.endsWith(_recordIndex))
+          key.substring(0, key.length - _recordIndex.length),
+    };
+    for (final key in keys) {
+      final storePrefix = prefixes
+          .where((p) => key.startsWith('$p$prefix'))
+          .firstOrNull;
+      if (storePrefix == null) continue;
       final text = storage.getItem(key.toJS)?.toDart;
       Object? value;
       try {
@@ -254,7 +267,7 @@ Future<List<(String, Object?)>> _storedValues(String prefix) async {
       } catch (_) {
         value = text;
       }
-      values.add((key.substring('flutter.'.length), value));
+      values.add((key.substring(storePrefix.length), value));
     }
   }
   final prefs = await SharedPreferences.getInstance();
@@ -725,22 +738,24 @@ CacheMetadata? _metadataOf(Object? value) {
   }
 }
 
-/// When the entry [url] of the cache [name] was stored: its
-/// [WebCacheInterop.storedAtHeader], read from the Cache API, which every
-/// tab sees at once; null without one (stored before this release, or by
-/// another writer) or when it cannot be read.
+/// When the write of the entry [url] of the cache [name] completed: the
+/// stamp [WebCacheInterop.put] keeps in the Cache API, which every tab sees
+/// at once; null without one (stored before this release, or by another
+/// writer) or when it cannot be read.
 Future<DateTime?> _storedAt(String name, String url) async {
   final caches = _caches;
   if (caches == null) return null;
-  final opened = await _settle(caches.open(name.toJS));
+  final opened = await _settle(
+    caches.open(WebCacheInterop.stampCacheName(name).toJS),
+  );
   if (opened.value == null) return null;
   final matched = await _settle((opened.value! as _Cache).match(url.toJS));
   final response = matched.value;
   if (response == null || !response.isA<JSObject>()) return null;
-  final stamp = (response as _CachedResponse).headers
-      .get(WebCacheInterop.storedAtHeader.toJS)
-      ?.toDart;
-  return stamp == null ? null : DateTime.tryParse(stamp);
+  final read = await _settle((response as _CachedResponse).text());
+  final stamp = read.value;
+  if (stamp == null || !stamp.isA<JSString>()) return null;
+  return DateTime.tryParse((stamp as JSString).toDart);
 }
 
 /// The URLs of the entries of the cache [name], as the Cache API lists them.
@@ -777,11 +792,7 @@ extension type _Cache._(JSObject _) implements JSObject {
 }
 
 extension type _CachedResponse._(JSObject _) implements JSObject {
-  external _Headers get headers;
-}
-
-extension type _Headers._(JSObject _) implements JSObject {
-  external JSString? get(JSString name);
+  external JSPromise<JSAny?> text();
 }
 
 extension type _Request._(JSObject _) implements JSObject {

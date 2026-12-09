@@ -96,12 +96,12 @@ external void _hideLocks();
 external void _showLocks();
 
 @JS('__locksTest.tabSet')
-external void _tabSetJs(JSString key, JSString value);
+external void _tabSetJs(JSString key, JSString value, JSString prefix);
 
 /// The other tab stores [value] under the preference [key], as the web
-/// SharedPreferences plugin writes it.
-void _tabSet(String key, String value) =>
-    _tabSetJs(key.toJS, jsonEncode(value).toJS);
+/// SharedPreferences plugin writes it under [prefix].
+void _tabSet(String key, String value, {String prefix = 'flutter.'}) =>
+    _tabSetJs(key.toJS, jsonEncode(value).toJS, prefix.toJS);
 
 @JS('__locksTest.reset')
 external JSPromise<JSAny?> _reset(JSString cache, JSString mark);
@@ -162,7 +162,9 @@ window.__locksTest = {
     });
   },
   tabRelease(name) { const r = holds.get(name); if (r) { holds.delete(name); r(); } },
-  tabSet(key, value) { tab().localStorage.setItem('flutter.' + key, value); },
+  tabSet(key, value, prefix) {
+    tab().localStorage.setItem((prefix || 'flutter.') + key, value);
+  },
   // The next Cache.put rejects as a full quota does.
   failNextCachePut() {
     const real = Cache.prototype.put;
@@ -184,9 +186,11 @@ window.__locksTest = {
   },
   showLocks() { delete navigator.locks; },
   async reset(cache, mark) {
-    const c = await caches.open(cache);
-    for (const request of await c.keys()) {
-      if (decodeURIComponent(request.url).includes(mark)) await c.delete(request);
+    for (const name of [cache, cache + '_stored']) {
+      const c = await caches.open(name);
+      for (const request of await c.keys()) {
+        if (decodeURIComponent(request.url).includes(mark)) await c.delete(request);
+      }
     }
     const dir = await navigator.storage.getDirectory();
     for await (const name of dir.keys()) {
@@ -688,6 +692,39 @@ void main() {
         isNull,
         reason: 'its metadata too',
       );
+    });
+
+    test('reads another tab\'s records under the app\'s own preferences '
+        'prefix', () async {
+      SharedPreferences.resetStatic();
+      SharedPreferences.setPrefix('app_$_mark.');
+      addTearDown(() {
+        SharedPreferences.resetStatic();
+        SharedPreferences.setPrefix('flutter.');
+      });
+      await start(WebStorageMode.cacheApi);
+      final url = 'https://models.test/${_mark}_prefixed.litertlm';
+      await _put(url);
+      const id = '${_mark}_prefixed.litertlm';
+      const prefix = 'app_$_mark.';
+      _tabSet('model_index', jsonEncode([id]), prefix: prefix);
+      _tabSet(
+        'model_$id',
+        jsonEncode({
+          'id': id,
+          'source': {'type': 'network', 'url': url},
+          'installedAt': DateTime.utc(2026, 12, 9).toIso8601String(),
+          'sizeBytes': -1,
+          'type': 'ModelType.inference',
+          'hasLoraWeights': false,
+          'location': WebCacheLocation(_cacheName, url).encode(),
+        }),
+        prefix: prefix,
+      );
+
+      await sweepWebStoredBytes();
+
+      expect(await _cached(url), isTrue);
     });
 
     test('keeps the entry of a record another tab wrote after this tab read '

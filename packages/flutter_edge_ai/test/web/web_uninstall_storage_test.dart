@@ -1653,6 +1653,65 @@ void main() {
     );
   });
 
+  group('a 2.8 record\'s replacement, corner cases', () {
+    test(
+      'a cacheApi install over a 2.8 record whose name has a slash',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        const name = '${_mark}_dir/model.litertlm';
+        await SharedPreferencesModelRepository().saveModel(
+          repo.ModelInfo(
+            id: name,
+            source: ModelSource.network(_url([227, 228])),
+            installedAt: DateTime.utc(2026, 12, 9),
+            sizeBytes: -1,
+            type: repo.ModelType.inference,
+            hasLoraWeights: false,
+          ),
+        );
+        final newer = ModelSource.network(_url([229, 230]));
+
+        await ServiceRegistry.instance.sourceHandlerRegistry
+            .getHandler(newer)!
+            .install(newer, targetFilename: name);
+
+        expect(
+          ((await ServiceRegistry.instance.modelRepository.loadModel(
+                    name,
+                  ))!.source
+                  as NetworkSource)
+              .url,
+          (newer as NetworkSource).url,
+        );
+      },
+    );
+
+    test(
+      'a failure after part of a 2.8 record\'s bytes went says so',
+      () async {
+        // 2.8 kept both a cache entry and an OPFS file under the name.
+        await start(WebStorageMode.cacheApi);
+        final url = _url([231, 232]);
+        const name = '${_mark}_28_partly.litertlm';
+        await _installLlm(url, name);
+        await _dropLocation(name);
+        await _opfsWrite(name.toJS, Uint8List.fromList([231, 232]).toJS).toDart;
+
+        _failNextOpfsRemove();
+        Object? error;
+        try {
+          await _installLlm(_url([233, 234]), name);
+        } catch (e) {
+          error = e;
+        }
+
+        expect(await _cached(url), isFalse, reason: 'the entry went first');
+        expect('$error', isNot(contains('stays installed')));
+        expect('$error', contains('part'));
+      },
+    );
+  });
+
   group('an active reader and the same source', () {
     test(
       'an active model whose record is gone keeps the entry it reads',

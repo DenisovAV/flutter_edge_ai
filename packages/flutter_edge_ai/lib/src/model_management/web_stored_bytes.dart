@@ -68,7 +68,8 @@ Future<void> deleteWebStoredBytes(
 /// What the install of the file [id] from [source] stored, by its record's
 /// [webLocation] (B124), else by #909's search: its source's entry in
 /// core's Cache API cache ([_cacheKeyOf]), and for a network source an
-/// OPFS file under [id], looked for whatever the page's mode is now.
+/// OPFS file under [id] (a root file name), looked for whatever the page's
+/// mode is now.
 /// [recorded] when the location says so: then an OPFS refusal is no proof
 /// the file is gone.
 ///
@@ -85,7 +86,9 @@ Future<void> deleteWebStoredBytes(
   if (webLocation == null) {
     return (
       cacheKey: _cacheKeyOf(source),
-      opfsName: source is NetworkSource ? id : null,
+      // An OPFS root file only: a name with a `/` (a directory model's
+      // file) can never have been streamed there.
+      opfsName: source is NetworkSource && !id.contains('/') ? id : null,
       recorded: false,
     );
   }
@@ -216,7 +219,7 @@ Future<void> clearReplacedWebOpfsFile(
   // A record that keeps this very file as its bytes (B124): a refusal is no
   // proof the file is gone, so the file goes first and a failure keeps the
   // record, as [clearReplacedWebBytes] does.
-  final recorded = record?.webLocation == WebOpfsLocation(filename).encode();
+  final recorded = _isOpfsFile(record?.webLocation, filename);
   if (recorded) await _deleteOpfsFile(filename, recorded: true);
   if (record != null) await registry.modelRepository.deleteModel(filename);
   // The URL that named the old file goes with it.
@@ -266,7 +269,7 @@ Future<void> clearReplacedWebBytes(
   ];
 
   if (record.webLocation == null &&
-      location == WebOpfsLocation(filename).encode() &&
+      _isOpfsFile(location, filename) &&
       await _opfsHoldsFile(filename)) {
     final key = _cacheKeyOf(record.source);
     if (key != null &&
@@ -301,6 +304,9 @@ Future<void> clearReplacedWebBytes(
       : _webDownloadFor('replacing the installed $filename');
 
   cancelToken?.throwIfCancelled();
+  // A 2.8 record names both a cache entry and an OPFS file; its bytes are
+  // in one of them, so once one went the model may be gone.
+  var deletedPart = false;
   try {
     if (cacheKey != null &&
         !await _cacheKeyInUse(
@@ -309,15 +315,20 @@ Future<void> clearReplacedWebBytes(
           readFiles: readFiles,
         )) {
       await download!.cacheService.deleteEntry(cacheKey);
+      deletedPart = true;
     }
     if (opfsName != null) {
       await _deleteOpfsFile(opfsName, recorded: owned.recorded);
     }
   } catch (e) {
     throw StateError(
-      'Replacing the installed $filename failed: its stored bytes could not '
-      'be deleted ($e). It stays installed; installing it again tries '
-      'again.',
+      deletedPart
+          ? 'Replacing the installed $filename failed after part of its '
+                'stored bytes were deleted ($e). Its record stays; installing '
+                'it again tries again.'
+          : 'Replacing the installed $filename failed: its stored bytes '
+                'could not be deleted ($e). It stays installed; installing it '
+                'again tries again.',
     );
   }
   await records.deleteModel(filename);
@@ -329,6 +340,15 @@ Future<void> clearReplacedWebBytes(
             'record'}) was freed for its replacement.',
   );
 });
+
+/// Whether the location [text] is the OPFS file [name]. Parsed, not built:
+/// a name no OPFS root file can have (a path) is simply not one.
+bool _isOpfsFile(String? text, String name) =>
+    text != null &&
+    switch (WebLocation.tryParse(text)) {
+      WebOpfsLocation(name: final stored) => stored == name,
+      _ => false,
+    };
 
 /// Writes [record], the web install's, as one lane step
 /// ([LifecycleLane.runOrJoin]), so an uninstall of the name is ordered with

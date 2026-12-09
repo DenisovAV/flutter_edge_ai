@@ -210,20 +210,3 @@ String adapterCheckRefusal(
   return 'cannot apply the adapter $path to the ONNX model $modelDir: '
       '$ortMessage';
 }
-
-/// [message] of a failed load, with what to do when the load's probe (one
-/// turn without an adapter) was stopped by a LoRA input that has no default
-/// value ("Missing Input: …lora_A…"): such a base cannot be loaded, with or
-/// without an adapter. Any other failure is returned as it is.
-String loraLoadFailure(String message) {
-  if (!message.contains('Missing Input') || !message.contains('lora_')) {
-    return message;
-  }
-  final input = RegExp(r'Missing Input: (\S+)').firstMatch(message)?.group(1);
-  return '$message. The LoRA input ${input ?? '(unnamed)'} has no default '
-      'value, so this ONNX model cannot be loaded: its load is checked with a '
-      'turn that has no adapter. A base for LoRA adapters must carry a zero '
-      'default value for every LoRA input, so that it also runs without one '
-      "(Olive's ExtractAdapters, behind `olive generate-adapter`, writes "
-      'them; see the flutter_edge_ai_onnx README, LoRA adapters).';
-}

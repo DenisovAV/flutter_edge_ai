@@ -32,7 +32,6 @@
 //   call in a Linux VM with another process writing (measured), the worker
 //   blocked and deaf to the client meanwhile. Gates use `<log>.release`.
 // - `failLoad`: `load` throws after it "allocated" something.
-// - `failLoadMessage`: `load` throws a [StateError] with this message.
 // - `deviceType`: what the loaded model reports as its device (default
 //   `CPU`; null = the runtime cannot say; always `CPU` for an empty provider
 //   list). A load asked for providers logs `providers <json list>` after
@@ -296,9 +295,6 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     }
     if (_config['failLoad'] == true) {
       throw StateError('fake GenAI engine refused to load');
-    }
-    if (_config['failLoadMessage'] case final String message) {
-      throw StateError(message);
     }
     if (_config['gateLoad'] == true) _blockUntilReleased();
     final dieAfterMs = _config['dieAfterMs'];

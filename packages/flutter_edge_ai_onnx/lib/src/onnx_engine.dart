@@ -10,6 +10,7 @@ import 'ffi/gen_ai_client.dart';
 import 'onnx_execution_providers.dart';
 import 'onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
 import 'onnx_inference_model.dart';
+import 'onnx_lora_inputs.dart';
 import 'onnx_runtime_notes.dart';
 
 /// ONNX Runtime GenAI on-device inference engine.
@@ -241,6 +242,13 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
             'genai_config.json): ORT-GenAI refuses a longer window. Load it '
             'with maxTokens $contextLength or less',
       );
+    }
+    // A base whose LoRA inputs have no zero default cannot run a turn
+    // without an adapter on any backend (#944, decided 2026-12-09): refused
+    // here, once, before the backends are tried, as no fallback can fix it.
+    final loraWithoutDefault = onnxLoraInputsWithoutDefault(modelDir);
+    if (loraWithoutDefault.isNotEmpty) {
+      throw UnsupportedError(loraDefaultsRefusal(modelDir, loraWithoutDefault));
     }
     final (:client, :activeBackend) = await _load(
       modelDir,

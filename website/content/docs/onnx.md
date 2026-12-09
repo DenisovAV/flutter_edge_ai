@@ -182,8 +182,9 @@ in release builds (a backend with no provider here is skipped, not a failed
 attempt); every GPU load first prefills a probe of at least 32 tokens through
 the model's chat template and runs one decode step, so a model the GPU cannot
 run falls back at load (a CPU load is probed only when the config declares
-an accelerator; a `maxTokens` above the config's `context_length` and a model
-no turn could run on are refused at load, not fallen back from); `OnnxEngine(backendFallback: false)` instead makes one
+an accelerator; a `maxTokens` above the config's `context_length`, a model
+no turn could run on and a base whose LoRA inputs have no zero defaults are
+refused at load, not fallen back from); `OnnxEngine(backendFallback: false)` instead makes one
 attempt and throws core's `BackendInitException`. `activeBackend` is the device
 ORT-GenAI reports for the loaded model (`OgaModelGetDeviceType`), never the
 request. Whether a model runs on WebGPU depends on the model: on an M5 Pro a
@@ -262,7 +263,10 @@ final plain = await model.openSession(); // the base, beside it
   Any other failure of the load or the check (out of memory, say) keeps its
   own error.
 - A base whose LoRA inputs have no default values is refused when it loads,
-  naming the input: every load is checked with a turn that has no adapter.
+  on every backend, before any is tried, with an `UnsupportedError` naming
+  the input. The decoder graph's input and initializer names are read from
+  `model.onnx` (names only: tensor bytes are skipped and external data is
+  never opened; 1.5 ms and 0.3 MB read for Phi-3.5-mini int4 on macOS).
 - Measured on macOS arm64 CPU with gemma-3-270m-it and a 15.2 MB rank-16
   adapter, fp32 and int4 bases:
   - Opening a session that loads the adapter took 35–86 ms (fp32) and 9 ms

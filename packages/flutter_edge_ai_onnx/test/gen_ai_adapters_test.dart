@@ -326,31 +326,4 @@ void main() {
       expect(message, isNot(contains('has no LoRA inputs')));
     });
   });
-
-  group('loraLoadFailure', () {
-    test('a load probe stopped by a LoRA input without a default says the '
-        'base needs zero defaults', () {
-      final message = loraLoadFailure(
-        'ORT-GenAI OgaGenerator_AppendTokenSequences (probe on CPU) failed: '
-        'Missing Input: model.layers.0.attn.k_proj.lora_A.MatMul.weight',
-      );
-      expect(message, contains('Missing Input'));
-      // Names the input, says every LoRA input needs a zero default and
-      // where such bases come from.
-      expect(
-        message,
-        contains(
-          'LoRA input model.layers.0.attn.k_proj.lora_A.MatMul.weight '
-          'has no default value',
-        ),
-      );
-      expect(message, contains('must carry a zero default'));
-      expect(message, contains('Olive'));
-    });
-
-    test('any other load failure is left as it is', () {
-      const other = 'OgaCreateModel failed: no such file';
-      expect(loraLoadFailure(other), other);
-    });
-  });
 }

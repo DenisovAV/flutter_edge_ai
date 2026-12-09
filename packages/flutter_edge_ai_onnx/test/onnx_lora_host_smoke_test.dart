@@ -15,6 +15,8 @@
 //   ONNX_LORA_BASE_DIR=/dir    base with LoRA inputs and zero defaults (fp32)
 //   ONNX_LORA_INT4_BASE_DIR=/dir   the same, int4, LoRA MatMuls kept fp32
 //   ONNX_LORA_NO_DEFAULTS_DIR=/dir base with LoRA inputs, no default values
+//   ONNX_LORA_LARGE_DIR=/dir       optional: a large model for the static
+//                                  check's timing (Phi-3.5-mini int4)
 //   ONNX_LORA_NO_SLOTS_DIR=/dir    base exported without LoRA inputs
 //   ONNX_LORA_MODEL_TYPE=qwen      optional: a Qwen base (default Gemma)
 //   ONNX_LORA_PROVIDERS=WebGPU     optional: load on WebGPU (outside a
@@ -25,7 +27,9 @@ import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_engine.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_inference_model.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_lora_inputs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _context = 1024;
@@ -241,21 +245,79 @@ void main() {
   );
 
   test(
-    'a base whose LoRA inputs have no defaults is refused at load, saying '
-    'why: the load is probed with a turn that has no adapter',
+    'a base whose LoRA inputs have no defaults is refused at load by '
+    'OnnxEngine, on the CPU and the GPU alike, naming the input; a base '
+    'with them loads',
     () async {
-      Object? error;
-      try {
-        await _load(_env('ONNX_LORA_NO_DEFAULTS_DIR')!);
-      } catch (e) {
-        error = e;
+      Future<Object?> engineLoad(String dir, PreferredBackend backend) async {
+        try {
+          final model = await const OnnxEngine(backendFallback: false)
+              .createModel(
+                InferenceModelSpec(
+                  name: 'lora-defaults',
+                  modelSource: FileSource('$dir/genai_config.json'),
+                  modelType: ModelType.gemmaIt,
+                  fileType: ModelFileType.onnx,
+                ),
+                RuntimeConfig(
+                  maxTokens: _context,
+                  preferredBackend: backend,
+                  modelPath: '$dir/genai_config.json',
+                ),
+              );
+          await model.close();
+          return null;
+        } catch (e) {
+          return e;
+        }
       }
+
+      final noDefaults = _env('ONNX_LORA_NO_DEFAULTS_DIR')!;
+      final missing = onnxLoraInputsWithoutDefault(noDefaults);
       // ignore: avoid_print
-      print('[lora] no defaults: $error');
-      expect(error, isA<StateError>());
-      expect('$error', contains('zero default'));
+      print('[lora] ${missing.length} LoRA inputs without a default');
+      expect(missing, isNotEmpty);
+      for (final backend in [PreferredBackend.cpu, PreferredBackend.gpu]) {
+        final error = await engineLoad(noDefaults, backend);
+        // ignore: avoid_print
+        print('[lora] no defaults on ${backend.name}: $error');
+        expect(error, isA<UnsupportedError>());
+        expect('$error', contains(missing.first));
+        expect('$error', contains('must carry a zero default'));
+      }
+      if (_env('ONNX_LORA_BASE_DIR') case final withDefaults?) {
+        expect(onnxLoraInputsWithoutDefault(withDefaults), isEmpty);
+        expect(await engineLoad(withDefaults, PreferredBackend.cpu), isNull);
+      }
     },
-    skip: _skipUnless(_env('ONNX_LORA_NO_DEFAULTS_DIR')),
+    skip: _skipUnless(_env('ONNX_LORA_NO_DEFAULTS_DIR'), adapter: false),
     timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  test(
+    'the static check reads names only: timing and bytes read on a large '
+    'model (ONNX_LORA_LARGE_DIR, e.g. Phi-3.5-mini int4)',
+    () {
+      final dir = _env('ONNX_LORA_LARGE_DIR')!;
+      final config = File('$dir/genai_config.json').readAsStringSync();
+      final name = RegExp(r'"filename":\s*"([^"]+)"').firstMatch(config)!;
+      final path = '$dir/${name.group(1)}';
+      final sw = Stopwatch()..start();
+      final graph = onnxGraphNames(path);
+      final ms = sw.elapsedMicroseconds / 1000;
+      final size = File(path).lengthSync();
+      // ignore: avoid_print
+      print(
+        '[lora] $path: ${size >> 20} MiB, ${graph.inputs.length} inputs, '
+        '${graph.initializers.length} initializers, read ${graph.bytesRead} '
+        'bytes in ${ms.toStringAsFixed(1)} ms; '
+        '${onnxLoraInputsWithoutDefault(dir).length} LoRA inputs without a '
+        'default',
+      );
+      expect(graph.inputs, isNotEmpty);
+    },
+    skip: _env('ONNX_LORA_LARGE_DIR') == null
+        ? 'set ONNX_LORA_LARGE_DIR'
+        : false,
   );
 }

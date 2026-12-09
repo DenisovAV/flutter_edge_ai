@@ -237,7 +237,9 @@ turn), a `maxTokens` too small for even a one-word turn is an
 `ArgumentError` too, and a model no turn could run on (no chat template) is
 an `UnsupportedError` — Errors, not `BackendInitException` — both found at
 the first attempt by rendering and encoding the probe prompt, which every
-load does without running the model.
+load does without running the model. A base whose LoRA inputs have no zero
+defaults is an `UnsupportedError` before any load too (see
+[LoRA adapters](#lora-adapters)).
 
 | `preferredBackend` | macOS arm64 | Android arm64, Linux, Windows, iOS |
 |---|---|---|
@@ -513,7 +515,10 @@ final plain = await model.openSession(); // the base, beside it
   Any other failure of the load or the check (out of memory, say) keeps its
   own error.
 - A base whose LoRA inputs have no default values is refused when it loads,
-  naming the input: every load is checked with a turn that has no adapter.
+  on every backend, before any is tried, with an `UnsupportedError` naming
+  the input. The decoder graph's input and initializer names are read from
+  `model.onnx` (names only: tensor bytes are skipped and external data is
+  never opened; 1.5 ms and 0.3 MB read for Phi-3.5-mini int4 on macOS).
 - Measured on macOS arm64 CPU with gemma-3-270m-it and a 15.2 MB rank-16
   adapter, fp32 and int4 bases:
   - Opening a session that loads the adapter took 35–86 ms (fp32) and 9 ms

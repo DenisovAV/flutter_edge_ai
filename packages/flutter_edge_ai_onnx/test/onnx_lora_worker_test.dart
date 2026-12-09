@@ -454,27 +454,4 @@ void main() {
       throwsA(isA<StateError>()),
     );
   });
-
-  test('a base whose LoRA inputs have no defaults fails its load probe '
-      'saying why', () async {
-    final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
-    await expectLater(
-      client.load(
-        jsonEncode({
-          'failLoadMessage':
-              'ORT-GenAI OgaGenerator_AppendTokenSequences (probe on CPU) '
-              'failed: Missing Input: '
-              'model.layers.0.attn.k_proj.lora_A.MatMul.weight',
-        }),
-      ),
-      throwsA(
-        isA<StateError>().having(
-          (e) => e.message,
-          'message',
-          allOf(contains('Missing Input'), contains('zero default')),
-        ),
-      ),
-    );
-    await client.shutdown();
-  });
 }

@@ -319,7 +319,8 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
   /// error.
   ///
   /// A model whose LoRA inputs have no default values is refused when it
-  /// loads: the load is checked with a turn that has no adapter.
+  /// loads, before any backend is tried: `OnnxEngine` reads the decoder graph's
+  /// input and initializer names and refuses a LoRA input without one.
   @override
   Future<InferenceModelSession> createSession({
     double? temperature,

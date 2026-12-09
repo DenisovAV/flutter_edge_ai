@@ -21,8 +21,9 @@ InferenceModelSpec _spec() => InferenceModelSpec(
   fileType: ModelFileType.onnx,
 );
 
-/// A client per load attempt, in order: [failures] says which attempts fail
-/// (by index) and [deviceTypes] what each reports once loaded.
+/// A client per backend core tries, in order; [failures] says which loads
+/// fail and [deviceTypes] what each load reports, both by load (a client of a
+/// skipped backend is created and released without loading).
 class _Clients {
   _Clients({
     this.failures = const {},
@@ -34,33 +35,35 @@ class _Clients {
   final Map<int, String?> deviceTypes;
   final Map<int, Object> shutdownFailures;
   final List<_LoggingClient> created = [];
+  int _loads = 0;
 
   /// Every load and shutdown of every client, in order: `load#<i>`,
-  /// `shutdown#<i>`.
+  /// `shutdown#<i>`, by client.
   final List<String> events = [];
 
   GenAiClient call() {
-    final index = created.length;
-    final client =
-        _LoggingClient(
-            index,
-            events,
-            reportedDeviceType: deviceTypes.containsKey(index)
-                ? deviceTypes[index]
-                : 'CPU',
-          )
-          ..loadError = failures[index]
-          ..shutdownError = shutdownFailures[index];
+    final client = _LoggingClient(created.length, events, this);
     created.add(client);
     return client;
   }
+
+  /// The clients that loaded (or tried to), in order.
+  List<_LoggingClient> get loaded => [
+    for (final c in created)
+      if (c.loadCalls > 0) c,
+  ];
 }
 
 class _LoggingClient extends FakeGenAiClient {
-  _LoggingClient(this.index, this.events, {super.reportedDeviceType});
+  _LoggingClient(this.index, this.events, this._owner);
 
   final int index;
   final List<String> events;
+  final _Clients _owner;
+  String? _device = 'CPU';
+
+  @override
+  String? get deviceType => loaded ? _device : null;
 
   @override
   Future<void> loadWithProviders(
@@ -69,6 +72,12 @@ class _LoggingClient extends FakeGenAiClient {
     required List<String>? providers,
   }) {
     events.add('load#$index');
+    final load = _owner._loads++;
+    loadError = _owner.failures[load];
+    _device = _owner.deviceTypes.containsKey(load)
+        ? _owner.deviceTypes[load]
+        : 'CPU';
+    shutdownError = _owner.shutdownFailures[load];
     return super.loadWithProviders(
       modelDir,
       contextWindow: contextWindow,
@@ -329,7 +338,8 @@ void main() {
         ),
       );
       final model = _model(run);
-      expect(clients.created.single.loadedProviders, isEmpty);
+      // Through core's skip path: the skipped gpu loads nothing.
+      expect(clients.loaded.single.loadedProviders, isEmpty);
       expect(model.activeBackend, PreferredBackend.cpu);
       expect(
         run.printed.single,
@@ -337,6 +347,7 @@ void main() {
           startsWith('[flutter_edge_ai] WARNING: [OnnxEngine] '),
           contains('gpu was requested'),
           contains('no GPU execution provider'),
+          contains('trying cpu instead'),
           contains('activeBackend'),
         ),
       );
@@ -352,38 +363,43 @@ void main() {
         ),
       );
       final model = _model(run);
-      expect(clients.created.single.loadedProviders, [onnxWebGpuProvider]);
+      expect(clients.loaded.single.loadedProviders, [onnxWebGpuProvider]);
       expect(model.activeBackend, PreferredBackend.gpu);
       expect(
         run.printed.single,
-        allOf(contains('npu was requested'), contains('no NPU')),
+        allOf(
+          contains('npu was requested'),
+          contains('no NPU'),
+          contains('trying gpu -> cpu instead'),
+        ),
       );
     });
 
-    test(
-      'npu on Linux: one warning naming the request, then the CPU',
-      () async {
-        OnnxEngine.debugPlatform = 'linux';
-        final clients = _Clients();
-        final run = await _capture(
-          () => create(
-            OnnxEngine(clientFactory: clients.call),
-            PreferredBackend.npu,
-          ),
-        );
-        expect(_model(run).activeBackend, PreferredBackend.cpu);
-        expect(
-          run.printed.single,
-          allOf(
-            contains('npu was requested'),
-            contains('npu: '),
-            contains('gpu: '),
-            isNot(contains('gpu was requested')),
-            contains('trying cpu instead'),
-          ),
-        );
-      },
-    );
+    test('npu on Linux: the request named once, the skipped fallback step '
+        'named as such, then the CPU', () async {
+      OnnxEngine.debugPlatform = 'linux';
+      final clients = _Clients();
+      final run = await _capture(
+        () => create(
+          OnnxEngine(clientFactory: clients.call),
+          PreferredBackend.npu,
+        ),
+      );
+      expect(_model(run).activeBackend, PreferredBackend.cpu);
+      expect(run.printed, hasLength(2));
+      expect(
+        run.printed.first,
+        allOf(contains('npu was requested'), contains('trying gpu -> cpu')),
+      );
+      expect(
+        run.printed.last,
+        allOf(
+          isNot(contains('gpu was requested')),
+          contains('gpu, the next backend of the fallback'),
+          contains('trying cpu instead'),
+        ),
+      );
+    });
 
     test('a failed attempt is shut down before the next one loads', () async {
       OnnxEngine.debugPlatform = 'macos';
@@ -514,25 +530,26 @@ void main() {
       );
     });
 
-    test('the exception lists a skipped backend too', () async {
-      OnnxEngine.debugPlatform = 'macos';
-      final clients = _Clients(
-        failures: {0: StateError('webgpu broke'), 1: StateError('cpu broke')},
-      );
-      final run = await _capture(
-        () => create(
-          OnnxEngine(clientFactory: clients.call),
-          PreferredBackend.npu,
-        ),
-      );
-      final error = run.error! as BackendInitException;
-      expect(error.attempts.map((a) => a.backend), [
-        PreferredBackend.npu,
-        PreferredBackend.gpu,
-        PreferredBackend.cpu,
-      ]);
-      expect(error.attempts.first.error, isA<UnsupportedError>());
-    });
+    test(
+      'a skipped backend is not one of the attempts, as in litertlm',
+      () async {
+        OnnxEngine.debugPlatform = 'macos';
+        final clients = _Clients(
+          failures: {0: StateError('webgpu broke'), 1: StateError('cpu broke')},
+        );
+        final run = await _capture(
+          () => create(
+            OnnxEngine(clientFactory: clients.call),
+            PreferredBackend.npu,
+          ),
+        );
+        final error = run.error! as BackendInitException;
+        expect(error.attempts.map((a) => a.backend), [
+          PreferredBackend.gpu,
+          PreferredBackend.cpu,
+        ]);
+      },
+    );
 
     test('every attempt failing throws BackendInitException naming '
         'each', () async {
@@ -594,7 +611,7 @@ void main() {
           expect(error.attempts.single.backend, PreferredBackend.gpu);
           expect(error.attempts.single.error, isA<UnsupportedError>());
           expect('${error.attempts.single.error}', contains('windows'));
-          expect(clients.created, isEmpty);
+          expect(clients.created.every((c) => c.loadCalls == 0), isTrue);
         },
       );
 
@@ -609,7 +626,8 @@ void main() {
         );
         final error = run.error! as BackendInitException;
         expect(error.attempts.single.backend, PreferredBackend.npu);
-        expect(clients.created, isEmpty);
+        expect(error.attempts.single.error, isA<UnsupportedError>());
+        expect(clients.created.every((c) => c.loadCalls == 0), isTrue);
       });
 
       test(

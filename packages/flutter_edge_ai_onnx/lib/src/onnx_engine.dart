@@ -244,20 +244,6 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       platform: _platform,
       fallback: backendFallback,
     );
-    // A backend this host has no provider for, as an attempt that failed
-    // without loading anything: the exception lists the whole order tried.
-    final skipped = <BackendInitAttemptFailure>[
-      for (final MapEntry(key: backend, value: reason) in plan.skipped.entries)
-        BackendInitAttemptFailure(
-          backend: backend,
-          error: UnsupportedError(reason),
-          stackTrace: StackTrace.current,
-        ),
-    ];
-    if (plan.attempts.isEmpty) {
-      throw BackendInitException(attempts: skipped);
-    }
-
     final first = _clientFactory();
 
     // No backend asked for: one load on the config's own providers, whose
@@ -276,28 +262,34 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       return _checked(first, null, modelDir);
     }
 
-    if (plan.skipped.isNotEmpty) {
-      _warn(
-        '${requested.name} was requested, but '
-        '${plan.skipped.entries.map((e) => '${e.key.name}: ${e.value}').join('; ')} '
-        '— trying ${plan.attempts.map((a) => a.backend!.name).join(" -> ")} '
-        'instead.',
-      );
-    }
-
+    // The plan's order, the backends it skipped included: a skipped one goes
+    // through core's skip path, as LiteRT-LM's absent accelerators do — not
+    // an attempt while backends are left, the request's own failure when it
+    // is the only one.
+    const order = [
+      PreferredBackend.npu,
+      PreferredBackend.gpu,
+      PreferredBackend.cpu,
+    ];
     final providers = {
       for (final attempt in plan.attempts) attempt.backend!: attempt.providers,
     };
+    final backends = [
+      for (final backend in order)
+        if (providers.containsKey(backend) || plan.skipped.containsKey(backend))
+          backend,
+    ];
     var created = 0;
     final (
       :client,
       :activeBackend,
     ) = await initializeWithBackendFallback<GenAiClient>(
-      backends: [for (final attempt in plan.attempts) attempt.backend!],
+      backends: backends,
       logTag: _logTag,
-      priorAttempts: skipped,
       createClient: () => created++ == 0 ? first : _clientFactory(),
       initializeClient: (client, backend) async {
+        final reason = plan.skipped[backend];
+        if (reason != null) throw _BackendNotBuiltIn(reason);
         await client.loadWithProviders(
           modelDir,
           contextWindow: contextWindow,
@@ -310,7 +302,21 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       isAttemptFailure: (_) => true,
       // A Dart programming error is no backend's failure: released, then
       // rethrown as it is, not fallen back from.
-      isFatal: (error) => error is Error && error is! StateError,
+      isFatal: (error) =>
+          error is Error &&
+          error is! StateError &&
+          error is! _BackendNotBuiltIn,
+      skipAttempt: (_, error) => error is _BackendNotBuiltIn,
+      skipNotice: (backend, error, rest) {
+        final next = rest.map((b) => b.name).join(' -> ');
+        final reason = (error as _BackendNotBuiltIn).message;
+        return backend == requested
+            ? '${backend.name} was requested, but $reason — trying $next '
+                  'instead. InferenceModel.activeBackend names what actually '
+                  'ran.'
+            : '${backend.name}, the next backend of the fallback, is not '
+                  'available either: $reason — trying $next instead.';
+      },
     );
     return _checked(client, activeBackend, modelDir);
   }
@@ -404,4 +410,11 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       return null;
     }
   }
+}
+
+/// A backend this build has no execution provider for: [initializeClient]'s
+/// refusal before any load, which core's fallback loop skips while backends
+/// are left. An [UnsupportedError], as the refusal of the request alone is.
+final class _BackendNotBuiltIn extends UnsupportedError {
+  _BackendNotBuiltIn(String super.message);
 }

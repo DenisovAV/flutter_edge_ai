@@ -46,6 +46,17 @@ void main() {
       expect(message.split('. ').where((s) => s.isNotEmpty), hasLength(1));
     });
 
+    test('a context window too small for 32 tokens gets the longest probe '
+        'that fits: a turn there cannot be longer', () {
+      int words(String message) =>
+          message.split(' ').where((w) => w.isNotEmpty).length;
+      final message = loadProbeMessage(words, maxPromptTokens: 20);
+      expect(words(message), lessThanOrEqualTo(20));
+      expect(words(message), greaterThanOrEqualTo(12));
+      // Not even one sentence fits: a one-word message.
+      expect(loadProbeMessage(words, maxPromptTokens: 5), 'Hi');
+    });
+
     test('a tokenizer that never reaches 32 is a StateError, not a short '
         'probe', () {
       expect(() => loadProbeMessage((_) => 3), throwsStateError);

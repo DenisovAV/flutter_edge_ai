@@ -41,15 +41,24 @@ const _probeSentence =
 /// The probe's user message: [_probeSentence], repeated until the prompt the
 /// model's chat template renders from it has at least
 /// [loadProbeMinPromptTokens] tokens, as [promptTokens] counts them (the
-/// template applied, then encoded). A tokenizer that stays short after eight
-/// sentences is a [StateError]: a shorter probe would pass a model whose
-/// first turn crashes.
-String loadProbeMessage(int Function(String message) promptTokens) {
+/// template applied, then encoded). It never grows past [maxPromptTokens]
+/// (the context window less the probe's two generated tokens): a turn there
+/// cannot be longer either, so the longest message that fits is kept, and a
+/// one-word `Hi` when not even one sentence fits. A tokenizer that stays
+/// short after eight sentences is a [StateError]: a shorter probe would pass
+/// a model whose first turn crashes.
+String loadProbeMessage(
+  int Function(String message) promptTokens, {
+  int? maxPromptTokens,
+}) {
+  var fits = 'Hi';
   var tokens = 0;
   for (var sentences = 1; sentences <= 8; sentences++) {
-    final message = _probeSentence * sentences;
+    final message = (_probeSentence * sentences).trimRight();
     tokens = promptTokens(message);
-    if (tokens >= loadProbeMinPromptTokens) return message.trimRight();
+    if (maxPromptTokens != null && tokens > maxPromptTokens) return fits;
+    if (tokens >= loadProbeMinPromptTokens) return message;
+    fits = message;
   }
   throw StateError(
     'the load probe could not build a prompt of $loadProbeMinPromptTokens '

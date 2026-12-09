@@ -118,13 +118,16 @@ WebLocation? _recordedLocationOf(ModelInfo? record) {
   }
 }
 
-/// The Cache API key [record]'s bytes are stored under: its recorded entry,
-/// none for another recorded location, else its source's key.
+/// The key in core's Cache API cache [record]'s bytes are stored under:
+/// its recorded entry, none for another recorded location (another cache's
+/// entry included), else its source's key.
 String? _storedKeyOf(ModelInfo record) {
   final text = record.webLocation;
   if (text == null) return _cacheKeyOf(record.source);
   return switch (WebLocation.tryParse(text)) {
-    WebCacheLocation(:final key) => key,
+    WebCacheLocation(:final cacheName, :final key)
+        when cacheName == WebCacheService.cacheName =>
+      key,
     _ => null,
   };
 }

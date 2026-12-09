@@ -748,6 +748,37 @@ void main() {
         },
       );
     }
+
+    test(
+      'another cache\'s record of the same key shares no entry here',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        final url = _url([159, 160]);
+        const name = '${_mark}_this_cache.litertlm';
+        await _installLlm(url, name);
+        await SharedPreferencesModelRepository().saveModel(
+          repo.ModelInfo(
+            id: '${_mark}_other_cache.litertlm',
+            source: ModelSource.network(url),
+            installedAt: DateTime.utc(2026, 12, 9),
+            sizeBytes: -1,
+            type: repo.ModelType.inference,
+            hasLoraWeights: false,
+            webLocation: WebCacheLocation(
+              'other_cache',
+              UrlUtils.normalizeUrl(url),
+            ).encode(),
+          ),
+        );
+
+        await FlutterEdgeAi.uninstallModel(name);
+
+        expect(await _cached(url), isFalse);
+        await SharedPreferencesModelRepository().deleteModel(
+          '${_mark}_other_cache.litertlm',
+        );
+      },
+    );
   });
 
   group('WebStorageMode.cacheApi', () {

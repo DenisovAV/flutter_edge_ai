@@ -94,11 +94,16 @@ final class ManifestModelRepository implements ModelRepository {
 
   /// Removes the file record [id] (design 9.3 (a)): every installed
   /// manifest listing it loses that file and nothing else ([forgetName],
-  /// install storage v2's lane step), and the 2.8 record of [id] goes.
+  /// install storage v2's lane step). The 2.8 record of [id] goes only when
+  /// no manifest answered for the name: one beside an installation is
+  /// another model's (PR 2c keeps one there), and its copy would be left
+  /// unrecorded; it answers for the name once the installation's file is
+  /// gone.
   @override
   Future<void> deleteModel(String id) async {
+    final held = (await _installedFiles()).containsKey(id);
     await _forgetName(id);
-    await _legacy.deleteModel(id);
+    if (!held) await _legacy.deleteModel(id);
   }
 
   @override

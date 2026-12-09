@@ -142,6 +142,7 @@ void main() {
     _Downloads.failing.clear();
     _Downloads.stalled.clear();
     _Downloads.cancelled.clear();
+    _Downloads.failAfterCancel = false;
     ServiceRegistry.debugInstallStorageV2 = true;
     FlutterEdgeAiPlugin.instance = previous;
     ServiceRegistry.reset();
@@ -474,6 +475,7 @@ void main() {
       }
       expect(other.existsSync(), isTrue);
       expect(v2File.existsSync(), isTrue);
+      keptLegacyBeside.add('m.task');
     },
   );
 
@@ -503,6 +505,7 @@ void main() {
       }
       expect(other.existsSync(), isTrue);
       expect(v2File.existsSync(), isTrue);
+      keptLegacyBeside.add('m.task');
     },
   );
 
@@ -542,6 +545,7 @@ void main() {
     expect(copies['e.tflite']!.existsSync(), isFalse);
     expect(await legacy.loadModel('e.json'), isNotNull);
     expect(copies['e.json']!.existsSync(), isTrue);
+    keptLegacyBeside.add('e.json');
     for (final path in v2Paths.values) {
       expect(File(path).existsSync(), isTrue, reason: path);
     }
@@ -570,6 +574,7 @@ void main() {
       isNotNull,
     );
     expect(copy.existsSync(), isTrue);
+    keptLegacyBeside.add('m.task');
   });
 
   test('a 2.8 copy of another role is not taken over (downloaded); the 2.8 '
@@ -876,6 +881,146 @@ void main() {
       expect(manager.activeInferenceModel, isNull);
     });
 
+    group('the replace policy', () {
+      final specO = InferenceModelSpec(
+        name: 'o',
+        modelSource: ModelSource.network('https://a.example/o.task'),
+        modelType: ModelType.gemmaIt,
+      );
+      final replacing = InferenceModelSpec(
+        name: 'm',
+        modelSource: ModelSource.network('https://a.example/m.task'),
+        modelType: ModelType.gemmaIt,
+        replacePolicy: ModelReplacePolicy.replace,
+      );
+      final manager = () => FlutterEdgeAiPlugin.instance.modelManager;
+
+      /// A start; the downloader's tasks are not this group's subject.
+      Future<void> start() async {
+        await restart();
+        (manager() as MobileModelManager).debugCleanupTasksOfType =
+            (_, _) async {};
+      }
+
+      /// A 2.8 record of [name] from [url] with core's copy.
+      Future<File> plant(String name, String url, repo.ModelType type) async {
+        await SharedPreferencesModelRepository().saveModel(
+          repo.ModelInfo(
+            id: name,
+            source: ModelSource.network(url),
+            installedAt: DateTime.utc(2100),
+            sizeBytes: _bytes.length,
+            type: type,
+            hasLoraWeights: false,
+          ),
+        );
+        return File(
+            await ServiceRegistry.instance.fileSystemService.getReadTargetPath(
+              name,
+            ),
+          )
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(_bytes);
+      }
+
+      test('an install removes the type\'s other models once in place; '
+          'calling it again for the installed model changes nothing', () async {
+        await start();
+        await manager().ensureModelReadyFromSpec(specO);
+
+        await manager().ensureModelReadyFromSpec(replacing);
+        expect(await manager().isModelInstalled(specO), isFalse);
+
+        await manager().ensureModelReadyFromSpec(specO);
+        await manager().ensureModelReadyFromSpec(replacing);
+        expect(await manager().isModelInstalled(specO), isTrue);
+        expect(await manager().isModelInstalled(replacing), isTrue);
+      });
+
+      test('a failed install removes nothing', () async {
+        await start();
+        await manager().ensureModelReadyFromSpec(specO);
+        _Downloads.failing.add('https://a.example/m.task');
+
+        await expectLater(
+          manager().ensureModelReadyFromSpec(replacing),
+          throwsA(isA<ModelStorageException>()),
+        );
+
+        expect(await manager().isModelInstalled(specO), isTrue);
+      });
+
+      test('another model\'s 2.8 record of this type beside a name it clears '
+          'goes with its copy', () async {
+        await start();
+        await manager().ensureModelReadyFromSpec(specO);
+        final copy = await plant(
+          'o.task',
+          'https://b.example/o.task',
+          repo.ModelType.inference,
+        );
+
+        await manager().ensureModelReadyFromSpec(replacing);
+
+        expect(
+          await SharedPreferencesModelRepository().loadModel('o.task'),
+          isNull,
+        );
+        expect(copy.existsSync(), isFalse);
+      });
+
+      test('another role\'s 2.8 record beside a name it clears stays, with '
+          'its copy, and answers for the name', () async {
+        await start();
+        await manager().ensureModelReadyFromSpec(specO);
+        final copy = await plant(
+          'o.task',
+          'https://b.example/o.task',
+          repo.ModelType.embedding,
+        );
+
+        await manager().ensureModelReadyFromSpec(replacing);
+
+        final record = await ServiceRegistry.instance.modelRepository.loadModel(
+          'o.task',
+        );
+        expect(record?.v2Path, isNull);
+        expect(record?.type, repo.ModelType.embedding);
+        expect(copy.existsSync(), isTrue);
+      });
+    });
+
+    test('an error after a cancel, other than the cancel\'s own, is said in '
+        'release builds', () async {
+      await restart();
+      _Downloads.stalled.add('https://a.example/m.task');
+      _Downloads.failAfterCancel = true;
+      final warnings = <String>[];
+      final started = Completer<void>();
+
+      await runZoned(
+        () async {
+          final subscription = FlutterEdgeAiPlugin.instance.modelManager
+              .downloadModelWithProgress(specA)
+              .listen((_) {
+                if (!started.isCompleted) started.complete();
+              });
+          await started.future;
+          await subscription.cancel();
+        },
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) {
+            if (line.startsWith('[flutter_edge_ai] WARNING:')) {
+              warnings.add(line);
+            }
+            parent.print(zone, line);
+          },
+        ),
+      );
+
+      expect(warnings, isNotEmpty);
+    });
+
     test(
       'ensureModelReadyFromSpec of a fromFile spec stays on the 2.8 path',
       () async {
@@ -973,6 +1118,7 @@ void main() {
 
       expect(await legacy.loadModel(lora), isNotNull);
       expect(copy.existsSync(), isTrue);
+      keptLegacyBeside.add(lora);
     },
   );
 
@@ -1045,6 +1191,9 @@ final class _Downloads implements DownloadService {
   /// URLs whose download was cancelled.
   static final cancelled = <String>{};
 
+  /// Whether a stalled download fails with another error once cancelled.
+  static var failAfterCancel = false;
+
   @override
   Future<void> download(
     String url,
@@ -1075,6 +1224,7 @@ final class _Downloads implements DownloadService {
       // A download takes a while to stop.
       await Future<void>.delayed(const Duration(milliseconds: 20));
       cancelled.add(url);
+      if (failAfterCancel) throw const HttpException('broken');
       cancelToken.throwIfCancelled();
     }
     await File(targetPath).writeAsBytes(_bytes);

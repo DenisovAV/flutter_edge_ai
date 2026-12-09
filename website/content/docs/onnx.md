@@ -183,7 +183,7 @@ attempt); every GPU load first prefills a probe of at least 32 tokens through
 the model's chat template and runs one decode step, so a model the GPU cannot
 run falls back at load (a CPU load is probed only when the config declares
 an accelerator; a `maxTokens` above the config's `context_length`, a model
-no turn could run on and a base whose LoRA inputs have no zero defaults are
+no turn could run on and a base whose adapter inputs have no zero defaults are
 refused at load, not fallen back from); `OnnxEngine(backendFallback: false)` instead makes one
 attempt and throws core's `BackendInitException`. `activeBackend` is the device
 ORT-GenAI reports for the loaded model (`OgaModelGetDeviceType`), never the
@@ -224,8 +224,9 @@ This package does not make these files. [litetune](https://litetune.dev)'s
 `convert onnx` exports ORT-GenAI folders, but its releases up to 0.11.1 write
 neither LoRA inputs nor `.onnx_adapter` files. Microsoft's route is Olive
 (`olive convert-adapters`, `olive generate-adapter`); its `ExtractAdapters`
-pass writes zero defaults of rank 0 for the LoRA inputs (olive-ai 0.13.0
-source), but no Olive base was run here. The model builder's `adapter_path`
+pass writes zero defaults of rank 0 for float LoRA inputs, not for DoRA
+magnitude or quantized scale and zero-point inputs (olive-ai 0.13.0 source);
+no Olive base was run here. The model builder's `adapter_path`
 only bakes a LoRA into the weights.
 
 ```dart
@@ -262,16 +263,16 @@ final plain = await model.openSession(); // the base, beside it
     first turn.
   Any other failure of the load or the check (out of memory, say) keeps its
   own error.
-- A base whose adapter inputs have no default values is refused when it
-  loads, on every backend, before any is tried, with an `UnsupportedError`
-  naming the input. Adapter inputs are those whose names contain `lora_`,
+- A base whose adapter inputs (LoRA, DoRA, LoHa) have no default values is
+  refused when it loads, on every backend, before any is tried, with an
+  `UnsupportedError` naming the input. Adapter inputs are those whose names contain `lora_`,
   `dora_` or `hada_` (LoRA, and Olive's DoRA and LoHa). The decoder graph's
   input and initializer names are read from each decoder file named in
   `genai_config.json` (names only: tensor bytes are skipped and external data
   is never opened; an ORT-format `.ort` decoder is not read). Measured on
   macOS with the files cached: Phi-3.5-mini int4 (49 MiB `model.onnx`,
   weights in external data) 0.28 MB read in 6-7 ms; gemma-3-270m with all
-  weights inline (1.1 GB `model.onnx`) 2.1 MB read in 7-10 ms.
+  weights inline (1.1 GB `model.onnx`) 2.1 MB read in 2-28 ms over four runs.
 - Because of that read, a decoder file (not `.ort`) whose graph cannot be read
   (truncated, not ONNX) is a `StateError` naming the file at load, for every
   ONNX model, LoRA or not.

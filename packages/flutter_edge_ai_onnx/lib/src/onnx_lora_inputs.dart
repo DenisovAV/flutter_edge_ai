@@ -108,18 +108,20 @@ List<String> onnxLoraInputsWithoutDefault(String modelDir) {
 /// Olive's DoRA (`dora_A`/`dora_B`/`dora_M`) and LoHa (`hada_w1_a`, …).
 final _adapterInput = RegExp('lora_|dora_|hada_');
 
-/// The refusal of a model whose LoRA inputs [missing] have no default value,
-/// naming the first.
+/// The refusal of a model whose adapter inputs [missing] have no default
+/// value, naming the first.
 String loraDefaultsRefusal(String modelDir, List<String> missing) {
-  final more = missing.length > 1
-      ? ' (and ${missing.length - 1} more LoRA inputs without one)'
+  final rest = missing.length - 1;
+  final more = rest > 0
+      ? ' (and $rest more adapter input${rest == 1 ? '' : 's'} without one)'
       : '';
-  return 'The ONNX model $modelDir cannot be loaded: the LoRA input '
-      '${missing.first} has no default value$more. A base for LoRA adapters '
-      'must carry a zero default value for every LoRA input, so that it also '
+  return 'The ONNX model $modelDir cannot be loaded: the adapter input '
+      '${missing.first} has no default value$more. A base for adapters must '
+      'carry a zero default value for every adapter input, so that it also '
       "runs without one (Olive's ExtractAdapters, behind `olive "
-      'generate-adapter`, writes them; see the flutter_edge_ai_onnx README, '
-      'LoRA adapters).';
+      'generate-adapter`, writes them for float LoRA inputs, not for DoRA '
+      'magnitude or quantized scale and zero-point inputs; see the '
+      'flutter_edge_ai_onnx README, LoRA adapters).';
 }
 
 /// The decoder `filename`s of [modelDir]'s `genai_config.json`: the
@@ -150,8 +152,8 @@ List<String> _decoderFiles(String modelDir) {
 /// field bodies only when asked for, through a small window buffer, refilled
 /// at each jump. 8 KB holds a tag, a name and a length, and packs many small
 /// fields: on a 1.1 GB inline gemma-3-270m `model.onnx` it read 2.1 MB
-/// (64 KB: 9.8 MB), 7-10 ms either way on macOS with the file cached; it runs
-/// on the calling isolate.
+/// (64 KB: 9.8 MB), 2-28 ms over four runs on macOS with the file cached;
+/// it runs on the calling isolate.
 final class _Reader {
   _Reader(this._file, this.length);
 

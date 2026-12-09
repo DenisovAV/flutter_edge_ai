@@ -204,6 +204,38 @@ void main() {
     });
   });
 
+  group('loraDefaultsRefusal', () {
+    test('says adapter input, and claims Olive writes zero defaults only for '
+        'float LoRA inputs', () {
+      final message = loraDefaultsRefusal('/m', [
+        'model.layers.0.attn.q_proj.dora_A.weight',
+        'model.layers.0.attn.q_proj.lora_A.MatMul.weight',
+      ]);
+      expect(
+        message,
+        contains(
+          'the adapter input model.layers.0.attn.q_proj.dora_A.weight has no '
+          'default value (and 1 more adapter input without one)',
+        ),
+      );
+      expect(
+        message,
+        contains(
+          'must carry a zero default value for every '
+          'adapter input',
+        ),
+      );
+      expect(message, isNot(contains('the LoRA input')));
+      expect(
+        message,
+        contains(
+          'for float LoRA inputs, not for DoRA magnitude or quantized '
+          'scale and zero-point inputs',
+        ),
+      );
+    });
+  });
+
   group('onnxLoraInputsWithoutDefault', () {
     test('none when every LoRA input has an initializer', () {
       final dir = modelDir(

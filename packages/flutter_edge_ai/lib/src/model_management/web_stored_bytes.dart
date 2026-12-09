@@ -170,16 +170,22 @@ Future<void> clearReplacedWebOpfsFile(
 }
 
 /// Before a web install stores [filename]'s bytes at [location]: when the
-/// record under that name keeps another location (installed in another
-/// storage mode, or from another cache key), deletes that record, then the
-/// bytes there, unless another installed record stores its bytes there too.
+/// record under that name keeps its bytes elsewhere (installed in another
+/// storage mode, or from another cache key), deletes that record, then
+/// those bytes, unless another installed record stores its bytes there too.
 /// The new install would otherwise put its record over the old one and
-/// leave the old bytes with no record naming them. The record goes first,
-/// as [clearReplacedWebOpfsFile] does: a delete that fails part-way never
-/// leaves a record over missing bytes, and an install that then fails
-/// leaves the name uninstalled. A [cancelToken] already cancelled deletes
-/// nothing. A record without a location (2.8's) is left to the search its
-/// uninstall runs.
+/// leave the old bytes with no record naming them. A record without a
+/// location (2.8's) has its bytes searched for as its uninstall does: its
+/// source's cache entry, and an OPFS file under the name of a network
+/// source, unless the new install stores there itself (an OPFS file under
+/// the name is [clearReplacedWebOpfsFile]'s).
+///
+/// Everything is checked before anything changes: a location this release
+/// does not keep (another cache name) throws, and the record stays. The
+/// record goes first, as [clearReplacedWebOpfsFile] does: a delete that
+/// fails part-way never leaves a record over missing bytes, and an install
+/// that then fails leaves the name uninstalled. A [cancelToken] already
+/// cancelled deletes nothing.
 Future<void> clearReplacedWebBytes(
   String filename,
   String location, {
@@ -188,30 +194,64 @@ Future<void> clearReplacedWebBytes(
   final registry = ServiceRegistry.instance;
   final records = registry.modelRepository;
   final record = await records.loadModel(filename);
-  final old = _recordedLocationOf(record);
-  if (old == null || old.encode() == location) return;
+  if (record == null) return;
+  final recorded = _recordedLocationOf(record);
+  if (recorded?.encode() == location) return;
+
+  // What goes: a cache key, and the OPFS file to look for or delete.
+  final String? cacheKey;
+  final String? opfsName;
+  final bool opfsRecorded;
+  switch (recorded) {
+    case null:
+      final key = _cacheKeyOf(record.source);
+      cacheKey =
+          key != null &&
+              WebCacheLocation(WebCacheService.cacheName, key).encode() !=
+                  location
+          ? key
+          : null;
+      opfsName =
+          record.source is NetworkSource &&
+              WebOpfsLocation(filename).encode() != location
+          ? filename
+          : null;
+      opfsRecorded = false;
+    case WebNoLocation():
+      (cacheKey, opfsName, opfsRecorded) = (null, null, false);
+    case WebOpfsLocation(:final name):
+      (cacheKey, opfsName, opfsRecorded) = (null, name, true);
+    case WebCacheLocation(:final cacheName, :final key):
+      if (cacheName != WebCacheService.cacheName) {
+        throw StateError(
+          'The installed $filename keeps its bytes in the cache $cacheName, '
+          'which this release does not keep; uninstall it with the release '
+          'that installed it.',
+        );
+      }
+      (cacheKey, opfsName, opfsRecorded) = (key, null, false);
+  }
+  final download = registry.downloadService;
+  if (cacheKey != null && download is! WebDownloadService) {
+    throw StateError(
+      'The replaced web install of $filename needs core\'s web download '
+      'service, not ${download.runtimeType}.',
+    );
+  }
+
   cancelToken?.throwIfCancelled();
   await records.deleteModel(filename);
   if (registry.fileSystemService case final WebFileSystemService files) {
     files.unregisterUrl(filename);
   }
-  switch (old) {
-    case WebNoLocation():
-      return;
-    case WebOpfsLocation(:final name):
-      await _deleteOpfsFile(name, recorded: true);
-    case WebCacheLocation(:final key):
-      final download = registry.downloadService;
-      if (download is! WebDownloadService) {
-        throw StateError(
-          'The replaced web install of $filename needs core\'s web download '
-          'service, not ${download.runtimeType}.',
-        );
-      }
-      final shared = (await records.listInstalled()).any(
-        (other) => _storedKeyOf(other) == key,
-      );
-      if (!shared) await download.cacheService.deleteEntry(key);
+  if (cacheKey != null &&
+      !(await records.listInstalled()).any(
+        (other) => _storedKeyOf(other) == cacheKey,
+      )) {
+    await (download as WebDownloadService).cacheService.deleteEntry(cacheKey);
+  }
+  if (opfsName != null) {
+    await _deleteOpfsFile(opfsName, recorded: opfsRecorded);
   }
 }
 

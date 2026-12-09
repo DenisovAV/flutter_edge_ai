@@ -617,6 +617,66 @@ void main() {
 
       expect(await _cached(url), isTrue, reason: 'shared_b stores there');
     });
+
+    test('a 2.8 record\'s OPFS file is searched for and freed when a new '
+        'source replaces it on a cacheApi page', () async {
+      await start(WebStorageMode.streaming);
+      const name = '${_mark}_28_opfs_over.litertlm';
+      await _installLlm(_url([140, 141]), name);
+      await _dropLocation(name);
+
+      await restart(WebStorageMode.cacheApi);
+      await _installLlm(_url([142, 143]), name);
+
+      expect(await _inOpfs(name), isFalse);
+    });
+
+    test('a 2.8 record\'s cache entry is freed when a new source replaces '
+        'it', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([144, 145]);
+      const name = '${_mark}_28_cache_over.litertlm';
+      await _installLlm(url, name);
+      await _dropLocation(name);
+
+      await _installLlm(_url([146, 147]), name);
+
+      expect(await _cached(url), isFalse);
+    });
+
+    test(
+      'a record in another cache is refused before anything changes',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        final url = _url([148, 149]);
+        const name = '${_mark}_other_cache_over.litertlm';
+        await _installLlm(url, name);
+        final records = SharedPreferencesModelRepository();
+        final record = (await records.loadModel(name))!;
+        await records.saveModel(
+          repo.ModelInfo(
+            id: record.id,
+            source: record.source,
+            installedAt: record.installedAt,
+            sizeBytes: record.sizeBytes,
+            type: record.type,
+            hasLoraWeights: false,
+            webLocation: 'cache:other_cache|key',
+          ),
+        );
+
+        await expectLater(
+          _installLlm(_url([150, 151]), name),
+          throwsA(anything),
+        );
+
+        expect(
+          (await records.loadModel(name))?.webLocation,
+          'cache:other_cache|key',
+        );
+        expect(await _cached(url), isTrue);
+      },
+    );
   });
 
   group('an active model of another role', () {

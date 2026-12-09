@@ -233,12 +233,15 @@ void main() {
       expect(onnxLoraInputsWithoutDefault(dir), [dora, loha]);
     });
 
-    test('a decoder file named .ONNX (any case) is read', () {
-      final dir = modelDir(
-        _model(inputs: _lora, initializers: const []),
-        file: 'MODEL.ONNX',
-      );
-      expect(onnxLoraInputsWithoutDefault(dir), _lora);
+    test('a decoder file that is not .ort is read, whatever its name (ONNX '
+        'Runtime loads it as ONNX)', () {
+      for (final file in ['MODEL.ONNX', 'decoder.pb', 'decoder']) {
+        final dir = modelDir(
+          _model(inputs: _lora, initializers: const []),
+          file: file,
+        );
+        expect(onnxLoraInputsWithoutDefault(dir), _lora, reason: file);
+      }
     });
 
     test('an ORT-format (.ort) decoder is left to ORT-GenAI', () {

@@ -70,7 +70,7 @@ import 'dart:typed_data';
 /// The adapter inputs (names containing `lora_`, `dora_` or `hada_`) of the
 /// decoder graph(s) named in [modelDir]'s `genai_config.json` that have no
 /// initializer of the same name — the inputs a run without an adapter cannot
-/// feed. Every pipeline stage is read; only `.onnx` files (any case). A
+/// feed. Every pipeline stage is read; an `.ort` file (any case) is not. A
 /// config that names no decoder file, or a file that is not there, adds
 /// nothing: ORT-GenAI reports those at load.
 ///
@@ -78,9 +78,10 @@ import 'dart:typed_data';
 List<String> onnxLoraInputsWithoutDefault(String modelDir) {
   final missing = <String>[];
   for (final name in _decoderFiles(modelDir)) {
-    // An ORT-format (.ort, FlatBuffers) decoder is left to ORT-GenAI: this
-    // reads ONNX protobuf only.
-    if (!name.toLowerCase().endsWith('.onnx')) continue;
+    // An ORT-format decoder (FlatBuffers) is left to ORT-GenAI: this reads
+    // ONNX protobuf only. ONNX Runtime picks that format by the `.ort`
+    // suffix alone, and loads any other name as ONNX.
+    if (name.toLowerCase().endsWith('.ort')) continue;
     final path = '$modelDir/$name';
     if (!File(path).existsSync()) continue;
     final ({List<String> inputs, Set<String> initializers, int bytesRead})

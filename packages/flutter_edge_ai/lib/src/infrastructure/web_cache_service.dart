@@ -44,11 +44,20 @@ class WebCacheService {
   final WebFileSystemService _fileSystem;
   final bool enableCache;
 
+  /// Deletes an old entry ([_cleanupOldEntries]) only when nothing keeps
+  /// it: runs the delete it is given unless a record names the entry or an
+  /// install stores it now, and says whether it ran (PR W; the web service
+  /// factory passes `deleteCacheEntryUnlessKept`). Without it, every old
+  /// entry goes.
+  final Future<bool> Function(String cacheKey, Future<void> Function() delete)?
+  _deleteUnlessKept;
+
   WebCacheService(
     this._cacheInterop,
     this._prefs,
     this._fileSystem, {
     this.enableCache = true,
+    this._deleteUnlessKept,
   });
 
   /// Check if a URL is cached
@@ -397,11 +406,18 @@ class WebCacheService {
         final age = now.difference(meta.timestamp);
 
         if (age > maxCacheAge) {
-          // Delete from Cache API
-          await _cacheInterop.delete(cacheName, meta.cacheKey);
+          Future<void> delete() async {
+            await _cacheInterop.delete(cacheName, meta.cacheKey);
+            await _deleteMetadata(meta.url);
+          }
 
-          // Delete metadata
-          await _deleteMetadata(meta.url);
+          // An entry a record names stays, however old (PR W).
+          final keep = _deleteUnlessKept;
+          if (keep != null) {
+            if (!await keep(meta.cacheKey, delete)) continue;
+          } else {
+            await delete();
+          }
 
           deletedCount++;
 

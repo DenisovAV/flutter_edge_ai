@@ -8,6 +8,7 @@ import 'package:flutter_edge_ai/src/infrastructure/web_cache_interop_stub.dart'
     show WebModelBody;
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
+import 'package:flutter_edge_ai/src/lifecycle/web_locks.dart' show WebLockHold;
 import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:path/path.dart' as path;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
@@ -76,14 +77,15 @@ class WebAssetSourceHandler implements SourceHandler {
     final filename = targetFilename ?? path.basename(source.path);
     final cacheKey = source.normalizedPath; // Already has 'assets/' prefix
 
+    final location = cacheService.locationOf(cacheKey);
+    // Held until the record is written, so no uninstall, replacement or
+    // sweep, in this tab or another, deletes the entry meanwhile (PR W).
+    WebLockHold? hold;
     try {
+      hold = await holdStoreLocation(location, filename);
       // An installed record of the name that keeps another location frees
       // it first (B124).
-      await clearReplacedWebBytes(
-        filename,
-        cacheService.locationOf(cacheKey),
-        cancelToken: cancelToken,
-      );
+      await clearReplacedWebBytes(filename, location, cancelToken: cancelToken);
       // Use unified caching helper (cache key is already normalized, no '?' added)
       yield* cacheService.getOrCacheAndRegisterWithProgress(
         cacheKey: cacheKey,
@@ -132,6 +134,8 @@ class WebAssetSourceHandler implements SourceHandler {
     } catch (e) {
       edgeAiLog('[WebAssetSourceHandler] ❌ Failed to install asset: $e');
       rethrow;
+    } finally {
+      await hold?.release();
     }
   }
 

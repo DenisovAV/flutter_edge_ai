@@ -5,6 +5,7 @@ import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart'
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_js_interop.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
+import 'package:flutter_edge_ai/src/lifecycle/web_locks.dart' show WebLockHold;
 import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
@@ -78,12 +79,17 @@ class WebBundledSourceHandler implements SourceHandler {
     final cacheKey = resourceName;
     final targetPath = targetFilename ?? resourceName;
 
+    final location = cacheService.locationOf(cacheKey);
+    // Held until the record is written, so no uninstall, replacement or
+    // sweep, in this tab or another, deletes the entry meanwhile (PR W).
+    WebLockHold? hold;
     try {
+      hold = await holdStoreLocation(location, targetPath);
       // An installed record of the name that keeps another location frees
       // it first (B124).
       await clearReplacedWebBytes(
         targetPath,
-        cacheService.locationOf(cacheKey),
+        location,
         cancelToken: cancelToken,
       );
       // Use unified caching helper
@@ -121,6 +127,8 @@ class WebBundledSourceHandler implements SourceHandler {
         '[WebBundledSourceHandler] ❌ Failed to install bundled resource: $e',
       );
       rethrow;
+    } finally {
+      await hold?.release();
     }
   }
 

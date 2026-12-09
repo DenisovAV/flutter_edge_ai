@@ -3,6 +3,7 @@ import 'package:flutter_edge_ai/src/domain/download_exception.dart';
 import 'package:flutter_edge_ai/src/domain/download_error.dart';
 import 'package:flutter_edge_ai/src/handlers/source_handler.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/lifecycle/web_locks.dart' show WebLockHold;
 import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
@@ -88,6 +89,7 @@ class WebNetworkSourceHandler implements SourceHandler {
         source.authToken ??
         (_isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
 
+    WebLockHold? hold;
     try {
       // Where the bytes go (B124). An installed record of the name that
       // stored its bytes elsewhere frees them first. The order of these two
@@ -101,6 +103,9 @@ class WebNetworkSourceHandler implements SourceHandler {
           '${other.runtimeType}.',
         ),
       };
+      // Held until the record is written, so no uninstall, replacement or
+      // sweep, in this tab or another, deletes the bytes meanwhile (PR W).
+      hold = await holdStoreLocation(location, filename);
       await clearReplacedWebBytes(filename, location, cancelToken: cancelToken);
       // A streaming download keeps an OPFS file already under this name:
       // one another source wrote, or a failed download left, goes first.
@@ -157,6 +162,8 @@ class WebNetworkSourceHandler implements SourceHandler {
         '[WebNetworkSourceHandler] ❌ Failed to install network model: $e',
       );
       rethrow;
+    } finally {
+      await hold?.release();
     }
   }
 

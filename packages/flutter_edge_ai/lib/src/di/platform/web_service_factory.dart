@@ -13,6 +13,8 @@ import '../../services/model_repository.dart';
 import '../../model_management/cancel_token.dart';
 import '../../services/remote_size_probe.dart';
 import '../../infrastructure/web_download_service.dart';
+import '../../model_management/web_stored_bytes.dart'
+    show deleteCacheEntryUnlessKept;
 import '../../infrastructure/web_file_system_service.dart';
 import '../../infrastructure/web_js_interop.dart';
 import '../../infrastructure/blob_url_manager.dart';
@@ -59,6 +61,7 @@ DownloadService createDownloadService(
     prefs,
     webFs,
     enableCache: enableCache,
+    deleteUnlessKept: deleteCacheEntryUnlessKept,
   );
 
   // Create OPFS service for streaming mode

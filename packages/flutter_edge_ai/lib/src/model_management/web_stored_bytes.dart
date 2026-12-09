@@ -7,6 +7,8 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart'
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show activeModelsOf;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/lifecycle/web_locks.dart'
+    show WebLockHold, acquireWebLock, webLocksAvailable;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
@@ -58,10 +60,16 @@ Future<void> deleteWebStoredBytes(
   );
   if (owned.cacheKey case final key?
       when !await _cacheKeyInUse(key, except: removing, readFiles: read)) {
-    await download.cacheService.deleteEntry(key);
+    await _unlessBeingStored(
+      _cacheLockName(key),
+      () => download.cacheService.deleteEntry(key),
+    );
   }
   if (owned.opfsName case final name?) {
-    await _deleteOpfsFile(name, recorded: owned.recorded);
+    await _unlessBeingStored(_opfsLockName(name), () async {
+      await _deleteOpfsFile(name, recorded: owned.recorded);
+      return true;
+    });
   }
 }
 
@@ -276,7 +284,10 @@ Future<void> clearReplacedWebBytes(
         !await _cacheKeyInUse(key, except: {filename}, readFiles: readFiles)) {
       final download = _webDownloadFor('replacing the installed $filename');
       cancelToken?.throwIfCancelled();
-      await download.cacheService.deleteEntry(key);
+      await _unlessBeingStored(
+        _cacheLockName(key),
+        () => download.cacheService.deleteEntry(key),
+      );
     }
     return;
   }
@@ -314,10 +325,16 @@ Future<void> clearReplacedWebBytes(
           except: {filename},
           readFiles: readFiles,
         )) {
-      deletedPart = await download!.cacheService.deleteEntry(cacheKey);
+      deletedPart = await _unlessBeingStored(
+        _cacheLockName(cacheKey),
+        () => download!.cacheService.deleteEntry(cacheKey),
+      );
     }
     if (opfsName != null) {
-      await _deleteOpfsFile(opfsName, recorded: owned.recorded);
+      await _unlessBeingStored(_opfsLockName(opfsName), () async {
+        await _deleteOpfsFile(opfsName, recorded: owned.recorded);
+        return true;
+      });
     }
   } catch (e) {
     throw StateError(
@@ -348,6 +365,167 @@ bool _isOpfsFile(String? text, String name) =>
       WebOpfsLocation(name: final stored) => stored == name,
       _ => false,
     };
+
+/// The Web Lock an install holds on the cache entry [key] while it stores
+/// it: the key as the page resolves it, so a relative asset key and the
+/// absolute URL the Cache API lists name one lock.
+String _cacheLockName(String key) =>
+    'fea_store:cache:${_absoluteCacheKey(key) ?? key}';
+
+/// The Web Lock an install holds on the OPFS file [name] while it writes it.
+String _opfsLockName(String name) => 'fea_store:opfs:$name';
+
+/// [key] as the Cache API lists it: resolved against the page; null for
+/// text that is no URL (a later release's record mentions all kinds).
+String? _absoluteCacheKey(String key) {
+  final uri = Uri.tryParse(key);
+  return uri == null ? null : Uri.base.resolveUri(uri).toString();
+}
+
+/// Held by a web install from before it frees a replaced location until its
+/// record is written (or it fails): the lock named by where it stores
+/// ([location], `WebLocation`'s text), so an uninstall, another install's
+/// replacement or the sweep, in this tab or another, leaves those bytes
+/// alone ([_unlessBeingStored]). A cache entry is held shared (two installs
+/// of one URL store the same bytes); an OPFS file exclusively, and a second
+/// writer is refused. `none` holds nothing (null).
+Future<WebLockHold?> holdStoreLocation(String location, String filename) async {
+  switch (WebLocation.parse(location)) {
+    case WebNoLocation():
+      return null;
+    case WebCacheLocation(:final key):
+      return acquireWebLock(_cacheLockName(key), shared: true);
+    case WebOpfsLocation(:final name):
+      final hold = await acquireWebLock(_opfsLockName(name), ifAvailable: true);
+      if (hold == null) {
+        throw StateError(
+          '$filename is being installed by another call or another tab of '
+          'the app; install it again once that ends.',
+        );
+      }
+      return hold;
+  }
+}
+
+/// Runs [delete] of the bytes the Web Lock [lockName] names, holding it,
+/// unless an install (in this tab or another) holds it because it is storing
+/// there now: then nothing is deleted, and false is returned. That install
+/// records those bytes. Returns what [delete] returns. Without
+/// `navigator.locks` nothing can tell, and [delete] runs (the browsers
+/// before Web Locks keep main's behaviour, said once at start).
+Future<bool> _unlessBeingStored(
+  String lockName,
+  Future<bool> Function() delete,
+) async {
+  final hold = await acquireWebLock(lockName, ifAvailable: true);
+  if (hold == null) {
+    edgeAiLog('Web install storage: $lockName is being stored; kept.');
+    return false;
+  }
+  try {
+    return await delete();
+  } finally {
+    await hold.release();
+  }
+}
+
+/// The key in core's cache [record]'s bytes are under: its recorded entry,
+/// none for another recorded location, else its source's (2.8's search).
+String? _recordCacheKey(ModelInfo record) {
+  final text = record.webLocation;
+  if (text == null) return _cacheKeyOf(record.source);
+  return switch (WebLocation.tryParse(text)) {
+    WebCacheLocation(:final cacheName, :final key)
+        when cacheName == WebCacheService.cacheName =>
+      key,
+    _ => null,
+  };
+}
+
+/// The cache keys something keeps, as the Cache API lists them
+/// ([_absoluteCacheKey]): every record's ([_recordCacheKey]), the keys a later
+/// release's record mentions, and the active models' files'. Null when a
+/// record keeps a location this release cannot read: it may store anywhere,
+/// so nothing may go.
+Future<Set<String>?> _keptCacheKeys() async {
+  final records = ServiceRegistry.instance.modelRepository;
+  final kept = <String>{};
+  for (final record in await records.listInstalled()) {
+    final text = record.webLocation;
+    if (text != null && WebLocation.tryParse(text) == null) return null;
+    if (_recordCacheKey(record) case final key?) {
+      kept.add(_absoluteCacheKey(key) ?? key);
+    }
+  }
+  for (final name in await records.listUnknownRecordFileNames()) {
+    kept.addAll([
+      ?_absoluteCacheKey(name),
+      ?_absoluteCacheKey(UrlUtils.normalizeUrl(name)),
+    ]);
+    if (WebLocation.tryParse(name) case WebCacheLocation(:final key)) {
+      kept.add(_absoluteCacheKey(key) ?? key);
+    }
+  }
+  for (final model in activeModelsOf(
+    FlutterEdgeAiPlugin.instance.modelManager,
+  )) {
+    for (final file in model.files) {
+      final record = await records.loadModel(file.filename);
+      final key = record == null
+          ? _cacheKeyOf(file.source)
+          : _recordCacheKey(record);
+      if (key != null) kept.add(_absoluteCacheKey(key) ?? key);
+    }
+  }
+  return kept;
+}
+
+/// The web half of recovery (PR W): at start, as one lane step, deletes the
+/// entries of core's cache that nothing keeps ([_keptCacheKeys]) and no
+/// install stores now ([_unlessBeingStored]): bytes an install stored and
+/// never recorded (the page closed first). Never an OPFS file: the OPFS
+/// root is the origin's, and other libraries keep files there. Off on a page
+/// that stores nothing, and without `navigator.locks` (another tab's install
+/// cannot be seen then). A Cache API error ends it, said in release builds.
+Future<void> sweepWebStoredBytes() async {
+  final registry = ServiceRegistry.instance;
+  if (registry.webStorageMode == WebStorageMode.none || !webLocksAvailable) {
+    return;
+  }
+  await registry.lifecycleLane.runOrJoin(() async {
+    final download = _webDownloadFor('the web sweep');
+    final kept = await _keptCacheKeys();
+    if (kept == null) return;
+    try {
+      for (final entry in await download.cacheService.getCachedUrls()) {
+        if (kept.contains(entry)) continue;
+        await _unlessBeingStored(
+          _cacheLockName(entry),
+          () => download.cacheService.deleteEntry(entry),
+        );
+      }
+    } catch (e) {
+      warnInRelease('Web install storage: the start clean-up stopped: $e');
+    }
+  });
+}
+
+/// For the cache's own eviction of old entries: runs [delete] of the entry
+/// [key] only when nothing keeps it ([_keptCacheKeys]) and no install
+/// stores there now; returns whether it ran.
+Future<bool> deleteCacheEntryUnlessKept(
+  String key,
+  Future<void> Function() delete,
+) async {
+  final kept = await _keptCacheKeys();
+  if (kept == null || kept.contains(_absoluteCacheKey(key) ?? key)) {
+    return false;
+  }
+  return _unlessBeingStored(_cacheLockName(key), () async {
+    await delete();
+    return true;
+  });
+}
 
 /// Writes [record], the web install's, as one lane step
 /// ([LifecycleLane.runOrJoin]), so an uninstall of the name is ordered with

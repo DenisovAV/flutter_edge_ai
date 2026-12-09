@@ -65,7 +65,7 @@ void main() {
       expect(
         () => loadProbeMessage(templated, maxPromptTokens: 8),
         throwsA(
-          isA<StateError>().having(
+          isA<ProbeWindowTooSmall>().having(
             (e) => e.message,
             'message',
             allOf(contains('context window'), contains('11 tokens')),

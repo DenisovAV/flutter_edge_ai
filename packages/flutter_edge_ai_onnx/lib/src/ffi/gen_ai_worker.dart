@@ -20,6 +20,7 @@ import 'package:flutter_edge_ai/engine.dart';
 
 import 'gen_ai_client.dart' show GenAiGenerationStats, GenAiTurn;
 import 'gen_ai_protocol.dart';
+import 'load_probe_steps.dart' show ProbeWindowTooSmall;
 
 /// What [serveGenAiWorker] drives. Every native handle lives inside it, on the
 /// worker isolate. Construction must not allocate anything native — that is
@@ -209,7 +210,7 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
     try {
       await engine.checkPrompt();
     } catch (e) {
-      throw _NoTurnFits('$e');
+      throw _NoTurnFits('$e', windowTooSmall: e is ProbeWindowTooSmall);
     }
     // A CPU export on the CPU is not probed; a GPU export on the CPU is, as
     // the CPU may lack a kernel the export uses.
@@ -222,7 +223,10 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
     // the caller too.
     init.replyTo.send(
       e is _NoTurnFits
-          ? LoadRefused('ONNX GenAI model cannot run a turn: ${e.message}')
+          ? LoadRefused(
+              'ONNX GenAI model cannot run a turn: ${e.message}',
+              windowTooSmall: e.windowTooSmall,
+            )
           : 'ONNX GenAI worker failed to load: $e',
     );
     // Then what the load allocated is freed, in this same isolate — never by
@@ -477,6 +481,7 @@ String? _closeEngine(GenAiWorkerEngine engine) {
 
 /// [GenAiWorkerEngine.checkPrompt] failed: no backend can fix it.
 final class _NoTurnFits implements Exception {
-  _NoTurnFits(this.message);
+  _NoTurnFits(this.message, {required this.windowTooSmall});
   final String message;
+  final bool windowTooSmall;
 }

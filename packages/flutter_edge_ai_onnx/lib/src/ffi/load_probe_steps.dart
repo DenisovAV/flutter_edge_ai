@@ -45,7 +45,7 @@ const _probeSentence =
 /// (the context window less one token, as a turn is checked): a turn there
 /// cannot be longer either, so the longest message that fits is kept, and a
 /// one-word `Hi` when not even one sentence fits. A window that cannot hold
-/// even that is a [StateError]: no turn would fit it. A tokenizer that stays
+/// even that is a [ProbeWindowTooSmall]: no turn would fit it. A tokenizer that stays
 /// short after eight sentences is a [StateError]: a shorter probe would pass
 /// a model whose first turn crashes.
 String loadProbeMessage(
@@ -61,7 +61,7 @@ String loadProbeMessage(
       if (fits != null) return fits;
       final shortest = promptTokens('Hi');
       if (shortest > maxPromptTokens) {
-        throw StateError(
+        throw ProbeWindowTooSmall(
           'the context window cannot hold even a one-word turn: through '
           "this model's chat template it is $shortest tokens, and at most "
           '$maxPromptTokens fit beside the reply. Load it with a larger '
@@ -77,4 +77,14 @@ String loadProbeMessage(
     'the load probe could not build a prompt of $loadProbeMinPromptTokens '
     'tokens: eight sentences made $tokens',
   );
+}
+
+/// The context window (the caller's `maxTokens`) holds no turn of this
+/// model: the load is refused with an [ArgumentError].
+final class ProbeWindowTooSmall implements Exception {
+  ProbeWindowTooSmall(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
 }

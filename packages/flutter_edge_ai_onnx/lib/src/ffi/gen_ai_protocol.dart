@@ -44,10 +44,15 @@ class WorkerInit {
 /// Worker → main: the model loaded, but no turn could run on it on any
 /// device (the probe prompt could not be rendered: no chat template, or a
 /// context window that holds no turn). The client fails the load with an
-/// [UnsupportedError], which the engine's backend fallback does not retry.
+/// [UnsupportedError] — an [ArgumentError] for the window — which the
+/// engine's backend fallback does not retry.
 class LoadRefused {
-  LoadRefused(this.message);
+  LoadRefused(this.message, {this.windowTooSmall = false});
   final String message;
+
+  /// The caller's context window holds no turn: an [ArgumentError] on
+  /// `maxTokens` rather than an [UnsupportedError].
+  final bool windowTooSmall;
 }
 
 /// Worker → main: load succeeded, here is the command port.

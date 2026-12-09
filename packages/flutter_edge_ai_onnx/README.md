@@ -232,10 +232,11 @@ load; pass `PreferredBackend.cpu` for such a model.
 What no backend can fix is refused at load, not fallen back from: a
 `maxTokens` above `genai_config.json`'s `model.context_length` is an
 `ArgumentError` before any load (ORT-GenAI refuses that window at every
-turn), and a model no turn could run on — no chat template, or a context
-window that holds no turn — is an `UnsupportedError` on its first attempt,
-found by rendering and encoding the probe prompt, which every load does
-without running the model.
+turn), a `maxTokens` too small for even a one-word turn is an
+`ArgumentError` too, and a model no turn could run on (no chat template) is
+an `UnsupportedError` — Errors, not `BackendInitException` — both found at
+the first attempt by rendering and encoding the probe prompt, which every
+load does without running the model.
 
 | `preferredBackend` | macOS arm64 | Android arm64, Linux, Windows, iOS |
 |---|---|---|

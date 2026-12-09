@@ -381,7 +381,11 @@ class GenAiFfiClient implements GenAiClient {
         // Not a device's failure: the engine's fallback does not retry it.
         loadFailureReported = true;
         if (!readyCompleter.isCompleted) {
-          readyCompleter.completeError(UnsupportedError(msg.message));
+          readyCompleter.completeError(
+            msg.windowTooSmall
+                ? ArgumentError.value(contextWindow, 'maxTokens', msg.message)
+                : UnsupportedError(msg.message),
+          );
         }
       } else if (msg is List) {
         uncaughtDuringLoad = _describeUncaught(msg);

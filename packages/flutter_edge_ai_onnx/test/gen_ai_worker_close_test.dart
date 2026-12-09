@@ -630,6 +630,26 @@ void main() {
       expect(_linesOf(log), ['load', 'providers []', 'render', 'close']);
     });
 
+    test('a context window that holds no turn is the caller\'s maxTokens: '
+        'an ArgumentError, on every device', () async {
+      final log = logFor('window_too_small');
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      await expectLater(
+        client.loadWithProviders(
+          config(log, {'failWindowEverywhere': true}),
+          providers: const [],
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => '${e.message}',
+            'message',
+            contains('context window'),
+          ),
+        ),
+      );
+      await client.shutdown();
+    });
+
     test('a CPU load of a model whose config declares an accelerator (a GPU '
         'export on the CPU) is probed', () async {
       final log = logFor('probe_cpu_gpu_export');

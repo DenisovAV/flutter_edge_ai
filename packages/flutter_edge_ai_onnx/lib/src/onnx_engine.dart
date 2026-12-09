@@ -71,10 +71,11 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// the next attempt loads, however long that takes, and a release that
   /// fails ends the fallback. When every backend tried fails, a
   /// [BackendInitException] lists those attempts. What no backend can fix
-  /// is refused at load and not retried: a `maxTokens` above the config's
-  /// `context_length` ([ArgumentError], before any load), and a model no
-  /// turn could run on (no chat template, a window that holds no turn: an
-  /// [UnsupportedError]).
+  /// is refused at load and not retried, as an [Error], not an exception
+  /// of the fallback: a `maxTokens` above the config's `context_length` (an
+  /// [ArgumentError], before any load) or too small for a one-word turn
+  /// (an [ArgumentError] on `maxTokens`, at the first attempt), and a model
+  /// no turn could run on (no chat template: an [UnsupportedError]).
   ///
   /// With false, a load makes exactly one attempt, on the first backend of
   /// that order (`preferredBackend`; unset, the first this host runs), and

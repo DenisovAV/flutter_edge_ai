@@ -103,6 +103,7 @@ import 'package:flutter_edge_ai/engine.dart' show TurnEnd;
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_protocol.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_worker.dart';
+import 'package:flutter_edge_ai_onnx/src/ffi/load_probe_steps.dart';
 
 Future<void> fakeGenAiWorkerEntry(WorkerInit init) =>
     serveGenAiWorker(init, _ScriptedEngine(init.modelDir, init.providers));
@@ -157,6 +158,12 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     // `failRenderEverywhere`: the tokenizer has no chat template (any device).
     if (_config['failRenderEverywhere'] == true) {
       throw StateError('Empty chat template.');
+    }
+    // `failWindowEverywhere`: the context window holds no one-word turn.
+    if (_config['failWindowEverywhere'] == true) {
+      throw ProbeWindowTooSmall(
+        'the context window cannot hold even a one-word turn',
+      );
     }
   }
 

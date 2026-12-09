@@ -36,8 +36,11 @@
 //   `CPU`; null = the runtime cannot say; always `CPU` for an empty provider
 //   list). A load asked for providers logs `providers <json list>` after
 //   `load`.
-// - `failProbe`: the one-token probe the worker runs after a load on a
-//   device other than the CPU throws, as a model a GPU loads but cannot run.
+// - `failProbe`: the one-token probe the worker runs after every load throws
+//   on a device other than the CPU, as a model a GPU loads but cannot run.
+// - `failProbeEverywhere`: the probe throws on every device, as a model that
+//   cannot run at all.
+// - `logProbe`: logs `probe` (also logged with either failure key).
 // - `gateLoad`: `load` blocks on the gate.
 // - `gateClose`: `close` blocks on the gate before it logs.
 // - `throwOnClose`: `close` throws.
@@ -140,9 +143,20 @@ class _ScriptedEngine implements GenAiWorkerEngine {
 
   @override
   Future<void> probe() async {
-    _log('probe');
-    if (_config['failProbe'] == true) {
+    // Logged only when a test asks about the probe, so the many logs that
+    // predate it keep their lines.
+    if (_config['logProbe'] == true ||
+        _config['failProbe'] == true ||
+        _config['failProbeEverywhere'] == true) {
+      _log('probe');
+    }
+    // `failProbe`: the accelerator cannot run it (the CPU can);
+    // `failProbeEverywhere`: the model cannot run on any device.
+    if (_config['failProbe'] == true && deviceType != 'CPU') {
       throw StateError('fake probe: GatherBlockQuantized requires f16');
+    }
+    if (_config['failProbeEverywhere'] == true) {
+      throw StateError('fake probe: the model refuses a text prefill');
     }
   }
 

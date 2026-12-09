@@ -499,7 +499,7 @@ void main() {
       final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
       expect(client.deviceType, isNull, reason: 'nothing is loaded yet');
       await client.loadWithProviders(
-        config(log, {'deviceType': 'WebGPU'}),
+        config(log, {'deviceType': 'WebGPU', 'logProbe': true}),
         providers: const ['WebGPU'],
       );
       // A WebGPU load is probed with one token before it is reported loaded.
@@ -585,15 +585,19 @@ void main() {
       expect(_linesOf(log), ['load', 'providers ["WebGPU"]', 'probe', 'close']);
     });
 
-    test('a CPU load is not probed', () async {
+    test('a CPU load is probed too, so a model that cannot run anywhere '
+        'fails at load on every backend', () async {
       final log = logFor('probe_cpu');
       final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
-      await client.loadWithProviders(
-        config(log, {'failProbe': true}),
-        providers: const [],
+      await expectLater(
+        client.loadWithProviders(
+          config(log, {'failProbeEverywhere': true}),
+          providers: const [],
+        ),
+        throwsA(isA<StateError>()),
       );
-      expect(_linesOf(log), ['load', 'providers []']);
       await client.shutdown();
+      expect(_linesOf(log), ['load', 'providers []', 'probe', 'close']);
     });
 
     test('a client whose load failed cannot load again', () async {

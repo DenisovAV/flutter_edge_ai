@@ -38,8 +38,8 @@ abstract interface class GenAiWorkerEngine {
   /// allocated: a model an execution provider creates but cannot run (on
   /// WebGPU, an operator the device lacks, e.g. GatherBlockQuantized without
   /// shader-f16) fails here, at load, instead of on every turn. Called by
-  /// the worker after [load] when [deviceType] is not `CPU`; a throw fails
-  /// the load as a [load] throw does.
+  /// the worker after every [load]; a throw fails the load as a [load] throw
+  /// does.
   Future<void> probe();
 
   /// Runs one turn, passing each decoded piece to [emit]. Between tokens it
@@ -187,11 +187,13 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
 
   try {
     await engine.load();
-    // A model an accelerator created is run once before it is reported
-    // loaded, so one it cannot run fails the load (and the engine's backend
-    // fallback takes it), as a LiteRT-LM engine that cannot run fails at
-    // create. A CPU load is not probed: there is nothing to fall back to.
-    if (_readDeviceType(engine) != 'CPU') await engine.probe();
+    // Every model is run once before it is reported loaded, so one its
+    // device cannot run fails the load (and the engine's backend fallback
+    // takes it), as a LiteRT-LM engine that cannot run fails at create. The
+    // CPU is probed too, so a model that cannot run anywhere fails on every
+    // backend with its own error instead of being reported as a GPU failure
+    // and loaded on a CPU it fails every turn on.
+    await engine.probe();
   } catch (e, st) {
     edgeAiLog('[GenAiFfiClient/worker] load failed: $e\n$st');
     // The error goes FIRST, so a native close that never returns cannot hold
@@ -444,15 +446,5 @@ String? _closeEngine(GenAiWorkerEngine engine) {
   } catch (e, st) {
     edgeAiLog('[GenAiFfiClient/worker] close failed: $e\n$st');
     return '$e\n$st';
-  }
-}
-
-/// [engine]'s device type, null when the getter throws (the load reports
-/// the device type separately and warns there).
-String? _readDeviceType(GenAiWorkerEngine engine) {
-  try {
-    return engine.deviceType;
-  } on Object {
-    return null;
   }
 }

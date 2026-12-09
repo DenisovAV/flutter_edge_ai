@@ -1394,10 +1394,12 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     final oga = _bindings;
     final model = _loadedModel;
     final generator = _createGenerator(oga, model, const {}, null);
-    final sequencesOut = pkg_ffi.calloc<ffi.Pointer<OgaSequences>>();
+    ffi.Pointer<ffi.Pointer<OgaSequences>>? sequencesOut;
     ffi.Pointer<OgaSequences>? sequences;
-    final textC = 'Hi'.toNativeUtf8();
+    ffi.Pointer<pkg_ffi.Utf8>? textC;
     try {
+      sequencesOut = pkg_ffi.calloc<ffi.Pointer<OgaSequences>>();
+      textC = 'Hi'.toNativeUtf8();
       _check(oga.OgaCreateSequences(sequencesOut), 'OgaCreateSequences');
       sequences = sequencesOut.value;
       _check(
@@ -1413,9 +1415,9 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
         'OgaGenerator_GenerateNextToken (probe on $_deviceType)',
       );
     } finally {
-      pkg_ffi.calloc.free(textC);
+      if (textC != null) pkg_ffi.calloc.free(textC);
       if (sequences != null) oga.OgaDestroySequences(sequences);
-      pkg_ffi.calloc.free(sequencesOut);
+      if (sequencesOut != null) pkg_ffi.calloc.free(sequencesOut);
       oga.OgaDestroyGenerator(generator);
     }
   }

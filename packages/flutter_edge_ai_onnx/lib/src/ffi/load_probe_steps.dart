@@ -42,7 +42,7 @@ const _probeSentence =
 /// model's chat template renders from it has at least
 /// [loadProbeMinPromptTokens] tokens, as [promptTokens] counts them (the
 /// template applied, then encoded). It never grows past [maxPromptTokens]
-/// (the context window less the probe's two generated tokens): a turn there
+/// (the context window less one token, as a turn is checked): a turn there
 /// cannot be longer either, so the longest message that fits is kept, and a
 /// one-word `Hi` when not even one sentence fits. A window that cannot hold
 /// even that is a [StateError]: no turn would fit it. A tokenizer that stays

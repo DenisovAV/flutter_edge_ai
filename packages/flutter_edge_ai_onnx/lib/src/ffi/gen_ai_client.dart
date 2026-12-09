@@ -1397,8 +1397,9 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     // A prompt of at least loadProbeMinPromptTokens tokens, rendered through
     // the model's own chat template as a turn is, so the prefill shaders a
     // first turn compiles are compiled here (see loadProbeMessage).
-    // Capped by the context window less the prefill's sampled token and the
-    // decode step's: a turn there cannot be longer than the window either.
+    // Capped as a turn is (`promptFits`: one slot left for the reply): no
+    // turn is longer. A prompt that leaves no room for the decode step ends
+    // the probe at its first token (IsDone), which runLoadProbeSteps says.
     final message = loadProbeMessage((candidate) {
       final counted = _encodeProbe(oga, _renderProbe(oga, candidate));
       try {
@@ -1406,7 +1407,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       } finally {
         oga.OgaDestroySequences(counted);
       }
-    }, maxPromptTokens: _init.contextWindow - 2);
+    }, maxPromptTokens: _init.contextWindow - 1);
     final prompt = _encodeProbe(oga, _renderProbe(oga, message));
     ffi.Pointer<OgaGenerator>? generator;
     try {

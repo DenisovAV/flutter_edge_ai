@@ -52,21 +52,29 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// `preferredBackend`, the backend the model's `genai_config.json`
   /// declares (its decoder's first execution provider), then gpu, then cpu —
   /// gpu → cpu for a config that declares none, as a CPU export — keeping
-  /// only the backends this host runs: unset asked for nothing, so on Linux,
-  /// Windows and iOS it is the CPU, with no notice. Each step is said in a
+  /// only the backends this host runs: unset asked for nothing, so on
+  /// Android, Linux, Windows and iOS it is the CPU, with no notice. A config
+  /// that declares `cpu` gives cpu, then gpu (unlike LiteRT-LM, whose `cpu`
+  /// is the CPU alone; builder configs declare no `cpu`). Each step is said in a
   /// release-visible `[flutter_edge_ai] WARNING` line, and every attempt
   /// sets its own providers: the config's are never one.
   ///
   /// The GPU is ONNX Runtime's WebGPU execution provider, built into the
-  /// macOS arm64 and Android arm64 builds this package bundles; the Linux and
-  /// Windows builds have no GPU provider, and the iOS build's CoreML and
+  /// macOS arm64 and Android arm64 builds this package bundles and used on
+  /// macOS only (off on Android until a GPU is measured,
+  /// `onnxWebGpuMeasuredAndroid`); the Linux and Windows builds have no GPU
+  /// provider, and the iOS build's CoreML and
   /// XNNPACK providers are not used. No build has an NPU provider. The
   /// attempts run through core's `initializeWithBackendFallback`: a
   /// requested backend with no provider here is skipped with its own warning
   /// line and is not one of the attempts, a failed attempt's native model is freed before
   /// the next attempt loads, however long that takes, and a release that
   /// fails ends the fallback. When every backend tried fails, a
-  /// [BackendInitException] lists those attempts.
+  /// [BackendInitException] lists those attempts. What no backend can fix
+  /// is refused at load and not retried: a `maxTokens` above the config's
+  /// `context_length` ([ArgumentError], before any load), and a model no
+  /// turn could run on (no chat template, a window that holds no turn: an
+  /// [UnsupportedError]).
   ///
   /// With false, a load makes exactly one attempt, on the first backend of
   /// that order (`preferredBackend`; unset, the first this host runs), and

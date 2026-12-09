@@ -214,11 +214,28 @@ none requested, the first is what the model's `genai_config.json` declares
 `qnn` → npu, `cpu` → cpu), and a CPU export, which declares none, is tried on
 the GPU first, as a generic `.litertlm` is. Every attempt sets its own
 providers; the config's are never one. With no backend requested, a backend
-this host cannot run (npu anywhere, gpu on Linux, Windows and iOS) is left
+this host cannot run (npu anywhere, gpu on Android, Linux, Windows and iOS) is left
 out without a notice, as LiteRT-LM says "requested, but …" only for an
 explicit request: there an unset load runs on the CPU, also with
 `backendFallback: false`. An explicit `gpu` there keeps its warning and falls
-back to the CPU, or is refused with `backendFallback: false`.
+back to the CPU, or is refused with `backendFallback: false`. A config
+that declares `cpu` gives cpu, then gpu (LiteRT-LM's `cpu` is the CPU alone;
+the model builder's configs declare no `cpu`).
+
+On macOS an unset load of a CPU export therefore tries WebGPU first. That is
+not always faster: Qwen2.5-0.5B int4's CPU export decoded at 286–348 tok/s on
+WebGPU against 392 on the CPU (M5 Pro). A CPU export WebGPU refuses at create
+(gemma-3-270m: GroupQueryAttention with a sliding window) pays a failed
+WebGPU load and prints one `[flutter_edge_ai] WARNING` line on every unset
+load; pass `PreferredBackend.cpu` for such a model.
+
+What no backend can fix is refused at load, not fallen back from: a
+`maxTokens` above `genai_config.json`'s `model.context_length` is an
+`ArgumentError` before any load (ORT-GenAI refuses that window at every
+turn), and a model no turn could run on — no chat template, or a context
+window that holds no turn — is an `UnsupportedError` on its first attempt,
+found by rendering and encoding the probe prompt, which every load does
+without running the model.
 
 | `preferredBackend` | macOS arm64 | Android arm64, Linux, Windows, iOS |
 |---|---|---|
@@ -261,9 +278,13 @@ over the KV cache it wrote (skipped, with a warning, when the first token
 already ends the reply) — so a model a provider creates
 but cannot run at all (on WebGPU, an operator the GPU lacks, such as
 GatherBlockQuantized without shader-f16) fails at load and falls back,
-instead of failing every turn. A CPU load runs no probe (it exists for GPU
-drivers and shaders), the CPU fallback after a failed GPU attempt included,
-so a model that cannot run at all fails at its first turn there. A WebGPU
+instead of failing every turn. A CPU load of a CPU export runs no probe (it
+exists for GPU drivers and shaders), the CPU fallback after a failed GPU
+attempt included; a CPU load of a model whose config declares an
+accelerator (a WebGPU export on the CPU) is probed, as the CPU may lack a
+kernel it uses (gemma-3-270m's WebGPU export loads on the CPU, then fails at
+its first prefill: "GroupQueryAttention (CPU): q_norm_weight / k_norm_weight
+inputs are not supported", now at load). A WebGPU
 load's time includes that prefill and one decode step: on an M5 Pro about
 0.5–1.2 s for Qwen2.5-0.5B int4, measured on a busy machine (2026-12-09).
 Prompts of 128 tokens or more select one more MatMulNBits kernel on Qualcomm

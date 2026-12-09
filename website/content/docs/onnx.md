@@ -174,14 +174,16 @@ requested backend is tried first, then gpu, then cpu; unset, the first is the
 backend the model's `genai_config.json` declares (its decoder's first
 execution provider), and a CPU export, which declares none, is tried on the
 GPU first; a backend the host cannot run is left out of an unset load with
-no notice (so Linux, Windows and iOS run it on the CPU, also with
+no notice (so Android, Linux, Windows and iOS run it on the CPU, also with
 `backendFallback: false`). Every attempt sets its own providers. The Linux, Windows and iOS builds have no GPU provider this package
 uses, and no build has an NPU one. A backend that fails, or has no provider
 here, falls back npu → gpu → cpu with a `[flutter_edge_ai] WARNING` line, also
 in release builds (a backend with no provider here is skipped, not a failed
 attempt); every GPU load first prefills a probe of at least 32 tokens through
 the model's chat template and runs one decode step, so a model the GPU cannot
-run falls back at load (a CPU load runs no probe); `OnnxEngine(backendFallback: false)` instead makes one
+run falls back at load (a CPU load is probed only when the config declares
+an accelerator; a `maxTokens` above the config's `context_length` and a model
+no turn could run on are refused at load, not fallen back from); `OnnxEngine(backendFallback: false)` instead makes one
 attempt and throws core's `BackendInitException`. `activeBackend` is the device
 ORT-GenAI reports for the loaded model (`OgaModelGetDeviceType`), never the
 request. Whether a model runs on WebGPU depends on the model: on an M5 Pro a

@@ -1021,6 +1021,33 @@ void main() {
         expect(copy.existsSync(), isFalse);
       });
 
+      test('uninstallModel of a name an installation holds, with another '
+          'model\'s 2.8 record kept behind it: the first call removes the '
+          'installation\'s file, and that model answers for the name; the '
+          'second removes it', () async {
+        await start();
+        await FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromNetwork('https://a.example/o.task').install(activate: false);
+        final v2File = File(await FlutterEdgeAi.getModelPath('o.task'));
+        final copy = await plant(
+          'o.task',
+          'https://b.example/o.task',
+          repo.ModelType.inference,
+        );
+        final legacy = SharedPreferencesModelRepository();
+
+        await FlutterEdgeAi.uninstallModel('o.task');
+        expect(v2File.existsSync(), isFalse);
+        expect(await legacy.loadModel('o.task'), isNotNull);
+        expect(copy.existsSync(), isTrue);
+        expect(await FlutterEdgeAi.getModelPath('o.task'), copy.path);
+
+        await FlutterEdgeAi.uninstallModel('o.task');
+        expect(await legacy.loadModel('o.task'), isNull);
+        expect(copy.existsSync(), isFalse);
+      });
+
       test('another role\'s 2.8 record beside a name it clears stays, with '
           'its copy, and answers for the name', () async {
         await start();

@@ -57,6 +57,23 @@ void main() {
       expect(loadProbeMessage(words, maxPromptTokens: 5), 'Hi');
     });
 
+    test('a window that cannot hold even a one-word turn through the '
+        'template fails the load, saying so', () {
+      // A template that adds 10 tokens to any message.
+      int templated(String message) =>
+          10 + message.split(' ').where((w) => w.isNotEmpty).length;
+      expect(
+        () => loadProbeMessage(templated, maxPromptTokens: 8),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('context window'), contains('11 tokens')),
+          ),
+        ),
+      );
+    });
+
     test('a tokenizer that never reaches 32 is a StateError, not a short '
         'probe', () {
       expect(() => loadProbeMessage((_) => 3), throwsStateError);

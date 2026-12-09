@@ -44,19 +44,32 @@ const _probeSentence =
 /// template applied, then encoded). It never grows past [maxPromptTokens]
 /// (the context window less the probe's two generated tokens): a turn there
 /// cannot be longer either, so the longest message that fits is kept, and a
-/// one-word `Hi` when not even one sentence fits. A tokenizer that stays
+/// one-word `Hi` when not even one sentence fits. A window that cannot hold
+/// even that is a [StateError]: no turn would fit it. A tokenizer that stays
 /// short after eight sentences is a [StateError]: a shorter probe would pass
 /// a model whose first turn crashes.
 String loadProbeMessage(
   int Function(String message) promptTokens, {
   int? maxPromptTokens,
 }) {
-  var fits = 'Hi';
+  String? fits;
   var tokens = 0;
   for (var sentences = 1; sentences <= 8; sentences++) {
     final message = (_probeSentence * sentences).trimRight();
     tokens = promptTokens(message);
-    if (maxPromptTokens != null && tokens > maxPromptTokens) return fits;
+    if (maxPromptTokens != null && tokens > maxPromptTokens) {
+      if (fits != null) return fits;
+      final shortest = promptTokens('Hi');
+      if (shortest > maxPromptTokens) {
+        throw StateError(
+          'the context window cannot hold even a one-word turn: through '
+          "this model's chat template it is $shortest tokens, and at most "
+          '$maxPromptTokens fit beside the reply. Load it with a larger '
+          'maxTokens.',
+        );
+      }
+      return 'Hi';
+    }
     if (tokens >= loadProbeMinPromptTokens) return message;
     fits = message;
   }

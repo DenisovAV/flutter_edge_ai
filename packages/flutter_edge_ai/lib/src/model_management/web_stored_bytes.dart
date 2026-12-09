@@ -197,6 +197,13 @@ Future<void> clearReplacedWebBytes(
   if (record == null) return;
   final recorded = _recordedLocationOf(record);
   if (recorded?.encode() == location) return;
+  // A 2.8 record under a name the new install streams into OPFS: the file
+  // there may be this very source's, which the download keeps, and
+  // [clearReplacedWebOpfsFile] tells by the record's source; its record
+  // stays for that.
+  if (recorded == null && location == WebOpfsLocation(filename).encode()) {
+    return;
+  }
 
   // What goes: a cache key, and the OPFS file to look for or delete.
   final String? cacheKey;
@@ -211,11 +218,7 @@ Future<void> clearReplacedWebBytes(
                   location
           ? key
           : null;
-      opfsName =
-          record.source is NetworkSource &&
-              WebOpfsLocation(filename).encode() != location
-          ? filename
-          : null;
+      opfsName = record.source is NetworkSource ? filename : null;
       opfsRecorded = false;
     case WebNoLocation():
       (cacheKey, opfsName, opfsRecorded) = (null, null, false);

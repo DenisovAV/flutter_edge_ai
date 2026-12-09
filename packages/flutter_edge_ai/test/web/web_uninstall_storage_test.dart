@@ -1145,6 +1145,24 @@ void main() {
       expect(((await recordOf(name))!.source as NetworkSource).url, newer);
     });
 
+    test('the same source again over a 2.8 record keeps the file, not '
+        'downloads it', () async {
+      final url = _url([152, 153, 154]);
+      final spec = InferenceModelSpec(
+        name: '${_mark}_same_28',
+        modelSource: ModelSource.network(url),
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      );
+      final manager = FlutterEdgeAiPlugin.instance.modelManager;
+      await manager.downloadModel(spec);
+      await _dropLocation(_nameOf(url));
+      await manager.downloadModel(spec);
+
+      expect(_fetchCount(url.toJS), 1);
+      expect(await _opfsBytes(_nameOf(url)), 3);
+    });
+
     test('the same source again keeps the file, not downloads it', () async {
       final url = _url([1, 2, 3]);
       final spec = InferenceModelSpec(

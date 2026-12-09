@@ -695,7 +695,7 @@ void main() {
     });
 
     test('reads another tab\'s records under the app\'s own preferences '
-        'prefix', () async {
+        'prefix, indexed or not', () async {
       SharedPreferences.resetStatic();
       SharedPreferences.setPrefix('app_$_mark.');
       addTearDown(() {
@@ -707,7 +707,8 @@ void main() {
       await _put(url);
       const id = '${_mark}_prefixed.litertlm';
       const prefix = 'app_$_mark.';
-      _tabSet('model_index', jsonEncode([id]), prefix: prefix);
+      // No record index: saveModel writes the record first, and an index
+      // can be lost.
       _tabSet(
         'model_$id',
         jsonEncode({

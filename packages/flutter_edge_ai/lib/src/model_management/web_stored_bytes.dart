@@ -247,19 +247,13 @@ Future<List<(String, Object?)>> _storedValues(String prefix) async {
     final keys = [
       for (var i = 0; i < storage.length; i++) ?storage.key(i)?.toDart,
     ];
-    // The plugin's prefix: `flutter.`, or one the app set
-    // (SharedPreferences.setPrefix), told by the record index's key.
-    final prefixes = {
-      'flutter.',
-      for (final key in keys)
-        if (key.endsWith(_recordIndex))
-          key.substring(0, key.length - _recordIndex.length),
-    };
+    // Under the plugin's prefix, `flutter.` or one the app set
+    // (SharedPreferences.setPrefix), which nothing stored names: any key
+    // holding [prefix] counts. One that is no record only keeps more.
     for (final key in keys) {
-      final storePrefix = prefixes
-          .where((p) => key.startsWith('$p$prefix'))
-          .firstOrNull;
-      if (storePrefix == null) continue;
+      final at = key.indexOf(prefix);
+      if (at < 0) continue;
+      final storePrefix = key.substring(0, at);
       final text = storage.getItem(key.toJS)?.toDart;
       Object? value;
       try {

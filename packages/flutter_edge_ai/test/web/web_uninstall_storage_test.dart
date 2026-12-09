@@ -1184,6 +1184,30 @@ void main() {
       expect(await _opfsBytes(_nameOf(url)), 2);
     });
 
+    test('an OPFS that cannot be read keeps a 2.8 cacheApi record and its '
+        'entry: the install fails first', () async {
+      final url = _url([157, 158]);
+      final spec = InferenceModelSpec(
+        name: '${_mark}_probe_fails_28',
+        modelSource: ModelSource.network(url),
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      );
+      await restart(WebStorageMode.cacheApi);
+      await FlutterEdgeAiPlugin.instance.modelManager.downloadModel(spec);
+      await _dropLocation(_nameOf(url));
+
+      await restart(WebStorageMode.streaming);
+      _failNextGetDirectory('InvalidStateError'.toJS);
+      await expectLater(
+        FlutterEdgeAiPlugin.instance.modelManager.downloadModel(spec),
+        throwsA(anything),
+      );
+
+      expect(await FlutterEdgeAi.isModelInstalled(_nameOf(url)), isTrue);
+      expect(await _cached(url), isTrue);
+    });
+
     test('the same source again keeps the file, not downloads it', () async {
       final url = _url([1, 2, 3]);
       final spec = InferenceModelSpec(

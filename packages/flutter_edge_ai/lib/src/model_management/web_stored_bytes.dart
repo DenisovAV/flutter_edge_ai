@@ -199,7 +199,7 @@ Future<void> clearReplacedWebBytes(
   if (recorded?.encode() == location) return;
   // A 2.8 record under a name the new install streams into OPFS, with an
   // OPFS file there: that file may be this very source's, which the
-  // download keeps (by the same check), and [clearReplacedWebOpfsFile]
+  // download keeps, and [clearReplacedWebOpfsFile]
   // tells by the record's source; its record stays for that. With no file
   // there, the record's bytes can only be its cache entry, searched for
   // below.
@@ -262,12 +262,24 @@ Future<void> clearReplacedWebBytes(
   }
 }
 
-/// Whether the page's OPFS has [name], as the streaming download asks
-/// before it keeps a file.
+/// Whether the root of the page's OPFS has the file [name]: false only
+/// when it answers NotFoundError (or the page has no OPFS); any other
+/// failure throws, so a lookup that cannot tell changes nothing.
 Future<bool> _opfsHoldsFile(String name) async {
-  final download = ServiceRegistry.instance.downloadService;
-  return download is WebDownloadService &&
-      (await download.opfsService?.isModelCached(name) ?? false);
+  final storage = _storage;
+  if (storage == null || !storage.has('getDirectory')) return false;
+  final opened = await _settle(storage.getDirectory());
+  if (opened.error case final error?) {
+    throw StateError('OPFS could not be opened to look for $name: $error');
+  }
+  final found = await _settle(
+    (opened.value! as _Directory).getFileHandle(name.toJS),
+  );
+  if (found.error case final error?) {
+    if (error.name == 'NotFoundError') return false;
+    throw StateError('OPFS could not be read for $name: $error');
+  }
+  return true;
 }
 
 /// Whether another installed record than [id] stores its bytes under
@@ -306,6 +318,7 @@ extension type _StorageManager._(JSObject _) implements JSObject {
 
 extension type _Directory._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> removeEntry(JSString name);
+  external JSPromise<JSAny?> getFileHandle(JSString name);
 }
 
 /// Deletes [name] from the root of the page's OPFS, where

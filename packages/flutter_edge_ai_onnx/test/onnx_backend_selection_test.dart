@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_runtime_notes.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_engine.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
@@ -678,6 +679,36 @@ void main() {
         expect(clients.created.single.loadedProviders, isNull);
         expect(model.activeBackend, PreferredBackend.gpu);
         expect(run.printed, isEmpty);
+      },
+    );
+
+    test(
+      'activationDataType has no effect: said once, release-visible',
+      () async {
+        OnnxEngine.debugPlatform = 'macos';
+        debugResetOnnxRuntimeNotes();
+        final clients = _Clients();
+        Future<Object?> load() =>
+            OnnxEngine(clientFactory: clients.call).createModel(
+              _spec(),
+              RuntimeConfig(
+                maxTokens: 1024,
+                modelPath: modelPath,
+                preferredBackend: PreferredBackend.cpu,
+                activationDataType: ActivationDataType.float16,
+              ),
+            );
+        final first = await _capture(load);
+        final second = await _capture(load);
+        expect(first.error, isNull);
+        expect(
+          first.printed.single,
+          allOf(
+            startsWith('[flutter_edge_ai] WARNING: [OnnxEngine] '),
+            contains('activationDataType (float16) has no effect'),
+          ),
+        );
+        expect(second.printed, isEmpty);
       },
     );
 

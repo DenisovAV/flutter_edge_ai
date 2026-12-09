@@ -223,23 +223,25 @@ this package does not use: CoreML runs none of the contrib operators an
 ORT-GenAI model is made of, and ORT-GenAI reports no device for it. No build
 has an NPU provider. A load on a backend that fails (or
 has no provider here) is tried on the next, through core's
-`initializeWithBackendFallback`: the skipped backends and each failed
-attempt are said in `[flutter_edge_ai] WARNING: [OnnxEngine] …` lines, also
+`initializeWithBackendFallback`: each skipped backend and each failed
+attempt is said in a `[flutter_edge_ai] WARNING: [OnnxEngine] …` line, also
 in release builds (a failed attempt with `backendFallback: false` too, before
-the exception; a backend with no provider here is then only in the
-exception).
-Every load first runs the model for one token, so a model a provider creates
+the exception). A backend with no provider here is skipped, not a failed
+attempt, as LiteRT-LM skips an accelerator it does not have; requested
+alone (`backendFallback: false`) it is the load's one failed attempt.
+Every load first runs the model for two tokens — the prefill, then one decode
+step over the KV cache it wrote — so a model a provider creates
 but cannot run at all (on WebGPU, an operator the GPU lacks, such as
 GatherBlockQuantized without shader-f16) fails at load and falls back,
 instead of failing every turn; a model that cannot run anywhere fails on
-every backend with its own error. Load time therefore includes the first
-prefill. A device that runs the model but computes wrong values is not
+every backend with its own error. Load time therefore includes a short
+prefill and one decode step. A device that runs the model but computes wrong values is not
 caught. A failed attempt's model is freed
 before the next loads, and a release that fails ends the fallback. When every backend fails, or with
 `OnnxEngine(backendFallback: false)` after its one attempt, the load throws
 core's `BackendInitException` (from `flutter_edge_ai.dart`) with ORT-GenAI's
-own reason; a backend with no provider here is one of its attempts, refused
-without loading anything. A Dart error that is no backend's failure is
+own reason; a backend with no provider here is in it only when it was the
+request alone, refused without loading anything. A Dart error that is no backend's failure is
 released and rethrown as it is.
 
 `activeBackend` is the device ORT-GenAI reports for the loaded model
@@ -252,7 +254,11 @@ model; ONNX Runtime may still place operators WebGPU lacks on the CPU.
 Clearing or replacing providers applies to the decoder's session: a
 multimodal or pipeline model whose other sessions name their own providers
 keeps those. A failed attempt's model is freed before the next attempt loads.
-On the web `backendFallback` is not applied: see below.
+On the web `backendFallback` applies to a requested backend: see below.
+
+`activationDataType` has no effect on ONNX models, natively or on the web: a
+model runs in the precision it was exported in. Setting it prints one
+`[flutter_edge_ai] WARNING` line per app run.
 
 Whether a model runs on WebGPU depends on the model. On an M5 Pro (macOS,
 WebGPU over Metal): Qwen2.5-0.5B-Instruct int4 runs on WebGPU both as a
@@ -264,7 +270,14 @@ on the GPU: that Qwen 0.5B decoded at 363–381 tok/s on the CPU and 296–348
 on WebGPU. Android's WebGPU path has not been measured on a phone yet.
 
 On web `activeBackend` is `null` until the first `openSession` loads the
-Transformers.js pipeline, then `gpu` (WebGPU) or `cpu` (WASM).
+Transformers.js pipeline, then `gpu` (WebGPU) or `cpu` (WASM). A requested
+backend follows the native rule there — `gpu` is WebGPU, `cpu` WebAssembly,
+`npu` is skipped (a browser has none); with the fallback npu → gpu → cpu,
+each move printed, and with `backendFallback: false` one attempt whose
+failure is a `BackendInitException`, thrown by that first `openSession`.
+With no backend requested a model tries WebGPU, then WebAssembly with a
+warning. The web arm runs no load probe: Transformers.js loads the model
+without generating.
 
 ### Model layout: a directory, not a file
 
@@ -376,8 +389,9 @@ downloads model bytes — and Transformers.js fetches and caches the repo
 itself the first time you run inference. Each call runs a stateless
 `pipeline()` and resends the full chat history (Transformers.js has no
 persistent session), formatted with the model's own `chat_template`.
-`PreferredBackend.cpu` pins WASM; anything else tries WebGPU first and falls
-back to WASM. Same constraints as native — text-only, no vision, no audio, no
+`PreferredBackend.cpu` is WASM and `gpu` WebGPU, with the fallback and
+`backendFallback` of the native arm; unset tries WebGPU first and falls back
+to WASM. Same constraints as native — text-only, no vision, no audio, no
 LoRA. `openSession` / `openChat` sessions each keep their own history on the
 one pipeline, and their turns run one at a time. An open session holds no KV
 cache, only its history, so `maxConcurrentSessions` is unlimited unless you

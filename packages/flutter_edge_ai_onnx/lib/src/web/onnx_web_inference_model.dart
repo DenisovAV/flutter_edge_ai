@@ -57,6 +57,7 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
     required this.modelType,
     this.fileType = ModelFileType.onnx,
     this.preferredBackend,
+    this.backendFallback = true,
     this.maxConcurrentSessions,
     required this.onClose,
   });
@@ -70,9 +71,16 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
   @override
   final int maxTokens;
 
-  /// The caller's requested backend. `PreferredBackend.cpu` pins WASM;
-  /// anything else (or null) tries WebGPU first, then falls back to WASM.
+  /// The caller's requested backend: `gpu` is WebGPU, `cpu` WebAssembly,
+  /// and `npu` has nothing to run on in a browser. Null tries WebGPU, then
+  /// WebAssembly with a warning.
   final PreferredBackend? preferredBackend;
+
+  /// With a [preferredBackend]: whether a backend that fails or is missing
+  /// moves on to the next (npu → gpu → cpu), each move printed, or is the
+  /// load's one failed attempt, a [BackendInitException] thrown when the
+  /// pipeline loads (the first session). The native arm's rule.
+  final bool backendFallback;
 
   PreferredBackend? _activeBackend;
   @override
@@ -176,23 +184,19 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
     await transformersReady.toDart;
 
     final sw = Stopwatch()..start();
+    final requested = preferredBackend;
     TransformersPipeline pipe;
     PreferredBackend backend;
-    if (preferredBackend == PreferredBackend.cpu) {
-      // Explicit CPU request — go straight to WASM, no WebGPU attempt.
-      pipe = await _loadPipeline(repoId, device: 'wasm');
-      backend = PreferredBackend.cpu;
-    } else {
+    if (requested == null) {
       try {
         pipe = await _loadPipeline(repoId, device: 'webgpu');
         backend = PreferredBackend.gpu;
       } catch (e) {
         // WebGPU unavailable, or its ONNX Runtime backend failed to
-        // initialize — retry on WASM (mirrors `OrtWebClient`'s
-        // `['webgpu', 'wasm']` fallback intent; Transformers.js has no
-        // built-in multi-backend try-list for `device`, so retry manually).
-        // Printed, not logged, so a release build says it too: the model
-        // runs on the CPU although the GPU was asked for or left to choose.
+        // initialize — retry on WASM (Transformers.js has no multi-backend
+        // try-list for `device`). Printed, not logged, so a release build
+        // says it too: the model runs on the CPU although the GPU was left
+        // to choose.
         // ignore: avoid_print
         print(
           '[flutter_edge_ai] WARNING: ONNX WebGPU failed to load $repoId '
@@ -202,6 +206,8 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
         pipe = await _loadPipeline(repoId, device: 'wasm');
         backend = PreferredBackend.cpu;
       }
+    } else {
+      (pipe, backend) = await _loadRequested(repoId, requested);
     }
     if (kDebugMode) {
       edgeAiLog(
@@ -219,6 +225,52 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
     _pipeline = pipe;
     _tokenizer = pipe.tokenizer;
     _activeBackend = backend;
+  }
+
+  /// Loads the pipeline on [requested] through core's fallback loop, as the
+  /// native arm does: the order npu → gpu → cpu from [requested] on (only
+  /// [requested] without [backendFallback]); npu, which a browser does not
+  /// have, is skipped with a notice while backends are left.
+  Future<(TransformersPipeline, PreferredBackend)> _loadRequested(
+    String repoId,
+    PreferredBackend requested,
+  ) async {
+    const order = [
+      PreferredBackend.npu,
+      PreferredBackend.gpu,
+      PreferredBackend.cpu,
+    ];
+    final from = order.sublist(order.indexOf(requested));
+    final (
+      :client,
+      :activeBackend,
+    ) = await initializeWithBackendFallback<_PipelineSlot>(
+      backends: backendFallback ? from : [requested],
+      logTag: '[OnnxEngine]',
+      createClient: _PipelineSlot.new,
+      initializeClient: (slot, backend) async {
+        slot.pipeline = await _loadPipeline(
+          repoId,
+          device: switch (backend) {
+            PreferredBackend.gpu => 'webgpu',
+            PreferredBackend.cpu => 'wasm',
+            PreferredBackend.npu => throw UnsupportedError(
+              'a browser has no NPU backend for ONNX models',
+            ),
+          },
+        );
+      },
+      // A failed load leaves no pipeline to release.
+      shutdownClient: (slot) {},
+      // A JS failure of `pipeline()` arrives in any shape.
+      isAttemptFailure: (_) => true,
+      skipAttempt: (backend, _) => backend == PreferredBackend.npu,
+      skipNotice: (backend, error, rest) =>
+          'npu was requested, but $error — trying '
+          '${rest.map((b) => b.name).join(' -> ')} instead. '
+          'InferenceModel.activeBackend names what actually ran.',
+    );
+    return (client.pipeline!, activeBackend);
   }
 
   Future<TransformersPipeline> _loadPipeline(
@@ -993,4 +1045,9 @@ class OnnxWebSession extends InferenceModelSession {
     _claimedInput.clear();
     onClose();
   }
+}
+
+/// The pipeline one backend attempt loaded, if it did.
+final class _PipelineSlot {
+  TransformersPipeline? pipeline;
 }

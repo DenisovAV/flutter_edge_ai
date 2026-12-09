@@ -11,6 +11,7 @@
 import 'package:flutter_edge_ai/engine.dart';
 
 import '../onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
+import '../onnx_runtime_notes.dart';
 import 'onnx_web_inference_model.dart';
 import 'transformers_web_resolver.dart';
 
@@ -27,12 +28,15 @@ import 'transformers_web_resolver.dart';
 class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   const OnnxEngine({this.backendFallback = true});
 
-  /// The native arm's `backendFallback`, here so one registration list
-  /// compiles everywhere. Not applied on web, even when false: a model there
-  /// is tried on WebGPU, then on WebAssembly with a release-visible warning
-  /// (an explicit `cpu` goes straight to WebAssembly), and
-  /// `InferenceModel.activeBackend` names which ran. No
-  /// `BackendInitException` is thrown on web.
+  /// As on the native arm, for a `preferredBackend` the app sets: `gpu` is
+  /// WebGPU, `cpu` WebAssembly, `npu` has nothing to run on in a browser.
+  /// With the fallback a backend that fails or is missing moves on to the
+  /// next (npu → gpu → cpu), each move printed; without it the request is
+  /// the one attempt, and its failure a `BackendInitException`. The model
+  /// loads with its first session, so that is where the exception is
+  /// thrown. With no `preferredBackend` a model is tried on WebGPU, then on
+  /// WebAssembly with a release-visible warning, whatever this says.
+  /// `InferenceModel.activeBackend` names which ran.
   final bool backendFallback;
 
   @override
@@ -58,11 +62,13 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     InferenceModelSpec spec,
     RuntimeConfig config,
   ) async {
+    noteOnnxActivationDataType(config.activationDataType);
     return OnnxWebInferenceModel(
       resolver: TransformersWebResolver.forActiveModel(),
       maxTokens: config.maxTokens,
       modelType: spec.modelType,
       preferredBackend: config.preferredBackend,
+      backendFallback: backendFallback,
       // No default cap, unlike native phones: an open session holds only its
       // history, not a KV cache.
       maxConcurrentSessions: config.maxConcurrentSessions,

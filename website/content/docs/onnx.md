@@ -168,7 +168,9 @@ ONNX Runtime's WebGPU provider on macOS arm64 (Metal) and Android arm64
 providers. The Linux, Windows and iOS builds have no GPU provider this package
 uses, and no build has an NPU one. A backend that fails, or has no provider
 here, falls back npu → gpu → cpu with a `[flutter_edge_ai] WARNING` line, also
-in release builds; `OnnxEngine(backendFallback: false)` instead makes one
+in release builds (a backend with no provider here is skipped, not a failed
+attempt); every load runs a prefill and one decode step first, so a model a
+provider cannot run falls back at load; `OnnxEngine(backendFallback: false)` instead makes one
 attempt and throws core's `BackendInitException`. `activeBackend` is the device
 ORT-GenAI reports for the loaded model (`OgaModelGetDeviceType`), never the
 request. Whether a model runs on WebGPU depends on the model: on an M5 Pro a
@@ -177,10 +179,14 @@ Qwen2.5-0.5B int4 export runs there, a gemma-3-270m int4 CPU export is refused
 Embeddings run on plain ORT with no provider appended, which is CPU, and the
 embedder reports `cpu`.
 
-`PreferredBackend.cpu` pins WASM on Web; anything else tries WebGPU first and
-falls back to WASM with a `[flutter_edge_ai] WARNING` line, also in release
-builds. `backendFallback` is not applied on Web, and no `BackendInitException`
-is thrown there.
+On Web `gpu` is WebGPU and `cpu` WASM; `npu` is skipped, as a browser has
+none. A requested backend falls back npu → gpu → cpu with a
+`[flutter_edge_ai] WARNING` line, also in release builds, or with
+`backendFallback: false` makes one attempt whose failure is a
+`BackendInitException`, thrown by the first `openSession` (the pipeline loads
+then). With no backend requested a model tries WebGPU, then WASM with a
+warning. `activationDataType` has no effect on ONNX models anywhere: a model
+runs in the precision it was exported in, and setting it prints one warning.
 
 ## Structured JSON output
 

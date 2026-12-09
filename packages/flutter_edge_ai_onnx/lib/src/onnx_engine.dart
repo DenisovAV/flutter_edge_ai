@@ -9,6 +9,7 @@ import 'ffi/gen_ai_client.dart';
 import 'onnx_execution_providers.dart';
 import 'onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
 import 'onnx_inference_model.dart';
+import 'onnx_runtime_notes.dart';
 
 /// ONNX Runtime GenAI on-device inference engine.
 ///
@@ -210,6 +211,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       );
     }
 
+    noteOnnxActivationDataType(config.activationDataType);
     final configTopK = _configTopK(configFile);
     final (:client, :activeBackend) = await _load(
       modelDir,

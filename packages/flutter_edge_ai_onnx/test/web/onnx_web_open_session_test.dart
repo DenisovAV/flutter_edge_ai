@@ -18,6 +18,7 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_runtime_notes.dart';
 import 'package:flutter_edge_ai_onnx/src/web/onnx_engine_web.dart';
 import 'package:flutter_edge_ai_onnx/src/web/onnx_web_inference_model.dart';
 import 'package:flutter_edge_ai_onnx/src/web/transformers_web_resolver.dart';
@@ -32,7 +33,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// test resolves it, as a real generation does a moment after the interrupt.
 const _fakeTransformers = r'''
 (() => {
-  const tf = { calls: [], gate: Promise.resolve(), pipelines: 0, failures: 0, disposes: 0 };
+  const tf = { calls: [], gate: Promise.resolve(), pipelines: 0, failures: 0, disposes: 0, devices: [] };
   class TextStreamer {
     constructor(tokenizer, options) { this.cb = options.callback_function; }
   }
@@ -70,8 +71,9 @@ const _fakeTransformers = r'''
     TextStreamer,
     InterruptableStoppingCriteria,
     env: {},
-    pipeline: async () => {
+    pipeline: async (task, repo, options) => {
       tf.pipelines++;
+      tf.devices.push(options.device);
       await tf.gate;
       if (tf.failures > 0) {
         tf.failures--;
@@ -129,13 +131,42 @@ OnnxWebInferenceModel _model({
   int? cap,
   ModelType modelType = ModelType.general,
   void Function()? onClose,
+  PreferredBackend? preferredBackend,
+  bool backendFallback = true,
 }) => OnnxWebInferenceModel(
   resolver: _Resolver(),
   maxTokens: 1024,
   modelType: modelType,
+  preferredBackend: preferredBackend,
+  backendFallback: backendFallback,
   maxConcurrentSessions: cap,
   onClose: onClose ?? () {},
 );
+
+List<String> get _devices => [
+  for (final d in (_tf['devices']! as JSArray<JSString>).toDart) d.toDart,
+];
+
+/// Runs [body], returning what it printed and its error.
+Future<({List<String> printed, Object? error})> _capture(
+  Future<Object?> Function() body,
+) async {
+  final printed = <String>[];
+  Object? error;
+  await runZoned(
+    () async {
+      try {
+        await body();
+      } catch (e) {
+        error = e;
+      }
+    },
+    zoneSpecification: ZoneSpecification(
+      print: (self, parent, zone, line) => printed.add(line),
+    ),
+  );
+  return (printed: printed, error: error);
+}
 
 // ignore: invalid_use_of_protected_member
 EngineTurn _turn(InferenceModelSession session) => session.startTurn();
@@ -1085,5 +1116,96 @@ void main() {
     await done;
     await chat.close();
     await model.close();
+  });
+
+  group('backend (#945)', () {
+    test('gpu with backendFallback: false is one WebGPU attempt: its '
+        'failure is a BackendInitException, no WebAssembly retry', () async {
+      _tf['failures'] = 1.toJS;
+      final model = _model(
+        preferredBackend: PreferredBackend.gpu,
+        backendFallback: false,
+      );
+      final run = await _capture(model.openSession);
+      final error = run.error! as BackendInitException;
+      expect(error.attempts.single.backend, PreferredBackend.gpu);
+      expect('${error.attempts.single.error}', contains('pipeline failed'));
+      expect(_devices, ['webgpu']);
+      await model.close();
+    });
+
+    test(
+      'gpu with the fallback: WebGPU, then WebAssembly with a warning',
+      () async {
+        _tf['failures'] = 1.toJS;
+        final model = _model(preferredBackend: PreferredBackend.gpu);
+        final run = await _capture(model.openSession);
+        expect(run.error, isNull);
+        expect(_devices, ['webgpu', 'wasm']);
+        expect(model.activeBackend, PreferredBackend.cpu);
+        expect(
+          run.printed.where((l) => l.contains('WARNING')).single,
+          allOf(
+            startsWith('[flutter_edge_ai] WARNING: [OnnxEngine] '),
+            contains('gpu backend failed'),
+          ),
+        );
+        await model.close();
+      },
+    );
+
+    test('npu with backendFallback: false is refused without a load', () async {
+      final model = _model(
+        preferredBackend: PreferredBackend.npu,
+        backendFallback: false,
+      );
+      final run = await _capture(model.openSession);
+      final error = run.error! as BackendInitException;
+      expect(error.attempts.single.backend, PreferredBackend.npu);
+      expect(error.attempts.single.error, isA<UnsupportedError>());
+      expect(_tf['pipelines'].dartify(), 0);
+      await model.close();
+    });
+
+    test('npu with the fallback says it was requested, then WebGPU', () async {
+      final model = _model(preferredBackend: PreferredBackend.npu);
+      final run = await _capture(model.openSession);
+      expect(run.error, isNull);
+      expect(_devices, ['webgpu']);
+      expect(model.activeBackend, PreferredBackend.gpu);
+      expect(
+        run.printed.where((l) => l.contains('WARNING')).single,
+        allOf(contains('npu was requested'), contains('trying gpu -> cpu')),
+      );
+      await model.close();
+    });
+
+    test(
+      'activationDataType has no effect on the web either: said once',
+      () async {
+        debugResetOnnxRuntimeNotes();
+        const engine = OnnxEngine();
+        Future<Object?> create() => engine.createModel(
+          InferenceModelSpec(
+            name: 'm',
+            modelSource: NetworkSource('https://huggingface.co/owner/repo'),
+            modelType: ModelType.general,
+            fileType: ModelFileType.onnx,
+          ),
+          const RuntimeConfig(
+            maxTokens: 1024,
+            modelPath: 'owner/repo',
+            activationDataType: ActivationDataType.float16,
+          ),
+        );
+        final first = await _capture(create);
+        final second = await _capture(create);
+        expect(
+          first.printed.single,
+          contains('activationDataType (float16) has no effect'),
+        );
+        expect(second.printed, isEmpty);
+      },
+    );
   });
 }

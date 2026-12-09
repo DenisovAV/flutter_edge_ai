@@ -931,10 +931,29 @@ void main() {
         await manager().ensureModelReadyFromSpec(replacing);
         expect(await manager().isModelInstalled(specO), isFalse);
 
-        await manager().ensureModelReadyFromSpec(specO);
+        // Installed again, not made active: the replacing model stays the
+        // active one, and calling ensure for it again changes nothing.
+        await FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromNetwork('https://a.example/o.task').install(activate: false);
         await manager().ensureModelReadyFromSpec(replacing);
         expect(await manager().isModelInstalled(specO), isTrue);
         expect(await manager().isModelInstalled(replacing), isTrue);
+      });
+
+      test('a model installed earlier but not active (its activation failed '
+          'after the publish) removes the others when made active', () async {
+        await start();
+        await FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromNetwork('https://a.example/m.task').install(activate: false);
+        await manager().ensureModelReadyFromSpec(specO);
+        final downloads = _Downloads.count;
+
+        await manager().ensureModelReadyFromSpec(replacing);
+
+        expect(_Downloads.count, downloads, reason: 'nothing transferred');
+        expect(await manager().isModelInstalled(specO), isFalse);
       });
 
       test('a failed install removes nothing', () async {

@@ -1212,10 +1212,12 @@ class MobileModelManager extends ModelFileManager
     // Seam rule B: a network or asset spec installs through install storage
     // v2 and replaces the installation of its slot once active, as the
     // builders do. The replace policy clears the type's other models after
-    // that, new first, and only when a file was transferred: as on the 2.8
-    // path, calling this again for an installed model changes nothing.
+    // that, new first, when a file was transferred or the spec was not
+    // active yet (an earlier call published it, and its activation failed):
+    // calling this again for the active model changes nothing.
     final v2 = ServiceRegistry.instance.v2Storage;
     if (v2 != null && await v2.draftFor(spec) != null) {
+      final wasActive = activeModelsOf(this).contains(spec);
       var transfers = false;
       final InstallationDraft? draft;
       try {
@@ -1239,7 +1241,8 @@ class MobileModelManager extends ModelFileManager
         );
       }
       await activateReplacing(this, spec, draft: draft);
-      if (transfers && spec.replacePolicy == ModelReplacePolicy.replace) {
+      if ((transfers || !wasActive) &&
+          spec.replacePolicy == ModelReplacePolicy.replace) {
         await _handleModelSwitching(spec);
       }
       return;

@@ -34,7 +34,12 @@ import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
 import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart'
     show V2Storage;
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show PinnedInstallation, providerThatLoaded, providerUnderPin;
+    show
+        PinnedInstallation,
+        claimingProviders,
+        providerThatLoaded,
+        providerUnderPin,
+        registeredProviders;
 
 /// Before any byte of a catalog install of [spec] (design 13.3, Q-probe):
 /// [StateError] when the provider of [variant]'s catalog is not registered,

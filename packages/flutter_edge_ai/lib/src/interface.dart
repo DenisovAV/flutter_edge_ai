@@ -887,8 +887,9 @@ abstract class InferenceModel {
   /// read, a backend the engine does not score on (LiteRT-LM: the NPU), a
   /// decision whose prompt cannot fit [maxTokens], and an
   /// engine that cannot tell how it scores. Each `choose` refuses an input
-  /// whose prompt does not fit [maxTokens] with [ArgumentError]: it is never
-  /// truncated.
+  /// whose prompt does not fit [maxTokens] with
+  /// `DeciderInputTooLongException` (its `maxInputTokens` and
+  /// `actualTokens`): it is never truncated.
   ///
   /// The decider borrows this model: when it is closed — core closes the
   /// active model when another one is requested — the decider is closed too

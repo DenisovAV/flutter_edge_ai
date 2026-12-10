@@ -75,9 +75,13 @@ abstract base class Decider {
   /// context, [among] or an input modality not in `capabilities` (checked
   /// here, for every decider), `DeciderSpaceMismatchException` when the
   /// embedder core now serves is in another embedding space,
-  /// `DeciderCancelledException`, the model's own failures unchanged
-  /// (`EmbedderClosedException`, `EmbeddingInputTooLongException` — an input
-  /// is never truncated — …), [StateError] after [close].
+  /// `DeciderCancelledException`, `DeciderInputTooLongException` (a
+  /// language-model or decision-model decider's input longer than its
+  /// window), `DeciderEngineException` (the engine failed), the model's own
+  /// failures unchanged (`EmbedderClosedException`,
+  /// `EmbeddingInputTooLongException` — an input is never truncated — …),
+  /// [StateError] after [close] or for an answer that names an option that
+  /// is not one of the request's candidates.
   @nonVirtual
   Future<DeciderAnswer> choose(
     DeciderInput input, {

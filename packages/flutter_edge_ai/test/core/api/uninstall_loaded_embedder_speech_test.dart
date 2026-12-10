@@ -60,6 +60,7 @@ import 'package:flutter_edge_ai/engine.dart'
         TtsModelTypeManifest;
 
 import '../../catalog/catalog_fixtures.dart' as fixtures;
+import 'package:path/path.dart' as p;
 
 // Clears FileSourceHandler's size floors: 1 MB for model files, 1 KB for
 // json and the like.
@@ -2444,6 +2445,46 @@ void main() {
       expect(listed.displayName, 'yolo');
     });
 
+    test('the files keep the names given, side by side, as formats that '
+        'name their siblings need', () async {
+      final installation = await FlutterEdgeAi.installCustomModel(name: 'net')
+          .fromNetwork('https://example.com/pr9/model.onnx')
+          .fromNetwork('https://example.com/pr9/model.onnx_data')
+          .install();
+
+      final model = installation.paths['model.onnx']!;
+      final data = installation.paths['model.onnx_data']!;
+      expect(p.basename(model), 'model.onnx');
+      expect(p.basename(data), 'model.onnx_data');
+      expect(p.dirname(model), p.dirname(data));
+    });
+
+    test('a file named with its record\'s prefix is refused, not stripped', () {
+      expect(
+        () => CustomModelFile(
+          source: ModelSource.network('https://example.com/pr9/x.bin'),
+          modelName: 'net',
+          name: 'custom.net/x.bin',
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('its records are its own: a custom "matcha" with config.json is not '
+        'a TTS voice\'s file', () async {
+      final picked = File('${documents.path}/picked/config.json')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_fixtureBytes);
+      await FlutterEdgeAi.installCustomModel(
+        name: 'matcha',
+      ).fromFile(picked.path).install();
+      addTearDown(() => FlutterEdgeAi.uninstallCustomModel('matcha'));
+
+      final records = ServiceRegistry.instance.modelRepository;
+      expect(await records.loadModel('matcha__config.json'), isNull);
+      expect(await records.loadModel('custom.matcha/config.json'), isNotNull);
+    });
+
     test('another size is refused and nothing is installed', () async {
       await expectLater(
         installYolo(size: _fixtureBytes.length + 1),
@@ -2497,7 +2538,7 @@ void main() {
         () => FlutterEdgeAi.installCustomModel(
           name: 'yolo',
         ).fromNetwork('https://example.com/pr9/v2/yolo.tflite').install(),
-        () => FlutterEdgeAi.uninstallModel('yolo__labels.txt'),
+        () => FlutterEdgeAi.uninstallModel('custom.yolo/labels.txt'),
       ]) {
         await expectLater(
           refused(),
@@ -2556,7 +2597,7 @@ void main() {
       });
       expect(
         await ServiceRegistry.instance.modelRepository.loadModel(
-          'det__labels.txt',
+          'custom.det/labels.txt',
         ),
         isA<repo.ModelInfo>().having(
           (r) => r.type,
@@ -2566,7 +2607,7 @@ void main() {
       );
       final lease = await installation.acquire();
       await expectLater(
-        FlutterEdgeAi.uninstallModel('det__labels.txt'),
+        FlutterEdgeAi.uninstallModel('custom.det/labels.txt'),
         throwsStateError,
       );
       lease.release();
@@ -2578,7 +2619,7 @@ void main() {
       ).fromNetwork('https://example.com/pr9/det.tflite').install();
       expect(
         await ServiceRegistry.instance.modelRepository.loadModel(
-          'det__labels.txt',
+          'custom.det/labels.txt',
         ),
         isNull,
       );

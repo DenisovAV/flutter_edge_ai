@@ -471,10 +471,9 @@ Future<bool> _isActive(
   );
 }
 
-/// The installed custom model [name] (design 12.2), or null: its
-/// installation's manifest, else the install records of its files, named
-/// `<name>__<file>` (`fromFile`, `fromBundled`, the web), as a TTS voice's
-/// files are found by their type's prefix.
+/// The installed custom model [name], or null: its installation's
+/// manifest, else the install records of its files, recorded under
+/// [customRecordPrefix] (`fromFile`, `fromBundled`, the web).
 Future<CustomModelSpec?> installedCustomSpec(String name) async {
   checkCustomModelName(name);
   final found = await _installations(FlutterEdgeAiPlugin.instance.modelManager);
@@ -484,7 +483,7 @@ Future<CustomModelSpec?> installedCustomSpec(String name) async {
       return specOfManifest(f.manifest!) as CustomModelSpec;
     }
   }
-  final prefix = '${name}__';
+  final prefix = customRecordPrefix(name);
   final files = [
     for (final f in found)
       if (f.role == ModelManagementType.custom &&

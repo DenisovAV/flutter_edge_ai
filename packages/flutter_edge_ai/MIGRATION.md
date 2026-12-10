@@ -20,9 +20,11 @@ lease.release();
 
 - **`ModelManagementType` gains `custom`.** An exhaustive `switch` over it
   needs an arm or a `default:`.
-- **A name** is a portable file name without `__`; each file is installed as
-  `<name>__<file>`. A second install of a name replaces the first once it is
-  installed.
+- **A name** is a portable file name without `__`. Its files keep the names
+  given, side by side in a directory of the model (an ONNX model's external
+  data, split GGUF shards and a tokenizer find their siblings); they are
+  recorded as `custom.<name>/<file>`, apart from every other role's. A
+  second install of a name replaces the first once it is installed.
 - **`expectedSize`** is checked on `fromNetwork` and `fromHuggingFace`, as
   for every role; `fromFile`, `fromBundled` and `fromAsset` take none: core
   never checks or deletes the app's own file.

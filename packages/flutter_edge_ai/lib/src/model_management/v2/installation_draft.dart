@@ -218,6 +218,8 @@ ModelSpec specOfManifest(InstallationManifest manifest) {
     unreadable('$e');
   } on UnsupportedError catch (e) {
     unreadable('$e');
+  } on FormatException catch (e) {
+    unreadable('$e');
   }
 }
 
@@ -360,7 +362,7 @@ ModelSpec _specOfManifest(
             CustomModelFile(
               source: sourceOf(f.path),
               modelName: name,
-              name: f.path,
+              name: customFileNameOf(f.path, name),
             ),
         ],
       );

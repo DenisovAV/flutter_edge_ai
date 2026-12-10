@@ -851,10 +851,10 @@ void main() {
           ),
         ),
       ]);
-      final install = await FlutterEdgeAi.installStt()
-          .fromHuggingFace('o/s')
-          .install();
-      expect(install.runtime?.language, 'de');
+      final builder = FlutterEdgeAi.installStt().fromHuggingFace('o/s');
+      expect((await builder.install()).runtime?.language, 'de');
+      // The same builder again (a retry) resolves again (codex on PR 13).
+      expect((await builder.install()).runtime?.language, 'de');
     });
 
     test('STT: a file named otherwise than its URL is refused before any '

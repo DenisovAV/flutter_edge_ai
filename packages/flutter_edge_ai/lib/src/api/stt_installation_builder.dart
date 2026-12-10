@@ -404,6 +404,9 @@ class SttInstallationBuilder {
     for (final note in r.notes) {
       edgeAiLog('ℹ️  Hugging Face ($repo): $note');
     }
+    // The setters above cleared it: a retry of this builder resolves again.
+    _hfRepo = repo;
+    _hfToken = token;
     return r.runtime;
   }
 

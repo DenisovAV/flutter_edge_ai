@@ -112,7 +112,8 @@ abstract interface class V2Storage {
 
   /// Whether an own built-in installation has the carrier [name]; throws
   /// [ModelStorageException] when a later release's has it, and says one
-  /// this release cannot read in release builds (it is kept). Asked before an
+  /// this release cannot read in release builds (it is kept).
+  /// A lane step: an install of the carrier queued before it is seen. Asked before an
   /// uninstall closes the model; [uninstallFileless] decides again in its
   /// lane step.
   Future<bool> checkFilelessUninstall(String name);

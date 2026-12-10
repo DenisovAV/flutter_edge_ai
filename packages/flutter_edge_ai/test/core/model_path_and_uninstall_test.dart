@@ -1457,6 +1457,28 @@ void main() {
         expect(await second, contains('Model not found: nano'));
       });
 
+      test('an uninstall queued behind an install of the carrier finds its '
+          'installation (codex P2: the check is a lane step)', () async {
+        await useMobile();
+        final held = Completer<void>();
+        final step = ServiceRegistry.instance.lifecycleLane.run(
+          () => held.future,
+        );
+        final install = installBuiltIn('nano', activate: false);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final uninstall = FlutterEdgeAi.uninstallModel(
+          'nano',
+        ).then((_) => 'ok', onError: (Object e) => '$e');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        held.complete();
+        await step;
+        await install;
+
+        expect(await uninstall, 'ok');
+        expect(await fileless(), isEmpty);
+      });
+
       test('it stays across a restart', () async {
         await useMobile();
         await installBuiltIn('nano');

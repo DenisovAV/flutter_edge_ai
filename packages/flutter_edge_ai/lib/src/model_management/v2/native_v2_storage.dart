@@ -436,7 +436,7 @@ final class NativeV2Storage implements V2Storage {
   });
 
   @override
-  Future<bool> checkFilelessUninstall(String name) async {
+  Future<bool> checkFilelessUninstall(String name) => _lane.runOrJoin(() async {
     var own = false;
     for (final stored in await ManifestStore(_store).readAll()) {
       switch (stored) {
@@ -460,7 +460,7 @@ final class NativeV2Storage implements V2Storage {
       }
     }
     return own;
-  }
+  });
 
   /// The carrier a stored value names when it reads as JSON
   /// ([filelessCarrierIn]), else null.

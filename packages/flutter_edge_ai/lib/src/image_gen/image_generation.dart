@@ -183,7 +183,10 @@ final class GeneratedImage {
   /// Where it was made.
   final PreferredBackend backend;
 
-  /// The image as a PNG file's bytes.
+  /// The image as a PNG file's bytes. Synchronous, and as long as the image
+  /// is large (a 1024 × 1024 RGB image is 3 MB of pixels): for a large one,
+  /// call it off the UI isolate (`Isolate.run(image.toPng)`). Natively it is
+  /// zlib-compressed; on the web its data is stored uncompressed.
   Uint8List toPng() => encodePng(
     width: width,
     height: height,

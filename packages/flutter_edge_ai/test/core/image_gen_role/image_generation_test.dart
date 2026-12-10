@@ -77,6 +77,23 @@ void main() {
       });
     }
 
+    test('every chunk carries its CRC-32', () {
+      final png = _image(5, 3, ImagePixelFormat.rgba8).toPng();
+      final data = ByteData.sublistView(png);
+      var at = 8;
+      final seen = <String>[];
+      while (at < png.length) {
+        final length = data.getUint32(at);
+        final typeAndData = png.sublist(at + 4, at + 8 + length);
+        seen.add(String.fromCharCodes(typeAndData.sublist(0, 4)));
+        expect(data.getUint32(at + 8 + length), _crc32(typeAndData));
+        at += 12 + length;
+      }
+      expect(seen, ['IHDR', 'IDAT', 'IEND']);
+      // IEND's CRC is a constant of the format.
+      expect(png.sublist(png.length - 4), [0xAE, 0x42, 0x60, 0x82]);
+    });
+
     test('the web\'s stored-block zlib stream inflates to its input', () {
       for (final length in [0, 1, 70000, 140001]) {
         final data = Uint8List.fromList([
@@ -480,4 +497,16 @@ final class _FakeGenerator extends ImageGenerator {
 
   void failNext(Object error) =>
       _pending.firstWhere((c) => !c.isCompleted).completeError(error);
+}
+
+/// CRC-32 as PNG defines it, bit by bit: independent of the encoder's table.
+int _crc32(List<int> bytes) {
+  var c = 0xFFFFFFFF;
+  for (final b in bytes) {
+    c ^= b;
+    for (var k = 0; k < 8; k++) {
+      c = (c & 1) != 0 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    }
+  }
+  return (c ^ 0xFFFFFFFF) & 0xFFFFFFFF;
 }

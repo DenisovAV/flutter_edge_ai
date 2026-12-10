@@ -46,11 +46,19 @@ void _chunk(BytesBuilder out, String type, Uint8List data) {
     ..add((ByteData(4)..setUint32(0, data.length)).buffer.asUint8List())
     ..add(typeBytes)
     ..add(data);
+  // Over the type and the data in place: no copy of a large IDAT.
   var crc = 0xFFFFFFFF;
-  for (final b in [...typeBytes, ...data]) {
-    crc = _crcTable[(crc ^ b) & 0xFF] ^ (crc >>> 8);
+  for (var i = 0; i < typeBytes.length; i++) {
+    crc = _crcTable[(crc ^ typeBytes[i]) & 0xFF] ^ (crc >>> 8);
   }
-  out.add((ByteData(4)..setUint32(0, crc ^ 0xFFFFFFFF)).buffer.asUint8List());
+  for (var i = 0; i < data.length; i++) {
+    crc = _crcTable[(crc ^ data[i]) & 0xFF] ^ (crc >>> 8);
+  }
+  out.add(
+    (ByteData(
+      4,
+    )..setUint32(0, (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF)).buffer.asUint8List(),
+  );
 }
 
 final List<int> _crcTable = List.generate(256, (n) {

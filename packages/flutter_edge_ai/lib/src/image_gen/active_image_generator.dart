@@ -28,6 +28,11 @@ import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 /// builds again.
 typedef ImageGeneratorCacheKey = ({
   String installationId,
+
+  /// Every file's name, source and role: a companion file installed again
+  /// from elsewhere is another generator, though the installation id of a
+  /// model installed by records follows its first file only.
+  String files,
   String provider,
   PreferredBackend? preferredBackend,
   ImageGenConfig defaults,
@@ -116,6 +121,10 @@ Future<ImageGenerator> obtainActiveImageGenerator(
   return (
     key: (
       installationId: installationId,
+      files: [
+        for (final f in active.files)
+          '${f.filename}|${f.source.encode()}|${f.role?.name}',
+      ].join('\n'),
       provider: provider.name,
       preferredBackend: preferredBackend,
       defaults: defaults,

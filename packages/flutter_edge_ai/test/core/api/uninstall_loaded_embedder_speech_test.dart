@@ -3108,6 +3108,38 @@ void main() {
         );
       });
 
+      test('the same checkpoint with a companion from elsewhere is another '
+          'generator', () async {
+        final provider = _FakeImageGeneratorProvider();
+
+        ImageGeneratorRegistry.instance.registerAll([provider]);
+
+        File pick(String dir, String name) =>
+            File('${documents.path}/$dir/$name')
+              ..createSync(recursive: true)
+              ..writeAsBytesSync(_fixtureBytes);
+
+        final model = pick('m', 'sd_turbo.gguf');
+
+        await FlutterEdgeAi.installImageGenerator()
+            .fromFile(model.path, role: checkpoint)
+            .fromFile(pick('a', 'taesd.gguf').path)
+            .install();
+
+        final first = await FlutterEdgeAi.getActiveImageGenerator();
+
+        await FlutterEdgeAi.installImageGenerator()
+            .fromFile(model.path, role: checkpoint)
+            .fromFile(pick('b', 'taesd.gguf').path)
+            .install();
+
+        final second = await FlutterEdgeAi.getActiveImageGenerator();
+
+        expect(second, isNot(same(first)));
+
+        expect(first.isClosed, isTrue);
+      });
+
       test('uninstallModel by file name closes the generator the cache still '
           'holds from it', () async {
         ImageGeneratorRegistry.instance.registerAll([

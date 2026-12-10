@@ -322,6 +322,8 @@ void main() {
         ),
       );
       expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+      // The engine's close is joined, not awaited: it ends right after.
+      await pumpEventQueue();
       expect((g.isClosed, g.closeModelCalls), (true, 1));
     });
 
@@ -352,6 +354,21 @@ void main() {
         expect((g.isClosed, g.closeModelCalls), (true, 1));
       },
     );
+
+    test('the app\'s cancel reaching an engine cancel that closes its '
+        'generator joins that close', () async {
+      final g = _FakeGenerator(spec)..closeOnCancel = true;
+      final task = g.generate(TextToImageRequest(prompt: 'one'));
+      task.result.ignore();
+      await pumpEventQueue();
+      final clock = Stopwatch()..start();
+
+      await task.cancel();
+      await pumpEventQueue();
+
+      expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+      expect((g.isClosed, g.closeModelCalls, g.cancelled), (true, 1, 1));
+    });
 
     test('a close stuck on a generation that does not stop fails the call '
         'after the limit, and ends when it does', () async {

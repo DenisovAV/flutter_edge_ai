@@ -60,7 +60,14 @@ abstract base class ImageGenerator {
   /// release builds; the close keeps running and ends when it does.
   @nonVirtual
   Future<void> close() {
-    final closing = _closeFromHere();
+    // From the engine's own code (any of its callbacks, which core runs in
+    // this generator's zone): the close starts or goes on, and is not
+    // awaited, which could wait on the very callback that asked.
+    if (_inEngine) {
+      _startClose();
+      return Future<void>.value();
+    }
+    final closing = _startClose();
     final limit = debugImageGenCloseLimit ?? ModelCloseGate.defaultLimit;
     return closing.timeout(
       limit,
@@ -107,33 +114,24 @@ abstract base class ImageGenerator {
   Future<void>? _closeFuture;
   var _closed = false;
   var _closing = false;
-  var _closeInsideRun = false;
 
-  /// The close, started or joined here. Called from inside the running
-  /// generation's own work (its run or its cancel, which run in its zone),
-  /// it never waits on that generation, which cannot end before it returns:
-  /// a close it starts skips waiting for it, and one already running (which
-  /// may be waiting for this very cancel) is joined without being awaited.
-  Future<void> _closeFromHere() {
-    final job = _running;
-    if (job != null && identical(Zone.current[_runKey], job)) {
-      if (_closeFuture != null) return Future<void>.value();
-      _closeInsideRun = true;
-    }
-    if (_closeFuture case final closing?) {
-      // From inside the close itself (an engine's closeModel that closes
-      // its generator): joined, never awaited.
-      return identical(Zone.current[_closingKey], this)
-          ? Future<void>.value()
-          : closing;
-    }
-    // Set before the close starts: what it runs synchronously (an engine's
-    // cancel) may call close again.
+  /// The close, started here or already running. Set before it starts:
+  /// what it runs synchronously may call close again, which then joins it.
+  Future<void> _startClose() {
+    if (_closeFuture case final closing?) return closing;
     final done = Completer<void>();
     _closeFuture = done.future;
-    done.complete(runZoned(zoneValues: {_closingKey: this}, _closeAll));
+    done.complete(_closeAll());
     return done.future;
   }
+
+  /// Whether this runs inside one of this generator's engine callbacks.
+  bool get _inEngine => identical(Zone.current[_engineKey], this);
+
+  /// Runs an engine callback in this generator's zone: a close it asks for
+  /// is joined, never awaited (one rule for every callback).
+  T _engine<T>(T Function() callback) =>
+      runZoned(callback, zoneValues: {_engineKey: this});
 
   Future<void> _closeAll() async {
     _closing = true;
@@ -141,21 +139,16 @@ abstract base class ImageGenerator {
       while (_queue.isNotEmpty) {
         _queue.removeFirst().fail(const ImageGenCancelledException());
       }
-      if (_running case final running? when !_closeInsideRun) {
+      if (_running case final running?) {
         try {
           // The task's own cancel, so the engine hears it once.
-          // In the generation's zone: an engine whose cancel closes the
-          // generator joins this close instead of waiting on itself.
-          await runZoned(
-            zoneValues: {_runKey: running},
-            () => running.cancel?.call() ?? Future<void>.value(),
-          );
+          await (running.cancel?.call() ?? Future<void>.value());
         } catch (e) {
           warnInRelease('Cancelling a generation of ${spec.name} failed: $e');
         }
         await running.ended.future;
       }
-      await closeModel();
+      await _engine(closeModel);
     } finally {
       _closed = true;
       final listeners = [..._listeners];
@@ -212,7 +205,7 @@ abstract base class ImageGenerator {
         final ImageGenerationTask task;
         StreamSubscription<ImageGenerationProgress>? forward;
         try {
-          task = runGeneration(effective);
+          task = _engine(() => runGeneration(effective));
           job.engineTask = task;
           forward = task.progress.listen((p) {
             if (!progress.isClosed) progress.add(p);
@@ -253,14 +246,20 @@ abstract base class ImageGenerator {
       // the engine.
       cancel: () {
         if (result.isCompleted) return Future<void>.value();
-        return job.cancelling ??= () async {
+        if (job.cancelling case final cancelling?) return cancelling;
+        // Set before it starts: the engine's cancel may close the generator,
+        // whose close cancels this task again, which then joins this one.
+        final done = Completer<void>();
+        job.cancelling = done.future;
+        done.complete(() async {
           if (_queue.remove(job)) {
             job.fail(const ImageGenCancelledException());
             return;
           }
-          await job.engineTask?.cancel();
+          await _engine(() => job.engineTask?.cancel() ?? Future<void>.value());
           await result.future.then((_) {}, onError: (_) {});
-        }();
+        }());
+        return done.future;
       },
     );
     job.cancel = task.cancel;
@@ -283,7 +282,7 @@ abstract base class ImageGenerator {
       _Job(
         run: () async {
           try {
-            await warmUpEngine();
+            await _engine(warmUpEngine);
             done.complete();
           } catch (e, st) {
             done.completeError(_asImageGenError(e), st);
@@ -312,7 +311,7 @@ abstract base class ImageGenerator {
     }
     final job = _queue.removeFirst();
     _running = job;
-    runZoned(zoneValues: {_runKey: job}, job.run).whenComplete(() {
+    job.run().whenComplete(() {
       _running = null;
       job.ended.complete();
       _next();
@@ -328,11 +327,9 @@ abstract base class ImageGenerator {
   };
 }
 
-/// Marks the zone a generator's close runs in with the generator.
-final _closingKey = Object();
-
-/// Marks the zone a generation runs in with its generator.
-final _runKey = Object();
+/// Marks the zone an engine callback of a generator runs in with the
+/// generator.
+final _engineKey = Object();
 
 /// A shorter limit for [ImageGenerator.close], for tests.
 @visibleForTesting
@@ -362,8 +359,13 @@ void setImageGeneratorDefaults(
 /// [ImageGenerator.close], without its caller's time limit. The cache's
 /// close gate bounds its own waiters and stays held until this ends, so no
 /// build and no removal of the files runs while the generator still does.
-Future<void> closeImageGenerator(ImageGenerator generator) =>
-    generator._closeFromHere();
+Future<void> closeImageGenerator(ImageGenerator generator) {
+  if (generator._inEngine) {
+    generator._startClose();
+    return Future<void>.value();
+  }
+  return generator._startClose();
+}
 
 /// Whether core or the app has started closing [generator]: its cache does
 /// not hand it out again.

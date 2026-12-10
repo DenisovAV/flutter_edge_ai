@@ -626,7 +626,7 @@ void main() {
     });
 
     test('a custom model on the web is installed by its records, served by a '
-        'lease, which holds it, and uninstalled (PR 9)', () async {
+        'lease, which holds it, and uninstalled', () async {
       await start(WebStorageMode.cacheApi);
       final model = _url([3, 1, 4], extension: 'tflite');
 

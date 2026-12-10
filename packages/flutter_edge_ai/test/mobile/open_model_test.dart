@@ -81,7 +81,7 @@ void main() {
     }
 
     test('$label: an opened model holds its files: their uninstall is '
-        'refused until it closes (B13, PR 9)', () async {
+        'refused until it closes (B13)', () async {
       final engine = _MultiEngine();
       final spec = await useShell(engine);
       final opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
@@ -198,7 +198,7 @@ void main() {
     });
 
     test('$label: an opened model\'s installation is not written again '
-        'under it (codex on PR 9)', () async {
+        'under it', () async {
       final engine = _MultiEngine();
       final spec = await useShell(engine);
       // Only the lease holds it: no active model reads it.
@@ -229,7 +229,7 @@ void main() {
     });
 
     test('$label: a lease taken while a reinstall transfers is held at its '
-        'publish (codex on PR 9)', () async {
+        'publish', () async {
       final engine = _MultiEngine();
       final spec = await useShell(engine);
       await FlutterEdgeAi.clearActiveInferenceIdentity();

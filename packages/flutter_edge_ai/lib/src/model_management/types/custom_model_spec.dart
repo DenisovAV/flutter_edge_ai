@@ -20,7 +20,7 @@ final class CustomModelFile extends ModelFile {
        name = name ?? _nameOf(source),
        _modelName = modelName {
     // A leaf name: one with a path in it would leave the model's directory
-    // (codex on PR 9).
+    //.
     FileNameUtils.validatePortableFileNameSegment(
       this.name,
       parameterName: 'name',

@@ -1998,7 +1998,7 @@ class FlutterEdgeAi {
       // model that reads it made active.
       final sharing = {modelId, ...await _sharingCopy(copy, except: modelId)};
       refuseRemovingActive(sharing, activeModelsOf(manager));
-      // A lease taken while the models closed (codex on PR 9).
+      // A lease taken while the models closed.
       ModelLeases.refuse(records: sharing, what: 'Uninstalling $modelId');
       _refuseInferenceSharingCopy(sharing, modelId, manager);
       final active = manager.activeInferenceModel;

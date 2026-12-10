@@ -791,7 +791,13 @@ void main() {
       await ServiceRegistry.initialize(downloadService: download);
       await expectLater(
         FlutterEdgeAi.installStt().fromHuggingFace('o/s').install(),
-        throwsStateError,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('modelFromNetwork'),
+          ),
+        ),
       );
       HuggingFaceResolverRegistry.instance.registerAll([
         _ScriptedResolver(
@@ -818,6 +824,62 @@ void main() {
             .ofType(SttModelType.moonshine)
             .fromHuggingFace('o/s')
             .install(),
+        throwsArgumentError,
+      );
+      expect(download.requestedUrls, isEmpty);
+    });
+
+    test('STT and TTS: the resolver\'s runtime defaults reach the result '
+        '(codex on PR 13)', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      const runtime = ModelRuntimeDefaults(language: 'de');
+      HuggingFaceResolverRegistry.instance.registerAll([
+        _ScriptedResolver(
+          type: ModelManagementType.stt,
+          forFileType: null,
+          result: ResolvedHfModel(
+            file: 'de.tflite',
+            url: '$base/de.tflite',
+            fileType: ModelFileType.binary,
+            family: SttModelType.whisper,
+            files: [
+              ResolvedHfFile(name: 'de.tflite', url: '$base/de.tflite'),
+              ResolvedHfFile(name: 'de.json', url: '$base/de.json'),
+            ],
+            tokenizerFile: 'de.json',
+            runtime: runtime,
+          ),
+        ),
+      ]);
+      final install = await FlutterEdgeAi.installStt()
+          .fromHuggingFace('o/s')
+          .install();
+      expect(install.runtime?.language, 'de');
+    });
+
+    test('STT: a file named otherwise than its URL is refused before any '
+        'download (codex on PR 13)', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      final r = stt();
+      HuggingFaceResolverRegistry.instance.registerAll([
+        _ScriptedResolver(
+          type: ModelManagementType.stt,
+          forFileType: null,
+          result: ResolvedHfModel(
+            file: 'mine.tflite',
+            url: r.url,
+            fileType: r.fileType,
+            family: r.family,
+            files: [
+              ResolvedHfFile(name: 'mine.tflite', url: r.url),
+              r.files![1],
+            ],
+            tokenizerFile: r.tokenizerFile,
+          ),
+        ),
+      ]);
+      await expectLater(
+        FlutterEdgeAi.installStt().fromHuggingFace('o/s').install(),
         throwsArgumentError,
       );
       expect(download.requestedUrls, isEmpty);

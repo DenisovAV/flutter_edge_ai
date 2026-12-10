@@ -31,9 +31,12 @@ final class LiteRtSpeechHuggingFaceResolver implements HuggingFaceResolver {
   @override
   int get priority => 0;
 
-  /// Speech models are asked for with no file type.
+  /// A repo of its catalog, asked for with no file type (as speech models
+  /// are): another resolver of the role may claim any other repo (codex on
+  /// PR 13).
   @override
-  bool canResolve(String repo, {ModelFileType? fileType}) => fileType == null;
+  bool canResolve(String repo, {ModelFileType? fileType}) =>
+      fileType == null && _variants.any((v) => _repoOf(v) == repo);
 
   List<CatalogVariant> get _variants => [
     for (final model

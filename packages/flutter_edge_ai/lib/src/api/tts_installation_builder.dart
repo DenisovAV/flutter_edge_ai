@@ -1,3 +1,4 @@
+import 'package:flutter_edge_ai/src/registry/hugging_face_resolver_registry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
@@ -251,7 +252,19 @@ class TtsInstallationBuilder {
 
     // A Hugging Face repo resolves to its type and files first.
     List<({String installFilename, String url, int? sizeBytes})>? resolved;
+    ModelRuntimeDefaults? runtime;
     if (_hfRepo case final repo?) {
+      if (HuggingFaceResolverRegistry.instance.findFor(
+            repo,
+            type: ModelManagementType.tts,
+          ) ==
+          null) {
+        throw StateError(
+          'No text-to-speech Hugging Face resolver knows "$repo" (a speech '
+          'backend resolves its catalog\'s repos): install it with '
+          'fromNetwork(baseUrl).ofType(…).',
+        );
+      }
       final r = await FlutterEdgeAi.resolveHuggingFace(
         repo,
         type: ModelManagementType.tts,
@@ -296,6 +309,7 @@ class TtsInstallationBuilder {
       for (final note in r.notes) {
         edgeAiLog('ℹ️  Hugging Face ($repo): $note');
       }
+      runtime = r.runtime;
     }
     final base = _base;
     if (base == null && resolved == null) {
@@ -488,7 +502,7 @@ class TtsInstallationBuilder {
     );
 
     return withInstallationId(
-      TtsInstallation(spec: spec),
+      TtsInstallation(spec: spec, runtime: runtime),
       spec,
       draft: v2Draft,
     );

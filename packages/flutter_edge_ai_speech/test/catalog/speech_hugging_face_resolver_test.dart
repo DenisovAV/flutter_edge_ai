@@ -20,12 +20,12 @@ void main() {
     );
   });
 
-  test('it claims a speech request (no file type) only', () {
-    expect(stt.canResolve('any/repo'), isTrue);
-    expect(
-      stt.canResolve('any/repo', fileType: ModelFileType.litertlm),
-      isFalse,
-    );
+  test('it claims its catalog\'s repos, asked with no file type, only '
+      '(codex on PR 13)', () {
+    final repo = LiteRtSpeechModels.moonshineTiny.variants.first.model.repo;
+    expect(stt.canResolve(repo), isTrue);
+    expect(stt.canResolve('any/repo'), isFalse);
+    expect(stt.canResolve(repo, fileType: ModelFileType.litertlm), isFalse);
   });
 
   test('an STT repo resolves to its first catalog variant that runs here, '

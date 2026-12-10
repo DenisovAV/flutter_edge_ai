@@ -1,3 +1,4 @@
+import 'package:flutter_edge_ai/src/registry/hugging_face_resolver_registry.dart';
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
@@ -318,10 +319,22 @@ class SttInstallationBuilder {
   /// `FlutterEdgeAi.activateStt` takes later. An install with [activate]
   /// false that would replace a file the active speech recognizer reads
   /// throws a [StateError].
-  /// Sets the sources, sizes and type the resolver of [repo] names.
-  Future<void> _resolve(String repo) async {
+  /// Sets the sources, sizes and type the resolver of [repo] names, and
+  /// returns its runtime defaults.
+  Future<ModelRuntimeDefaults> _resolve(String repo) async {
     final token = _hfToken;
     final asked = _sttModelType;
+    if (HuggingFaceResolverRegistry.instance.findFor(
+          repo,
+          type: ModelManagementType.stt,
+        ) ==
+        null) {
+      throw StateError(
+        'No speech-to-text Hugging Face resolver knows "$repo" (a speech '
+        'backend resolves its catalog\'s repos): install it with '
+        'modelFromNetwork(…).tokenizerFromNetwork(…).ofType(…).',
+      );
+    }
     final r = await FlutterEdgeAi.resolveHuggingFace(
       repo,
       type: ModelManagementType.stt,
@@ -366,6 +379,21 @@ class SttInstallationBuilder {
         ));
     final model = fileNamed(r.file);
     final tokenizer = fileNamed(tokenizerName);
+    // Core keeps an STT file under its URL's file name: one the resolver
+    // names otherwise is refused, as a catalog variant's is.
+    for (final f in [model, tokenizer]) {
+      final urlName = SttModelFile.fromSource(
+        ModelSource.network(f.url),
+      ).filename;
+      if (f.name != urlName) {
+        throw ArgumentError.value(
+          repo,
+          'repo',
+          'its resolver installs "${f.name}" from a URL named "$urlName"; an '
+              'STT file is installed under its URL\'s file name',
+        );
+      }
+    }
     modelFromNetwork(model.url, token: token, expectedSize: model.sizeBytes);
     tokenizerFromNetwork(
       tokenizer.url,
@@ -376,12 +404,16 @@ class SttInstallationBuilder {
     for (final note in r.notes) {
       edgeAiLog('ℹ️  Hugging Face ($repo): $note');
     }
+    return r.runtime;
   }
 
   Future<SttInstallation> install({bool activate = true}) async {
     // Check cancellation before starting
     _cancelToken?.throwIfCancelled();
-    if (_hfRepo case final repo?) await _resolve(repo);
+    final ModelRuntimeDefaults? runtime = switch (_hfRepo) {
+      final repo? => await _resolve(repo),
+      null => null,
+    };
     if (_catalogVariant case final variant?) {
       checkCatalogVariant(variant);
       // Core keeps STT files under their URL's file names.
@@ -535,7 +567,7 @@ class SttInstallationBuilder {
     );
 
     return withInstallationId(
-      SttInstallation(spec: spec),
+      SttInstallation(spec: spec, runtime: runtime),
       spec,
       draft: v2Draft,
     );

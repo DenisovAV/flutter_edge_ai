@@ -26,7 +26,8 @@ final answer = await decider.choose(DeciderInput(EmbeddingInput.text(text)));
   (`DeciderUnsupportedException`).
 - **`sha256` and `expectedSize`** are checked once the file is installed,
   before the model becomes active: a file that differs is deleted, and the
-  install throws `ModelValidationException`.
+  install throws `ModelValidationException`. On the web neither is checked,
+  as for every role's expectations: the browser keeps the file.
 - **Closing the model closes its deciders.** So do replacing it and
   uninstalling it (`uninstallDecisionModel`). A `choose` still running then
   fails with `DeciderCancelledException`; a later one throws `StateError`.

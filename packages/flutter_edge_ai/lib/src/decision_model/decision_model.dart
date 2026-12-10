@@ -3,6 +3,7 @@
 // engine's narrow DecisionSession.
 
 import 'package:flutter/foundation.dart' show VoidCallback;
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:flutter_edge_ai/src/decision/decider.dart';
 import 'package:flutter_edge_ai/src/decision/decider_exceptions.dart';
 import 'package:flutter_edge_ai/src/decision/decider_option.dart';
@@ -187,8 +188,9 @@ abstract base class DecisionModel {
     } on ArgumentError {
       rethrow;
     } on Exception catch (e) {
+      await closeDecisionModel(this);
       throw DeciderEngineException(
-        '${spec.name} could not open a decision session: $e',
+        '${spec.name} could not open a decision session, and was closed: $e',
         cause: e,
       );
     }
@@ -250,8 +252,11 @@ final class _SessionDecider extends Decider {
       rethrow;
     } on Exception catch (e) {
       if (isClosed) throw const DeciderCancelledException();
+      // A failed engine is not served again: the model is closed, and the
+      // next getActiveDecisionModel builds it anew.
+      await closeDecisionModel(_model);
       throw DeciderEngineException(
-        '${_model.spec.name} failed while deciding: $e',
+        '${_model.spec.name} failed while deciding, and was closed: $e',
         cause: e,
       );
     }
@@ -268,10 +273,37 @@ final class _SessionDecider extends Decider {
     await _session.close();
   }
 
+  /// For a model closed by its engine or the app: the session's close is
+  /// not awaited here (a close listener is synchronous), and its failure is
+  /// said, never thrown.
   void _closeForModel() {
     if (_closed) return;
     _closed = true;
     _model._deciders.remove(this);
-    _session.close();
+    _session.close().catchError(
+      (Object e) => warnInRelease(
+        'A decision session of ${_model.spec.name} did not '
+        'close: $e',
+      ),
+    );
   }
+}
+
+/// Closes [model] as core does (a replacement, an uninstall, an engine
+/// failure): its deciders' sessions first, each awaited, then the model, so
+/// nothing of it still reads its files when this ends. A session that fails
+/// to close is said in release builds; the model is closed anyway.
+Future<void> closeDecisionModel(DecisionModel model) async {
+  for (final decider in [...model._deciders]) {
+    decider._closed = true;
+    model._deciders.remove(decider);
+    try {
+      await decider._session.close();
+    } on Exception catch (e) {
+      warnInRelease(
+        'A decision session of ${model.spec.name} did not close: $e',
+      );
+    }
+  }
+  await model.close();
 }

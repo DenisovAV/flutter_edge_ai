@@ -2128,8 +2128,13 @@ void main() {
         options: [DeciderOption('billing'), DeciderOption('support')],
       );
 
+      // A session whose close takes a while: the uninstall waits for it
+      // before the files go (codex on PR 10).
+      final session = (model as _FakeDecisionModel).sessions.single;
+
       await FlutterEdgeAi.uninstallDecisionModel();
 
+      expect(session.closed, isTrue);
       expect(model.isClosed, isTrue);
       expect(decider.isClosed, isTrue);
       expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
@@ -2163,18 +2168,27 @@ void main() {
 
     test('the active model is restored at the next start', () async {
       DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
-      await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+      await FlutterEdgeAi.installDecisionModel()
+          .fromNetwork(url, sha256: fixtureSha)
+          .install();
 
       _resetRegistries();
       await ServiceRegistry.initialize(
         downloadService: _FixtureDownloadService(_fixtureBytes),
       );
-      DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+      final provider = _FakeDecisionProvider();
+      DecisionModelRegistry.instance.registerAll([provider]);
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
       await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
 
       expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'laya_s256');
       expect(await FlutterEdgeAi.getActiveDecisionModel(), isNotNull);
+      // The hash the install checked is the provider's after a restart too
+      // (codex on PR 10).
+      expect(
+        provider.built.single.files.sha256Of('laya_s256.task'),
+        fixtureSha,
+      );
     });
 
     test('fromFile reads the app\'s file in place, by its install record, as '
@@ -4075,12 +4089,20 @@ final class _FakeDecisionModel extends DecisionModel {
     }
   }
 
+  final sessions = <_SlowSession>[];
+
   @override
-  Future<DecisionSession> openSession(DecisionSessionRequest request) async =>
-      _NoSession();
+  Future<DecisionSession> openSession(DecisionSessionRequest request) async {
+    final session = _SlowSession();
+    sessions.add(session);
+    return session;
+  }
 }
 
-final class _NoSession implements DecisionSession {
+/// A session whose close ends a moment later.
+final class _SlowSession implements DecisionSession {
+  var closed = false;
+
   @override
   Future<DeciderAnswer> answer(
     DeciderRequest request, {
@@ -4088,5 +4110,8 @@ final class _NoSession implements DecisionSession {
   }) => throw UnimplementedError();
 
   @override
-  Future<void> close() async {}
+  Future<void> close() async {
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    closed = true;
+  }
 }

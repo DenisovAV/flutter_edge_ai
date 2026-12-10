@@ -65,8 +65,14 @@ final class DecisionModelSpec extends ModelSpec {
   }) : _name = name,
        _files = List.unmodifiable(files),
        _replacePolicy = replacePolicy {
-    if (_files.isEmpty) {
-      throw ArgumentError.value(files, 'files', 'names no file');
+    // One file today (design 12.1): the identity, the active model and its
+    // load read one.
+    if (_files.length != 1) {
+      throw ArgumentError.value(
+        files.length,
+        'files',
+        'a decision model is one file in this release',
+      );
     }
   }
 

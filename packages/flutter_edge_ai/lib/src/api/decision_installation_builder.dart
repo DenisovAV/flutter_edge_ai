@@ -41,7 +41,8 @@ final class DecisionInstallationBuilder {
   /// are checked once it is installed, before the model becomes active: a
   /// file that differs is deleted and [install] throws
   /// [ModelValidationException]. A malformed value throws [ArgumentError]
-  /// here. [foreground] is `installModel().fromNetwork`'s.
+  /// here. On the web neither is checked, as for every role: the browser
+  /// keeps the file. [foreground] is `installModel().fromNetwork`'s.
   DecisionInstallationBuilder fromNetwork(
     String url, {
     String? token,

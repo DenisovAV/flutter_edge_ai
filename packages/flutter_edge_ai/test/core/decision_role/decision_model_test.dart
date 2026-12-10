@@ -83,6 +83,16 @@ void main() {
     );
   });
 
+  test('a spec names exactly one file (codex on PR 10)', () {
+    final file = DecisionModelFile(
+      source: ModelSource.network('https://example.com/a.task'),
+    );
+    expect(
+      () => DecisionModelSpec(name: 'two', files: [file, file]),
+      throwsArgumentError,
+    );
+  });
+
   group('the decider over a session', () {
     test(
       'answers through the session, with its options and question type',
@@ -157,14 +167,26 @@ void main() {
           isA<DeciderEngineException>().having((e) => e.cause, 'cause', cause),
         ),
       );
-      session.failure = const DeciderInputTooLongException(
+      // Its contract: the model is closed; get it again (codex on PR 10).
+      expect(model.isClosed, isTrue);
+      final fresh = _FakeModel(spec);
+      final next = await fresh.createDecider(
+        question: 'Who?',
+        options: options,
+      );
+      fresh.sessions.single.failure = const DeciderInputTooLongException(
         'too long',
         maxInputTokens: 256,
         actualTokens: 300,
       );
       await expectLater(
-        decider.choose(DeciderInput(EmbeddingInput.text('x'))),
+        next.choose(DeciderInput(EmbeddingInput.text('x'))),
         throwsA(isA<DeciderInputTooLongException>()),
+      );
+      expect(
+        fresh.isClosed,
+        isFalse,
+        reason: 'K7 is the request\'s, not the engine\'s',
       );
     });
   });

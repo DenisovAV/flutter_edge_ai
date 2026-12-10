@@ -3,6 +3,8 @@
 
 import 'dart:typed_data';
 
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart'
+    show OwnManifest;
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfInstalled;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart';
@@ -34,7 +36,7 @@ typedef DecisionCacheKey = ({
 /// A shell's decision model cache.
 SlotModelCache<DecisionModel, DecisionCacheKey> newDecisionModelCache() =>
     SlotModelCache(
-      close: (model) => model.close(),
+      close: closeDecisionModel,
       addCloseListener: (model, listener) => model.addCloseListener(listener),
     );
 
@@ -94,10 +96,23 @@ Future<DecisionModel> obtainActiveDecisionModel(
       await ServiceRegistry.maybeInstance?.v2Storage?.installationOf(active) ??
       installationIdOfInstalled(active);
   final file = active.files.single;
+  // The hash the install checked, recorded with the installation: a spec
+  // restored at a start does not carry it.
+  var sha256 = file.sha256;
+  if (sha256 == null) {
+    final stored = await ServiceRegistry.maybeInstance?.v2Storage
+        ?.storedManifest(installationId);
+    if (stored case OwnManifest(:final manifest)) {
+      sha256 = manifest.files
+          .where((f) => f.path == file.filename)
+          .firstOrNull
+          ?.sha256;
+    }
+  }
   final files = InstallationFiles(
     installationId: installationId,
     paths: {file.filename: modelPath},
-    sha256: {file.filename: file.sha256},
+    sha256: {file.filename: sha256},
     read: read,
   );
   return (

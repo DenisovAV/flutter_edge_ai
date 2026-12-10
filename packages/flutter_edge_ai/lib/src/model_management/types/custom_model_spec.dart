@@ -5,13 +5,12 @@ part of '../model_specs.dart';
 /// files of a name are found by that prefix wherever they are recorded.
 final class CustomModelFile extends ModelFile {
   /// [name] defaults to the source's file name (a name already carrying
-  /// [modelName]'s prefix is taken as the plain one). [sha256] (lowercase
-  /// hex) and [expectedSize] are checked by the install when given.
+  /// [modelName]'s prefix is taken as the plain one). [expectedSize] is
+  /// checked by the install when given.
   CustomModelFile({
     required ModelSource source,
     required String modelName,
     String? name,
-    this.sha256,
     this.expectedSize,
   }) : _source = source,
        name = _plainName(
@@ -38,9 +37,6 @@ final class CustomModelFile extends ModelFile {
   /// The file's own name, as the app gave it.
   final String name;
 
-  /// The SHA-256 the file must have (lowercase hex), or null.
-  final String? sha256;
-
   /// The size the file must have, in bytes, or null.
   final int? expectedSize;
 
@@ -59,7 +55,7 @@ final class CustomModelFile extends ModelFile {
   bool get isRequired => true;
 
   /// Any non-empty file: a custom model's files are the app's to judge
-  /// ([expectedSize] and [sha256] check them exactly).
+  /// ([expectedSize] checks them exactly).
   @override
   int? get minimumSizeBytes => 1;
 
@@ -69,12 +65,10 @@ final class CustomModelFile extends ModelFile {
       other._source == _source &&
       other._modelName == _modelName &&
       other.name == name &&
-      other.sha256 == sha256 &&
       other.expectedSize == expectedSize;
 
   @override
-  int get hashCode =>
-      Object.hash(_source, _modelName, name, sha256, expectedSize);
+  int get hashCode => Object.hash(_source, _modelName, name, expectedSize);
 }
 
 /// A custom model (design 12.2): files core installs and keeps for the app,

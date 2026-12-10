@@ -30,10 +30,6 @@ Future<ModelLease> acquireLeaseOf(ModelSpec spec, {required String holder}) =>
         InstallationFiles(
           installationId: v2 ?? installationIdOfInstalled(spec),
           paths: paths,
-          sha256: {
-            for (final file in spec.files)
-              file.prefsKey: file is CustomModelFile ? file.sha256 : null,
-          },
           read: readLocation,
         ),
         displayName: spec.name,

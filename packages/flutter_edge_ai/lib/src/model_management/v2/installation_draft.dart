@@ -361,7 +361,6 @@ ModelSpec _specOfManifest(
               source: sourceOf(f.path),
               modelName: name,
               name: f.path,
-              sha256: f.sha256,
             ),
         ],
       );

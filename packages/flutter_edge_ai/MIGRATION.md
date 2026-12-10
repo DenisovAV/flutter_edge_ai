@@ -8,7 +8,7 @@ vocabulary). It is keyed by its name:
 
 ```dart
 final installation = await FlutterEdgeAi.installCustomModel(name: 'yolo')
-    .fromNetwork(modelUrl, sha256: '…', expectedSize: 123)
+    .fromNetwork(modelUrl, expectedSize: 123)
     .fromNetwork(labelsUrl)
     .install();
 final lease = await installation.acquire(holder: 'detector');

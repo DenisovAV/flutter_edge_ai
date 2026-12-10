@@ -2412,26 +2412,21 @@ void main() {
   group('the custom role and leases (PR 9, design 12.2, 14.4, 6.5)', () {
     const modelUrl = 'https://example.com/pr9/yolo.tflite';
     const labelsUrl = 'https://example.com/pr9/labels.txt';
-    final fixtureSha = sha256.convert(_fixtureBytes).toString();
 
     setUp(() {
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
       addTearDown(ModelLeases.reset);
     });
 
-    Future<CustomInstallation> installYolo({String? sha}) =>
+    Future<CustomInstallation> installYolo({int? size}) =>
         FlutterEdgeAi.installCustomModel(name: 'yolo')
-            .fromNetwork(
-              modelUrl,
-              sha256: sha,
-              expectedSize: _fixtureBytes.length,
-            )
+            .fromNetwork(modelUrl, expectedSize: size ?? _fixtureBytes.length)
             .fromNetwork(labelsUrl)
             .install();
 
     test('an install of two files is found by its name, its files by '
         'theirs', () async {
-      final installation = await installYolo(sha: fixtureSha);
+      final installation = await installYolo();
 
       expect(installation.modelId, 'yolo');
       expect(installation.paths.keys, ['yolo.tflite', 'labels.txt']);
@@ -2449,9 +2444,9 @@ void main() {
       expect(listed.displayName, 'yolo');
     });
 
-    test('another hash is refused and nothing is installed', () async {
+    test('another size is refused and nothing is installed', () async {
       await expectLater(
-        installYolo(sha: 'ab' * 32),
+        installYolo(size: _fixtureBytes.length + 1),
         throwsA(isA<ModelValidationException>()),
       );
       await expectLater(

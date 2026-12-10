@@ -23,7 +23,7 @@ import 'package:meta/meta.dart' show experimental;
 ///
 /// ```dart
 /// final installation = await FlutterEdgeAi.installCustomModel(name: 'yolo')
-///     .fromNetwork(modelUrl, sha256: '…')
+///     .fromNetwork(modelUrl, expectedSize: 123)
 ///     .fromNetwork(labelsUrl)
 ///     .install();
 /// final lease = await installation.acquire(holder: 'detector');
@@ -48,34 +48,31 @@ final class CustomInstallationBuilder {
   CancelToken? _cancelToken;
 
   /// Adds the file at [url], named [filename] (default: the URL's file
-  /// name). [sha256] (64 hex digits) and [expectedSize] (bytes) are checked
-  /// once it is installed: a file that differs is deleted and [install]
-  /// throws [ModelValidationException]. A malformed value, or a file name
-  /// already added, throws [ArgumentError] here. On the web neither is
-  /// checked, as for every role: the browser keeps the file. [foreground]
-  /// is `installModel().fromNetwork`'s.
+  /// name). [expectedSize] (bytes) is checked once it is installed: a file
+  /// of another size is deleted and [install] throws
+  /// [ModelValidationException]. A negative size, or a file name already
+  /// added, throws [ArgumentError] here. On the web it is not checked, as
+  /// for every role: the browser keeps the file. [foreground] is
+  /// `installModel().fromNetwork`'s.
   CustomInstallationBuilder fromNetwork(
     String url, {
     String? filename,
     String? token,
     bool? foreground,
-    String? sha256,
     int? expectedSize,
   }) => _add(
     ModelSource.network(url, authToken: token, foreground: foreground),
     filename: filename,
-    sha256: sha256,
     expectedSize: expectedSize,
   );
 
   /// Adds each of [files] of the Hugging Face repo [repo] at [revision], as
-  /// [fromNetwork]; [sha256] and [expectedSizes] by file.
+  /// [fromNetwork]; [expectedSizes] by file.
   CustomInstallationBuilder fromHuggingFace(
     String repo, {
     required List<String> files,
     String revision = 'main',
     String? token,
-    Map<String, String> sha256 = const {},
     Map<String, int> expectedSizes = const {},
   }) {
     if (files.isEmpty) {
@@ -92,7 +89,6 @@ final class CustomInstallationBuilder {
         'https://huggingface.co/$repo/resolve/$revision/$encodedPath',
         filename: file.split('/').last,
         token: token,
-        sha256: sha256[file],
         expectedSize: expectedSizes[file],
       );
     }
@@ -103,55 +99,38 @@ final class CustomInstallationBuilder {
   CustomInstallationBuilder fromAsset(
     String path, {
     String? filename,
-    String? sha256,
     int? expectedSize,
   }) => _add(
     ModelSource.asset(path),
     filename: filename,
-    sha256: sha256,
     expectedSize: expectedSize,
   );
 
   /// Adds the native bundled resource [resourceName], as [fromNetwork].
   CustomInstallationBuilder fromBundled(
     String resourceName, {
-    String? sha256,
     int? expectedSize,
   }) => _add(
     ModelSource.bundled(resourceName),
     filename: null,
-    sha256: sha256,
     expectedSize: expectedSize,
   );
 
   /// Adds the file the app has at [path], read in place, as [fromNetwork].
-  CustomInstallationBuilder fromFile(
-    String path, {
-    String? sha256,
-    int? expectedSize,
-  }) => _add(
-    ModelSource.file(path),
-    filename: null,
-    sha256: sha256,
-    expectedSize: expectedSize,
-  );
+  CustomInstallationBuilder fromFile(String path, {int? expectedSize}) =>
+      _add(ModelSource.file(path), filename: null, expectedSize: expectedSize);
 
   CustomInstallationBuilder _add(
     ModelSource source, {
     required String? filename,
-    required String? sha256,
     required int? expectedSize,
   }) {
     // Checked first: a refused value leaves the builder as it was.
-    final expected = FileExpectation.checked(
-      size: expectedSize,
-      sha256: sha256,
-    );
+    final expected = FileExpectation.checked(size: expectedSize);
     final file = CustomModelFile(
       source: source,
       modelName: name,
       name: filename,
-      sha256: expected.sha256,
       expectedSize: expected.size,
     );
     if (_expected.containsKey(file.filename)) {

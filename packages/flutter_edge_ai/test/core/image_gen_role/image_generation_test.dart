@@ -134,6 +134,23 @@ void main() {
       );
     });
 
+    test('cancel reaches the engine once, and not after the task ended '
+        '(codex on PR 11)', () async {
+      final g = _FakeGenerator(spec);
+      final done = g.generate(TextToImageRequest(prompt: 'one'));
+      await pumpEventQueue();
+      g.finishNext();
+      await done.result;
+      await done.cancel();
+      expect(g.cancelled, 0);
+
+      final running = g.generate(TextToImageRequest(prompt: 'two'));
+      await pumpEventQueue();
+      await Future.wait([running.cancel(), running.cancel()]);
+      await running.cancel();
+      expect(g.cancelled, 1);
+    });
+
     test('cancelling the progress subscription does not stop it', () async {
       final g = _FakeGenerator(spec);
       final task = g.generate(TextToImageRequest(prompt: 'one'));

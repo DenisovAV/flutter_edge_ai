@@ -120,13 +120,18 @@ abstract base class ImageGenerator {
     return ImageGenerationTask(
       progress: progress.stream,
       result: result.future,
-      cancel: () async {
-        if (_queue.remove(job)) {
-          job.fail(const ImageGenCancelledException());
-          return;
-        }
-        await job.engineTask?.cancel();
-        await result.future.then((_) {}, onError: (_) {});
+      // Once: a second cancel, or one after the task ended, does not reach
+      // the engine (codex on PR 11).
+      cancel: () {
+        if (result.isCompleted) return Future<void>.value();
+        return job.cancelling ??= () async {
+          if (_queue.remove(job)) {
+            job.fail(const ImageGenCancelledException());
+            return;
+          }
+          await job.engineTask?.cancel();
+          await result.future.then((_) {}, onError: (_) {});
+        }();
       },
     );
   }
@@ -190,6 +195,7 @@ final class _Job {
   final Future<void> Function() run;
   final void Function(Object error) fail;
   ImageGenerationTask? engineTask;
+  Future<void>? cancelling;
 }
 
 /// Sets the defaults core fills [generator]'s requests with.

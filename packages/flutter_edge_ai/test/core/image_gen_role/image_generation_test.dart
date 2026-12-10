@@ -325,6 +325,21 @@ void main() {
       expect((g.isClosed, g.closeModelCalls), (true, 1));
     });
 
+    test('an engine whose cancel closes its generator joins the close, '
+        'never waiting on itself', () async {
+      debugImageGenCloseLimit = const Duration(seconds: 2);
+      addTearDown(() => debugImageGenCloseLimit = null);
+      final g = _FakeGenerator(spec)..closeOnCancel = true;
+      g.generate(TextToImageRequest(prompt: 'one')).result.ignore();
+      await pumpEventQueue();
+      final clock = Stopwatch()..start();
+
+      await g.close();
+
+      expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+      expect((g.isClosed, g.closeModelCalls, g.cancelled), (true, 1, 1));
+    });
+
     test('a close stuck on a generation that does not stop fails the call '
         'after the limit, and ends when it does', () async {
       debugImageGenCloseLimit = const Duration(milliseconds: 50);
@@ -480,6 +495,10 @@ final class _FakeGenerator extends ImageGenerator {
   /// What the engine's cancel waits for, when set.
   Future<void>? cancelGate;
 
+  /// Whether the engine's cancel closes its generator, as one that gives up
+  /// on its model does.
+  var closeOnCancel = false;
+
   /// Whether every generation had ended when [closeModel] ran.
   bool? doneAtCloseModel;
 
@@ -528,6 +547,7 @@ final class _FakeGenerator extends ImageGenerator {
       result: done.future,
       cancel: () async {
         cancelled++;
+        if (closeOnCancel) await close();
         await cancelGate;
         if (!done.isCompleted) {
           done.completeError(const ImageGenCancelledException());

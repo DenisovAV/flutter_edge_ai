@@ -112,6 +112,15 @@ Future<ImageGenerator> obtainActiveImageGenerator(
     paths[file.filename] = path;
   }
   final installationId = await currentInstallationId(active);
+  // On the web a location is the file's name (opfs://), the same for its
+  // bytes installed again: when its record was written tells them apart.
+  final written = <String, String?>{
+    if (kIsWeb)
+      for (final f in active.files)
+        f.filename: (await ServiceRegistry.instance.modelRepository.loadModel(
+          f.filename,
+        ))?.installedAt.toIso8601String(),
+  };
   // What URLs this load makes are freed when its generator closes.
   final fileUrls = urls?.call();
   final files = InstallationFiles(
@@ -125,10 +134,8 @@ Future<ImageGenerator> obtainActiveImageGenerator(
       installationId: installationId,
       files: [
         for (final f in active.files)
-          // On the web a location is the file's name (opfs://), the same
-          // for a file installed again from elsewhere: its source tells.
-          '${f.filename}|${paths[f.filename]}|'
-              '${kIsWeb ? f.source.encode() : ''}|${f.role?.name}',
+          '${f.filename}|${paths[f.filename]}|${written[f.filename]}|'
+              '${f.role?.name}',
       ].join('\n'),
       provider: provider.name,
       preferredBackend: preferredBackend,

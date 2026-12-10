@@ -871,6 +871,13 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   keyed by a label of the native build, so the first GPU load of a model
   after an upgrade to a build with other pins or GPU code (such as 0.20.0 →
   0.20.1) rebuilds them once; later loads restore them.
+  The cache files keep the old build's entries: after such an upgrade
+  `<model>_<mtime>_<size>_mldrift_weight_cache.bin` and
+  `…_mldrift_program_cache.bin` in `cacheDir` hold both (Gemma 4 E2B on
+  macOS Metal, 0.20.1+1 → 0.20.2: weight cache 1.56 → 3.11 GB, program cache
+  60 → 120 MB). To reclaim the space, delete a model's `*_mldrift_*_cache.bin`
+  files while no engine has it loaded; the next GPU load writes them again
+  once.
 - **Memory when switching conversations (CPU):** up to 0.20.1+1
   (`native-v0.20.1-a`) each switch between conversations of one engine
   copied the whole KV cache and state, and freed the live one. On Linux

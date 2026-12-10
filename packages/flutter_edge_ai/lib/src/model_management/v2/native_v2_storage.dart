@@ -467,11 +467,10 @@ final class NativeV2Storage implements V2Storage {
       byRecords: false,
       strict: forLoad,
     );
-    // An installation not installed (yet, or any more) is no pin, for a
-    // built-in OS model as for a file model.
-    if (manifest == null || manifest.state != InstallationState.installed) {
-      return null;
-    }
+    // Its pin holds in every state it records: a damaged installation still
+    // runs only on its catalog's provider (a file model's own checks refuse
+    // a missing file), for a built-in OS model as for a file model.
+    if (manifest == null) return null;
     if (manifest.catalog case (:final name, :final variant)) {
       return (
         installationId: manifest.installationId,

@@ -714,9 +714,10 @@ class EmbeddingInstallationBuilder {
   }
 
   /// A model file that is not a container, installed without a tokenizer: the
-  /// spec of it, when the embedding backend that will load it — the one
-  /// `EmbeddingRegistry.findFor` selects for that spec, as the loader does —
-  /// says it needs no tokenizer file (`needsTokenizerFile`). Throws
+  /// spec of it, when the embedding backend that will load it — the one the
+  /// loader selects for that spec, under the catalog pin the install is
+  /// about to write — says it needs no tokenizer file
+  /// (`needsTokenizerFile`). Throws
   /// [StateError], before anything is downloaded, when no backend is
   /// registered to ask (today's rule: only a container carries its own), when
   /// none claims the file without a tokenizer, and when the one that claims it

@@ -216,8 +216,8 @@ void main() {
       }
     }
 
-    test('a built-in model\'s installation that is not installed is no pin, '
-        'as a file model\'s', () async {
+    test('a damaged installation keeps its pin, a built-in model\'s as a '
+        'file model\'s', () async {
       final d = InstallationDraft.fileless(
         builtIn,
       ).fromCatalog((name: 'catalog_a', variant: 'os'));
@@ -234,7 +234,8 @@ void main() {
       expect(damaged, isNot(json), reason: 'the state was rewritten');
       await store.put('inst_${d.installationId}', damaged);
       for (final forLoad in [false, true]) {
-        expect(await v2.pinOf(builtIn, forLoad: forLoad), isNull);
+        final pin = await v2.pinOf(builtIn, forLoad: forLoad);
+        expect(pin?.pin.name, 'catalog_a');
       }
     });
 

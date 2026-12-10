@@ -4,7 +4,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/src/api/installations.dart'
-    show installationIdOfInstalled;
+    show currentInstallationId;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model_provider.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
@@ -91,9 +91,7 @@ Future<DecisionModel> obtainActiveDecisionModel(
       'more (a file of it is missing): install it again.',
     );
   }
-  final installationId =
-      await ServiceRegistry.maybeInstance?.v2Storage?.installationOf(active) ??
-      installationIdOfInstalled(active);
+  final installationId = await currentInstallationId(active);
   final file = active.files.single;
   final files = InstallationFiles(
     installationId: installationId,

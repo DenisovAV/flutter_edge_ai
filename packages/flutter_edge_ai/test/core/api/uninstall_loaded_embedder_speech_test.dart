@@ -2263,6 +2263,10 @@ void main() {
       expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'laya_s256');
       expect(await FlutterEdgeAi.getActiveDecisionModel(), isNotNull);
       expect(provider.built.single.files.files, ['laya_s256.task']);
+      final [listed] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.decision,
+      );
+      expect(provider.built.single.files.installationId, listed.installationId);
     });
 
     test('fromFile reads the app\'s file in place, by its install record, as '

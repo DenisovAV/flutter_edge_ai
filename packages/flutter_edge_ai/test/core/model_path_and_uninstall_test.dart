@@ -43,6 +43,8 @@ import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
     show debugAppContainerCanMove, debugBundledResourcesAreCopies;
+import 'package:flutter_edge_ai/src/api/installations.dart'
+    show currentInstallationId, installationIdOfInstalled;
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
@@ -217,6 +219,32 @@ void main() {
       // and the result names it.
       final [listed] = await FlutterEdgeAi.listInstallations();
       expect(result.installationId, listed.installationId);
+    });
+
+    test('the installation id a load gets after the container moved is the '
+        'listing\'s, not one computed from the restored path', () async {
+      debugAppContainerCanMove = true;
+      final containers = '${root.path}/Containers/Data/Application';
+      final recorded = '$containers/$_earlierContainer/Documents/picked.task';
+      final now = File('$containers/$_currentContainer/Documents/picked.task')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_modelBytes);
+      await saveRecord('picked.task', FileSource(recorded));
+      await registerAppFile('picked.task', recorded);
+      // What a restart restores: the file where it is now.
+      final restored = InferenceModelSpec(
+        name: 'picked',
+        modelSource: FileSource(now.path),
+        modelType: ModelType.gemmaIt,
+      );
+
+      final [listed] = await FlutterEdgeAi.listInstallations();
+      expect(await currentInstallationId(restored), listed.installationId);
+      expect(
+        installationIdOfInstalled(restored),
+        isNot(listed.installationId),
+        reason: 'computed from the restored path, it would differ',
+      );
     });
 
     test('an install over a file a foreign record recorded in an earlier '

@@ -204,23 +204,30 @@ Future<R> withInstallationId<R extends Object>(
     // Its own installation, whatever file a record names like its carrier.
     id = InstallationDraft.fileless(spec).installationId;
   } else {
-    final registry = ServiceRegistry.instance;
-    final main = spec.files.first;
-    id =
-        await registry.v2Storage?.installationOf(spec) ??
-        // The record kept (a fromFile path recorded in an earlier iOS
-        // container stays as recorded): the entry the listing shows.
-        switch (await registry.modelRepository.loadModel(main.filename)) {
-          final record? => legacyInstallationId(
-            role: installationRoleOf(spec),
-            name: record.id,
-            source: record.source,
-          ),
-          null => installationIdOfInstalled(spec),
-        };
+    id = await currentInstallationId(spec);
   }
   if (id != null) _installedIds[result] = id;
   return result;
+}
+
+/// The id `listInstallations` shows for [spec] now: its installation's
+/// (install storage v2), else the legacy entry of its kept record (a
+/// `fromFile` path recorded in an earlier iOS container, or a bundled file,
+/// stays as recorded, whatever path a restart restores), else computed
+/// from [spec] ([installationIdOfInstalled]). What a provider gets at load
+/// and what an install reports, for every role.
+Future<String> currentInstallationId(ModelSpec spec) async {
+  final registry = ServiceRegistry.instance;
+  final main = spec.files.first;
+  return await registry.v2Storage?.installationOf(spec) ??
+      switch (await registry.modelRepository.loadModel(main.filename)) {
+        final record? => legacyInstallationId(
+          role: installationRoleOf(spec),
+          name: record.id,
+          source: record.source,
+        ),
+        null => installationIdOfInstalled(spec),
+      };
 }
 
 /// The id [result] reports (`installationId`): the one recorded when it was

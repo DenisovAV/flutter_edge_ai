@@ -111,9 +111,17 @@ void main() {
         type: ModelManagementType.inference,
       );
 
+      final activeBefore =
+          FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel;
+      expect(activeBefore, isNotNull);
       await expectLater(
         FlutterEdgeAi.uninstallModel(listed.installationId),
         throwsStateError,
+      );
+      // Refused before anything was cleared.
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+        activeBefore,
       );
       await FlutterEdgeAi.installModel(
         modelType: ModelType.gemmaIt,

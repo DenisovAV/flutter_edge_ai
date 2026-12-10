@@ -2687,6 +2687,13 @@ class FlutterEdgeAi {
   ) async {
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final id = manifest.installationId;
+    // A lease refuses before anything closes or is cleared.
+    void refuseLeased() => ModelLeases.refuse(
+      installationId: id,
+      records: [for (final f in manifest.files) f.path],
+      what: 'The uninstall of ${manifest.displayName}',
+    );
+    refuseLeased();
     final found = (role: role, manifest: manifest, record: null);
     final wasActive = await isActiveFound(manager, found);
     Future<void> remove() =>
@@ -2710,6 +2717,9 @@ class FlutterEdgeAi {
               'uninstall again.',
             );
           }
+          // A lease taken while the model closed refuses here too, before
+          // the identity is cleared.
+          refuseLeased();
           // The identity first: one that cannot be cleared keeps the
           // installation, and the uninstall can be called again.
           if (wasActive) await _clearActiveIdentity(manager, role);

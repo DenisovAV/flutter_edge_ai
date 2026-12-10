@@ -33,7 +33,10 @@ void main() {
   // modelCatalog.name is the variant's catalogName (design 13): the two
   // must agree for every variant the provider offers.
   test('every variant\'s catalogName is its provider\'s catalog name', () {
-    for (final source in <ModelCatalogSource>[LiteRtSttBackend(), LiteRtTtsBackend()]) {
+    for (final source in <ModelCatalogSource>[
+      LiteRtSttBackend(),
+      LiteRtTtsBackend(),
+    ]) {
       final catalog = source.modelCatalog;
       for (final model in catalog.models) {
         for (final variant in model.variants) {

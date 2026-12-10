@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show selectProvider;
+    show pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/activation_step.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
@@ -288,7 +288,7 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     final config = runtimeConfigFor(params, modelPath: modelPath);
     engine ??= selectProvider(
       claiming: EngineRegistry.instance.claiming(spec),
-      pinned: await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec),
+      pinned: await pinForLoad(spec),
       nameOf: (e) => e.name,
       displayName: spec.name,
     );
@@ -436,9 +436,7 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     final SttBackendProvider? backend = activeSpec != null
         ? selectProvider(
             claiming: SttRegistry.instance.claiming(activeSpec),
-            pinned: await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(
-              activeSpec,
-            ),
+            pinned: await pinForLoad(activeSpec),
             nameOf: (b) => b.name,
             displayName: activeSpec.name,
           )
@@ -526,9 +524,7 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     );
     final backend = selectProvider(
       claiming: TtsRegistry.instance.claiming(activeModel),
-      pinned: await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(
-        activeModel,
-      ),
+      pinned: await pinForLoad(activeModel),
       nameOf: (b) => b.name,
       displayName: activeModel.name,
     );

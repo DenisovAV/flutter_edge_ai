@@ -457,25 +457,36 @@ final class NativeV2Storage implements V2Storage {
   });
 
   @override
-  Future<PinnedInstallation?> pinOf(ModelSpec spec) async {
-    final String? id;
-    if (spec case InferenceModelSpec(fileType: ModelFileType.builtIn)) {
-      id = InstallationDraft.fileless(spec).installationId;
-    } else {
-      id = await installationOf(spec);
+  Future<PinnedInstallation?> pinOf(
+    ModelSpec spec, {
+    bool forLoad = false,
+  }) async {
+    final manifest = await _ownManifestOf(
+      spec,
+      ManifestStore(_store),
+      byRecords: false,
+      strict: forLoad,
+    );
+    // An installation not installed (yet, or any more) is no pin, for a
+    // built-in OS model as for a file model.
+    if (manifest == null || manifest.state != InstallationState.installed) {
+      return null;
     }
-    if (id == null) return null;
-    final stored = await ManifestStore(_store).read(id);
-    if (stored case OwnManifest(
-      manifest: InstallationManifest(catalog: (:final name, :final variant)),
-    )) {
+    if (manifest.catalog case (:final name, :final variant)) {
       return (
-        installationId: id,
+        installationId: manifest.installationId,
         pin: ProviderPin(catalogName: name, variantId: variant),
       );
     }
     return null;
   }
+
+  /// Refuses a load whose installation's pin cannot be known (panel F2 on
+  /// #977).
+  Never _unknownPin(ModelSpec spec, String id, String why) => throw StateError(
+    '${spec.name}: its installation $id $why, so whether it runs only on a '
+    "catalog's provider is not known, and it is not loaded. Install it again.",
+  );
 
   /// Refused with [ModelStorageException], before anything goes, when a
   /// later release's manifest has the carrier [name].
@@ -593,22 +604,35 @@ final class NativeV2Storage implements V2Storage {
     ModelSpec spec,
     ManifestStore manifests, {
     bool byRecords = true,
+    bool strict = false,
   }) async {
+    // [strict]: one that cannot be read is refused, not "none".
+    InstallationManifest? own(String id, StoredManifest? stored) =>
+        switch (stored) {
+          OwnManifest(:final manifest) => manifest,
+          CorruptManifest(:final reason) when strict => _unknownPin(
+            spec,
+            id,
+            'cannot be read ($reason)',
+          ),
+          ForeignManifest() when strict => _unknownPin(
+            spec,
+            id,
+            'was written by a newer version of the app',
+          ),
+          _ => null,
+        };
     // A built-in OS model's installation, by its id alone: never another
     // installation of files named like its carrier.
     if (spec case InferenceModelSpec(fileType: ModelFileType.builtIn)) {
-      return switch (await manifests.read(
-        InstallationDraft.fileless(spec).installationId,
-      )) {
-        OwnManifest(:final manifest) => manifest,
-        _ => null,
-      };
+      final id = InstallationDraft.fileless(spec).installationId;
+      return own(id, await manifests.read(id));
     }
     try {
-      final stored = await manifests.read(
-        InstallationDraft.of(spec).installationId,
-      );
-      if (stored is OwnManifest) return stored.manifest;
+      final id = InstallationDraft.of(spec).installationId;
+      if (own(id, await manifests.read(id)) case final manifest?) {
+        return manifest;
+      }
     } on Error catch (e) {
       // A source install storage v2 does not install from: maybe restored.
       if (e is! UnsupportedError && e is! ArgumentError) rethrow;
@@ -630,6 +654,12 @@ final class NativeV2Storage implements V2Storage {
     try {
       root = await _rootPath();
     } on Object catch (e) {
+      if (strict) {
+        throw StateError(
+          '${spec.name}: the install root could not be opened ($e), so its '
+          'installation is not known, and it is not loaded.',
+        );
+      }
       warnInRelease(
         'Install storage: the install root could not be opened ($e); files '
         'of ${spec.name} there, if any, are not matched to their '
@@ -645,8 +675,19 @@ final class NativeV2Storage implements V2Storage {
           p.split(p.relative(path, from: installs)).first,
     };
     final role = installationRoleOf(spec);
+    final all = await manifests.readAll();
+    if (strict) {
+      // One of these directories whose manifest cannot be read: it may be
+      // the spec's.
+      for (final stored in all) {
+        if (stored is! OwnManifest &&
+            dirs.contains(installationDirName(stored.installationId))) {
+          own(stored.installationId, stored);
+        }
+      }
+    }
     final candidates = [
-      for (final stored in await manifests.readAll())
+      for (final stored in all)
         if (stored case OwnManifest(:final manifest)
             when manifest.role == role &&
                 dirs.contains(installationDirName(manifest.installationId)) &&

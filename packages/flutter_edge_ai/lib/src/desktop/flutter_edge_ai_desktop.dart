@@ -1,8 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show selectProvider;
+    show pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart';
 import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart';
@@ -272,7 +271,7 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
     final config = runtimeConfigFor(params, modelPath: modelPath);
     engine ??= selectProvider(
       claiming: EngineRegistry.instance.claiming(spec),
-      pinned: await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec),
+      pinned: await pinForLoad(spec),
       nameOf: (e) => e.name,
       displayName: spec.name,
     );
@@ -396,9 +395,7 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
     final SttBackendProvider? backend = activeSpec != null
         ? selectProvider(
             claiming: SttRegistry.instance.claiming(activeSpec),
-            pinned: await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(
-              activeSpec,
-            ),
+            pinned: await pinForLoad(activeSpec),
             nameOf: (b) => b.name,
             displayName: activeSpec.name,
           )
@@ -485,9 +482,7 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
     );
     final backend = selectProvider(
       claiming: TtsRegistry.instance.claiming(activeModel),
-      pinned: await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(
-        activeModel,
-      ),
+      pinned: await pinForLoad(activeModel),
       nameOf: (b) => b.name,
       displayName: activeModel.name,
     );

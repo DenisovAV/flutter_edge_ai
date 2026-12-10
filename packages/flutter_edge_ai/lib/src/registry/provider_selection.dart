@@ -2,6 +2,9 @@
 /// was installed from.
 library;
 
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
+    show ModelSpec;
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
     show ModelCatalogSource;
 
@@ -50,3 +53,9 @@ T? selectProvider<T extends Object>({
     'FlutterEdgeAi.initialize, or uninstall the model.',
   );
 }
+
+/// The catalog pin a load of [spec] runs under (design 13): its
+/// installation's, read strictly (one that cannot be read refuses the load);
+/// null without one, or where install storage v2 keeps none (the web).
+Future<PinnedInstallation?> pinForLoad(ModelSpec spec) async =>
+    ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec, forLoad: true);

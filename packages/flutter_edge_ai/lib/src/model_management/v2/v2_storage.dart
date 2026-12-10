@@ -135,7 +135,12 @@ abstract interface class V2Storage {
 
   /// The catalog pin of [spec]'s installed installation (design 13), or
   /// null when it has none (an app's own install, a 2.8 one).
-  Future<PinnedInstallation?> pinOf(ModelSpec spec);
+  ///
+  /// [forLoad] is a load's: an installation of [spec] whose manifest cannot
+  /// be read (corrupt, or a later release's), or a root that cannot be
+  /// opened, is a [StateError] instead of "no pin", since the model would
+  /// otherwise run on a provider its pin may not allow.
+  Future<PinnedInstallation?> pinOf(ModelSpec spec, {bool forLoad = false});
 
   /// The ids of the own built-in installations of the carrier [name] (an
   /// uninstall removes these and no other); throws [ModelStorageException]

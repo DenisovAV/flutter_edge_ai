@@ -1,8 +1,7 @@
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show InferenceModelSpec;
-import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show selectProvider;
+    show pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart'
     show EngineRegistry;
 import 'package:flutter_edge_ai/src/registry/inference_engine_provider.dart'
@@ -45,7 +44,7 @@ Future<InferenceEngineProvider> requireMultiModelEngine(
 ) async {
   final engine = selectProvider(
     claiming: EngineRegistry.instance.claiming(spec),
-    pinned: await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec),
+    pinned: await pinForLoad(spec),
     nameOf: (e) => e.name,
     displayName: spec.name,
   );

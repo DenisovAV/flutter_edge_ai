@@ -136,6 +136,102 @@ void main() {
     );
   });
 
+  group('pinOf for a load (panel F2 on #977)', () {
+    final spec = llm('https://a.example/pinned.task');
+    String id() => InstallationDraft.of(spec).installationId;
+
+    test(
+      'a pinned installation gives its pin, for a load as for an install',
+      () async {
+        final d = InstallationDraft.of(
+          spec,
+        ).fromCatalog((name: 'catalog_a', variant: 'tiny'));
+        await store.put(
+          'inst_${d.installationId}',
+          d
+              .manifest(
+                sizes: {for (final f in d.files) f.path: 1},
+                installedAt: DateTime.utc(2026),
+              )
+              .encode(),
+        );
+        for (final forLoad in [false, true]) {
+          final pin = await v2.pinOf(spec, forLoad: forLoad);
+          expect(pin?.pin.catalogName, 'catalog_a');
+        }
+      },
+    );
+
+    for (final (why, raw) in [
+      ('cannot be read', 'not json'),
+      (
+        'was written by a newer version of the app',
+        null, // a later schema, filled below
+      ),
+    ]) {
+      test(
+        'a manifest that $why refuses a load, and is no pin to an install',
+        () async {
+          var value = raw;
+          if (value == null) {
+            final d = InstallationDraft.of(spec);
+            final json = d
+                .manifest(
+                  sizes: {for (final f in d.files) f.path: 1},
+                  installedAt: DateTime.utc(2026),
+                )
+                .encode();
+            value = json.replaceFirst('"schema":1', '"schema":2');
+            expect(value, isNot(json), reason: 'the schema was rewritten');
+          }
+          await store.put('inst_${id()}', value);
+          expect(await v2.pinOf(spec), isNull);
+          await expectLater(
+            v2.pinOf(spec, forLoad: true),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                allOf(contains(id()), contains(why)),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    test('a root that cannot be opened refuses a load of a spec found by its '
+        'files', () async {
+      final broken = NativeV2Storage(
+        store: store,
+        legacy: legacy,
+        lane: LifecycleLane(),
+        fetch: (source, part, {cancelToken, onProgress}) =>
+            throw UnimplementedError(),
+        openRoot: () async => throw const FileSystemException('no root'),
+        replay: () async => true,
+        partIsHeld: (_) async => false,
+        forgetLegacy: (name) async {},
+      );
+      final restored = InferenceModelSpec(
+        name: 'pinned',
+        modelSource: ModelSource.file('${root.path}/fea/i/0000/pinned.task'),
+        modelType: ModelType.gemmaIt,
+      );
+      expect(await broken.pinOf(restored), isNull);
+      await expectLater(
+        broken.pinOf(restored, forLoad: true),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('install root'),
+          ),
+        ),
+      );
+    });
+  });
+
   test('the files of a spec are its own installation\'s, though another '
       'installed later answers for the name', () async {
     final older = llm('https://a.example/shared.task');

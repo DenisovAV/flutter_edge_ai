@@ -6,6 +6,7 @@
 // `InferenceModel.createChat` and core's `openChat`, which route through
 // `createSession`/`openSession`, are inherited unchanged.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
@@ -79,8 +80,15 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
 
   OnnxSession? _session;
   final Set<OnnxSession> _openSessions = {};
+
+  /// [openSession] calls still loading their LoRA adapter: counted against
+  /// [maxConcurrentSessions], not yet in [sessions].
+  int _opening = 0;
   int _nextSessionId = 1;
   Completer<InferenceModelSession>? _createCompleter;
+
+  /// The `loraPath` of the [createSession] call [_createCompleter] belongs to.
+  String? _creatingLoraPath;
   bool _isClosed = false;
 
   @override
@@ -123,7 +131,8 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
   /// served one at a time.
   ///
   /// Throws [StateError] when [maxConcurrentSessions] sessions are already
-  /// open. See the class doc for what an open session costs.
+  /// open. See the class doc for what an open session costs, and
+  /// [createSession] for `loraPath`.
   @override
   Future<InferenceModelSession> openEngineSession(
     SessionRequest request,
@@ -143,7 +152,7 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
     if (_isClosed) throw _closedError();
     _rejectUnsupported(loraPath, enableVisionModality, enableAudioModality);
     final cap = maxConcurrentSessions;
-    if (cap != null && _openSessions.length >= cap) {
+    if (cap != null && _openSessions.length + _opening >= cap) {
       throw StateError(
         'Max concurrent sessions ($cap) reached. Close an existing session '
         'before opening a new one. Each open session holds a KV cache that is '
@@ -163,14 +172,40 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
       modelType: modelType,
       configTopK: configTopK,
     );
-    late final OnnxSession opened;
+    // Core refuses a format this model cannot enforce before it calls here;
+    // checked again, because guidance on a host without it would fail only
+    // at the first turn.
     if (responseFormat != null) {
-      // Core refuses a format this model cannot enforce before it calls
-      // here; checked again, because guidance on a host without it would
-      // fail only at the first turn.
       if (guidanceRefusalOf(client) case final reason?) {
         throw ResponseFormatUnsupportedException(reason);
       }
+    }
+    // Before the adapter is bound: nothing that can throw may run between
+    // the binding and the session that releases it at its close.
+    final jsonSchema = responseFormat == null
+        ? null
+        : genAiGuidanceSchema(responseFormat);
+    final sessionId = _nextSessionId++;
+    if (loraPath != null) {
+      _opening++;
+      try {
+        await acquireGenAiAdapter(client, sessionId: sessionId, path: loraPath);
+      } catch (e) {
+        // A close that overtook the load is the reason, not the client's
+        // shutdown that followed from it; the load's own error goes with it.
+        if (_isClosed) {
+          throw StateError('${_closedError().message} (loading $loraPath: $e)');
+        }
+        rethrow;
+      } finally {
+        _opening--;
+      }
+      // Closed meanwhile: the client's shutdown freed the adapter with the
+      // model.
+      if (_isClosed) throw _closedError();
+    }
+    late final OnnxSession opened;
+    if (jsonSchema != null) {
       opened = openGuidedOnnxSession(
         client: client,
         modelType: modelType,
@@ -178,9 +213,9 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
         systemInstruction: systemInstruction,
         maxOutputTokens: maxOutputTokens,
         sampling: sampling,
-        sessionId: _nextSessionId++,
+        sessionId: sessionId,
         onClose: () => _openSessions.remove(opened),
-        jsonSchema: genAiGuidanceSchema(responseFormat),
+        jsonSchema: jsonSchema,
       );
     } else {
       opened = OnnxSession(
@@ -190,7 +225,7 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
         systemInstruction: systemInstruction,
         maxOutputTokens: maxOutputTokens,
         sampling: sampling,
-        sessionId: _nextSessionId++,
+        sessionId: sessionId,
         onClose: () => _openSessions.remove(opened),
       );
     }
@@ -242,11 +277,19 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
     bool? enableVisionModality,
     bool? enableAudioModality,
   ) {
-    if (loraPath != null) {
-      throw UnsupportedError(
-        'LoRA weights are not supported on the ONNX GenAI path '
-        '(loraPath=$loraPath). Use a MediaPipe .task model instead.',
+    if (loraPath != null && !loraPath.endsWith('.onnx_adapter')) {
+      throw ArgumentError.value(
+        loraPath,
+        'loraPath',
+        'is not an ORT-GenAI LoRA adapter: the ONNX GenAI path loads '
+            '.onnx_adapter files (onnxruntime AdapterFormat), made for a base '
+            'exported with LoRA inputs',
       );
+    }
+    // Checked here, as LiteRT-LM's adapter checks it, before the legacy
+    // lane closes its live session: a path with no file must not cost it.
+    if (loraPath != null && !File(loraPath).existsSync()) {
+      throw ArgumentError.value(loraPath, 'loraPath', 'is not a file');
     }
     if (enableVisionModality == true || enableAudioModality == true) {
       throw UnsupportedError(
@@ -256,6 +299,29 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
     }
   }
 
+  /// [loraPath] is an ORT-GenAI LoRA adapter (`.onnx_adapter`, written with
+  /// onnxruntime's `AdapterFormat`) for this model, which must have been
+  /// exported with LoRA inputs. The adapter is loaded once per path and
+  /// model, checked with one token through a generator that has it active
+  /// (a generator as large as a session's, for that moment), and set on
+  /// every generator the session creates; it stays the session's for its
+  /// lifetime, and is unloaded once the last session using it is closed.
+  /// Another session of the same model may have another adapter or none.
+  ///
+  /// A path that is not an `.onnx_adapter` or has no file is an
+  /// [ArgumentError] on `loraPath` before anything else happens, as
+  /// LiteRT-LM's adapter checks it, so on the legacy lane it does not cost
+  /// the live session. A file ORT-GenAI cannot read as an adapter, and an
+  /// adapter that does not fit the model (names, dtype or shapes of its LoRA
+  /// inputs, or a model without them) are an [ArgumentError] too, found by
+  /// the load and the check after the legacy lane has closed its previous
+  /// session. Any other failure of the load or the check keeps its own
+  /// error.
+  ///
+  /// A model whose adapter inputs (LoRA, DoRA, LoHa) have no default values
+  /// is refused when it loads, before any backend is tried: `OnnxEngine`
+  /// reads the decoder graph's input and initializer names and refuses an
+  /// adapter input without one.
   @override
   Future<InferenceModelSession> createSession({
     double? temperature,
@@ -277,9 +343,29 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
     // through and close the previous session before opening a fresh one —
     // same rationale as `FfiInferenceModel.createSession` (issue #308).
     if (_createCompleter case Completer<InferenceModelSession> completer) {
+      // A joining caller gets the session being created, sampling and all;
+      // one that asks for another adapter must not get a session with the
+      // wrong one, or none, without a word.
+      if (loraPath != _creatingLoraPath) {
+        throw StateError(
+          'createSession is already creating a session with '
+          '${_creatingLoraPath == null ? 'no LoRA adapter' : 'the LoRA adapter $_creatingLoraPath'}; '
+          'await it before creating one with '
+          '${loraPath == null ? 'no adapter' : 'the adapter $loraPath'}',
+        );
+      }
       return completer.future;
     }
+    // Decided before the live session is closed: a client that cannot load
+    // adapters must not cost it.
+    if (loraPath != null && client is! GenAiFfiClient) {
+      throw UnsupportedError(
+        '${client.runtimeType} cannot load a LoRA adapter: only '
+        'GenAiFfiClient loads ORT-GenAI adapters (loraPath=$loraPath).',
+      );
+    }
     final completer = _createCompleter = Completer<InferenceModelSession>();
+    _creatingLoraPath = loraPath;
 
     try {
       // Checked first: values it rejects must not cost the live session.
@@ -299,13 +385,30 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
       // one, so a new session never inherits stale KV-cache history.
       await _session?.close();
 
-      if (_isClosed) {
+      StateError closedMeanwhile() {
         final death = _deathReason;
-        throw StateError(
+        return StateError(
           death == null
               ? 'Model was closed while creating a session'
               : 'Model was closed while creating a session, because $death',
         );
+      }
+
+      if (_isClosed) throw closedMeanwhile();
+      if (loraPath != null) {
+        // After the previous session's close, whose reset released the
+        // legacy session's adapter.
+        try {
+          await acquireGenAiAdapter(client, path: loraPath);
+        } catch (e) {
+          if (_isClosed) {
+            throw StateError(
+              '${closedMeanwhile().message} (loading $loraPath: $e)',
+            );
+          }
+          rethrow;
+        }
+        if (_isClosed) throw closedMeanwhile();
       }
 
       late final OnnxSession newSession;

@@ -39,9 +39,10 @@ import 'transformers_web_resolver.dart';
 ///   `Message.transformToChatPrompt` (the manual-template path every other
 ///   engine uses) is deliberately NOT used here.
 ///
-/// Text-only v1 — LoRA and vision/audio are rejected loudly, matching
-/// `OnnxSession` (the native ORT-GenAI arm)'s posture. `enableThinking` and
-/// native tool calling are warn-and-ignore: whether/how the repo's own
+/// Text-only v1 — LoRA and vision/audio are rejected loudly (the native
+/// ORT-GenAI arm rejects vision/audio too, but loads `.onnx_adapter` LoRA
+/// adapters). `enableThinking` and native tool calling are
+/// warn-and-ignore: whether/how the repo's own
 /// `chat_template` emits a thinking channel or tool-call JSON is entirely
 /// up to that template, not something this engine drives.
 ///
@@ -386,7 +387,9 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
     if (loraPath != null) {
       throw UnsupportedError(
         'LoRA weights are not supported on the ONNX web (Transformers.js) '
-        'path (loraPath=$loraPath). Use a MediaPipe .task or .litertlm model.',
+        'path (loraPath=$loraPath): Transformers.js loads no adapter. Native '
+        'ORT-GenAI takes an .onnx_adapter; on the web, use a MediaPipe '
+        '.task model with LoRA weights.',
       );
     }
     if (enableVisionModality == true || enableAudioModality == true) {

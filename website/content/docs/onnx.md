@@ -140,7 +140,7 @@ await session.close();
 
 ## Generation — `OnnxEngine`
 
-Text-only (v1): no vision, no audio, no LoRA. `openSession` / `openChat` open independent sessions on the
+Text-only (v1): no vision, no audio. LoRA adapters: see [below](#lora-adapters). `openSession` / `openChat` open independent sessions on the
 same loaded model, natively since 0.8.0 and on Web since 0.9.0. On Web each
 keeps its own history on the one Transformers.js pipeline, holds no KV cache
 and is not capped unless you set `maxConcurrentSessions`.
@@ -182,8 +182,9 @@ in release builds (a backend with no provider here is skipped, not a failed
 attempt); every GPU load first prefills a probe of at least 32 tokens through
 the model's chat template and runs one decode step, so a model the GPU cannot
 run falls back at load (a CPU load is probed only when the config declares
-an accelerator; a `maxTokens` above the config's `context_length` and a model
-no turn could run on are refused at load, not fallen back from); `OnnxEngine(backendFallback: false)` instead makes one
+an accelerator; a `maxTokens` above the config's `context_length`, a model
+no turn could run on and a base whose adapter inputs have no zero defaults are
+refused at load, not fallen back from); `OnnxEngine(backendFallback: false)` instead makes one
 attempt and throws core's `BackendInitException`. `activeBackend` is the device
 ORT-GenAI reports for the loaded model (`OgaModelGetDeviceType`), never the
 request. Whether a model runs on WebGPU depends on the model: on an M5 Pro a
@@ -203,6 +204,94 @@ but cannot run there fails at its first turn and does not fall back; pin
 `cpu` for it. `activationDataType` has no effect on ONNX models anywhere: a model
 runs in the precision it was exported in, and setting it prints one warning
 the first time.
+
+## LoRA adapters
+
+A session's `loraPath` (`createSession`, `openSession`, `openChat`) loads an
+ORT-GenAI LoRA adapter on native hosts. Two files are needed, both made for the
+same base model:
+
+- **A base exported with LoRA inputs**: an ORT-GenAI model directory whose
+  `model.onnx` takes every LoRA matrix as a graph input (named as the model
+  builder names them, e.g. `model.layers.0.attn.q_proj.lora_A.MatMul.weight`),
+  each of which **must** have a zero default value, so the base also runs
+  without an adapter.
+  In an int4/int8 export the LoRA MatMuls must stay unquantized.
+- **An `.onnx_adapter`** with exactly those inputs, written with onnxruntime's
+  `AdapterFormat`.
+
+This package does not make these files. [litetune](https://litetune.dev)'s
+`convert onnx` exports ORT-GenAI folders, but its releases up to 0.11.1 write
+neither LoRA inputs nor `.onnx_adapter` files. Microsoft's route is Olive
+(`olive convert-adapters`, `olive generate-adapter`); its `ExtractAdapters`
+pass writes zero defaults of rank 0 for float LoRA inputs, not for DoRA
+magnitude or quantized scale and zero-point inputs (olive-ai 0.13.0 source);
+no Olive base was run here. The model builder's `adapter_path`
+only bakes a LoRA into the weights.
+
+```dart
+final pirate = await model.openSession(
+  loraPath: '/path/to/pirate.onnx_adapter',
+);
+final plain = await model.openSession(); // the base, beside it
+```
+
+- `loraPath` is a file path: on Android and iOS a file in the app's storage
+  (for example under `getApplicationDocumentsDirectory()`), not a Flutter
+  asset key or a `content://` URI.
+- Each path is loaded once per model and checked with one token through a
+  generator that has it active. That generator is as large as a session's
+  (`maxTokens`), so for that moment it costs one session's KV cache (see the
+  cost above); it is freed before the session's own generator is created.
+  Then the adapter is set on every generator the session creates, and stays
+  the session's for its lifetime. It is unloaded when the last session using
+  it is closed, so a legacy `createSession` that closes the previous session
+  with the same adapter loads and checks it again, unless another session
+  still holds it. Other sessions of the
+  model may use another adapter, or none.
+- Opening a session with an adapter waits for a turn another session is
+  running, as `sizeInTokens` does: the model serves one call at a time.
+- Errors, all `ArgumentError` on `loraPath`:
+  - a path that does not end in `.onnx_adapter`, or has no file: checked
+    first, so on the legacy `createSession` lane it does not cost the live
+    session;
+  - a file ORT-GenAI cannot read as an adapter;
+  - an adapter that does not fit the base: names, dtype or shapes of its LoRA
+    inputs, a base without LoRA inputs, or an adapter covering only some of
+    the inputs at a rank the defaults do not share. This is found when the
+    session opens; ORT-GenAI itself would take the adapter and fail at the
+    first turn.
+  Any other failure of the load or the check (out of memory, say) keeps its
+  own error.
+- A base whose adapter inputs (LoRA, DoRA, LoHa) have no default values is
+  refused when it loads, on every backend, before any is tried, with an
+  `UnsupportedError` naming the input. Adapter inputs are those whose names contain `lora_`,
+  `dora_` or `hada_` (LoRA, and Olive's DoRA and LoHa). The decoder graph's
+  input and initializer names are read from each decoder file named in
+  `genai_config.json` (names only: tensor bytes are skipped and external data
+  is never opened; an ORT-format `.ort` decoder is not read). Measured on
+  macOS with the files cached: Phi-3.5-mini int4 (49 MiB `model.onnx`,
+  weights in external data) 0.28 MB read in 6-7 ms; gemma-3-270m with all
+  weights inline (1.1 GB `model.onnx`) 2.1 MB read in 2-28 ms over four runs.
+- Because of that read, a decoder file (not `.ort`) whose graph cannot be read
+  (truncated, not ONNX) is a `StateError` naming the file at load, for every
+  ONNX model, LoRA or not.
+- Measured on macOS arm64 CPU with gemma-3-270m-it and a 15.2 MB rank-16
+  adapter, fp32 and int4 bases:
+  - Opening a session that loads the adapter took 35–86 ms (fp32) and 9 ms
+    (int4); opening one whose adapter is already loaded took 0 ms.
+  - Decode speed with and without the adapter was the same.
+  - On WebGPU (Metal; the client loaded with the WebGPU provider, as
+    `preferredBackend: gpu` does, without the engine's fallback), with a
+    Qwen2.5-0.5B-Instruct
+    int4 WebGPU export whose LoRA inputs are fp16 (rank-16 adapter, 17.6 MB):
+    the adapter's answer and the base's answer side by side, 74–80 tok/s
+    with the adapter and 87–90 tok/s without. gemma-3-270m CPU exports do
+    not load on WebGPU (its sliding-window attention), with or without LoRA.
+  - The adapter's LoRA inputs must have the base's dtype: an fp32 adapter on
+    an fp16 base is refused at open.
+  - Not run on Linux, Windows, Android or iOS.
+- On the web (Transformers.js) `loraPath` throws `UnsupportedError`.
 
 ## Structured JSON output
 

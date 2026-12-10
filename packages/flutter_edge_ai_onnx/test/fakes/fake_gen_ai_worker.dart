@@ -94,12 +94,31 @@
 // A guided turn whose session has no "generator" yet (its first turn, or the
 // first after a reset) logs `guidance:<session>:<schema>`: the schema the
 // generator would be created with.
+//
+// LoRA adapters run through the real worker loop's bookkeeping
+// (`SessionAdapters`) over adapter calls that only log: `adapter-load:<path>`, `adapter-check:<path>`,
+// `adapter-unload:<path>`, and `activate:<session>:<path>` when a "generator"
+// is created for a session bound to an adapter. Engine configuration:
+// - `adapterLoadRefusal`: the load of every adapter throws a [StateError]
+//   with this ORT-GenAI message, as the real ops do.
+// - `adapterCheckFailure`: the check of every adapter throws a [StateError]
+//   with this ORT-GenAI message, as the real ops do.
+// - `adapterCheckEngineFailure`: the check itself cannot run (its generator
+//   is not created) and throws a [StateError] with this message.
+// - `gateAdapterCheck`: the check blocks on the gate after it logs.
+// - `adapterUnloadFailure`: every unload throws a [StateError] with this
+//   message, as ORT-GenAI refuses an adapter still in use.
+// Turn script:
+// - `dropGenerator`: the session's "generator" is dropped when the turn is
+//   settled, as a failed rewind drops it; the next turn creates it again.
+// - `throwMessage`: the turn throws a [StateError] with this message.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter_edge_ai/engine.dart' show TurnEnd;
+import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_adapters.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_protocol.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_worker.dart';
@@ -123,6 +142,48 @@ class _UnprintableError {
   @override
   String toString() =>
       throw StateError('fake error that cannot describe itself');
+}
+
+/// Adapter calls that only log, for [SessionAdapters].
+final class _LoggedAdapterOps implements AdapterOps {
+  _LoggedAdapterOps(this._engine);
+
+  final _ScriptedEngine _engine;
+  final Map<String, String> _paths = {};
+
+  String pathOf(String name) => _paths[name]!;
+
+  @override
+  void load(String path, String name) {
+    _engine._log('adapter-load:$path');
+    if (_engine._config['adapterLoadRefusal'] case final String message) {
+      throw StateError(message);
+    }
+    _paths[name] = path;
+  }
+
+  @override
+  void check(String name, String path) {
+    _engine._log('adapter-check:$path');
+    if (_engine._config['gateAdapterCheck'] == true) {
+      _engine._blockUntilReleased();
+    }
+    if (_engine._config['adapterCheckFailure'] case final String message) {
+      throw StateError(message);
+    }
+    if (_engine._config['adapterCheckEngineFailure'] case final String m) {
+      throw StateError(m);
+    }
+  }
+
+  @override
+  void unload(String name) {
+    _engine._log('adapter-unload:${_paths[name]}');
+    if (_engine._config['adapterUnloadFailure'] case final String message) {
+      throw StateError(message);
+    }
+    _paths.remove(name);
+  }
 }
 
 class _ScriptedEngine implements GenAiWorkerEngine {
@@ -187,6 +248,12 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     }
   }
 
+  @override
+  late final _LoggedAdapterOps adapterOps = _LoggedAdapterOps(this);
+
+  /// Sessions whose "generator" the settle of their turn drops.
+  final Set<int?> _dropAfterTurn = {};
+
   static Map<String, dynamic> _configOf(String modelDir) {
     final file = File('$modelDir/fake_config.json');
     if (file.existsSync()) return _objectOrNull(file.readAsStringSync()) ?? {};
@@ -243,6 +310,7 @@ class _ScriptedEngine implements GenAiWorkerEngine {
   Future<GenAiTurnResult> generate(
     GenAiTurn turn, {
     String? guidance,
+    String? adapter,
     List<Map<String, String>>? seedHistory,
     required void Function(String piece) emit,
     required bool Function() stopRequested,
@@ -252,8 +320,11 @@ class _ScriptedEngine implements GenAiWorkerEngine {
       _turns.remove(turn.sessionId);
       _generators.remove(turn.sessionId);
     }
-    if (_generators.add(turn.sessionId) && guidance != null) {
-      _log('guidance:${turn.sessionId}:$guidance');
+    if (_generators.add(turn.sessionId)) {
+      if (guidance != null) _log('guidance:${turn.sessionId}:$guidance');
+      if (adapter != null) {
+        _log('activate:${turn.sessionId}:${adapterOps.pathOf(adapter)}');
+      }
     }
     final turnNumber = _turns[turn.sessionId] =
         (_turns[turn.sessionId] ?? 0) + 1;
@@ -279,6 +350,10 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     if (script?['throw'] == true) {
       throw StateError('fake generation failed');
     }
+    if (script?['throwMessage'] case final String message) {
+      throw StateError(message);
+    }
+    if (script?['dropGenerator'] == true) _dropAfterTurn.add(turn.sessionId);
     if (script?['throwUnprintable'] == true) throw _UnprintableError();
     if (script?['contextFull'] == true) {
       // Nothing reached the "generator": undo the count this turn took.
@@ -358,6 +433,7 @@ class _ScriptedEngine implements GenAiWorkerEngine {
   @override
   bool endTurn({int? sessionId, required AfterTurn how}) {
     if (_config['logSettle'] == true) _log('settle:$sessionId:${how.name}');
+    if (_dropAfterTurn.remove(sessionId)) _generators.remove(sessionId);
     final ran = _ran.remove(sessionId) ?? false;
     final emitted = _emitted.remove(sessionId) ?? 0;
     final turns = _turns[sessionId];

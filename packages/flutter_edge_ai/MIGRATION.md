@@ -9,7 +9,7 @@ loaded as the other roles are:
 ```dart
 await FlutterEdgeAi.initialize(decisionModels: [/* the package's provider */]);
 await FlutterEdgeAi.installDecisionModel()
-    .fromNetwork(url, sha256: '…', expectedSize: 123)
+    .fromNetwork(url, expectedSize: 123)
     .install();
 final model = await FlutterEdgeAi.getActiveDecisionModel();
 final decider = await model.createDecider(
@@ -24,10 +24,9 @@ final answer = await decider.choose(DeciderInput(EmbeddingInput.text(text)));
 - **The install is refused before any byte** without a registered provider
   that claims the model (`StateError`), or with one that cannot run it here
   (`DeciderUnsupportedException`).
-- **`sha256` and `expectedSize`** are checked once the file is installed,
-  before the model becomes active: a file that differs is deleted, and the
-  install throws `ModelValidationException`. On the web neither is checked,
-  as for every role's expectations: the browser keeps the file.
+- **`expectedSize`** is checked once the file is installed, before the
+  model becomes active: a file of another size is deleted, and the install
+  throws `ModelValidationException`.
 - **Closing the model closes its deciders.** So do replacing it and
   uninstalling it (`uninstallDecisionModel`). A `choose` still running then
   fails with `DeciderCancelledException`; a later one throws `StateError`.

@@ -44,7 +44,6 @@ abstract interface class V2Storage {
   Future<InstallationManifest> install(
     InstallationDraft draft, {
     Map<String, int> expectedSizes,
-    Map<String, String> expectedSha256,
     List<ModelSpec> active,
     bool activates,
     String? token,

@@ -12,17 +12,14 @@ final class InstallationFiles {
   InstallationFiles({
     required this.installationId,
     required Map<String, String> paths,
-    required Map<String, String?> sha256,
     required Future<Uint8List> Function(String path) read,
   }) : _paths = Map.unmodifiable(paths),
-       _sha256 = Map.unmodifiable(sha256),
        _read = read;
 
   /// The installation the files are.
   final String installationId;
 
   final Map<String, String> _paths;
-  final Map<String, String?> _sha256;
   final Future<Uint8List> Function(String path) _read;
 
   /// The names of the files, as the spec gives them.
@@ -51,11 +48,4 @@ final class InstallationFiles {
 
   /// [file]'s bytes.
   Future<Uint8List> readBytes(String file) async => _read(path(file));
-
-  /// The SHA-256 the install checked [file] against (lowercase hex), or null
-  /// when it was installed without one.
-  String? sha256Of(String file) {
-    path(file);
-    return _sha256[file];
-  }
 }

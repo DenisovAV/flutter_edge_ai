@@ -20,7 +20,7 @@ import 'package:meta/meta.dart' show experimental;
 ///
 /// ```dart
 /// await FlutterEdgeAi.installDecisionModel()
-///     .fromNetwork(url, sha256: '…', expectedSize: 123)
+///     .fromNetwork(url, expectedSize: 123)
 ///     .install();
 /// ```
 ///
@@ -32,26 +32,23 @@ final class DecisionInstallationBuilder {
   DecisionInstallationBuilder();
 
   ModelSource? _source;
-  String? _sha256;
   FileExpectation _expected = const FileExpectation();
   void Function(int percent)? _onProgress;
   CancelToken? _cancelToken;
 
-  /// The file at [url]. [sha256] (64 hex digits) and [expectedSize] (bytes)
-  /// are checked once it is installed, before the model becomes active: a
-  /// file that differs is deleted and [install] throws
-  /// [ModelValidationException]. A malformed value throws [ArgumentError]
-  /// here. On the web neither is checked, as for every role: the browser
-  /// keeps the file. [foreground] is `installModel().fromNetwork`'s.
+  /// The file at [url]. [expectedSize] (bytes) is checked once it is
+  /// installed, before the model becomes active: a file of another size is
+  /// deleted and [install] throws [ModelValidationException]. A negative size
+  /// throws [ArgumentError] here. On the web it is not checked, as for every
+  /// role: the browser keeps the file. [foreground] is
+  /// `installModel().fromNetwork`'s.
   DecisionInstallationBuilder fromNetwork(
     String url, {
     String? token,
     bool? foreground,
-    String? sha256,
     int? expectedSize,
   }) => _from(
     ModelSource.network(url, authToken: token, foreground: foreground),
-    sha256: sha256,
     expectedSize: expectedSize,
   );
 
@@ -62,7 +59,6 @@ final class DecisionInstallationBuilder {
     required String file,
     String revision = 'main',
     String? token,
-    String? sha256,
     int? expectedSize,
   }) {
     if (file.trim().isEmpty) {
@@ -72,54 +68,32 @@ final class DecisionInstallationBuilder {
     return fromNetwork(
       'https://huggingface.co/$repo/resolve/$revision/$encodedPath',
       token: token,
-      sha256: sha256,
       expectedSize: expectedSize,
     );
   }
 
   /// The Flutter asset at [path], as [fromNetwork].
-  DecisionInstallationBuilder fromAsset(
-    String path, {
-    String? sha256,
-    int? expectedSize,
-  }) => _from(
-    ModelSource.asset(path),
-    sha256: sha256,
-    expectedSize: expectedSize,
-  );
+  DecisionInstallationBuilder fromAsset(String path, {int? expectedSize}) =>
+      _from(ModelSource.asset(path), expectedSize: expectedSize);
 
   /// The native bundled resource [resourceName], as [fromNetwork].
   DecisionInstallationBuilder fromBundled(
     String resourceName, {
-    String? sha256,
     int? expectedSize,
-  }) => _from(
-    ModelSource.bundled(resourceName),
-    sha256: sha256,
-    expectedSize: expectedSize,
-  );
+  }) => _from(ModelSource.bundled(resourceName), expectedSize: expectedSize);
 
   /// The file the app has at [path], read in place, as [fromNetwork].
-  DecisionInstallationBuilder fromFile(
-    String path, {
-    String? sha256,
-    int? expectedSize,
-  }) =>
-      _from(ModelSource.file(path), sha256: sha256, expectedSize: expectedSize);
+  DecisionInstallationBuilder fromFile(String path, {int? expectedSize}) =>
+      _from(ModelSource.file(path), expectedSize: expectedSize);
 
   DecisionInstallationBuilder _from(
     ModelSource source, {
-    required String? sha256,
     required int? expectedSize,
   }) {
     // Checked first: a refused value leaves the builder as it was.
-    final expected = FileExpectation.checked(
-      size: expectedSize,
-      sha256: sha256,
-    );
+    final expected = FileExpectation.checked(size: expectedSize);
     _source = source;
     _expected = expected;
-    _sha256 = expected.sha256;
     return this;
   }
 
@@ -157,7 +131,6 @@ final class DecisionInstallationBuilder {
         ));
     final file = DecisionModelFile(
       source: source,
-      sha256: _sha256,
       expectedSize: _expected.size,
     );
     final spec = DecisionModelSpec(

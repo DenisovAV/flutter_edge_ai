@@ -10,14 +10,13 @@ void main() {
   final files = InstallationFiles(
     installationId: 'decision:0123456789abcdef',
     paths: {'laya.task': '/root/i/01234567/laya.task'},
-    sha256: {'laya.task': 'ab' * 32},
     read: (path) async {
       read.add(path);
       return Uint8List.fromList([1, 2, 3]);
     },
   );
 
-  test('a file is found by its name: its path, URI, bytes and hash', () async {
+  test('a file is found by its name: its path, URI and bytes', () async {
     expect(files.files, ['laya.task']);
     expect(files.path('laya.task'), '/root/i/01234567/laya.task');
     expect(
@@ -26,12 +25,10 @@ void main() {
     );
     expect(await files.readBytes('laya.task'), [1, 2, 3]);
     expect(read, ['/root/i/01234567/laya.task']);
-    expect(files.sha256Of('laya.task'), 'ab' * 32);
   });
 
   test('a name that is not one of its files is an ArgumentError', () {
     expect(() => files.path('other.task'), throwsArgumentError);
-    expect(() => files.sha256Of('other.task'), throwsArgumentError);
     expect(files.readBytes('other.task'), throwsArgumentError);
   });
 

@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter_edge_ai/src/model_management/utils/file_sha256.dart';
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart';
@@ -22,31 +21,22 @@ final _commit = RegExp(r'^[0-9a-f]{40}$');
 /// nothing to check.
 final class FileExpectation {
   /// An expectation; see [FileExpectation.checked] for one from a caller.
-  const FileExpectation({this.size, this.sha256});
+  const FileExpectation({this.size});
 
-  /// [size] and [sha256] as a caller passed them, refused before anything
-  /// downloads when they cannot be right (a negative size; a hash that is
-  /// not 64 hex digits, taken in lowercase).
-  factory FileExpectation.checked({int? size, String? sha256}) {
+  /// [size] as a caller passed it, refused before anything downloads when it
+  /// cannot be right (negative).
+  factory FileExpectation.checked({int? size}) {
     if (size != null && size < 0) {
       throw ArgumentError.value(size, 'expectedSize', 'must not be negative');
     }
-    final hash = sha256?.toLowerCase();
-    if (hash != null && !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
-      throw ArgumentError.value(sha256, 'sha256', 'is not 64 hex digits');
-    }
-    return FileExpectation(size: size, sha256: hash);
+    return FileExpectation(size: size);
   }
 
   /// Bytes, exactly.
   final int? size;
 
-  /// The SHA-256 of the file, lowercase hex: checked once it is installed,
-  /// before the model becomes active, and recorded with its installation.
-  final String? sha256;
-
   /// Whether there is anything to check.
-  bool get isEmpty => size == null && sha256 == null;
+  bool get isEmpty => size == null;
 }
 
 /// What each member of a DIRECTORY model resolved from Hugging Face must be
@@ -334,7 +324,6 @@ Future<void> checkInstalledFiles(
   required FileSystemService fileSystem,
   required Future<void> Function(ModelFile file, String? path) forget,
   Map<String, ModelSpec> keep = const {},
-  Future<String> Function(String path) hashOf = sha256OfFile,
 }) async {
   final names = {for (final file in spec.files) file.filename};
   for (final MapEntry(key: name, value: expectation) in expected.entries) {
@@ -396,17 +385,6 @@ Future<void> checkInstalledFiles(
         expectedSize: want,
         cause: failure,
       );
-    }
-    if (expectation.sha256 case final want?) {
-      final got = await hashOf(path);
-      if (got != want) {
-        final (what, failure) = await drop(file, path);
-        throw ModelValidationException.mismatch(
-          '${file.filename} has SHA-256 $got, $want expected. $what',
-          filePath: path,
-          cause: failure,
-        );
-      }
     }
   }
 }

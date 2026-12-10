@@ -328,7 +328,6 @@ void main() {
         files: [
           DecisionModelFile(
             source: ModelSource.network('$host/laya_s256.task'),
-            sha256: 'ab' * 32,
           ),
         ],
       ),

@@ -19,7 +19,6 @@ import 'dart:io';
 import '../../support/v2_test_root.dart' show installedV2Path;
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -2049,24 +2048,19 @@ void main() {
 
   group('the decision role (PR 10, design 12.1, 14.3)', () {
     const url = 'https://example.com/pr10/laya_s256.task';
-    final fixtureSha = sha256.convert(_fixtureBytes).toString();
 
     setUp(() {
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
       addTearDown(() => FlutterEdgeAi.clearActiveDecisionIdentity());
     });
 
-    test('an install with its hash and size is active, and its provider '
+    test('an install with its size is active, and its provider '
         'builds the model from the installation\'s files, once', () async {
       final provider = _FakeDecisionProvider();
       DecisionModelRegistry.instance.registerAll([provider]);
 
       final installation = await FlutterEdgeAi.installDecisionModel()
-          .fromNetwork(
-            url,
-            sha256: fixtureSha,
-            expectedSize: _fixtureBytes.length,
-          )
+          .fromNetwork(url, expectedSize: _fixtureBytes.length)
           .install();
 
       expect(FlutterEdgeAi.hasActiveDecisionModel(), isTrue);
@@ -2075,7 +2069,6 @@ void main() {
       final files = provider.built.single.files;
       expect(files.installationId, installation.installationId);
       expect(File(files.path('laya_s256.task')).existsSync(), isTrue);
-      expect(files.sha256Of('laya_s256.task'), fixtureSha);
       expect(await FlutterEdgeAi.getActiveDecisionModel(), same(model));
       final [listed] = await FlutterEdgeAi.listInstallations(
         type: ModelManagementType.decision,
@@ -2108,11 +2101,11 @@ void main() {
       expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
     });
 
-    test('another hash is refused before it is made active', () async {
+    test('another size is refused before it is made active', () async {
       DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
       await expectLater(
         FlutterEdgeAi.installDecisionModel()
-            .fromNetwork(url, sha256: 'ab' * 32)
+            .fromNetwork(url, expectedSize: _fixtureBytes.length + 1)
             .install(),
         throwsA(isA<ModelValidationException>()),
       );
@@ -2168,9 +2161,7 @@ void main() {
 
     test('the active model is restored at the next start', () async {
       DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
-      await FlutterEdgeAi.installDecisionModel()
-          .fromNetwork(url, sha256: fixtureSha)
-          .install();
+      await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
 
       _resetRegistries();
       await ServiceRegistry.initialize(
@@ -2183,12 +2174,7 @@ void main() {
 
       expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'laya_s256');
       expect(await FlutterEdgeAi.getActiveDecisionModel(), isNotNull);
-      // The hash the install checked is the provider's after a restart too
-      // (codex on PR 10).
-      expect(
-        provider.built.single.files.sha256Of('laya_s256.task'),
-        fixtureSha,
-      );
+      expect(provider.built.single.files.files, ['laya_s256.task']);
     });
 
     test('fromFile reads the app\'s file in place, by its install record, as '

@@ -510,7 +510,6 @@ void main() {
       Map<String, String>? paths,
       bool usePaths = true,
       Map<String, ModelSpec> keep = const {},
-      Future<String> Function(String path)? hashOf,
     }) async {
       final fs = ServiceRegistry.instance.fileSystemService;
       await checkInstalledFiles(
@@ -524,7 +523,6 @@ void main() {
         fileSystem: fs,
         keep: keep,
         forget: (file, _) async => forgotten.add(file.filename),
-        hashOf: hashOf ?? (path) async => 'cd' * 32,
       );
     }
 
@@ -559,36 +557,6 @@ void main() {
       );
       expect(forgotten, ['pathless.litertlm', 'pathless.litertlm']);
     });
-
-    test('an expected SHA-256 (PR 10): the right one passes; another is a '
-        'validation error naming both, and the file is forgotten', () async {
-      await install();
-      await check({'pathless.litertlm': FileExpectation(sha256: 'cd' * 32)});
-      expect(forgotten, isEmpty);
-
-      await expectLater(
-        check({'pathless.litertlm': FileExpectation(sha256: 'ab' * 32)}),
-        throwsA(
-          isA<ModelValidationException>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains('cd' * 32), contains('ab' * 32)),
-          ),
-        ),
-      );
-      expect(forgotten, ['pathless.litertlm']);
-    });
-
-    test(
-      'FileExpectation.checked takes a hash of 64 hex digits, lowercase',
-      () {
-        expect(FileExpectation.checked(sha256: 'AB' * 32).sha256, 'ab' * 32);
-        expect(
-          () => FileExpectation.checked(sha256: 'ab'),
-          throwsArgumentError,
-        );
-      },
-    );
 
     test('a missing file an active model names keeps its record', () async {
       await install();

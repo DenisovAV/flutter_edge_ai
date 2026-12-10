@@ -257,7 +257,6 @@ final class NativeV2Storage implements V2Storage {
   Future<InstallationManifest> install(
     InstallationDraft draft, {
     Map<String, int> expectedSizes = const {},
-    Map<String, String> expectedSha256 = const {},
     List<ModelSpec> active = const [],
     bool activates = true,
     String? token,
@@ -266,7 +265,6 @@ final class NativeV2Storage implements V2Storage {
   }) async => (await _installerOf()).install(
     draft,
     expectedSizes: expectedSizes,
-    expectedSha256: expectedSha256,
     active: active,
     activates: activates,
     token: token,

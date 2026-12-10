@@ -21,7 +21,6 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter_edge_ai/src/model_management/utils/file_sha256.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show activeFileKept, activeFileRefusal;
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
@@ -189,7 +188,6 @@ final class V2Install {
   Future<InstallationManifest> install(
     InstallationDraft draft, {
     Map<String, int> expectedSizes = const {},
-    Map<String, String> expectedSha256 = const {},
     List<ModelSpec> active = const [],
     bool activates = true,
     String? token,
@@ -200,7 +198,6 @@ final class V2Install {
       () => _plan(
         draft,
         expectedSizes: expectedSizes,
-        expectedSha256: expectedSha256,
         active: active,
         activates: activates,
       ),
@@ -213,7 +210,6 @@ final class V2Install {
       Future<InstallationManifest> again() => install(
         draft,
         expectedSizes: expectedSizes,
-        expectedSha256: expectedSha256,
         active: active,
         activates: activates,
         token: token,
@@ -225,7 +221,6 @@ final class V2Install {
         joined = await _join(
           first,
           expectedSizes: expectedSizes,
-          expectedSha256: expectedSha256,
           cancelToken: cancelToken,
           progress: progress,
         );
@@ -283,7 +278,6 @@ final class V2Install {
         draft,
         plan,
         expectedSizes: expectedSizes,
-        expectedSha256: expectedSha256,
         token: token,
         cancelToken: cancelToken,
         progress: progress,
@@ -305,7 +299,6 @@ final class V2Install {
   Future<InstallationManifest> _join(
     Future<InstallationManifest> first, {
     required Map<String, int> expectedSizes,
-    required Map<String, String> expectedSha256,
     required CancelToken? cancelToken,
     required List<void Function(int percent)?> progress,
   }) async {
@@ -319,14 +312,6 @@ final class V2Install {
             }),
           ]);
     for (final file in manifest.files) {
-      final wantSha = expectedSha256[file.path];
-      if (wantSha != null && wantSha != file.sha256) {
-        throw ModelValidationException.mismatch(
-          '${file.path} has SHA-256 ${file.sha256 ?? 'unknown'}, $wantSha '
-          'expected. It was installed by another install of it, which this '
-          'one waited for.',
-        );
-      }
       final want = expectedSizes[file.path];
       if (want != null && want != file.sizeBytes) {
         throw ModelValidationException.mismatch(
@@ -347,7 +332,6 @@ final class V2Install {
     InstallationDraft draft,
     _Plan plan, {
     required Map<String, int> expectedSizes,
-    required Map<String, String> expectedSha256,
     required String? token,
     required CancelToken? cancelToken,
     required List<void Function(int percent)?> progress,
@@ -405,7 +389,6 @@ final class V2Install {
           plan,
           fetched,
           expectedSizes: expectedSizes,
-          expectedSha256: expectedSha256,
           renamed: written,
         ),
       );
@@ -457,7 +440,6 @@ final class V2Install {
   Future<_Plan> _plan(
     InstallationDraft draft, {
     required Map<String, int> expectedSizes,
-    required Map<String, String> expectedSha256,
     required List<ModelSpec> active,
     required bool activates,
   }) async {
@@ -508,14 +490,10 @@ final class V2Install {
           .firstOrNull;
       final size = await _sizeOf(finalPathOf(draft, file));
       final expected = expectedSizes[file.path];
-      final wantSha = expectedSha256[file.path];
       final intact =
           recorded != null &&
           size == recorded.sizeBytes &&
-          (expected == null || expected == size) &&
-          // A file installed unhashed, or with another hash, is fetched
-          // again: its bytes are not known to be the expected ones.
-          (wantSha == null || wantSha == recorded.sha256);
+          (expected == null || expected == size);
       if (!intact) toWrite.add(file);
     }
     if (toWrite.isEmpty) return _Plan(previous, toWrite);
@@ -636,18 +614,15 @@ final class V2Install {
     _Plan plan,
     Map<DraftFile, FetchedFile> fetched, {
     required Map<String, int> expectedSizes,
-    required Map<String, String> expectedSha256,
     required List<String> renamed,
   }) async {
     final sizes = <String, int>{};
-    final hashes = <String, String>{};
     for (final file in draft.files) {
       if (plan.toWrite.contains(file)) continue;
       final size = await _sizeOf(finalPathOf(draft, file));
       final recorded = plan.previous!.files.firstWhere(
         (f) => f.path == file.path,
       );
-      if (recorded.sha256 case final sha?) hashes[file.path] = sha;
       if (size != recorded.sizeBytes) {
         throw StateError(
           '${file.path} of ${draft.displayName} was removed while it was '
@@ -669,18 +644,6 @@ final class V2Install {
           );
         }
         sizes[file.path] = size!;
-        if (expectedSha256[file.path] case final want?) {
-          final got = await sha256OfFile(copy);
-          if (got != want) {
-            throw ModelValidationException.mismatch(
-              '${file.path} (its 2.8 copy) has SHA-256 $got, $want '
-              'expected. The copy was kept; uninstall it, then install '
-              '${draft.displayName} again.',
-              filePath: copy,
-            );
-          }
-          hashes[file.path] = got;
-        }
         continue;
       }
       final part = '${finalPathOf(draft, file)}.part';
@@ -712,29 +675,6 @@ final class V2Install {
         );
       }
       sizes[file.path] = size!;
-      if (expectedSha256[file.path] case final wantSha?) {
-        final got = await sha256OfFile(part);
-        if (got != wantSha) {
-          Object? failure;
-          _finished.remove(part); // refused: not to be reused
-          try {
-            await File(part).delete();
-          } on FileSystemException catch (e) {
-            failure = e;
-          }
-          throw ModelValidationException.mismatch(
-            failure == null
-                ? '${file.path} has SHA-256 $got, $wantSha expected. The '
-                      'file was deleted; the next install downloads it again.'
-                : '${file.path} has SHA-256 $got, $wantSha expected. '
-                      'Deleting it failed ($failure); nothing was installed, '
-                      'and the next start deletes it.',
-            filePath: part,
-            cause: failure,
-          );
-        }
-        hashes[file.path] = got;
-      }
     }
     for (final file in plan.toWrite) {
       if (plan.takeOver.containsKey(file)) continue;
@@ -748,7 +688,6 @@ final class V2Install {
     }
     final manifest = draft.manifest(
       sizes: sizes,
-      sha256: hashes,
       installedAt: await _installedAt(draft),
       rev: (plan.previous?.rev ?? 0) + 1,
       // An app's reinstall of a pinned installation keeps its pin (13.3).

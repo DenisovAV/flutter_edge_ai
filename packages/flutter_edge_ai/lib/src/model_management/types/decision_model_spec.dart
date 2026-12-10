@@ -2,13 +2,12 @@ part of '../model_specs.dart';
 
 /// One file of a decision model (design 12.1).
 final class DecisionModelFile extends ModelFile {
-  /// [filename] defaults to the source's file name. [sha256] (lowercase
-  /// hex) and [expectedSize] are checked by the install when given.
+  /// [filename] defaults to the source's file name. [expectedSize] is
+  /// checked by the install when given.
   DecisionModelFile({
     required ModelSource source,
     String? filename,
     this.role = ModelFileRole.model,
-    this.sha256,
     this.expectedSize,
   }) : _source = source,
        _filename =
@@ -19,9 +18,6 @@ final class DecisionModelFile extends ModelFile {
 
   /// What the file is to its model: [ModelFileRole.model] today.
   final ModelFileRole role;
-
-  /// The SHA-256 the file must have (lowercase hex), or null.
-  final String? sha256;
 
   /// The size the file must have, in bytes, or null.
   final int? expectedSize;
@@ -44,12 +40,10 @@ final class DecisionModelFile extends ModelFile {
       other._source == _source &&
       other._filename == _filename &&
       other.role == role &&
-      other.sha256 == sha256 &&
       other.expectedSize == expectedSize;
 
   @override
-  int get hashCode =>
-      Object.hash(_source, _filename, role, sha256, expectedSize);
+  int get hashCode => Object.hash(_source, _filename, role, expectedSize);
 }
 
 /// A decision model (design 12.1): a file a `DecisionModelProvider` turns

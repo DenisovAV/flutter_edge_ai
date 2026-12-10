@@ -36,6 +36,7 @@ SlotModelCache<DecisionModel, DecisionCacheKey> newDecisionModelCache() =>
     SlotModelCache(
       close: closeDecisionModel,
       addCloseListener: (model, listener) => model.addCloseListener(listener),
+      isRetired: isDecisionModelRetired,
     );
 
 /// The 12.1 refusal of a spec no registered provider claims.
@@ -107,14 +108,18 @@ Future<DecisionModel> obtainActiveDecisionModel(
     ),
     files: {file.filename},
     label: active.name,
-    build: () => provider.createModel(
-      active,
-      files,
-      RuntimeConfig(
-        maxTokens: description.maxInputTokens,
-        modelPath: modelPath,
-        preferredBackend: preferredBackend,
-      ),
-    ),
+    build: () async {
+      final model = await provider.createModel(
+        active,
+        files,
+        RuntimeConfig(
+          maxTokens: description.maxInputTokens,
+          modelPath: modelPath,
+          preferredBackend: preferredBackend,
+        ),
+      );
+      retireDecisionModelThrough(model, () => cache.closeIfCurrent(model));
+      return model;
+    },
   );
 });

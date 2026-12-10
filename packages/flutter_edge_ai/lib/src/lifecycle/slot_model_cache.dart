@@ -45,9 +45,15 @@ class SlotModelCache<M extends Object, K extends Object> {
     required this._close,
     required this._addCloseListener,
     SlotModelReuse Function(K cached, K requested)? decide,
+    bool Function(M model)? isRetired,
     @visibleForTesting ModelCloseGate? closeGate,
   }) : _decide = decide ?? _sameKey,
+       _isRetired = isRetired,
        _closeGate = closeGate ?? ModelCloseGate();
+
+  /// Whether a cached model is closing or closed by someone other than this
+  /// cache: it is not handed out again.
+  final bool Function(M model)? _isRetired;
 
   final Future<void> Function(M model) _close;
   final void Function(M model, VoidCallback listener) _addCloseListener;
@@ -104,6 +110,10 @@ class SlotModelCache<M extends Object, K extends Object> {
       if (_removal != null || _closeGate.isClosing) continue;
 
       if (_cached case final cached?) {
+        if (_isRetired?.call(cached.model) ?? false) {
+          _cached = null;
+          continue;
+        }
         if (_decide(cached.key, request.key) == SlotModelReuse.reuse) {
           edgeAiLog('ℹ️  Reusing existing model instance for ${request.label}');
           onReuse?.call(cached.model);
@@ -187,6 +197,21 @@ class SlotModelCache<M extends Object, K extends Object> {
       _removal = null;
       removal.complete();
     }
+  }
+
+  /// Closes [model] through the cache: when it is the cached one it is
+  /// forgotten at once and closed at the gate, so no caller gets it while it
+  /// closes and no build starts before it has; any other model is closed
+  /// as it is.
+  Future<void> closeIfCurrent(M model) async {
+    final cached = _cached;
+    if (cached == null || !identical(cached.model, model)) return _close(model);
+    _cached = null;
+    await _closeGate.closeWith(
+      () => _close(model),
+      label: cached.files.join(', '),
+      tag: cached.files,
+    );
   }
 
   Future<M> _build(SlotModelRequest<M, K> request) async {

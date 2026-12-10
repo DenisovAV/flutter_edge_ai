@@ -2,7 +2,6 @@
 // DecisionSession (install storage v2, PR 10; design 12.1).
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show closeDecisionModel;
@@ -129,6 +128,31 @@ void main() {
     );
   });
 
+  test('close is core\'s: sessions first, awaited, then the engine\'s '
+      'closeModel once, then the listeners; a second close is the same '
+      '(Sasha 2026-12-10, Q16)', () async {
+    final model = _FakeModel(spec);
+    await model.createDecider(question: 'Who?', options: options);
+    final slow = Completer<void>();
+    model.sessions.single.closeGate = slow.future;
+    final order = <String>[];
+    model.addCloseListener(() => order.add('listener'));
+
+    final first = model.close();
+    final second = model.close();
+    await pumpEventQueue();
+    expect(model.closeModelCalls, 0, reason: 'a session is still closing');
+    expect(model.isClosed, isFalse);
+    slow.complete();
+    await Future.wait([first, second]);
+
+    expect(model.closeModelCalls, 1);
+    expect(model.isClosed, isTrue);
+    expect(order, ['listener']);
+    model.addCloseListener(() => order.add('late'));
+    expect(order, ['listener', 'late']);
+  });
+
   group('the decider over a session', () {
     test(
       'answers through the session, with its options and question type',
@@ -185,6 +209,100 @@ void main() {
       gate.complete();
 
       await expectLater(choosing, throwsA(isA<DeciderCancelledException>()));
+    });
+
+    test('a cancelled choose the engine ends in its own words closes '
+        'nothing; another decider still answers', () async {
+      final model = _FakeModel(spec);
+      final decider = await model.createDecider(
+        question: 'Who?',
+        options: options,
+      );
+      final sibling = await model.createDecider(
+        question: 'Who else?',
+        options: options,
+      );
+      final gate = Completer<void>();
+      model.sessions.first
+        ..gate = gate.future
+        ..failure = const FormatException('aborted');
+      final token = CancelToken();
+      final choosing = decider.choose(
+        DeciderInput(EmbeddingInput.text('x')),
+        cancelToken: token,
+      );
+
+      token.cancel();
+      gate.complete();
+
+      await expectLater(choosing, throwsA(isA<DeciderCancelledException>()));
+      expect(model.isClosed, isFalse);
+      final answer = await sibling.choose(
+        DeciderInput(EmbeddingInput.text('y')),
+      );
+      expect(answer.choice, 'billing');
+    });
+
+    test('an engine Error is a DeciderEngineException with its cause, and '
+        'closes the model', () async {
+      final model = _FakeModel(spec);
+      final decider = await model.createDecider(
+        question: 'Who?',
+        options: options,
+      );
+      final cause = StateError('engine crashed');
+      model.sessions.single.failure = cause;
+
+      await expectLater(
+        decider.choose(DeciderInput(EmbeddingInput.text('x'))),
+        throwsA(
+          isA<DeciderEngineException>().having((e) => e.cause, 'cause', cause),
+        ),
+      );
+      expect(model.isClosed, isTrue);
+    });
+
+    test('a choose failing after a sibling\'s engine failure closed the '
+        'model reports the engine failure, not a cancel', () async {
+      final model = _FakeModel(spec);
+      final first = await model.createDecider(
+        question: 'Who?',
+        options: options,
+      );
+      final second = await model.createDecider(
+        question: 'Who else?',
+        options: options,
+      );
+      final gate = Completer<void>();
+      model.sessions.last
+        ..gate = gate.future
+        ..failure = const FormatException('worker died');
+      final waiting = second.choose(DeciderInput(EmbeddingInput.text('y')));
+      model.sessions.first.failure = const FormatException('worker died');
+
+      await expectLater(
+        first.choose(DeciderInput(EmbeddingInput.text('x'))),
+        throwsA(isA<DeciderEngineException>()),
+      );
+      gate.complete();
+
+      await expectLater(waiting, throwsA(isA<DeciderEngineException>()));
+    });
+
+    test('the decider and its session keep the options given, whatever the '
+        'caller does to its list', () async {
+      final model = _FakeModel(spec);
+      final given = [DeciderOption('billing'), DeciderOption('support')];
+      final decider = await model.createDecider(
+        question: 'Who?',
+        options: given,
+      );
+
+      given.add(DeciderOption('sales'));
+
+      expect(decider.options.map((o) => o.id), ['billing', 'support']);
+      expect(model.sessions.single.request.options, hasLength(2));
+      expect(() => decider.options.add(DeciderOption('x')), throwsA(anything));
     });
 
     test('an engine exception is a DeciderEngineException with its cause; '
@@ -245,25 +363,12 @@ final class _FakeModel extends DecisionModel {
   @override
   PreferredBackend get activeBackend => PreferredBackend.cpu;
 
-  var _closed = false;
-  final _listeners = <VoidCallback>[];
+  var closeModelCalls = 0;
   var opened = 0;
   final sessions = <_FakeSession>[];
 
   @override
-  bool get isClosed => _closed;
-
-  @override
-  void addCloseListener(VoidCallback listener) => _listeners.add(listener);
-
-  @override
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
-    for (final l in _listeners) {
-      l();
-    }
-  }
+  Future<void> closeModel() async => closeModelCalls++;
 
   @override
   Future<DecisionSession> openSession(DecisionSessionRequest request) async {
@@ -280,7 +385,7 @@ final class _FakeSession implements DecisionSession {
   final DecisionSessionRequest request;
   var closed = false;
   Future<void>? gate;
-  Exception? failure;
+  Object? failure;
 
   @override
   Future<DeciderAnswer> answer(

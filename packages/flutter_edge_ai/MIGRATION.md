@@ -32,6 +32,13 @@ final answer = await decider.choose(DeciderInput(EmbeddingInput.text(text)));
 - **Closing the model closes its deciders.** So do replacing it and
   uninstalling it (`uninstallDecisionModel`). A `choose` still running then
   fails with `DeciderCancelledException`; a later one throws `StateError`.
+  A cancelled `choose` closes nothing. An engine failure is a
+  `DeciderEngineException` (with the engine's error as its `cause`) and
+  closes the model; the next `getActiveDecisionModel` builds it again.
+- **Provider authors:** `DecisionModel.close`, `isClosed` and
+  `addCloseListener` are core's (`@nonVirtual`): core closes the deciders,
+  awaits their sessions, then calls the engine's `@protected closeModel()`
+  once. An engine that has to stop on its own calls `close()`.
 - **New decider types:**
   - `ScoreKind.probability` and `DeciderMethod.crossEncoder`;
   - `DeciderAnswer.predictionSet`;

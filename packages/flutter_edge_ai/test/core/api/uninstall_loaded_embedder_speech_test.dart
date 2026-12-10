@@ -2139,6 +2139,68 @@ void main() {
       );
     });
 
+    test('an uninstall right after the app closes the model waits for its '
+        'sessions to close before the files go', () async {
+      DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+      await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+      final model = await FlutterEdgeAi.getActiveDecisionModel();
+      await model.createDecider(
+        question: 'Who answers?',
+        options: [DeciderOption('billing'), DeciderOption('support')],
+      );
+      final session = (model as _FakeDecisionModel).sessions.single;
+
+      unawaited(model.close());
+      await FlutterEdgeAi.uninstallDecisionModel();
+
+      expect(session.closed, isTrue);
+      expect(model.closeModelCalls, 1);
+    });
+
+    test(
+      'an engine failure closes the model through its cache: the next '
+      'getActiveDecisionModel builds a new one, never the closing one',
+      () async {
+        final provider = _FakeDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+        await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+        final model = await FlutterEdgeAi.getActiveDecisionModel();
+        final decider = await model.createDecider(
+          question: 'Who answers?',
+          options: [DeciderOption('billing'), DeciderOption('support')],
+        );
+
+        final failing = decider.choose(DeciderInput(EmbeddingInput.text('x')));
+        // Asked while the failed model closes (its session close is slow).
+        await pumpEventQueue();
+        final next = FlutterEdgeAi.getActiveDecisionModel();
+
+        await expectLater(failing, throwsA(isA<DeciderEngineException>()));
+        expect(await next, isNot(same(model)));
+        expect((await next).isClosed, isFalse);
+        expect(model.isClosed, isTrue);
+        expect(provider.openAtBuild, [0, 0], reason: 'built after it closed');
+      },
+    );
+
+    test('a model the app is closing is not handed out again', () async {
+      final provider = _FakeDecisionProvider();
+      DecisionModelRegistry.instance.registerAll([provider]);
+      await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+      final model = await FlutterEdgeAi.getActiveDecisionModel();
+      await model.createDecider(
+        question: 'Who answers?',
+        options: [DeciderOption('billing'), DeciderOption('support')],
+      );
+
+      final closing = model.close();
+      final next = await FlutterEdgeAi.getActiveDecisionModel();
+      await closing;
+
+      expect(next, isNot(same(model)));
+      expect(next.isClosed, isFalse);
+    });
+
     test('a second installation is made active by its id, replacing the '
         'cached model', () async {
       DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
@@ -4016,6 +4078,9 @@ final class _FakeDecisionProvider extends DecisionModelProvider {
   final String? refusal;
   final built = <_FakeDecisionModel>[];
 
+  /// For each build, how many models built before it were still open.
+  final openAtBuild = <int>[];
+
   @override
   String get name => 'FakeDecision';
 
@@ -4039,6 +4104,7 @@ final class _FakeDecisionProvider extends DecisionModelProvider {
     RuntimeConfig config,
   ) async {
     final model = _FakeDecisionModel(spec, files, describe(spec));
+    openAtBuild.add(built.where((m) => !m.isClosed).length);
     built.add(model);
     return model;
   }
@@ -4054,26 +4120,13 @@ final class _FakeDecisionModel extends DecisionModel {
   @override
   final DecisionModelDescription description;
 
-  var _closed = false;
-  final _listeners = <void Function()>[];
+  var closeModelCalls = 0;
 
   @override
   PreferredBackend get activeBackend => PreferredBackend.cpu;
 
   @override
-  bool get isClosed => _closed;
-
-  @override
-  void addCloseListener(void Function() listener) => _listeners.add(listener);
-
-  @override
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
-    for (final l in _listeners) {
-      l();
-    }
-  }
+  Future<void> closeModel() async => closeModelCalls++;
 
   final sessions = <_SlowSession>[];
 
@@ -4093,7 +4146,7 @@ final class _SlowSession implements DecisionSession {
   Future<DeciderAnswer> answer(
     DeciderRequest request, {
     CancelToken? cancelToken,
-  }) => throw UnimplementedError();
+  }) async => throw StateError('the engine stopped');
 
   @override
   Future<void> close() async {

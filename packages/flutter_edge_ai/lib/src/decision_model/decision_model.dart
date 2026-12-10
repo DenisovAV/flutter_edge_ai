@@ -96,25 +96,79 @@ abstract base class DecisionModel {
   /// Where it runs.
   PreferredBackend get activeBackend;
 
-  bool get isClosed;
+  /// Whether [close] has ended.
+  @nonVirtual
+  bool get isClosed => _closed;
 
-  /// [listener] runs once when the model closes.
-  void addCloseListener(VoidCallback listener);
+  /// [listener] runs once when the model has closed; at once when it has.
+  @nonVirtual
+  void addCloseListener(VoidCallback listener) {
+    if (_closed) {
+      listener();
+    } else {
+      _listeners.add(listener);
+    }
+  }
 
-  /// Closes the model and its deciders; idempotent.
-  Future<void> close();
+  /// Closes the model: its deciders first (a `choose` still running fails
+  /// with `DeciderCancelledException`), each session's close awaited, then
+  /// the engine's [closeModel]; then the close listeners run. Idempotent: a
+  /// second call returns the first one's future. An engine that has to stop
+  /// on its own calls this too.
+  @nonVirtual
+  Future<void> close() => _closeFuture ??= _closeAll();
 
   /// The engine's session for [request]; core checks [request] against
   /// [description] first and builds the [Decider] around the session.
   @protected
   Future<DecisionSession> openSession(DecisionSessionRequest request);
 
-  final _deciders = <_SessionDecider>{};
-  var _listening = false;
+  /// Frees the engine's model. Core calls it once, from [close], after
+  /// every session of it has closed.
+  @protected
+  Future<void> closeModel();
 
-  /// Set when core starts closing it (closeDecisionModel): no decider is
-  /// created from then on.
+  final _deciders = <_SessionDecider>{};
+  final _listeners = <VoidCallback>[];
+  Future<void>? _closeFuture;
+  var _closed = false;
+
+  /// Set when [close] starts: no decider is created from then on.
   var _closing = false;
+
+  Future<void> _closeAll() async {
+    _closing = true;
+    try {
+      // Until none is left: a createDecider that had passed its checks may
+      // still add one while an earlier session closes.
+      while (_deciders.isNotEmpty) {
+        final decider = _deciders.first;
+        decider._closed = true;
+        _deciders.remove(decider);
+        try {
+          await decider._session.close();
+        } catch (e) {
+          warnInRelease('A decision session of ${spec.name} did not close: $e');
+        }
+      }
+      await closeModel();
+    } finally {
+      _closed = true;
+      final listeners = [..._listeners];
+      _listeners.clear();
+      for (final listener in listeners) {
+        try {
+          listener();
+        } catch (e) {
+          warnInRelease('A close listener of ${spec.name} failed: $e');
+        }
+      }
+    }
+  }
+
+  /// The engine error that made core close it, if one did: a decider whose
+  /// own request then fails reports that, not a cancel.
+  Object? _failure;
 
   /// A decider for [question] over this model.
   ///
@@ -175,12 +229,14 @@ abstract base class DecisionModel {
       );
     }
     throwIfDeciderCancelled(cancelToken);
+    // One copy, for the session and the decider: the caller's list may change.
+    final copy = List<DeciderOption>.unmodifiable(options);
     final DecisionSession session;
     try {
       session = await openSession(
         DecisionSessionRequest._(
           question: question,
-          options: options,
+          options: copy,
           questionType: questionType,
           calibration: calibration,
           instructions: instructions,
@@ -191,11 +247,17 @@ abstract base class DecisionModel {
       rethrow;
     } on ArgumentError {
       rethrow;
-    } on Exception catch (e) {
-      await closeDecisionModel(this);
-      throw DeciderEngineException(
-        '${spec.name} could not open a decision session, and was closed: $e',
-        cause: e,
+    } catch (e, st) {
+      // A cancel the engine reported in its own words closes nothing.
+      throwIfDeciderCancelled(cancelToken);
+      await _retireAfterFailure(this, e);
+      Error.throwWithStackTrace(
+        DeciderEngineException(
+          '${spec.name} could not open a decision session, and was closed: '
+          '$e',
+          cause: e,
+        ),
+        st,
       );
     }
     if ((cancelToken?.isCancelled ?? false) || isClosed || _closing) {
@@ -203,15 +265,7 @@ abstract base class DecisionModel {
       throwIfDeciderCancelled(cancelToken);
       throw StateError('The decision model ${spec.name} is closed.');
     }
-    if (!_listening) {
-      _listening = true;
-      addCloseListener(() {
-        for (final decider in [..._deciders]) {
-          decider._closeForModel();
-        }
-      });
-    }
-    final decider = _SessionDecider(this, session, options, questionType);
+    final decider = _SessionDecider(this, session, copy, questionType);
     _deciders.add(decider);
     return decider;
   }
@@ -254,14 +308,35 @@ final class _SessionDecider extends Decider {
       answer = await _session.answer(request, cancelToken: request.cancelToken);
     } on DeciderException {
       rethrow;
-    } on Exception catch (e) {
-      if (isClosed) throw const DeciderCancelledException();
-      // A failed engine is not served again: the model is closed, and the
-      // next getActiveDecisionModel builds it anew.
-      await closeDecisionModel(_model);
-      throw DeciderEngineException(
-        '${_model.spec.name} failed while deciding, and was closed: $e',
-        cause: e,
+    } on ArgumentError {
+      rethrow;
+    } catch (e, st) {
+      // A cancel of this request, or a close of this decider or (by the
+      // app) of its model, ends it; it closes nothing more.
+      if (request.cancelToken?.isCancelled ?? false) {
+        throw const DeciderCancelledException();
+      }
+      // Core closed the model for another request's engine failure: this
+      // one failed with the engine too.
+      if (_model._failure case final failure?) {
+        Error.throwWithStackTrace(
+          DeciderEngineException(
+            '${_model.spec.name} failed ($failure), and was closed: $e',
+            cause: e,
+          ),
+          st,
+        );
+      }
+      if (_closed || _model.isClosed) throw const DeciderCancelledException();
+      // A failed engine is not served again: the model is closed through
+      // its cache, and the next getActiveDecisionModel builds it anew.
+      await _retireAfterFailure(_model, e);
+      Error.throwWithStackTrace(
+        DeciderEngineException(
+          '${_model.spec.name} failed while deciding, and was closed: $e',
+          cause: e,
+        ),
+        st,
       );
     }
     // A close while it ran drops its answer.
@@ -276,45 +351,38 @@ final class _SessionDecider extends Decider {
     _model._deciders.remove(this);
     await _session.close();
   }
-
-  /// For a model closed by its engine or the app: the session's close is
-  /// not awaited here (a close listener is synchronous), and its failure is
-  /// said, never thrown.
-  void _closeForModel() {
-    if (_closed) return;
-    _closed = true;
-    _model._deciders.remove(this);
-    _session.close().catchError(
-      (Object e) => warnInRelease(
-        'A decision session of ${_model.spec.name} did not '
-        'close: $e',
-      ),
-    );
-  }
 }
 
 /// Closes [model] as core does (a replacement, an uninstall, an engine
-/// failure): its deciders' sessions first, each awaited, then the model, so
-/// nothing of it still reads its files when this ends. A session that fails
-/// to close is said in release builds; the model is closed anyway.
-Future<void> closeDecisionModel(DecisionModel model) async {
-  model._closing = true;
+/// failure): [DecisionModel.close], which closes and awaits its sessions
+/// before the engine's model, so nothing of it still reads its files when
+/// this ends.
+Future<void> closeDecisionModel(DecisionModel model) => model.close();
+
+/// Whether core or the app has started closing [model]: its cache does not
+/// hand it out again.
+bool isDecisionModelRetired(DecisionModel model) =>
+    model.isClosed || model._closing;
+
+final _retirers = Expando<Future<void> Function()>('DecisionModelRetirer');
+
+/// How core closes [model] after an engine failure: through the cache that
+/// holds it, so a caller never gets it while it closes.
+void retireDecisionModelThrough(
+  DecisionModel model,
+  Future<void> Function() retire,
+) => _retirers[model] = retire;
+
+/// Closes [model] after the engine error [cause]. A close that fails is
+/// said in release builds; [cause] stays the error the caller gets.
+Future<void> _retireAfterFailure(DecisionModel model, Object cause) async {
+  model._failure ??= cause;
   try {
-    // Until none is left: a createDecider that had passed its checks may
-    // still add one while an earlier session closes.
-    while (model._deciders.isNotEmpty) {
-      final decider = model._deciders.first;
-      decider._closed = true;
-      model._deciders.remove(decider);
-      try {
-        await decider._session.close();
-      } catch (e) {
-        warnInRelease(
-          'A decision session of ${model.spec.name} did not close: $e',
-        );
-      }
-    }
-  } finally {
-    await model.close();
+    await (_retirers[model]?.call() ?? closeDecisionModel(model));
+  } catch (e) {
+    warnInRelease(
+      'The decision model ${model.spec.name} did not close after its engine '
+      'failed ($cause): $e',
+    );
   }
 }

@@ -1,5 +1,45 @@
 # Migration guide
 
+## flutter_edge_ai (next minor): decision models
+
+A decision model (a file an engine package's `DecisionModelProvider` runs,
+such as a MediaPipe DecisionMaker file) is a role of its own, installed and
+loaded as the other roles are:
+
+```dart
+await FlutterEdgeAi.initialize(decisionModels: [/* the package's provider */]);
+await FlutterEdgeAi.installDecisionModel()
+    .fromNetwork(url, sha256: '…', expectedSize: 123)
+    .install();
+final model = await FlutterEdgeAi.getActiveDecisionModel();
+final decider = await model.createDecider(
+  question: 'Which team answers?',
+  options: [DeciderOption('billing'), DeciderOption('support')],
+);
+final answer = await decider.choose(DeciderInput(EmbeddingInput.text(text)));
+```
+
+- **`ModelManagementType` gains `decision`.** An exhaustive `switch` over it
+  needs an arm or a `default:`.
+- **The install is refused before any byte** without a registered provider
+  that claims the model (`StateError`), or with one that cannot run it here
+  (`DeciderUnsupportedException`).
+- **`sha256` and `expectedSize`** are checked once the file is installed,
+  before the model becomes active: a file that differs is deleted, and the
+  install throws `ModelValidationException`.
+- **Closing the model closes its deciders.** So do replacing it and
+  uninstalling it (`uninstallDecisionModel`). A `choose` still running then
+  fails with `DeciderCancelledException`; a later one throws `StateError`.
+- **New decider types:**
+  - `ScoreKind.probability` and `DeciderMethod.crossEncoder`;
+  - `DeciderAnswer.predictionSet`;
+  - `DeciderInputTooLongException` (a request longer than the model's
+    window, never cut) and `DeciderEngineException` (the engine failed).
+- **An `InferenceModel` decider's over-long `choose`** throws
+  `DeciderInputTooLongException` instead of `ArgumentError`.
+- **A third-party `ModelFileManager`** keeps compiling and has no decision
+  role: `clearActiveDecisionIdentity` throws `UnsupportedError` there.
+
 ## flutter_edge_ai (next minor): a catalog install runs on its catalog's provider
 
 A model installed with `fromCatalog` (or `installModelFromCatalog`) on

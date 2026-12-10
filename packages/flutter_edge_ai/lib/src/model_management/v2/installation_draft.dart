@@ -169,21 +169,50 @@ String? filelessCarrierIn(Object? identity) => switch (identity) {
   _ => null,
 };
 
+/// A file [specOfManifest] needs is not among the manifest's files: one
+/// `uninstallModel` of a file trimmed it. Installing it again repairs it.
+final class ManifestFileMissing extends StateError {
+  ManifestFileMissing(super.message);
+}
+
 /// The spec [manifest]'s installation was installed from, rebuilt from its
 /// identity and its files' sources (design 4.4: the identity rebuilds the
 /// spec for activation): what an activation by id makes active. Throws
-/// [StateError] when the spec rebuilt is not this installation (its id
-/// differs), as for a manifest of a shape this release does not rebuild:
-/// never another model is made active in its place.
+/// [ManifestFileMissing] when a file it needs is not listed, and
+/// [StateError] with the reason when the spec rebuilt is not this
+/// installation (its id differs) or the manifest is of a shape this release
+/// does not rebuild: never another model is made active in its place.
 ModelSpec specOfManifest(InstallationManifest manifest) {
-  final identity = manifest.identity ?? const <String, Object?>{};
-  final sources = manifestSources(manifest);
   Never unreadable(String why) => throw StateError(
     '${manifest.displayName} (installation ${manifest.installationId}) '
     'cannot be activated by its id: $why.',
   );
+  try {
+    return _specOfManifest(manifest, unreadable);
+  } on StateError {
+    rethrow;
+  } on TypeError catch (e) {
+    unreadable('$e');
+  } on ArgumentError catch (e) {
+    unreadable('$e');
+  } on UnsupportedError catch (e) {
+    unreadable('$e');
+  }
+}
+
+ModelSpec _specOfManifest(
+  InstallationManifest manifest,
+  Never Function(String why) unreadable,
+) {
+  final identity = manifest.identity ?? const <String, Object?>{};
+  final sources = manifestSources(manifest);
   ModelSource sourceOf(Object? path) => path is String
-      ? sources[path] ?? unreadable('it lists no file $path')
+      ? sources[path] ??
+            (throw ManifestFileMissing(
+              '${manifest.displayName} (installation '
+              '${manifest.installationId}) lists no file $path, which it '
+              'needs: install it again',
+            ))
       : unreadable('its identity names no file ($path)');
   T byName<T extends Enum>(List<T> values, Object? name) =>
       values.where((v) => v.name == name).firstOrNull ??
@@ -270,6 +299,16 @@ ModelSpec specOfManifest(InstallationManifest manifest) {
       );
     case 'tts':
       final name = identity['name'];
+      final type = byName(TtsModelType.values, identity['family']);
+      // Its identity names no file: a voice with fewer files than its type
+      // needs lost one.
+      if (manifest.files.length < type.manifest.length) {
+        throw ManifestFileMissing(
+          '${manifest.displayName} (installation ${manifest.installationId}) '
+          'lists ${manifest.files.length} of the ${type.manifest.length} '
+          'files a ${type.name} voice needs: install it again',
+        );
+      }
       spec = TtsModelSpec(
         name: name is String ? name : unreadable('its identity has no name'),
         sources: [for (final f in manifest.files) sourceOf(f.path)],

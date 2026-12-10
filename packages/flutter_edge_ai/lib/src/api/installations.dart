@@ -24,8 +24,10 @@ import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
         InstallationDraft,
         filelessCarrier,
         filelessCarrierOf,
+        ManifestFileMissing,
         installationRoleOf,
         specOfManifest;
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:flutter_edge_ai/src/services/model_repository.dart'
     show ModelInfo;
 
@@ -345,17 +347,26 @@ bool _readsActive(
 }
 
 /// [manifest]'s state as reported: an installed one that one
-/// `uninstallModel` of a file trimmed of a file its model needs (its spec
-/// cannot be rebuilt) is damaged; installing it again repairs it.
+/// `uninstallModel` of a file trimmed of a file its model needs is damaged;
+/// installing it again repairs it (#975 panel F8). One that cannot be
+/// rebuilt for another reason is listed as it is, the reason said once in
+/// release builds; its activation throws it.
 InstallationState _stateOf(InstallationManifest manifest) {
   if (manifest.state != InstallationState.installed) return manifest.state;
   try {
     specOfManifest(manifest);
-    return manifest.state;
-  } on StateError {
+  } on ManifestFileMissing {
     return InstallationState.damaged;
+  } on StateError catch (e) {
+    if (_unreadableSaid.add(manifest.installationId)) {
+      warnInRelease('Install storage: ${e.message}');
+    }
   }
+  return manifest.state;
 }
+
+/// The installations whose manifest [_stateOf] said it cannot rebuild.
+final _unreadableSaid = <String>{};
 
 ModelManagementType? _roleOf(InstallationManifest manifest) =>
     ModelManagementType.values

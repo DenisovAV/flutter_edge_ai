@@ -2136,6 +2136,72 @@ void main() {
       expect(result.installationId, info.installationId);
     });
 
+    /// Rewrites the stored manifest of [installationId] with [edit].
+    Future<void> editManifest(
+      String installationId,
+      void Function(Map<String, Object?> json) edit,
+    ) async {
+      final store = SharedPreferencesInstallStateStore();
+      final key = 'inst_$installationId';
+      final json = jsonDecode((await store.read(key))!) as Map<String, Object?>;
+      edit(json);
+      await store.put(key, jsonEncode(json));
+    }
+
+    test('F8: a manifest whose spec cannot be rebuilt for another reason '
+        'than a missing file is listed as it is, said once, and its '
+        'activation names the reason (#975 panel)', () async {
+      await _Role.embedder.register();
+      final id = await installSecond(_Role.embedder, activate: false);
+      // A shape this release cannot read back: the model's path a number.
+      await editManifest(id, (json) {
+        (json['identity']! as Map<String, Object?>)['model'] = 5;
+      });
+
+      final printed = <String>[];
+      final listed = await runZoned(
+        () => FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+
+      expect(
+        listed.singleWhere((i) => i.installationId == id).state,
+        InstallationState.installed,
+      );
+      expect(printed.where((l) => l.contains(id)), hasLength(1));
+      await expectLater(
+        FlutterEdgeAi.activateEmbedder(id),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('names no file'), isNot(contains('damaged'))),
+          ),
+        ),
+      );
+    });
+
+    test('F8: a voice one uninstallModel of a file trimmed is listed '
+        'damaged (#975 panel)', () async {
+      await _Role.tts.register();
+      // A voice an earlier test left active.
+      await FlutterEdgeAi.clearActiveTtsIdentity();
+      final id = await installSecond(_Role.tts, activate: false);
+      final voice = (await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.tts,
+      )).singleWhere((i) => i.installationId == id);
+      await FlutterEdgeAi.uninstallModel(voice.files.last);
+
+      final trimmed = (await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.tts,
+      )).singleWhere((i) => i.installationId == id);
+      expect(trimmed.state, InstallationState.damaged);
+    });
+
     test('F3: stt: a reinstall of the active installation that completes '
         'while its uninstall by id closes its model wins: nothing is deleted '
         '(#975 panel)', () async {

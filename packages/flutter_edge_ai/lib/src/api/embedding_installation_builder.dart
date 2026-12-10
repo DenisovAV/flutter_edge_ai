@@ -1,6 +1,6 @@
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
-    show installationIdOfInstalled;
+    show installationIdOfResult, withInstallationId;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
 import 'package:flutter_edge_ai/src/api/v2_route.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
@@ -621,7 +621,11 @@ class EmbeddingInstallationBuilder {
       '${spec.name}',
     );
 
-    return EmbeddingInstallation(spec: spec, runtime: runtime, notes: notes);
+    return withInstallationId(
+      EmbeddingInstallation(spec: spec, runtime: runtime, notes: notes),
+      spec,
+      draft: v2Draft,
+    );
   }
 
   /// The model file and the optional tokenizer file of the embedder [r]
@@ -844,5 +848,5 @@ class EmbeddingInstallation {
   /// with no installation of its own (installed with `fromFile` or
   /// `fromBundled`, or on the web), the id of its main file's entry there,
   /// which is not made active by it.
-  String get installationId => installationIdOfInstalled(spec);
+  String get installationId => installationIdOfResult(this, spec);
 }

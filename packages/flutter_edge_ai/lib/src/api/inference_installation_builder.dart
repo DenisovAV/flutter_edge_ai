@@ -1,6 +1,6 @@
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
-    show installationIdOfInstalled;
+    show installationIdOfResult, withInstallationId;
 import 'package:flutter_edge_ai/src/api/v2_route.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -579,10 +579,13 @@ class InferenceInstallationBuilder {
         '✅ Built-in model ${activate ? 'set as active' : 'registered'}: '
         '${spec.name}',
       );
-      return InferenceInstallation(
-        spec: spec,
-        runtime: resolvedRuntime,
-        notes: resolvedNotes,
+      return withInstallationId(
+        InferenceInstallation(
+          spec: spec,
+          runtime: resolvedRuntime,
+          notes: resolvedNotes,
+        ),
+        spec,
       );
     }
 
@@ -619,10 +622,13 @@ class InferenceInstallationBuilder {
         '(Transformers.js owns the weights): '
         '${spec.name}',
       );
-      return InferenceInstallation(
-        spec: spec,
-        runtime: resolvedRuntime,
-        notes: resolvedNotes,
+      return withInstallationId(
+        InferenceInstallation(
+          spec: spec,
+          runtime: resolvedRuntime,
+          notes: resolvedNotes,
+        ),
+        spec,
       );
     }
 
@@ -707,10 +713,14 @@ class InferenceInstallationBuilder {
       '${spec.name}',
     );
 
-    return InferenceInstallation(
-      spec: spec,
-      runtime: resolvedRuntime,
-      notes: resolvedNotes,
+    return withInstallationId(
+      InferenceInstallation(
+        spec: spec,
+        runtime: resolvedRuntime,
+        notes: resolvedNotes,
+      ),
+      spec,
+      draft: v2Draft,
     );
   }
 
@@ -914,7 +924,11 @@ class InferenceInstallationBuilder {
       '$modelId',
     );
 
-    return InferenceInstallation(spec: spec, runtime: runtime, notes: notes);
+    return withInstallationId(
+      InferenceInstallation(spec: spec, runtime: runtime, notes: notes),
+      spec,
+      draft: v2Draft,
+    );
   }
 }
 
@@ -957,7 +971,7 @@ class InferenceInstallation {
   ///
   /// Throws [StateError] for a built-in OS model or an ONNX model on the
   /// web: neither is an installation there, so it has no id.
-  String get installationId => installationIdOfInstalled(spec);
+  String get installationId => installationIdOfResult(this, spec);
 
   /// Model type (gemmaIt, deepSeek, etc.)
   ModelType get modelType => spec.modelType;

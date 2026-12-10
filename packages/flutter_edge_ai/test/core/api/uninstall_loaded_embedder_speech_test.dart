@@ -2099,6 +2099,43 @@ void main() {
       );
     });
 
+    test('F5: an install result\'s installationId is listed: a fromFile '
+        'install of an installation\'s own paths names that installation '
+        '(#975 panel)', () async {
+      await _Role.embedder.register();
+      await _installEmbedder();
+      final [info] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      );
+      final files = (await ServiceRegistry.instance.v2Storage!
+          .filesOfInstallation(info.installationId))!;
+      final paths = [for (final name in info.files) files[name]!];
+
+      final result = await FlutterEdgeAi.installEmbedder()
+          .modelFromFile(paths.first)
+          .tokenizerFromFile(paths.last)
+          .install();
+
+      expect(result.installationId, info.installationId);
+    });
+
+    test('F5: an install result\'s installationId is the one it installed, '
+        'read after the services are gone (#975 panel)', () async {
+      await _Role.stt.register();
+      final result = await FlutterEdgeAi.installStt()
+          .modelFromNetwork('https://example.com/f5/stt.tflite')
+          .tokenizerFromNetwork('https://example.com/f5/stt.json')
+          .ofType(SttModelType.moonshine)
+          .install();
+      final [info] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.stt,
+      );
+
+      ServiceRegistry.reset();
+
+      expect(result.installationId, info.installationId);
+    });
+
     test('F3: stt: a reinstall of the active installation that completes '
         'while its uninstall by id closes its model wins: nothing is deleted '
         '(#975 panel)', () async {

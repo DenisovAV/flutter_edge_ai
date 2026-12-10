@@ -165,34 +165,69 @@ Future<List<FoundInstallation>> _installations(ModelFileManager manager) async {
   ];
 }
 
-/// The id an install result reports for [spec] (`installationId`): its
+final _installedIds = Expando<String>('installationId');
+
+/// [result] of installing [spec], its installation id recorded once, when
+/// the install ends (#975 panel F5): the published [draft]'s, a built-in
+/// model's, the installation a `fromFile` of its own paths is, or the
+/// legacy entry of its main file. None for a built-in or ONNX model on the
+/// web, which is no installation.
+Future<R> withInstallationId<R extends Object>(
+  R result,
+  ModelSpec spec, {
+  InstallationDraft? draft,
+}) async {
+  final String? id;
+  if (draft != null) {
+    id = draft.installationId;
+  } else if (_noInstallationOnTheWeb(spec)) {
+    id = null;
+  } else {
+    id =
+        await ServiceRegistry.instance.v2Storage?.installationOf(spec) ??
+        installationIdOfInstalled(spec);
+  }
+  if (id != null) _installedIds[result] = id;
+  return result;
+}
+
+/// The id [result] reports (`installationId`): the one recorded when it was
+/// installed, else (a result the app built) as [installationIdOfInstalled]
+/// computes it.
+String installationIdOfResult(Object result, ModelSpec spec) =>
+    _installedIds[result] ?? installationIdOfInstalled(spec);
+
+bool _noInstallationOnTheWeb(ModelSpec spec) =>
+    kIsWeb &&
+    spec is InferenceModelSpec &&
+    (spec.fileType == ModelFileType.builtIn ||
+        spec.fileType == ModelFileType.onnx);
+
+/// The id of [spec]'s installation as it is installed now: its
 /// installation's, built-in OS models' included; for a model with no
 /// manifest (the 2.8 path, the web), the legacy entry of its main file.
 /// A built-in or ONNX model on the web has no installation (F11): a
-/// [StateError] (Sasha 2026-12-10).
+/// [StateError].
 String installationIdOfInstalled(ModelSpec spec) {
+  // The web, not the absence of install storage v2 (a native 2.8 path).
+  if (_noInstallationOnTheWeb(spec)) {
+    throw StateError(
+      '${spec.name} is a ${(spec as InferenceModelSpec).fileType.name} model '
+      'on the web, which has no installation: listInstallations does not '
+      'list it, and no id activates or uninstalls it.',
+    );
+  }
   final native = ServiceRegistry.instance.v2Storage != null;
   if (spec case InferenceModelSpec(
     fileType: ModelFileType.builtIn,
   ) when native) {
     return InstallationDraft.fileless(spec).installationId;
   }
-  // The web, not the absence of install storage v2 (a native 2.8 path).
-  if (spec case InferenceModelSpec(
-    fileType: ModelFileType.builtIn || ModelFileType.onnx,
-  ) when kIsWeb) {
-    throw StateError(
-      '${spec.name} is a ${spec.fileType.name} model on the web, which has '
-      'no installation: listInstallations does not list it, and no id '
-      'activates or uninstalls it.',
-    );
-  }
   if (native) {
     try {
       return InstallationDraft.of(spec).installationId;
-    } on Error catch (e) {
+    } on UnsupportedError {
       // A source install storage v2 does not install from: a legacy entry.
-      if (e is! UnsupportedError && e is! ArgumentError) rethrow;
     }
   }
   final main = spec.files.first;

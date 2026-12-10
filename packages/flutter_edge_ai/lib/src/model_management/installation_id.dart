@@ -27,13 +27,30 @@ final class IdentityFile {
   final String source;
 }
 
+/// What a fileless installation is (design 11): a model the operating
+/// system provides, which core stores no file of. Its [carrier] is the name
+/// its spec carries in place of a file, which never names one.
+final class FilelessIdentity {
+  const FilelessIdentity({required this.kind, required this.carrier});
+
+  /// What provides it: `builtIn` (a built-in OS model).
+  final String kind;
+
+  /// The name the model is installed and uninstalled under.
+  final String carrier;
+
+  Map<String, Object?> toJson() => {'kind': kind, 'carrier': carrier};
+}
+
 /// The `idv1` input, as canonical JSON: keys sorted at every level, no
-/// whitespace, files sorted by path.
+/// whitespace, files sorted by path. [fileless] is a key only when given
+/// (PR 5), so the ids of file installations are those of PR 1.
 String idv1Json({
   required String role,
   String? family,
   String? fileType,
   required List<IdentityFile> files,
+  FilelessIdentity? fileless,
 }) {
   final sorted = [...files]..sort((a, b) => a.path.compareTo(b.path));
   return canonicalJson({
@@ -44,6 +61,7 @@ String idv1Json({
     'files': [
       for (final file in sorted) {'path': file.path, 'source': file.source},
     ],
+    'fileless': ?fileless?.toJson(),
   });
 }
 
@@ -56,6 +74,7 @@ String installationIdV1({
   String? family,
   String? fileType,
   required List<IdentityFile> files,
+  FilelessIdentity? fileless,
 }) {
   if (!_roleShape.hasMatch(role)) {
     throw ArgumentError.value(
@@ -70,11 +89,19 @@ String installationIdV1({
       throw ArgumentError.value(file.path, 'files', 'two files at one path');
     }
   }
+  if (fileless != null && files.isNotEmpty) {
+    throw ArgumentError.value(
+      files,
+      'files',
+      'a fileless installation has none',
+    );
+  }
   final json = idv1Json(
     role: role,
     family: family,
     fileType: fileType,
     files: files,
+    fileless: fileless,
   );
   final digest = sha256.convert(utf8.encode(json)).toString();
   return '$role:${digest.substring(0, 16)}';

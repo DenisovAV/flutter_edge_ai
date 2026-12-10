@@ -28,6 +28,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'package:shared_preferences_platform_interface/types.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/platform_file_system_service.dart';
@@ -42,12 +44,17 @@ import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.
 import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
     show debugAppContainerCanMove, debugBundledResourcesAreCopies;
 import 'package:flutter_edge_ai/src/services/download_service.dart';
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/manifest_store.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show FlutterEdgeAiMobile, MobileModelManager, ModelFileSystemManager;
 
 import '../support/installed_records.dart';
+import '../support/v2_invariants.dart';
 
 /// Over the 1 MB floor install validation applies to model files.
 final _modelBytes = Uint8List(1024 * 1024 + 1);
@@ -1056,6 +1063,512 @@ void main() {
       expect(FlutterEdgeAi.activeModelSpec?.fileType, ModelFileType.builtIn);
     });
 
+    group('a built-in OS model\'s installation (no file, design 11)', () {
+      /// The installed fileless manifests (files: []).
+      Future<List<InstallationManifest>> fileless() async => [
+        for (final stored in await ManifestStore(
+          SharedPreferencesInstallStateStore(),
+        ).readAll())
+          if (stored case OwnManifest(
+            :final manifest,
+          ) when manifest.files.isEmpty)
+            manifest,
+      ];
+
+      Future<InferenceInstallation> installBuiltIn(
+        String name, {
+        bool activate = true,
+      }) => FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.builtIn,
+      ).fromBundled(name).install(activate: activate);
+
+      Future<void> useMobile() async {
+        final plugin = FlutterEdgeAiPlugin.instance;
+        FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+        addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
+        await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      }
+
+      test('an install publishes it, made active or not, once', () async {
+        await useMobile();
+
+        final installation = await installBuiltIn(
+          'gemini-nano',
+          activate: false,
+        );
+
+        final [manifest] = await fileless();
+        expect(
+          manifest.installationId,
+          InstallationDraft.fileless(installation.spec).installationId,
+        );
+        expect(manifest.role, 'inference');
+        expect(manifest.displayName, 'gemini-nano');
+        expect(manifest.identity, {
+          'family': 'general',
+          'fileType': 'builtIn',
+          'fileless': {'kind': 'builtIn', 'carrier': 'gemini-nano'},
+        });
+        expect(FlutterEdgeAi.activeModelSpec, isNull);
+
+        await installBuiltIn('gemini-nano');
+
+        final [again] = await fileless();
+        expect(again.installationId, manifest.installationId);
+        expect(again.rev, 1, reason: 'installed already: not written again');
+        expect(again.installedAt, manifest.installedAt);
+        expect(FlutterEdgeAi.activeModelSpec?.fileType, ModelFileType.builtIn);
+        // listInstalledModels and isModelInstalled stay record-only.
+        expect(await FlutterEdgeAi.listInstalledModels(), isEmpty);
+        expect(await FlutterEdgeAi.isModelInstalled('gemini-nano'), isFalse);
+        await expectStorageInvariants();
+      });
+
+      test('ensureModelReadyFromSpec publishes it too', () async {
+        await useMobile();
+        final spec = InferenceModelSpec(
+          name: 'apple-foundation-models',
+          modelSource: ModelSource.bundled('apple-foundation-models'),
+          modelType: ModelType.general,
+          fileType: ModelFileType.builtIn,
+        );
+
+        await FlutterEdgeAiPlugin.instance.modelManager
+            .ensureModelReadyFromSpec(spec);
+
+        final [manifest] = await fileless();
+        expect(manifest.displayName, 'apple-foundation-models');
+        expect(FlutterEdgeAi.activeModelSpec?.fileType, ModelFileType.builtIn);
+      });
+
+      test('uninstallModel of its carrier closes the active model built from '
+          'it, clears it, and removes the installation', () async {
+        await useMobile();
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([_Engine()]);
+        addTearDown(EngineRegistry.instance.reset);
+        await installBuiltIn('nano');
+        final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+        addTearDown(built.close);
+
+        await FlutterEdgeAi.uninstallModel('nano');
+
+        expect(built.isClosed, isTrue);
+        expect(FlutterEdgeAi.activeModelSpec, isNull);
+        expect(await persistedIdentity(), isNull);
+        expect(await fileless(), isEmpty);
+        await expectLater(
+          FlutterEdgeAi.uninstallModel('nano'),
+          throwsA(
+            isA<Exception>().having(
+              (e) => '$e',
+              'message',
+              contains('Model not found: nano'),
+            ),
+          ),
+        );
+      });
+
+      test('an installation that is not active goes alone', () async {
+        await useMobile();
+        await installBuiltIn('a', activate: false);
+        await installBuiltIn('b');
+
+        await FlutterEdgeAi.uninstallModel('a');
+
+        expect((await fileless()).map((m) => m.displayName), ['b']);
+        expect(FlutterEdgeAi.activeModelSpec?.name, 'b');
+      });
+
+      test('a file of the carrier\'s name answers first (9.3 (a)): its '
+          'uninstall leaves the installation', () async {
+        await useMobile();
+        final copy = await downloaded('nano');
+        await installBuiltIn('nano', activate: false);
+
+        await FlutterEdgeAi.uninstallModel('nano');
+
+        expect(copy.existsSync(), isFalse);
+        expect((await fileless()).single.displayName, 'nano');
+        await expectStorageInvariants();
+      });
+
+      test('the active built-in model an earlier release made active is no '
+          'installation: its carrier is "Model not found", and it stays '
+          'active (F11, Sasha 2026-12-10)', () async {
+        await useMobile();
+        // What 2.8 left: the active identity, and no installation.
+        await activateInstalledModel(
+          FlutterEdgeAiPlugin.instance.modelManager,
+          InferenceModelSpec(
+            name: 'gemini-nano',
+            modelSource: ModelSource.bundled('gemini-nano'),
+            modelType: ModelType.general,
+            fileType: ModelFileType.builtIn,
+          ),
+        );
+        expect(await fileless(), isEmpty, reason: 'the premise');
+
+        await expectLater(
+          FlutterEdgeAi.uninstallModel('gemini-nano'),
+          throwsA(
+            isA<Exception>().having(
+              (e) => '$e',
+              'message',
+              contains('Model not found: gemini-nano'),
+            ),
+          ),
+        );
+
+        expect(FlutterEdgeAi.activeModelSpec?.name, 'gemini-nano');
+        expect(await persistedIdentity(), isNotNull);
+      });
+
+      test(
+        'F11: the model built from such a built-in model stays open',
+        () async {
+          await useMobile();
+          EngineRegistry.instance
+            ..reset()
+            ..registerAll([_Engine()]);
+          addTearDown(EngineRegistry.instance.reset);
+          await activateInstalledModel(
+            FlutterEdgeAiPlugin.instance.modelManager,
+            InferenceModelSpec(
+              name: 'gemini-nano',
+              modelSource: ModelSource.bundled('gemini-nano'),
+              modelType: ModelType.general,
+              fileType: ModelFileType.builtIn,
+            ),
+          );
+          final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+          addTearDown(built.close);
+
+          await expectLater(
+            FlutterEdgeAi.uninstallModel('gemini-nano'),
+            throwsException,
+          );
+
+          expect(built.isClosed, isFalse);
+        },
+      );
+
+      InferenceModelSpec builtInSpec(String name, {ModelType? type}) =>
+          InferenceModelSpec(
+            name: name,
+            modelSource: ModelSource.bundled(name),
+            modelType: type ?? ModelType.general,
+            fileType: ModelFileType.builtIn,
+          );
+
+      /// What a later release, or a broken write, leaves at [spec]'s id.
+      Future<void> storeRaw(InferenceModelSpec spec, String raw) =>
+          SharedPreferencesInstallStateStore().put(
+            'inst_${InstallationDraft.fileless(spec).installationId}',
+            raw,
+          );
+
+      String rawOf(
+        InferenceModelSpec spec, {
+        required int schema,
+        Object? rev = 1,
+      }) {
+        final id = InstallationDraft.fileless(spec).installationId;
+        return jsonEncode({
+          'schema': schema,
+          'installationId': id,
+          'role': 'inference',
+          'displayName': spec.name,
+          'state': 'installed',
+          'rev': rev,
+          'identity': {
+            'family': spec.modelType.name,
+            'fileType': 'builtIn',
+            'fileless': {'kind': 'builtIn', 'carrier': spec.name},
+          },
+          'installedAt': '2026-12-01T08:00:00.000Z',
+          'files': <Object>[],
+        });
+      }
+
+      Future<List<String>> printsOf(Future<void> Function() body) async {
+        final printed = <String>[];
+        await runZoned(
+          body,
+          zoneSpecification: ZoneSpecification(
+            print: (_, _, _, line) => printed.add(line),
+          ),
+        );
+        return printed;
+      }
+
+      test('F1: one carrier is one slot: an install under another model type '
+          'replaces the earlier installation (new first)', () async {
+        await useMobile();
+        await installBuiltIn('nano');
+
+        await FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+          fileType: ModelFileType.builtIn,
+        ).fromBundled('nano').install(activate: false);
+
+        final [manifest] = await fileless();
+        expect(manifest.identity?['family'], 'gemmaIt');
+      });
+
+      test(
+        'F2: a later release\'s manifest at its id is kept: the install '
+        'writes nothing, and an uninstall by its carrier is refused',
+        () async {
+          await useMobile();
+          final spec = builtInSpec('nano');
+          final raw = rawOf(spec, schema: 2);
+          await storeRaw(spec, raw);
+
+          await installBuiltIn('nano', activate: false);
+
+          final key = 'inst_${InstallationDraft.fileless(spec).installationId}';
+          expect(await SharedPreferencesInstallStateStore().read(key), raw);
+          expect(await fileless(), isEmpty);
+          await expectLater(
+            FlutterEdgeAi.uninstallModel('nano'),
+            throwsA(isA<ModelStorageException>()),
+          );
+          expect(await SharedPreferencesInstallStateStore().read(key), raw);
+        },
+      );
+
+      test(
+        'a later release\'s manifest of the carrier under another model '
+        'type holds the slot: the install writes nothing (codex P2)',
+        () async {
+          await useMobile();
+          await storeRaw(
+            builtInSpec('nano', type: ModelType.gemmaIt),
+            rawOf(builtInSpec('nano', type: ModelType.gemmaIt), schema: 2),
+          );
+
+          await installBuiltIn('nano', activate: false);
+
+          expect(await fileless(), isEmpty);
+        },
+      );
+
+      test('an uninstall a later release\'s manifest refuses leaves the '
+          'model built from it open (codex P2)', () async {
+        await useMobile();
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([_Engine()]);
+        addTearDown(EngineRegistry.instance.reset);
+        await installBuiltIn('nano');
+        final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+        addTearDown(built.close);
+        await storeRaw(
+          builtInSpec('nano', type: ModelType.gemmaIt),
+          rawOf(builtInSpec('nano', type: ModelType.gemmaIt), schema: 2),
+        );
+
+        await expectLater(
+          FlutterEdgeAi.uninstallModel('nano'),
+          throwsA(isA<ModelStorageException>()),
+        );
+
+        expect(built.isClosed, isFalse);
+        expect(FlutterEdgeAi.activeModelSpec?.name, 'nano');
+      });
+
+      test('F2: a manifest of the carrier this release cannot read is said '
+          'when an uninstall skips it', () async {
+        await useMobile();
+        final spec = builtInSpec('nano');
+        await storeRaw(spec, rawOf(spec, schema: 1, rev: 'one'));
+
+        late Object error;
+        final printed = await printsOf(() async {
+          try {
+            await FlutterEdgeAi.uninstallModel('nano');
+          } catch (e) {
+            error = e;
+          }
+        });
+
+        expect('$error', contains('Model not found: nano'));
+        expect(printed.join('\n'), contains('nano'));
+        expect(printed.join('\n'), contains('WARNING'));
+      });
+
+      test('F3: deleteModel of a built-in spec removes its installation and '
+          'never a file installation named like its carrier', () async {
+        await useMobile();
+        final copy = await downloaded('nano');
+        await installBuiltIn('nano', activate: false);
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+
+        await manager.deleteModel(builtInSpec('nano'));
+
+        expect(await fileless(), isEmpty);
+        expect(copy.existsSync(), isTrue);
+        expect(await records().isInstalled('nano'), isTrue);
+      });
+
+      test('F4: of two uninstalls of one carrier at once, the second says '
+          'not found', () async {
+        await useMobile();
+        await installBuiltIn('nano', activate: false);
+
+        Future<String> uninstall() => FlutterEdgeAi.uninstallModel(
+          'nano',
+        ).then((_) => 'ok', onError: (Object e) => '$e');
+        final results = await Future.wait([uninstall(), uninstall()]);
+
+        expect(results.where((r) => r == 'ok'), hasLength(1));
+        expect(
+          results.where((r) => r.contains('Model not found: nano')),
+          hasLength(1),
+        );
+      });
+
+      test('F4: an uninstall that passed its check while another one closed '
+          'the model finds nothing left in its lane step: not found', () async {
+        await useMobile();
+        Future<String>? second;
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([
+            _Engine(
+              // While the first uninstall closes the model, a second starts
+              // and passes its check (the installation is still there).
+              onClose: () async {
+                second ??= FlutterEdgeAi.uninstallModel(
+                  'nano',
+                ).then((_) => 'ok', onError: (Object e) => '$e');
+                await Future<void>.delayed(const Duration(milliseconds: 50));
+              },
+            ),
+          ]);
+        addTearDown(EngineRegistry.instance.reset);
+        await installBuiltIn('nano');
+        final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+        addTearDown(built.close);
+
+        await FlutterEdgeAi.uninstallModel('nano');
+
+        expect(await second, contains('Model not found: nano'));
+      });
+
+      test('an uninstall queued behind an install of the carrier finds its '
+          'installation (codex P2: the check is a lane step)', () async {
+        await useMobile();
+        final held = Completer<void>();
+        final step = ServiceRegistry.instance.lifecycleLane.run(
+          () => held.future,
+        );
+        final install = installBuiltIn('nano', activate: false);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final uninstall = FlutterEdgeAi.uninstallModel(
+          'nano',
+        ).then((_) => 'ok', onError: (Object e) => '$e');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        held.complete();
+        await step;
+        await install;
+
+        expect(await uninstall, 'ok');
+        expect(await fileless(), isEmpty);
+      });
+
+      test('codex P2: an uninstall removes only the installation it found: '
+          'one of the carrier under another model type that an install made '
+          'active while the model closed stays, and stays active', () async {
+        await useMobile();
+        Future<void>? reinstall;
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([
+            _Engine(
+              onClose: () async {
+                reinstall ??= FlutterEdgeAi.installModel(
+                  modelType: ModelType.gemmaIt,
+                  fileType: ModelFileType.builtIn,
+                ).fromBundled('nano').install();
+                await reinstall;
+              },
+            ),
+          ]);
+        addTearDown(EngineRegistry.instance.reset);
+        await installBuiltIn('nano');
+        final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+        addTearDown(built.close);
+
+        try {
+          await FlutterEdgeAi.uninstallModel('nano');
+        } on Exception {
+          // Its installation was replaced meanwhile: nothing of it is left.
+        }
+
+        final [manifest] = await fileless();
+        expect(manifest.identity?['family'], 'gemmaIt');
+        expect(FlutterEdgeAi.activeModelSpec?.modelType, ModelType.gemmaIt);
+      });
+
+      test('codex P2: an identity that cannot be cleared keeps the '
+          'installation, so the uninstall can be retried', () async {
+        await useMobile();
+        await installBuiltIn('nano');
+        final failing = _RemoveFails(SharedPreferencesStorePlatform.instance);
+        SharedPreferencesStorePlatform.instance = failing;
+        addTearDown(
+          () => SharedPreferencesStorePlatform.instance = failing.inner,
+        );
+        failing.fail = true;
+
+        await expectLater(
+          FlutterEdgeAi.uninstallModel('nano'),
+          throwsStateError,
+        );
+
+        failing.fail = false;
+        expect(await fileless(), hasLength(1), reason: 'kept for a retry');
+        await FlutterEdgeAi.uninstallModel('nano');
+        expect(await fileless(), isEmpty);
+        expect(FlutterEdgeAi.activeModelSpec, isNull);
+      });
+
+      test('M1: activating a built-in model names no installation in its '
+          'identity', () async {
+        await useMobile();
+        await installBuiltIn('nano');
+
+        expect(
+          (await persistedIdentity())?[PreferencesKeys.activeInstallationId],
+          isNull,
+        );
+      });
+
+      test('it stays across a restart', () async {
+        await useMobile();
+        await installBuiltIn('nano');
+
+        // A new process: new services and a new plugin, whose restore reads
+        // the active identity again.
+        await useServices();
+        FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+        await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+        await ServiceRegistry.instance.v2Storage!.recover();
+
+        expect((await fileless()).single.displayName, 'nano');
+        expect(FlutterEdgeAi.activeModelSpec?.name, 'nano', reason: 'restored');
+        await FlutterEdgeAi.uninstallModel('nano');
+        expect(await fileless(), isEmpty);
+        expect(FlutterEdgeAi.activeModelSpec, isNull);
+        expect(await persistedIdentity(), isNull);
+      });
+    });
+
     test('a model built from another file stays open', () async {
       final plugin = FlutterEdgeAiPlugin.instance;
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
@@ -1411,4 +1924,37 @@ Future<void> _until(Future<bool> Function() done) async {
     await Future<void>.delayed(const Duration(milliseconds: 5));
   }
   fail('timed out');
+}
+
+/// The store platform, whose removals of the active identity fail while
+/// [fail] is set (as a refused write does).
+final class _RemoveFails extends SharedPreferencesStorePlatform {
+  _RemoveFails(this.inner);
+
+  final SharedPreferencesStorePlatform inner;
+  bool fail = false;
+
+  /// Install storage's own keys still go: only the identity is refused.
+  @override
+  Future<bool> remove(String key) async =>
+      (!fail || key.contains('fea_v2_')) && await inner.remove(key);
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) =>
+      inner.setValue(valueType, key, value);
+
+  @override
+  Future<bool> clear() => inner.clear();
+
+  @override
+  Future<Map<String, Object>> getAll() => inner.getAll();
+
+  @override
+  Future<Map<String, Object>> getAllWithParameters(
+    GetAllParameters parameters,
+  ) => inner.getAllWithParameters(parameters);
+
+  @override
+  Future<bool> clearWithParameters(ClearParameters parameters) =>
+      inner.clearWithParameters(parameters);
 }

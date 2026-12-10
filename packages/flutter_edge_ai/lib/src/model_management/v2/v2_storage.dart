@@ -105,6 +105,31 @@ abstract interface class V2Storage {
     String installationId,
   );
 
+  /// Publishes the fileless installation of [spec], a built-in OS model
+  /// ([InstallationDraft.fileless]: `files: []`), unless it is installed
+  /// already; the carrier is the slot, so every other own installation of
+  /// the carrier goes after it (new first). A later release's installation
+  /// of the carrier holds the slot: nothing is written. A lane step, joined
+  /// from one.
+  Future<void> publishFileless(ModelSpec spec);
+
+  /// The ids of the own built-in installations of the carrier [name] (an
+  /// uninstall removes these and no other); throws [ModelStorageException]
+  /// when a later release's installation has it, and says one this release
+  /// cannot read in release builds (it is kept). A lane step: an install of
+  /// the carrier queued before it is seen.
+  Future<Set<String>> checkFilelessUninstall(String name);
+
+  /// Uninstalls the built-in installations [installationIds] that are still
+  /// installed, after [before] (given those ids) has run in the same lane
+  /// step: an installation published meanwhile under the carrier is never
+  /// one of them. Returns the ids removed, none when nothing was left. A
+  /// lane step, joined from one.
+  Future<Set<String>> uninstallFileless(
+    Set<String> installationIds, {
+    Future<void> Function(Set<String> present)? before,
+  });
+
   /// Decision F before the active models are restored
   /// (`dropUninstalledInstalls`): a lane step.
   Future<void> dropUninstalled();

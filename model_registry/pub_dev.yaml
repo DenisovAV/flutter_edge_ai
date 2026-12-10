@@ -11,12 +11,12 @@
 packages:
   flutter_edge_ai_litertlm: 1.23.1
   flutter_edge_ai_speech: 0.7.3
-litertlm_dart: 0.20.1+1
-native_release: native-v0.20.1-a
+litertlm_dart: 0.20.2
+native_release: native-v0.20.2
 archives:
-  android_arm64: 15cc1e04801600936d97bc43bb96ca22092f37a514753c0df22e4e101ed1f23d
-  ios_arm64: f8d54ddfa8da97c61c87ed21973c43eb1848960b4b9c30cfa65a07e8f510c44e
-  linux_arm64: 12fa64ad844cb197fa8a90d3f89727632099d0068332c8e31db51112fbabbcf6
-  linux_x64: 94a11b7b1f2361cc853789c730e3472718fd0335a441ccc0d04167d29771ff14
-  macos_arm64: ac1b132e0856d0a2d6ce1a3f2b7073e1886b068f2138e9ec9088ac3ba057d128
-  windows_x64: f8e5a4124ecf09e0aa756252008bcf956a917d76a7af5e2b5762152827f56fe0
+  android_arm64: ee4ff012eaeaf329ffa03a446c71c499b7cbef44bcb442c0f8709e5255a7a209
+  ios_arm64: 90a42ad65687e2dfae26865f371848ea5eb1c89675e2d78c598323dddccd1f6b
+  linux_arm64: 3a3315fbe9e549fadc644642fec46271ac33ec7a3c96c9f3e316de948ddd7201
+  linux_x64: 6ed62f668096b59f8cf11c7dccf207f2d7b98d88368e09bcc219ec282df87e27
+  macos_arm64: 0cb3448eb74600b42eba921605f01cdc0279cc431e67afdaf1b520f0ab7cbf32
+  windows_x64: fcfe630ee9b89bac26139a5f54141b8b9b825fc75f020317f83d1cd5cec00143

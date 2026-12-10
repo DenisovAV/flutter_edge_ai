@@ -272,7 +272,8 @@ def main():
             ["Dawn"],
             "libwebgpu_dawn.so in the Linux bundles and webgpu_dawn.dll in the "
             "Windows bundle are Google's prebuilt Dawn from LiteRT-LM v0.20.2 "
-            "(the same files as v0.20.1), unmodified, and the WebGPU accelerator in those bundles is "
+            "(the same files as v0.20.1), unmodified, and the WebGPU "
+            "accelerator in those bundles is "
             f"compiled against Dawn's headers at {DAWN_TAG}. Dawn's licence "
             "at that release follows.",
             _text(dawn),

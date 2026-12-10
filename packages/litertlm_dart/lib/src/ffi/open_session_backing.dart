@@ -43,8 +43,9 @@ AndroidGpuFamily androidGpuFamilyFrom(bool Function(String path) exists) {
 /// itself: the live state is handed over, not copied. On native-v0.20.1-b
 /// (the same section 42) the open-sessions suite (multiconv 3/3) ran on
 /// macOS arm64, Windows x86_64 and Linux arm64, and its memory probe on
-/// Linux x86_64, Windows x86_64 and Linux arm64; not re-run on
-/// native-v0.20.2 yet.
+/// Linux x86_64, Windows x86_64 and Linux arm64. On native-v0.20.2 both ran
+/// on Linux x86_64 and Linux arm64 (multiconv 3/3; Qwen3.5 0.8B, 100
+/// switches: +1.9 and +10.8 MiB, a switch 2.9 and 2.6 ms).
 const liteRtLmConversationsCpuAbis = {
   'macos_arm64',
   'linux_x64',

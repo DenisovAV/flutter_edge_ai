@@ -280,8 +280,10 @@ abstract class FlutterEdgeAiPlugin extends PlatformInterface {
 
   /// The active image generator (`FlutterEdgeAi.getActiveImageGenerator`),
   /// built by its provider and cached until another model of the slot, a
-  /// close or an uninstall replaces it (design 12.3). Core's shells
-  /// implement it; this default throws [UnsupportedError].
+  /// close or an uninstall replaces it. Core's shells implement it; this
+  /// default throws [UnsupportedError]. Internal: the imageGen role has
+  /// nothing on `FlutterEdgeAiPlugin` for apps or other plugins.
+  @internal
   Future<ImageGenerator> createImageGenerator({
     PreferredBackend? preferredBackend,
     ImageGenConfig defaults = const ImageGenConfig(),

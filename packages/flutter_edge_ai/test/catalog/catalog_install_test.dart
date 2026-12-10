@@ -12,6 +12,7 @@ import 'package:flutter_edge_ai/src/api/install_expectations.dart'
         refuseTooLargeForWebCache,
         webCacheLimitBytes;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -61,7 +62,7 @@ void main() {
       final model = TestModel('tiny-llm', [TestLlm('generic')]);
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('c', [model])),
+          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
           _TtsWithoutCatalog(),
         ],
       );
@@ -70,11 +71,51 @@ void main() {
       expect(() => FlutterEdgeAi.catalog, throwsStateError);
     });
 
+    test('initialize refuses a catalog whose variant names another '
+        'catalog, naming both, and registers nothing', () async {
+      final model = TestModel('tiny-llm', [TestLlm('generic')]);
+      final provider = _TtsWithCatalog(TestCatalog('mine', [model]));
+      await expectLater(
+        initialize(tts: [provider]),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('the catalog "mine"'),
+              contains('names the catalog "test_catalog"'),
+            ),
+          ),
+        ),
+      );
+      expect(TtsRegistry.instance.registered, isNot(contains(provider)));
+    });
+
+    test('an app catalog that reuses a registered catalog\'s variant '
+        'objects is accepted', () async {
+      final shared = TestLlm('generic');
+      await initialize(
+        tts: [
+          _TtsWithCatalog(
+            TestCatalog('test_catalog', [
+              TestModel('tiny-llm', [shared]),
+            ]),
+          ),
+          _TtsWithCatalog(
+            TestCatalog('app', [
+              TestModel('tiny-llm', [shared]),
+            ]),
+          ),
+        ],
+      );
+      expect(FlutterEdgeAi.catalog.models.single.variants, [same(shared)]);
+    });
+
     test('is built once per initialize, again after the next', () async {
       final model = TestModel('tiny-llm', [TestLlm('generic')]);
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('c', [model])),
+          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
         ],
       );
       final first = FlutterEdgeAi.catalog;
@@ -83,7 +124,7 @@ void main() {
       ServiceRegistry.reset();
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('c', [model])),
+          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
         ],
       );
       expect(FlutterEdgeAi.catalog, isNot(same(first)));

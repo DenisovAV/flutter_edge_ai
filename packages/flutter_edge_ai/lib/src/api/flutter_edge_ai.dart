@@ -296,6 +296,22 @@ class FlutterEdgeAi {
     }
     final endTurn = await _takeTurn();
     try {
+      // Before anything registers: a catalog whose variants name another
+      // catalog would install models no load can run (design 13).
+      checkCatalogNames(
+        [
+          ...inferenceEngines,
+          ...embeddingBackends,
+          ...sttBackends,
+          ...ttsBackends,
+        ],
+        registered: [
+          ...EngineRegistry.instance.registered,
+          ...EmbeddingRegistry.instance.registered,
+          ...SttRegistry.instance.registered,
+          ...TtsRegistry.instance.registered,
+        ],
+      );
       // Read (and checked) before anything registers: a provider whose resolver
       // serves another role refuses the whole initialize, not half of it.
       final providerResolvers = [

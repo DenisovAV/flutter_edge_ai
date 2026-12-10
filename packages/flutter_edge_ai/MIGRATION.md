@@ -27,8 +27,10 @@ install from your own URLs and every model on the web are not pinned.
   the load too, naming it.
 - **Provider authors:** a package that ships a catalog implements
   `ModelCatalogSource` on the provider that runs its variants, and its
-  `modelCatalog.name` must equal every variant's `catalogName`. Core does not
-  check this yet: a mismatch installs and then refuses every load.
+  `modelCatalog.name` must equal every variant's `catalogName`:
+  `FlutterEdgeAi.initialize` refuses a catalog that lists a variant of
+  another catalog (`StateError` naming both), unless it is that catalog's
+  own variant object, reused.
 - **Embedder file names starting `mediapipe-`** are reserved for the
   MediaPipe connector's own files: `flutter_edge_ai_litertlm` does not claim
   them, and a refusal that no backend loads such a file says so.

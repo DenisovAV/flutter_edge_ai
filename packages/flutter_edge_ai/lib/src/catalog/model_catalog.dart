@@ -105,7 +105,10 @@ sealed class CatalogVariant {
   String get modelId;
 
   /// The package whose catalog lists this variant:
-  /// `flutter_edge_ai_litertlm`.
+  /// `flutter_edge_ai_litertlm`. The `ModelCatalog.name` of the provider
+  /// that offers it: `FlutterEdgeAi.initialize` refuses a provider whose
+  /// catalog lists a variant naming another catalog, and an install of it is
+  /// pinned to this catalog's provider.
   String get catalogName;
 
   /// Every file an install downloads.

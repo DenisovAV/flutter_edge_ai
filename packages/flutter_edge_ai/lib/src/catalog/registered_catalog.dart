@@ -43,6 +43,43 @@ final class RegisteredCatalog extends ModelCatalog {
   }
 }
 
+/// Refuses [providers] (the ones `initialize` is about to register, after
+/// [registered]) when a catalog lists a variant that names another catalog
+/// (`CatalogVariant.catalogName`) and is not that catalog's own variant: an
+/// install of it is pinned to a catalog whose provider never offered it, so
+/// every load would refuse it. A variant reused by identity from a catalog
+/// of that name (an app's catalog over a package's variants) is accepted.
+void checkCatalogNames(
+  Iterable<Object> providers, {
+  Iterable<Object> registered = const [],
+}) {
+  final catalogs = [
+    for (final p in [...registered, ...providers])
+      if (p case final ModelCatalogSource source) source.modelCatalog,
+  ];
+  bool offeredBy(CatalogVariant v) => catalogs.any(
+    (c) =>
+        c.name == v.catalogName &&
+        c.models.any((m) => m.variants.any((o) => identical(o, v))),
+  );
+  for (final provider in providers) {
+    if (provider is! ModelCatalogSource) continue;
+    final catalog = provider.modelCatalog;
+    for (final model in catalog.models) {
+      for (final v in model.variants) {
+        if (v.catalogName == catalog.name || offeredBy(v)) continue;
+        throw StateError(
+          '$provider offers the catalog "${catalog.name}", whose variant '
+          '${v.id} names the catalog "${v.catalogName}": an install of it '
+          'would run only on the provider of "${v.catalogName}". Return '
+          '"${catalog.name}" from the variant\'s catalogName, or name the '
+          'catalog "${v.catalogName}".',
+        );
+      }
+    }
+  }
+}
+
 /// Each variant of [model] is `<model id>/<slug>`, names [model] as its
 /// model, and is listed once: checked in every catalog, so whether one is
 /// valid does not depend on which other packages are registered.

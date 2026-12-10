@@ -2248,6 +2248,45 @@ void main() {
         expect(model.isClosed, isTrue);
       });
 
+      test('a fromFile model a lease holds is not uninstalled; its record '
+          'stays', () async {
+        final provider = _FakeDecisionProvider();
+
+        DecisionModelRegistry.instance.registerAll([provider]);
+
+        final picked = File('${documents.path}/picked/laya_s512.task')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(_fixtureBytes);
+
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromFile(picked.path)
+            .install();
+
+        final active = await FlutterEdgeAi.getActiveDecisionModel();
+
+        final opened = await FlutterEdgeAi.openDecisionModel(
+          installation.installationId,
+        );
+
+        await expectLater(
+          FlutterEdgeAi.uninstallDecisionModel(),
+
+          throwsA(isA<StateError>()),
+        );
+
+        expect(active.isClosed, isFalse);
+
+        expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'laya_s512');
+
+        await opened.close();
+
+        await FlutterEdgeAi.uninstallDecisionModel();
+
+        expect(FlutterEdgeAi.activeDecisionModelSpec, isNull);
+
+        expect(picked.existsSync(), isTrue);
+      });
+
       test('a decision model file under 1 MB installs and loads', () async {
         final provider = _FakeDecisionProvider();
         DecisionModelRegistry.instance.registerAll([provider]);
@@ -2406,6 +2445,49 @@ void main() {
             repo.ModelType.decision,
           ),
         );
+      });
+
+      test('an uninstall of the active model a lease holds is refused before '
+          'the model closes; its file stays', () async {
+        final provider = _FakeDecisionProvider();
+
+        DecisionModelRegistry.instance.registerAll([provider]);
+
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url)
+            .install();
+
+        final active = await FlutterEdgeAi.getActiveDecisionModel();
+
+        final opened = await FlutterEdgeAi.openDecisionModel(
+          installation.installationId,
+        );
+
+        final file = provider.built.first.files.path('laya_s256.task');
+
+        await expectLater(
+          FlutterEdgeAi.uninstallDecisionModel(),
+
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+
+              'message',
+
+              contains('close the model opened with openDecisionModel'),
+            ),
+          ),
+        );
+
+        expect(active.isClosed, isFalse);
+
+        expect(File(file).existsSync(), isTrue);
+
+        await opened.close();
+
+        await FlutterEdgeAi.uninstallDecisionModel();
+
+        expect(File(file).existsSync(), isFalse);
       });
 
       test('openDecisionModel opens a second model beside the active one, '

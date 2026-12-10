@@ -1698,6 +1698,8 @@ class FlutterEdgeAi {
     final spec = activeDecisionModelOf(manager);
     if (spec == null) return;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    // A lease refuses before the model closes.
+    await _refuseLeasedModel(spec);
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,
@@ -2513,6 +2515,8 @@ class FlutterEdgeAi {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    // A lease refuses before the model closes.
+    await _refuseLeasedModel(spec);
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,
@@ -2595,6 +2599,8 @@ class FlutterEdgeAi {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    // A lease refuses before the model closes.
+    await _refuseLeasedModel(spec);
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,
@@ -2663,6 +2669,8 @@ class FlutterEdgeAi {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    // A lease refuses before the model closes.
+    await _refuseLeasedModel(spec);
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,
@@ -2799,6 +2807,17 @@ class FlutterEdgeAi {
   /// model was closing is not touched:
   /// nothing is deleted and a [StateError] names the files of [spec] the
   /// active model does not read, which [uninstallModel] removes.
+  /// Throws [StateError] while a lease holds [spec]'s installation or any
+  /// of its files by name (a model opened with `openModel` or
+  /// `openDecisionModel`, a custom model's lease).
+  static Future<void> _refuseLeasedModel(ModelSpec spec) async =>
+      ModelLeases.refuse(
+        installationId: await ServiceRegistry.instance.v2Storage
+            ?.installationOf(spec),
+        records: [for (final f in spec.files) f.filename],
+        what: 'Uninstalling ${spec.name}',
+      );
+
   static Future<void> _removeIfStillActive(
     ModelSpec spec, {
     required Map<String, ModelSource> sources,
@@ -2807,6 +2826,9 @@ class FlutterEdgeAi {
     required Future<void> Function() remove,
     required Future<void> Function() deleteFiles,
   }) => lane.run(() async {
+    // A lease taken while the model closed refuses here, before anything
+    // goes.
+    await _refuseLeasedModel(spec);
     final now = active();
     final files = {for (final f in spec.files) f.filename};
     if (now == null) return deleteFiles();

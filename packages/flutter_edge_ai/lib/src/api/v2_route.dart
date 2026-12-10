@@ -90,8 +90,8 @@ Future<InstallationDraft?> installThroughV2(
 }
 
 /// After a catalog install of [spec] read [before] as its installation's
-/// pin and pinned it to [catalogName]'s catalog: when that is another
-/// catalog than before (an unpinned installation included), the model the
+/// pin: when it is pinned to [catalogName]'s catalog now, another catalog
+/// than before (an unpinned installation included), the model the
 /// role's cache built from its files, by the provider the old pin chose, is
 /// closed, so the next one is built by the pinned catalog's (13.3; codex P1
 /// on #977).
@@ -101,6 +101,10 @@ Future<void> closeRepinned(
   String catalogName,
 ) async {
   if (before?.pin.catalogName == catalogName) return;
+  // Pinned now: a later release's installation of it keeps its own, and
+  // the install writes none (codex P2 on #977).
+  final after = await ServiceRegistry.instance.v2Storage?.pinOf(spec);
+  if (after?.pin.catalogName != catalogName) return;
   // A built-in OS model reads no file: the cache knows it by its carrier.
   if (spec is InferenceModelSpec && readsNoFile(spec)) {
     final carrier = filelessCarrier(spec);

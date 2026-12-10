@@ -2965,6 +2965,55 @@ void main() {
       expect((own.built.length, other.built.length), (1, 1));
     });
 
+    test('a catalog install of a built-in model a later release\'s '
+        'installation holds pins nothing and keeps the model built '
+        '(codex P2 on #977)', () async {
+      final own = _CatalogEngine('test_catalog');
+      final other = _CatalogEngine('other_catalog');
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([other, own]);
+      addTearDown(EngineRegistry.instance.reset);
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+      final variant = fixtures.TestLlm(
+        'os',
+        modelId: 'nano',
+        fileType: ModelFileType.builtIn,
+        noFile: true,
+      );
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: variant.modelType,
+        fileType: ModelFileType.builtIn,
+      ).fromBundled('nano').install();
+      await FlutterEdgeAi.getActiveModel();
+      // What a later release leaves at its id.
+      final id = installation.installationId;
+      await SharedPreferencesInstallStateStore().put(
+        'inst_$id',
+        jsonEncode({
+          'schema': 2,
+          'installationId': id,
+          'role': 'inference',
+          'displayName': 'nano',
+          'state': 'installed',
+          'rev': 1,
+          'identity': {
+            'family': variant.modelType.name,
+            'fileType': 'builtIn',
+            'fileless': {'kind': 'builtIn', 'carrier': 'nano'},
+          },
+          'installedAt': '2026-12-01T08:00:00.000Z',
+          'files': <Object>[],
+        }),
+      );
+
+      await FlutterEdgeAi.installModel().fromCatalog(variant).install();
+      await FlutterEdgeAi.getActiveModel();
+
+      expect(other.built.single.isClosed, isFalse);
+      expect((own.built.length, other.built.length), (0, 1));
+    });
+
     test('a built-in OS model is listed with no file, and uninstalled by its '
         'id', () async {
       final installation = await FlutterEdgeAi.installModel(

@@ -92,7 +92,12 @@ final class InstallationDraft {
         fileType: fileType,
         files: [
           for (final f in files)
-            IdentityFile(f.path, canonicalSource(f.source)),
+            IdentityFile(
+              f.path,
+              canonicalSource(f.source),
+              // The roles change how the files are read (PR 11).
+              role: spec is ImageGenModelSpec ? f.role : null,
+            ),
         ],
       ),
       role: role,

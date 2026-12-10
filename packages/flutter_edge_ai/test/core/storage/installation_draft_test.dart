@@ -406,6 +406,36 @@ void main() {
       expect([for (final f in rebuilt.files) f.sha256], [null, 'cd' * 32]);
     });
 
+    test('the same imageGen files in other roles are another installation; '
+        'the other roles\' ids keep their digest', () {
+      ImageGenModelSpec sd(ModelFileRole? role) => ImageGenModelSpec(
+        name: 'sd',
+        files: [
+          ImageGenModelFile(
+            source: ModelSource.network('$host/sd.gguf'),
+            role: role,
+          ),
+        ],
+      );
+      final ids = {
+        for (final role in [null, const ModelFileRole('checkpoint')])
+          InstallationDraft.of(sd(role)).installationId,
+      };
+      expect(ids, hasLength(2));
+      expect(
+        installationIdV1(
+          role: 'inference',
+          files: [IdentityFile('a.task', 'network:https://h/a.task')],
+        ),
+        installationIdV1(
+          role: 'inference',
+          files: [
+            IdentityFile('a.task', 'network:https://h/a.task', role: null),
+          ],
+        ),
+      );
+    });
+
     test('rebuilds a built-in OS model\'s installation', () {
       final spec = InferenceModelSpec(
         name: 'gemini-nano',

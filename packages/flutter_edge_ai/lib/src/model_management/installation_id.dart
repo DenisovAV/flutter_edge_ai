@@ -18,13 +18,19 @@ import 'package:flutter_edge_ai/src/domain/model_source.dart';
 /// One file of an identity: its install path and canonical source
 /// ([canonicalSource]).
 final class IdentityFile {
-  const IdentityFile(this.path, this.source);
+  const IdentityFile(this.path, this.source, {this.role});
 
   /// The path relative to the installation's root, `/`-separated.
   final String path;
 
   /// The canonical source string ([canonicalSource]).
   final String source;
+
+  /// What the file is to its model, for a role whose spec names it
+  /// (imageGen): the same files read in other roles are another
+  /// installation. Absent from the digest when null, so the other roles'
+  /// ids are unchanged.
+  final String? role;
 }
 
 /// What a fileless installation is (design 11): a model the operating
@@ -59,7 +65,8 @@ String idv1Json({
     'family': family,
     'fileType': fileType,
     'files': [
-      for (final file in sorted) {'path': file.path, 'source': file.source},
+      for (final file in sorted)
+        {'path': file.path, 'source': file.source, 'role': ?file.role},
     ],
     'fileless': ?fileless?.toJson(),
   });

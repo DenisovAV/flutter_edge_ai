@@ -598,6 +598,33 @@ void main() {
       );
     });
 
+    test('a custom model on the web is installed by its records, served by a '
+        'lease, which holds it, and uninstalled (PR 9)', () async {
+      await start(WebStorageMode.cacheApi);
+      final model = _url([3, 1, 4], extension: 'tflite');
+
+      final installation = await FlutterEdgeAi.installCustomModel(
+        name: '${_mark}_custom',
+      ).fromNetwork(model).install();
+      expect(() => installation.paths, throwsUnsupportedError);
+
+      final lease = await installation.acquire(holder: 'web test');
+      expect(() => lease.path(_nameOf(model)), throwsUnsupportedError);
+      expect(await lease.readBytes(_nameOf(model)), [3, 1, 4]);
+      expect((await lease.url(_nameOf(model))).scheme, isNotEmpty);
+      await expectLater(
+        FlutterEdgeAi.uninstallCustomModel('${_mark}_custom'),
+        throwsStateError,
+      );
+
+      lease.release();
+      await FlutterEdgeAi.uninstallCustomModel('${_mark}_custom');
+      await expectLater(
+        FlutterEdgeAi.customInstallation('${_mark}_custom'),
+        throwsStateError,
+      );
+    });
+
     test('an install is one legacy entry: listed and uninstalled by its id, '
         'not made active by it', () async {
       await start(WebStorageMode.cacheApi);

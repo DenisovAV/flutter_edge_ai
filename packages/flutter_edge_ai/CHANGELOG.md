@@ -19,7 +19,8 @@
 - Native: `uninstallModel(name)` uninstalls a built-in OS model installed by this release, active or not.
 - Installations by id: `installationId`, `listInstallations`, `activate*(id)`, uninstall by id, `install(activate:)`, `installModel().fromCatalog`.
 - **Behaviour change:** a catalog install without its catalog's provider is refused before any byte; natively it loads only on that provider.
-- Experimental decision models (`installDecisionModel`); **breaking for readers:** `ModelManagementType` gains `decision`.
+- Experimental decision and custom models (`installDecisionModel`, `installCustomModel`, `ModelLease`); **breaking for readers:** `ModelManagementType` gains `decision` and `custom`.
+- **Behaviour change:** an uninstall of a model `openModel` holds open is refused until it closes.
 - **Breaking:** an over-long `choose` of an `InferenceModel` decider throws `DeciderInputTooLongException`, not `ArgumentError`.
 - Android: a model download that finished while the app was closed is not downloaded again (#873).
 - Activations no longer interleave with uninstalls; `dispose()` waits for one running; installs need `initialize()`.

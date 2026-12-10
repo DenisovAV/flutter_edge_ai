@@ -1,5 +1,41 @@
 # Migration guide
 
+## flutter_edge_ai (next minor): custom models and leases
+
+A custom model is files core downloads, checks and keeps for the app, which
+no engine of core reads (a `.tflite` for `flutter_litert`, labels, a
+vocabulary). It is keyed by its name:
+
+```dart
+final installation = await FlutterEdgeAi.installCustomModel(name: 'yolo')
+    .fromNetwork(modelUrl, sha256: '…', expectedSize: 123)
+    .fromNetwork(labelsUrl)
+    .install();
+final lease = await installation.acquire(holder: 'detector');
+final interpreter = Interpreter.fromFile(File(lease.path('yolo.tflite')));
+// …
+interpreter.close();
+lease.release();
+```
+
+- **`ModelManagementType` gains `custom`.** An exhaustive `switch` over it
+  needs an arm or a `default:`.
+- **A name** is a portable file name without `__`; each file is installed as
+  `<name>__<file>`. A second install of a name replaces the first once it is
+  installed.
+- **`CustomInstallation.path` / `paths`** are valid while the model is
+  installed, but do not hold it: an uninstall is not refused by them. They
+  throw `UnsupportedError` on the web, where a lease serves the bytes
+  (`url`, `readBytes`).
+- **A `ModelLease`** holds an installation until `release()`: its uninstall
+  (by name, by id or by file name), a new install of a custom name and an
+  install that would write its files again are refused with `StateError`
+  naming the holders. A lease dropped without `release()` is said in release
+  builds and released. Leases live in memory: a new process holds none.
+- **`FlutterEdgeAi.openModel` holds a lease** until the model closes: an
+  uninstall of its files is refused instead of deleting them under it. Close
+  the model first.
+
 ## flutter_edge_ai (next minor): decision models
 
 A decision model (a file an engine package's `DecisionModelProvider` runs,

@@ -100,6 +100,29 @@ void main() {
       },
     );
 
+    test('a catalog install whose installation goes between its plan and its '
+        'pin fails, naming it (panel F5 on #977)', () async {
+      await installer.install(embedder);
+
+      final pinning = installer.install(embedder.fromCatalog(ours));
+      // Between the plan's lane step and the pin's: an uninstall.
+      unawaited(
+        lane.run(() async => store.remove('inst_${embedder.installationId}')),
+      );
+
+      await expectLater(
+        pinning,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains(embedder.displayName),
+          ),
+        ),
+      );
+      expect(await manifestOf(embedder), isNull);
+    });
+
     test('a catalog install over an unpinned installation pins it, one write '
         'and nothing downloaded', () async {
       await installer.install(embedder);

@@ -250,7 +250,16 @@ final class V2Install {
           when plan.previous!.catalog != catalog) {
         return _lane.run(() async {
           final stored = await _manifests.read(draft.installationId);
-          if (stored is! OwnManifest) return plan.previous!;
+          // Gone, or no longer readable, since this install planned: nothing
+          // is pinned, and that is no success (panel F5 on #977).
+          if (stored is! OwnManifest) {
+            throw StateError(
+              '${draft.displayName} was uninstalled, or its installation '
+              '${draft.installationId} could no longer be read, while it '
+              'was being pinned to its catalog; nothing was pinned. Install '
+              'it again.',
+            );
+          }
           // Again in the writing step: another catalog may have pinned it
           // since this install planned.
           _refuseOtherCatalog(draft, stored.manifest);

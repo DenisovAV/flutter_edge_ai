@@ -421,10 +421,17 @@ final class _SessionDecider extends Decider {
 }
 
 /// Closes [model] as core does (a replacement, an uninstall, an engine
-/// failure): [DecisionModel.close], which closes and awaits its sessions
-/// before the engine's model, so nothing of it still reads its files when
-/// this ends.
-Future<void> closeDecisionModel(DecisionModel model) => model.close();
+/// failure): as [DecisionModel.close], which closes and awaits its sessions
+/// before the engine's model, but without its caller's time limit. The
+/// cache's close gate bounds its own waiters and stays held until this
+/// ends, so no build and no removal of the files runs while any of the
+/// model still does, however long that is.
+Future<void> closeDecisionModel(DecisionModel model) {
+  if (Zone.current[_openingKey] case final Future<void> opening) {
+    model._opening.remove(opening);
+  }
+  return model._closeFuture ??= model._closeAll();
+}
 
 /// Marks the zone an `openSession` runs in with its opening.
 final _openingKey = Object();

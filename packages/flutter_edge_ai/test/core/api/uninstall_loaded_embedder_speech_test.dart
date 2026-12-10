@@ -20,6 +20,8 @@ import '../../support/v2_test_root.dart' show installedV2Path;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
+    show debugDecisionCloseLimit;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -2144,6 +2146,45 @@ void main() {
           );
         },
       );
+
+      test('a close that timed out for the app still holds the files: an '
+          'uninstall right after waits for it to end', () async {
+        debugDecisionCloseLimit = const Duration(milliseconds: 20);
+
+        addTearDown(() => debugDecisionCloseLimit = null);
+
+        final provider = _FakeDecisionProvider();
+
+        DecisionModelRegistry.instance.registerAll([provider]);
+
+        await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+
+        final model = await FlutterEdgeAi.getActiveDecisionModel();
+
+        await model.createDecider(
+          question: 'Who answers?',
+
+          options: [DeciderOption('billing'), DeciderOption('support')],
+        );
+
+        final file = provider.built.single.files.path('laya_s256.task');
+
+        // Its session takes 200 ms to close: the app's wait ends first.
+
+        await expectLater(model.close(), throwsA(isA<TimeoutException>()));
+
+        final uninstall = FlutterEdgeAi.uninstallDecisionModel();
+
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(File(file).existsSync(), isTrue, reason: 'still closing');
+
+        await uninstall;
+
+        expect(File(file).existsSync(), isFalse);
+
+        expect((model as _FakeDecisionModel).sessions.single.closed, isTrue);
+      });
 
       test('an uninstall right after the app closes the model waits for its '
           'sessions to close before the files go', () async {

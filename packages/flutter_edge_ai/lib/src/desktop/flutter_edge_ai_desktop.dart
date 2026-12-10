@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show pinForLoad, selectProvider;
+    show noteLoadedBy, pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart';
 import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart';
@@ -285,7 +285,9 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
         'ModelFileType.${spec.fileType.name}.',
       );
     }
-    return engine.createModel(spec, config);
+    final model = await engine.createModel(spec, config);
+    if (active) noteLoadedBy(spec, engine);
+    return model;
   }
 
   @override
@@ -437,7 +439,9 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
           tokenizerSource: ModelSource.file(tokenizerPath),
           sttModelType: SttModelType.moonshine,
         );
-    return backend.createModel(specForBackend, sttConfig);
+    final recognizer = await backend.createModel(specForBackend, sttConfig);
+    noteLoadedBy(specForBackend, backend);
+    return recognizer;
   }
 
   @override
@@ -501,7 +505,9 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
     edgeAiLog(
       'Using active TTS model: ${activeModel.name} (${filePaths.length} files)',
     );
-    return backend.createModel(activeModel, config);
+    final synthesizer = await backend.createModel(activeModel, config);
+    noteLoadedBy(activeModel, backend);
+    return synthesizer;
   }
 }
 

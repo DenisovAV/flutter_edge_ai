@@ -57,33 +57,19 @@ T? selectProvider<T extends Object>({
 /// The catalog pin a load of [spec] runs under (design 13): its
 /// installation's, read strictly (one that cannot be read refuses the load);
 /// null without one, or where install storage v2 keeps none (the web).
-///
-/// A load for its role's cache ([forCache]) also notes the provider that
-/// builds it, for [providerThatLoaded]; `openModel`'s caller-owned model
-/// does not.
-Future<PinnedInstallation?> pinForLoad(
-  ModelSpec spec, {
-  bool forCache = true,
-}) async {
-  final pinned = await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(
-    spec,
-    forLoad: true,
-  );
-  if (forCache) {
-    final provider = providerUnderPin(spec, pinned);
-    if (provider == null) {
-      _loadedBy.remove(_loadKey(spec));
-    } else {
-      _loadedBy[_loadKey(spec)] = provider;
-    }
-  }
-  return pinned;
-}
+Future<PinnedInstallation?> pinForLoad(ModelSpec spec) async =>
+    ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec, forLoad: true);
 
-/// The provider the last cached load of [spec]'s files chose, or null when
-/// none was noted: a re-pin then cannot tell that the cached model's
-/// provider stays, and closes it. Read from the load, never from today's
-/// registry, which a later `initialize` may have added to.
+/// Notes that [provider] built the model its role's cache now holds for
+/// [spec]'s files: called after the build, never for a model the cache
+/// reused, nor for `openModel`'s caller-owned one.
+void noteLoadedBy(ModelSpec spec, Object provider) =>
+    _loadedBy[_loadKey(spec)] = provider;
+
+/// The provider [noteLoadedBy] last noted for [spec]'s files, or null: a
+/// re-pin then cannot tell that the cached model's provider stays, and
+/// closes it. Read from the build, never from today's registry, which a
+/// later `initialize` may have added to.
 Object? providerThatLoaded(ModelSpec spec) => _loadedBy[_loadKey(spec)];
 
 final _loadedBy = <String, Object>{};

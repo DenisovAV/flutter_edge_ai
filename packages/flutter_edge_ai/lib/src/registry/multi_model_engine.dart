@@ -45,7 +45,7 @@ Future<InferenceEngineProvider> requireMultiModelEngine(
   final engine = selectProvider(
     claiming: EngineRegistry.instance.claiming(spec),
     registered: EngineRegistry.instance.registered,
-    pinned: await pinForLoad(spec, forCache: false),
+    pinned: await pinForLoad(spec),
     nameOf: (e) => e.name,
     displayName: spec.name,
   );

@@ -1201,6 +1201,8 @@ void main() {
           // in the probe chain, but did not build the cached synthesizer.
           final own = _FakeTtsBackend();
           TtsRegistry.instance.registerAll([own]);
+          // A load that reuses the cached synthesizer, not built by `own`.
+          await FlutterEdgeAi.getActiveTts();
 
           await FlutterEdgeAi.installTts().fromCatalog(variant).install();
           await FlutterEdgeAi.getActiveTts();
@@ -1209,6 +1211,38 @@ void main() {
           expect((own.built.length, early.built.length), (1, 1));
         },
       );
+
+      test('an embedder reused after its catalog\'s backend was registered '
+          'is still closed by the catalog install', () async {
+        addTearDown(FlutterEdgeAi.uninstallEmbedder);
+        EmbeddingRegistry.instance.reset();
+        final early = _LateCatalogEmbeddingBackend();
+        EmbeddingRegistry.instance.registerAll([early]);
+        final variant = fixtures.TestEmbedder(
+          model: fixtures.artifact('emb_late.tflite'),
+          tokenizer: fixtures.artifact('emb_late_tok.model'),
+        );
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork(variant.model.url)
+            .tokenizerFromNetwork(variant.tokenizer!.url)
+            .install();
+        final first = await FlutterEdgeAi.getActiveEmbedder();
+        // A later initialize adds the catalog's backend, first in the chain;
+        // this load reuses the embedder `early` built.
+        final own = _CatalogEmbeddingBackend('test_catalog');
+        EmbeddingRegistry.instance.registerAll([own]);
+        expect(await FlutterEdgeAi.getActiveEmbedder(), same(first));
+
+        await FlutterEdgeAi.installEmbedder().fromCatalog(variant).install();
+        final next = await FlutterEdgeAi.getActiveEmbedder();
+
+        final installs = await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        );
+        expect(installs.map((i) => i.catalogVariant), [variant.id]);
+        expect(next, isNot(same(first)));
+        expect((own.describeCalls, early.describeCalls), (1, 1));
+      });
 
       // Panel F7 on #977: every role's load asks the pin, before and after
       // a restart (the active spec then names its files as FileSources and
@@ -3585,6 +3619,17 @@ final class _CatalogEmbeddingBackend extends _FakeEmbeddingBackend
 
   @override
   ModelCatalog get modelCatalog => fixtures.TestCatalog(catalog, const []);
+}
+
+/// Another catalog's embedding backend, last in the probe chain.
+final class _LateCatalogEmbeddingBackend extends _FakeEmbeddingBackend
+    implements ModelCatalogSource {
+  @override
+  int get priority => -1;
+
+  @override
+  ModelCatalog get modelCatalog =>
+      fixtures.TestCatalog('other_catalog', const []);
 }
 
 /// Another catalog's TTS provider, last in the probe chain.

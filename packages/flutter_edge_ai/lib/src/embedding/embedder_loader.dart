@@ -5,7 +5,7 @@
 // building stay one indivisible step on every platform.
 
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show pinForLoad, selectProvider;
+    show noteLoadedBy, pinForLoad, selectProvider;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
@@ -324,6 +324,7 @@ Future<EmbeddingModel> loadActiveEmbedder({
       onFailedLoadCleanup: (cleanup) =>
           cache.trackFailedLoadCleanup(cleanup, build, files: buildFiles),
     );
+    noteLoadedBy(active, backend);
 
     // Core owns the lifecycle: the cache tracks the model, forgets it when it
     // closes (identity-guarded) and records what it was built from.

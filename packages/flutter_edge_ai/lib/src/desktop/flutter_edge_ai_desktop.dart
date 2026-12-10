@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show DecisionModel;
-import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
     show noteLoadedBy, pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';

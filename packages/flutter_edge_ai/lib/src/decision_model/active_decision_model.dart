@@ -20,7 +20,7 @@ import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
 import 'package:flutter_edge_ai/src/model_management/installation_files.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show selectProvider;
+    show noteLoadedBy, pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 
 /// What a cached decision model was built for: another key closes it and
@@ -49,13 +49,21 @@ String noDecisionProviderMessage(String name) =>
 /// asked before any byte of an install and at every load: [StateError]
 /// when no provider claims it (or its catalog's is missing, 13.2), and the
 /// provider's own `DeciderUnsupportedException` when it cannot run here.
+///
+/// At a load ([forLoad]) the pin is read as every role's load reads it: a
+/// manifest that cannot be read refuses the load.
 Future<(DecisionModelProvider, DecisionModelDescription)> describeDecisionModel(
-  DecisionModelSpec spec,
-) async {
+  DecisionModelSpec spec, {
+  bool forLoad = false,
+}) async {
+  final registry = DecisionModelRegistry.instance;
   final provider =
       selectProvider(
-        claiming: DecisionModelRegistry.instance.claiming(spec),
-        pinned: await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec),
+        claiming: registry.claiming(spec),
+        registered: registry.registered,
+        pinned: forLoad
+            ? await pinForLoad(spec)
+            : await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec),
         nameOf: (p) => p.name,
         displayName: spec.name,
       ) ??
@@ -80,7 +88,10 @@ Future<DecisionModel> obtainActiveDecisionModel(
       'first.',
     );
   }
-  final (provider, description) = await describeDecisionModel(active);
+  final (provider, description) = await describeDecisionModel(
+    active,
+    forLoad: true,
+  );
   final paths = await manager.getModelFilePaths(active);
   final modelPath = paths?[PreferencesKeys.decisionModelFile];
   if (modelPath == null) {
@@ -119,6 +130,7 @@ Future<DecisionModel> obtainActiveDecisionModel(
         ),
       );
       retireDecisionModelThrough(model, () => cache.closeIfCurrent(model));
+      noteLoadedBy(active, provider);
       return model;
     },
   );

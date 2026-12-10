@@ -15,14 +15,7 @@ final class ImageGenModelFile extends ModelFile {
        _filename =
            filename ?? InferenceModelFile._extractFilenameFromSource(source) {
     // `auto` is how an installation records a role left to the provider.
-    if (role case final r? when r.name.trim().isEmpty || r.name == 'auto') {
-      throw ArgumentError.value(
-        r.name,
-        'role',
-        'must name a role: empty and "auto" (a role the provider detects, '
-            'which null asks for) are not',
-      );
-    }
+    if (role case final r?) checkModelFileRole(r, 'role');
   }
 
   final ModelSource _source;

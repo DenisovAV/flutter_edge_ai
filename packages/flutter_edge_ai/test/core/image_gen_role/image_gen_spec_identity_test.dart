@@ -31,15 +31,15 @@ void main() {
       );
     });
 
-    test('a file\'s role is neither empty nor the reserved `auto` (codex '
-        'on PR 11)', () {
+    test('a file\'s role is neither empty nor the reserved `auto`', () {
       for (final role in ['', ' ', 'auto']) {
         expect(
           () => ImageGenModelFile(
             source: ModelSource.network('$host/x.gguf'),
             role: ModelFileRole(role),
           ),
-          throwsArgumentError,
+          // The role's own assert in debug builds, the spec's check in all.
+          throwsA(anyOf(isA<ArgumentError>(), isA<AssertionError>())),
           reason: role,
         );
       }

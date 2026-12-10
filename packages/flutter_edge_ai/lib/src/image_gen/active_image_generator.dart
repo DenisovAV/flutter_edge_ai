@@ -4,7 +4,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/src/api/installations.dart'
-    show installationIdOfInstalled;
+    show currentInstallationId;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
@@ -21,7 +21,7 @@ import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
 import 'package:flutter_edge_ai/src/model_management/installation_files.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show selectProvider;
+    show noteLoadedBy, pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 
 /// What a cached image generator was built for: another key closes it and
@@ -50,13 +50,19 @@ String noImageGeneratorMessage(String name) =>
 
 /// The provider that runs [spec], asked before any byte of an install and
 /// at every load: [StateError] when no provider claims it (or its catalog's
-/// is missing, 13.2).
+/// is missing, 13.2). At a load ([forLoad]) the pin is read as every
+/// role's load reads it: a manifest that cannot be read refuses the load.
 Future<ImageGeneratorProvider> imageGeneratorProviderFor(
-  ImageGenModelSpec spec,
-) async {
-  final pinned = await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec);
+  ImageGenModelSpec spec, {
+  bool forLoad = false,
+}) async {
+  final pinned = forLoad
+      ? await pinForLoad(spec)
+      : await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec);
+  final registry = ImageGeneratorRegistry.instance;
   return selectProvider<ImageGeneratorProvider>(
-        claiming: ImageGeneratorRegistry.instance.claiming(spec),
+        claiming: registry.claiming(spec),
+        registered: registry.registered,
         pinned: pinned,
         nameOf: (p) => p.name,
         displayName: spec.name,
@@ -72,6 +78,7 @@ Future<ImageGenerator> obtainActiveImageGenerator(
   required PreferredBackend? preferredBackend,
   required ImageGenConfig defaults,
   required Future<Uint8List> Function(String path) read,
+  Future<Uri> Function(String path)? url,
 }) => cache.obtain(() async {
   // Again after every wait: the active model may have changed.
   final active = activeImageGenModelOf(manager);
@@ -81,7 +88,7 @@ Future<ImageGenerator> obtainActiveImageGenerator(
       'FlutterEdgeAi.installImageGenerator() first.',
     );
   }
-  final provider = await imageGeneratorProviderFor(active);
+  final provider = await imageGeneratorProviderFor(active, forLoad: true);
   final byKey = await manager.getModelFilePaths(active);
   final paths = <String, String>{};
   for (final file in active.files) {
@@ -97,13 +104,12 @@ Future<ImageGenerator> obtainActiveImageGenerator(
     }
     paths[file.filename] = path;
   }
-  final installationId =
-      await ServiceRegistry.maybeInstance?.v2Storage?.installationOf(active) ??
-      installationIdOfInstalled(active);
+  final installationId = await currentInstallationId(active);
   final files = InstallationFiles(
     installationId: installationId,
     paths: paths,
     read: read,
+    url: url,
   );
   return (
     key: (
@@ -125,6 +131,7 @@ Future<ImageGenerator> obtainActiveImageGenerator(
         ),
       );
       setImageGeneratorDefaults(generator, defaults);
+      noteLoadedBy(active, provider);
       return generator;
     },
   );

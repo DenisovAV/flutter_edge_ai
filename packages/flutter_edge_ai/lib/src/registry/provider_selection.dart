@@ -7,6 +7,7 @@ import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
     show ModelCatalogSource;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generator_registry.dart';
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
@@ -93,6 +94,7 @@ List<Object> claimingProviders(ModelSpec spec) => switch (spec) {
   final SttModelSpec s => SttRegistry.instance.claiming(s),
   final TtsModelSpec s => TtsRegistry.instance.claiming(s),
   final DecisionModelSpec s => DecisionModelRegistry.instance.claiming(s),
+  final ImageGenModelSpec s => ImageGeneratorRegistry.instance.claiming(s),
   _ => throw ArgumentError.value(
     spec.runtimeType,
     'spec',
@@ -107,6 +109,7 @@ List<Object> registeredProviders(ModelSpec spec) => switch (spec) {
   SttModelSpec() => SttRegistry.instance.registered,
   TtsModelSpec() => TtsRegistry.instance.registered,
   DecisionModelSpec() => DecisionModelRegistry.instance.registered,
+  ImageGenModelSpec() => ImageGeneratorRegistry.instance.registered,
   _ => throw ArgumentError.value(
     spec.runtimeType,
     'spec',

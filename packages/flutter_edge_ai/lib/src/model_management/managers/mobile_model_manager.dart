@@ -1134,6 +1134,12 @@ class MobileModelManager extends ModelFileManager
 
       for (final filename in installedFiles) {
         if (own.contains(filename)) continue;
+        // A file a lease holds (`openModel`, a custom model's lease) stays,
+        // as its uninstall is refused (design 6.2).
+        if (ModelLeases.holdsRecord(filename)) {
+          edgeAiLog('Kept $filename: a lease holds it');
+          continue;
+        }
         try {
           // Another model's 2.8 record beside a name install storage v2
           // holds (PR 2c keeps one there): it goes with its copy when it is

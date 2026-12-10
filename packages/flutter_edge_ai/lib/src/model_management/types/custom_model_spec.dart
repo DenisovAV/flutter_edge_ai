@@ -72,13 +72,9 @@ final class CustomModelFile extends ModelFile {
 final class CustomModelSpec extends ModelSpec {
   /// [name] is a portable file name segment without `__`; [files] are at
   /// least one, with distinct names, all of [name].
-  CustomModelSpec({
-    required String name,
-    required List<CustomModelFile> files,
-    ModelReplacePolicy replacePolicy = ModelReplacePolicy.keep,
-  }) : _name = name,
-       _files = List.unmodifiable(files),
-       _replacePolicy = replacePolicy {
+  CustomModelSpec({required String name, required List<CustomModelFile> files})
+    : _name = name,
+      _files = List.unmodifiable(files) {
     checkCustomModelName(name);
     if (_files.isEmpty) {
       throw ArgumentError.value(files, 'files', 'names no file');
@@ -96,7 +92,6 @@ final class CustomModelSpec extends ModelSpec {
 
   final String _name;
   final List<CustomModelFile> _files;
-  final ModelReplacePolicy _replacePolicy;
 
   @override
   ModelManagementType get type => ModelManagementType.custom;
@@ -104,8 +99,9 @@ final class CustomModelSpec extends ModelSpec {
   @override
   String get name => _name;
 
+  /// A custom model has no slot: an install never replaces another name's.
   @override
-  ModelReplacePolicy get replacePolicy => _replacePolicy;
+  ModelReplacePolicy get replacePolicy => ModelReplacePolicy.keep;
 
   @override
   List<CustomModelFile> get files => _files;
@@ -119,12 +115,11 @@ final class CustomModelSpec extends ModelSpec {
     for (var i = 0; i < _files.length; i++) {
       if (other._files[i] != _files[i]) return false;
     }
-    return other._name == _name && other._replacePolicy == _replacePolicy;
+    return other._name == _name;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(_name, Object.hashAll(_files), _replacePolicy);
+  int get hashCode => Object.hash(_name, Object.hashAll(_files));
 }
 
 /// How the files of the custom model [modelName] are recorded: under

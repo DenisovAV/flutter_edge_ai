@@ -165,6 +165,38 @@ void main() {
       ).fromFile(pick('b').path).install();
     });
 
+    test('$label: the replace policy\'s cleanup keeps a file an opened model '
+        'holds', () async {
+      final engine = _MultiEngine();
+      await useShell(engine);
+      final picked = File('${fakeDocuments.path}/a/picked.bin')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_fakeBundleBytes);
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+      ).fromFile(picked.path).install();
+      final opened = await FlutterEdgeAi.openModel(
+        installation.spec,
+        maxTokens: 1024,
+      );
+      final manager =
+          FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;
+      manager.debugCleanupTasksOfType = (_, _) async {};
+      addTearDown(() => manager.debugCleanupTasksOfType = null);
+
+      await manager.ensureModelReadyFromSpec(
+        InferenceModelSpec(
+          name: 'other',
+          modelSource: ModelSource.network('https://example.com/other.bin'),
+          modelType: ModelType.gemmaIt,
+          replacePolicy: ModelReplacePolicy.replace,
+        ),
+      );
+
+      expect(await FlutterEdgeAi.isModelInstalled('picked.bin'), isTrue);
+      await opened.close();
+    });
+
     test('$label: an opened model\'s installation is not written again '
         'under it (codex on PR 9)', () async {
       final engine = _MultiEngine();

@@ -169,6 +169,10 @@ abstract final class ModelLeases {
     );
   }
 
+  /// Whether a lease holds a file recorded under [record].
+  static bool holdsRecord(String record) =>
+      _held.any((k) => k.records.contains(record));
+
   /// Whether a lease holds the installation [installationId].
   static bool holds(String installationId) =>
       _held.any((k) => k.installationId == installationId);

@@ -110,9 +110,6 @@ abstract interface class V2Storage {
   /// already. A lane step, joined from one.
   Future<void> publishFileless(ModelSpec spec);
 
-  /// Whether a fileless installation has the carrier [name].
-  Future<bool> hasFileless(String name);
-
   /// Uninstalls every fileless installation whose carrier is [name] (its
   /// manifest is all it has); false when there is none. A lane step, joined
   /// from one.

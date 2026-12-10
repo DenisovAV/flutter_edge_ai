@@ -75,12 +75,6 @@ Future<InstallationDraft?> installThroughV2(
   return draft;
 }
 
-/// Before a built-in OS model's [spec] is made active (or instead, when
-/// not): its fileless installation is published (design 11), so the app can
-/// uninstall it by its carrier. Nothing on the web, which has no manifests.
-Future<void> publishFilelessInstallation(ModelSpec spec) async =>
-    ServiceRegistry.instance.v2Storage?.publishFileless(spec);
-
 /// After [draft] installed through [installThroughV2] is active (or
 /// published, when not to be made active): the installations of its role
 /// it replaces go (7.5, new first).

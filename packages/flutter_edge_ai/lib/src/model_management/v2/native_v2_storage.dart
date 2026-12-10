@@ -2,15 +2,19 @@
 /// first use), the installer, the recovery and the records.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show TargetPlatform, visibleForTesting;
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
+import 'package:flutter_edge_ai/src/model.dart' show ModelFileType;
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart'
     show canonicalSource;
+import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
+    show foreignRecordMessage;
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
@@ -367,41 +371,82 @@ final class NativeV2Storage implements V2Storage {
     }
   });
 
+  /// The carrier is the slot (design 7.5, new first): the new manifest is
+  /// put, then every other own installation of the carrier goes (the same
+  /// model installed before under another model type). A later release's
+  /// manifest at its id is kept and nothing is written: there are no bytes
+  /// to protect, and it may say more than this release would.
   @override
   Future<void> publishFileless(ModelSpec spec) => _lane.runOrJoin(() async {
     final draft = InstallationDraft.fileless(spec);
+    final carrier = filelessCarrier(spec as InferenceModelSpec);
     final manifests = ManifestStore(_store);
-    if (await manifests.read(draft.installationId) is OwnManifest) return;
-    await manifests.put(
-      draft.manifest(sizes: const {}, installedAt: DateTime.now()),
-    );
+    switch (await manifests.read(draft.installationId)) {
+      case ForeignManifest():
+        return;
+      case OwnManifest():
+        break;
+      case CorruptManifest() || null:
+        await manifests.put(
+          draft.manifest(sizes: const {}, installedAt: DateTime.now()),
+        );
+    }
+    for (final stored in await manifests.readAll()) {
+      if (stored case OwnManifest(:final manifest)
+          when manifest.installationId != draft.installationId &&
+              manifest.files.isEmpty &&
+              filelessCarrierOf(manifest) == carrier) {
+        await manifests.delete(manifest.installationId);
+      }
+    }
   });
 
-  @override
-  Future<bool> hasFileless(String name) async =>
-      (await _filelessOf(ManifestStore(_store), name)).isNotEmpty;
-
+  /// Refused with [ModelStorageException], before anything goes, when a
+  /// later release's manifest has the carrier [name]; one this release
+  /// cannot read is kept and said in release builds.
   @override
   Future<bool> uninstallFileless(String name) => _lane.runOrJoin(() async {
     final manifests = ManifestStore(_store);
-    final carried = await _filelessOf(manifests, name);
+    final carried = <InstallationManifest>[];
+    for (final stored in await manifests.readAll()) {
+      switch (stored) {
+        case OwnManifest(:final manifest)
+            when manifest.files.isEmpty && filelessCarrierOf(manifest) == name:
+          carried.add(manifest);
+        case ForeignManifest(:final raw) when _carrierInRaw(raw) == name:
+          throw ModelStorageException(
+            foreignRecordMessage(name),
+            null,
+            'uninstall',
+          );
+        case CorruptManifest(:final raw, :final reason)
+            when _carrierInRaw(raw) == name:
+          warnInRelease(
+            'Install storage: an installation of $name '
+            '(${stored.installationId}) cannot be read ($reason); it is kept.',
+          );
+        default:
+          break;
+      }
+    }
     for (final manifest in carried) {
       await manifests.delete(manifest.installationId);
     }
     return carried.isNotEmpty;
   });
 
-  /// The own fileless manifests whose carrier is [name].
-  static Future<List<InstallationManifest>> _filelessOf(
-    ManifestStore manifests,
-    String name,
-  ) async => [
-    for (final stored in await manifests.readAll())
-      if (stored case OwnManifest(
-        :final manifest,
-      ) when manifest.files.isEmpty && filelessCarrierOf(manifest) == name)
-        manifest,
-  ];
+  /// The carrier a stored value names when it reads as JSON
+  /// ([filelessCarrierIn]), else null.
+  static String? _carrierInRaw(String raw) {
+    try {
+      return switch (jsonDecode(raw)) {
+        final Map<String, dynamic> json => filelessCarrierIn(json['identity']),
+        _ => null,
+      };
+    } on FormatException {
+      return null;
+    }
+  }
 
   @override
   Future<Set<String>> uninstall(ModelSpec spec) => _lane.runOrJoin(() async {
@@ -448,6 +493,16 @@ final class NativeV2Storage implements V2Storage {
     ManifestStore manifests, {
     bool byRecords = true,
   }) async {
+    // A built-in OS model's installation, by its id alone: never another
+    // installation of files named like its carrier.
+    if (spec case InferenceModelSpec(fileType: ModelFileType.builtIn)) {
+      return switch (await manifests.read(
+        InstallationDraft.fileless(spec).installationId,
+      )) {
+        OwnManifest(:final manifest) => manifest,
+        _ => null,
+      };
+    }
     try {
       final stored = await manifests.read(
         InstallationDraft.of(spec).installationId,

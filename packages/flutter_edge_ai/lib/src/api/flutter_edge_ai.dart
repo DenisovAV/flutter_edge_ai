@@ -1491,9 +1491,9 @@ class FlutterEdgeAi {
   /// file of it and its directory go.
   ///
   /// Natively, a built-in OS model (`ModelFileType.builtIn`) is uninstalled
-  /// by the name it was installed from (`fromBundled(name)`), when no file
-  /// has that name: when it is the active model, the model is closed and is
-  /// no longer active. It has no file, so nothing else goes.
+  /// by its source's file name (the name given to `fromBundled`), when no
+  /// file has that name: when it is the active model, the model is closed
+  /// and is no longer active. It has no file, so nothing else goes.
   ///
   /// It removes the model that answers for [modelId]; another model kept
   /// under that name (a model an earlier version of the app installed
@@ -1504,7 +1504,8 @@ class FlutterEdgeAi {
   /// says so, and nothing is deleted.
   ///
   /// Parameters:
-  /// - [modelId]: Model filename to uninstall, or a directory model's name
+  /// - [modelId]: Model filename to uninstall, a directory model's name, or a
+  ///   built-in OS model's name
   static Future<void> uninstallModel(String modelId) async {
     final registry = ServiceRegistry.instance;
     final repository = registry.modelRepository;
@@ -1569,15 +1570,8 @@ class FlutterEdgeAi {
       if (directory == null) {
         // A built-in OS model's installation, by its carrier (design 9.3
         // (d)): it has no file, so neither a record nor a directory names it.
-        // Natively also the active one an earlier release made active, which
-        // has no installation (adoption was cut): its identity is cleared.
-        final v2 = registry.v2Storage;
-        final active = manager.activeInferenceModel;
-        if (v2 != null &&
-            (await v2.hasFileless(modelId) ||
-                (active is InferenceModelSpec &&
-                    active.fileType == ModelFileType.builtIn &&
-                    filelessCarrier(active) == modelId))) {
+        // Natively; the lane step decides "not found" ([_uninstallFileless]).
+        if (registry.v2Storage != null) {
           return _uninstallFileless(modelId, lane);
         }
         throw Exception('Model not found: $modelId');
@@ -2041,10 +2035,11 @@ class FlutterEdgeAi {
   }
 
   /// Uninstalls the fileless installation (a built-in OS model) whose
-  /// carrier is [carrier]: its model, when it is the active one, is closed
-  /// and its identity cleared first, then the installation goes. Its
-  /// identity is cleared before the installation: a failure after that
-  /// leaves the uninstall retryable by the same name.
+  /// carrier is [carrier], and clears the active built-in model of that
+  /// carrier, its model closed first: "Model not found" when there is
+  /// neither. A later release's installation of it refuses with
+  /// [ModelStorageException] before anything changes. A failure between the
+  /// two leaves the uninstall retryable by the same name.
   static Future<void> _uninstallFileless(
     String carrier,
     LifecycleLane lane,
@@ -2056,11 +2051,20 @@ class FlutterEdgeAi {
         filelessCarrier(spec) == carrier;
 
     Future<void> remove() => lane.run(() async {
+      // The installation first: a later release's refuses before anything
+      // changes.
+      final removed = await ServiceRegistry.instance.v2Storage!
+          .uninstallFileless(carrier);
+      // The active built-in model of the carrier goes even with no
+      // installation: one an earlier release made active (adoption was cut),
+      // or one whose installation an uninstall removed between its publish
+      // and its activation (two lane steps, as for a file install).
       final active = manager.activeInferenceModel;
-      if (active != null && carries(active)) {
-        await manager.clearActiveInferenceIdentity();
-      }
-      await ServiceRegistry.instance.v2Storage!.uninstallFileless(carrier);
+      final cleared = active != null && carries(active);
+      if (cleared) await manager.clearActiveInferenceIdentity();
+      // Decided in this step: of two uninstalls at once, the second finds
+      // nothing left.
+      if (!removed && !cleared) throw Exception('Model not found: $carrier');
     });
 
     final cache = inferenceModelCacheOf(FlutterEdgeAiPlugin.instance);

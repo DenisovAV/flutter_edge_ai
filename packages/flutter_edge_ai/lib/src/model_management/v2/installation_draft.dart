@@ -154,13 +154,18 @@ final class InstallationDraft {
 /// which names no file.
 String filelessCarrier(InferenceModelSpec spec) => spec.files.first.filename;
 
-/// The carrier of [manifest] when it is a fileless installation's
-/// (`identity.fileless.carrier`), else null.
+/// The carrier of [manifest] when it is a built-in OS model's installation
+/// (`identity.fileless {kind: builtIn, carrier}`), else null.
 String? filelessCarrierOf(InstallationManifest manifest) =>
-    switch (manifest.identity?['fileless']) {
-      {'carrier': final String carrier} => carrier,
-      _ => null,
-    };
+    filelessCarrierIn(manifest.identity);
+
+/// The carrier of a built-in OS model's installation in [identity] (a
+/// manifest's, or a stored value's this release cannot read):
+/// `fileless {kind: builtIn, carrier}`, else null.
+String? filelessCarrierIn(Object? identity) => switch (identity) {
+  {'fileless': {'kind': 'builtIn', 'carrier': final String carrier}} => carrier,
+  _ => null,
+};
 
 /// The source each file of [manifest] was installed from, by path.
 Map<String, ModelSource> manifestSources(InstallationManifest manifest) => {

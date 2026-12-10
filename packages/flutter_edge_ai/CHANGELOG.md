@@ -16,7 +16,7 @@
 - **Breaking:** `uninstallModel` refuses another active role's file; use `uninstallEmbedder`/`Stt`/`Tts`.
 - An install record of a model type added by a later release is kept, and cleanup keeps its files.
 - `uninstallModel` leaves the active built-in model open when a file shares its carrier name.
-- Native: a built-in OS model install is recorded; `uninstallModel(name)` uninstalls it, active or not.
+- Native: `uninstallModel(name)` uninstalls a built-in OS model, active or not.
 - Android: a model download that finished while the app was closed is not downloaded again (#873).
 - Activations no longer interleave with uninstalls; `dispose()` waits for one running; installs need `initialize()`.
 - Native installs go to a folder per model (outside Android/iOS backups), moving 2.8 files; an update replaces the active model, new first.

@@ -235,6 +235,22 @@ void main() {
       expect(() => InstallationDraft.of(builtIn), throwsUnsupportedError);
     });
 
+    test('only a built-in model\'s fileless identity has a carrier (F7)', () {
+      expect(
+        filelessCarrierIn({
+          'fileless': {'kind': 'builtIn', 'carrier': 'nano'},
+        }),
+        'nano',
+      );
+      expect(
+        filelessCarrierIn({
+          'fileless': {'kind': 'onnxWeb', 'carrier': 'nano'},
+        }),
+        isNull,
+      );
+      expect(filelessCarrierIn(null), isNull);
+    });
+
     test('a file installation has no carrier', () {
       final manifest = InstallationDraft.of(
         InferenceModelSpec(

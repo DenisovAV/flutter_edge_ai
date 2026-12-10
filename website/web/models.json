@@ -3209,48 +3209,48 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "stale",
+        "status": "verified",
         "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
         "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
        },
        "cpu": {
-        "status": "stale",
+        "status": "verified",
         "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
         "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
        }
       },
       "macos_arm64": {
        "gpu": {
-        "status": "stale",
+        "status": "verified",
         "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1"
        },
        "cpu": {
-        "status": "stale",
+        "status": "verified",
         "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1"
        }
       },
       "windows_x64": {
        "gpu": {
-        "status": "stale",
+        "status": "verified",
         "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
         "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
        },
        "cpu": {
-        "status": "stale",
+        "status": "verified",
         "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
         "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
        }
       },
       "linux_x64": {
        "gpu": {
-        "status": "stale",
+        "status": "verified",
         "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
         "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1"
        },
        "cpu": {
-        "status": "stale",
+        "status": "verified",
         "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
         "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1"
        }
@@ -5918,7 +5918,7 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "stale",
+        "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        },
@@ -9022,7 +9022,7 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "stale",
+        "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        },
@@ -9208,7 +9208,7 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "stale",
+        "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        },

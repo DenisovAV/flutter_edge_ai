@@ -1353,7 +1353,11 @@ void main() {
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            allOf(contains("test_catalog's catalog"), contains('OtherTTS')),
+            allOf(
+              contains("installs only with test_catalog's provider"),
+              contains('is not registered'),
+              contains('Nothing was downloaded'),
+            ),
           ),
         );
 

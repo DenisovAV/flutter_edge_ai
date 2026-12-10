@@ -24,6 +24,7 @@ export 'package:litertlm_dart/internal_io.dart'
     show LiteRtLmEmbeddingConfig, checkLiteRtLmEmbeddingSymbols;
 export 'litert_lm_embedding_common.dart'
     show
+        isMediaPipeConnectorInstall,
         liteRtLmAudioFormats,
         liteRtLmEngineTag,
         liteRtLmImageFormats,

@@ -29,6 +29,20 @@ T _on<T>(bool web, T Function() read, {String abi = 'macos_arm64'}) {
 const _native = {PreferredBackend.cpu, PreferredBackend.gpu};
 
 void main() {
+  // Core 2.9.0 pins a catalog install to the provider whose
+  // modelCatalog.name is the variant's catalogName (design 13): the two
+  // must agree for every variant the provider offers.
+  test('every variant\'s catalogName is its provider\'s catalog name', () {
+    for (final source in <ModelCatalogSource>[LiteRtSttBackend(), LiteRtTtsBackend()]) {
+      final catalog = source.modelCatalog;
+      for (final model in catalog.models) {
+        for (final variant in model.variants) {
+          expect(variant.catalogName, catalog.name, reason: variant.id);
+        }
+      }
+    }
+  });
+
   group('where a speech model runs', () {
     final moonshine = LiteRtSpeechModels.moonshineTiny;
 

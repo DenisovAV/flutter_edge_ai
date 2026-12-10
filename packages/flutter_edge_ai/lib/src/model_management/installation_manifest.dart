@@ -135,6 +135,7 @@ final class InstallationManifest {
     required Map<String, Object?>? identity,
     required this.installedAt,
     required List<ManifestFile> files,
+    this.catalog,
   }) : assert(
          _persistedStates.contains(state),
          'a manifest records only the states schema 1 froze',
@@ -159,6 +160,25 @@ final class InstallationManifest {
   final DateTime installedAt;
   final List<ManifestFile> files;
 
+  /// The catalog a `fromCatalog` install came from (design 13.1): its
+  /// `CatalogVariant.catalogName` and variant id. Only that catalog's
+  /// provider runs it. Absent for any other install.
+  final ({String name, String variant})? catalog;
+
+  /// This manifest with [catalog] instead, its [rev] one more.
+  InstallationManifest withCatalog(({String name, String variant})? catalog) =>
+      InstallationManifest(
+        installationId: installationId,
+        role: role,
+        displayName: displayName,
+        state: state,
+        rev: rev + 1,
+        identity: identity,
+        installedAt: installedAt,
+        files: files,
+        catalog: catalog,
+      );
+
   Map<String, Object?> toJson() => {
     'schema': manifestSchema,
     'installationId': installationId,
@@ -169,6 +189,8 @@ final class InstallationManifest {
     'identity': identity,
     'installedAt': _utcMillis(installedAt),
     'files': [for (final file in files) file.toJson()],
+    if (catalog case (:final name, :final variant))
+      'catalog': {'name': name, 'variant': variant},
   };
 
   String encode() => jsonEncode(toJson());
@@ -213,6 +235,17 @@ final class InstallationManifest {
       return bad('installedAt ($why)');
     }
     if (filesJson is! List) return bad('files');
+    final catalogJson = json['catalog'];
+    final ({String name, String variant})? catalog;
+    switch (catalogJson) {
+      case null:
+        catalog = null;
+      case {'name': final String name, 'variant': final String variant}
+          when catalogJson.length == 2:
+        catalog = (name: name, variant: variant);
+      default:
+        return bad('catalog');
+    }
     final files = <ManifestFile>[];
     final paths = <String>{};
     // A `v2:` key names a file in this installation's own directory.
@@ -237,6 +270,7 @@ final class InstallationManifest {
         identity: identity as Map<String, dynamic>?,
         installedAt: DateTime.parse(installedAt),
         files: files,
+        catalog: catalog,
       ),
       reason: null,
     );

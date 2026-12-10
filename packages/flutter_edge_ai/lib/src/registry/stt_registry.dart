@@ -1,3 +1,4 @@
+import 'package:meta/meta.dart' show internal;
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/registry/stt_backend_provider.dart';
@@ -18,9 +19,13 @@ class SttRegistry {
     }
   }
 
-  SttBackendProvider? findFor(SttModelSpec spec) {
+  /// Every provider that claims [spec], best first (descending priority,
+  /// then registration order): what `selectProvider` chooses from, the
+  /// first of them unless the installation is pinned to a catalog.
+  @internal
+  List<SttBackendProvider> claiming(SttModelSpec spec) {
     final matches = _registered.where((b) => b.canHandle(spec)).toList();
-    if (matches.isEmpty) return null;
+    if (matches.isEmpty) return const [];
     final indexed = [for (var i = 0; i < matches.length; i++) (i, matches[i])];
     indexed.sort((a, b) {
       final byPriority = b.$2.priority.compareTo(a.$2.priority);
@@ -35,8 +40,10 @@ class SttRegistry {
         'priority ${indexed[0].$2.priority}; using "${indexed[0].$2.name}".',
       );
     }
-    return indexed.first.$2;
+    return [for (final (_, provider) in indexed) provider];
   }
+
+  SttBackendProvider? findFor(SttModelSpec spec) => claiming(spec).firstOrNull;
 
   List<SttBackendProvider> get registered => List.unmodifiable(_registered);
 

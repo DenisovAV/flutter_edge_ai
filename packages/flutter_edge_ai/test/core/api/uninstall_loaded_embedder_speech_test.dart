@@ -1110,6 +1110,65 @@ void main() {
         expect(notices, contains(contains('a file of it gone')));
       });
 
+      test('a catalog voice runs on its catalog\'s provider though another '
+          'claims it first (S1); the listing names its variant', () async {
+        // The desktop shell keeps what it built across tests: closed here.
+        addTearDown(FlutterEdgeAi.uninstallTts);
+        final own = _FakeTtsBackend();
+        final other = _OtherTtsBackend();
+        TtsRegistry.instance.registerAll([other, own]);
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        final variant = fixtures.TestTts();
+        await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+
+        await FlutterEdgeAi.getActiveTts();
+
+        expect((own.built.length, other.built.length), (1, 0));
+        final [voice] = await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.tts,
+        );
+        expect(voice.catalogVariant, variant.id);
+      });
+
+      test('a catalog voice with no provider of its catalog registered is '
+          'refused at load, naming the catalog', () async {
+        // The desktop shell keeps what it built across tests: closed here.
+        addTearDown(FlutterEdgeAi.uninstallTts);
+        TtsRegistry.instance.registerAll([_OtherTtsBackend()]);
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        await FlutterEdgeAi.installTts()
+            .fromCatalog(fixtures.TestTts())
+            .install();
+
+        await expectLater(
+          FlutterEdgeAi.getActiveTts(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains("test_catalog's catalog"), contains('OtherTTS')),
+            ),
+          ),
+        );
+      });
+
+      test(
+        'an app\'s own voice runs on the first provider that claims it',
+        () async {
+          // The desktop shell keeps what it built across tests: closed here.
+          addTearDown(FlutterEdgeAi.uninstallTts);
+          final own = _FakeTtsBackend();
+          final other = _OtherTtsBackend();
+          TtsRegistry.instance.registerAll([own, other]);
+          await FlutterEdgeAi.clearActiveTtsIdentity();
+          await _installTts();
+
+          await FlutterEdgeAi.getActiveTts();
+
+          expect((own.built.length, other.built.length), (0, 1));
+        },
+      );
+
       test('a catalog voice that replaces the active one closes the '
           'synthesizer built from it; installing the same one again keeps '
           'it', () async {
@@ -2828,6 +2887,24 @@ void main() {
       expect(before, isNot('gemini-nano'), reason: 'the premise');
     });
 
+    test('a built-in catalog variant\'s installation is pinned to its '
+        'catalog (PR 7)', () async {
+      final variant = fixtures.TestLlm(
+        'os',
+        modelId: 'nano',
+        fileType: ModelFileType.builtIn,
+        noFile: true,
+      );
+
+      await FlutterEdgeAi.installModel()
+          .fromCatalog(variant)
+          .install(activate: false);
+
+      final [info] = await FlutterEdgeAi.listInstallations();
+      expect(info.catalogVariant, variant.id);
+      expect(info.files, isEmpty);
+    });
+
     test('a built-in OS model is listed with no file, and uninstalled by its '
         'id', () async {
       final installation = await FlutterEdgeAi.installModel(
@@ -3197,8 +3274,27 @@ class _FakeSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
   }
 }
 
-class _FakeTtsBackend implements TtsBackendProvider {
+/// Another catalog's TTS provider, first in the probe chain.
+class _OtherTtsBackend extends _FakeTtsBackend {
+  @override
+  String get name => 'OtherTTS';
+
+  @override
+  int get priority => 10;
+
+  @override
+  ModelCatalog get modelCatalog =>
+      fixtures.TestCatalog('other_catalog', const []);
+}
+
+/// The provider of the fixtures' `test_catalog`: a catalog voice is pinned
+/// to it (core 2.9.0, design 13).
+class _FakeTtsBackend implements TtsBackendProvider, ModelCatalogSource {
   final built = <_FakeSpeechSynthesizer>[];
+
+  @override
+  ModelCatalog get modelCatalog =>
+      fixtures.TestCatalog('test_catalog', const []);
 
   @override
   String get name => 'FakeTTS';

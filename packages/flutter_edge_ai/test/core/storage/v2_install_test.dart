@@ -80,6 +80,62 @@ void main() {
   Future<OwnManifest?> manifestOf(InstallationDraft d) async =>
       await ManifestStore(store).read(d.installationId) as OwnManifest?;
 
+  group('catalog pins at publish (PR 7, design 13.3)', () {
+    const ours = (name: 'catalog_a', variant: 'tiny/seq256');
+    test('a catalog install records its pin', () async {
+      await installer.install(embedder.fromCatalog(ours));
+      expect((await manifestOf(embedder))!.manifest.catalog, ours);
+    });
+
+    test(
+      'an app\'s reinstall of a pinned installation keeps the pin',
+      () async {
+        await installer.install(embedder.fromCatalog(ours));
+        // The files gone: the app's install writes them again.
+        Directory(dirOf(embedder)).deleteSync(recursive: true);
+
+        await installer.install(embedder);
+
+        expect((await manifestOf(embedder))!.manifest.catalog, ours);
+      },
+    );
+
+    test('a catalog install over an unpinned installation pins it, one write '
+        'and nothing downloaded', () async {
+      await installer.install(embedder);
+      final before = (await manifestOf(embedder))!.manifest;
+      final fetched = fetch.parts.length;
+
+      await installer.install(embedder.fromCatalog(ours));
+
+      final after = (await manifestOf(embedder))!.manifest;
+      expect(after.catalog, ours);
+      expect(after.rev, before.rev + 1);
+      expect(fetch.parts, hasLength(fetched));
+    });
+
+    test('another catalog\'s install of a pinned installation is refused, '
+        'naming both', () async {
+      await installer.install(embedder.fromCatalog(ours));
+
+      await expectLater(
+        installer.install(
+          embedder.fromCatalog((name: 'catalog_b', variant: 'other')),
+        ),
+        throwsA(
+          isA<ModelStorageException>()
+              .having((e) => e.operation, 'operation', 'catalogPin')
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(contains('catalog_a'), contains('catalog_b')),
+              ),
+        ),
+      );
+      expect((await manifestOf(embedder))!.manifest.catalog, ours);
+    });
+  });
+
   test('an installation whose directory (the first 8 hex digits of its id) '
       'another installation has is refused by name, nothing written', () async {
     final twin = 'embedding:${embedder.hex.substring(0, 8)}ffffffff';

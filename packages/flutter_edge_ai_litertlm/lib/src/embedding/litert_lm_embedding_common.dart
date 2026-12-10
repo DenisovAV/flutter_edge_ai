@@ -88,3 +88,11 @@ String _embeddingNpuHosts(NpuStack vendor) => switch (vendor) {
   NpuStack.mediatek => 'MediaTek Dimensity Android devices',
   NpuStack.intel => 'Intel NPUs with Windows x64',
 };
+
+/// Whether [spec] is one of the MediaPipe connector's own installs, which
+/// it names with the reserved `mediapipe-` prefix (its EG2 files): this
+/// package's embedding backend never claims one, on either arm. The pin to
+/// the connector's catalog is the first barrier; this is the second, for an
+/// install with no installation (core 2.9.0, design 12.4).
+bool isMediaPipeConnectorInstall(EmbeddingModelSpec spec) =>
+    spec.files.first.filename.startsWith('mediapipe-');

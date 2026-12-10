@@ -7,6 +7,8 @@ import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show PinnedInstallation;
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
 
 /// Install storage v2 of one registry (PR 2: native network and asset
@@ -121,11 +123,19 @@ abstract interface class V2Storage {
 
   /// Publishes the fileless installation of [spec], a built-in OS model
   /// ([InstallationDraft.fileless]: `files: []`), unless it is installed
-  /// already; the carrier is the slot, so every other own installation of
-  /// the carrier goes after it (new first). A later release's installation
-  /// of the carrier holds the slot: nothing is written, and false is
-  /// returned. A lane step, joined from one.
-  Future<bool> publishFileless(ModelSpec spec);
+  /// already; [catalog] pins it as a catalog install pins its files (13.3).
+  /// The carrier is the slot, so every other own installation of the
+  /// carrier goes after it (new first). A later release's installation of
+  /// the carrier holds the slot: nothing is written, and false is returned.
+  /// A lane step, joined from one.
+  Future<bool> publishFileless(
+    ModelSpec spec, {
+    ({String name, String variant})? catalog,
+  });
+
+  /// The catalog pin of [spec]'s installed installation (design 13), or
+  /// null when it has none (an app's own install, a 2.8 one).
+  Future<PinnedInstallation?> pinOf(ModelSpec spec);
 
   /// The ids of the own built-in installations of the carrier [name] (an
   /// uninstall removes these and no other); throws [ModelStorageException]

@@ -574,9 +574,18 @@ class InferenceInstallationBuilder {
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
       // Natively an installation with no file (design 11), activated or not;
       // ensureModelReadyFromSpec publishes it the same way. Nothing on the
-      // web, which has no installations.
+      // web, which has no installations. A catalog install pins it (13).
       final published =
-          await ServiceRegistry.instance.v2Storage?.publishFileless(spec) ??
+          await ServiceRegistry.instance.v2Storage?.publishFileless(
+            spec,
+            catalog: switch (_catalogVariant) {
+              final variant? => (
+                name: variant.catalogName,
+                variant: variant.id,
+              ),
+              null => null,
+            },
+          ) ??
           true;
       // A later release's installation holds it: with nothing made active
       // either, nothing was installed.
@@ -677,6 +686,7 @@ class InferenceInstallationBuilder {
     CopyRelease? release;
     final v2Draft = await installThroughV2(
       spec,
+      catalog: _catalogVariant,
       expected: expected,
       active: activeBefore,
       activates: activate,

@@ -43,7 +43,22 @@ final class InstallationDraft {
     required this.displayName,
     required this.identity,
     required this.files,
+    this.catalog,
   });
+
+  /// This draft installed from a catalog: [catalog] (its `catalogName` and
+  /// variant id) is the pin its manifest records (design 13). Not part of
+  /// the id: a catalog install and an app's install of the same files from
+  /// the same sources are one installation.
+  InstallationDraft fromCatalog(({String name, String variant}) catalog) =>
+      InstallationDraft._(
+        installationId: installationId,
+        role: role,
+        displayName: displayName,
+        identity: identity,
+        files: files,
+        catalog: catalog,
+      );
 
   /// The draft of [spec]. Throws [UnsupportedError] for a spec install
   /// storage v2 does not hold in this release (it stays on the 2.8 path): a
@@ -120,6 +135,9 @@ final class InstallationDraft {
   final Map<String, Object?> identity;
   final List<DraftFile> files;
 
+  /// The catalog pin of a `fromCatalog` install, else null.
+  final ({String name, String variant})? catalog;
+
   /// The manifest of this installation once every file is written, each of
   /// the size [sizes] gives for its path; [rev] is 1 for the first write and
   /// one more than the stored manifest's for every later one.
@@ -127,7 +145,9 @@ final class InstallationDraft {
     required Map<String, int> sizes,
     required DateTime installedAt,
     int rev = 1,
+    ({String name, String variant})? keptCatalog,
   }) => InstallationManifest(
+    catalog: catalog ?? keptCatalog,
     installationId: installationId,
     role: role,
     displayName: displayName,

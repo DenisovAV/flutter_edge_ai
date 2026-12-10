@@ -1,5 +1,8 @@
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show InferenceModelSpec;
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show selectProvider;
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart'
     show EngineRegistry;
 import 'package:flutter_edge_ai/src/registry/inference_engine_provider.dart'
@@ -32,12 +35,20 @@ StateError noInferenceEngineError(InferenceModelSpec spec) => StateError(
   '${EngineRegistry.instance.registered.map((e) => e.name).join(", ")}.',
 );
 
-/// The engine `FlutterEdgeAi.openModel` builds [spec] with. Throws before any
+/// The engine `FlutterEdgeAi.openModel` builds [spec] with: the one its
+/// installation's catalog pin selects (design 13). Throws before any
 /// native work when no engine can run [spec], or when the one that would
 /// cannot keep several models open ([MultiModelEngine]).
 @internal
-InferenceEngineProvider requireMultiModelEngine(InferenceModelSpec spec) {
-  final engine = EngineRegistry.instance.findFor(spec);
+Future<InferenceEngineProvider> requireMultiModelEngine(
+  InferenceModelSpec spec,
+) async {
+  final engine = selectProvider(
+    claiming: EngineRegistry.instance.claiming(spec),
+    pinned: await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec),
+    nameOf: (e) => e.name,
+    displayName: spec.name,
+  );
   if (engine == null) throw noInferenceEngineError(spec);
   if (engine is! MultiModelEngine) {
     throw UnsupportedError(

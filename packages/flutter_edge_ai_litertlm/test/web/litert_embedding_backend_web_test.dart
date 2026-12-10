@@ -91,6 +91,21 @@ void main() {
     );
   });
 
+  test('declines the MediaPipe connector\'s reserved mediapipe- names, as '
+      'natively', () {
+    expect(
+      backend.canHandle(
+        EmbeddingModelSpec(
+          name: 'mediapipe-retrieval__eg2',
+          modelSource: ModelSource.network(
+            'https://example.com/mediapipe-retrieval__eg2.litertlm',
+          ),
+        ),
+      ),
+      isFalse,
+    );
+  });
+
   test('needsTokenizerFile: a .tflite needs one, a .litertlm bundle does '
       'not, as natively', () {
     expect(backend.needsTokenizerFile(_tflite), isTrue);

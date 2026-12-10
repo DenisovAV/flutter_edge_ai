@@ -4,6 +4,9 @@
 // inside `EmbedderCache.serialize`, so resolving paths, deciding on reuse and
 // building stay one indivisible step on every platform.
 
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show selectProvider;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
@@ -121,7 +124,12 @@ Future<EmbeddingModel> loadActiveEmbedder({
   );
 
   final backends = EmbeddingRegistry.instance;
-  final backend = backends.findFor(active);
+  final backend = selectProvider(
+    claiming: backends.claiming(active),
+    pinned: await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(active),
+    nameOf: (b) => b.name,
+    displayName: active.name,
+  );
   if (backend == null) {
     throw StateError(
       backends.hasAny

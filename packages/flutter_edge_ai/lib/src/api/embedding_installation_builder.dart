@@ -550,6 +550,7 @@ class EmbeddingInstallationBuilder {
     CopyRelease? release;
     final v2Draft = await installThroughV2(
       spec,
+      catalog: _catalogVariant,
       expected: expected,
       active: activeBefore,
       activates: activate,

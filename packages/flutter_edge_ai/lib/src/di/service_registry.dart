@@ -410,6 +410,11 @@ class ServiceRegistry {
     return _instance!;
   }
 
+  /// The singleton instance, or null before [initialize]: for a read that
+  /// has a meaning without the services (a provider selection with no
+  /// installation to pin it).
+  static ServiceRegistry? get maybeInstance => _instance;
+
   /// Initializes the singleton instance
   ///
   /// Call this once at app startup, before using [instance].

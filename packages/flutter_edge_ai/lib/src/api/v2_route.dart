@@ -3,6 +3,8 @@
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
+    show CatalogVariant;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show FileExpectation, activeModelsOf;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -41,6 +43,8 @@ import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart'
 /// holds one callback per file of [spec]; [beforeInstalling] runs once the
 /// spec is known to install through v2, before anything is written, with
 /// the files (by name) that will not be transferred and their sizes.
+/// [catalog] is the variant a `fromCatalog` install installs: its
+/// installation is pinned to that catalog's provider (design 13).
 Future<InstallationDraft?> installThroughV2(
   ModelSpec spec, {
   required Map<String, FileExpectation> expected,
@@ -50,11 +54,16 @@ Future<InstallationDraft?> installThroughV2(
   CancelToken? cancelToken,
   List<void Function(int percent)?> progress = const [],
   Future<void> Function(Map<String, int> ready)? beforeInstalling,
+  CatalogVariant? catalog,
 }) async {
   final v2 = ServiceRegistry.instance.v2Storage;
   if (v2 == null) return null;
-  final draft = await v2.draftFor(spec);
-  if (draft == null) return null;
+  final unpinned = await v2.draftFor(spec);
+  if (unpinned == null) return null;
+  // A catalog install records its catalog: only its provider runs it (13).
+  final draft = catalog == null
+      ? unpinned
+      : unpinned.fromCatalog((name: catalog.catalogName, variant: catalog.id));
   final expectedSizes = {
     for (final MapEntry(key: name, value: e) in expected.entries) name: ?e.size,
   };

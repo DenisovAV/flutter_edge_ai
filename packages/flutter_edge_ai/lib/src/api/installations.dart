@@ -57,7 +57,8 @@ final class InstallationInfo {
   /// Its name: the `modelId` its install returned.
   final String displayName;
 
-  /// The catalog variant it was installed from, when recorded.
+  /// The id of the catalog variant it was installed from (`fromCatalog`):
+  /// only that catalog's provider runs it. Null for any other install.
   final String? catalogVariant;
 
   /// Its state.
@@ -113,7 +114,7 @@ Future<List<InstallationInfo>> _listInstallations(
         installationId: installationIdOf(found),
         role: found.role,
         displayName: manifest?.displayName ?? record!.id,
-        catalogVariant: null,
+        catalogVariant: manifest?.catalog?.variant,
         state: manifest == null ? InstallationState.legacy : _stateOf(manifest),
         isActive: await isActiveFound(manager, found),
         files: files,

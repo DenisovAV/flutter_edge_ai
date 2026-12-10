@@ -305,6 +305,7 @@ class TtsInstallationBuilder {
     // published: each bundle is an installation of its own.
     final v2Draft = await installThroughV2(
       spec,
+      catalog: variant,
       expected: expected,
       active: activeBefore,
       activates: activate,

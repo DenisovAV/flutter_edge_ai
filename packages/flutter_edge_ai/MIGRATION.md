@@ -1,5 +1,18 @@
 # Migration guide
 
+## flutter_edge_ai (next minor): a catalog install runs on its catalog's provider
+
+A model installed with `fromCatalog` (or `installModelFromCatalog`) on
+Android, iOS and desktop is pinned to the catalog it came from: only the
+provider whose `modelCatalog` is that catalog (the package that ships it)
+loads it, even when another registered provider claims it first. Without
+that provider in `FlutterEdgeAi.initialize`, loading it throws a
+`StateError` naming the catalog: register the package again, or uninstall
+the model. Reinstalling the same files with `fromNetwork` keeps the pin; a
+catalog install of files another catalog installed is refused (uninstall it
+first). `InstallationInfo.catalogVariant` names the variant. Models you
+install from your own URLs and every model on the web are not pinned.
+
 ## flutter_edge_ai (next minor): installations by id
 
 Every install result has an `installationId`, and

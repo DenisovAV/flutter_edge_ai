@@ -32,6 +32,7 @@ import 'package:flutter_edge_ai/src/model_management/v2/v2_root.dart'
         v2FilePath,
         v2InstallsDir;
 import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart';
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:path/path.dart' as p;
@@ -402,7 +403,10 @@ final class NativeV2Storage implements V2Storage {
   /// manifest at its id is kept and nothing is written: there are no bytes
   /// to protect, and it may say more than this release would.
   @override
-  Future<bool> publishFileless(ModelSpec spec) => _lane.runOrJoin(() async {
+  Future<bool> publishFileless(
+    ModelSpec spec, {
+    ({String name, String variant})? catalog,
+  }) => _lane.runOrJoin(() async {
     final draft = InstallationDraft.fileless(spec);
     final carrier = filelessCarrier(spec as InferenceModelSpec);
     final manifests = ManifestStore(_store);
@@ -416,11 +420,29 @@ final class NativeV2Storage implements V2Storage {
     switch (await manifests.read(draft.installationId)) {
       case ForeignManifest():
         return false;
-      case OwnManifest():
-        break;
+      case OwnManifest(:final manifest):
+        // Installed already: a catalog install pins it (13.3), an app's
+        // reinstall keeps its pin, another catalog's is refused.
+        final pinned = manifest.catalog;
+        if (catalog != null && catalog != pinned) {
+          if (pinned != null && pinned.name != catalog.name) {
+            throw ModelStorageException(
+              '${spec.name} was not installed: it is installed from '
+                  "${pinned.name}'s catalog (${pinned.variant}), so it runs "
+                  "only on that catalog's provider. Uninstall it first, then "
+                  "install it from ${catalog.name}'s catalog.",
+              null,
+              'catalogPin',
+            );
+          }
+          await manifests.put(manifest.withCatalog(catalog));
+        }
       case CorruptManifest() || null:
         await manifests.put(
-          draft.manifest(sizes: const {}, installedAt: DateTime.now()),
+          (catalog == null ? draft : draft.fromCatalog(catalog)).manifest(
+            sizes: const {},
+            installedAt: DateTime.now(),
+          ),
         );
     }
     for (final stored in await manifests.readAll()) {
@@ -433,6 +455,27 @@ final class NativeV2Storage implements V2Storage {
     }
     return true;
   });
+
+  @override
+  Future<PinnedInstallation?> pinOf(ModelSpec spec) async {
+    final String? id;
+    if (spec case InferenceModelSpec(fileType: ModelFileType.builtIn)) {
+      id = InstallationDraft.fileless(spec).installationId;
+    } else {
+      id = await installationOf(spec);
+    }
+    if (id == null) return null;
+    final stored = await ManifestStore(_store).read(id);
+    if (stored case OwnManifest(
+      manifest: InstallationManifest(catalog: (:final name, :final variant)),
+    )) {
+      return (
+        installationId: id,
+        pin: ProviderPin(catalogName: name, variantId: variant),
+      );
+    }
+    return null;
+  }
 
   /// Refused with [ModelStorageException], before anything goes, when a
   /// later release's manifest has the carrier [name].
@@ -651,6 +694,7 @@ final class NativeV2Storage implements V2Storage {
             identity: manifest.identity,
             installedAt: manifest.installedAt,
             files: rest,
+            catalog: manifest.catalog,
           ),
         );
         bytes = File(v2FilePath(await _rootPath(), id, name));

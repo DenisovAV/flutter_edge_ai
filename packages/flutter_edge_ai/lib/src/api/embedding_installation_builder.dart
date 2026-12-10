@@ -1,4 +1,6 @@
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show PinnedInstallation, ProviderPin, selectProvider;
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
@@ -506,6 +508,7 @@ class EmbeddingInstallationBuilder {
         modelSource: modelSource,
         modelFilename: modelFilename,
         installFilename: modelFile.filename,
+        pinned: _pinAboutToBeWritten(),
       );
     } else {
       // Throws ArgumentError for a self-contained container given a tokenizer.
@@ -518,7 +521,7 @@ class EmbeddingInstallationBuilder {
         replacePolicy: ModelReplacePolicy.keep,
       );
     }
-    _requireABackendThatCanRun(spec);
+    _requireABackendThatCanRun(spec, pinned: _pinAboutToBeWritten());
 
     // What each file must be, by its index in spec.files (model, tokenizer).
     final expectations = [modelExpected, tokenizerExpected];
@@ -716,6 +719,7 @@ class EmbeddingInstallationBuilder {
     required ModelSource modelSource,
     required String? modelFilename,
     required String installFilename,
+    required PinnedInstallation? pinned,
   }) {
     final backends = EmbeddingRegistry.instance;
     if (!backends.hasAny) {
@@ -729,18 +733,19 @@ class EmbeddingInstallationBuilder {
       modelSource: modelSource,
       modelFilename: modelFilename,
     );
-    final backend = backends.findFor(candidate);
+    final backend = _backendFor(candidate, pinned);
     if (backend == null) {
       // Which backend would load it with a tokenizer: the one to name. The
       // probe's tokenizer source only has to build on every platform (a
       // FileSource does not on the web); canHandle reads its presence.
-      final withTokenizer = backends.findFor(
+      final withTokenizer = _backendFor(
         EmbeddingModelSpec(
           name: name,
           modelSource: modelSource,
           tokenizerSource: modelSource,
           modelFilename: modelFilename,
         ),
+        pinned,
       );
       throw StateError(
         withTokenizer == null
@@ -780,6 +785,35 @@ class EmbeddingInstallationBuilder {
     return candidate;
   }
 
+  /// The pin a catalog install writes, or null for any other: its checks
+  /// before the download ask the backend that will run it (panel F6 on
+  /// #977).
+  PinnedInstallation? _pinAboutToBeWritten() => switch (_catalogVariant) {
+    final v? => (
+      installationId: v.id,
+      pin: ProviderPin(catalogName: v.catalogName, variantId: v.id),
+    ),
+    null => null,
+  };
+
+  /// The backend that runs [spec] under [pinned] (none: the registry's
+  /// first claiming one), or null when none claims an unpinned one. Throws
+  /// [StateError] naming the catalog when [pinned]'s provider does not
+  /// claim it.
+  static EmbeddingBackendProvider? _backendFor(
+    EmbeddingModelSpec spec,
+    PinnedInstallation? pinned,
+  ) {
+    final backends = EmbeddingRegistry.instance;
+    if (pinned == null) return backends.findFor(spec);
+    return selectProvider(
+      claiming: backends.claiming(spec),
+      pinned: pinned,
+      nameOf: (b) => b.name,
+      displayName: spec.name,
+    );
+  }
+
   /// How to add a tokenizer, on this platform: a file path is no source on
   /// the web.
   static String get _addTokenizerHint => kIsWeb
@@ -790,7 +824,10 @@ class EmbeddingInstallationBuilder {
   /// registered, one of them must be able to run [spec] here, or nothing is
   /// downloaded. With none registered yet the install proceeds — the app may
   /// register one later — and says so once.
-  static void _requireABackendThatCanRun(EmbeddingModelSpec spec) {
+  static void _requireABackendThatCanRun(
+    EmbeddingModelSpec spec, {
+    required PinnedInstallation? pinned,
+  }) {
     final backends = EmbeddingRegistry.instance;
     final filename = spec.files.first.filename;
     if (!backends.hasAny) {
@@ -804,7 +841,7 @@ class EmbeddingInstallationBuilder {
       }
       return;
     }
-    if (backends.findFor(spec) != null) return;
+    if (_backendFor(spec, pinned) != null) return;
     final platform = kIsWeb ? 'web' : defaultTargetPlatform.name;
     throw UnsupportedError(
       'No registered embedding backend can run $filename on $platform. '

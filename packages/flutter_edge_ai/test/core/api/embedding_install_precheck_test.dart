@@ -443,19 +443,20 @@ void main() {
       expect(installation.spec.files, hasLength(2));
     });
 
-    test('a catalog variant without a tokenizer goes the same way', () async {
+    test('a catalog variant without a tokenizer is checked by its catalog\'s '
+        'backend: with none registered, refused naming the catalog (panel F6 '
+        'on #977)', () async {
       EmbeddingRegistry.instance.registerAll([liteRtLike]);
       final variant = TestEmbedder(
         model: artifact('mobilenet_v3_small.tflite'),
       );
-      // Refused by the backend's answer, before the download.
       await expectLater(
         FlutterEdgeAi.installEmbedder().fromCatalog(variant).install(),
         throwsA(
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains('is taken by LiteRT-like only with a tokenizer file'),
+            contains(variant.catalogName),
           ),
         ),
       );

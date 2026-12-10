@@ -1159,6 +1159,29 @@ void main() {
         expect((own.built.length, other.built.length), (1, 1));
       });
 
+      test(
+        'a catalog install that pins the active voice to the provider '
+        'that built it keeps the synthesizer open (panel F3 on #977)',
+        () async {
+          // The desktop shell keeps what it built across tests: closed here.
+          addTearDown(FlutterEdgeAi.uninstallTts);
+          final own = _FakeTtsBackend();
+          TtsRegistry.instance.registerAll([own]);
+          await FlutterEdgeAi.clearActiveTtsIdentity();
+          final variant = fixtures.TestTts();
+          await FlutterEdgeAi.installTts()
+              .fromNetwork(variant.baseUrl)
+              .ofType(variant.type)
+              .install();
+          final synthesizer = await FlutterEdgeAi.getActiveTts();
+
+          await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+
+          expect(own.built.single.closeCalls, 0);
+          expect(await FlutterEdgeAi.getActiveTts(), same(synthesizer));
+        },
+      );
+
       test('a catalog voice with no provider of its catalog registered is '
           'refused at load, naming the catalog', () async {
         // The desktop shell keeps what it built across tests: closed here.

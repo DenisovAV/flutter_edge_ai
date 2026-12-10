@@ -79,8 +79,9 @@ final class DecisionInstallationBuilder {
   DecisionInstallationBuilder fromAsset(String path) =>
       _from(ModelSource.asset(path), expectedSize: null);
 
-  /// The native bundled resource [resourceName]: the app's own file, never
-  /// checked or deleted by core, as every role's.
+  /// The bundled resource [resourceName] (Android, iOS and the web, as
+  /// every role's bundled install; on desktop use [fromAsset] or
+  /// [fromFile]): the app's own file, never checked or deleted by core.
   DecisionInstallationBuilder fromBundled(String resourceName) =>
       _from(ModelSource.bundled(resourceName), expectedSize: null);
 

@@ -177,7 +177,9 @@ abstract base class DecisionModel {
   /// Noul or a Score question: [ArgumentError] otherwise, as for an empty
   /// [question]. A [questionType] the model does not answer is
   /// [DeciderUnsupportedException]. [cancelToken] fails it with
-  /// [DeciderCancelledException]; a closed model with [StateError].
+  /// [DeciderCancelledException]; a closed model with [StateError]. A model
+  /// closed while a decider's `choose` runs fails that `choose` with
+  /// [DeciderCancelledException].
   @nonVirtual
   Future<Decider> createDecider({
     required String question,

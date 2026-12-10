@@ -1627,7 +1627,9 @@ class FlutterEdgeAi {
   /// ([DecisionModel.createDecider]). Built by its provider once and cached:
   /// another call with the same [preferredBackend] returns the same model
   /// until it is closed, replaced or uninstalled, which closes it and its
-  /// deciders.
+  /// deciders. A call with another [preferredBackend] builds the model again
+  /// and closes the cached one with its deciders, as every role's cache does
+  /// for another backend.
   ///
   /// Throws [StateError] with no active model, when no registered provider
   /// handles it (`initialize(decisionModels: …)`), when the provider of the

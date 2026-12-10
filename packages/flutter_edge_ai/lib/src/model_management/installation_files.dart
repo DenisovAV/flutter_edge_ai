@@ -25,9 +25,11 @@ final class InstallationFiles {
   /// The names of the files, as the spec gives them.
   List<String> get files => List.unmodifiable(_paths.keys);
 
-  /// Where [file] is now, on this device. Read it each time it is needed: on
-  /// iOS an app update can move the app's data container. [ArgumentError]
-  /// for a name that is not one of [files].
+  /// Where [file] is now, on this device, as of the load that built these
+  /// files: do not store it across launches (on iOS an app update moves the
+  /// app's data container). On the web it is the URL the file is read from.
+  /// Open a large file by this path natively rather than through
+  /// [readBytes]. [ArgumentError] for a name that is not one of [files].
   String path(String file) =>
       _paths[file] ??
       (throw ArgumentError.value(
@@ -46,6 +48,7 @@ final class InstallationFiles {
         : Uri.file(at);
   }
 
-  /// [file]'s bytes.
+  /// [file]'s bytes, the whole file in memory: for a small file, or on the
+  /// web; natively a large one is opened by [path].
   Future<Uint8List> readBytes(String file) async => _read(path(file));
 }

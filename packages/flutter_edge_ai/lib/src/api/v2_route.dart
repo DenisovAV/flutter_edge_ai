@@ -1,10 +1,6 @@
 // Web-safe: on the web the registry holds no install storage v2, and each
 // call here returns at once.
 
-import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
-import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
-import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
-import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
@@ -38,7 +34,7 @@ import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
 import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart'
     show V2Storage;
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show PinnedInstallation, selectProvider;
+    show PinnedInstallation, providerThatLoaded, providerUnderPin;
 
 /// Installs [spec]'s files through install storage v2 when it holds them
 /// (native network and asset files) and
@@ -110,7 +106,7 @@ Future<void> closeRepinned(
   if (after?.pin.name != catalogName) return;
   // The provider the old pin chose runs it under the new one too: its
   // model stays (panel F3 on #977).
-  final was = providerUnderPin(spec, before);
+  final was = providerThatLoaded(spec);
   if (was != null && identical(was, providerUnderPin(spec, after))) return;
   // A built-in OS model reads no file: the cache knows it by its carrier.
   if (spec is InferenceModelSpec && readsNoFile(spec)) {
@@ -128,48 +124,6 @@ Future<void> closeRepinned(
   await _cacheRemovalOf(
     spec,
   )?.call({for (final f in spec.files) f.filename}, () async {});
-}
-
-/// The providers that claim [spec], best first, from its role's registry.
-List<Object> claimingProviders(ModelSpec spec) => switch (spec) {
-  final InferenceModelSpec s => EngineRegistry.instance.claiming(s),
-  final EmbeddingModelSpec s => EmbeddingRegistry.instance.claiming(s),
-  final SttModelSpec s => SttRegistry.instance.claiming(s),
-  final TtsModelSpec s => TtsRegistry.instance.claiming(s),
-  _ => throw ArgumentError.value(
-    spec.runtimeType,
-    'spec',
-    'is no role with a provider registry',
-  ),
-};
-
-/// Every registered provider of [spec]'s role.
-List<Object> registeredProviders(ModelSpec spec) => switch (spec) {
-  InferenceModelSpec() => EngineRegistry.instance.registered,
-  EmbeddingModelSpec() => EmbeddingRegistry.instance.registered,
-  SttModelSpec() => SttRegistry.instance.registered,
-  TtsModelSpec() => TtsRegistry.instance.registered,
-  _ => throw ArgumentError.value(
-    spec.runtimeType,
-    'spec',
-    'is no role with a provider registry',
-  ),
-};
-
-/// The provider that runs [spec] under [pinned] (none: its role's first
-/// claiming one), or null when none does (its catalog's is not registered).
-Object? providerUnderPin(ModelSpec spec, PinnedInstallation? pinned) {
-  try {
-    return selectProvider<Object>(
-      claiming: claimingProviders(spec),
-      registered: registeredProviders(spec),
-      pinned: pinned,
-      nameOf: (p) => '$p',
-      displayName: spec.name,
-    );
-  } on StateError {
-    return null;
-  }
 }
 
 /// After [draft] installed through [installThroughV2] is active (or

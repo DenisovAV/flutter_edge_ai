@@ -3,10 +3,13 @@
 library;
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
-import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
-    show ModelSpec;
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
     show ModelCatalogSource;
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
+import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
+import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
+import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 
 /// The catalog an installation was installed from (design 13), as its
 /// manifest records it: the catalog's [name] (`CatalogVariant.catalogName`,
@@ -54,5 +57,82 @@ T? selectProvider<T extends Object>({
 /// The catalog pin a load of [spec] runs under (design 13): its
 /// installation's, read strictly (one that cannot be read refuses the load);
 /// null without one, or where install storage v2 keeps none (the web).
-Future<PinnedInstallation?> pinForLoad(ModelSpec spec) async =>
-    ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec, forLoad: true);
+///
+/// A load for its role's cache ([forCache]) also notes the provider that
+/// builds it, for [providerThatLoaded]; `openModel`'s caller-owned model
+/// does not.
+Future<PinnedInstallation?> pinForLoad(
+  ModelSpec spec, {
+  bool forCache = true,
+}) async {
+  final pinned = await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(
+    spec,
+    forLoad: true,
+  );
+  if (forCache) {
+    final provider = providerUnderPin(spec, pinned);
+    if (provider == null) {
+      _loadedBy.remove(_loadKey(spec));
+    } else {
+      _loadedBy[_loadKey(spec)] = provider;
+    }
+  }
+  return pinned;
+}
+
+/// The provider the last cached load of [spec]'s files chose, or null when
+/// none was noted: a re-pin then cannot tell that the cached model's
+/// provider stays, and closes it. Read from the load, never from today's
+/// registry, which a later `initialize` may have added to.
+Object? providerThatLoaded(ModelSpec spec) => _loadedBy[_loadKey(spec)];
+
+final _loadedBy = <String, Object>{};
+
+/// A role's files name its installation; a model that reads none, its name.
+String _loadKey(ModelSpec spec) {
+  final names = [for (final f in spec.files) f.filename]..sort();
+  return '${spec.runtimeType}|'
+      '${names.isEmpty ? spec.name : names.join('\u0000')}';
+}
+
+/// The providers that claim [spec], best first, from its role's registry.
+List<Object> claimingProviders(ModelSpec spec) => switch (spec) {
+  final InferenceModelSpec s => EngineRegistry.instance.claiming(s),
+  final EmbeddingModelSpec s => EmbeddingRegistry.instance.claiming(s),
+  final SttModelSpec s => SttRegistry.instance.claiming(s),
+  final TtsModelSpec s => TtsRegistry.instance.claiming(s),
+  _ => throw ArgumentError.value(
+    spec.runtimeType,
+    'spec',
+    'is no role with a provider registry',
+  ),
+};
+
+/// Every registered provider of [spec]'s role.
+List<Object> registeredProviders(ModelSpec spec) => switch (spec) {
+  InferenceModelSpec() => EngineRegistry.instance.registered,
+  EmbeddingModelSpec() => EmbeddingRegistry.instance.registered,
+  SttModelSpec() => SttRegistry.instance.registered,
+  TtsModelSpec() => TtsRegistry.instance.registered,
+  _ => throw ArgumentError.value(
+    spec.runtimeType,
+    'spec',
+    'is no role with a provider registry',
+  ),
+};
+
+/// The provider that runs [spec] under [pinned] (none: its role's first
+/// claiming one), or null when none does (its catalog's is not registered).
+Object? providerUnderPin(ModelSpec spec, PinnedInstallation? pinned) {
+  try {
+    return selectProvider<Object>(
+      claiming: claimingProviders(spec),
+      registered: registeredProviders(spec),
+      pinned: pinned,
+      nameOf: (p) => '$p',
+      displayName: spec.name,
+    );
+  } on StateError {
+    return null;
+  }
+}

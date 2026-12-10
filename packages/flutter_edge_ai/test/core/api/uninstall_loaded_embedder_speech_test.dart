@@ -1182,6 +1182,34 @@ void main() {
         },
       );
 
+      test(
+        'a catalog install whose provider was registered after the '
+        'voice was built closes the synthesizer the earlier provider built',
+        () async {
+          // The desktop shell keeps what it built across tests: closed here.
+          addTearDown(FlutterEdgeAi.uninstallTts);
+          final early = _LateCatalogTtsBackend();
+          TtsRegistry.instance.registerAll([early]);
+          await FlutterEdgeAi.clearActiveTtsIdentity();
+          final variant = fixtures.TestTts();
+          await FlutterEdgeAi.installTts()
+              .fromNetwork(variant.baseUrl)
+              .ofType(variant.type)
+              .install();
+          await FlutterEdgeAi.getActiveTts();
+          // A later initialize adds the catalog's provider; it now comes first
+          // in the probe chain, but did not build the cached synthesizer.
+          final own = _FakeTtsBackend();
+          TtsRegistry.instance.registerAll([own]);
+
+          await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+          await FlutterEdgeAi.getActiveTts();
+
+          expect(early.built.single.closeCalls, 1);
+          expect((own.built.length, early.built.length), (1, 1));
+        },
+      );
+
       // Panel F7 on #977: every role's load asks the pin, before and after
       // a restart (the active spec then names its files as FileSources and
       // the pin is found by their paths).
@@ -3557,6 +3585,12 @@ final class _CatalogEmbeddingBackend extends _FakeEmbeddingBackend
 
   @override
   ModelCatalog get modelCatalog => fixtures.TestCatalog(catalog, const []);
+}
+
+/// Another catalog's TTS provider, last in the probe chain.
+class _LateCatalogTtsBackend extends _OtherTtsBackend {
+  @override
+  int get priority => -1;
 }
 
 /// Another catalog's TTS provider, first in the probe chain.

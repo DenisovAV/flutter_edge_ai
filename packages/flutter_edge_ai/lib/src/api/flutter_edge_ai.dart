@@ -15,7 +15,11 @@ import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
     show FileIdentity, appFileLocator, compareFiles, filesUnder;
 import 'package:flutter_edge_ai/src/api/inference_installation_builder.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
-    show activeModelsOf, refuseRemovingActive, refuseRemovingFor;
+    show
+        activeModelsOf,
+        activeOfRoleType,
+        refuseRemovingActive,
+        refuseRemovingFor;
 import 'package:flutter_edge_ai/src/api/installations.dart';
 import 'package:flutter_edge_ai/src/api/embedding_installation_builder.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart'
@@ -2480,7 +2484,7 @@ class FlutterEdgeAi {
   /// the deleting step. The model the role's cache built from its files is
   /// closed first. One uninstalled, installed again (another revision),
   /// made active or made inactive meanwhile throws [StateError] and nothing
-  /// goes (F3).
+  /// goes.
   static Future<void> _uninstallInstallation(
     InstallationManifest manifest,
     ModelManagementType role,
@@ -2522,7 +2526,15 @@ class FlutterEdgeAi {
         });
     final removal = cacheRemovalOf(role, label: manifest.displayName);
     if (removal == null) return remove();
-    return removal({for (final f in manifest.files) f.path}, remove);
+    // The caches know a model by its files' names: another installation of
+    // the same names (the same file under another model type) may be the
+    // active model, which an inactive one's uninstall leaves open.
+    final active = wasActive ? null : activeOfRoleType(manager, role);
+    final activeNames = <String>{...?active?.files.map((f) => f.filename)};
+    return removal({
+      for (final f in manifest.files)
+        if (!activeNames.contains(f.path)) f.path,
+    }, remove);
   }
 
   static Future<void> _clearActiveIdentity(

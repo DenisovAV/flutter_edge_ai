@@ -1123,6 +1123,27 @@ void main() {
         await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
       }
 
+      test('its result names its own installation, not a record of a file '
+          'named like its carrier (#975 delta M2)', () async {
+        await useMobile();
+        // A 2.8 file installed under the carrier's name.
+        await saveRecord('nano', ModelSource.bundled('nano'));
+
+        final installation = await installBuiltIn('nano', activate: false);
+
+        expect(
+          installation.installationId,
+          InstallationDraft.fileless(
+            InferenceModelSpec(
+              name: 'nano',
+              modelSource: ModelSource.bundled('nano'),
+              modelType: ModelType.general,
+              fileType: ModelFileType.builtIn,
+            ),
+          ).installationId,
+        );
+      });
+
       test('an install publishes it, made active or not, once', () async {
         await useMobile();
 

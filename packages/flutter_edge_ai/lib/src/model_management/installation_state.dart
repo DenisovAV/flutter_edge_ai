@@ -13,7 +13,4 @@ enum InstallationState {
   /// A file it needs is gone (`uninstallModel` of that file): listed and
   /// uninstallable, never made active; installing it again repairs it.
   damaged,
-
-  /// Being uninstalled.
-  removing,
 }

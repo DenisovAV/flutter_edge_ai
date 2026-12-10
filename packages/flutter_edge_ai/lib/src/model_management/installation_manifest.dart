@@ -28,8 +28,8 @@ const Set<String> knownManifestRoles = {'inference', 'embedding', 'stt', 'tts'};
 
 /// The states a schema-1 manifest records, frozen with [manifestSchema]: a
 /// release that adds one writes a new schema, so this release classifies
-/// its manifests as foreign instead of corrupt. The other
-/// [InstallationState]s are the listing's, never written.
+/// its manifests as foreign instead of corrupt.
+/// [InstallationState.legacy] is the listing's, never written.
 const Set<InstallationState> _persistedStates = {
   InstallationState.installed,
   InstallationState.damaged,

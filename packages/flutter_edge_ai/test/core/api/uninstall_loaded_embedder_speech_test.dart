@@ -2561,6 +2561,42 @@ void main() {
       expect(installation.installationId, isNotEmpty);
     });
 
+    test(
+      'an uninstall by a legacy id leaves a record of its name installed '
+      'again from another source since it was found (#975 panel F14)',
+      () async {
+        _resetRegistries();
+        ServiceRegistry.debugInstallStorageV2 = false;
+        addTearDown(() => ServiceRegistry.debugInstallStorageV2 = true);
+        final records = _SwappingRepository();
+        await ServiceRegistry.initialize(
+          downloadService: _FixtureDownloadService(_fixtureBytes),
+          modelRepository: records,
+        );
+        await _Role.embedder.register();
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://example.com/f14/embedder.tflite')
+            .tokenizerFromNetwork('https://example.com/f14/tokenizer.json')
+            .install();
+        final tokenizer = (await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        )).singleWhere((i) => i.files.single.contains("tokenizer"));
+        await FlutterEdgeAi.clearActiveEmbeddingIdentity();
+        // Installed again from another source between the uninstall's lookup
+        // of the id and its load of the record.
+        records.swap = tokenizer.files.single;
+
+        await expectLater(
+          FlutterEdgeAi.uninstallEmbedder(tokenizer.installationId),
+          throwsStateError,
+        );
+        expect(
+          (await records.loadModel(tokenizer.files.single))?.source,
+          ModelSource.network('https://example.com/other/tokenizer.json'),
+        );
+      },
+    );
+
     test('a model with no installation (the 2.8 path) is one legacy entry '
         'per file: listed and uninstalled by its id, not made active by '
         'it', () async {
@@ -2736,6 +2772,30 @@ void main() {
         ],
         [second.installationId],
       );
+    });
+
+    test('an uninstall by id of an inactive installation of the active '
+        'model\'s file under another model type keeps the active model '
+        'open (#975 delta M1)', () async {
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_FakeEngine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+      const url = 'https://example.com/m1/llm.task';
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromNetwork(url).install();
+      final live = await FlutterEdgeAi.getActiveModel();
+      final second = await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.task,
+      ).fromNetwork(url).install(activate: false);
+
+      await FlutterEdgeAi.uninstallModel(second.installationId);
+
+      expect(live.isClosed, isFalse);
     });
 
     test('an activation by id whose installation is uninstalled before its '
@@ -3240,4 +3300,42 @@ Future<void> _recordAsLaterRelease(String id) async {
     'model_$id',
     jsonEncode({...record, 'type': 'ModelType.imageGen'}),
   );
+}
+
+/// Replaces the record [swap] names, once, with one of another source when
+/// it is loaded: a reinstall that lands between two reads of an uninstall.
+class _SwappingRepository extends SharedPreferencesModelRepository {
+  String? swap;
+  var _listed = false;
+
+  /// The lookup of an id reads the records through here: the swap waits
+  /// for it.
+  @override
+  Future<List<repo.ModelInfo>> listInstalled() async {
+    final records = await super.listInstalled();
+    _listed = swap != null;
+    return records;
+  }
+
+  @override
+  Future<repo.ModelInfo?> loadModel(String id) async {
+    if (_listed && id == swap) {
+      swap = null;
+      _listed = false;
+      final record = (await super.loadModel(id))!;
+      await saveModel(
+        repo.ModelInfo(
+          id: record.id,
+          source: ModelSource.network(
+            'https://example.com/other/tokenizer.json',
+          ),
+          installedAt: record.installedAt,
+          sizeBytes: record.sizeBytes,
+          type: record.type,
+          hasLoraWeights: record.hasLoraWeights,
+        ),
+      );
+    }
+    return super.loadModel(id);
+  }
 }

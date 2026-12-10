@@ -195,6 +195,11 @@ Future<R> withInstallationId<R extends Object>(
     id = draft.installationId;
   } else if (_noInstallationOnTheWeb(spec)) {
     id = null;
+  } else if (spec case InferenceModelSpec(
+    fileType: ModelFileType.builtIn,
+  ) when ServiceRegistry.instance.v2Storage != null) {
+    // Its own installation, whatever file a record names like its carrier.
+    id = InstallationDraft.fileless(spec).installationId;
   } else {
     final registry = ServiceRegistry.instance;
     final main = spec.files.first;

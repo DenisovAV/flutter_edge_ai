@@ -187,7 +187,7 @@ void main() {
             'an unknown state of schema 1',
             (j) => {...j, 'state': 'installing'},
           ),
-          // Listing states, never written (#975 panel F7).
+          // The listing's state, and one no release has (#975 panel F7).
           ('the state legacy', (j) => {...j, 'state': 'legacy'}),
           ('the state removing', (j) => {...j, 'state': 'removing'}),
           (

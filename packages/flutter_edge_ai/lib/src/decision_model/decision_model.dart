@@ -6,6 +6,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
+import 'package:flutter_edge_ai/src/lifecycle/model_close_gate.dart'
+    show ModelCloseGate;
 import 'package:flutter_edge_ai/src/decision/decider.dart';
 import 'package:flutter_edge_ai/src/decision/decider_exceptions.dart';
 import 'package:flutter_edge_ai/src/decision/decider_option.dart';
@@ -17,7 +19,8 @@ import 'package:flutter_edge_ai/src/model_management/cancel_token.dart'
     show CancelToken;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show DecisionModelSpec;
-import 'package:meta/meta.dart' show experimental, nonVirtual, protected;
+import 'package:meta/meta.dart'
+    show experimental, nonVirtual, protected, visibleForTesting;
 
 /// How a decision model's probabilities are calibrated: an engine's own
 /// subtype (its temperature, threshold, …), or [DecisionCalibration.fromModel]
@@ -117,8 +120,33 @@ abstract base class DecisionModel {
   /// the engine's [closeModel]; then the close listeners run. Idempotent: a
   /// second call returns the first one's future. An engine that has to stop
   /// on its own calls this too.
+  ///
+  /// A close that has not ended after 60 seconds (a
+  /// session that will not close, or a `createDecider` whose session never
+  /// opens) fails the call with [TimeoutException] and says so in release
+  /// builds; the close keeps running and ends when they do.
   @nonVirtual
-  Future<void> close() => _closeFuture ??= _closeAll();
+  Future<void> close() {
+    final closing = _closeFuture ??= _closeAll();
+    final limit = debugDecisionCloseLimit ?? ModelCloseGate.defaultLimit;
+    return closing.timeout(
+      limit,
+      onTimeout: () {
+        // `print`: release builds are where a model left resident is debugged.
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai] WARNING: the decision model ${spec.name} has not '
+          'finished closing after ${limit.inSeconds} s (a session that does '
+          'not close, or one still opening); its close keeps running.',
+        );
+        throw TimeoutException(
+          'The decision model ${spec.name} has not finished closing; its '
+          'close keeps running.',
+          limit,
+        );
+      },
+    );
+  }
 
   /// The engine's session for [request]; core checks [request] against
   /// [description] first and builds the [Decider] around the session.
@@ -388,6 +416,10 @@ final class _SessionDecider extends Decider {
 /// before the engine's model, so nothing of it still reads its files when
 /// this ends.
 Future<void> closeDecisionModel(DecisionModel model) => model.close();
+
+/// A shorter limit for [DecisionModel.close], for tests.
+@visibleForTesting
+Duration? debugDecisionCloseLimit;
 
 /// Whether core or the app has started closing [model]: its cache does not
 /// hand it out again.

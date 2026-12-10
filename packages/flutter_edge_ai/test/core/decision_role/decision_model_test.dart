@@ -4,7 +4,7 @@ import 'dart:async';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
-    show closeDecisionModel;
+    show closeDecisionModel, debugDecisionCloseLimit;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -189,6 +189,26 @@ void main() {
     await expectLater(creating, throwsStateError);
     await closing;
 
+    expect(model.closeModelCalls, 1);
+    expect(model.sessionsClosedAtCloseModel, isTrue);
+  });
+
+  test('a close stuck on a session that never opens fails the call after '
+      'the limit, and ends when the session does', () async {
+    debugDecisionCloseLimit = const Duration(milliseconds: 50);
+    addTearDown(() => debugDecisionCloseLimit = null);
+    final model = _FakeModel(spec);
+    final gate = Completer<void>();
+    model.openGate = gate.future;
+    final creating = model.createDecider(question: 'Who?', options: options);
+    await pumpEventQueue();
+
+    await expectLater(model.close(), throwsA(isA<TimeoutException>()));
+    expect(model.closeModelCalls, 0);
+
+    gate.complete();
+    await expectLater(creating, throwsStateError);
+    await model.close();
     expect(model.closeModelCalls, 1);
     expect(model.sessionsClosedAtCloseModel, isTrue);
   });

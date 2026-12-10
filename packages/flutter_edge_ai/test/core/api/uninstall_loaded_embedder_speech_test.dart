@@ -3077,6 +3077,34 @@ void main() {
             )
             .fromNetwork(taesdUrl);
 
+    test('two files of one name from different places install under the '
+        'names given', () async {
+      final provider = _FakeImageGeneratorProvider();
+      ImageGeneratorRegistry.instance.registerAll([provider]);
+
+      await FlutterEdgeAi.installImageGenerator()
+          .fromNetwork(
+            'https://example.com/pr11/unet/model.gguf',
+            filename: 'unet.gguf',
+            role: checkpoint,
+          )
+          .fromNetwork(
+            'https://example.com/pr11/vae/model.gguf',
+            filename: 'vae.gguf',
+          )
+          .install();
+      await FlutterEdgeAi.getActiveImageGenerator();
+
+      expect(provider.built.single.files.files, ['unet.gguf', 'vae.gguf']);
+      expect(
+        () => FlutterEdgeAi.installImageGenerator().fromNetwork(
+          checkpointUrl,
+          filename: '../x.gguf',
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('an install of two files with their roles and sizes is active, '
         'and its provider builds the generator from the installation\'s '
         'files, once', () async {

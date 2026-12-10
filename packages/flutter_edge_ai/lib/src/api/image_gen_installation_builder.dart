@@ -39,22 +39,26 @@ final class ImageGenInstallationBuilder {
   void Function(int percent)? _onProgress;
   CancelToken? _cancelToken;
 
-  /// Adds the file at [url]. [role] says what it is to the model, in the
-  /// provider's terms; null leaves it to the provider. [expectedSize]
-  /// (bytes) is checked once it is installed, before the model becomes
-  /// active: a file of another size is deleted and [install] throws
-  /// [ModelValidationException]. A negative size, or a file name already
-  /// added, throws [ArgumentError] here. On the web it is not checked, as for
-  /// every role: the browser keeps the file.
+  /// Adds the file at [url], under [filename] when given (its URL's name
+  /// otherwise: two files of one name from different places, as a Diffusers
+  /// layout has, need one of them renamed). [role] says what it is to the
+  /// model, in the provider's terms; null leaves it to the provider.
+  /// [expectedSize] (bytes) is checked once it is installed, before the
+  /// model becomes active: a file of another size is deleted and [install]
+  /// throws [ModelValidationException]. A negative size, or a file name
+  /// already added, throws [ArgumentError] here. On the web it is not
+  /// checked, as for every role: the browser keeps the file.
   /// [foreground] is `installModel().fromNetwork`'s.
   ImageGenInstallationBuilder fromNetwork(
     String url, {
+    String? filename,
     ModelFileRole? role,
     String? token,
     bool? foreground,
     int? expectedSize,
   }) => _add(
     ModelSource.network(url, authToken: token, foreground: foreground),
+    filename: filename,
     role: role,
     expectedSize: expectedSize,
   );
@@ -65,8 +69,10 @@ final class ImageGenInstallationBuilder {
     String repo, {
     required String file,
     String revision = 'main',
+    String? filename,
     ModelFileRole? role,
     String? token,
+    bool? foreground,
     int? expectedSize,
   }) {
     if (file.trim().isEmpty) {
@@ -75,46 +81,64 @@ final class ImageGenInstallationBuilder {
     final encodedPath = file.split('/').map(Uri.encodeComponent).join('/');
     return fromNetwork(
       'https://huggingface.co/$repo/resolve/$revision/$encodedPath',
+      filename: filename,
       role: role,
       token: token,
+      foreground: foreground,
       expectedSize: expectedSize,
     );
   }
 
-  /// Adds the Flutter asset at [path], as [fromNetwork].
+  /// Adds the Flutter asset at [path], under [filename] when given. No size
+  /// is checked, as for every role's asset.
   ImageGenInstallationBuilder fromAsset(
     String path, {
+    String? filename,
     ModelFileRole? role,
-    int? expectedSize,
-  }) => _add(ModelSource.asset(path), role: role, expectedSize: expectedSize);
+  }) => _add(
+    ModelSource.asset(path),
+    filename: filename,
+    role: role,
+    expectedSize: null,
+  );
 
-  /// Adds the native bundled resource [resourceName], as [fromNetwork].
+  /// Adds the bundled resource [resourceName] (Android, iOS and the web, as
+  /// every role's bundled install): the app's own file, never checked or
+  /// deleted by core.
   ImageGenInstallationBuilder fromBundled(
     String resourceName, {
     ModelFileRole? role,
-    int? expectedSize,
   }) => _add(
     ModelSource.bundled(resourceName),
+    filename: null,
     role: role,
-    expectedSize: expectedSize,
+    expectedSize: null,
   );
 
-  /// Adds the file the app has at [path], read in place, as [fromNetwork].
-  ImageGenInstallationBuilder fromFile(
-    String path, {
-    ModelFileRole? role,
-    int? expectedSize,
-  }) => _add(ModelSource.file(path), role: role, expectedSize: expectedSize);
+  /// Adds the file the app has at [path], read in place: the app's own file,
+  /// never checked or deleted by core.
+  ImageGenInstallationBuilder fromFile(String path, {ModelFileRole? role}) =>
+      _add(
+        ModelSource.file(path),
+        filename: null,
+        role: role,
+        expectedSize: null,
+      );
 
   ImageGenInstallationBuilder _add(
     ModelSource source, {
+    required String? filename,
     required ModelFileRole? role,
     required int? expectedSize,
   }) {
     // Checked first: a refused value leaves the builder as it was.
     final expected = FileExpectation.checked(size: expectedSize);
+    if (filename != null) {
+      FileNameUtils.validatePortableFileNameSegment(filename);
+    }
     final file = ImageGenModelFile(
       source: source,
+      filename: filename,
       role: role,
       expectedSize: expected.size,
     );

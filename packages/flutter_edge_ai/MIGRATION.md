@@ -72,6 +72,11 @@ final [image] = await task.result;
 final png = image.toPng();
 ```
 
+- **Sizes and names:** `expectedSize` is checked on `fromNetwork` and
+  `fromHuggingFace`, as for every role; `fromFile`, `fromBundled` and
+  `fromAsset` take none: core never checks or deletes the app's own file.
+  `filename:` installs a downloaded or asset file under another name (two
+  files of one name from different places, as a Diffusers layout has).
 - **`ModelManagementType` gains `imageGen`.** An exhaustive `switch` over it
   needs an arm or a `default:`.
 - **Each `from…` call adds one file.** A `role` names what it is in the

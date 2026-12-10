@@ -53,7 +53,8 @@ This release runs:
 | Native | LiteRT-LM 0.20.2, our build `native-v0.20.2` |
 | Web | `@litert-lm/core` 0.20.0 |
 
-`dart pub add litertlm_dart` writes the same caret constraint. A later
+`^0.20.1+1` or any later 0.20.x floor works; `dart pub add litertlm_dart`
+writes the newest. A later
 0.20.x may follow a newer LiteRT-LM patch release with a new native build;
 bound it at the next upstream patch (`'>=0.20.1+1 <0.20.2'`) to stay on
 LiteRT-LM 0.20.1 (later 0.20.1+N may still bring a rebuilt native build).

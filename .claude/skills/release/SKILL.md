@@ -149,12 +149,17 @@ silently do the other thing.
         uncommitted. Nothing enforces this but this step: run it again after
         any later commit, and never skip it. Quote its `ON OTHER BYTES` lines
         (critical checks that passed only on another native archive than the
-        one shipped) in the release PR body
+        one shipped) and `ON OTHER ENGINE` lines (verified cells whose checks
+        passed only on another upstream engine of the line) in the release PR
+        body; "ready to publish" does not cover what a new upstream engine or
+        a rebuild changes: the release PR's review lists which of those cells
+        were re-run on the shipped bytes and why the rest carry over
+        (AGENTS.md Rule 8)
         litertlm_dart released ALONE (from adapter 1.23.1, `^0.20.1+1`, it
         reaches every app on a published adapter without an adapter release):
-        the critical cells verified on its engine version (a run on any
-        release of that upstream version holds, native-v<engine>-<x>
-        rebuilds included; registry README "What pub.dev ships"), then
+        the critical cells verified on its compatibility line (major.minor;
+        a run on any 0.20.x release holds, rebuilds and upstream patches on
+        the line included; registry README "What pub.dev ships"), then
         `pin litertlm_dart` (refused unless the workspace adapter is the
         pinned one) and `generate`, then
         `dart run bin/registry.dart release-check litertlm_dart` must print
@@ -166,7 +171,11 @@ silently do the other thing.
         (VM and browser, from its publish commit, with that commit's siblings)
         against it. Needs the network; pass `--scratch ~/Work/.scratch/<dir>`
         (the unpacked trees and builds are large). Quote its `ON OTHER BYTES`
-        lines in the release PR body. Web cells are judged by the exact
+        and `ON OTHER ENGINE` lines in the release PR body; "ready to
+        publish" does not cover what a new upstream engine or a rebuild
+        changes: the release PR's review lists which of those cells were
+        re-run on the shipped bytes and why the rest carry over (AGENTS.md
+        Rule 8). Web cells are judged by the exact
         adapter and litertlm_dart versions, so every one turns stale when the
         pin moves (for the adapter too): record the web suites that print
         evidence (registry README, "Evidence": litertlm_web_test,

@@ -1834,6 +1834,7 @@ class FlutterEdgeAi {
     ImageGenConfig defaults = const ImageGenConfig(),
   }) async {
     requireImageGenSlot(FlutterEdgeAiPlugin.instance.modelManager);
+    defaults.check();
     return FlutterEdgeAiPlugin.instance.createImageGenerator(
       preferredBackend: preferredBackend,
       defaults: defaults,

@@ -26,9 +26,27 @@ void main() {
         () => TextToImageRequest(prompt: 'a', steps: 0),
         () => TextToImageRequest(prompt: 'a', count: 0),
         () => TextToImageRequest(prompt: 'a', guidanceScale: -1),
+        () => TextToImageRequest(prompt: 'a', guidanceScale: double.infinity),
+        () => TextToImageRequest(prompt: 'a', guidanceScale: double.nan),
       ]) {
         expect(make, throwsArgumentError);
       }
+    });
+
+    test('defaults with impossible numbers are refused', () {
+      // The constructor's asserts in debug builds; check() in every build.
+      for (final make in <ImageGenConfig Function()>[
+        () => ImageGenConfig(width: 0),
+        () => ImageGenConfig(steps: 0),
+        () => ImageGenConfig(guidanceScale: double.infinity),
+        () => ImageGenConfig(guidanceScale: -1),
+      ]) {
+        expect(
+          () => make().check(),
+          throwsA(anyOf(isA<ArgumentError>(), isA<AssertionError>())),
+        );
+      }
+      const ImageGenConfig(width: 8, steps: 1, guidanceScale: 0).check();
     });
 
     test('defaults fill only what the request leaves null', () {

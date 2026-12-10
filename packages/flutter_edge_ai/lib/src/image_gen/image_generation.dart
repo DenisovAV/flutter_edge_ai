@@ -48,8 +48,12 @@ final class TextToImageRequest extends ImageRequest {
         throw ArgumentError.value(value, name, 'must be at least 1');
       }
     }
-    if (guidanceScale case final g? when g < 0 || g.isNaN) {
-      throw ArgumentError.value(g, 'guidanceScale', 'must be at least 0');
+    if (guidanceScale case final g? when g < 0 || !g.isFinite) {
+      throw ArgumentError.value(
+        g,
+        'guidanceScale',
+        'must be finite and at least 0',
+      );
     }
   }
 
@@ -61,7 +65,8 @@ final class TextToImageRequest extends ImageRequest {
   final double? guidanceScale;
 
   /// The first image's seed; image i of [count] uses `seed + i`. Null lets
-  /// the engine choose; `GeneratedImage.seed` reports the one used.
+  /// the engine choose; `GeneratedImage.seed` reports the one used. On the
+  /// web an `int` is exact up to 2^53: a larger seed is not the one sent.
   final int? seed;
 
   /// How many images; null is one.
@@ -86,12 +91,41 @@ final class TextToImageRequest extends ImageRequest {
 /// a catalog variant (`ImageGenVariant`) carries its model's.
 @experimental
 final class ImageGenConfig {
+  /// A set [width], [height] or [steps] below 1, or a [guidanceScale] that
+  /// is negative or not finite, is refused: by an assert here, and with
+  /// [ArgumentError] by `getActiveImageGenerator`.
   const ImageGenConfig({
     this.width,
     this.height,
     this.steps,
     this.guidanceScale,
-  });
+  }) : assert(width == null || width > 0),
+       assert(height == null || height > 0),
+       assert(steps == null || steps > 0),
+       assert(
+         guidanceScale == null ||
+             (guidanceScale >= 0 && guidanceScale < double.infinity),
+       );
+
+  /// Throws [ArgumentError] for a value [ImageGenConfig] refuses.
+  void check() {
+    for (final (name, value) in [
+      ('width', width),
+      ('height', height),
+      ('steps', steps),
+    ]) {
+      if (value != null && value < 1) {
+        throw ArgumentError.value(value, name, 'must be at least 1');
+      }
+    }
+    if (guidanceScale case final g? when g < 0 || !g.isFinite) {
+      throw ArgumentError.value(
+        g,
+        'guidanceScale',
+        'must be finite and at least 0',
+      );
+    }
+  }
 
   final int? width;
   final int? height;

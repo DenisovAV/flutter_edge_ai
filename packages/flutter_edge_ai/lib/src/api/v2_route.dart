@@ -108,6 +108,9 @@ Future<bool> prepareLegacyInstall(
 /// (Q3, new first): the model the cache built from it is closed before its
 /// files go, and none is built meanwhile.
 ///
+/// [guard] runs in the activation's lane step, before anything changes
+/// (an activation by id re-checks its installation there).
+///
 /// Throws [StateError] when that removal fails before [spec] is active (the
 /// old model's close runs past its deadline): [spec] is installed but not
 /// active, and the old model stays active; calling install() again makes
@@ -118,6 +121,7 @@ Future<void> activateReplacing(
   required InstallationDraft? draft,
   bool activate = true,
   CopyRelease? release,
+  Future<void> Function()? guard,
 }) async {
   // Whether the removal got as far as running this: an error from inside
   // it is the activation's or the removal's own, passed on unchanged.
@@ -125,7 +129,7 @@ Future<void> activateReplacing(
   Future<void> activateAndRemove() async {
     entered = true;
     if (activate) {
-      await activateInstalledModel(manager, spec);
+      await activateInstalledModel(manager, spec, guard: guard);
       await release?.run(manager, spec);
     }
     if (draft != null) {

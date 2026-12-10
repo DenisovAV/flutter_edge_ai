@@ -2588,6 +2588,42 @@ void main() {
       },
     );
 
+    test('F11: activating by id an installation of the active model\'s '
+        'slot (its file under another model type) replaces it, as its '
+        'install would (#975 panel)', () async {
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_FakeEngine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+      const url = 'https://example.com/f11/llm.task';
+      final first = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromNetwork(url).install();
+      final second = await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.task,
+      ).fromNetwork(url).install(activate: false);
+      expect(
+        second.installationId,
+        isNot(first.installationId),
+        reason: 'premise',
+      );
+
+      await FlutterEdgeAi.activateModel(second.installationId);
+
+      expect(
+        [
+          for (final i in await FlutterEdgeAi.listInstallations(
+            type: ModelManagementType.inference,
+          ))
+            i.installationId,
+        ],
+        [second.installationId],
+      );
+    });
+
     test('an activation by id whose installation is uninstalled before its '
         'lane step activates nothing (codex P1)', () async {
       final installation = await FlutterEdgeAi.installModel(

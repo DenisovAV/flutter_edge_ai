@@ -6,15 +6,13 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show activeOfRoleType;
 import 'package:flutter_edge_ai/src/api/v2_route.dart'
-    show activeInstallationIdOfRole;
+    show activateReplacing, activeInstallationIdOfRole;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart' show FileSource;
 import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/model.dart' show ModelFileType;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
-import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
-    show activateInstalledModel;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart'
     show legacyInstallationId;
@@ -318,9 +316,15 @@ Future<void> activateInstallation(
       '${state.name}, so it is not made active: install it again.',
     );
   }
-  await activateInstalledModel(
+  final spec = specOfManifest(manifest);
+  // As an install activates it: the active model of its slot (its file
+  // under another model type) is replaced (#975 panel F11).
+  await activateReplacing(
     FlutterEdgeAiPlugin.instance.modelManager,
-    specOfManifest(manifest),
+    spec,
+    draft: filelessCarrierOf(manifest) == null
+        ? InstallationDraft.of(spec)
+        : null,
     // In the activation's lane step: an uninstall or a reinstall of it that
     // took the lane first leaves nothing to make active (codex P1).
     guard: () async {

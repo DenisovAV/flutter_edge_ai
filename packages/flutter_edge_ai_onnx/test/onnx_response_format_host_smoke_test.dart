@@ -13,6 +13,9 @@
 //   FLUTTER_GEMMA_ORT_GENAI_LIBS=/dir/with/libonnxruntime+libonnxruntime-genai
 //   ONNX_SMOKE_GENAI_MODEL_DIR=/dir/with/genai_config.json+tokenizer.json
 // (Phi-3.5-mini cpu-int4 is what it was written against.)
+//   ONNX_SMOKE_PROVIDERS=WebGPU (or `cpu`) loads on those providers instead
+//   of the model's own; a host is enabled after a run on every device its
+//   build can load (macOS arm64: CPU and WebGPU).
 import 'dart:convert';
 import 'dart:ffi' show Abi;
 import 'dart:io';
@@ -119,7 +122,19 @@ void main() {
     // it treats the host it runs on as enabled.
     debugVerifiedGuidanceAbis = {Abi.current()};
     client = GenAiFfiClient();
-    await client.load(modelDir, contextWindow: _context);
+    // ONNX_SMOKE_PROVIDERS: unset = the model's own providers, `cpu` = an
+    // empty list (ORT's CPU provider), else a comma list such as `WebGPU`.
+    final p = Platform.environment['ONNX_SMOKE_PROVIDERS'];
+    await client.loadWithProviders(
+      modelDir,
+      contextWindow: _context,
+      providers: p == null
+          ? null
+          : p == 'cpu'
+          ? const []
+          : p.split(','),
+    );
+    print('ONNX_SMOKE deviceType=${client.deviceType}');
     model = OnnxInferenceModel(
       client: client,
       maxTokens: _context,

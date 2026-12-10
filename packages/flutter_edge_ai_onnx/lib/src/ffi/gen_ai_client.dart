@@ -1157,8 +1157,14 @@ bool genAiArchiveHasGuidance(ffi.Abi abi) => const {
 /// The hosts whose response-format run has passed: real ORT-GenAI guidance
 /// through this engine (`onnx_response_format_host_smoke_test.dart`). A host
 /// whose archive has guidance stays refused, naming the missing run, until it
-/// is here (design 2.6.0 §5.1: a backend is enabled after its run).
-/// - macOS arm64: Mac mini, Phi-3.5-mini cpu-int4, 2026-11-04, 4/4.
+/// is here (design 2.6.0 §5.1: a backend is enabled after its run). A host is
+/// listed once the run passed on every device its build can load (the gate
+/// does not look at the device): on macOS arm64 the CPU and WebGPU.
+/// - macOS arm64: Mac mini, Phi-3.5-mini cpu-int4, 2026-11-04, 4/4 (CPU);
+///   WebGPU (Metal) 2026-12-10, ORT-GenAI 0.20.0 + ONNX Runtime 1.32.0,
+///   Phi-3.5-mini cpu-int4-awq 8/8, Qwen2.5-0.5B int4 WebGPU export 7/8 with
+///   the eighth (recalling a word from an earlier turn) failing on its CPU
+///   too.
 /// - Windows x64: `intel-ptl` (Core Ultra X7 358H), Phi-3.5-mini cpu-int4-awq,
 ///   ORT-GenAI 0.20.0 + ONNX Runtime 1.32.0, 2026-11-17, 8/8.
 /// - Linux x64: i5-12450H, Ubuntu 24.04, Phi-3.5-mini cpu-int4,

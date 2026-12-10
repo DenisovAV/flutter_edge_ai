@@ -575,16 +575,15 @@ class InferenceInstallationBuilder {
       // Natively an installation with no file (design 11), activated or not;
       // ensureModelReadyFromSpec publishes it the same way. Nothing on the
       // web, which has no installations. A catalog install pins it (13).
+      final v2 = ServiceRegistry.instance.v2Storage;
+      final catalog = _catalogVariant;
+      final before = catalog == null ? null : await v2?.pinOf(spec);
       final published =
-          await ServiceRegistry.instance.v2Storage?.publishFileless(
+          await v2?.publishFileless(
             spec,
-            catalog: switch (_catalogVariant) {
-              final variant? => (
-                name: variant.catalogName,
-                variant: variant.id,
-              ),
-              null => null,
-            },
+            catalog: catalog == null
+                ? null
+                : (name: catalog.catalogName, variant: catalog.id),
           ) ??
           true;
       // A later release's installation holds it: with nothing made active
@@ -595,6 +594,9 @@ class InferenceInstallationBuilder {
           null,
           'install',
         );
+      }
+      if (v2 != null && catalog != null) {
+        await closeRepinned(spec, before, catalog.catalogName);
       }
       if (activate) {
         await activateInstalledModel(manager, spec);

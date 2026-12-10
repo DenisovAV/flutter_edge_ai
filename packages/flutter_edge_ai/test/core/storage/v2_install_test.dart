@@ -887,6 +887,47 @@ void main() {
       expect(progress, ['model 100', 'tok 100']);
     });
 
+    test('a catalog install that joins an app\'s records its pin once the '
+        'first is published (codex P2 on #977)', () async {
+      const pin = (name: 'catalog_a', variant: 'tiny/seq256');
+      final second = installer.install(embedder.fromCatalog(pin));
+      hold.complete();
+      await first;
+
+      expect((await second).catalog, pin);
+      expect((await manifestOf(embedder))!.manifest.catalog, pin);
+      expect(fetch.parts, hasLength(2), reason: 'each file once');
+    });
+
+    test('another catalog\'s install that joins a catalog install is refused, '
+        'naming both (codex P2 on #977)', () async {
+      // The first one, in flight, is the app's: pinned by a catalog install
+      // that joins it, then another catalog joins that one.
+      final pinned = installer.install(
+        embedder.fromCatalog((name: 'catalog_a', variant: 'tiny')),
+      );
+      final other = installer.install(
+        embedder.fromCatalog((name: 'catalog_b', variant: 'other')),
+      );
+      hold.complete();
+      await first;
+      await pinned;
+
+      await expectLater(
+        other,
+        throwsA(
+          isA<ModelStorageException>()
+              .having((e) => e.operation, 'operation', 'catalogPin')
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(contains('catalog_a'), contains('catalog_b')),
+              ),
+        ),
+      );
+      expect((await manifestOf(embedder))!.manifest.catalog?.name, 'catalog_a');
+    });
+
     test('ends with the first one\'s error', () async {
       fetch.failing = 'https://example.com/t.model';
       final second = installer.install(embedder);

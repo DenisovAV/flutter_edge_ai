@@ -1130,6 +1130,35 @@ void main() {
         expect(voice.catalogVariant, variant.id);
       });
 
+      test('a catalog install that pins the active voice closes the '
+          'synthesizer another provider built from it; the next is built by '
+          'its catalog\'s provider (codex P1 on #977)', () async {
+        // The desktop shell keeps what it built across tests: closed here.
+        addTearDown(FlutterEdgeAi.uninstallTts);
+        final own = _FakeTtsBackend();
+        final other = _OtherTtsBackend();
+        TtsRegistry.instance.registerAll([other, own]);
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        final variant = fixtures.TestTts();
+        // The app's own install of the same files: no pin.
+        await FlutterEdgeAi.installTts()
+            .fromNetwork(variant.baseUrl)
+            .ofType(variant.type)
+            .install();
+        await FlutterEdgeAi.getActiveTts();
+        expect((own.built.length, other.built.length), (0, 1));
+
+        await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+        await FlutterEdgeAi.getActiveTts();
+
+        final [voice] = await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.tts,
+        );
+        expect(voice.catalogVariant, variant.id, reason: 'one installation');
+        expect(other.built.single.closeCalls, 1);
+        expect((own.built.length, other.built.length), (1, 1));
+      });
+
       test('a catalog voice with no provider of its catalog registered is '
           'refused at load, naming the catalog', () async {
         // The desktop shell keeps what it built across tests: closed here.
@@ -2905,6 +2934,37 @@ void main() {
       expect(info.files, isEmpty);
     });
 
+    test('a catalog install that pins the active built-in model closes the '
+        'model another engine built; the next is built by its catalog\'s '
+        'engine (codex P1 on #977)', () async {
+      final own = _CatalogEngine('test_catalog');
+      final other = _CatalogEngine('other_catalog');
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([other, own]);
+      addTearDown(EngineRegistry.instance.reset);
+      addTearDown(() => FlutterEdgeAi.uninstallModel('nano'));
+      final variant = fixtures.TestLlm(
+        'os',
+        modelId: 'nano',
+        fileType: ModelFileType.builtIn,
+        noFile: true,
+      );
+      // The app's own install of the same built-in model: no pin.
+      await FlutterEdgeAi.installModel(
+        modelType: variant.modelType,
+        fileType: ModelFileType.builtIn,
+      ).fromBundled('nano').install();
+      await FlutterEdgeAi.getActiveModel();
+      expect((own.built.length, other.built.length), (0, 1));
+
+      await FlutterEdgeAi.installModel().fromCatalog(variant).install();
+      await FlutterEdgeAi.getActiveModel();
+
+      expect(other.built.single.isClosed, isTrue);
+      expect((own.built.length, other.built.length), (1, 1));
+    });
+
     test('a built-in OS model is listed with no file, and uninstalled by its '
         'id', () async {
       final installation = await FlutterEdgeAi.installModel(
@@ -3125,6 +3185,38 @@ final class _FakeEngine implements InferenceEngineProvider {
     InferenceModelSpec spec,
     RuntimeConfig config,
   ) async => _FakeInferenceModel();
+}
+
+/// An engine of the catalog [catalog]: what S1 selects a pinned
+/// installation's engine by.
+final class _CatalogEngine
+    implements InferenceEngineProvider, ModelCatalogSource {
+  _CatalogEngine(this.catalog);
+
+  final String catalog;
+  final built = <_FakeInferenceModel>[];
+
+  @override
+  ModelCatalog get modelCatalog => fixtures.TestCatalog(catalog, const []);
+
+  @override
+  String get name => 'Engine of $catalog';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(InferenceModelSpec spec) => true;
+
+  @override
+  Future<InferenceModel> createModel(
+    InferenceModelSpec spec,
+    RuntimeConfig config,
+  ) async {
+    final model = _FakeInferenceModel();
+    built.add(model);
+    return model;
+  }
 }
 
 final class _FakeInferenceModel with CloseNotifier implements InferenceModel {

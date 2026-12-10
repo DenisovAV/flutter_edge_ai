@@ -17,6 +17,7 @@ import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart'
 import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
     show sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
+import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart'
     show ActiveEmbeddingIdentityRecord;
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
@@ -32,6 +33,8 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart'
     show V2Storage;
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show PinnedInstallation;
 
 /// Installs [spec]'s files through install storage v2 when it holds them
 /// (native network and asset files) and
@@ -72,6 +75,7 @@ Future<InstallationDraft?> installThroughV2(
       await v2.readyFiles(draft, expectedSizes: expectedSizes),
     );
   }
+  final before = catalog == null ? null : await v2.pinOf(spec);
   await v2.install(
     draft,
     expectedSizes: expectedSizes,
@@ -81,7 +85,38 @@ Future<InstallationDraft?> installThroughV2(
     cancelToken: cancelToken,
     progress: progress,
   );
+  if (catalog != null) await closeRepinned(spec, before, catalog.catalogName);
   return draft;
+}
+
+/// After a catalog install of [spec] read [before] as its installation's
+/// pin and pinned it to [catalogName]'s catalog: when that is another
+/// catalog than before (an unpinned installation included), the model the
+/// role's cache built from its files, by the provider the old pin chose, is
+/// closed, so the next one is built by the pinned catalog's (13.3; codex P1
+/// on #977).
+Future<void> closeRepinned(
+  ModelSpec spec,
+  PinnedInstallation? before,
+  String catalogName,
+) async {
+  if (before?.pin.catalogName == catalogName) return;
+  // A built-in OS model reads no file: the cache knows it by its carrier.
+  if (spec is InferenceModelSpec && readsNoFile(spec)) {
+    final carrier = filelessCarrier(spec);
+    await inferenceModelCacheOf(
+      FlutterEdgeAiPlugin.instance,
+    )?.closeForRemovalWhere(
+      (identity) =>
+          readsNoFile(identity.spec) &&
+          filelessCarrier(identity.spec) == carrier,
+      () async {},
+    );
+    return;
+  }
+  await _cacheRemovalOf(
+    spec,
+  )?.call({for (final f in spec.files) f.filename}, () async {});
 }
 
 /// After [draft] installed through [installThroughV2] is active (or

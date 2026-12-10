@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
 import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -56,6 +57,10 @@ void main() {
   });
 
   test('a catalog embedder over 2 GiB too', () async {
+    // Its catalog's provider, which a catalog install needs before any byte
+    // (PR 8b): the size is what is refused.
+    EmbeddingRegistry.instance.registerAll([CatalogEmbeddingBackend()]);
+    addTearDown(EmbeddingRegistry.instance.reset);
     final variant = TestEmbedder(
       model: artifact('big.litertlm', size: 3000000000),
     );

@@ -252,8 +252,8 @@ Future<FileInstallStep> _plan(
     // record follows the pick.
     if (recorded is FileSource) {
       // On iOS the recorded path may name an earlier app container: the
-      // same file, rebased into this one, is the same install (#975 panel
-      // F17), and reads rebase it.
+      // same file, rebased into this one, is the same install, and reads
+      // rebase it.
       return requested.path == recorded.path ||
               requested.path == await appFileLocationNow(recorded.path)
           ? skip

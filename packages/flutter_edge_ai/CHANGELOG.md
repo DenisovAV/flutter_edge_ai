@@ -17,8 +17,7 @@
 - An install record of a model type added by a later release is kept, and cleanup keeps its files.
 - `uninstallModel` leaves the active built-in model open when a file shares its carrier name.
 - Native: `uninstallModel(name)` uninstalls a built-in OS model installed by this release, active or not.
-- `installationId`, `listInstallations`, `activate*(id)` and uninstalls by id; `install(activate:)` on every builder.
-- `installModel().fromCatalog(variant)`; `installModel`'s `modelType` is optional for catalog and Hugging Face installs.
+- Installations by id: `installationId`, `listInstallations`, `activate*(id)`, uninstall by id, `install(activate:)`, `installModel().fromCatalog`.
 - Android: a model download that finished while the app was closed is not downloaded again (#873).
 - Activations no longer interleave with uninstalls; `dispose()` waits for one running; installs need `initialize()`.
 - Native installs go to a folder per model (outside Android/iOS backups), moving 2.8 files; an update replaces the active model, new first.

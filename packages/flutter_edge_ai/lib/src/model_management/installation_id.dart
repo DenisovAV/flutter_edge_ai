@@ -107,13 +107,13 @@ String installationIdV1({
   return '$role:${digest.substring(0, 16)}';
 }
 
-/// The id of a model with no manifest (Sasha 2026-12-10, option A): one
+/// The id of a model with no manifest: one
 /// file of [role] that the 2.8 path installed (`fromFile`, bundled, or an
 /// earlier release), or any web install, listed by its record [name] and
 /// [source]. `idv1` over that one file, with no family and no file type;
-/// a `fromFile` source is `file:<path as recorded>`, byte for byte, so an
-/// iOS data container that moved (an update, a restore) gives the file
-/// another id.
+/// a `fromFile` source is `file:<path as recorded>`, byte for byte. The
+/// record keeps the path it was installed from, which is read in a moved
+/// iOS data container (an update, a restore): the id stays.
 String legacyInstallationId({
   required String role,
   required String name,

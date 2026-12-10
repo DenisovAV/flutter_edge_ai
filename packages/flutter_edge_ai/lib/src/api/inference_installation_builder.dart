@@ -78,6 +78,11 @@ class InferenceInstallationBuilder {
   /// `FlutterEdgeAi.initialize` is used for huggingface.co. [foreground] is
   /// [fromNetwork]'s.
   ///
+  /// The variant's model and file type are written into the builder as if
+  /// `installModel` had been given them: a source set after this call
+  /// (`.fromCatalog(variant).fromNetwork(url)`) replaces the variant's file
+  /// and is installed with those types.
+  ///
   /// Throws [ArgumentError] when `installModel` was given a `modelType` or
   /// `fileType` other than the variant's. [install] throws
   /// [UnsupportedError], before anything downloads, for a variant whose
@@ -104,8 +109,9 @@ class InferenceInstallationBuilder {
         expectedSize: file.sizeBytes,
       );
     } else if (variant.fileType == ModelFileType.builtIn) {
-      // The operating system provides it: registered under its model id, as
-      // the built-in packages name theirs (`ModelSource.bundled('gemini-nano')`).
+      // The operating system provides it: registered under its model id,
+      // as the built-in packages name theirs
+      // (`ModelSource.bundled('gemini-nano')`).
       fromBundled(variant.modelId);
     }
     _modelType = variant.modelType;
@@ -573,7 +579,7 @@ class InferenceInstallationBuilder {
           await ServiceRegistry.instance.v2Storage?.publishFileless(spec) ??
           true;
       // A later release's installation holds it: with nothing made active
-      // either, nothing was installed (#975 panel F12).
+      // either, nothing was installed.
       if (!published && !activate) {
         throw ModelStorageException(
           foreignRecordMessage(spec.name),

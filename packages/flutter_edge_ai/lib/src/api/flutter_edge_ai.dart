@@ -368,12 +368,17 @@ class FlutterEdgeAi {
 
   /// Start building an inference model installation
   ///
-  /// Returns type-safe builder for installing inference models with optional LoRA weights.
-  /// The model will be automatically set as the active inference model after installation.
+  /// Returns type-safe builder for installing inference models with optional
+  /// LoRA weights. `install()` makes the model the active inference model,
+  /// unless it is given `activate: false`.
   ///
   /// Parameters:
-  /// - [modelType]: Model type (gemmaIt, deepSeek, qwen, etc.) - Required
-  /// - [fileType]: File type (task or binary) - Defaults to task
+  /// - [modelType]: Model type (gemmaIt, deepSeek, qwen, etc.). May be left
+  ///   out for `fromCatalog` (the variant gives it) and `fromHuggingFace`
+  ///   (the repo's manifest gives it, else [ModelType.general]); any other
+  ///   source's install throws [StateError] without one.
+  /// - [fileType]: File type (task, binary, litertlm, ...). Left out, the
+  ///   catalog variant's for `fromCatalog`, else task.
   ///
   /// Example:
   /// ```dart
@@ -574,24 +579,42 @@ class FlutterEdgeAi {
     return models.map((m) => m.id).toList();
   }
 
-  /// Every installation of [type], or of every kind, ordered by name: each
-  /// with the id an install's result returned (`installationId`), its state,
-  /// whether it is active, and its files.
+  /// Every installation of [type], or of every kind, ordered by name, then
+  /// id: each with the id an install's result returned (`installationId`),
+  /// its state, whether it is active, and its files. One snapshot: no
+  /// install, uninstall or activation changes it half-way.
   ///
   /// An installation installed with `fromNetwork`, `fromAsset`,
   /// `fromHuggingFace` or `fromCatalog` on Android, iOS and desktop, and a
   /// built-in OS model there, is [InstallationState.installed]: its id makes
   /// it active ([activateModel], [activateEmbedder], [activateStt],
-  /// [activateTts]) and uninstalls it. Every other model (installed with
-  /// `fromFile` or `fromBundled`, by an earlier release of the app, and every
-  /// model on the web) is one [InstallationState.legacy] entry per file: its
-  /// id uninstalls it, and an activation by it throws [ArgumentError] (install
-  /// it with `install()`, which makes it active). So on the web no model is
-  /// made active by its id in this release. The id of a `fromFile` file is
-  /// its path as recorded: on iOS an app update or a restore moves the app's
-  /// data container, and the file then has another id. A model an earlier
-  /// release installed under a name an installation now holds is listed once
-  /// that installation is gone, as it then answers for the name again.
+  /// [activateTts]) and uninstalls it. One that `uninstallModel` of a file
+  /// left without a file it needs is [InstallationState.damaged]: installing
+  /// it again repairs it.
+  ///
+  /// Every other model (installed with `fromFile` or `fromBundled`, by an
+  /// earlier release of the app, and every model on the web) is one
+  /// [InstallationState.legacy] entry per file, a multi-file model and an
+  /// earlier release's directory model included; its name is the file's.
+  /// Its id uninstalls that file, and an activation by it throws
+  /// [ArgumentError] (install the model with `install()`, which makes it
+  /// active). So on the web no model is made active by its id in this
+  /// release. A model an earlier release installed under a name an
+  /// installation now holds is listed once that installation is gone, as it
+  /// then answers for the name again.
+  ///
+  /// The id of a `fromFile` file is its path as recorded, spelled as it was
+  /// given (on Windows `C:\m\a.task` and `c:/m/a.task` are two ids). On
+  /// iOS the id stays when an app update or a restore moves the app's data
+  /// container: the record keeps the path it was installed from. An
+  /// installation can also go without an uninstall: one whose files a backup
+  /// restore did not bring back is dropped at the next start. Read the ids
+  /// from here rather than storing them across launches.
+  ///
+  /// Not listed: a built-in or ONNX model on the web, which is no
+  /// installation; an installation a later release of the app wrote, or one
+  /// this release cannot read (said at the start). Both of the latter keep
+  /// their files on disk.
   ///
   /// A built-in OS model is listed because it was installed, not because
   /// the operating system has it now: whether it can run on this device is
@@ -601,10 +624,18 @@ class FlutterEdgeAi {
   }) => listInstallationsOf(type: type);
 
   /// Makes the inference installation [installationId] the active model, as
-  /// its install made it ([listInstallations] lists the ids). Throws
-  /// [ArgumentError] for an unknown id, another kind's, or a legacy entry's
-  /// (`fromFile`, `fromBundled`, an earlier release's, every model on the
-  /// web): install it with `install()` instead.
+  /// its install made it ([listInstallations] lists the ids): the active
+  /// model of its slot (its file under another model type) is replaced, and
+  /// a model built from that one is closed.
+  ///
+  /// Throws [ArgumentError] for an unknown id, another kind's, or a legacy
+  /// entry's (`fromFile`, `fromBundled`, an earlier release's, every model
+  /// on the web): install it with `install()` instead. Throws [StateError]
+  /// for a [damaged](InstallationState.damaged) installation (install it
+  /// again), for one whose model cannot be rebuilt from what is stored
+  /// (naming why), and when it is uninstalled or installed again while it is
+  /// being made active, which then changes nothing; and
+  /// [ModelStorageException] for the id of a later release's installation.
   static Future<void> activateModel(String installationId) =>
       activateInstallation(
         installationId,
@@ -1587,8 +1618,7 @@ class FlutterEdgeAi {
 
   /// [uninstallModel]; [found] is the source of the record an uninstall by
   /// a legacy entry's id found: a record of [modelId] installed again from
-  /// another source since is another model, which it leaves (#975 panel
-  /// F14).
+  /// another source since is another model, which it leaves.
   static Future<void> _uninstallModel(
     String modelId, {
     ModelSource? found,
@@ -2190,8 +2220,8 @@ class FlutterEdgeAi {
       // nothing left. An active built-in model with no installation (one an
       // earlier release made active, or one an uninstall left between its
       // install's publish and its activation) is no installation either:
-      // "Model not found", as in 2.8; activating another model replaces it
-      // (Sasha 2026-12-10, F11).
+      // "Model not found", as in 2.8; activating another model replaces
+      // it.
       if (removed.isEmpty) throw Exception('Model not found: $carrier');
     });
 
@@ -2223,11 +2253,18 @@ class FlutterEdgeAi {
   /// uninstall to end. Both hold within this app process: another running
   /// instance of the app is not ordered with it.
   ///
-  /// With [installationId] ([listInstallations]) that embedding installation is
-  /// uninstalled instead: the active one as above, another one whole (files
-  /// another installed model uses are kept), a legacy entry as
-  /// [uninstallModel] removes its file. An unknown id or another kind's
-  /// throws [ArgumentError].
+  /// With [installationId] ([listInstallations]) that embedding
+  /// installation is uninstalled whole instead, its model closed first; when
+  /// it is the active one, its identity is cleared too. A legacy entry
+  /// ([InstallationState.legacy]) is its one file, removed as
+  /// [uninstallModel] removes it: a file the active model reads is refused
+  /// ([StateError]); `uninstallEmbedder()` removes that model. An unknown id
+  /// or another kind's throws [ArgumentError]; the id of a later release's
+  /// installation a [ModelStorageException]; one that cannot be read, or
+  /// one uninstalled, installed again or made active while its model
+  /// closed, a [StateError].
+  /// On Windows a file an app still has open is not deleted: the next start
+  /// deletes it.
   static Future<void> uninstallEmbedder([String? installationId]) async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
@@ -2298,11 +2335,18 @@ class FlutterEdgeAi {
   /// end. Both hold within this app process: another running instance of the
   /// app is not ordered with it.
   ///
-  /// With [installationId] ([listInstallations]) that speech-to-text installation is
-  /// uninstalled instead: the active one as above, another one whole (files
-  /// another installed model uses are kept), a legacy entry as
-  /// [uninstallModel] removes its file. An unknown id or another kind's
-  /// throws [ArgumentError].
+  /// With [installationId] ([listInstallations]) that speech-to-text
+  /// installation is uninstalled whole instead, its model closed first; when
+  /// it is the active one, its identity is cleared too. A legacy entry
+  /// ([InstallationState.legacy]) is its one file, removed as
+  /// [uninstallModel] removes it: a file the active model reads is refused
+  /// ([StateError]); `uninstallStt()` removes that model. An unknown id
+  /// or another kind's throws [ArgumentError]; the id of a later release's
+  /// installation a [ModelStorageException]; one that cannot be read, or
+  /// one uninstalled, installed again or made active while its model
+  /// closed, a [StateError].
+  /// On Windows a file an app still has open is not deleted: the next start
+  /// deletes it.
   static Future<void> uninstallStt([String? installationId]) async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
@@ -2359,11 +2403,18 @@ class FlutterEdgeAi {
   /// end. Both hold within this app process: another running instance of the
   /// app is not ordered with it.
   ///
-  /// With [installationId] ([listInstallations]) that text-to-speech installation is
-  /// uninstalled instead: the active one as above, another one whole (files
-  /// another installed model uses are kept), a legacy entry as
-  /// [uninstallModel] removes its file. An unknown id or another kind's
-  /// throws [ArgumentError].
+  /// With [installationId] ([listInstallations]) that text-to-speech
+  /// installation is uninstalled whole instead, its model closed first; when
+  /// it is the active one, its identity is cleared too. A legacy entry
+  /// ([InstallationState.legacy]) is its one file, removed as
+  /// [uninstallModel] removes it: a file the active model reads is refused
+  /// ([StateError]); `uninstallTts()` removes that model. An unknown id
+  /// or another kind's throws [ArgumentError]; the id of a later release's
+  /// installation a [ModelStorageException]; one that cannot be read, or
+  /// one uninstalled, installed again or made active while its model
+  /// closed, a [StateError].
+  /// On Windows a file an app still has open is not deleted: the next start
+  /// deletes it.
   static Future<void> uninstallTts([String? installationId]) async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
@@ -2417,7 +2468,7 @@ class FlutterEdgeAi {
     if (found.manifest case final manifest?) {
       return _uninstallInstallation(manifest, role);
     }
-    // A legacy entry is its one file, active or not (#975 panel F4): as
+    // A legacy entry is its one file, active or not: as
     // uninstallModel(file), which refuses the active model's file.
     return _uninstallModel(found.record!.id, found: found.record!.source);
   }
@@ -2425,7 +2476,7 @@ class FlutterEdgeAi {
   /// Uninstalls [manifest]'s installation of [role] whole, its manifest and
   /// directory, without rebuilding its spec (one `uninstallModel` of a file
   /// may have trimmed it). When it is the active model of its role, decided
-  /// once by its id (#975 panel F1, F2), its active identity is cleared in
+  /// once by its id, its active identity is cleared in
   /// the deleting step. The model the role's cache built from its files is
   /// closed first. One uninstalled, installed again (another revision),
   /// made active or made inactive meanwhile throws [StateError] and nothing

@@ -4,13 +4,14 @@ enum InstallationState {
   /// Installed by this release: ready to be made active.
   installed,
 
-  /// Installed by an earlier release of the app, which core reads by its
-  /// install records: listed and uninstallable by its id, not made active
-  /// by it.
+  /// A model with no installation of its own, one entry per file, read
+  /// from its install record: installed by an earlier release of the app,
+  /// with `fromFile` or `fromBundled`, or on the web. Its id uninstalls that
+  /// file; it is not made active by it.
   legacy,
 
-  /// A file it needs is missing or changed: listed and uninstallable, never
-  /// made active; installing it again repairs it.
+  /// A file it needs is gone (`uninstallModel` of that file): listed and
+  /// uninstallable, never made active; installing it again repairs it.
   damaged,
 
   /// Being uninstalled.

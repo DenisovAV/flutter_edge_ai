@@ -90,7 +90,7 @@ Future<List<InstallationInfo>> listInstallationsOf({
   final manager = FlutterEdgeAiPlugin.instance.modelManager;
   await manager.ensureInitialized();
   // One snapshot, read in one lane step: no install, uninstall or
-  // activation changes it half-way (#975 panel F13).
+  // activation changes it half-way.
   return ServiceRegistry.instance.lifecycleLane.runOrJoin(
     () => _listInstallations(manager, type),
   );
@@ -139,7 +139,7 @@ Future<List<InstallationInfo>> _listInstallations(
 /// An installation: its manifest, or (a legacy entry of a model with
 /// none) its install [record]. A model with neither (a built-in OS model or
 /// ONNX on the web, one an earlier release made active) is no installation:
-/// not listed (Sasha 2026-12-10, F11).
+/// not listed.
 typedef FoundInstallation = ({
   ModelManagementType role,
   InstallationManifest? manifest,
@@ -181,7 +181,7 @@ Future<List<FoundInstallation>> _installations(ModelFileManager manager) async {
 final _installedIds = Expando<String>('installationId');
 
 /// [result] of installing [spec], its installation id recorded once, when
-/// the install ends (#975 panel F5): the published [draft]'s, a built-in
+/// the install ends: the published [draft]'s, a built-in
 /// model's, the installation a `fromFile` of its own paths is, or the
 /// legacy entry of its main file. None for a built-in or ONNX model on the
 /// web, which is no installation.
@@ -196,9 +196,20 @@ Future<R> withInstallationId<R extends Object>(
   } else if (_noInstallationOnTheWeb(spec)) {
     id = null;
   } else {
+    final registry = ServiceRegistry.instance;
+    final main = spec.files.first;
     id =
-        await ServiceRegistry.instance.v2Storage?.installationOf(spec) ??
-        installationIdOfInstalled(spec);
+        await registry.v2Storage?.installationOf(spec) ??
+        // The record kept (a fromFile path recorded in an earlier iOS
+        // container stays as recorded): the entry the listing shows.
+        switch (await registry.modelRepository.loadModel(main.filename)) {
+          final record? => legacyInstallationId(
+            role: installationRoleOf(spec),
+            name: record.id,
+            source: record.source,
+          ),
+          null => installationIdOfInstalled(spec),
+        };
   }
   if (id != null) _installedIds[result] = id;
   return result;
@@ -219,7 +230,7 @@ bool _noInstallationOnTheWeb(ModelSpec spec) =>
 /// The id of [spec]'s installation as it is installed now: its
 /// installation's, built-in OS models' included; for a model with no
 /// manifest (the 2.8 path, the web), the legacy entry of its main file.
-/// A built-in or ONNX model on the web has no installation (F11): a
+/// A built-in or ONNX model on the web has no installation: a
 /// [StateError].
 String installationIdOfInstalled(ModelSpec spec) {
   // The web, not the absence of install storage v2 (a native 2.8 path).
@@ -265,7 +276,7 @@ Future<FoundInstallation> installationOfRole(
     manager,
   )).where((f) => installationIdOf(f) == installationId).firstOrNull;
   if (found == null) {
-    // One this release does not list (#975 panel F9).
+    // One this release does not list.
     switch (await ServiceRegistry.instance.v2Storage?.storedManifest(
       installationId,
     )) {
@@ -329,7 +340,7 @@ Future<void> activateInstallation(
   }
   final spec = specOfManifest(manifest);
   // As an install activates it: the active model of its slot (its file
-  // under another model type) is replaced (#975 panel F11).
+  // under another model type) is replaced.
   await activateReplacing(
     FlutterEdgeAiPlugin.instance.modelManager,
     spec,
@@ -337,7 +348,7 @@ Future<void> activateInstallation(
         ? InstallationDraft.of(spec)
         : null,
     // In the activation's lane step: an uninstall or a reinstall of it that
-    // took the lane first leaves nothing to make active (codex P1).
+    // took the lane first leaves nothing to make active.
     guard: () async {
       final now = (await ServiceRegistry.instance.v2Storage?.manifests())
           ?.where((m) => m.installationId == installationId)
@@ -383,7 +394,7 @@ bool _readsActive(
 
 /// [manifest]'s state as reported: an installed one that one
 /// `uninstallModel` of a file trimmed of a file its model needs is damaged;
-/// installing it again repairs it (#975 panel F8). One that cannot be
+/// installing it again repairs it. One that cannot be
 /// rebuilt for another reason is listed as it is, the reason said once in
 /// release builds; its activation throws it.
 InstallationState _stateOf(InstallationManifest manifest) {
@@ -423,7 +434,7 @@ Future<bool> _isActive(
     };
   }
   // By its id, never by a spec rebuilt from it: one that cannot be rebuilt
-  // may still be the active model (#975 panel F2).
+  // may still be the active model.
   final role = _roleOf(manifest);
   final active = role == null ? null : activeOfRoleType(manager, role);
   if (active == null) return false;

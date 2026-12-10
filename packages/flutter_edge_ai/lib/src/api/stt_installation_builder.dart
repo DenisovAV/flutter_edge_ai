@@ -266,11 +266,11 @@ class SttInstallationBuilder {
   /// throws a [ModelStorageException] instead.
   ///
   /// With [activate] false the files are installed as usual, but the model
-  /// does not become the active speech recognizer: the active one stays as it was, and
-  /// the returned installation's `installationId` is what
+  /// does not become the active speech recognizer: the active one stays as
+  /// it was, and the returned installation's `installationId` is what
   /// `FlutterEdgeAi.activateStt` takes later. An install with [activate]
-  /// false that would replace a file the active speech recognizer reads throws a
-  /// [StateError].
+  /// false that would replace a file the active speech recognizer reads
+  /// throws a [StateError].
   Future<SttInstallation> install({bool activate = true}) async {
     // Check cancellation before starting
     _cancelToken?.throwIfCancelled();

@@ -1122,8 +1122,7 @@ class MobileModelManager extends ModelFileManager
 
       // The built-in OS models of the role are installations too (design
       // 9.3): each goes, but the spec's own and the active one's, which a
-      // failed install would leave without its installation (#975 panel
-      // F10).
+      // failed install would leave without its installation.
       if (spec.type == ModelManagementType.inference) {
         final keep = {
           for (final model in [spec, activeInferenceModel])

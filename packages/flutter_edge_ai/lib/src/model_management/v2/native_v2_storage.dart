@@ -196,7 +196,8 @@ final class NativeV2Storage implements V2Storage {
   @override
   Future<String?> installationOf(ModelSpec spec) async =>
       // Not a built-in OS model's: its active identity names no
-      // installation (one carrier is one slot, F1 may replace it).
+      // installation (one carrier is one slot: an install under another
+      // model type replaces it).
       spec is InferenceModelSpec && spec.fileType == ModelFileType.builtIn
       ? null
       : switch (await _ownManifestOf(

@@ -207,12 +207,16 @@ void main() {
       );
       addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
 
-      await FlutterEdgeAi.installModel(
+      final result = await FlutterEdgeAi.installModel(
         modelType: ModelType.gemmaIt,
         fileType: ModelFileType.task,
       ).fromFile(now.path).install(activate: false);
 
       expect(await FlutterEdgeAi.getModelPath('picked.task'), now.path);
+      // The record keeps the path it was installed from: so does its id,
+      // and the result names it.
+      final [listed] = await FlutterEdgeAi.listInstallations();
+      expect(result.installationId, listed.installationId);
     });
 
     test('an install over a file a foreign record recorded in an earlier '

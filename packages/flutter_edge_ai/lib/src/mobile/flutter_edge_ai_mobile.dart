@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
-    show filelessCarrier, filelessCarrierOf;
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/activation_step.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
@@ -35,7 +33,8 @@ import '../api/v2_route.dart'
         isActiveInstallation,
         prepareLegacyInstall;
 import '../model_management/install_rule.dart';
-import '../model_management/v2/installation_draft.dart' show InstallationDraft;
+import '../model_management/v2/installation_draft.dart'
+    show InstallationDraft, filelessCarrier, filelessCarrierOf;
 import '../model_management/restored_filename.dart';
 import '../model_management/utils/local_file.dart';
 import '../model_management/utils/download_temp_reclaim.dart';

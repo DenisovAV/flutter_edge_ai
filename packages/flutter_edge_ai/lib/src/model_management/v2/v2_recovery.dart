@@ -131,7 +131,7 @@ Future<void> recoverV2Installs({
     for (final stored in await manifests.readAll()) {
       final dir = installationDirName(stored.installationId);
       if (stored case CorruptManifest(:final reason)) {
-        // Kept with its files, and not listed: said (#975 panel F9).
+        // Kept with its files, and not listed: said.
         warnInRelease(
           'Install storage: installation ${stored.installationId} cannot be '
           'read ($reason); it is kept, with its files. Installing the model '

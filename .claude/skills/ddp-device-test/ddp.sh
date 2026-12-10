@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One Developer Device Platform (DDP) session at a time, kept in a state file.
-# DDP bills per minute on krups-develop: cancel as soon as the run is done.
+# DDP bills per minute on the DDP_PROJECT project: cancel as soon as the run is done.
 #
 #   ddp.sh devices [pattern]        catalog (ID = <androidModelId>-<androidVersionId>)
 #   ddp.sh reserve <id> [minutes]   e.g. ddp.sh reserve e1q-34 60; waits for ACTIVE
@@ -13,10 +13,11 @@
 #   ddp.sh sessions                 the project's latest sessions, from the server: finds
 #                                   one the state file lost (cancel it by name)
 #
-# Env: DDP_PROJECT (default krups-develop), DDP_STATE (default ~/.ddp/session.json),
+# Env: DDP_PROJECT (required: the Google Cloud project that pays for DDP),
+# DDP_STATE (default ~/.ddp/session.json),
 # DDP_FORWARDER_DIR (default ~/.ddp: Google's demo_adb_forwarder.py + .venv).
 set -euo pipefail
-PROJECT=${DDP_PROJECT:-krups-develop}
+PROJECT=${DDP_PROJECT:?set DDP_PROJECT to the Google Cloud project that pays for DDP}
 STATE=${DDP_STATE:-$HOME/.ddp/session.json}
 FWD_DIR=${DDP_FORWARDER_DIR:-$HOME/.ddp}
 API=https://devicestreaming.googleapis.com/v1

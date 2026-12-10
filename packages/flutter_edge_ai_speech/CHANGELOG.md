@@ -1,3 +1,6 @@
+## 0.7.3
+- Allows `litertlm_dart` 0.20.2 (`native-v0.20.2`).
+
 ## 0.7.2
 - Requires `litertlm_dart` 0.20.1+1 (`native-v0.20.1-a`) and `flutter_edge_ai_litertlm` ^1.23.1.
 - Matcha-TTS loads on the GPU; its neural G2P runs on the CPU (#923).

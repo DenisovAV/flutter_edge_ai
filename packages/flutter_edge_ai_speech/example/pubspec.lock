@@ -216,7 +216,7 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "0.7.2"
+    version: "0.7.3"
   flutter_inappwebview:
     dependency: transitive
     description:

@@ -32,7 +32,8 @@ moment the run is done — also after a failure.
    mkdir -p ~/.ddp && cd ~/.ddp   # put demo_adb_forwarder.py + requirements.txt here
    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
    ```
-3. Put `export DDP_PROJECT=<your project>` in your shell profile; `ddp.sh` stops without it.
+3. Put `export DDP_PROJECT=<your project>` in your shell profile; `ddp.sh devices`,
+   `reserve` and `sessions` stop without it.
 
 ## Which phone
 

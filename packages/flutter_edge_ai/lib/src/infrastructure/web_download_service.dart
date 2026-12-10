@@ -85,7 +85,7 @@ class WebDownloadService implements DownloadService {
   /// else what the cache service stores. The branch below decides by the
   /// same test.
   String locationOf(String url, String targetPath) => _streams
-      ? WebOpfsLocation(targetPath).encode()
+      ? WebOpfsLocation(opfsFileNameOf(targetPath)).encode()
       : cacheService.locationOf(UrlUtils.normalizeUrl(url));
 
   bool get _streams =>
@@ -191,19 +191,21 @@ class WebDownloadService implements DownloadService {
     StreamController<int>? streamController;
     JSAbortController? abortController;
 
+    // The record's name, flattened for the OPFS root.
+    final opfsName = opfsFileNameOf(targetPath);
     try {
       cancelToken?.throwIfCancelled();
 
       edgeAiLog('[WebDownloadService] 🚀 OPFS streaming download: $targetPath');
 
       // Check if already in OPFS
-      final isAlreadyCached = await opfsService!.isModelCached(targetPath);
+      final isAlreadyCached = await opfsService!.isModelCached(opfsName);
       // ignore: dead_code
       if (isAlreadyCached) {
         edgeAiLog('[WebDownloadService] ✅ Model already in OPFS: $targetPath');
 
         // Register as OPFS file (special marker for getStreamReader)
-        _fileSystem.registerUrl(targetPath, 'opfs://$targetPath');
+        _fileSystem.registerUrl(targetPath, 'opfs://$opfsName');
 
         yield 100;
         return;
@@ -220,7 +222,7 @@ class WebDownloadService implements DownloadService {
       opfsService!
           .downloadToOPFS(
             url,
-            targetPath,
+            opfsName,
             authToken: token,
             onProgress: (percentage) {
               if (streamController != null && !streamController.isClosed) {
@@ -235,7 +237,7 @@ class WebDownloadService implements DownloadService {
             );
 
             // Register as OPFS file
-            _fileSystem.registerUrl(targetPath, 'opfs://$targetPath');
+            _fileSystem.registerUrl(targetPath, 'opfs://$opfsName');
 
             if (streamController != null && !streamController.isClosed) {
               streamController.close();

@@ -130,4 +130,14 @@ void main() {
       expect(() => WebCacheLocation('c', ''), throwsArgumentError);
     });
   });
+
+  test('opfsFileNameOf flattens a record name one-to-one', () {
+    expect(opfsFileNameOf('model.task'), 'model.task');
+    expect(opfsFileNameOf('custom.net/model.onnx'), 'custom.net%2Fmodel.onnx');
+    expect(
+      opfsFileNameOf('custom.net%2Fmodel.onnx'),
+      isNot(opfsFileNameOf('custom.net/model.onnx')),
+    );
+    WebOpfsLocation(opfsFileNameOf('custom.net/model.onnx'));
+  });
 }

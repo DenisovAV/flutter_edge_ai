@@ -24,9 +24,11 @@ final answer = await decider.choose(DeciderInput(EmbeddingInput.text(text)));
 - **The install is refused before any byte** without a registered provider
   that claims the model (`StateError`), or with one that cannot run it here
   (`DeciderUnsupportedException`).
-- **`expectedSize`** is checked once the file is installed, before the
-  model becomes active: a file of another size is deleted, and the install
-  throws `ModelValidationException`.
+- **`expectedSize`** (on `fromNetwork` and `fromHuggingFace`, as for every
+  role) is checked once the file is installed, before the model becomes
+  active: a file of another size is deleted, and the install throws
+  `ModelValidationException`. `fromFile`, `fromBundled` and `fromAsset` take
+  none: core never checks or deletes the app's own file.
 - **Closing the model closes its deciders.** So do replacing it and
   uninstalling it (`uninstallDecisionModel`). A `choose` still running then
   fails with `DeciderCancelledException`; a later one throws `StateError`.

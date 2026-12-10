@@ -3,6 +3,8 @@ import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/domain/model_source.dart'
+    show BundledSource, FileSource;
 import 'package:flutter_edge_ai/src/model.dart' show ModelFileType;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart';
@@ -282,7 +284,8 @@ String _dartQuoted(String text) =>
 /// Throws [ModelValidationException] for a file of another size, or one core
 /// has no copy of, after deleting the file and its record — the next install
 /// downloads it again — unless one of the [active] models (of any kind, read
-/// before the install) reads it: that file is left as it is.
+/// before the install) reads it: that file is left as it is. A file the app
+/// owns (`fromFile`, `fromBundled`) is never deleted: only its record goes.
 Future<void> verifyInstalledFiles(
   ModelSpec spec,
   Map<String, FileExpectation> expected, {
@@ -315,7 +318,8 @@ Future<void> verifyInstalledFiles(
 /// [verifyInstalledFiles] over given [paths] (core's paths by `prefsKey`,
 /// null when core reports the spec not installed). [forget] deletes a file
 /// with its record, unless [keep] names it (file name to the active model
-/// that reads it).
+/// that reads it); for a file the app owns (a `FileSource` or
+/// `BundledSource`) it gets no path, and deletes the record only.
 @visibleForTesting
 Future<void> checkInstalledFiles(
   ModelSpec spec,
@@ -339,11 +343,16 @@ Future<void> checkInstalledFiles(
     if (keep[file.filename] case final model?) {
       return (activeFileKept(file.filename, model), null);
     }
+    // The app's own file (picked, or bundled with it) is never core's to
+    // delete: only its record goes.
+    final appOwns = file.source is FileSource || file.source is BundledSource;
     try {
-      await forget(file, path);
+      await forget(file, appOwns ? null : path);
       return (
-        'The file and its record were deleted; the next install downloads '
-            'it again.',
+        appOwns
+            ? "Its record was deleted; the app's own file was left as it is."
+            : 'The file and its record were deleted; the next install '
+                  'downloads it again.',
         null,
       );
     } catch (e) {

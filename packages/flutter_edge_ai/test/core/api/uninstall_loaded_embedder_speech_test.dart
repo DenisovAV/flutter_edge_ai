@@ -2186,7 +2186,7 @@ void main() {
         ..writeAsBytesSync(_fixtureBytes);
 
       await FlutterEdgeAi.installDecisionModel()
-          .fromFile(picked.path, expectedSize: _fixtureBytes.length)
+          .fromFile(picked.path)
           .install();
       await FlutterEdgeAi.getActiveDecisionModel();
 

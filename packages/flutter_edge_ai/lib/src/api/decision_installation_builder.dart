@@ -72,19 +72,20 @@ final class DecisionInstallationBuilder {
     );
   }
 
-  /// The Flutter asset at [path], as [fromNetwork].
-  DecisionInstallationBuilder fromAsset(String path, {int? expectedSize}) =>
-      _from(ModelSource.asset(path), expectedSize: expectedSize);
+  /// The Flutter asset at [path]. No size is checked, as for every role's
+  /// asset.
+  DecisionInstallationBuilder fromAsset(String path) =>
+      _from(ModelSource.asset(path), expectedSize: null);
 
-  /// The native bundled resource [resourceName], as [fromNetwork].
-  DecisionInstallationBuilder fromBundled(
-    String resourceName, {
-    int? expectedSize,
-  }) => _from(ModelSource.bundled(resourceName), expectedSize: expectedSize);
+  /// The native bundled resource [resourceName]: the app's own file, never
+  /// checked or deleted by core, as every role's.
+  DecisionInstallationBuilder fromBundled(String resourceName) =>
+      _from(ModelSource.bundled(resourceName), expectedSize: null);
 
-  /// The file the app has at [path], read in place, as [fromNetwork].
-  DecisionInstallationBuilder fromFile(String path, {int? expectedSize}) =>
-      _from(ModelSource.file(path), expectedSize: expectedSize);
+  /// The file the app has at [path], read in place: the app's own file,
+  /// never checked or deleted by core, as every role's.
+  DecisionInstallationBuilder fromFile(String path) =>
+      _from(ModelSource.file(path), expectedSize: null);
 
   DecisionInstallationBuilder _from(
     ModelSource source, {

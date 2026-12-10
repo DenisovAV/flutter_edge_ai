@@ -1757,8 +1757,12 @@ class FlutterEdgeAi {
   /// [modelId] may also be an inference installation's id
   /// ([listInstallations], `InferenceInstallation.installationId`): its
   /// installation goes whole, or, for a legacy entry, its file. Another
-  /// kind's id throws [ArgumentError]: [uninstallEmbedder], [uninstallStt]
-  /// and [uninstallTts] take those.
+  /// kind's id throws [ArgumentError]: [uninstallEmbedder], [uninstallStt],
+  /// [uninstallTts] and [uninstallDecisionModel] take those.
+  ///
+  /// A model of another role that is no longer active but still open from
+  /// the file (an embedder, recognizer, synthesizer or decision model) is
+  /// closed before the file goes.
   ///
   /// Parameters:
   /// - [modelId]: Model filename to uninstall, a directory model's name, a
@@ -2033,9 +2037,11 @@ class FlutterEdgeAi {
     return cache.closeForRemovalOfAny(names, remove);
   }
 
-  /// Runs [delete] once the embedder, recognizer and synthesizer the shell
+  /// Runs [delete] once the embedder, recognizer, synthesizer and decision
+  /// model the shell
   /// still holds open from any of [filenames] are closed, as
-  /// [uninstallEmbedder], [uninstallStt] and [uninstallTts] close theirs: a
+  /// [uninstallEmbedder], [uninstallStt], [uninstallTts] and
+  /// [uninstallDecisionModel] close theirs: a
   /// model of another role that is no longer the active one (another install
   /// replaced it, or its identity was cleared) but that the cache, and the
   /// app's handle, still read from.
@@ -2072,12 +2078,20 @@ class FlutterEdgeAi {
       await delete();
     });
 
+    Future<void> decisionModels() async {
+      await again();
+      final removal = decisionRemovalOf(plugin);
+      return removal == null
+          ? checkedDelete()
+          : removal(current, checkedDelete);
+    }
+
     Future<void> synthesizers() async {
       await again();
       final removal = ttsRemovalOf(plugin);
       return removal == null
-          ? checkedDelete()
-          : removal(current, checkedDelete);
+          ? decisionModels()
+          : removal(current, decisionModels);
     }
 
     Future<void> recognizers() async {

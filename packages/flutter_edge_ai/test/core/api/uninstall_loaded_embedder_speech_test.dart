@@ -2183,6 +2183,19 @@ void main() {
       },
     );
 
+    test('uninstallModel by file name closes the decision model the cache '
+        'still holds from it', () async {
+      DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+      await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+      final model = await FlutterEdgeAi.getActiveDecisionModel();
+      // No longer the active one, still held by the cache and the app.
+      await FlutterEdgeAi.clearActiveDecisionIdentity();
+
+      await FlutterEdgeAi.uninstallModel('laya_s256.task');
+
+      expect(model.isClosed, isTrue);
+    });
+
     test('a model the app is closing is not handed out again', () async {
       final provider = _FakeDecisionProvider();
       DecisionModelRegistry.instance.registerAll([provider]);

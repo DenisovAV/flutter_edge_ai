@@ -28,6 +28,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_edge_ai/src/api/install_expectations.dart'
+    show activeModelsOf;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
@@ -559,22 +561,17 @@ final class CopyRelease {
   /// Never throws. A copy that cannot be deleted yet (Windows keeps a loaded
   /// model's file open), one a record still reads, and one another active
   /// model lists stay journaled for a later release or the next start.
-  Future<void> run(
-    ModelFileManager manager,
-    ModelSpec activated,
-  ) => _inJournalLane(
-    () => _releaseJournaled(
-      names: {for (final file in activated.files) file.filename},
-      stillActive: [
-        if (activated.type != ModelManagementType.inference)
-          manager.activeInferenceModel,
-        if (activated.type != ModelManagementType.embedding)
-          manager.activeEmbeddingModel,
-        if (activated.type != ModelManagementType.stt) manager.activeSttModel,
-        if (activated.type != ModelManagementType.tts) manager.activeTtsModel,
-      ].nonNulls.toList(),
-    ),
-  );
+  Future<void> run(ModelFileManager manager, ModelSpec activated) =>
+      _inJournalLane(
+        () => _releaseJournaled(
+          names: {for (final file in activated.files) file.filename},
+          // Every role's active model but [activated]'s own role.
+          stillActive: [
+            for (final model in activeModelsOf(manager))
+              if (model.type != activated.type) model,
+          ],
+        ),
+      );
 }
 
 /// Releases every copy the journal still holds: what an install could not

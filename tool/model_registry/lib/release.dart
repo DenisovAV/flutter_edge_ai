@@ -148,7 +148,7 @@ typedef OnOtherBytes = ({
 
 /// The critical cells of [packages] the site shows verified ([cells]) with a
 /// check that only runs of another native archive than the one pub.dev ships
-/// for the host ([SiteInputs.natives]) passed: the engine version rule
+/// for the host ([SiteInputs.natives]) passed: the compatibility line rule
 /// ([ranOnShippedEngine]) holds a run across native rebuilds, and a release
 /// says which checks it takes on that rule rather than on its own bytes. A
 /// host with no shipped archive is left out (`check` refuses such a pin).

@@ -141,8 +141,8 @@ final class SiteInputs {
   final PubDevPin? pin;
 
   /// Host → the native build an app gets from pub.dev ([PubDevPin.nativeFor]),
-  /// which a run must have passed on to count as verified when the engine
-  /// version does not decide ([ranOnShippedEngine]).
+  /// which a run must have passed on to count as verified when the
+  /// compatibility line does not decide ([ranOnShippedEngine]).
   final Map<String, String> natives;
 
   /// Package → the version on pub.dev ([pin]), else the workspace's: the
@@ -156,7 +156,8 @@ final class SiteInputs {
 
   /// The package versions `registry.dart evidence` records for a run: core,
   /// the packages with a catalog and the workspace's litertlm_dart, whose
-  /// version names the engine the run ran on ([ranOnShippedEngine]).
+  /// version names the engine and compatibility line the run ran on
+  /// ([ranOnShippedEngine]).
   Map<String, String> get recordedVersions => {
     ...versions,
     if (workspaceRuntime case final ws?) 'litertlm_dart': ws.version,
@@ -593,7 +594,7 @@ Map<String, Map<String, Map<String, Cell>>> cells(
 }
 
 /// The cell's status from recorded runs: verified when a run passed on the
-/// engine version the packages on pub.dev run on [host]
+/// litertlm_dart compatibility line the packages on pub.dev run on [host]
 /// ([ranOnShippedEngine]) and the variant's package is on the same minor
 /// version as on pub.dev, stale when every such run predates that. Null
 /// when nothing was recorded.
@@ -629,11 +630,11 @@ bool countsFor(SiteInputs inputs, EvidenceRun run, String package) {
 }
 
 /// Whether [run] ran on the engine the packages on pub.dev run on its host.
-/// litertlm_dart's version is the upstream LiteRT-LM version, plus `+N` for
-/// a later release on it, so a native run that recorded litertlm_dart holds
-/// for every release with the same version before `+`, older or newer and
-/// whichever archive bytes each bundles: a native rebuild (`-a`) on one
-/// engine version keeps the evidence. A run that recorded none (an older
+/// A native run that recorded litertlm_dart holds for every release on the
+/// same compatibility line ([compatibilityLine], major.minor: 0.20.1+1 for
+/// 0.20.2), older or newer and whichever archive bytes each bundles; which
+/// cells a release on the line really changes, and so must run again, is
+/// decided in its release review, not here. A run that recorded none (an older
 /// schema) holds only on the archive pub.dev ships ([SiteInputs.natives]),
 /// and so does a web run, on its exact build ([webBuildKey]: the adapter and
 /// the litertlm_dart an app resolves): the web runs `@litert-lm/core`, pinned
@@ -645,7 +646,7 @@ bool ranOnShippedEngine(SiteInputs inputs, EvidenceRun run) {
   if (runtime == null || shipped == null || isWebHost(run.host)) {
     return run.native == inputs.natives[run.host];
   }
-  return engineVersion(runtime) == engineVersion(shipped);
+  return compatibilityLine(runtime) == compatibilityLine(shipped);
 }
 
 /// What a cell's note says a [run] ran: its device and date, then the
@@ -825,11 +826,11 @@ String _url(Map<String, Object?> a) =>
 const _legend = {
   'verified': (
     '✅',
-    'Passed on that host and backend on the engine version of the packages on pub.dev (on the web, the adapter and litertlm_dart versions)',
+    'Passed on that host and backend on the litertlm_dart compatibility line (major.minor) of the packages on pub.dev (on the web, the adapter and litertlm_dart versions)',
   ),
   'stale': (
     '🕓',
-    'Passed there on another engine or package version; not run on the one on pub.dev',
+    'Passed there on another litertlm_dart line or package version; not run on the one on pub.dev',
   ),
   'documented': (
     '📝',

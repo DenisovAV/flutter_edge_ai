@@ -61,6 +61,19 @@ void main() {
       );
     });
 
+    test('evidence compares the compatibility line; the tag keeps the '
+        'engine', () {
+      expect(compatibilityLine('0.20.1+1'), '0.20');
+      expect(compatibilityLine('0.20.2'), '0.20');
+      expect(compatibilityLine('0.19.1+4'), '0.19');
+      expect(compatibilityLine('1.0.0'), '1.0');
+      // The native tag still follows the upstream version, not the line.
+      expect(tagIsOnEngine('native-v0.20.1-a', '0.20.1+1'), isTrue);
+      expect(tagIsOnEngine('native-v0.20.2', '0.20.2'), isTrue);
+      expect(tagIsOnEngine('native-v0.20.1-a', '0.20.2'), isFalse);
+      expect(tagIsOnEngine('native-v0.20.1-ab', '0.20.1'), isFalse);
+    });
+
     test('the web is judged by the adapter and litertlm_dart versions', () {
       expect(
         _pin().nativeFor('web'),

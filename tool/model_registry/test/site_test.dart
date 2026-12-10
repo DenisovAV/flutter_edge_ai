@@ -845,7 +845,7 @@ void main() {
       );
     });
 
-    group('a run holds within one engine version', () {
+    group('a run holds within one compatibility line (major.minor)', () {
       // pub.dev ships litertlm_dart [pinned] with [macos] as its macOS
       // archive; [run] is the one recorded run.
       Cell cell(
@@ -882,8 +882,30 @@ void main() {
         expect(status('0.1.0', _run(litertlmDart: '0.1.0+1')), 'verified');
       });
 
-      test('another engine version is stale, even on the same bytes', () {
-        for (final pinned in ['0.1.1', '0.2.0', '1.1.0']) {
+      test(
+        'another engine on the same line holds: 0.20.1+1 verifies 0.20.2',
+        () {
+          expect(status('0.20.2', _run(litertlmDart: '0.20.1+1')), 'verified');
+          expect(status('0.20.2+3', _run(litertlmDart: '0.20.0')), 'verified');
+          expect(status('0.20.1', _run(litertlmDart: '0.20.2')), 'verified');
+          expect(status('0.1.1', _run(litertlmDart: '0.1.0')), 'verified');
+        },
+      );
+
+      test('another line is stale: 0.19.1 does not verify 0.20.x', () {
+        for (final pinned in ['0.20.0', '0.20.1+1', '0.20.2']) {
+          expect(
+            status(pinned, _run(litertlmDart: '0.19.1+4')),
+            'stale',
+            reason: pinned,
+          );
+        }
+        expect(status('0.20.2', _run(litertlmDart: '0.19.1')), 'stale');
+        expect(status('0.21.0', _run(litertlmDart: '0.20.2')), 'stale');
+      });
+
+      test('another line is stale, even on the same bytes', () {
+        for (final pinned in ['0.2.0', '1.1.0', '1.0.0']) {
           expect(
             status(pinned, _run(litertlmDart: '0.1.0'), macos: _macNative),
             'stale',
@@ -944,7 +966,7 @@ void main() {
         );
         // Same litertlm_dart, an adapter patch that moved its JavaScript.
         expect(webStatus('1.16.2', '0.1.0', web('1.16.1', '0.1.0')), 'stale');
-        // Same adapter and engine version, a litertlm_dart release that may
+        // Same adapter and compatibility line, a litertlm_dart release that may
         // move the page's @litert-lm/core pin, which lives in litertlm_dart.
         expect(webStatus('1.16.1', '0.1.0+1', web('1.16.1', '0.1.0')), 'stale');
       });
@@ -1608,7 +1630,7 @@ flutter_edge_ai_litertlm:
         missing([_run(native: 'e' * 64)]),
         'macos_arm64 stale, android_arm64 untested',
       );
-      // Another archive of the pinned engine version holds.
+      // Another archive of the pinned compatibility line holds.
       expect(
         missing([_run(native: 'e' * 64, litertlmDart: '0.1.0')]),
         'android_arm64 untested',
@@ -1617,7 +1639,7 @@ flutter_edge_ai_litertlm:
     });
 
     test('release-check litertlm_dart waits for the critical cells of the '
-        'packages it names, judged by engine version', () {
+        'packages it names, judged by compatibility line', () {
       final problems = <Problem>[];
       // The fixture's one variant, listed as the adapter's, speech's and a
       // package that does not run litertlm_dart: status is per cell.
@@ -1648,9 +1670,10 @@ flutter_edge_ai_litertlm:
         missing([]),
         'flutter_edge_ai_litertlm untested, flutter_edge_ai_speech untested',
       );
-      // A run on an earlier or later release of the same engine version
-      // stands for the litertlm_dart released; another engine does not.
+      // A run on an earlier or later release of the same compatibility line
+      // stands for the litertlm_dart released; another line does not.
       expect(missing([_run(native: 'e' * 64, litertlmDart: '0.1.0+3')]), '');
+      expect(missing([_run(native: 'e' * 64, litertlmDart: '0.1.2')]), '');
       expect(
         missing([_run(native: 'e' * 64, litertlmDart: '0.2.0')]),
         'flutter_edge_ai_litertlm stale, flutter_edge_ai_speech stale',
@@ -1704,7 +1727,7 @@ flutter_edge_ai_litertlm:
       ];
       // The shipped archive (the pin's macOS one) ran: nothing to list.
       expect(other([run()]), isEmpty);
-      // Only another archive of the engine version ran: listed with its run.
+      // Only another archive of the line ran: listed with its run.
       expect(other([run(native: 'e' * 64)]), ['gpu text: e']);
       final inputs = _inputs('[]', problems, evidence: [run(native: 'e' * 64)]);
       final listed = onOtherBytes(
@@ -1751,7 +1774,7 @@ flutter_edge_ai_litertlm:
         ]),
         ['gpu text: e'],
       );
-      // Not verified (another engine, another adapter minor): unverified's
+      // Not verified (another line, another adapter minor): unverified's
       // business, not listed here.
       expect(other([_run(native: 'e' * 64, litertlmDart: '0.2.0')]), isEmpty);
       expect(other([run(native: 'e' * 64, version: '1.15.0')]), isEmpty);

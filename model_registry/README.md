@@ -41,8 +41,8 @@ Generated from it, checked in, never edited by hand:
 
   | Status | From |
   |---|---|
-  | verified | a run under `evidence/` on the engine version of the packages on pub.dev (`pub_dev.yaml`; see "What pub.dev ships") |
-  | stale | the same, on another engine version or minor version |
+  | verified | a run under `evidence/` on the `litertlm_dart` compatibility line (major.minor) of the packages on pub.dev (`pub_dev.yaml`; see "What pub.dev ships") |
+  | stale | the same, on another compatibility line or minor version |
   | documented | a claim in `documented_claims.yaml` |
   | untested | the package's snapshot runs it there and nothing says more |
   | refused | the snapshot does not run it there: a native backend the package rules out, or an NPU build on its vendor's platform |
@@ -308,8 +308,9 @@ archive in `litertlm_dart/hook/build.dart`, or on the web the adapter and
 When the log bytes cannot be copied from the machine that retains
 them, `log_sha256` is null and `log_location` names that machine; never
 substitute a hash of a report or copied evidence lines. A cell is verified
-while the packages ship the same engine version and the variant's package is
-on the same minor version; after either moves it is stale until the next run.
+while the packages ship the same `litertlm_dart` compatibility line (0.20.x)
+and the variant's package is on the same minor version; after either moves it
+is stale until the next run.
 `evidence` refuses a log from more than one host or from a simulator,
 uncommitted changes under `packages/*/lib`, `hook` or `native`, a cell the
 package's snapshot does not run there, and a workspace `litertlm_dart` whose
@@ -340,16 +341,22 @@ archives:          # host: the sha256 of that litertlm_dart's archive
   macos_arm64: 698c48bc...
 ```
 
-A cell is verified when a run passed on the pinned engine version and its
-package is on the pinned minor version. Natively the engine version is
-`litertlm_dart` without its `+N`: a run on 0.20.1, 0.20.1+1 or 0.20.1+2 holds
-for any of them, whichever archive each bundles, so a native rebuild (`-a`) on
-one engine version keeps its evidence. A run that recorded no `litertlm_dart`
+A cell is verified when a run passed on the pinned compatibility line and its
+package is on the pinned minor version. Natively the compatibility line is
+`litertlm_dart`'s major.minor (`compatibilityLine`): a run on 0.20.1, 0.20.1+1
+or 0.20.2 holds for any of them, whichever archive each bundles, because no
+0.20.x release breaks its Dart API or what a published adapter uses (AGENTS.md),
+so a native rebuild (`-a`) or a new upstream patch on the line keeps its
+evidence. Which cells a release on the line really changes, and so must run
+again on its bytes, is decided in its release review (AGENTS.md, Rule 8), not
+by this rule. The native tag still follows the upstream version: `pin` and
+`check` refuse a `native_release` that is not `native-v<engine>` or a rebuild
+of it. A run that recorded no `litertlm_dart`
 (files written before it was recorded) must match `archives[host]`, and a web
 run the pinned adapter and `litertlm_dart` versions both: the web runs
 `@litert-lm/core`, pinned in `litertlm_dart`, and the adapter's LiteRT.js, and
 from adapter 1.23.1 a `litertlm_dart` release reaches an app without an
-adapter release. Runs on another engine version are kept and
+adapter release. Runs on another compatibility line are kept and
 read as stale until the release that ships it moves the pin. A cell's note
 names the run's `litertlm_dart`, and its native release when the pin or the
 workspace names that archive. `generate` and `check` read only this file,
@@ -393,7 +400,7 @@ does not name the workspace `litertlm_dart` and its native build, a package
 with critical cells that depends on `litertlm_dart` is missing from
 `runtimeConsumers` (`lib/compat.dart`), or a critical cell (the adapter's and
 speech's) is not verified as the site judges it: natively a run on any
-`litertlm_dart` of the same engine version holds (0.20.1 for 0.20.1+1), on the
+`litertlm_dart` of the same compatibility line holds (0.20.1+1 for 0.20.2), on the
 web only one on the same adapter and `litertlm_dart`. Both `release-check`
 forms print an `ON OTHER BYTES` line for each verified
 critical cell with a check that passed only on another native archive than
@@ -538,12 +545,12 @@ snapshot pass, so litertlm and speech bumped together freeze in either order;
 one, never written again (and when git cannot say, it is treated as one). `release-check` passes when the registry and every
 generated file are current, the frozen fields are written, and every cell
 `release_critical.yaml` lists for the package is verified: a run under
-`evidence/` on the engine version the moved pin names (the rule above), since
-that version or the package's minor version last moved, `pub_dev.yaml` names
+`evidence/` on the compatibility line the moved pin names (the rule above),
+since that line or the package's minor version last moved, `pub_dev.yaml` names
 the version, and nothing under `model_registry/`, `tool/model_registry/` or
 the package is uncommitted (an example app's `pubspec.lock`, which any
-`pub get` rewrites, aside). A patch or a native rebuild on the same engine
-version keeps its evidence. The release skill makes a green
+`pub get` rewrites, aside). A release or a native rebuild on the same
+compatibility line keeps its evidence. The release skill makes a green
 `release-check` at the HEAD being published a required step before
 `dart pub publish` of either package; nothing enforces it beyond that.
 

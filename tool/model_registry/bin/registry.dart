@@ -367,10 +367,11 @@ int _evidence(
 /// release, so: nothing uncommitted, the generated files current, the pin
 /// naming the workspace litertlm_dart and its native build (`pin
 /// litertlm_dart`), every critical cell of the packages that run it verified
-/// as the site judges it ([ranOnShippedEngine]: natively on its engine
-/// version), the cells that stand on runs of other native bytes listed, and
-/// every published adapter and speech version that allows it resolving,
-/// analyzing and passing its tests against it (network). Exit code.
+/// as the site judges it ([ranOnShippedEngine]: natively on its
+/// compatibility line), the cells that stand on runs of other native bytes
+/// listed, and every published adapter and speech version that allows it
+/// resolving, analyzing and passing its tests against it (network). Exit
+/// code.
 Future<int> _releaseCheckRuntime(
   Directory registry,
   String repoRoot,
@@ -424,7 +425,7 @@ Future<int> _releaseCheckRuntime(
           'bin/registry.dart pin $runtimePackage`, then generate',
     ...unjudgedRuntimeUsers(repoRoot, critical, consumers),
     // Judged as the site judges (ranOnShippedEngine): natively a run on any
-    // release of this engine version holds.
+    // release of this compatibility line holds.
     for (final (c, status) in unverified(site, entries, critical, consumers))
       '${c.variant} on ${c.host} ${c.backend} (${c.package}) is $status, not '
           'verified on what the pin ships (${c.what})',

@@ -37,7 +37,8 @@ class SttRegistry {
       edgeAiLog(
         '[flutter_edge_ai] Ambiguous STT backend: '
         '${indexed.map((e) => e.$2.name).join(", ")} all handle this spec at '
-        'priority ${indexed[0].$2.priority}; using "${indexed[0].$2.name}".',
+        'priority ${indexed[0].$2.priority}; "${indexed[0].$2.name}" (first '
+        'registered) runs it unless its installation is pinned to a catalog.',
       );
     }
     return [for (final (_, provider) in indexed) provider];

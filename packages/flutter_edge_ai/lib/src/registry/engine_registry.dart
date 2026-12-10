@@ -22,8 +22,6 @@ class EngineRegistry {
     }
   }
 
-  /// First engine (by descending priority, then registration order) whose
-  /// [InferenceEngineProvider.canHandle] accepts [spec]; null if none.
   /// Every provider that claims [spec], best first (descending priority,
   /// then registration order): what `selectProvider` chooses from, the
   /// first of them unless the installation is pinned to a catalog.
@@ -44,13 +42,15 @@ class EngineRegistry {
       edgeAiLog(
         '[flutter_edge_ai] Ambiguous: '
         '${indexed.map((e) => e.$2.name).join(", ")} all handle this spec at '
-        'priority ${indexed[0].$2.priority}; using "${indexed[0].$2.name}" '
-        '(first registered).',
+        'priority ${indexed[0].$2.priority}; "${indexed[0].$2.name}" (first '
+        'registered) runs it unless its installation is pinned to a catalog.',
       );
     }
     return [for (final (_, provider) in indexed) provider];
   }
 
+  /// The first of [claiming] (by descending priority, then registration
+  /// order), or null when no engine claims [spec].
   InferenceEngineProvider? findFor(InferenceModelSpec spec) =>
       claiming(spec).firstOrNull;
 

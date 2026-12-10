@@ -237,6 +237,33 @@ final class TestStt extends SttVariant {
   final Set<PreferredBackend> backendsHere;
 }
 
+final class TestDecision extends DecisionVariant {
+  TestDecision({
+    int size = 1024 * 1024 + 16,
+    String? installFilename,
+    this.backendsHere = const {PreferredBackend.cpu},
+  }) : model = artifact(
+         'tiny_decision.task',
+         size: size,
+         installFilename: installFilename,
+       );
+
+  @override
+  final ModelArtifact model;
+
+  @override
+  String get id => 'tiny-decision/s256';
+
+  @override
+  String get modelId => 'tiny-decision';
+
+  @override
+  String get catalogName => 'test_catalog';
+
+  @override
+  final Set<PreferredBackend> backendsHere;
+}
+
 final class TestModel extends CatalogModel {
   TestModel(this.id, this.variants, {this.displayName = 'Tiny'});
 

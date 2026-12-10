@@ -32,7 +32,7 @@ import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
 import 'package:flutter_edge_ai/src/model_management/installation_files.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show noteLoadedBy, pinForLoad, selectProvider;
+    show PinnedInstallation, noteLoadedBy, pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 
 /// What a cached decision model was built for: another key closes it and
@@ -67,15 +67,18 @@ String noDecisionProviderMessage(String name) =>
 Future<(DecisionModelProvider, DecisionModelDescription)> describeDecisionModel(
   DecisionModelSpec spec, {
   bool forLoad = false,
+  PinnedInstallation? pinned,
 }) async {
   final registry = DecisionModelRegistry.instance;
   final provider =
       selectProvider(
         claiming: registry.claiming(spec),
         registered: registry.registered,
-        pinned: forLoad
-            ? await pinForLoad(spec)
-            : await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec),
+        pinned:
+            pinned ??
+            (forLoad
+                ? await pinForLoad(spec)
+                : await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec)),
         nameOf: (p) => p.name,
         displayName: spec.name,
       ) ??

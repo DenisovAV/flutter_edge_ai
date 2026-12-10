@@ -91,9 +91,9 @@ abstract base class CatalogModel {
 /// One subclass per installer, so a variant reaches only the installer that
 /// can take it.
 ///
-/// Sealed: a `switch` over the kinds is exhaustive. A fifth kind (a reranker,
-/// a voice-activity detector) is therefore a breaking change of core, made in
-/// a major version.
+/// Sealed: a `switch` over the kinds is exhaustive, so a new kind breaks an
+/// exhaustive `switch` over them: 2.9.0 adds [DecisionVariant], said as
+/// "breaking for readers" in its CHANGELOG.
 sealed class CatalogVariant {
   const CatalogVariant();
 
@@ -283,6 +283,27 @@ abstract base class TtsVariant extends CatalogVariant {
   /// streaming before installing it. False when any of them cannot stream;
   /// false unless a subclass says so.
   bool get supportsStreaming => false;
+}
+
+/// A model `FlutterEdgeAi.installDecisionModel` installs: one file a
+/// decision model provider runs. What the model answers (its question types,
+/// window, options) is the provider's `describe`, not repeated here.
+abstract base class DecisionVariant extends CatalogVariant {
+  /// For subclasses.
+  const DecisionVariant();
+
+  /// The model file.
+  ModelArtifact get model;
+
+  /// What to open the model with: pass it as `defaults:` to
+  /// `FlutterEdgeAi.getActiveDecisionModel`. Empty by default (the SDK
+  /// defaults); a subclass may say more.
+  ModelRuntimeDefaults get runtimeDefaults => const ModelRuntimeDefaults();
+
+  /// [model], which is what the installer downloads; not overridable.
+  @nonVirtual
+  @override
+  List<ModelArtifact> get files => [model];
 }
 
 /// A list of models, as one package or `FlutterEdgeAi.catalog` offers them.

@@ -1,6 +1,8 @@
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart'
     show requireDecisionSlot;
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
+import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
+    show DecisionVariant;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
@@ -34,7 +36,38 @@ final class DecisionInstallationBuilder {
   DecisionInstallationBuilder();
 
   ModelSource? _source;
+  String? _filename;
   FileExpectation _expected = const FileExpectation();
+
+  /// The catalog variant this builder installs ([fromCatalog]).
+  DecisionVariant? _catalogVariant;
+
+  /// Installs a model registry build: its pinned URL, the name its file is
+  /// installed under and its size, which is checked before the model
+  /// becomes active (not on the web). The installation is pinned to the
+  /// variant's catalog: only that catalog's provider runs it, and [install]
+  /// throws [StateError] before any byte when no registered provider of it
+  /// claims the model, [UnsupportedError] for a variant whose
+  /// `backendsHere` is empty. Pass its `runtimeDefaults` to
+  /// `getActiveDecisionModel(defaults:)`. Any later source setter clears it.
+  DecisionInstallationBuilder fromCatalog(
+    DecisionVariant variant, {
+    String? token,
+    bool? foreground,
+  }) {
+    // Checked first: a refused value leaves the builder as it was.
+    final expected = FileExpectation.checked(size: variant.model.sizeBytes);
+    _source = ModelSource.network(
+      variant.model.url,
+      authToken: token,
+      foreground: foreground,
+    );
+    _filename = variant.model.installFilename;
+    _expected = expected;
+    _catalogVariant = variant;
+    return this;
+  }
+
   void Function(int percent)? _onProgress;
   CancelToken? _cancelToken;
 
@@ -99,7 +132,9 @@ final class DecisionInstallationBuilder {
     // Checked first: a refused value leaves the builder as it was.
     final expected = FileExpectation.checked(size: expectedSize);
     _source = source;
+    _filename = null;
     _expected = expected;
+    _catalogVariant = null;
     return this;
   }
 
@@ -136,16 +171,30 @@ final class DecisionInstallationBuilder {
           'No source set: call fromNetwork, fromHuggingFace, fromAsset, '
           'fromBundled or fromFile first.',
         ));
+    final variant = _catalogVariant;
+    if (variant != null) checkCatalogVariant(variant);
     final file = DecisionModelFile(
       source: source,
+      filename: _filename,
       expectedSize: _expected.size,
     );
     final spec = DecisionModelSpec(
       name: FileNameUtils.getBaseName(file.filename),
       files: [file],
+      variantId: variant?.id,
+      catalogName: variant?.catalogName,
     );
-    // Probe before any byte (design 12.1).
-    await describeDecisionModel(spec);
+    // Probe before any byte (design 12.1): a catalog install by its
+    // catalog's own provider (13.2).
+    await describeDecisionModel(
+      spec,
+      pinned: variant == null
+          ? null
+          : (
+              installationId: variant.id,
+              pin: (name: variant.catalogName, variant: variant.id),
+            ),
+    );
 
     final expected = {file.filename: _expected};
     refuseTooLargeForWebCache(expected);
@@ -163,6 +212,7 @@ final class DecisionInstallationBuilder {
     CopyRelease? release;
     final v2Draft = await installThroughV2(
       spec,
+      catalog: variant,
       expected: expected,
       active: activeBefore,
       activates: activate,

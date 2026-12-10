@@ -49,6 +49,7 @@ DecisionModelProvider class abstract base experimental
 DecisionModelSpec class final
 DecisionSession class abstract interface experimental
 DecisionSessionRequest class final experimental
+DecisionVariant class abstract base
 DiagnosticReport class
 DownloadCancelledException class
 DownloadError class sealed

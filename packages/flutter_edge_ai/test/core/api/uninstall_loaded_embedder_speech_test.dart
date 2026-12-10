@@ -2412,8 +2412,8 @@ void main() {
 
   for (final shell in _Shell.values) {
     group('the custom role and leases on the ${shell.name} shell', () {
-      const modelUrl = 'https://example.com/pr9/yolo.tflite';
-      const labelsUrl = 'https://example.com/pr9/labels.txt';
+      const modelUrl = 'https://example.com/custom/yolo.tflite';
+      const labelsUrl = 'https://example.com/custom/labels.txt';
 
       setUp(() {
         shell.install();
@@ -2449,8 +2449,8 @@ void main() {
       test('the files keep the names given, side by side, as formats that '
           'name their siblings need', () async {
         final installation = await FlutterEdgeAi.installCustomModel(name: 'net')
-            .fromNetwork('https://example.com/pr9/model.onnx')
-            .fromNetwork('https://example.com/pr9/model.onnx_data')
+            .fromNetwork('https://example.com/custom/model.onnx')
+            .fromNetwork('https://example.com/custom/model.onnx_data')
             .install();
 
         final model = installation.paths['model.onnx']!;
@@ -2458,6 +2458,41 @@ void main() {
         expect(p.basename(model), 'model.onnx');
         expect(p.basename(data), 'model.onnx_data');
         expect(p.dirname(model), p.dirname(data));
+      });
+
+      test('a lease taken while a new version with other file names downloads '
+          'refuses its install; one installation of the name stays', () async {
+        final first = await installYolo();
+
+        ModelLease? lease;
+
+        _FixtureDownloadService.duringNext = () async {
+          lease = await first.acquire(holder: 'detector');
+        };
+
+        await expectLater(
+          FlutterEdgeAi.installCustomModel(
+            name: 'yolo',
+          ).fromNetwork('https://example.com/custom/yolo_v2.tflite').install(),
+
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('detector'),
+            ),
+          ),
+        );
+
+        expect(
+          await FlutterEdgeAi.listInstallations(
+            type: ModelManagementType.custom,
+          ),
+
+          hasLength(1),
+        );
+
+        lease!.release();
       });
 
       test('a second install of a name replaces the first, a download by a '
@@ -2486,6 +2521,19 @@ void main() {
           'labels.txt',
         ]);
         expect(picked.existsSync(), isTrue, reason: "the app's own file");
+      });
+
+      test('a name ending in "_" and a file starting with one are recorded '
+          'apart from any other split', () {
+        String recorded(String model, String file) => CustomModelFile(
+          source: ModelSource.network('https://example.com/x/$file'),
+
+          modelName: model,
+        ).filename;
+
+        expect(recorded('a_', '_b'), 'custom.a_/_b');
+
+        expect(recorded('a_', '_b'), isNot(recorded('a', '__b')));
       });
 
       test('names that differ only in case, a name too long and a URL with '
@@ -2522,7 +2570,7 @@ void main() {
         () {
           expect(
             () => CustomModelFile(
-              source: ModelSource.network('https://example.com/pr9/x.bin'),
+              source: ModelSource.network('https://example.com/custom/x.bin'),
               modelName: 'net',
               name: 'custom.net/x.bin',
             ),
@@ -2598,7 +2646,7 @@ void main() {
           () => FlutterEdgeAi.uninstallCustomModel('yolo'),
           () => FlutterEdgeAi.installCustomModel(
             name: 'yolo',
-          ).fromNetwork('https://example.com/pr9/v2/yolo.tflite').install(),
+          ).fromNetwork('https://example.com/custom/v2/yolo.tflite').install(),
           () => FlutterEdgeAi.uninstallModel('custom.yolo/labels.txt'),
         ]) {
           await expectLater(
@@ -2630,7 +2678,7 @@ void main() {
           final first = await installYolo();
           final second = await FlutterEdgeAi.installCustomModel(
             name: 'yolo',
-          ).fromNetwork('https://example.com/pr9/v2/yolo.tflite').install();
+          ).fromNetwork('https://example.com/custom/v2/yolo.tflite').install();
 
           expect(second.installationId, isNot(first.installationId));
           expect(File(first.path).existsSync(), isFalse);
@@ -2677,7 +2725,7 @@ void main() {
         // earlier version's records go.
         await FlutterEdgeAi.installCustomModel(
           name: 'det',
-        ).fromNetwork('https://example.com/pr9/det.tflite').install();
+        ).fromNetwork('https://example.com/custom/det.tflite').install();
         expect(
           await ServiceRegistry.instance.modelRepository.loadModel(
             'custom.det/labels.txt',
@@ -4423,6 +4471,9 @@ class _FixtureDownloadService implements DownloadService {
   /// Every URL downloaded with progress, in this process.
   static final downloaded = <String>[];
 
+  /// Runs once, during the next download with progress.
+  static Future<void> Function()? duringNext;
+
   @override
   Future<void> download(
     String url,
@@ -4445,6 +4496,9 @@ class _FixtureDownloadService implements DownloadService {
   }) async* {
     if (url.contains('/broken/')) throw Exception('download failed: $url');
     downloaded.add(url);
+    final during = duringNext;
+    duringNext = null;
+    await during?.call();
     await File(targetPath).writeAsBytes(bytes);
     yield 100;
   }

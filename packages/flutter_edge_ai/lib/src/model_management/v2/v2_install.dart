@@ -566,6 +566,10 @@ final class V2Install {
         ) when manifest.state == InstallationState.installed)
           manifest,
     ]);
+    // An installation this one would replace (its slot's: a custom model's
+    // name, a voice's type), whatever its files are named, is not replaced
+    // while a lease holds it (design 6.2).
+    _refuseReplacingLeased(draft, replaced);
     bool isSameModel(ModelSpec model, DraftFile file) =>
         replaced.any((id) => specReadsInstallation(model, id, _root)) ||
         (installationRoleOf(model) == draft.role &&
@@ -621,6 +625,17 @@ final class V2Install {
     return _Plan(previous, toWrite, takeOver: takeOver);
   }
 
+  /// Throws [StateError] when a lease holds one of the installations
+  /// [replaced] that [draft] would replace.
+  void _refuseReplacingLeased(InstallationDraft draft, List<String> replaced) {
+    for (final id in replaced) {
+      ModelLeases.refuse(
+        installationId: id,
+        what: 'Installing ${draft.displayName} over its earlier installation',
+      );
+    }
+  }
+
   Future<InstallationManifest> _publish(
     InstallationDraft draft,
     _Plan plan,
@@ -636,6 +651,16 @@ final class V2Install {
           : null,
       records: [for (final f in draft.files) f.path],
       what: 'Installing ${draft.displayName}',
+    );
+    _refuseReplacingLeased(
+      draft,
+      replacedInstallations(draft, [
+        for (final m in await _manifests.readAll())
+          if (m case OwnManifest(
+            :final manifest,
+          ) when manifest.state == InstallationState.installed)
+            manifest,
+      ]),
     );
     final sizes = <String, int>{};
     for (final file in draft.files) {

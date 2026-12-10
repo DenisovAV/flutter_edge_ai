@@ -16,7 +16,7 @@ String? _mainKey(
   Iterable<({String path, String role})> files,
 ) => switch (role) {
   'tts' => 'tts:${identity?['family']}',
-  // A custom model is keyed by its name (Q-custom), as a voice by its type.
+  // A custom model is keyed by its name, as a voice by its type.
   'custom' => 'custom:${identity?['name']}',
   'inference' when identity?['directory'] is String =>
     'dir:${identity!['directory']}',

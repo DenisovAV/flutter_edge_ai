@@ -224,7 +224,7 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
     }
     await requireInstalledAsSpecified(spec);
     // Held until the model closes: its files' uninstall is refused, not done
-    // under it (B13, design 6.4).
+    // under it (design 6.4).
     final lease = await acquireLeaseOf(spec, holder: 'FlutterEdgeAi.openModel');
     try {
       final model = await _buildModel(

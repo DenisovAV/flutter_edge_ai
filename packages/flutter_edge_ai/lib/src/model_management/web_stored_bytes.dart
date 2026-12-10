@@ -19,6 +19,7 @@ import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart';
 import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart'
     show ModelInfo, ModelRepository;
@@ -335,6 +336,7 @@ Future<void> clearReplacedWebOpfsFile(
   NetworkSource source, {
   CancelToken? cancelToken,
 }) => ServiceRegistry.instance.lifecycleLane.runOrJoin(() async {
+  ModelLeases.refuse(records: [filename], what: 'Replacing $filename');
   final registry = ServiceRegistry.instance;
   final download = registry.downloadService;
   if (registry.webStorageMode != WebStorageMode.streaming ||
@@ -393,6 +395,9 @@ Future<void> clearReplacedWebBytes(
   String location, {
   CancelToken? cancelToken,
 }) => ServiceRegistry.instance.lifecycleLane.runOrJoin(() async {
+  // Bytes a lease holds are not replaced (design 6.2): asked in this lane
+  // step, as a lease is taken in one.
+  ModelLeases.refuse(records: [filename], what: 'Replacing $filename');
   final registry = ServiceRegistry.instance;
   final records = registry.modelRepository;
   final record = await records.loadModel(filename);
@@ -406,8 +411,8 @@ Future<void> clearReplacedWebBytes(
   ];
 
   if (record.webLocation == null &&
-      _isOpfsFile(location, filename) &&
-      await _opfsHoldsFile(filename)) {
+      _isOpfsFile(location, opfsFileNameOf(filename)) &&
+      await _opfsHoldsFile(opfsFileNameOf(filename))) {
     final key = _cacheKeyOf(record.source);
     if (key != null &&
         !await _cacheKeyInUse(key, except: {filename}, readFiles: readFiles)) {

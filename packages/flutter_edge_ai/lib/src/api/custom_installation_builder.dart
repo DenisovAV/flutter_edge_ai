@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
+import 'package:flutter_edge_ai/src/model_management/decision_slot.dart'
+    show DecisionSlot;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, installedCustomSpec, withInstallationId;
@@ -160,6 +162,7 @@ final class CustomInstallationBuilder {
   /// a lease holds that model ([CustomInstallation.acquire]), and when no
   /// file was added.
   Future<CustomInstallation> install() async {
+    _requireCoreManager();
     _cancelToken?.throwIfCancelled();
     if (_files.isEmpty) {
       throw StateError(
@@ -218,11 +221,18 @@ final class CustomInstallationBuilder {
     if (v2Draft == null &&
         !await prepareLegacyInstall(
           spec,
-          check: () async => refuseReplacingActive(
-            await planInstall(spec.files),
-            expected,
-            activeBefore,
-          ),
+          check: () async {
+            // The installation this install by records replaces: a lease
+            // taken on it since refuses before any record is written.
+            if (before != null && beforeInstallation != null) {
+              await _refuseLeased(before, 'Replacing $name');
+            }
+            refuseReplacingActive(
+              await planInstall(spec.files),
+              expected,
+              activeBefore,
+            );
+          },
         )) {
       final steps = await planInstall(spec.files);
       progress = await startBundleProgress(
@@ -266,9 +276,11 @@ final class CustomInstallationBuilder {
           if (!names.contains(f.filename)) f,
       ];
       if (stale.isNotEmpty) {
-        await ServiceRegistry.instance.lifecycleLane.runOrJoin(
-          () => manager.deleteModel(CustomModelSpec(name: name, files: stale)),
-        );
+        await ServiceRegistry.instance.lifecycleLane.runOrJoin(() async {
+          final old = CustomModelSpec(name: name, files: stale);
+          await _refuseLeased(old, 'Replacing $name');
+          await manager.deleteModel(old);
+        });
       }
     }
     progress?.complete();
@@ -277,6 +289,19 @@ final class CustomInstallationBuilder {
       await CustomInstallation._of(spec),
       spec,
       draft: v2Draft,
+    );
+  }
+}
+
+/// Throws [UnsupportedError] for a third-party `ModelFileManager`: the
+/// custom role, as the roles added with it, needs core's (which keeps the
+/// decision slot too). An install refuses before any byte.
+void _requireCoreManager() {
+  final manager = FlutterEdgeAiPlugin.instance.modelManager;
+  if (manager is! DecisionSlot) {
+    throw UnsupportedError(
+      "The custom role needs core's model manager; "
+      '${manager.runtimeType} has none.',
     );
   }
 }
@@ -295,6 +320,7 @@ Future<void> _refuseLeased(CustomModelSpec spec, String what) async {
 
 /// The installed custom model [name], or [StateError] ("Model not found").
 Future<CustomInstallation> customInstallationNamed(String name) async {
+  _requireCoreManager();
   final spec =
       await installedCustomSpec(name) ??
       (throw StateError('Model not found: $name'));
@@ -304,6 +330,7 @@ Future<CustomInstallation> customInstallationNamed(String name) async {
 /// Uninstalls the custom model [name]; [StateError] while a lease holds it,
 /// and "Model not found" for a name not installed.
 Future<void> uninstallCustomModelNamed(String name) async {
+  _requireCoreManager();
   // In the lane step that deletes: the model is found, and a lease checked,
   // there (a lease is taken in one too), so neither a reinstall nor a lease
   // comes between them and the delete.

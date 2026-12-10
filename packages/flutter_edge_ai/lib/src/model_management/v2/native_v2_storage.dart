@@ -376,6 +376,13 @@ final class NativeV2Storage implements V2Storage {
         );
       }
     }
+    // Every lease first: none is removed when a later one is held.
+    for (final manifest in held) {
+      ModelLeases.refuse(
+        installationId: manifest.installationId,
+        what: 'Uninstalling ${manifest.displayName}',
+      );
+    }
     for (final manifest in held) {
       await _uninstallManifest(manifests, manifest);
     }

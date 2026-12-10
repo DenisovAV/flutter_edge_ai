@@ -10,7 +10,8 @@ part of '../model_specs.dart';
 final class CustomModelFile extends ModelFile {
   /// [name] defaults to the source's file name; it is one portable file
   /// name segment, as given (a recorded name, with its prefix, is refused).
-  /// [expectedSize] is checked by the install when given.
+  /// [expectedSize] is checked by the install when given; a spec read back
+  /// from what is installed carries none.
   CustomModelFile({
     required ModelSource source,
     required String modelName,

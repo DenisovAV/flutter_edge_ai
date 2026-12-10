@@ -81,7 +81,7 @@ void main() {
     }
 
     test('$label: an opened model holds its files: their uninstall is '
-        'refused until it closes (B13)', () async {
+        'refused until it closes', () async {
       final engine = _MultiEngine();
       final spec = await useShell(engine);
       final opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);

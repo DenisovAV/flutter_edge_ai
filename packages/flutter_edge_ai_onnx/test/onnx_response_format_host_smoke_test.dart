@@ -135,6 +135,10 @@ void main() {
           : p.split(','),
     );
     print('ONNX_SMOKE deviceType=${client.deviceType}');
+    if (p != null) {
+      // A provider that did not load must not pass as its run.
+      expect(client.deviceType, p == 'cpu' ? 'CPU' : p.split(',').first);
+    }
     model = OnnxInferenceModel(
       client: client,
       maxTokens: _context,

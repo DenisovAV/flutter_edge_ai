@@ -31,6 +31,20 @@ void main() {
       );
     });
 
+    test('a file\'s role is neither empty nor the reserved `auto` (codex '
+        'on PR 11)', () {
+      for (final role in ['', ' ', 'auto']) {
+        expect(
+          () => ImageGenModelFile(
+            source: ModelSource.network('$host/x.gguf'),
+            role: ModelFileRole(role),
+          ),
+          throwsArgumentError,
+          reason: role,
+        );
+      }
+    });
+
     test('keeps its files in order, with their roles', () {
       final spec = ImageGenModelSpec(name: 'sd', files: [checkpoint, taesd]);
       expect(spec.type, ModelManagementType.imageGen);

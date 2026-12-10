@@ -572,6 +572,12 @@ void main() {
           isA<StateError>().having((e) => e.message, 'message', contains(name)),
         ),
       );
+      // The new model's URL of a file gone fails, and is asked again once
+      // the file is back: a failure is not kept.
+      final current = provider.files!;
+      await expectLater(current.url(name), throwsStateError);
+      await _opfsWrite(name.toJS, Uint8List.fromList([1, 2, 3]).toJS).toDart;
+      expect((await current.url(name)).scheme, 'blob');
     });
 
     test('a decision model on the web is restored at the next start', () async {

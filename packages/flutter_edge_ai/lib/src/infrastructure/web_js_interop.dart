@@ -210,6 +210,7 @@ FileUrls webFileUrls() {
   final blobs = <String>[];
   var released = false;
   return (
+    // A failed resolve is not kept: the next asks the browser again.
     resolve: (path) => made[path] ??= () async {
       if (released) {
         throw StateError('Opening $path failed: its model is closed.');
@@ -219,6 +220,7 @@ FileUrls webFileUrls() {
         try {
           url = await resolveWebModelUrl(path);
         } catch (e) {
+          made.remove(path);
           throw StateError('Opening $path failed: $e');
         }
         if (released) {

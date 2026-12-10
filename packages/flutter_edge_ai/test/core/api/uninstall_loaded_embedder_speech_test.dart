@@ -2103,6 +2103,17 @@ void main() {
       );
     });
 
+    test('a native built-in model on the 2.8 path keeps an installationId: '
+        'only the web has none (codex P2, round 9)', () async {
+      await useServicesOn28();
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.builtIn,
+      ).fromBundled('nano').install(activate: false);
+
+      expect(installation.installationId, isNotEmpty);
+    });
+
     test('a model with no installation (the 2.8 path) is one legacy entry '
         'per file: listed and uninstalled by its id, not made active by '
         'it', () async {

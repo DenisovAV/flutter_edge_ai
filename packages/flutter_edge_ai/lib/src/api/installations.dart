@@ -2,6 +2,7 @@
 /// [InstallationInfo], the listing, and activation by id.
 library;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show activeOfRole;
 import 'package:flutter_edge_ai/src/api/v2_route.dart'
@@ -175,9 +176,10 @@ String installationIdOfInstalled(ModelSpec spec) {
   ) when native) {
     return InstallationDraft.fileless(spec).installationId;
   }
+  // The web, not the absence of install storage v2 (a native 2.8 path).
   if (spec case InferenceModelSpec(
     fileType: ModelFileType.builtIn || ModelFileType.onnx,
-  ) when !native) {
+  ) when kIsWeb) {
     throw StateError(
       '${spec.name} is a ${spec.fileType.name} model on the web, which has '
       'no installation: listInstallations does not list it, and no id '

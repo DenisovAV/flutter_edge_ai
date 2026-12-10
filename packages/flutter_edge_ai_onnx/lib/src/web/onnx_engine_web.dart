@@ -11,6 +11,7 @@
 import 'package:flutter_edge_ai/engine.dart';
 
 import '../onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
+import '../onnx_runtime_notes.dart';
 import 'onnx_web_inference_model.dart';
 import 'transformers_web_resolver.dart';
 
@@ -25,7 +26,18 @@ import 'transformers_web_resolver.dart';
 /// and the generation loop. Use `OnnxEmbeddingBackend` for the web
 /// embeddings arm (onnxruntime-web).
 class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
-  const OnnxEngine();
+  const OnnxEngine({this.backendFallback = true});
+
+  /// As on the native arm, in LiteRT-LM's order: `gpu` is WebGPU, `cpu`
+  /// WebAssembly, `npu` has nothing to run on in a browser, and no
+  /// `preferredBackend` is gpu (the web reads no `genai_config.json`). With
+  /// the fallback a backend that fails or is missing moves on to the next
+  /// (npu → gpu → cpu), each move printed; without it the first backend is
+  /// the one attempt, and its failure a `BackendInitException`. The model
+  /// loads with its first session (`openSession`, `openChat` or
+  /// `createSession`), so that is where the exception is thrown.
+  /// `InferenceModel.activeBackend` names which ran.
+  final bool backendFallback;
 
   @override
   String get name => 'ONNX';
@@ -50,11 +62,13 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     InferenceModelSpec spec,
     RuntimeConfig config,
   ) async {
+    noteOnnxActivationDataType(config.activationDataType);
     return OnnxWebInferenceModel(
       resolver: TransformersWebResolver.forActiveModel(),
       maxTokens: config.maxTokens,
       modelType: spec.modelType,
       preferredBackend: config.preferredBackend,
+      backendFallback: backendFallback,
       // No default cap, unlike native phones: an open session holds only its
       // history, not a KV cache.
       maxConcurrentSessions: config.maxConcurrentSessions,

@@ -20,6 +20,7 @@ import 'package:flutter_edge_ai/engine.dart';
 
 import 'gen_ai_client.dart' show GenAiGenerationStats, GenAiTurn;
 import 'gen_ai_protocol.dart';
+import 'load_probe_steps.dart' show ProbeWindowTooSmall;
 
 /// What [serveGenAiWorker] drives. Every native handle lives inside it, on the
 /// worker isolate. Construction must not allocate anything native — that is
@@ -29,6 +30,31 @@ abstract interface class GenAiWorkerEngine {
   /// worker calls [close] before it reports the error, so whatever it
   /// allocated is freed.
   Future<void> load();
+
+  /// The loaded model's device type as the runtime names it (`CPU`,
+  /// `WebGPU`, …); null when it cannot say. Read once, after [load].
+  String? get deviceType;
+
+  /// Runs the loaded model on a probe prompt (a prefill and one decode
+  /// step, `runLoadProbeSteps`) and frees everything that run allocated: a
+  /// model a GPU execution provider creates but cannot run (on WebGPU, an
+  /// operator the device lacks, e.g. GatherBlockQuantized without
+  /// shader-f16) fails here, at load, instead of on every turn. Called by
+  /// the worker after a [load] whose [deviceType] is not `CPU`; a throw fails
+  /// the load as a [load] throw does.
+  Future<void> probe();
+
+  /// Renders and encodes the probe prompt (`loadProbeMessage`) and frees
+  /// it, running no model: cheap, so every load does it. A throw means no
+  /// turn could run on any device (no chat template, a context window that
+  /// holds no turn), and the load is refused, never retried on another
+  /// backend.
+  Future<void> checkPrompt();
+
+  /// Whether the model's `genai_config.json` declares an execution provider
+  /// other than the CPU (a GPU or NPU export): such a model is probed on the
+  /// CPU too, where a kernel it needs may be missing.
+  bool get declaresAccelerator;
 
   /// Runs one turn, passing each decoded piece to [emit]. Between tokens it
   /// must yield with a zero-duration timer (`await Future<void>(() {})`) and
@@ -175,11 +201,34 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
 
   try {
     await engine.load();
+    // A model on a GPU is run once before it is reported loaded, so one its
+    // driver or shaders cannot run fails the load (and the engine's backend
+    // fallback takes it), as a LiteRT-LM engine compiles its GPU programs at
+    // create. A CPU load is not probed: the probe catches nothing there and
+    // would cost every load seconds, the CPU fallback after a failed GPU
+    // attempt included.
+    try {
+      await engine.checkPrompt();
+    } catch (e) {
+      throw _NoTurnFits('$e', windowTooSmall: e is ProbeWindowTooSmall);
+    }
+    // A CPU export on the CPU is not probed; a GPU export on the CPU is, as
+    // the CPU may lack a kernel the export uses.
+    if (engine.deviceType != 'CPU' || engine.declaresAccelerator) {
+      await engine.probe();
+    }
   } catch (e, st) {
     edgeAiLog('[GenAiFfiClient/worker] load failed: $e\n$st');
     // The error goes FIRST, so a native close that never returns cannot hold
     // the caller too.
-    init.replyTo.send('ONNX GenAI worker failed to load: $e');
+    init.replyTo.send(
+      e is _NoTurnFits
+          ? LoadRefused(
+              'ONNX GenAI model cannot run a turn: ${e.message}',
+              windowTooSmall: e.windowTooSmall,
+            )
+          : 'ONNX GenAI worker failed to load: $e',
+    );
     // Then what the load allocated is freed, in this same isolate — never by
     // killing it, which would skip the close. The client is still listening
     // and reports a close that fails.
@@ -249,7 +298,20 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
     waiting?.complete();
   });
 
-  init.replyTo.send(Ready(commandPort.sendPort));
+  // A device type that cannot be read is null, as when the runtime cannot
+  // say: the model is loaded and the caller reports it.
+  String? deviceType;
+  try {
+    deviceType = engine.deviceType;
+  } on Object catch (e) {
+    // ignore: avoid_print
+    print(
+      '[flutter_edge_ai] WARNING: ONNX the loaded model\'s device type could '
+      'not be read: InferenceModel.activeBackend is null, and a load that '
+      'asked for a backend without fallback is refused: $e',
+    );
+  }
+  init.replyTo.send(Ready(commandPort.sendPort, deviceType: deviceType));
 
   try {
     while (!closeRequested) {
@@ -415,4 +477,11 @@ String? _closeEngine(GenAiWorkerEngine engine) {
     edgeAiLog('[GenAiFfiClient/worker] close failed: $e\n$st');
     return '$e\n$st';
   }
+}
+
+/// [GenAiWorkerEngine.checkPrompt] failed: no backend can fix it.
+final class _NoTurnFits implements Exception {
+  _NoTurnFits(this.message, {required this.windowTooSmall});
+  final String message;
+  final bool windowTooSmall;
 }

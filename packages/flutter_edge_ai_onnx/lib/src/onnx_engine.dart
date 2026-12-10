@@ -5,9 +5,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_edge_ai/engine.dart';
 
+import 'android_gpu_family.dart';
 import 'ffi/gen_ai_client.dart';
+import 'onnx_execution_providers.dart';
 import 'onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
 import 'onnx_inference_model.dart';
+import 'onnx_runtime_notes.dart';
 
 /// ONNX Runtime GenAI on-device inference engine.
 ///
@@ -36,11 +39,60 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// [clientFactory] is the injection seam for tests — defaults to the real
   /// `dart:ffi` worker-isolate client. Never override it in production code;
   /// it exists so `test/onnx_engine_test.dart` can inject a fake with zero
-  /// dlopen (hardened plan Task 6).
-  const OnnxEngine({GenAiClient Function()? clientFactory})
-    : _clientFactory = clientFactory ?? _defaultClientFactory;
+  /// dlopen (hardened plan Task 6). It is called once per load attempt.
+  const OnnxEngine({
+    GenAiClient Function()? clientFactory,
+    this.backendFallback = true,
+  }) : _clientFactory = clientFactory ?? _defaultClientFactory;
 
   final GenAiClient Function() _clientFactory;
+
+  /// Whether a model that cannot load on a backend is tried on the next, in
+  /// LiteRT-LM's order: npu → gpu → cpu, gpu → cpu, cpu alone; with no
+  /// `preferredBackend`, the backend the model's `genai_config.json`
+  /// declares (its decoder's first execution provider), then gpu, then cpu —
+  /// gpu → cpu for a config that declares none, as a CPU export — keeping
+  /// only the backends this host runs: unset asked for nothing, so on
+  /// Android, Linux, Windows and iOS it is the CPU, with no notice. A config
+  /// that declares `cpu` gives cpu, then gpu (unlike LiteRT-LM, whose `cpu`
+  /// is the CPU alone; builder configs declare no `cpu`). Each step is said in a
+  /// release-visible `[flutter_edge_ai] WARNING` line, and every attempt
+  /// sets its own providers: the config's are never one.
+  ///
+  /// The GPU is ONNX Runtime's WebGPU execution provider, built into the
+  /// macOS arm64 and Android arm64 builds this package bundles and used on
+  /// macOS only (off on Android until a GPU is measured,
+  /// `onnxWebGpuMeasuredAndroid`); the Linux and Windows builds have no GPU
+  /// provider, and the iOS build's CoreML and
+  /// XNNPACK providers are not used. No build has an NPU provider. The
+  /// attempts run through core's `initializeWithBackendFallback`: a
+  /// requested backend with no provider here is skipped with its own warning
+  /// line and is not one of the attempts, a failed attempt's native model is freed before
+  /// the next attempt loads, however long that takes, and a release that
+  /// fails ends the fallback. When every backend tried fails, a
+  /// [BackendInitException] lists those attempts. What no backend can fix
+  /// is refused at load and not retried, as an [Error], not an exception
+  /// of the fallback: a `maxTokens` above the config's `context_length` (an
+  /// [ArgumentError], before any load) or too small for a one-word turn
+  /// (an [ArgumentError] on the client's `contextWindow`, which is
+  /// `maxTokens`, at the first attempt), and a model
+  /// no turn could run on (no chat template: an [UnsupportedError]).
+  ///
+  /// With false, a load makes exactly one attempt, on the first backend of
+  /// that order (`preferredBackend`; unset, the first this host runs), and
+  /// a failure throws a [BackendInitException] whose one attempt names that
+  /// backend and carries ORT-GenAI's own reason; a requested backend with no
+  /// provider here is refused without loading anything, and so is a loaded
+  /// model whose device ORT-GenAI reports as another or cannot name.
+  ///
+  /// `InferenceModel.activeBackend` names the device ORT-GenAI reports for
+  /// the loaded model (`OgaModelGetDeviceType`), in both modes: `gpu` means
+  /// the WebGPU provider runs it, though ONNX Runtime may still place
+  /// operators WebGPU lacks on the CPU.
+  ///
+  /// On web the same rule applies to WebGPU (gpu) and WebAssembly (cpu);
+  /// an unset backend is gpu there, as no config is read.
+  final bool backendFallback;
 
   static GenAiClient _defaultClientFactory() => GenAiFfiClient();
 
@@ -98,6 +150,15 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// set outside `test/`. Reset to `null` in `tearDown`.
   @visibleForTesting
   static bool? debugForceUnsupportedHost;
+
+  /// Test-only override of the platform key the backend plan is made for
+  /// (`macos`, `android`, `linux`, …), so a test on one host can check
+  /// another's plan. Never read or set outside `test/`. Reset to `null` in
+  /// `tearDown`.
+  @visibleForTesting
+  static String? debugPlatform;
+
+  static String get _platform => debugPlatform ?? Platform.operatingSystem;
 
   /// Cap on concurrent `openSession` sessions when the app sets none: each
   /// open session holds a KV cache of `max_length` x 2 x layers x KV heads x
@@ -166,27 +227,34 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       );
     }
 
+    noteOnnxActivationDataType(config.activationDataType);
     final configTopK = _configTopK(configFile);
-    final client = _clientFactory();
-    await client.load(modelDir, contextWindow: config.maxTokens);
+    // ORT-GenAI refuses a max_length above the model's context_length when a
+    // generator is created, at every turn on every backend: refused here,
+    // before any load, as no backend can fix it.
+    if (_configContextLength(configFile) case final contextLength?
+        when config.maxTokens > contextLength) {
+      throw ArgumentError.value(
+        config.maxTokens,
+        'maxTokens',
+        'is more than this model\'s context_length ($contextLength, '
+            'genai_config.json): ORT-GenAI refuses a longer window. Load it '
+            'with maxTokens $contextLength or less',
+      );
+    }
+    final (:client, :activeBackend) = await _load(
+      modelDir,
+      contextWindow: config.maxTokens,
+      requested: config.preferredBackend,
+    );
 
     return OnnxInferenceModel(
       client: client,
       maxTokens: config.maxTokens,
       modelType: spec.modelType,
-      // NOT `config.preferredBackend`. Echoing the request is the one thing
-      // this getter must never do: `InferenceModel.activeBackend` promises to
-      // "reflect any fallback the plugin performed internally", and asking for
-      // GPU here used to come back as GPU while the session ran on ORT's
-      // default CPU provider — neither client calls
-      // SessionOptionsAppendExecutionProvider at all.
-      //
-      // Null rather than CPU, because CPU would be its own guess: ORT-GenAI
-      // selects the provider from the model directory's own genai_config.json,
-      // whose execution-provider section we never read. Null is what the
-      // contract defines for exactly this — "the platform runtime does not
-      // expose a final backend".
-      activeBackend: null,
+      // Read from the model ORT-GenAI created, never echoed from the request:
+      // `InferenceModel.activeBackend` promises to reflect any fallback.
+      activeBackend: activeBackend,
       fileType: spec.fileType,
       configTopK: configTopK,
       maxConcurrentSessions:
@@ -195,17 +263,184 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     );
   }
 
+  /// Loads [modelDir] on [requested] per [planOnnxLoad]: each attempt on a
+  /// fresh client, a failed one shut down before the next starts.
+  Future<({GenAiClient client, PreferredBackend? activeBackend})> _load(
+    String modelDir, {
+    required int contextWindow,
+    required PreferredBackend? requested,
+  }) async {
+    final plan = planOnnxLoad(
+      requested,
+      platform: _platform,
+      fallback: backendFallback,
+      androidGpuFamily: _platform == 'android' ? androidGpuFamily() : null,
+      declared: requested == null
+          ? onnxDeclaredBackend(
+              _readConfig(File('$modelDir/genai_config.json')),
+            )
+          : null,
+    );
+    final first = _clientFactory();
+    final providers = {
+      for (final attempt in plan.attempts) attempt.backend: attempt.providers,
+    };
+    var created = 0;
+    final (
+      :client,
+      :activeBackend,
+    ) = await initializeWithBackendFallback<GenAiClient>(
+      // A skipped backend goes through core's skip path, as LiteRT-LM's
+      // absent accelerators do: no attempt while backends are left, the
+      // load's one failed attempt when it is the only one.
+      backends: plan.backends,
+      logTag: _logTag,
+      createClient: () => created++ == 0 ? first : _clientFactory(),
+      initializeClient: (client, backend) async {
+        final reason = plan.skipped[backend];
+        if (reason != null) throw _BackendNotBuiltIn(reason);
+        await client.loadWithProviders(
+          modelDir,
+          contextWindow: contextWindow,
+          providers: providers[backend]!,
+        );
+      },
+      shutdownClient: (client) => client.shutdown(),
+      // ORT-GenAI's load failures arrive as StateErrors; any failure of an
+      // attempt leaves a worker to release.
+      isAttemptFailure: (_) => true,
+      // A Dart programming error is no backend's failure: released, then
+      // rethrown as it is, not fallen back from.
+      isFatal: (error) =>
+          error is Error &&
+          error is! StateError &&
+          error is! _BackendNotBuiltIn,
+      skipAttempt: (_, error) => error is _BackendNotBuiltIn,
+      // "Requested" only for the backend that was: a later step of the
+      // fallback is named as one.
+      skipNotice: (backend, error, rest) {
+        final reason = (error as _BackendNotBuiltIn).message;
+        final next = rest.map((b) => b.name).join(' -> ');
+        return backend == requested
+            ? '${backend.name} was requested, but $reason — trying $next '
+                  'instead. InferenceModel.activeBackend names what actually '
+                  'ran.'
+            : '${backend.name}, the next backend of the fallback, is not '
+                  'available either: $reason — trying $next instead.';
+      },
+    );
+    return _checked(client, activeBackend, modelDir);
+  }
+
+  /// [client] with the backend its loaded model runs on ([_checkDevice]); a
+  /// check that throws releases it.
+  Future<({GenAiClient client, PreferredBackend? activeBackend})> _checked(
+    GenAiClient client,
+    PreferredBackend backend,
+    String modelDir,
+  ) async {
+    try {
+      return (client: client, activeBackend: _checkDevice(client, backend));
+    } on Object {
+      await _shutdownQuietly(client, modelDir);
+      rethrow;
+    }
+  }
+
+  /// The backend [client]'s loaded model runs on, from its device type. One
+  /// that is not [backend], the one the attempt loaded on, is a warning, or,
+  /// without fallback, a [BackendInitException].
+  PreferredBackend? _checkDevice(GenAiClient client, PreferredBackend backend) {
+    final deviceType = client.deviceType;
+    final got = onnxBackendOfDeviceType(deviceType);
+    if (got == backend) return got;
+    final what = got == null
+        ? 'ORT-GenAI reports the device type '
+              '${deviceType == null ? "as unknown" : '"$deviceType"'}'
+        : 'the model runs on ${got.name} (ORT-GenAI device type '
+              '"$deviceType")';
+    if (!backendFallback) {
+      throw BackendInitException(
+        attempts: [
+          BackendInitAttemptFailure(
+            backend: backend,
+            error: StateError('${backend.name} was requested, but $what'),
+            stackTrace: StackTrace.current,
+          ),
+        ],
+      );
+    }
+    _warn('${backend.name} was requested, but $what.');
+    return got;
+  }
+
+  /// Shuts a failed attempt's client down; a failure to do so is said, never
+  /// thrown over the load's own error.
+  static Future<void> _shutdownQuietly(
+    GenAiClient client,
+    String modelDir,
+  ) async {
+    try {
+      await client.shutdown();
+    } on Object catch (e) {
+      _warn(
+        'releasing a failed load of $modelDir failed; its native model may '
+        'still be resident: $e',
+        namesBackend: false,
+      );
+    }
+  }
+
+  /// The tag of every line this engine prints, its own and core's fallback
+  /// lines alike.
+  static const _logTag = '[OnnxEngine]';
+
+  /// `print`, the one channel that reaches both a release build and a
+  /// `flutter run` terminal, as `flutter_edge_ai_litertlm`'s backend notices.
+  static void _warn(String message, {bool namesBackend = true}) {
+    // ignore: avoid_print
+    print(
+      '[flutter_edge_ai] WARNING: $_logTag $message'
+      '${namesBackend ? ' InferenceModel.activeBackend names what actually ran.' : ''}',
+    );
+  }
+
   /// `search.top_k` in [configFile], or null when it sets none. A config that
   /// does not parse is left to ORT-GenAI, which fails the load with its own
   /// error.
   static int? _configTopK(File configFile) {
+    final search = switch (_readConfig(configFile)) {
+      final Map config => config['search'],
+      _ => null,
+    };
+    final topK = search is Map ? search['top_k'] : null;
+    return topK is num ? topK.toInt() : null;
+  }
+
+  /// `model.context_length` from [configFile], or null when it sets none.
+  static int? _configContextLength(File configFile) {
+    final model = switch (_readConfig(configFile)) {
+      final Map config => config['model'],
+      _ => null,
+    };
+    final length = model is Map ? model['context_length'] : null;
+    return length is num ? length.toInt() : null;
+  }
+
+  /// [configFile] decoded, or null when it is not JSON (ORT-GenAI then
+  /// refuses it at load, with its own reason).
+  static Object? _readConfig(File configFile) {
     try {
-      final config = jsonDecode(configFile.readAsStringSync());
-      final search = config is Map ? config['search'] : null;
-      final topK = search is Map ? search['top_k'] : null;
-      return topK is num ? topK.toInt() : null;
+      return jsonDecode(configFile.readAsStringSync());
     } on FormatException {
       return null;
     }
   }
+}
+
+/// A backend this build has no execution provider for: [initializeClient]'s
+/// refusal before any load, which core's fallback loop skips while backends
+/// are left. An [UnsupportedError], as the refusal of the request alone is.
+final class _BackendNotBuiltIn extends UnsupportedError {
+  _BackendNotBuiltIn(super.message);
 }

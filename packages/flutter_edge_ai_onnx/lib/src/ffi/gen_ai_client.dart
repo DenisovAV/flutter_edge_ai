@@ -47,6 +47,8 @@ import '../onnx_sampling.dart';
 import 'gen_ai_protocol.dart';
 import 'gen_ai_turns.dart';
 import 'gen_ai_worker.dart';
+import '../onnx_execution_providers.dart' show onnxDeclaredBackend;
+import 'load_probe_steps.dart';
 import 'ort_genai_bindings.g.dart';
 import 'ort_telemetry.dart';
 
@@ -137,7 +139,39 @@ abstract class GenAiClient {
   /// the model's whole KV-cache budget (same number as
   /// `InferenceModel.maxTokens`), NOT the per-turn output cap (that's
   /// [GenAiTurn.maxOutputTokens]).
+  ///
+  /// The model loads on the execution providers its `genai_config.json`
+  /// names: [loadWithProviders] with `providers: null`.
   Future<void> load(String modelDir, {int contextWindow = 1024});
+
+  /// [load] with the model's execution providers chosen: what `OnnxEngine`
+  /// calls for a `preferredBackend`.
+  ///
+  /// - `null` keeps the providers the model's `genai_config.json` names.
+  /// - An empty list clears them: ONNX Runtime's CPU provider.
+  /// - Anything else replaces them with exactly these, in order
+  ///   (`OgaConfigClearProviders` + `OgaConfigAppendProvider`), e.g.
+  ///   `['WebGPU']`. The WebGPU provider is built into the ONNX Runtime this
+  ///   package bundles for macOS arm64 and Android arm64 only; on any other
+  ///   host, and for a provider the build lacks, the load fails.
+  ///
+  /// A load that ORT-GenAI refuses — the provider missing, a model the
+  /// provider cannot run (on WebGPU, for example, a GroupQueryAttention with
+  /// a sliding-window cache) — throws a [StateError] with ORT-GenAI's own
+  /// message. A client loads at most once: a second call, or one after a
+  /// failed load, throws [StateError].
+  Future<void> loadWithProviders(
+    String modelDir, {
+    int contextWindow = 1024,
+    required List<String>? providers,
+  });
+
+  /// The loaded model's device type as ORT-GenAI reports it
+  /// (`OgaModelGetDeviceType`, ORT-GenAI 0.20's names: `CPU`, `WebGPU`,
+  /// `DirectML`, `CUDA`, …), on every host. Null before a load, or when the
+  /// runtime could not say (a warning is printed then). Kept after
+  /// [shutdown].
+  String? get deviceType;
 
   /// Streams decoded text for [turn]. Only one `generate()` call may be
   /// in-flight at a time — concrete clients serialize with a mutex; a second
@@ -287,13 +321,42 @@ class GenAiFfiClient implements GenAiClient {
   @override
   GenAiGenerationStats? generationStatsOf(int? sessionId) => _stats[sessionId];
 
+  /// The device type the worker read from the loaded model.
+  String? _deviceType;
+
+  /// Completes when the worker of a failed [load] has exited, after freeing
+  /// what that load allocated; null unless a load failed that way.
+  Completer<void>? _failedLoadGone;
+
   @override
-  Future<void> load(String modelDir, {int contextWindow = 1024}) async {
+  String? get deviceType => _deviceType;
+
+  @override
+  Future<void> load(String modelDir, {int contextWindow = 1024}) =>
+      loadWithProviders(
+        modelDir,
+        contextWindow: contextWindow,
+        providers: null,
+      );
+
+  @override
+  Future<void> loadWithProviders(
+    String modelDir, {
+    int contextWindow = 1024,
+    required List<String>? providers,
+  }) async {
     if (_closed) {
       throw StateError('GenAiFfiClient is closed');
     }
     if (_loaded) {
       throw StateError('GenAiFfiClient is already loaded');
+    }
+    // A worker that reported its failed load is still freeing it, and
+    // shutdown() waits for that one: a client loads at most once after it.
+    if (_failedLoadGone != null) {
+      throw StateError(
+        'GenAiFfiClient failed to load once; create a new one to load again',
+      );
     }
 
     final fromWorker = ReceivePort();
@@ -313,6 +376,21 @@ class GenAiFfiClient implements GenAiClient {
         loadFailureReported = true;
         if (!readyCompleter.isCompleted) {
           readyCompleter.completeError(StateError(msg));
+        }
+      } else if (msg is LoadRefused) {
+        // Not a device's failure: the engine's fallback does not retry it.
+        loadFailureReported = true;
+        if (!readyCompleter.isCompleted) {
+          readyCompleter.completeError(
+            msg.windowTooSmall
+                ? ArgumentError.value(
+                    contextWindow,
+                    'contextWindow',
+                    '${msg.message} (OnnxEngine passes RuntimeConfig.maxTokens '
+                        'here)',
+                  )
+                : UnsupportedError(msg.message),
+          );
         }
       } else if (msg is List) {
         uncaughtDuringLoad = _describeUncaught(msg);
@@ -348,6 +426,7 @@ class GenAiFfiClient implements GenAiClient {
           replyTo: fromWorker.sendPort,
           modelDir: modelDir,
           contextWindow: contextWindow,
+          providers: providers,
           libsDir: (envLibsDir != null && envLibsDir.isNotEmpty)
               ? envLibsDir
               : null,
@@ -366,7 +445,35 @@ class GenAiFfiClient implements GenAiClient {
       // listening — not waiting — until it exits, and report a close that
       // fails. Otherwise it is already gone (onExit), or was never started.
       if (loadFailureReported) {
-        sub.onData((msg) => _afterFailedLoad(msg, modelDir, sub, fromWorker));
+        final gone = _failedLoadGone = Completer<void>();
+        // Read only by shutdown(); unhandled when nobody calls it, which the
+        // printed warning already covers.
+        gone.future.ignore();
+        // Whether the worker could not free what the load allocated: its
+        // close failed, or it died while freeing. shutdown() then throws, so
+        // nothing loads next beside a model that may still be resident.
+        String? notFreed;
+        sub.onData((msg) {
+          _afterFailedLoad(msg, modelDir, sub, fromWorker);
+          if (msg is LoadCleanup && msg.error != null) {
+            notFreed = 'its close failed: ${msg.error}';
+          } else if (msg is List) {
+            notFreed = 'the worker died while freeing it';
+          }
+          if (msg == null && !gone.isCompleted) {
+            final reason = notFreed;
+            if (reason == null) {
+              gone.complete();
+            } else {
+              gone.completeError(
+                StateError(
+                  'the failed load of the ONNX GenAI model $modelDir may '
+                  'still be resident: $reason',
+                ),
+              );
+            }
+          }
+        });
       } else {
         await sub.cancel();
         fromWorker.close();
@@ -378,6 +485,7 @@ class GenAiFfiClient implements GenAiClient {
 
     _fromWorker = fromWorker;
     _commandPort = ready.commandPort;
+    _deviceType = ready.deviceType;
     _modelDir = modelDir;
     _loaded = true;
     sub.onData(_dispatch);
@@ -818,7 +926,26 @@ class GenAiFfiClient implements GenAiClient {
     _closed = true;
     final commandPort = _commandPort;
     if (commandPort == null) {
-      // Never loaded (or load failed) — nothing native to tear down.
+      // Never loaded — nothing native to tear down. A load that failed after
+      // allocating is freed by its worker before it exits: wait for that, so
+      // whatever loads next (the next backend of a fallback) does not
+      // overlap its model. ORT-GenAI's process-wide WebGPU device and
+      // allocator are not freed with a model and stay for the process.
+      final failedLoadGone = _failedLoadGone;
+      if (failedLoadGone != null) {
+        final notice = Timer(
+          _slowCloseNotice,
+          () => _warn(
+            'freeing what the failed load of an ONNX GenAI model allocated '
+            'has taken ${_describeDuration(_slowCloseNotice)}; still waiting.',
+          ),
+        );
+        try {
+          await failedLoadGone.future;
+        } finally {
+          notice.cancel();
+        }
+      }
       return;
     }
     if (!_gone.isCompleted) {
@@ -1240,15 +1367,21 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     final configPathC = _init.modelDir.toNativeUtf8();
     final modelOut = pkg_ffi.calloc<ffi.Pointer<OgaModel>>();
     try {
-      _check(
-        oga.OgaCreateModel(configPathC.cast(), modelOut),
-        'OgaCreateModel',
-      );
+      final providers = _init.providers;
+      if (providers == null) {
+        _check(
+          oga.OgaCreateModel(configPathC.cast(), modelOut),
+          'OgaCreateModel',
+        );
+      } else {
+        _createModelOn(oga, configPathC, providers, modelOut);
+      }
       _model = modelOut.value;
     } finally {
       pkg_ffi.calloc.free(configPathC);
       pkg_ffi.calloc.free(modelOut);
     }
+    _deviceType = _readDeviceType(oga, _loadedModel);
 
     _turns = SessionTurns(
       contextWindow: _init.contextWindow,
@@ -1265,6 +1398,197 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       _tokenizer = tokenizerOut.value;
     } finally {
       pkg_ffi.calloc.free(tokenizerOut);
+    }
+  }
+
+  String? _deviceType;
+
+  @override
+  String? get deviceType => _deviceType;
+
+  @override
+  Future<void> checkPrompt() async {
+    final oga = _bindings;
+    oga.OgaDestroySequences(
+      _encodeProbe(oga, _renderProbe(oga, _probeMessage(oga))),
+    );
+  }
+
+  @override
+  bool get declaresAccelerator {
+    final Object? config;
+    try {
+      config = jsonDecode(
+        File('${_init.modelDir}/genai_config.json').readAsStringSync(),
+      );
+    } on FormatException {
+      return false;
+    }
+    final declared = onnxDeclaredBackend(config);
+    return declared != null && declared != PreferredBackend.cpu;
+  }
+
+  /// A prompt of at least loadProbeMinPromptTokens tokens, rendered through
+  /// the model's own chat template as a turn is, so the prefill shaders a
+  /// first turn compiles are compiled at load (see loadProbeMessage). Capped
+  /// as a turn is (`promptFits`: one slot left for the reply): no turn is
+  /// longer. A prompt that leaves no room for the decode step ends the probe
+  /// at its first token (IsDone), which runLoadProbeSteps says.
+  String _probeMessage(OrtGenAiBindings oga) => loadProbeMessage((candidate) {
+    final counted = _encodeProbe(oga, _renderProbe(oga, candidate));
+    try {
+      return oga.OgaSequencesGetSequenceCount(counted, 0);
+    } finally {
+      oga.OgaDestroySequences(counted);
+    }
+  }, maxPromptTokens: _init.contextWindow - 1);
+
+  @override
+  Future<void> probe() async {
+    final oga = _bindings;
+    final model = _loadedModel;
+    final prompt = _encodeProbe(oga, _renderProbe(oga, _probeMessage(oga)));
+    ffi.Pointer<OgaGenerator>? generator;
+    try {
+      final gen = generator = _createGenerator(oga, model, const {}, null);
+      runLoadProbeSteps(
+        appendPrompt: () => _check(
+          oga.OgaGenerator_AppendTokenSequences(gen, prompt),
+          'OgaGenerator_AppendTokenSequences (probe on $_deviceType)',
+        ),
+        nextToken: () => _check(
+          oga.OgaGenerator_GenerateNextToken(gen),
+          'OgaGenerator_GenerateNextToken (probe on $_deviceType)',
+        ),
+        isDone: () => oga.OgaGenerator_IsDone(gen),
+        onDoneBeforeDecode: () => GenAiFfiClient._warn(
+          "the load probe's first token ended the reply, so no decode step "
+          'ran on ${_deviceType ?? 'its device'} before the first turn.',
+        ),
+      );
+    } finally {
+      oga.OgaDestroySequences(prompt);
+      if (generator != null) oga.OgaDestroyGenerator(generator);
+    }
+  }
+
+  /// [message] as one user turn through the model's own chat template, with
+  /// the generation prompt, as a turn renders it.
+  String _renderProbe(OrtGenAiBindings oga, String message) {
+    final messagesC = jsonEncode([
+      {'role': 'user', 'content': message},
+    ]).toNativeUtf8();
+    final templatedOut = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
+    try {
+      _check(
+        oga.OgaTokenizerApplyChatTemplate(
+          _loadedTokenizer,
+          ffi.nullptr,
+          messagesC.cast(),
+          ffi.nullptr,
+          true,
+          templatedOut,
+        ),
+        'OgaTokenizerApplyChatTemplate (probe)',
+      );
+      return templatedOut.value.cast<pkg_ffi.Utf8>().toDartString();
+    } finally {
+      pkg_ffi.calloc.free(messagesC);
+      if (templatedOut.value != ffi.nullptr) {
+        oga.OgaDestroyString(templatedOut.value);
+      }
+      pkg_ffi.calloc.free(templatedOut);
+    }
+  }
+
+  /// [text] encoded into new sequences, which the caller destroys.
+  ffi.Pointer<OgaSequences> _encodeProbe(OrtGenAiBindings oga, String text) {
+    final sequencesOut = pkg_ffi.calloc<ffi.Pointer<OgaSequences>>();
+    final textC = text.toNativeUtf8();
+    ffi.Pointer<OgaSequences>? sequences;
+    try {
+      _check(oga.OgaCreateSequences(sequencesOut), 'OgaCreateSequences');
+      sequences = sequencesOut.value;
+      _check(
+        oga.OgaTokenizerEncode(_loadedTokenizer, textC.cast(), sequences),
+        'OgaTokenizerEncode (probe)',
+      );
+      return sequences;
+    } on Object {
+      if (sequences != null) oga.OgaDestroySequences(sequences);
+      rethrow;
+    } finally {
+      pkg_ffi.calloc.free(textC);
+      pkg_ffi.calloc.free(sequencesOut);
+    }
+  }
+
+  /// Creates the model with exactly [providers] as its execution providers,
+  /// in order — none = ONNX Runtime's CPU provider — in place of the ones
+  /// its `genai_config.json` names.
+  void _createModelOn(
+    OrtGenAiBindings oga,
+    ffi.Pointer<pkg_ffi.Utf8> configPathC,
+    List<String> providers,
+    ffi.Pointer<ffi.Pointer<OgaModel>> modelOut,
+  ) {
+    final configOut = pkg_ffi.calloc<ffi.Pointer<OgaConfig>>();
+    ffi.Pointer<OgaConfig>? config;
+    try {
+      _check(
+        oga.OgaCreateConfig(configPathC.cast(), configOut),
+        'OgaCreateConfig',
+      );
+      config = configOut.value;
+      _check(oga.OgaConfigClearProviders(config), 'OgaConfigClearProviders');
+      for (final provider in providers) {
+        final providerC = provider.toNativeUtf8();
+        try {
+          _check(
+            oga.OgaConfigAppendProvider(config, providerC.cast()),
+            'OgaConfigAppendProvider($provider)',
+          );
+        } finally {
+          pkg_ffi.calloc.free(providerC);
+        }
+      }
+      _check(
+        oga.OgaCreateModelFromConfig(config, modelOut),
+        'OgaCreateModelFromConfig'
+        '(${providers.isEmpty ? "CPU" : providers.join(", ")})',
+      );
+    } finally {
+      if (config != null) oga.OgaDestroyConfig(config);
+      pkg_ffi.calloc.free(configOut);
+    }
+  }
+
+  /// [model]'s device type (`OgaModelGetDeviceType`); null, printed, when
+  /// the runtime cannot say — `activeBackend` is then null, never a guess.
+  String? _readDeviceType(OrtGenAiBindings oga, ffi.Pointer<OgaModel> model) {
+    final out = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
+    try {
+      _check(oga.OgaModelGetDeviceType(model, out), 'OgaModelGetDeviceType');
+      final value = out.value;
+      if (value == ffi.nullptr) return null;
+      try {
+        return value.cast<pkg_ffi.Utf8>().toDartString();
+      } finally {
+        oga.OgaDestroyString(value);
+      }
+    } on Object catch (e) {
+      // A library without the export throws from the symbol lookup. Printed,
+      // not logged: release builds would otherwise show a null activeBackend
+      // with no reason.
+      // ignore: avoid_print
+      print(
+        '[flutter_edge_ai] WARNING: ONNX ORT-GenAI could not report the '
+        'model\'s device type: InferenceModel.activeBackend is null, and a '
+        'load that asked for a backend without fallback is refused: $e',
+      );
+      return null;
+    } finally {
+      pkg_ffi.calloc.free(out);
     }
   }
 

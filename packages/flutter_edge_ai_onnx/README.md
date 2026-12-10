@@ -205,11 +205,134 @@ A model ORT-GenAI cannot rewind (phi3v, whisper, LFM2, decoder pipelines) gets
 its context rebuilt from the session's own conversation text instead, at the
 cost of a full prefill, with one printed warning per model.
 
-Natively `activeBackend` is `null`: ORT-GenAI picks the execution provider from the
-model's `genai_config.json`, whose execution-provider section the plugin does
-not read, so there is no honest answer to report. On web it is `null` until the
-first `openSession` loads the Transformers.js pipeline, then `gpu` (WebGPU)
-or `cpu` (WASM).
+### Backends: CPU and WebGPU
+
+`preferredBackend` picks the model's ONNX Runtime execution provider, in
+LiteRT-LM's order: the requested backend first, then gpu, then cpu. With
+none requested, the first is what the model's `genai_config.json` declares
+(its decoder's first execution provider: `webgpu`, `cuda` or `dml` → gpu,
+`qnn` → npu, `cpu` → cpu), and a CPU export, which declares none, is tried on
+the GPU first, as a generic `.litertlm` is. Every attempt sets its own
+providers; the config's are never one. With no backend requested, a backend
+this host cannot run (npu anywhere, gpu on Android, Linux, Windows and iOS) is left
+out without a notice, as LiteRT-LM says "requested, but …" only for an
+explicit request: there an unset load runs on the CPU, also with
+`backendFallback: false`. An explicit `gpu` there keeps its warning and falls
+back to the CPU, or is refused with `backendFallback: false`. A config
+that declares `cpu` gives cpu, then gpu (LiteRT-LM's `cpu` is the CPU alone;
+the model builder's configs declare no `cpu`).
+
+On macOS an unset load of a CPU export therefore tries WebGPU first. That is
+not always faster: Qwen2.5-0.5B int4's CPU export decoded at 286–348 tok/s on
+WebGPU against 392 on the CPU (M5 Pro). A CPU export WebGPU refuses at create
+(gemma-3-270m: GroupQueryAttention with a sliding window) pays a failed
+WebGPU load and prints one `[flutter_edge_ai] WARNING` line on every unset
+load; pass `PreferredBackend.cpu` for such a model.
+
+What no backend can fix is refused at load, not fallen back from: a
+`maxTokens` above `genai_config.json`'s `model.context_length` is an
+`ArgumentError` before any load (ORT-GenAI refuses that window at every
+turn), a `maxTokens` too small for even a one-word turn is an
+`ArgumentError` too, and a model no turn could run on (no chat template) is
+an `UnsupportedError` — Errors, not `BackendInitException` — both found at
+the first attempt by rendering and encoding the probe prompt, which every
+load does without running the model.
+
+| `preferredBackend` | macOS arm64 | Android arm64, Linux, Windows, iOS |
+|---|---|---|
+| unset | the backend the model's `genai_config.json` declares, then WebGPU, then CPU; a CPU export: WebGPU, then CPU | CPU, no warning |
+| `cpu` | CPU | CPU |
+| `gpu` | WebGPU (Metal), then CPU | CPU, with a warning |
+| `npu` | WebGPU, then CPU, with a warning | CPU, with a warning |
+
+WebGPU is built into the ONNX Runtime this package bundles for macOS arm64 and
+Android arm64 (Dawn over Metal and over Vulkan), and is used on macOS only.
+**On Android it is off** until a GPU is measured stable and faster than the
+CPU (`onnxWebGpuMeasuredAndroid`, keyed by GPU family, empty): on Google's
+Developer Device Platform (2026-12-09, ONNX Runtime 1.32.0, Qwen2.5-0.5B-Instruct
+int4) a Galaxy S24 (Adreno 750, driver 0744.18, Android 14) loaded the model on
+WebGPU and then, at the first 36-token turn, crashed in the driver's shader
+compiler (`libllvm-qgl.so`, a SIGSEGV on a Dawn pipeline-compile thread that
+kills the app and that no Dart code can catch) on ONNX Runtime's
+Qualcomm-only shaders; a Pixel 8a (Mali-G715) ran it but decoded at
+23–26 tok/s against 74–98 on its CPU. So on Android an explicit `gpu` says why
+and runs on the CPU, `backendFallback: false` refuses it, and an unset load
+runs on the CPU with no notice. The Linux and Windows builds
+have no GPU execution provider. The iOS build has CoreML and XNNPACK, which
+this package does not use: CoreML runs none of the contrib operators an
+ORT-GenAI model is made of, and ORT-GenAI reports no device for it. No build
+has an NPU provider. A load on a backend that fails (or
+has no provider here) is tried on the next, through core's
+`initializeWithBackendFallback`: each skipped backend and each failed
+attempt is said in a `[flutter_edge_ai] WARNING: [OnnxEngine] …` line, also
+in release builds (a failed attempt with `backendFallback: false` too, before
+the exception). A backend with no provider here is skipped, not a failed
+attempt, as LiteRT-LM skips an accelerator it does not have; requested
+alone (`backendFallback: false`) it is the load's one failed attempt.
+Every GPU load (WebGPU) first runs the model on a probe: a user message rendered through
+the model's own chat template, as a turn is, and grown to at least 32 tokens
+(or as many as a smaller context window holds: no turn there is longer)
+(ONNX Runtime's WebGPU provider compiles each shader at its first dispatch,
+and the prompt length picks the shader: a tiled MatMulNBits from 4 tokens,
+the dense flash-attention prefill from 32), prefilled, then one decode step
+over the KV cache it wrote (skipped, with a warning, when the first token
+already ends the reply) — so a model a provider creates
+but cannot run at all (on WebGPU, an operator the GPU lacks, such as
+GatherBlockQuantized without shader-f16) fails at load and falls back,
+instead of failing every turn. A CPU load of a CPU export runs no probe (it
+exists for GPU drivers and shaders), the CPU fallback after a failed GPU
+attempt included; a CPU load of a model whose config declares an
+accelerator (a WebGPU export on the CPU) is probed, as the CPU may lack a
+kernel it uses (gemma-3-270m's WebGPU export loads on the CPU, then fails at
+its first prefill: "GroupQueryAttention (CPU): q_norm_weight / k_norm_weight
+inputs are not supported", now at load). A WebGPU
+load's time includes that prefill and one decode step: on an M5 Pro about
+0.5–1.2 s for Qwen2.5-0.5B int4, measured on a busy machine (2026-12-09).
+Prompts of 128 tokens or more select one more MatMulNBits kernel on Qualcomm
+GPUs, which the probe does not reach. A device that runs the model but computes wrong values is not
+caught. A failed attempt's model is freed
+before the next loads, and a release that fails ends the fallback. When every backend fails, or with
+`OnnxEngine(backendFallback: false)` after its one attempt, the load throws
+core's `BackendInitException` (from `flutter_edge_ai.dart`) with ORT-GenAI's
+own reason; a backend with no provider here is in it only when it was the
+request alone, refused without loading anything. A Dart error that is no backend's failure is
+released and rethrown as it is.
+
+`activeBackend` is the device ORT-GenAI reports for the loaded model
+(`OgaModelGetDeviceType`): `gpu` for WebGPU, `cpu` for the CPU, `null` when
+the runtime cannot say (with a warning). With `backendFallback: false` a
+load whose device ORT-GenAI reports as another or cannot name is refused.
+It is never the request echoed back. The client the engine drives, `GenAiClient` (exported natively; `GenAiFfiClient` is the bundled one), selects providers with `loadWithProviders(dir, providers: …)` (null: the config's, empty: CPU, else exactly these) and reports `deviceType`; a client of your own implements both. `gpu` means the WebGPU provider runs the
+model; ONNX Runtime may still place operators WebGPU lacks on the CPU.
+Clearing or replacing providers applies to the decoder's session: a
+multimodal or pipeline model whose other sessions name their own providers
+keeps those. A failed attempt's model is freed before the next attempt loads.
+On the web `backendFallback` applies to a requested backend: see below.
+
+`activationDataType` has no effect on ONNX models, natively or on the web: a
+model runs in the precision it was exported in. Setting it prints one
+`[flutter_edge_ai] WARNING` line, the first time a model is created with it.
+
+Whether a model runs on WebGPU depends on the model. On an M5 Pro (macOS,
+WebGPU over Metal): Qwen2.5-0.5B-Instruct int4 runs on WebGPU both as a
+`-e webgpu` and as a `-e cpu` export of ORT-GenAI's model builder; a
+gemma-3-270m-it int4 `-e cpu` export does not load there (its
+GroupQueryAttention uses a sliding-window cache the WebGPU kernel does not
+implement) and falls back to the CPU. A small model is not necessarily faster
+on the GPU: that Qwen 0.5B decoded at 363–381 tok/s on the CPU and 296–348
+on WebGPU. On Android WebGPU is off (above).
+
+On web `activeBackend` is `null` until the first `openSession` loads the
+Transformers.js pipeline, then `gpu` (WebGPU) or `cpu` (WASM). The native
+rule holds there — `gpu` is WebGPU, `cpu` WebAssembly, `npu` is skipped (a
+browser has none), and no backend is gpu (the web reads no
+`genai_config.json`); with the fallback npu → gpu → cpu, each move printed,
+and with `backendFallback: false` one attempt whose failure is a
+`BackendInitException`, thrown by the first call that loads the pipeline
+(`openSession`, `openChat` or `createSession`). The web arm runs no load probe, as the LiteRT-LM web engine runs
+none: Transformers.js loads the model without generating, so a model that
+loads on WebGPU but cannot run there fails at its first turn, every turn,
+and does not fall back to WASM. Pin `PreferredBackend.cpu` for such a model.
 
 ### Model layout: a directory, not a file
 
@@ -242,14 +365,30 @@ final install = await FlutterEdgeAi.installModel(
 ).fromHuggingFace('microsoft/Phi-3.5-mini-instruct-onnx').install();
 ```
 
-A repo that ships several EP variants (`cpu_and_mobile/…`, `cuda/…`) resolves
-to a **CPU/mobile** folder automatically — the bundled ORT-GenAI runtime is
-CPU-only, so a CPU/mobile folder is preferred over any GPU export. (A repo that
-ships *only* GPU variants still falls back to its GPU folder — flagged in
-`install.notes`, which records the chosen folder either way.) Pin a specific folder with
-`OnnxHuggingFaceResolver(variant: 'cpu_and_mobile/cpu-int4-…')` passed to
-`initialize(huggingFaceResolvers: [...])`; a pinned GPU variant is installed but
-flagged in `notes` as one the CPU-only runtime may fail to load.
+A repo that ships several EP variants (`cpu_and_mobile/…`, `cuda/…`,
+`webgpu/…`) resolves to a **CPU/mobile** folder. To install its GPU export,
+pass the backend (core 2.9.0):
+
+```dart
+final install = await FlutterEdgeAi.installModel(
+  modelType: ModelType.general,
+  fileType: ModelFileType.onnx,
+).fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu).install();
+```
+
+On macOS the resolver then picks a `*webgpu*` folder, else a
+generic `gpu/…` one, else the CPU one. `install.runtime?.preferredBackend` is
+the backend the installed folder is built for (gpu, cpu, or null for a
+foreign provider's export or an unlabeled folder, whose config decides). When the hint cannot be honoured (a host with no
+GPU provider, a repo with no GPU folder, `npu`) the CPU/mobile folder is
+installed and `install.notes` says why; on Android, where WebGPU is off, a
+`gpu` hint installs the CPU/mobile folder with that note. An explicit
+`OnnxHuggingFaceResolver(variant: …)` still pins a folder and wins over the
+hint. A folder built for a provider no build of this package uses
+(CUDA, DirectML, TensorRT, CoreML, QNN, OpenVINO) is never picked over
+another, and when it is all a repo has it is flagged in `install.notes`, which
+records the chosen folder either way; so is a GPU folder on a platform with no
+GPU provider.
 
 **From a local directory.** If you ship the bundle yourself (an asset, or a
 directory you pre-populate), point `fromFile` at its `genai_config.json`:
@@ -306,8 +445,9 @@ downloads model bytes — and Transformers.js fetches and caches the repo
 itself the first time you run inference. Each call runs a stateless
 `pipeline()` and resends the full chat history (Transformers.js has no
 persistent session), formatted with the model's own `chat_template`.
-`PreferredBackend.cpu` pins WASM; anything else tries WebGPU first and falls
-back to WASM. Same constraints as native — text-only, no vision, no audio, no
+`PreferredBackend.cpu` is WASM and `gpu` WebGPU, with the order, fallback
+and `backendFallback` of the native arm; unset is gpu: WebGPU first, then
+WASM. Same constraints as native — text-only, no vision, no audio, no
 LoRA. `openSession` / `openChat` sessions each keep their own history on the
 one pipeline, and their turns run one at a time. An open session holds no KV
 cache, only its history, so `maxConcurrentSessions` is unlimited unless you
@@ -346,8 +486,8 @@ on native for tests and device gates that drive it directly; apps get it
 through `FlutterEdgeAi.getActiveEmbedder()`.
 
 On native the embedder reports `activeBackend == cpu`: no execution provider is
-appended, so plain ORT runs on CPU and `preferredBackend` is not applied. On web
-it is `null`.
+appended, so plain ORT runs on CPU and `preferredBackend` is not applied (the
+GPU path above is the inference arm's only). On web it is `null`.
 
 For host tests / local dev, `FLUTTER_GEMMA_ORT_LIBRARY` overrides the
 resolved ORT library path directly (mirrors the inference arm's

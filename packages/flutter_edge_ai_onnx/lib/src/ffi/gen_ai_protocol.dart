@@ -25,6 +25,7 @@ class WorkerInit {
     required this.replyTo,
     required this.modelDir,
     required this.contextWindow,
+    required this.providers,
     required this.libsDir,
     required this.logLevel,
   });
@@ -32,14 +33,37 @@ class WorkerInit {
   final SendPort replyTo;
   final String modelDir;
   final int contextWindow;
+
+  /// The model's execution providers: null keeps its `genai_config.json`'s,
+  /// empty clears them (CPU), else exactly these, in order.
+  final List<String>? providers;
   final String? libsDir;
   final EdgeAiLogLevel logLevel;
 }
 
+/// Worker → main: the model loaded, but no turn could run on it on any
+/// device (the probe prompt could not be rendered: no chat template, or a
+/// context window that holds no turn). The client fails the load with an
+/// [UnsupportedError] — an [ArgumentError] for the window — which the
+/// engine's backend fallback does not retry.
+class LoadRefused {
+  LoadRefused(this.message, {this.windowTooSmall = false});
+  final String message;
+
+  /// The caller's context window holds no turn: an [ArgumentError] on
+  /// `contextWindow` (OnnxEngine's `maxTokens`) rather than an
+  /// [UnsupportedError].
+  final bool windowTooSmall;
+}
+
 /// Worker → main: load succeeded, here is the command port.
 class Ready {
-  Ready(this.commandPort);
+  Ready(this.commandPort, {this.deviceType});
   final SendPort commandPort;
+
+  /// The loaded model's device type (`OgaModelGetDeviceType`), or null when
+  /// the runtime could not say.
+  final String? deviceType;
 }
 
 /// A main → worker request the worker queues and serves one at a time, in

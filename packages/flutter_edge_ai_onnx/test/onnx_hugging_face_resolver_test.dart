@@ -10,6 +10,8 @@ import 'package:flutter_edge_ai/engine.dart'
     show ModelFileType, PreferredBackend;
 import 'package:flutter_edge_ai_onnx/flutter_edge_ai_onnx.dart'
     show OnnxHuggingFaceResolver;
+import 'package:flutter_edge_ai_onnx/src/android_gpu_family.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A repo shipping a CPU variant (with external `.onnx_data`) and a CUDA
@@ -105,30 +107,306 @@ void main() {
     },
   );
 
+  test('native: a GPU request on Windows auto-picks the CPU variant (no GPU '
+      'execution provider is bundled there) and notes the CPU EP', () async {
+    final h = _resolver(_tree);
+    final r = await h.make.resolve(
+      'org/repo',
+      platform: 'windows',
+      preferredBackend: PreferredBackend.gpu,
+    );
+    // NOT the cuda folder, which no bundled runtime can load.
+    expect(r.directoryName, 'org__repo__cpu_and_mobile__cpu-int4');
+    expect(
+      r.notes.any((n) => n.toLowerCase().contains('cpu execution-provider')),
+      isTrue,
+      reason: 'a release-visible note that the CPU EP variant was installed',
+    );
+  });
+
+  /// A repo shaped like microsoft/Phi-3.5-mini-instruct-onnx plus a WebGPU
+  /// export: CPU, CUDA, DirectML, a generic GPU folder and a WebGPU folder.
+  final epTree = jsonEncode([
+    for (final folder in [
+      'cpu_and_mobile/cpu-int4',
+      'cuda/cuda-int4',
+      // A GPU export for a provider no build bundles; sorts before `gpu/`.
+      'directml/directml-gpu-int4',
+      'gpu/gpu-int4-awq-block-128',
+      'webgpu/webgpu-int4',
+    ]) ...[
+      {'type': 'file', 'path': '$folder/genai_config.json'},
+      {'type': 'file', 'path': '$folder/model.onnx'},
+      {'type': 'file', 'path': '$folder/tokenizer.json'},
+    ],
+  ]);
+
   test(
-    'native: a GPU request still auto-picks the CPU variant (GPU execution is '
-    'not bundled) and notes the CPU EP',
+    'native: once an Android GPU family is measured, a gpu install on '
+    'that family takes the WebGPU folder, as the engine then loads it',
     () async {
-      final h = _resolver(_tree);
-      final r = await h.make.resolve(
+      debugAndroidGpuFamily = 'mali';
+      debugOnnxWebGpuMeasuredAndroid = {'mali'};
+      addTearDown(() {
+        debugAndroidGpuFamily = null;
+        debugOnnxWebGpuMeasuredAndroid = null;
+      });
+      final r = await _resolver(epTree).make.resolve(
         'org/repo',
-        platform: 'windows',
+        platform: 'android',
         preferredBackend: PreferredBackend.gpu,
       );
-      // Auto pick is CPU-only in v1 — NOT the cuda folder, which the CPU runtime
-      // could not load.
-      expect(r.directoryName, 'org__repo__cpu_and_mobile__cpu-int4');
-      expect(
-        r.notes.any((n) => n.toLowerCase().contains('cpu execution-provider')),
-        isTrue,
-        reason: 'a release-visible note that the CPU EP variant was installed',
-      );
+      expect(r.directoryName, 'org__repo__webgpu__webgpu-int4');
     },
   );
 
+  test('native: gpu on Android installs the CPU folder: WebGPU is off there '
+      'until a GPU is measured', () async {
+    final r = await _resolver(epTree).make.resolve(
+      'org/repo',
+      platform: 'android',
+      preferredBackend: PreferredBackend.gpu,
+    );
+    expect(r.directoryName, 'org__repo__cpu_and_mobile__cpu-int4');
+    expect(r.runtime.preferredBackend, PreferredBackend.cpu);
+    expect(r.notes.join(' '), contains('WebGPU on Android is not enabled'));
+  });
+
+  for (final platform in ['macos']) {
+    test('native: gpu on $platform picks the WebGPU folder first', () async {
+      final r = await _resolver(epTree).make.resolve(
+        'org/repo',
+        platform: platform,
+        preferredBackend: PreferredBackend.gpu,
+      );
+      expect(r.directoryName, 'org__repo__webgpu__webgpu-int4');
+      expect(r.notes.join(' '), contains('WebGPU execution provider'));
+    });
+  }
+
+  test('native: gpu on macOS without a WebGPU folder takes the generic GPU '
+      'one, never CUDA or DirectML', () async {
+    final tree = jsonEncode([
+      for (final e in jsonDecode(epTree) as List)
+        if (!(e['path'] as String).startsWith('webgpu/')) e,
+    ]);
+    final r = await _resolver(tree).make.resolve(
+      'org/repo',
+      platform: 'macos',
+      preferredBackend: PreferredBackend.gpu,
+    );
+    expect(r.directoryName, 'org__repo__gpu__gpu-int4-awq-block-128');
+  });
+
+  test('native: gpu on macOS with only CPU and CUDA exports takes the CPU '
+      'one and says a GPU load will try it on WebGPU', () async {
+    final r = await _resolver(_tree).make.resolve(
+      'org/repo',
+      platform: 'macos',
+      preferredBackend: PreferredBackend.gpu,
+    );
+    expect(r.directoryName, 'org__repo__cpu_and_mobile__cpu-int4');
+    expect(r.notes.join(' '), contains('tries this export on WebGPU'));
+  });
+
+  test('native: provider labels are whole words — "input" is not an NPU '
+      'export', () async {
+    final r = await _resolver(
+      jsonEncode([
+        for (final folder in ['cpu-int4-input-fixed', 'cuda/cuda-int4']) ...[
+          {'type': 'file', 'path': '$folder/genai_config.json'},
+          {'type': 'file', 'path': '$folder/model.onnx'},
+        ],
+      ]),
+    ).make.resolve('org/repo', platform: 'linux');
+    expect(r.directoryName, 'org__repo__cpu-int4-input-fixed');
+    expect(r.notes.join(' '), isNot(contains('may fail to load')));
+  });
+
+  test('native: a provider label followed by a digit is still that '
+      'provider (cuda12)', () async {
+    final r = await _resolver(
+      jsonEncode([
+        {'type': 'file', 'path': 'cuda12-int4/genai_config.json'},
+        {'type': 'file', 'path': 'cuda12-int4/model.onnx'},
+      ]),
+    ).make.resolve('org/repo', platform: 'linux');
+    expect(r.notes.join(' '), contains('may fail to load'));
+  });
+
+  test('native: a hyphenated web-gpu folder is the WebGPU one, ahead of '
+      'gpu/', () async {
+    final r =
+        await _resolver(
+          jsonEncode([
+            for (final folder in ['gpu/gpu-int4', 'web-gpu/int4']) ...[
+              {'type': 'file', 'path': '$folder/genai_config.json'},
+              {'type': 'file', 'path': '$folder/model.onnx'},
+            ],
+          ]),
+        ).make.resolve(
+          'org/repo',
+          platform: 'macos',
+          preferredBackend: PreferredBackend.gpu,
+        );
+    expect(r.directoryName, 'org__repo__web-gpu__int4');
+  });
+
+  test('native: a GPU folder on a platform without a GPU provider is '
+      'flagged, not promised WebGPU', () async {
+    final r = await _resolver(
+      jsonEncode([
+        {'type': 'file', 'path': 'webgpu/genai_config.json'},
+        {'type': 'file', 'path': 'webgpu/model.onnx'},
+      ]),
+    ).make.resolve('org/repo', platform: 'linux');
+    expect(r.notes.join(' '), contains('may fail to load'));
+    expect(r.notes.join(' '), isNot(contains('to run it on the WebGPU')));
+  });
+
+  for (final backend in [null, PreferredBackend.cpu, PreferredBackend.npu]) {
+    test('native: ${backend?.name ?? "unset"} on macOS picks the CPU '
+        'folder', () async {
+      final r = await _resolver(
+        epTree,
+      ).make.resolve('org/repo', platform: 'macos', preferredBackend: backend);
+      expect(r.directoryName, 'org__repo__cpu_and_mobile__cpu-int4');
+    });
+  }
+
+  test('native: gpu on iOS and Linux picks the CPU folder: no GPU provider '
+      'is bundled there', () async {
+    for (final platform in ['ios', 'linux']) {
+      final r = await _resolver(epTree).make.resolve(
+        'org/repo',
+        platform: platform,
+        preferredBackend: PreferredBackend.gpu,
+      );
+      expect(
+        r.directoryName,
+        'org__repo__cpu_and_mobile__cpu-int4',
+        reason: platform,
+      );
+    }
+  });
+
+  group('the backend hint (fromHuggingFace preferredBackend)', () {
+    test(
+      'gpu on macOS: the WebGPU folder, reported as gpu, no hint note',
+      () async {
+        final r = await _resolver(epTree).make.resolve(
+          'org/repo',
+          platform: 'macos',
+          preferredBackend: PreferredBackend.gpu,
+        );
+        expect(r.directoryName, 'org__repo__webgpu__webgpu-int4');
+        expect(r.runtime.preferredBackend, PreferredBackend.gpu);
+        expect(r.notes.join(' '), isNot(contains('was asked')));
+      },
+    );
+
+    test('no hint: the CPU folder, reported as cpu', () async {
+      final r = await _resolver(
+        epTree,
+      ).make.resolve('org/repo', platform: 'macos');
+      expect(r.runtime.preferredBackend, PreferredBackend.cpu);
+      expect(r.notes.join(' '), isNot(contains('was asked')));
+    });
+
+    test('gpu on Linux cannot be honoured: the CPU folder, reported as cpu, '
+        'and a note says why', () async {
+      final r = await _resolver(epTree).make.resolve(
+        'org/repo',
+        platform: 'linux',
+        preferredBackend: PreferredBackend.gpu,
+      );
+      expect(r.directoryName, 'org__repo__cpu_and_mobile__cpu-int4');
+      expect(r.runtime.preferredBackend, PreferredBackend.cpu);
+      expect(
+        r.notes.join(' '),
+        allOf(contains('preferredBackend gpu was asked'), contains('linux')),
+      );
+    });
+
+    test('gpu on macOS with no GPU folder: the CPU folder, reported as cpu, '
+        'and a note says the repo has none', () async {
+      final r = await _resolver(_tree).make.resolve(
+        'org/repo',
+        platform: 'macos',
+        preferredBackend: PreferredBackend.gpu,
+      );
+      expect(r.runtime.preferredBackend, PreferredBackend.cpu);
+      expect(
+        r.notes.join(' '),
+        allOf(
+          contains('preferredBackend gpu was asked'),
+          contains('no WebGPU or generic GPU variant'),
+        ),
+      );
+    });
+
+    test('npu: no NPU provider, so the CPU folder with a note', () async {
+      final r = await _resolver(epTree).make.resolve(
+        'org/repo',
+        platform: 'android',
+        preferredBackend: PreferredBackend.npu,
+      );
+      expect(r.runtime.preferredBackend, PreferredBackend.cpu);
+      expect(r.notes.join(' '), contains('preferredBackend npu was asked'));
+    });
+
+    test(
+      'an unlabeled folder reports no backend: its config decides',
+      () async {
+        final r = await _resolver(
+          jsonEncode([
+            {'type': 'file', 'path': 'genai_config.json'},
+            {'type': 'file', 'path': 'model.onnx'},
+          ]),
+        ).make.resolve('org/repo', platform: 'macos');
+        expect(r.runtime.preferredBackend, isNull);
+        expect(r.notes.join(' '), isNot(contains('CPU execution-provider')));
+        expect(r.notes.join(' '), contains('genai_config.json decides'));
+      },
+    );
+
+    test('web carries a cpu or gpu hint for the Transformers.js arm', () async {
+      for (final backend in [PreferredBackend.cpu, PreferredBackend.gpu]) {
+        final r = await _resolver(
+          '[]',
+        ).make.resolve('org/repo', platform: 'web', preferredBackend: backend);
+        expect(r.runtime.preferredBackend, backend, reason: backend.name);
+      }
+      final none = await _resolver(
+        '[]',
+      ).make.resolve('org/repo', platform: 'web');
+      expect(none.runtime.preferredBackend, isNull);
+    });
+
+    test('web says an npu hint cannot be honoured', () async {
+      final r = await _resolver('[]').make.resolve(
+        'org/repo',
+        platform: 'web',
+        preferredBackend: PreferredBackend.npu,
+      );
+      expect(r.runtime.preferredBackend, isNull);
+      expect(r.notes.join(' '), contains('preferredBackend npu was asked'));
+    });
+
+    test('a folder for a provider no build uses reports no backend', () async {
+      final r = await _resolver(
+        jsonEncode([
+          {'type': 'file', 'path': 'cuda/cuda-int4/genai_config.json'},
+          {'type': 'file', 'path': 'cuda/cuda-int4/model.onnx'},
+        ]),
+      ).make.resolve('org/repo', platform: 'macos');
+      expect(r.runtime.preferredBackend, isNull);
+    });
+  });
+
   test(
     'native: a GPU-only repo (no CPU folder) picks the GPU variant and WARNS '
-    'the CPU-only runtime may not load it — not a false "CPU variant" note',
+    'a runtime without that provider may not load it — not a false "CPU variant" note',
     () async {
       final h = _resolver(
         jsonEncode([
@@ -152,7 +430,7 @@ void main() {
   );
 
   test(
-    'native: pinning a GPU variant WARNS the CPU-only runtime may not load it',
+    'native: pinning a GPU variant WARNS a runtime without that provider may not load it',
     () async {
       final h = _resolver(_tree, variant: 'cuda/cuda-int4');
       final r = await h.make.resolve('org/repo', platform: 'macos');

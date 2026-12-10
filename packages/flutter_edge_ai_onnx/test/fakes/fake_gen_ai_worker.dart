@@ -32,6 +32,15 @@
 //   call in a Linux VM with another process writing (measured), the worker
 //   blocked and deaf to the client meanwhile. Gates use `<log>.release`.
 // - `failLoad`: `load` throws after it "allocated" something.
+// - `deviceType`: what the loaded model reports as its device (default
+//   `CPU`; null = the runtime cannot say; always `CPU` for an empty provider
+//   list). A load asked for providers logs `providers <json list>` after
+//   `load`.
+// - `failProbe`: the one-token probe the worker runs after every load throws
+//   on a device other than the CPU, as a model a GPU loads but cannot run.
+// - `failProbeEverywhere`: the probe throws on every device, as a model that
+//   cannot run at all.
+// - `logProbe`: logs `probe` (also logged with either failure key).
 // - `gateLoad`: `load` blocks on the gate.
 // - `gateClose`: `close` blocks on the gate before it logs.
 // - `throwOnClose`: `close` throws.
@@ -94,9 +103,10 @@ import 'package:flutter_edge_ai/engine.dart' show TurnEnd;
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_protocol.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_worker.dart';
+import 'package:flutter_edge_ai_onnx/src/ffi/load_probe_steps.dart';
 
 Future<void> fakeGenAiWorkerEntry(WorkerInit init) =>
-    serveGenAiWorker(init, _ScriptedEngine(init.modelDir));
+    serveGenAiWorker(init, _ScriptedEngine(init.modelDir, init.providers));
 
 /// Reads [json] as a JSON object, or null when it is not one.
 Map<String, dynamic>? _objectOrNull(String json) {
@@ -116,7 +126,66 @@ class _UnprintableError {
 }
 
 class _ScriptedEngine implements GenAiWorkerEngine {
-  _ScriptedEngine(String modelDir) : _config = _configOf(modelDir);
+  _ScriptedEngine(String modelDir, this._providers)
+    : _config = _configOf(modelDir);
+
+  /// The execution providers the client asked for ([WorkerInit.providers]).
+  final List<String>? _providers;
+
+  /// `deviceType` in the engine configuration (`CPU` when it sets none);
+  /// a load asked for no providers at all (an empty list) is on the CPU.
+  @override
+  String? get deviceType {
+    if (_providers case final p? when p.isEmpty) return 'CPU';
+    return _config.containsKey('deviceType')
+        ? _config['deviceType'] as String?
+        : 'CPU';
+  }
+
+  /// Whether a test asks about the probe (or its prompt): only then are
+  /// `render` and `probe` logged, so the many logs that do not stay as they
+  /// were.
+  bool get _logsProbe =>
+      _config['logProbe'] == true ||
+      _config['failProbe'] == true ||
+      _config['failProbeEverywhere'] == true ||
+      _config['failRenderEverywhere'] == true ||
+      _config['declaresAccelerator'] == true;
+
+  @override
+  Future<void> checkPrompt() async {
+    if (_logsProbe) _log('render');
+    // `failRenderEverywhere`: the tokenizer has no chat template (any device).
+    if (_config['failRenderEverywhere'] == true) {
+      throw StateError('Empty chat template.');
+    }
+    // `failWindowEverywhere`: the context window holds no one-word turn.
+    if (_config['failWindowEverywhere'] == true) {
+      throw ProbeWindowTooSmall(
+        'the context window cannot hold even a one-word turn',
+      );
+    }
+  }
+
+  @override
+  bool get declaresAccelerator => _config['declaresAccelerator'] == true;
+
+  @override
+  Future<void> probe() async {
+    // Logged only when a test asks about the probe, so the many logs that
+    // predate it keep their lines.
+    if (_logsProbe) {
+      _log('probe');
+    }
+    // `failProbe`: the accelerator cannot run it (the CPU can);
+    // `failProbeEverywhere`: the model cannot run on any device.
+    if (_config['failProbe'] == true && deviceType != 'CPU') {
+      throw StateError('fake probe: GatherBlockQuantized requires f16');
+    }
+    if (_config['failProbeEverywhere'] == true) {
+      throw StateError('fake probe: the model refuses a text prefill');
+    }
+  }
 
   static Map<String, dynamic> _configOf(String modelDir) {
     final file = File('$modelDir/fake_config.json');
@@ -154,6 +223,9 @@ class _ScriptedEngine implements GenAiWorkerEngine {
   @override
   Future<void> load() async {
     _log('load');
+    if (_providers case final providers?) {
+      _log('providers ${jsonEncode(providers)}');
+    }
     if (_config['failLoad'] == true) {
       throw StateError('fake GenAI engine refused to load');
     }

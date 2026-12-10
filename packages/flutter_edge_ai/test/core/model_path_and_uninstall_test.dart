@@ -1193,8 +1193,9 @@ void main() {
         await expectStorageInvariants();
       });
 
-      test('the active built-in model an earlier release installed (no '
-          'installation) is uninstalled by its carrier too', () async {
+      test('the active built-in model an earlier release made active is no '
+          'installation: its carrier is "Model not found", and it stays '
+          'active (F11, Sasha 2026-12-10)', () async {
         await useMobile();
         // What 2.8 left: the active identity, and no installation.
         await activateInstalledModel(
@@ -1208,11 +1209,49 @@ void main() {
         );
         expect(await fileless(), isEmpty, reason: 'the premise');
 
-        await FlutterEdgeAi.uninstallModel('gemini-nano');
+        await expectLater(
+          FlutterEdgeAi.uninstallModel('gemini-nano'),
+          throwsA(
+            isA<Exception>().having(
+              (e) => '$e',
+              'message',
+              contains('Model not found: gemini-nano'),
+            ),
+          ),
+        );
 
-        expect(FlutterEdgeAi.activeModelSpec, isNull);
-        expect(await persistedIdentity(), isNull);
+        expect(FlutterEdgeAi.activeModelSpec?.name, 'gemini-nano');
+        expect(await persistedIdentity(), isNotNull);
       });
+
+      test(
+        'F11: the model built from such a built-in model stays open',
+        () async {
+          await useMobile();
+          EngineRegistry.instance
+            ..reset()
+            ..registerAll([_Engine()]);
+          addTearDown(EngineRegistry.instance.reset);
+          await activateInstalledModel(
+            FlutterEdgeAiPlugin.instance.modelManager,
+            InferenceModelSpec(
+              name: 'gemini-nano',
+              modelSource: ModelSource.bundled('gemini-nano'),
+              modelType: ModelType.general,
+              fileType: ModelFileType.builtIn,
+            ),
+          );
+          final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+          addTearDown(built.close);
+
+          await expectLater(
+            FlutterEdgeAi.uninstallModel('gemini-nano'),
+            throwsException,
+          );
+
+          expect(built.isClosed, isFalse);
+        },
+      );
 
       InferenceModelSpec builtInSpec(String name, {ModelType? type}) =>
           InferenceModelSpec(
@@ -1388,6 +1427,34 @@ void main() {
           results.where((r) => r.contains('Model not found: nano')),
           hasLength(1),
         );
+      });
+
+      test('F4: an uninstall that passed its check while another one closed '
+          'the model finds nothing left in its lane step: not found', () async {
+        await useMobile();
+        Future<String>? second;
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([
+            _Engine(
+              // While the first uninstall closes the model, a second starts
+              // and passes its check (the installation is still there).
+              onClose: () async {
+                second ??= FlutterEdgeAi.uninstallModel(
+                  'nano',
+                ).then((_) => 'ok', onError: (Object e) => '$e');
+                await Future<void>.delayed(const Duration(milliseconds: 50));
+              },
+            ),
+          ]);
+        addTearDown(EngineRegistry.instance.reset);
+        await installBuiltIn('nano');
+        final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+        addTearDown(built.close);
+
+        await FlutterEdgeAi.uninstallModel('nano');
+
+        expect(await second, contains('Model not found: nano'));
       });
 
       test('it stays across a restart', () async {

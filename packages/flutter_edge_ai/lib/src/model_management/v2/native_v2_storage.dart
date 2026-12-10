@@ -409,8 +409,7 @@ final class NativeV2Storage implements V2Storage {
   });
 
   /// Refused with [ModelStorageException], before anything goes, when a
-  /// later release's manifest has the carrier [name]; one this release
-  /// cannot read is kept and said in release builds.
+  /// later release's manifest has the carrier [name].
   @override
   Future<bool> uninstallFileless(String name) => _lane.runOrJoin(() async {
     final manifests = ManifestStore(_store);
@@ -426,12 +425,6 @@ final class NativeV2Storage implements V2Storage {
             null,
             'uninstall',
           );
-        case CorruptManifest(:final raw, :final reason)
-            when _carrierInRaw(raw) == name:
-          warnInRelease(
-            'Install storage: an installation of $name '
-            '(${stored.installationId}) cannot be read ($reason); it is kept.',
-          );
         default:
           break;
       }
@@ -443,16 +436,30 @@ final class NativeV2Storage implements V2Storage {
   });
 
   @override
-  Future<void> refuseForeignFileless(String name) async {
+  Future<bool> checkFilelessUninstall(String name) async {
+    var own = false;
     for (final stored in await ManifestStore(_store).readAll()) {
-      if (stored is ForeignManifest && _carrierInRaw(stored.raw) == name) {
-        throw ModelStorageException(
-          foreignRecordMessage(name),
-          null,
-          'uninstall',
-        );
+      switch (stored) {
+        case ForeignManifest(:final raw) when _carrierInRaw(raw) == name:
+          throw ModelStorageException(
+            foreignRecordMessage(name),
+            null,
+            'uninstall',
+          );
+        case OwnManifest(:final manifest)
+            when manifest.files.isEmpty && filelessCarrierOf(manifest) == name:
+          own = true;
+        case CorruptManifest(:final raw, :final reason)
+            when _carrierInRaw(raw) == name:
+          warnInRelease(
+            'Install storage: an installation of $name '
+            '(${stored.installationId}) cannot be read ($reason); it is kept.',
+          );
+        default:
+          break;
       }
     }
+    return own;
   }
 
   /// The carrier a stored value names when it reads as JSON

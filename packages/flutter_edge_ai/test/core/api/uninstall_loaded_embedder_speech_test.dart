@@ -2264,6 +2264,99 @@ void main() {
       expect(await listing, hasLength(1));
     });
 
+    test('F16: inference: an inactive installation the cache still holds a '
+        'model of is closed before its uninstall by id', () async {
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_FakeEngine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+      final first = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromNetwork('https://example.com/f16/a.task').install();
+      final live = await FlutterEdgeAi.getActiveModel();
+      // Another made active: the cache still holds the first one's model.
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromNetwork('https://example.com/f16/b.task').install();
+      expect(live.isClosed, isFalse, reason: 'premise');
+
+      await FlutterEdgeAi.uninstallModel(first.installationId);
+
+      expect(live.isClosed, isTrue);
+    });
+
+    for (final role in [_Role.stt, _Role.tts]) {
+      test(
+        'F16: ${role.name}: install(activate: false) of the active model\'s '
+        'names from another source is refused before anything changes',
+        () async {
+          await role.register();
+          await role.clear();
+          await role.install();
+          final before = await FlutterEdgeAi.listInstallations(
+            type: typeOf(role),
+          );
+
+          await expectLater(switch (role) {
+            _Role.stt =>
+              FlutterEdgeAi.installStt()
+                  .modelFromNetwork('https://example.com/f16/b89/stt.tflite')
+                  .tokenizerFromNetwork(
+                    'https://example.com/f16/b89/stt_tokenizer.json',
+                  )
+                  .ofType(SttModelType.moonshine)
+                  .install(activate: false),
+            _ =>
+              FlutterEdgeAi.installTts()
+                  .fromNetwork('https://example.com/f16/b89/matcha/')
+                  .ofType(TtsModelType.matcha)
+                  .install(activate: false),
+          }, throwsStateError);
+          expect(
+            [
+              for (final i in await FlutterEdgeAi.listInstallations(
+                type: typeOf(role),
+              ))
+                i.installationId,
+            ],
+            [for (final i in before) i.installationId],
+          );
+        },
+      );
+    }
+
+    test('F16: the listing is ordered by name, then id; a legacy entry has '
+        'its recorded size', () async {
+      await useServicesOn28();
+      await _Role.embedder.register();
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://example.com/f16/zeta.tflite')
+          .tokenizerFromNetwork('https://example.com/f16/zeta.json')
+          .install();
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://example.com/f16/alpha.tflite')
+          .tokenizerFromNetwork('https://example.com/f16/alpha.json')
+          .install();
+
+      final listed = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      );
+
+      expect(
+        [for (final i in listed) i.displayName],
+        [
+          ...[for (final i in listed) i.displayName]..sort(),
+        ],
+      );
+      for (final i in listed) {
+        expect(i.state, InstallationState.legacy);
+        expect(i.sizeBytes, isNonZero, reason: i.displayName);
+      }
+    });
+
     test('F3: stt: a reinstall of the active installation that completes '
         'while its uninstall by id closes its model wins: nothing is deleted '
         '(#975 panel)', () async {

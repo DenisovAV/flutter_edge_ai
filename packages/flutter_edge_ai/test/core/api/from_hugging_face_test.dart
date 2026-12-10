@@ -196,6 +196,43 @@ void main() {
       expect(install.spec.modelType, ModelType.qwen3);
     });
 
+    test('installModel() with no modelType takes the manifest\'s family, '
+        'and general (no claim) when it is silent (#975 panel F16)', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      HuggingFaceResolverRegistry.instance.registerAll([
+        _ScriptedResolver(
+          forFileType: ModelFileType.litertlm,
+          result: const ResolvedHfModel(
+            file: 'model.litertlm',
+            url: 'https://huggingface.co/org/repo/resolve/main/model.litertlm',
+            fileType: ModelFileType.litertlm,
+            family: ModelType.qwen3,
+          ),
+        ),
+      ]);
+
+      final install = await FlutterEdgeAi.installModel(
+        fileType: ModelFileType.litertlm,
+      ).fromHuggingFace('org/repo').install();
+
+      expect(install.spec.modelType, ModelType.qwen3);
+
+      HuggingFaceResolverRegistry.instance.registerAll([
+        _ScriptedResolver(
+          forFileType: ModelFileType.task,
+          result: const ResolvedHfModel(
+            file: 'model.task',
+            url: 'https://huggingface.co/org/other/resolve/main/model.task',
+            fileType: ModelFileType.task,
+          ),
+        ),
+      ]);
+      final silent = await FlutterEdgeAi.installModel(
+        fileType: ModelFileType.task,
+      ).fromHuggingFace('org/other').install();
+      expect(silent.spec.modelType, ModelType.general);
+    });
+
     test(
       'a manifest silent on modelType falls back to the passed modelType',
       () async {

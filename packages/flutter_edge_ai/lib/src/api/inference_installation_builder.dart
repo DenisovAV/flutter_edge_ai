@@ -501,6 +501,8 @@ class InferenceInstallationBuilder {
         fileType: _fileType,
       );
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
+      // Natively an installation with no file (design 11), activated or not.
+      await publishFilelessInstallation(spec);
       if (activate) {
         await activateInstalledModel(manager, spec);
       }

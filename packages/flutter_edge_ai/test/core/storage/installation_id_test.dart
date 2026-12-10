@@ -250,6 +250,40 @@ void main() {
     );
   });
 
+  test('golden: a fileless installation (PR 5, a built-in OS model): '
+      'files [] and the fileless key, present only when set', () {
+    const fileless = FilelessIdentity(kind: 'builtIn', carrier: 'gemini-nano');
+    expect(
+      idv1Json(
+        role: 'inference',
+        family: 'general',
+        fileType: 'builtIn',
+        files: const [],
+        fileless: fileless,
+      ),
+      '{"family":"general","fileType":"builtIn","fileless":{"carrier":"gemini-nano","kind":"builtIn"},"files":[],"role":"inference","v":1}',
+    );
+    expect(
+      installationIdV1(
+        role: 'inference',
+        family: 'general',
+        fileType: 'builtIn',
+        files: const [],
+        fileless: fileless,
+      ),
+      'inference:6ad124da9485a97c',
+    );
+    expect(
+      () => installationIdV1(
+        role: 'inference',
+        files: [IdentityFile('m.task', 'bundled:m.task')],
+        fileless: fileless,
+      ),
+      throwsArgumentError,
+      reason: 'a fileless installation has no file',
+    );
+  });
+
   test('canonicalJson sorts keys at every level', () {
     expect(
       canonicalJson({

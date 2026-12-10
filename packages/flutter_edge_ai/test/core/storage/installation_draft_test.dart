@@ -195,4 +195,56 @@ void main() {
       {'family': 'matcha', 'name': 'matcha'},
     );
   });
+
+  group('InstallationDraft.fileless (PR 5)', () {
+    final builtIn = InferenceModelSpec(
+      name: 'gemini-nano',
+      modelSource: ModelSource.bundled('gemini-nano'),
+      modelType: ModelType.general,
+      fileType: ModelFileType.builtIn,
+    );
+
+    test('a built-in OS model: no file, its file name the carrier, and a '
+        'manifest the codec reads back', () {
+      final draft = InstallationDraft.fileless(builtIn);
+      final manifest = draft.manifest(
+        sizes: const {},
+        installedAt: DateTime.utc(2026, 12, 10),
+      );
+
+      expect(draft.files, isEmpty);
+      expect(filelessCarrierOf(manifest), 'gemini-nano');
+      final read = classifyManifest(manifest.installationId, manifest.encode());
+      expect(read, isA<OwnManifest>());
+      expect(filelessCarrierOf((read as OwnManifest).manifest), 'gemini-nano');
+    });
+
+    test('any other spec is refused, and InstallationDraft.of still refuses '
+        'a built-in one (it stays off the file install route)', () {
+      expect(
+        () => InstallationDraft.fileless(
+          InferenceModelSpec(
+            name: 'gemma',
+            modelSource: ModelSource.network('$host/gemma.task'),
+            modelType: ModelType.gemmaIt,
+            fileType: ModelFileType.task,
+          ),
+        ),
+        throwsArgumentError,
+      );
+      expect(() => InstallationDraft.of(builtIn), throwsUnsupportedError);
+    });
+
+    test('a file installation has no carrier', () {
+      final manifest = InstallationDraft.of(
+        InferenceModelSpec(
+          name: 'gemma',
+          modelSource: ModelSource.network('$host/gemma.task'),
+          modelType: ModelType.gemmaIt,
+          fileType: ModelFileType.task,
+        ),
+      ).manifest(sizes: {'gemma.task': 1}, installedAt: DateTime.utc(2026));
+      expect(filelessCarrierOf(manifest), isNull);
+    });
+  });
 }

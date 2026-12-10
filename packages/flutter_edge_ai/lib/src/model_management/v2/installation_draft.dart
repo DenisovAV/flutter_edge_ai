@@ -81,6 +81,37 @@ final class InstallationDraft {
     );
   }
 
+  /// The draft of a built-in OS model's installation (design 11): no file
+  /// (`files: []`), and `identity.fileless {kind: builtIn, carrier}` with
+  /// its spec's file name as the carrier (what its active identity keeps),
+  /// which names no file. Throws [ArgumentError] for any other spec.
+  factory InstallationDraft.fileless(ModelSpec spec) {
+    if (spec is! InferenceModelSpec || spec.fileType != ModelFileType.builtIn) {
+      throw ArgumentError.value(spec.name, 'spec', 'is not a built-in model');
+    }
+    final fileless = FilelessIdentity(
+      kind: 'builtIn',
+      carrier: filelessCarrier(spec),
+    );
+    return InstallationDraft._(
+      installationId: installationIdV1(
+        role: 'inference',
+        family: spec.modelType.name,
+        fileType: spec.fileType.name,
+        files: const [],
+        fileless: fileless,
+      ),
+      role: 'inference',
+      displayName: spec.name,
+      identity: {
+        'family': spec.modelType.name,
+        'fileType': spec.fileType.name,
+        'fileless': fileless.toJson(),
+      },
+      files: const [],
+    );
+  }
+
   final String installationId;
   final String role;
   final String displayName;
@@ -118,6 +149,18 @@ final class InstallationDraft {
     ],
   );
 }
+
+/// The carrier of a built-in OS model's [spec]: the file name it carries,
+/// which names no file.
+String filelessCarrier(InferenceModelSpec spec) => spec.files.first.filename;
+
+/// The carrier of [manifest] when it is a fileless installation's
+/// (`identity.fileless.carrier`), else null.
+String? filelessCarrierOf(InstallationManifest manifest) =>
+    switch (manifest.identity?['fileless']) {
+      {'carrier': final String carrier} => carrier,
+      _ => null,
+    };
 
 /// The source each file of [manifest] was installed from, by path.
 Map<String, ModelSource> manifestSources(InstallationManifest manifest) => {

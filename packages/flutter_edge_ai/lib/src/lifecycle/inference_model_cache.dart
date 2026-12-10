@@ -204,6 +204,16 @@ class InferenceModelCache {
   Future<void> closeForRemovalOfAny(
     Set<String> filenames,
     Future<void> Function() remove,
+  ) => closeForRemovalWhere(
+    (identity) => _builtFrom(identity, filenames),
+    remove,
+  );
+
+  /// [closeForRemoval] for the model whose identity [removing] matches: a
+  /// fileless one (a built-in OS model) by its carrier, as no file names it.
+  Future<void> closeForRemovalWhere(
+    bool Function(InferenceModelIdentity identity) removing,
+    Future<void> Function() remove,
   ) async {
     while (true) {
       final other = _removal;
@@ -217,7 +227,7 @@ class InferenceModelCache {
       // resident: it is closed like a cached one once it ends.
       while (true) {
         final building = _building;
-        if (building == null || !_builtFrom(building.identity, filenames)) {
+        if (building == null || !removing(building.identity)) {
           break;
         }
         try {
@@ -226,8 +236,7 @@ class InferenceModelCache {
           // Nothing was cached; the build's own callers get its error.
         }
       }
-      if (_cached case final cached?
-          when _builtFrom(cached.identity, filenames)) {
+      if (_cached case final cached? when removing(cached.identity)) {
         // Forgotten first, as for a rebuild: nothing gets the closing model.
         _cached = null;
         await _closeGate.closeAndWait(
@@ -236,7 +245,7 @@ class InferenceModelCache {
           tag: cached.identity,
         );
       } else if (_closeGate.isClosingWhere(
-        (tag) => tag is InferenceModelIdentity && _builtFrom(tag, filenames),
+        (tag) => tag is InferenceModelIdentity && removing(tag),
       )) {
         // A rebuild started closing this file's model and forgot it. A close
         // of another file's model is not waited for: it has nothing to do

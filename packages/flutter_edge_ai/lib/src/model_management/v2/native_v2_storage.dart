@@ -368,6 +368,42 @@ final class NativeV2Storage implements V2Storage {
   });
 
   @override
+  Future<void> publishFileless(ModelSpec spec) => _lane.runOrJoin(() async {
+    final draft = InstallationDraft.fileless(spec);
+    final manifests = ManifestStore(_store);
+    if (await manifests.read(draft.installationId) is OwnManifest) return;
+    await manifests.put(
+      draft.manifest(sizes: const {}, installedAt: DateTime.now()),
+    );
+  });
+
+  @override
+  Future<bool> hasFileless(String name) async =>
+      (await _filelessOf(ManifestStore(_store), name)).isNotEmpty;
+
+  @override
+  Future<bool> uninstallFileless(String name) => _lane.runOrJoin(() async {
+    final manifests = ManifestStore(_store);
+    final carried = await _filelessOf(manifests, name);
+    for (final manifest in carried) {
+      await manifests.delete(manifest.installationId);
+    }
+    return carried.isNotEmpty;
+  });
+
+  /// The own fileless manifests whose carrier is [name].
+  static Future<List<InstallationManifest>> _filelessOf(
+    ManifestStore manifests,
+    String name,
+  ) async => [
+    for (final stored in await manifests.readAll())
+      if (stored case OwnManifest(
+        :final manifest,
+      ) when manifest.files.isEmpty && filelessCarrierOf(manifest) == name)
+        manifest,
+  ];
+
+  @override
   Future<Set<String>> uninstall(ModelSpec spec) => _lane.runOrJoin(() async {
     final manifests = ManifestStore(_store);
     final manifest = await _ownManifestOf(spec, manifests);

@@ -1205,6 +1205,8 @@ class MobileModelManager extends ModelFileManager
   Future<void> ensureModelReadyFromSpec(ModelSpec spec) async {
     if (spec is InferenceModelSpec && spec.fileType == ModelFileType.builtIn) {
       await _ensureInitialized();
+      // An installation with no file (design 11), then made active.
+      await ServiceRegistry.instance.v2Storage?.publishFileless(spec);
       await _activateModel(spec);
       return;
     }

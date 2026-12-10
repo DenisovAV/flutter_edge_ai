@@ -105,6 +105,19 @@ abstract interface class V2Storage {
     String installationId,
   );
 
+  /// Publishes the fileless installation of [spec], a built-in OS model
+  /// ([InstallationDraft.fileless]: `files: []`), unless it is installed
+  /// already. A lane step, joined from one.
+  Future<void> publishFileless(ModelSpec spec);
+
+  /// Whether a fileless installation has the carrier [name].
+  Future<bool> hasFileless(String name);
+
+  /// Uninstalls every fileless installation whose carrier is [name] (its
+  /// manifest is all it has); false when there is none. A lane step, joined
+  /// from one.
+  Future<bool> uninstallFileless(String name);
+
   /// Decision F before the active models are restored
   /// (`dropUninstalledInstalls`): a lane step.
   Future<void> dropUninstalled();

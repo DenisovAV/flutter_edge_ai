@@ -71,6 +71,8 @@ import 'package:flutter_edge_ai/src/registry/skill_executor_provider.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/interface.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
+    show filelessCarrier;
 import 'package:flutter_edge_ai/src/domain/multimodal_order.dart';
 import 'package:flutter_edge_ai/src/domain/platform_types.dart';
 import 'package:flutter_edge_ai/src/domain/no_active_model_error.dart';
@@ -1488,6 +1490,11 @@ class FlutterEdgeAi {
   /// uninstalled by its name, the `spec.name` its install returned: every
   /// file of it and its directory go.
   ///
+  /// Natively, a built-in OS model (`ModelFileType.builtIn`) is uninstalled
+  /// by the name it was installed from (`fromBundled(name)`), when no file
+  /// has that name: when it is the active model, the model is closed and is
+  /// no longer active. It has no file, so nothing else goes.
+  ///
   /// It removes the model that answers for [modelId]; another model kept
   /// under that name (a model an earlier version of the app installed
   /// there) answers next, and a second call removes it.
@@ -1559,7 +1566,14 @@ class FlutterEdgeAi {
           'uninstall',
         );
       }
-      if (directory == null) throw Exception('Model not found: $modelId');
+      if (directory == null) {
+        // A built-in OS model's installation, by its carrier (design 9.3
+        // (d)): it has no file, so neither a record nor a directory names it.
+        if (await registry.v2Storage?.hasFileless(modelId) ?? false) {
+          return _uninstallFileless(modelId, lane);
+        }
+        throw Exception('Model not found: $modelId');
+      }
       // Another role's file can be named `<modelId>/<file>` too: a URL's last
       // segment is decoded, so `%2F` gives it a slash.
       refuseRemovingActive([
@@ -2016,6 +2030,37 @@ class FlutterEdgeAi {
     if (cache == null) return remove();
     // Any member names the model built from the directory.
     return cache.closeForRemoval(spec.files.first.filename, remove);
+  }
+
+  /// Uninstalls the fileless installation (a built-in OS model) whose
+  /// carrier is [carrier]: its model, when it is the active one, is closed
+  /// and its identity cleared first, then the installation goes. Its
+  /// identity is cleared before the installation: a failure after that
+  /// leaves the uninstall retryable by the same name.
+  static Future<void> _uninstallFileless(
+    String carrier,
+    LifecycleLane lane,
+  ) async {
+    final manager = FlutterEdgeAiPlugin.instance.modelManager;
+    bool carries(ModelSpec spec) =>
+        spec is InferenceModelSpec &&
+        readsNoFile(spec) &&
+        filelessCarrier(spec) == carrier;
+
+    Future<void> remove() => lane.run(() async {
+      final active = manager.activeInferenceModel;
+      if (active != null && carries(active)) {
+        await manager.clearActiveInferenceIdentity();
+      }
+      await ServiceRegistry.instance.v2Storage!.uninstallFileless(carrier);
+    });
+
+    final cache = inferenceModelCacheOf(FlutterEdgeAiPlugin.instance);
+    if (cache == null) return remove();
+    return cache.closeForRemovalWhere(
+      (identity) => carries(identity.spec),
+      remove,
+    );
   }
 
   /// Uninstall the active embedding model — uninstalls ALL its files (model +

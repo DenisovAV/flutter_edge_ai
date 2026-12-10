@@ -4,10 +4,11 @@ library;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
-    show activeOfRole;
+    show activeOfRoleType;
 import 'package:flutter_edge_ai/src/api/v2_route.dart'
-    show isActiveInstallation;
+    show activeInstallationIdOfRole;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/domain/model_source.dart' show FileSource;
 import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/model.dart' show ModelFileType;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
@@ -340,12 +341,23 @@ Future<bool> _isActive(
       _ => false,
     };
   }
-  final ModelSpec spec;
-  try {
-    spec = specOfManifest(manifest);
-  } on StateError {
-    return false;
-  }
-  return activeOfRole(manager, spec) != null &&
-      await isActiveInstallation(manager, spec);
+  // By its id, never by a spec rebuilt from it: one that cannot be rebuilt
+  // may still be the active model (#975 panel F2).
+  final role = _roleOf(manifest);
+  final active = role == null ? null : activeOfRoleType(manager, role);
+  if (active == null) return false;
+  final id = manifest.installationId;
+  if (await activeInstallationIdOfRole(role!) == id) return true;
+  // Restored by its files' paths, no id written (C2).
+  final paths = {
+    ...?(await ServiceRegistry.instance.v2Storage?.filesOfInstallation(
+      id,
+    ))?.values,
+  };
+  return active.files.any(
+    (f) => switch (f.source) {
+      FileSource(:final path) => paths.contains(path),
+      _ => false,
+    },
+  );
 }

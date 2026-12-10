@@ -209,20 +209,24 @@ Future<bool> isActiveInstallation(
 
 /// The installation the active identity of [model]'s role names, or null
 /// (none, or one the 2.8 path installed).
-Future<String?> _activeInstallationIdOf(ModelSpec model) async {
+Future<String?> _activeInstallationIdOf(ModelSpec model) =>
+    activeInstallationIdOfRole(model.type);
+
+/// The installation the active identity of [role] names, or null (none, or
+/// one the 2.8 path installed).
+Future<String?> activeInstallationIdOfRole(ModelManagementType role) async {
   final prefs = await SharedPreferences.getInstance();
   String? field(ActiveIdentityKind kind) => ActiveIdentityStore.read(
     prefs,
     kind,
   )?[PreferencesKeys.activeInstallationId];
-  return switch (model) {
-    InferenceModelSpec() => field(ActiveIdentityKind.inference),
-    SttModelSpec() => field(ActiveIdentityKind.stt),
-    TtsModelSpec() => field(ActiveIdentityKind.tts),
-    EmbeddingModelSpec() => ActiveEmbeddingIdentityRecord.tryDecode(
+  return switch (role) {
+    ModelManagementType.inference => field(ActiveIdentityKind.inference),
+    ModelManagementType.stt => field(ActiveIdentityKind.stt),
+    ModelManagementType.tts => field(ActiveIdentityKind.tts),
+    ModelManagementType.embedding => ActiveEmbeddingIdentityRecord.tryDecode(
       prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
     )?.installationId,
-    _ => null,
   };
 }
 

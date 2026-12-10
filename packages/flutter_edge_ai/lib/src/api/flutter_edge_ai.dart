@@ -1621,10 +1621,6 @@ class FlutterEdgeAi {
       if (filelessCarrierOf(manifest) case final carrier?) {
         return _uninstallFileless(carrier, lane);
       }
-      final active = manager.activeInferenceModel;
-      if (active is InferenceModelSpec && await isActiveFound(manager, found)) {
-        return _uninstallDirectoryModel(active, lane);
-      }
       return _uninstallInstallation(manifest, ModelManagementType.inference);
     }
 
@@ -2406,63 +2402,77 @@ class FlutterEdgeAi {
   }) async {
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final found = await installationOfRole(installationId, role, call: call);
+    if (found.manifest case final manifest?) {
+      return _uninstallInstallation(manifest, role);
+    }
     final active = activeOfRoleType(manager, role);
     if (active != null && await isActiveFound(manager, found)) {
       return uninstallActive(active);
     }
-    if (found.manifest case final manifest?) {
-      return _uninstallInstallation(manifest, role);
-    }
     return uninstallModel(found.record!.id);
   }
 
-  /// Uninstalls [manifest]'s installation of [role], not the active model,
-  /// whole: its manifest and directory, without rebuilding its spec (one
-  /// `uninstallModel` of a file may have trimmed it). A model the role's
-  /// cache still holds from its files (made inactive by an activation since)
-  /// is closed first; one made active, uninstalled or installed again
-  /// meanwhile throws [StateError] and nothing goes.
+  /// Uninstalls [manifest]'s installation of [role] whole, its manifest and
+  /// directory, without rebuilding its spec (one `uninstallModel` of a file
+  /// may have trimmed it). When it is the active model of its role, decided
+  /// once by its id (#975 panel F1, F2), its active identity is cleared in
+  /// the deleting step. The model the role's cache built from its files is
+  /// closed first. One uninstalled, installed again (another revision),
+  /// made active or made inactive meanwhile throws [StateError] and nothing
+  /// goes (F3).
   static Future<void> _uninstallInstallation(
     InstallationManifest manifest,
     ModelManagementType role,
   ) async {
-    Future<void> remove() => ServiceRegistry.instance.lifecycleLane.run(
-      () async {
-        // Again in the deleting step: an activation of it may have completed
-        // while its model closed, and an active model's files never go here.
-        final manager = FlutterEdgeAiPlugin.instance.modelManager;
-        if (await isActiveFound(manager, (
-          role: role,
-          manifest: manifest,
-          record: null,
-        ))) {
-          throw StateError(
-            '${manifest.displayName} (installation '
-            '${manifest.installationId}) was made active while its uninstall '
-            'closed its model, so nothing was uninstalled. Call the uninstall '
-            'again to remove the active model.',
-          );
-        }
-        // Nor does a revision installed again meanwhile (codex P1).
-        final v2 = ServiceRegistry.instance.v2Storage!;
-        final now = (await v2.manifests())
-            .where((m) => m.installationId == manifest.installationId)
-            .firstOrNull;
-        if (now == null || now.rev != manifest.rev) {
-          throw StateError(
-            '${manifest.displayName} (installation '
-            '${manifest.installationId}) was uninstalled or installed again '
-            'while its uninstall closed its model, so nothing was '
-            'uninstalled.',
-          );
-        }
-        await v2.uninstallInstallation(manifest.installationId);
-      },
-    );
+    final manager = FlutterEdgeAiPlugin.instance.modelManager;
+    final id = manifest.installationId;
+    final found = (role: role, manifest: manifest, record: null);
+    final wasActive = await isActiveFound(manager, found);
+    Future<void> remove() =>
+        ServiceRegistry.instance.lifecycleLane.run(() async {
+          final v2 = ServiceRegistry.instance.v2Storage!;
+          final now = (await v2.manifests())
+              .where((m) => m.installationId == id)
+              .firstOrNull;
+          if (now == null || now.rev != manifest.rev) {
+            throw StateError(
+              '${manifest.displayName} (installation $id) was uninstalled or '
+              'installed again while its uninstall closed its model, so '
+              'nothing was uninstalled.',
+            );
+          }
+          if (await isActiveFound(manager, found) != wasActive) {
+            throw StateError(
+              '${manifest.displayName} (installation $id) was made '
+              '${wasActive ? 'inactive' : 'active'} while its uninstall '
+              'closed its model, so nothing was uninstalled. Call the '
+              'uninstall again.',
+            );
+          }
+          // The identity first: one that cannot be cleared keeps the
+          // installation, and the uninstall can be called again.
+          if (wasActive) await _clearActiveIdentity(manager, role);
+          if (!await v2.uninstallInstallation(id)) {
+            throw StateError(
+              '${manifest.displayName} (installation $id) could not be '
+              'uninstalled: its manifest is not this release\'s any more.',
+            );
+          }
+        });
     final removal = cacheRemovalOf(role, label: manifest.displayName);
     if (removal == null) return remove();
     return removal({for (final f in manifest.files) f.path}, remove);
   }
+
+  static Future<void> _clearActiveIdentity(
+    ModelFileManager manager,
+    ModelManagementType role,
+  ) => switch (role) {
+    ModelManagementType.inference => manager.clearActiveInferenceIdentity(),
+    ModelManagementType.embedding => manager.clearActiveEmbeddingIdentity(),
+    ModelManagementType.stt => manager.clearActiveSttIdentity(),
+    ModelManagementType.tts => manager.clearActiveTtsIdentity(),
+  };
 
   /// Runs [remove], the deleting step of `uninstallEmbedder`, `uninstallStt`
   /// or `uninstallTts` for [spec], as one step of [lane], when its role's

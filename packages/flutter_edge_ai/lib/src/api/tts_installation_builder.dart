@@ -73,6 +73,10 @@ class TtsInstallationBuilder {
   /// catalog's provider loads it, and a catalog install over an installation
   /// another catalog pinned throws [ModelStorageException] (operation
   /// `catalogPin`) before any byte. The web keeps no pin.
+  ///
+  /// Before anything downloads, [install] also throws [StateError] when the
+  /// variant's catalog's provider is not registered, or is and declines the
+  /// model: no other provider approves it.
   TtsInstallationBuilder fromCatalog(TtsVariant variant, {String? token}) {
     fromNetwork(variant.baseUrl, token: token);
     _catalogVariant = variant;

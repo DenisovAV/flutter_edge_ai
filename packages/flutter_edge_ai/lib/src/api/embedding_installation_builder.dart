@@ -83,6 +83,10 @@ class EmbeddingInstallationBuilder {
   ///
   /// [install] throws [UnsupportedError] before anything downloads for a
   /// variant whose `backendsHere` is empty (it does not run in this runtime).
+  /// Before anything downloads, [install] also throws [StateError] when no
+  /// registered provider of the variant's catalog claims it (the package
+  /// that ships the catalog is not in `FlutterEdgeAi.initialize`, or its
+  /// provider declines the model): no other provider approves it.
   /// [token] is used for both files; without it, the token passed to
   /// `FlutterEdgeAi.initialize` is used for huggingface.co.
   ///

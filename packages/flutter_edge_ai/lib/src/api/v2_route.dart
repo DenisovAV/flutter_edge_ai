@@ -4,7 +4,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
-    show CatalogVariant;
+    show CatalogVariant, ModelCatalogSource;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show FileExpectation, activeModelsOf;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -36,6 +36,23 @@ import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart'
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
     show PinnedInstallation, providerThatLoaded, providerUnderPin;
 
+/// Before any byte of a catalog install of [spec] (design 13.3, Q-probe):
+/// [StateError] when the provider of [variant]'s catalog is not registered,
+/// or is and does not claim [spec]; no other provider approves it.
+void refuseWithoutCatalogProvider(ModelSpec spec, CatalogVariant variant) {
+  bool ofCatalog(Object provider) =>
+      provider is ModelCatalogSource &&
+      provider.modelCatalog.name == variant.catalogName;
+  if (claimingProviders(spec).any(ofCatalog)) return;
+  final declines = registeredProviders(spec).any(ofCatalog);
+  throw StateError(
+    '${spec.name} installs only with ${variant.catalogName}\'s provider '
+    '(${variant.id}), which '
+    '${declines ? 'is registered but declines this model' : 'is not registered: add it to FlutterEdgeAi.initialize'}'
+    '. Nothing was downloaded.',
+  );
+}
+
 /// Installs [spec]'s files through install storage v2 when it holds them
 /// (native network and asset files) and
 /// returns what it installed as: checked against [expected], published,
@@ -59,6 +76,7 @@ Future<InstallationDraft?> installThroughV2(
   Future<void> Function(Map<String, int> ready)? beforeInstalling,
   CatalogVariant? catalog,
 }) async {
+  if (catalog != null) refuseWithoutCatalogProvider(spec, catalog);
   final v2 = ServiceRegistry.instance.v2Storage;
   if (v2 == null) return null;
   final unpinned = await v2.draftFor(spec);

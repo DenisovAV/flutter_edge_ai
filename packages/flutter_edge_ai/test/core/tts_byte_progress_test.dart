@@ -18,7 +18,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../catalog/catalog_fixtures.dart' show clearActiveModels;
+import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
+import '../catalog/catalog_fixtures.dart'
+    show CatalogTtsBackend, clearActiveModels;
 
 const _base = 'https://example.com/matcha/';
 final _names = TtsModelType.matcha.manifest;
@@ -61,6 +63,9 @@ void main() {
       remoteSizeProbe: probe,
       huggingFaceToken: huggingFaceToken,
     );
+    // A catalog install needs its catalog's provider (design 13.3).
+    TtsRegistry.instance.registerAll([CatalogTtsBackend()]);
+    addTearDown(TtsRegistry.instance.reset);
     await clearActiveModels();
   }
 

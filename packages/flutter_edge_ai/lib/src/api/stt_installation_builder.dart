@@ -64,6 +64,10 @@ class SttInstallationBuilder {
   /// catalog's provider loads it, and a catalog install over an installation
   /// another catalog pinned throws [ModelStorageException] (operation
   /// `catalogPin`) before any byte. The web keeps no pin.
+  ///
+  /// Before anything downloads, [install] also throws [StateError] when the
+  /// variant's catalog's provider is not registered, or is and declines the
+  /// model: no other provider approves it.
   SttInstallationBuilder fromCatalog(SttVariant variant, {String? token}) {
     // Both files' values first: a refused one leaves the builder as it was.
     for (final file in variant.files) {

@@ -644,8 +644,8 @@ bool countsFor(SiteInputs inputs, EvidenceRun run, String package) {
 
 /// Whether [run] ran on the litertlm_dart compatibility line the packages on
 /// pub.dev run on its host. A native run that recorded litertlm_dart holds
-/// for every release on the same line ([compatibilityLine], major.minor:
-/// 0.20.1+1 for 0.20.2), older or newer and whichever archive bytes each
+/// for every later or equal release on the same line ([compatibilityLine],
+/// major.minor: 0.20.1+1 for 0.20.2), whichever archive bytes each
 /// bundles; which cells a release on the line really changes, and so must
 /// run again, is decided in its release review, not here (`release-check`
 /// lists the candidates: ON OTHER BYTES, ON OTHER ENGINE). A run on a

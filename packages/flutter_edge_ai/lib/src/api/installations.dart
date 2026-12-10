@@ -58,7 +58,8 @@ final class InstallationInfo {
   final String displayName;
 
   /// The id of the catalog variant it was installed from (`fromCatalog`):
-  /// only that catalog's provider runs it. Null for any other install.
+  /// only that catalog's provider runs it. Null for any other install, and
+  /// on the web, which keeps no pin.
   final String? catalogVariant;
 
   /// Its state.

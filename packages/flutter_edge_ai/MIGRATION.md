@@ -13,6 +13,26 @@ catalog install of files another catalog installed is refused (uninstall it
 first). `InstallationInfo.catalogVariant` names the variant. Models you
 install from your own URLs and every model on the web are not pinned.
 
+- **A pinned load ignores `priority`:** the catalog's provider runs it,
+  whatever other registered providers claim it first.
+- **A catalog install over an installation pinned to another catalog** is a
+  `ModelStorageException` with operation `catalogPin`, before any byte.
+- **A catalog install that pins a model already loaded** (the app's own
+  install of the same files) closes the model the role's cache built from
+  it, when another provider built it, so the next load uses the catalog's.
+  Models `openModel` opened are the caller's and stay open.
+- **The refusal at load** says whether the catalog's provider is not
+  registered or is registered and declines the model. A manifest of the
+  installation that cannot be read (corrupt, or a newer release's) refuses
+  the load too, naming it.
+- **Provider authors:** a package that ships a catalog implements
+  `ModelCatalogSource` on the provider that runs its variants, and its
+  `modelCatalog.name` must equal every variant's `catalogName`. Core does not
+  check this yet: a mismatch installs and then refuses every load.
+- **Embedder file names starting `mediapipe-`** are reserved for the
+  MediaPipe connector's own files: `flutter_edge_ai_litertlm` does not claim
+  them, and a refusal that no backend loads such a file says so.
+
 ## flutter_edge_ai (next minor): installations by id
 
 Every install result has an `installationId`, and

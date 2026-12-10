@@ -1,4 +1,6 @@
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
+import 'package:flutter_edge_ai/src/embedding/embedder_loader.dart'
+    show reservedNameNote;
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
     show PinnedInstallation, selectProvider;
 import 'package:flutter_edge_ai/src/api/installations.dart'
@@ -83,6 +85,11 @@ class EmbeddingInstallationBuilder {
   /// variant whose `backendsHere` is empty (it does not run in this runtime).
   /// [token] is used for both files; without it, the token passed to
   /// `FlutterEdgeAi.initialize` is used for huggingface.co.
+  ///
+  /// Natively the installation is pinned to the variant's catalog: only that
+  /// catalog's provider loads it, and a catalog install over an installation
+  /// another catalog pinned throws [ModelStorageException] (operation
+  /// `catalogPin`) before any byte. The web keeps no pin.
   EmbeddingInstallationBuilder fromCatalog(
     EmbedderVariant variant, {
     String? token,
@@ -751,7 +758,8 @@ class EmbeddingInstallationBuilder {
         withTokenizer == null
             ? 'No registered embedding backend loads $installFilename. '
                   'Registered: '
-                  '${backends.registered.map((b) => b.name).join(', ')}. '
+                  '${backends.registered.map((b) => b.name).join(', ')}.'
+                  '${reservedNameNote(installFilename)} '
                   'Nothing was downloaded. Register a backend that runs this '
                   'model, or install a model one of these runs.'
             : '$installFilename is taken by ${withTokenizer.name} only with '
@@ -847,7 +855,8 @@ class EmbeddingInstallationBuilder {
     throw UnsupportedError(
       'No registered embedding backend can run $filename on $platform. '
       'Registered: '
-      '${backends.registered.map((b) => b.name).join(', ')}. Nothing was '
+      '${backends.registered.map((b) => b.name).join(', ')}.'
+      '${reservedNameNote(filename)} Nothing was '
       'downloaded. Register a backend that runs this model (e.g. '
       'flutter_edge_ai_litertlm for .tflite and .litertlm, '
       'flutter_edge_ai_onnx for .onnx), or install a model one of these '

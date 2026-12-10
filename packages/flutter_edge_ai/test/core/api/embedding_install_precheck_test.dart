@@ -172,6 +172,29 @@ void main() {
       expect(await installed('embedder.litertlm'), isFalse);
       expect(FlutterEdgeAi.hasActiveEmbedder(), isFalse);
     });
+
+    test('a reserved mediapipe- name no backend claims says the name is '
+        'reserved (panel F9 on #977)', () async {
+      EmbeddingRegistry.instance.registerAll([
+        _Backend((spec) => !spec.files.first.filename.startsWith('mediapipe-')),
+      ]);
+      final reserved = File(
+        path.join(
+          path.dirname(bundlePath),
+          'mediapipe-retrieval__eg2.litertlm',
+        ),
+      )..writeAsBytesSync(File(bundlePath).readAsBytesSync());
+      await expectLater(
+        FlutterEdgeAi.installEmbedder().modelFromFile(reserved.path).install(),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains('reserved for the MediaPipe connector'),
+          ),
+        ),
+      );
+    });
   });
 
   test(

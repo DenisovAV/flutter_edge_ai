@@ -758,6 +758,10 @@ class FlutterEdgeAi {
   ///   supportAudio: true,
   /// );
   /// ```
+  ///
+  /// Natively, a model installed from a catalog loads only on that catalog's
+  /// provider: [StateError] when it is not registered, when it declines the
+  /// model, or when the installation's manifest cannot be read.
   static Future<InferenceModel> getActiveModel({
     ModelRuntimeDefaults? defaults,
     int? maxTokens,
@@ -845,6 +849,10 @@ class FlutterEdgeAi {
   /// Throws [UnsupportedError] on web and for an engine without
   /// [MultiModelEngine], [StateError] when no registered engine can run
   /// [spec], and an `Exception` when [spec] is not the installed model.
+  ///
+  /// Natively, a model installed from a catalog loads only on that catalog's
+  /// provider: [StateError] when it is not registered, when it declines the
+  /// model, or when the installation's manifest cannot be read.
   static Future<InferenceModel> openModel(
     InferenceModelSpec spec, {
     ModelRuntimeDefaults? defaults,
@@ -1226,6 +1234,10 @@ class FlutterEdgeAi {
   /// // other embedders null.
   /// debugPrint('embedding on ${embedder.activeBackend}');
   /// ```
+  ///
+  /// Natively, a model installed from a catalog loads only on that catalog's
+  /// provider: [StateError] when it is not registered, when it declines the
+  /// model, or when the installation's manifest cannot be read.
   static Future<EmbeddingModel> getActiveEmbedder({
     ModelRuntimeDefaults? defaults,
     PreferredBackend? preferredBackend,
@@ -1319,6 +1331,10 @@ class FlutterEdgeAi {
   /// final german = await de.transcribe(germanPcm);
   /// final french = await de.transcribe(frenchPcm, language: 'fr');
   /// ```
+  ///
+  /// Natively, a model installed from a catalog loads only on that catalog's
+  /// provider: [StateError] when it is not registered, when it declines the
+  /// model, or when the installation's manifest cannot be read.
   static Future<SpeechRecognizer> getActiveStt({
     ModelRuntimeDefaults? defaults,
     PreferredBackend? preferredBackend,
@@ -1393,6 +1409,10 @@ class FlutterEdgeAi {
   /// // Create with default backend
   /// final synthesizer = await FlutterEdgeAi.getActiveTts();
   /// ```
+  ///
+  /// Natively, a model installed from a catalog loads only on that catalog's
+  /// provider: [StateError] when it is not registered, when it declines the
+  /// model, or when the installation's manifest cannot be read.
   static Future<SpeechSynthesizer> getActiveTts({
     ModelRuntimeDefaults? defaults,
     PreferredBackend? preferredBackend,

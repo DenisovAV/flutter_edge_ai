@@ -87,6 +87,11 @@ class InferenceInstallationBuilder {
   /// `fileType` other than the variant's. [install] throws
   /// [UnsupportedError], before anything downloads, for a variant whose
   /// `backendsHere` is empty (it does not run in this runtime).
+  ///
+  /// Natively the installation is pinned to the variant's catalog: only that
+  /// catalog's provider loads it, and a catalog install over an installation
+  /// another catalog pinned throws [ModelStorageException] (operation
+  /// `catalogPin`) before any byte. The web keeps no pin.
   InferenceInstallationBuilder fromCatalog(
     InferenceVariant variant, {
     String? token,

@@ -59,6 +59,11 @@ class SttInstallationBuilder {
   /// download (not on the web), naming that model and the call that
   /// uninstalls it: uninstall it first. The active STT model of its own slot
   /// is replaced instead (see [install]).
+  ///
+  /// Natively the installation is pinned to the variant's catalog: only that
+  /// catalog's provider loads it, and a catalog install over an installation
+  /// another catalog pinned throws [ModelStorageException] (operation
+  /// `catalogPin`) before any byte. The web keeps no pin.
   SttInstallationBuilder fromCatalog(SttVariant variant, {String? token}) {
     // Both files' values first: a refused one leaves the builder as it was.
     for (final file in variant.files) {

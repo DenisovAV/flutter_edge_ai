@@ -19,10 +19,6 @@ class EmbeddingRegistry {
     }
   }
 
-  /// The backend that runs [spec]: the highest [EmbeddingBackendProvider
-  /// .priority] among those whose `canHandle` claims it, the first registered
-  /// on a tie; null when none does. A `canHandle` that throws is a
-  /// [StateError] naming that backend, with its error and stack.
   /// Every provider that claims [spec], best first (descending priority,
   /// then registration order): what `selectProvider` chooses from, the
   /// first of them unless the installation is pinned to a catalog.
@@ -63,6 +59,10 @@ class EmbeddingRegistry {
     return [for (final (_, provider) in indexed) provider];
   }
 
+  /// The backend that runs [spec]: the highest [EmbeddingBackendProvider
+  /// .priority] among those whose `canHandle` claims it, the first registered
+  /// on a tie; null when none does. A `canHandle` that throws is a
+  /// [StateError] naming that backend, with its error and stack.
   EmbeddingBackendProvider? findFor(EmbeddingModelSpec spec) =>
       claiming(spec).firstOrNull;
 

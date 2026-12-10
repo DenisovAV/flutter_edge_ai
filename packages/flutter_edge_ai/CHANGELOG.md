@@ -18,7 +18,7 @@
 - `uninstallModel` leaves the active built-in model open when a file shares its carrier name.
 - Native: `uninstallModel(name)` uninstalls a built-in OS model installed by this release, active or not.
 - Installations by id: `installationId`, `listInstallations`, `activate*(id)`, uninstall by id, `install(activate:)`, `installModel().fromCatalog`.
-- A catalog install runs only on its catalog's provider; without that provider it is refused at load.
+- **Behaviour change:** natively a catalog install runs only on its catalog's provider; without it the load is refused.
 - Android: a model download that finished while the app was closed is not downloaded again (#873).
 - Activations no longer interleave with uninstalls; `dispose()` waits for one running; installs need `initialize()`.
 - Native installs go to a folder per model (outside Android/iOS backups), moving 2.8 files; an update replaces the active model, new first.

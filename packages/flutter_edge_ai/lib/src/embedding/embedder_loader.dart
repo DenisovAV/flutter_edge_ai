@@ -136,6 +136,7 @@ Future<EmbeddingModel> loadActiveEmbedder({
           ? 'No registered embedding backend can run '
                 '${active.files.first.filename}. Registered backends: '
                 '${backends.registered.map((b) => b.name).join(', ')}.'
+                '${reservedNameNote(active.files.first.filename)}'
                 '${_noTokenizerFileNote(active)}'
           : switch (_noTokenizerFileNote(active)) {
               '' =>
@@ -398,3 +399,11 @@ String _noTokenizerFileNote(EmbeddingModelSpec spec) {
 bool _installedWithoutTokenizerFile(EmbeddingModelSpec spec) =>
     spec.isSelfContained &&
     !isSelfContainedEmbeddingFilename(spec.files.first.filename);
+
+/// Said when an embedder no backend claims has a name the MediaPipe
+/// connector reserves (design 12.4): `flutter_edge_ai_litertlm` declines such
+/// a name, which is the connector's to run.
+String reservedNameNote(String filename) => filename.startsWith('mediapipe-')
+    ? ' Names starting "mediapipe-" are reserved for the MediaPipe '
+          "connector's own files, which only its provider runs."
+    : '';

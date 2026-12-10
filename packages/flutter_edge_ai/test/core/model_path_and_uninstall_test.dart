@@ -28,6 +28,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'package:shared_preferences_platform_interface/types.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/platform_file_system_service.dart';
@@ -1479,6 +1481,74 @@ void main() {
         expect(await fileless(), isEmpty);
       });
 
+      test('codex P2: an uninstall removes only the installation it found: '
+          'one of the carrier under another model type that an install made '
+          'active while the model closed stays, and stays active', () async {
+        await useMobile();
+        Future<void>? reinstall;
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([
+            _Engine(
+              onClose: () async {
+                reinstall ??= FlutterEdgeAi.installModel(
+                  modelType: ModelType.gemmaIt,
+                  fileType: ModelFileType.builtIn,
+                ).fromBundled('nano').install();
+                await reinstall;
+              },
+            ),
+          ]);
+        addTearDown(EngineRegistry.instance.reset);
+        await installBuiltIn('nano');
+        final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+        addTearDown(built.close);
+
+        try {
+          await FlutterEdgeAi.uninstallModel('nano');
+        } on Exception {
+          // Its installation was replaced meanwhile: nothing of it is left.
+        }
+
+        final [manifest] = await fileless();
+        expect(manifest.identity?['family'], 'gemmaIt');
+        expect(FlutterEdgeAi.activeModelSpec?.modelType, ModelType.gemmaIt);
+      });
+
+      test('codex P2: an identity that cannot be cleared keeps the '
+          'installation, so the uninstall can be retried', () async {
+        await useMobile();
+        await installBuiltIn('nano');
+        final failing = _RemoveFails(SharedPreferencesStorePlatform.instance);
+        SharedPreferencesStorePlatform.instance = failing;
+        addTearDown(
+          () => SharedPreferencesStorePlatform.instance = failing.inner,
+        );
+        failing.fail = true;
+
+        await expectLater(
+          FlutterEdgeAi.uninstallModel('nano'),
+          throwsStateError,
+        );
+
+        failing.fail = false;
+        expect(await fileless(), hasLength(1), reason: 'kept for a retry');
+        await FlutterEdgeAi.uninstallModel('nano');
+        expect(await fileless(), isEmpty);
+        expect(FlutterEdgeAi.activeModelSpec, isNull);
+      });
+
+      test('M1: activating a built-in model names no installation in its '
+          'identity', () async {
+        await useMobile();
+        await installBuiltIn('nano');
+
+        expect(
+          (await persistedIdentity())?[PreferencesKeys.activeInstallationId],
+          isNull,
+        );
+      });
+
       test('it stays across a restart', () async {
         await useMobile();
         await installBuiltIn('nano');
@@ -1854,4 +1924,37 @@ Future<void> _until(Future<bool> Function() done) async {
     await Future<void>.delayed(const Duration(milliseconds: 5));
   }
   fail('timed out');
+}
+
+/// The store platform, whose removals of the active identity fail while
+/// [fail] is set (as a refused write does).
+final class _RemoveFails extends SharedPreferencesStorePlatform {
+  _RemoveFails(this.inner);
+
+  final SharedPreferencesStorePlatform inner;
+  bool fail = false;
+
+  /// Install storage's own keys still go: only the identity is refused.
+  @override
+  Future<bool> remove(String key) async =>
+      (!fail || key.contains('fea_v2_')) && await inner.remove(key);
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) =>
+      inner.setValue(valueType, key, value);
+
+  @override
+  Future<bool> clear() => inner.clear();
+
+  @override
+  Future<Map<String, Object>> getAll() => inner.getAll();
+
+  @override
+  Future<Map<String, Object>> getAllWithParameters(
+    GetAllParameters parameters,
+  ) => inner.getAllWithParameters(parameters);
+
+  @override
+  Future<bool> clearWithParameters(ClearParameters parameters) =>
+      inner.clearWithParameters(parameters);
 }

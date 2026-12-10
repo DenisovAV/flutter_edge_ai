@@ -195,15 +195,19 @@ final class NativeV2Storage implements V2Storage {
 
   @override
   Future<String?> installationOf(ModelSpec spec) async =>
-      switch (await _ownManifestOf(
-        spec,
-        ManifestStore(_store),
-        byRecords: false,
-      )) {
-        final manifest? when manifest.state == InstallationState.installed =>
-          manifest.installationId,
-        _ => null,
-      };
+      // Not a built-in OS model's: its active identity names no
+      // installation (one carrier is one slot, F1 may replace it).
+      spec is InferenceModelSpec && spec.fileType == ModelFileType.builtIn
+      ? null
+      : switch (await _ownManifestOf(
+          spec,
+          ManifestStore(_store),
+          byRecords: false,
+        )) {
+          final manifest? when manifest.state == InstallationState.installed =>
+            manifest.installationId,
+          _ => null,
+        };
 
   @override
   Future<ModelInfo?> legacyRecordOf(String name) => _legacy.loadModel(name);
@@ -411,33 +415,31 @@ final class NativeV2Storage implements V2Storage {
   /// Refused with [ModelStorageException], before anything goes, when a
   /// later release's manifest has the carrier [name].
   @override
-  Future<bool> uninstallFileless(String name) => _lane.runOrJoin(() async {
+  Future<Set<String>> uninstallFileless(
+    Set<String> installationIds, {
+    Future<void> Function(Set<String> present)? before,
+  }) => _lane.runOrJoin(() async {
     final manifests = ManifestStore(_store);
-    final carried = <InstallationManifest>[];
-    for (final stored in await manifests.readAll()) {
-      switch (stored) {
-        case OwnManifest(:final manifest)
-            when manifest.files.isEmpty && filelessCarrierOf(manifest) == name:
-          carried.add(manifest);
-        case ForeignManifest(:final raw) when _carrierInRaw(raw) == name:
-          throw ModelStorageException(
-            foreignRecordMessage(name),
-            null,
-            'uninstall',
-          );
-        default:
-          break;
-      }
+    final present = {
+      for (final id in installationIds)
+        if (await manifests.read(id) case OwnManifest(
+          :final manifest,
+        ) when manifest.files.isEmpty)
+          id,
+    };
+    if (present.isEmpty) return present;
+    await before?.call(present);
+    for (final id in present) {
+      await manifests.delete(id);
     }
-    for (final manifest in carried) {
-      await manifests.delete(manifest.installationId);
-    }
-    return carried.isNotEmpty;
+    return present;
   });
 
   @override
-  Future<bool> checkFilelessUninstall(String name) => _lane.runOrJoin(() async {
-    var own = false;
+  Future<Set<String>> checkFilelessUninstall(
+    String name,
+  ) => _lane.runOrJoin(() async {
+    final own = <String>{};
     for (final stored in await ManifestStore(_store).readAll()) {
       switch (stored) {
         case ForeignManifest(:final raw) when _carrierInRaw(raw) == name:
@@ -448,7 +450,7 @@ final class NativeV2Storage implements V2Storage {
           );
         case OwnManifest(:final manifest)
             when manifest.files.isEmpty && filelessCarrierOf(manifest) == name:
-          own = true;
+          own.add(manifest.installationId);
         case CorruptManifest(:final raw, :final reason)
             when _carrierInRaw(raw) == name:
           warnInRelease(
@@ -478,6 +480,13 @@ final class NativeV2Storage implements V2Storage {
   @override
   Future<Set<String>> uninstall(ModelSpec spec) => _lane.runOrJoin(() async {
     final manifests = ManifestStore(_store);
+    // A built-in OS model's installation has no bytes: its manifest goes,
+    // the root never opened.
+    if (spec case InferenceModelSpec(fileType: ModelFileType.builtIn)) {
+      final id = InstallationDraft.fileless(spec).installationId;
+      if (await manifests.read(id) is OwnManifest) await manifests.delete(id);
+      return const <String>{};
+    }
     final manifest = await _ownManifestOf(spec, manifests);
     if (manifest == null) return const <String>{};
     await _uninstallManifest(manifests, manifest);

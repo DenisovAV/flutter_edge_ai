@@ -15,6 +15,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import '../../support/v2_test_root.dart' show installedV2Path;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -22,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
@@ -1729,6 +1732,1120 @@ void main() {
       );
     });
   }
+
+  group('installations by id (PR 6)', () {
+    /// Installs a second model of [role] from another source, under other
+    /// names (TTS: another voice type): its result's installationId.
+    Future<String> installSecond(
+      _Role role, {
+      bool activate = true,
+    }) async => switch (role) {
+      _Role.embedder =>
+        (await FlutterEdgeAi.installEmbedder()
+                .modelFromNetwork('https://example.com/pr6/second.tflite')
+                .tokenizerFromNetwork('https://example.com/pr6/second.json')
+                .install(activate: activate))
+            .installationId,
+      _Role.stt =>
+        (await FlutterEdgeAi.installStt()
+                .modelFromNetwork('https://example.com/pr6/second_stt.tflite')
+                .tokenizerFromNetwork('https://example.com/pr6/second_stt.json')
+                .ofType(SttModelType.moonshine)
+                .install(activate: activate))
+            .installationId,
+      _Role.tts =>
+        (await FlutterEdgeAi.installTts()
+                .fromNetwork('https://example.com/pr6/inflect/')
+                .ofType(TtsModelType.inflect)
+                .install(activate: activate))
+            .installationId,
+    };
+
+    ModelManagementType typeOf(_Role role) => switch (role) {
+      _Role.embedder => ModelManagementType.embedding,
+      _Role.stt => ModelManagementType.stt,
+      _Role.tts => ModelManagementType.tts,
+    };
+
+    Future<void> activateById(_Role role, String id) => switch (role) {
+      _Role.embedder => FlutterEdgeAi.activateEmbedder(id),
+      _Role.stt => FlutterEdgeAi.activateStt(id),
+      _Role.tts => FlutterEdgeAi.activateTts(id),
+    };
+
+    Future<void> uninstallById(_Role role, String id) => switch (role) {
+      _Role.embedder => FlutterEdgeAi.uninstallEmbedder(id),
+      _Role.stt => FlutterEdgeAi.uninstallStt(id),
+      _Role.tts => FlutterEdgeAi.uninstallTts(id),
+    };
+
+    for (final role in _Role.values) {
+      test('${role.name}: install(activate: false) leaves the active model; '
+          'its id lists it, makes it active, and uninstalls it', () async {
+        await role.register();
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        await role.install();
+        final first = role.active(manager)!;
+
+        final secondId = await installSecond(role, activate: false);
+
+        expect(role.active(manager)?.name, first.name);
+        final listed = await FlutterEdgeAi.listInstallations(
+          type: typeOf(role),
+        );
+        expect(listed, hasLength(2));
+        final second = listed.singleWhere((i) => i.installationId == secondId);
+        final firstInfo = listed.singleWhere(
+          (i) => i.installationId != secondId,
+        );
+        expect((firstInfo.isActive, second.isActive), (true, false));
+        expect(second.state, InstallationState.installed);
+        expect(second.role, typeOf(role));
+        expect(second.files, isNotEmpty);
+        expect(second.sizeBytes, greaterThan(0));
+
+        await activateById(role, secondId);
+
+        expect(role.active(manager)?.name, isNot(first.name));
+        expect(
+          [
+            for (final i in await FlutterEdgeAi.listInstallations(
+              type: typeOf(role),
+            ))
+              if (i.isActive) i.installationId,
+          ],
+          [secondId],
+        );
+
+        // The first, no longer active, goes whole; the active one stays.
+        await uninstallById(role, firstInfo.installationId);
+        expect(
+          [
+            for (final i in await FlutterEdgeAi.listInstallations(
+              type: typeOf(role),
+            ))
+              i.installationId,
+          ],
+          [secondId],
+        );
+        expect(role.active(manager), isNotNull);
+
+        // The active one goes as the call without an id removes it.
+        await uninstallById(role, secondId);
+        expect(role.active(manager), isNull);
+        expect(
+          await FlutterEdgeAi.listInstallations(type: typeOf(role)),
+          isEmpty,
+        );
+      });
+
+      test('${role.name}: an unknown id, or another kind\'s, is an '
+          'ArgumentError', () async {
+        await role.register();
+        await role.install();
+        final [own] = await FlutterEdgeAi.listInstallations(type: typeOf(role));
+        final other = _Role.values.firstWhere((r) => r != role);
+
+        await expectLater(
+          activateById(role, 'embedding:0000000000000000'),
+          throwsArgumentError,
+        );
+        await expectLater(
+          activateById(other, own.installationId),
+          throwsArgumentError,
+        );
+        await expectLater(
+          uninstallById(other, own.installationId),
+          throwsArgumentError,
+        );
+        await expectLater(
+          FlutterEdgeAi.uninstallModel(own.installationId),
+          throwsArgumentError,
+        );
+      });
+    }
+
+    for (final role in _Role.values) {
+      test('${role.name}: the model the cache still holds from an '
+          'installation made inactive by an activation is closed before its '
+          'uninstall by id deletes its files (codex P1)', () async {
+        await role.register();
+        await role.install();
+        final [first] = await FlutterEdgeAi.listInstallations(
+          type: typeOf(role),
+        );
+        final loaded = await role.getActive();
+        final secondId = await installSecond(role, activate: false);
+        await activateById(role, secondId);
+
+        await uninstallById(role, first.installationId);
+
+        expect(role.isClosed(loaded), isTrue);
+      });
+    }
+
+    test('stt: an activation of an installation that completes while its '
+        'uninstall by id closes its model wins: nothing is deleted (codex '
+        'P1)', () async {
+      await _Role.stt.register();
+      await _installStt();
+      final [first] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.stt,
+      );
+      final loaded =
+          await FlutterEdgeAi.getActiveStt() as _FakeSpeechRecognizer;
+      await installSecond(_Role.stt);
+      // The close the uninstall waits for makes the first active again.
+      loaded.onClose = () => FlutterEdgeAi.activateStt(first.installationId);
+
+      await expectLater(
+        FlutterEdgeAi.uninstallStt(first.installationId),
+        throwsStateError,
+      );
+
+      final listed = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.stt,
+      );
+      expect(
+        listed
+            .singleWhere((i) => i.installationId == first.installationId)
+            .isActive,
+        isTrue,
+      );
+    });
+
+    test('stt: a reinstall of an installation that completes while its '
+        'uninstall by id closes its model wins: nothing is deleted (codex '
+        'P1, round 7)', () async {
+      await _Role.stt.register();
+      await _installStt();
+      final [first] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.stt,
+      );
+      final loaded =
+          await FlutterEdgeAi.getActiveStt() as _FakeSpeechRecognizer;
+      await installSecond(_Role.stt);
+      // The close the uninstall waits for installs it again.
+      // The close the uninstall waits for installs it again: a file gone
+      // from the disk is written again, so the revision changes.
+      loaded.onClose = () async {
+        await File((await installedV2Path(first.files.last))!).delete();
+        await FlutterEdgeAi.installStt()
+            .modelFromNetwork('https://example.com/b89/stt.tflite')
+            .tokenizerFromNetwork('https://example.com/b89/stt_tokenizer.json')
+            .ofType(SttModelType.moonshine)
+            .install(activate: false);
+      };
+
+      await expectLater(
+        FlutterEdgeAi.uninstallStt(first.installationId),
+        throwsStateError,
+      );
+
+      final listed = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.stt,
+      );
+      expect(
+        listed
+            .singleWhere((i) => i.installationId == first.installationId)
+            .files,
+        hasLength(2),
+      );
+    });
+
+    test('embedder: an installation one uninstallModel of a file trimmed is '
+        'listed damaged and not made active (codex P2, round 7)', () async {
+      await _Role.embedder.register();
+      await _installEmbedder();
+      final secondId = await installSecond(_Role.embedder, activate: false);
+      final second = (await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      )).singleWhere((i) => i.installationId == secondId);
+      expect(second.state, InstallationState.installed, reason: 'premise');
+      await FlutterEdgeAi.uninstallModel(second.files.last);
+
+      final trimmed = (await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      )).singleWhere((i) => i.installationId == secondId);
+      expect(trimmed.state, InstallationState.damaged);
+      await expectLater(
+        FlutterEdgeAi.activateEmbedder(secondId),
+        throwsStateError,
+      );
+    });
+
+    test('embedder: an installation one uninstallModel of a file trimmed is '
+        'still uninstalled by its id (codex P2)', () async {
+      await _Role.embedder.register();
+      await _installEmbedder();
+      final secondId = await installSecond(_Role.embedder, activate: false);
+      final second = (await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      )).singleWhere((i) => i.installationId == secondId);
+      expect(second.files, hasLength(2), reason: 'the premise');
+      await FlutterEdgeAi.uninstallModel(second.files.last);
+
+      await FlutterEdgeAi.uninstallEmbedder(secondId);
+
+      expect([
+        for (final i in await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        ))
+          i.installationId,
+      ], isNot(contains(secondId)));
+    });
+
+    test('F1: an uninstall by id racing an activation of that installation '
+        'never removes another installation (#975 panel)', () async {
+      await _Role.embedder.register();
+      for (var turn = 0; turn < 120; turn += 3) {
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://example.com/f1/a$turn.tflite')
+            .tokenizerFromNetwork('https://example.com/f1/a$turn.json')
+            .install();
+        final aId = (await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        )).singleWhere((i) => i.isActive).installationId;
+        final bId = await installSecond(_Role.embedder, activate: false);
+
+        final activation = FlutterEdgeAi.activateEmbedder(
+          bId,
+        ).then((_) {}, onError: (_) {});
+        for (var i = 0; i < turn; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        await FlutterEdgeAi.uninstallEmbedder(
+          bId,
+        ).then((_) {}, onError: (_) {});
+        await activation;
+
+        expect(
+          [
+            for (final i in await FlutterEdgeAi.listInstallations(
+              type: ModelManagementType.embedding,
+            ))
+              i.installationId,
+          ],
+          contains(aId),
+          reason: 'turn $turn',
+        );
+        for (final i in await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        )) {
+          await FlutterEdgeAi.uninstallEmbedder(i.installationId);
+        }
+      }
+    });
+
+    test('F2: the active installation whose spec cannot be rebuilt is '
+        'uninstalled by its id as the active one: no identity is left '
+        'naming files that are gone (#975 panel)', () async {
+      await _Role.embedder.register();
+      await _installEmbedder();
+      final [info] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      );
+      // A manifest its spec cannot be rebuilt from (the tokenizer gone
+      // from its files, as one trimmed while active would be).
+      final store = SharedPreferencesInstallStateStore();
+      final key = 'inst_${info.installationId}';
+      final json = jsonDecode((await store.read(key))!) as Map<String, Object?>;
+      json['files'] = [(json['files']! as List).first];
+      await store.put(key, jsonEncode(json));
+
+      await FlutterEdgeAi.uninstallEmbedder(info.installationId);
+
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeEmbeddingModel,
+        isNull,
+      );
+      expect(
+        await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('F2: the active model made active from an installation\'s own '
+        'paths is that installation: its uninstall by id clears it '
+        '(#975 panel)', () async {
+      await _Role.embedder.register();
+      await _installEmbedder();
+      final [info] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      );
+      final files = (await ServiceRegistry.instance.v2Storage!
+          .filesOfInstallation(info.installationId))!;
+      final paths = [for (final name in info.files) files[name]!];
+      // The paths core gave for it, installed as the app's own files.
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromFile(paths.first)
+          .tokenizerFromFile(paths.last)
+          .install();
+      // An identity that names no installation, as one restored by its
+      // files' names (C2) does.
+      final prefs = await SharedPreferences.getInstance();
+      const key = PreferencesKeys.activeEmbeddingIdentityRecord;
+      final record = jsonDecode(prefs.getString(key)!) as Map<String, Object?>
+        ..remove('installationId');
+      await prefs.setString(key, jsonEncode(record));
+
+      await FlutterEdgeAi.uninstallEmbedder(info.installationId);
+
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeEmbeddingModel,
+        isNull,
+      );
+    });
+
+    test('F5: an install result\'s installationId is listed: a fromFile '
+        'install of an installation\'s own paths names that installation '
+        '(#975 panel)', () async {
+      await _Role.embedder.register();
+      await _installEmbedder();
+      final [info] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      );
+      final files = (await ServiceRegistry.instance.v2Storage!
+          .filesOfInstallation(info.installationId))!;
+      final paths = [for (final name in info.files) files[name]!];
+
+      final result = await FlutterEdgeAi.installEmbedder()
+          .modelFromFile(paths.first)
+          .tokenizerFromFile(paths.last)
+          .install();
+
+      expect(result.installationId, info.installationId);
+    });
+
+    test('F5: an install result\'s installationId is the one it installed, '
+        'read after the services are gone (#975 panel)', () async {
+      await _Role.stt.register();
+      final result = await FlutterEdgeAi.installStt()
+          .modelFromNetwork('https://example.com/f5/stt.tflite')
+          .tokenizerFromNetwork('https://example.com/f5/stt.json')
+          .ofType(SttModelType.moonshine)
+          .install();
+      final [info] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.stt,
+      );
+
+      ServiceRegistry.reset();
+
+      expect(result.installationId, info.installationId);
+    });
+
+    /// Rewrites the stored manifest of [installationId] with [edit].
+    Future<void> editManifest(
+      String installationId,
+      void Function(Map<String, Object?> json) edit,
+    ) async {
+      final store = SharedPreferencesInstallStateStore();
+      final key = 'inst_$installationId';
+      final json = jsonDecode((await store.read(key))!) as Map<String, Object?>;
+      edit(json);
+      await store.put(key, jsonEncode(json));
+    }
+
+    test('F8: a manifest whose spec cannot be rebuilt for another reason '
+        'than a missing file is listed as it is, said once, and its '
+        'activation names the reason (#975 panel)', () async {
+      await _Role.embedder.register();
+      final id = await installSecond(_Role.embedder, activate: false);
+      // A shape this release cannot read back: the model's path a number.
+      await editManifest(id, (json) {
+        (json['identity']! as Map<String, Object?>)['model'] = 5;
+      });
+
+      final printed = <String>[];
+      final listed = await runZoned(
+        () => FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+
+      expect(
+        listed.singleWhere((i) => i.installationId == id).state,
+        InstallationState.installed,
+      );
+      expect(printed.where((l) => l.contains(id)), hasLength(1));
+      await expectLater(
+        FlutterEdgeAi.activateEmbedder(id),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('names no file'), isNot(contains('damaged'))),
+          ),
+        ),
+      );
+    });
+
+    test('F8: a voice one uninstallModel of a file trimmed is listed '
+        'damaged (#975 panel)', () async {
+      await _Role.tts.register();
+      // A voice an earlier test left active.
+      await FlutterEdgeAi.clearActiveTtsIdentity();
+      final id = await installSecond(_Role.tts, activate: false);
+      final voice = (await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.tts,
+      )).singleWhere((i) => i.installationId == id);
+      await FlutterEdgeAi.uninstallModel(voice.files.last);
+
+      final trimmed = (await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.tts,
+      )).singleWhere((i) => i.installationId == id);
+      expect(trimmed.state, InstallationState.damaged);
+    });
+
+    test('F9: an id whose manifest is a later release\'s or cannot be read '
+        'is refused with that reason, not as unknown (#975 panel)', () async {
+      await _Role.embedder.register();
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      final store = SharedPreferencesInstallStateStore();
+      const foreign = 'embedding:00000000000000f1';
+      const corrupt = 'embedding:00000000000000c2';
+      await store.put(
+        'inst_$foreign',
+        jsonEncode({
+          'schema': 2,
+          'installationId': foreign,
+          'role': 'embedding',
+          'files': <Object>[],
+        }),
+      );
+      await store.put('inst_$corrupt', '{not json');
+
+      for (final call in [
+        () => FlutterEdgeAi.activateEmbedder(foreign),
+        () => FlutterEdgeAi.uninstallEmbedder(foreign),
+      ]) {
+        await expectLater(call(), throwsA(isA<ModelStorageException>()));
+      }
+      for (final call in [
+        () => FlutterEdgeAi.activateEmbedder(corrupt),
+        () => FlutterEdgeAi.uninstallEmbedder(corrupt),
+      ]) {
+        await expectLater(
+          call(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('cannot be read (not JSON)'),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('F13: the listing is one snapshot, read in one lane step: it waits '
+        'for a step that changes installations (#975 panel)', () async {
+      await _Role.embedder.register();
+      await _installEmbedder();
+      final held = Completer<void>();
+      final step = ServiceRegistry.instance.lifecycleLane.run(
+        () => held.future,
+      );
+      var listed = false;
+      final listing = FlutterEdgeAi.listInstallations().then((list) {
+        listed = true;
+        return list;
+      });
+      await pumpEventQueue();
+      expect(listed, isFalse);
+
+      held.complete();
+      await step;
+      expect(await listing, hasLength(1));
+    });
+
+    test('F16: inference: an inactive installation the cache still holds a '
+        'model of is closed before its uninstall by id', () async {
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_FakeEngine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+      final first = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromNetwork('https://example.com/f16/a.task').install();
+      final live = await FlutterEdgeAi.getActiveModel();
+      // Another made active: the cache still holds the first one's model.
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromNetwork('https://example.com/f16/b.task').install();
+      expect(live.isClosed, isFalse, reason: 'premise');
+
+      await FlutterEdgeAi.uninstallModel(first.installationId);
+
+      expect(live.isClosed, isTrue);
+    });
+
+    for (final role in [_Role.stt, _Role.tts]) {
+      test(
+        'F16: ${role.name}: install(activate: false) of the active model\'s '
+        'names from another source is refused before anything changes',
+        () async {
+          await role.register();
+          await role.clear();
+          await role.install();
+          final before = await FlutterEdgeAi.listInstallations(
+            type: typeOf(role),
+          );
+
+          await expectLater(switch (role) {
+            _Role.stt =>
+              FlutterEdgeAi.installStt()
+                  .modelFromNetwork('https://example.com/f16/b89/stt.tflite')
+                  .tokenizerFromNetwork(
+                    'https://example.com/f16/b89/stt_tokenizer.json',
+                  )
+                  .ofType(SttModelType.moonshine)
+                  .install(activate: false),
+            _ =>
+              FlutterEdgeAi.installTts()
+                  .fromNetwork('https://example.com/f16/b89/matcha/')
+                  .ofType(TtsModelType.matcha)
+                  .install(activate: false),
+          }, throwsStateError);
+          expect(
+            [
+              for (final i in await FlutterEdgeAi.listInstallations(
+                type: typeOf(role),
+              ))
+                i.installationId,
+            ],
+            [for (final i in before) i.installationId],
+          );
+        },
+      );
+    }
+
+    test('F16: the listing is ordered by name, then id; a legacy entry has '
+        'its recorded size', () async {
+      await useServicesOn28();
+      await _Role.embedder.register();
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://example.com/f16/zeta.tflite')
+          .tokenizerFromNetwork('https://example.com/f16/zeta.json')
+          .install();
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://example.com/f16/alpha.tflite')
+          .tokenizerFromNetwork('https://example.com/f16/alpha.json')
+          .install();
+
+      final listed = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      );
+
+      expect(
+        [for (final i in listed) i.displayName],
+        [
+          ...[for (final i in listed) i.displayName]..sort(),
+        ],
+      );
+      for (final i in listed) {
+        expect(i.state, InstallationState.legacy);
+        expect(i.sizeBytes, isNonZero, reason: i.displayName);
+      }
+    });
+
+    test('F3: stt: a reinstall of the active installation that completes '
+        'while its uninstall by id closes its model wins: nothing is deleted '
+        '(#975 panel)', () async {
+      await _Role.stt.register();
+      await _installStt();
+      final [first] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.stt,
+      );
+      final loaded =
+          await FlutterEdgeAi.getActiveStt() as _FakeSpeechRecognizer;
+      loaded.onClose = () async {
+        await File((await installedV2Path(first.files.last))!).delete();
+        await _installStt();
+      };
+
+      await expectLater(
+        FlutterEdgeAi.uninstallStt(first.installationId),
+        throwsStateError,
+      );
+
+      final listed = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.stt,
+      );
+      expect(
+        listed
+            .singleWhere((i) => i.installationId == first.installationId)
+            .files,
+        hasLength(2),
+      );
+    });
+
+    test('F6: stt: an uninstall by id of an inactive installation keeps the '
+        'active recognizer another installation built from files of the '
+        'same names (#975 panel)', () async {
+      await _Role.stt.register();
+      await FlutterEdgeAi.installStt()
+          .modelFromNetwork('https://example.com/f6/a/stt.tflite')
+          .tokenizerFromNetwork('https://example.com/f6/a/stt_tokenizer.json')
+          .ofType(SttModelType.moonshine)
+          .install();
+      final [old] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.stt,
+      );
+      await FlutterEdgeAi.installStt()
+          .modelFromNetwork('https://example.com/f6/b/other_stt.tflite')
+          .tokenizerFromNetwork('https://example.com/f6/b/stt_tokenizer.json')
+          .ofType(SttModelType.moonshine)
+          .install();
+      final live = await FlutterEdgeAi.getActiveStt() as _FakeSpeechRecognizer;
+
+      await FlutterEdgeAi.uninstallStt(old.installationId);
+
+      expect(live.closeCalls, 0);
+    });
+
+    test('F6: inference: an uninstall by id of an inactive installation keeps '
+        'the active model another installation built with a LoRA of the '
+        'same name (#975 panel)', () async {
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_FakeEngine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      final old =
+          await FlutterEdgeAi.installModel(
+                modelType: ModelType.gemmaIt,
+                fileType: ModelFileType.task,
+              )
+              .fromNetwork('https://example.com/f6/a/a.task')
+              .withLoraFromNetwork('https://example.com/f6/a/adapter.bin')
+              .install(activate: false);
+      await FlutterEdgeAi.installModel(
+            modelType: ModelType.gemmaIt,
+            fileType: ModelFileType.task,
+          )
+          .fromNetwork('https://example.com/f6/b/b.task')
+          .withLoraFromNetwork('https://example.com/f6/b/adapter.bin')
+          .install();
+      final live = await FlutterEdgeAi.getActiveModel();
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+
+      await FlutterEdgeAi.uninstallModel(old.installationId);
+
+      expect(live.isClosed, isFalse);
+    });
+
+    test('a built-in model an earlier release made active is no '
+        'installation: not listed (F11, Sasha 2026-12-10)', () async {
+      // It cannot be uninstalled: the next test starts with none active.
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+      // What an earlier release left: the active identity, no installation.
+      await activateInstalledModel(
+        FlutterEdgeAiPlugin.instance.modelManager,
+        InferenceModelSpec(
+          name: 'gemini-nano',
+          modelSource: ModelSource.bundled('gemini-nano'),
+          modelType: ModelType.general,
+          fileType: ModelFileType.builtIn,
+        ),
+      );
+
+      expect(await FlutterEdgeAi.listInstallations(), isEmpty);
+    });
+
+    test('embedder: install(activate: false) over the active model\'s names '
+        'from another source is refused before anything changes', () async {
+      await _Role.embedder.register();
+      await _installEmbedder();
+
+      await expectLater(
+        FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://example.com/elsewhere/embedder.tflite')
+            .tokenizerFromNetwork(
+              'https://example.com/elsewhere/tokenizer.json',
+            )
+            .install(activate: false),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('install(activate: false) would replace'),
+          ),
+        ),
+      );
+    });
+
+    test('tts on the 2.8 path: install(activate: false) of the active '
+        'voice\'s type is refused, and the voice stays active', () async {
+      await useServicesOn28();
+      await _Role.tts.register();
+      await _installTts();
+      final manager = FlutterEdgeAiPlugin.instance.modelManager;
+      final voice = manager.activeTtsModel!;
+
+      // A voice of one type has the type's file names: refused before
+      // anything changes.
+      await expectLater(
+        FlutterEdgeAi.installTts()
+            .fromNetwork('https://example.com/pr6/other_matcha/')
+            .ofType(TtsModelType.matcha)
+            .install(activate: false),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('install(activate: false) would replace'),
+          ),
+        ),
+      );
+
+      expect(manager.activeTtsModel?.name, voice.name);
+    });
+
+    test('inference: installModel() takes its types from fromCatalog, '
+        'refuses other ones, and needs a modelType elsewhere', () async {
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_FakeEngine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      final variant = fixtures.TestLlm('generic');
+
+      final installation = await FlutterEdgeAi.installModel()
+          .fromCatalog(variant)
+          .install(activate: false);
+
+      expect(installation.modelType, variant.modelType);
+      expect(installation.fileType, variant.fileType);
+      expect(FlutterEdgeAi.activeModelSpec, isNull);
+      await FlutterEdgeAi.activateModel(installation.installationId);
+      expect(FlutterEdgeAi.activeModelSpec?.name, installation.modelId);
+
+      expect(
+        () => FlutterEdgeAi.installModel(
+          fileType: ModelFileType.binary,
+        ).fromCatalog(variant),
+        throwsArgumentError,
+      );
+      await expectLater(
+        FlutterEdgeAi.installModel()
+            .fromNetwork('https://example.com/pr6/llm.task')
+            .install(),
+        throwsStateError,
+      );
+
+      await FlutterEdgeAi.uninstallModel(installation.installationId);
+      expect(FlutterEdgeAi.activeModelSpec, isNull);
+      expect(
+        await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.inference,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a native built-in model on the 2.8 path keeps an installationId: '
+        'only the web has none (codex P2, round 9)', () async {
+      await useServicesOn28();
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.builtIn,
+      ).fromBundled('nano').install(activate: false);
+
+      expect(installation.installationId, isNotEmpty);
+    });
+
+    test(
+      'an uninstall by a legacy id leaves a record of its name installed '
+      'again from another source since it was found (#975 panel F14)',
+      () async {
+        _resetRegistries();
+        ServiceRegistry.debugInstallStorageV2 = false;
+        addTearDown(() => ServiceRegistry.debugInstallStorageV2 = true);
+        final records = _SwappingRepository();
+        await ServiceRegistry.initialize(
+          downloadService: _FixtureDownloadService(_fixtureBytes),
+          modelRepository: records,
+        );
+        await _Role.embedder.register();
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://example.com/f14/embedder.tflite')
+            .tokenizerFromNetwork('https://example.com/f14/tokenizer.json')
+            .install();
+        final tokenizer = (await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        )).singleWhere((i) => i.files.single.contains("tokenizer"));
+        await FlutterEdgeAi.clearActiveEmbeddingIdentity();
+        // Installed again from another source between the uninstall's lookup
+        // of the id and its load of the record.
+        records.swap = tokenizer.files.single;
+
+        await expectLater(
+          FlutterEdgeAi.uninstallEmbedder(tokenizer.installationId),
+          throwsStateError,
+        );
+        expect(
+          (await records.loadModel(tokenizer.files.single))?.source,
+          ModelSource.network('https://example.com/other/tokenizer.json'),
+        );
+      },
+    );
+
+    test('a model with no installation (the 2.8 path) is one legacy entry '
+        'per file: listed and uninstalled by its id, not made active by '
+        'it', () async {
+      await useServicesOn28();
+      await _Role.embedder.register();
+      final installation = await FlutterEdgeAi.installEmbedder()
+          .modelFromNetwork('https://example.com/b89/embedder.tflite')
+          .tokenizerFromNetwork('https://example.com/b89/tokenizer.json')
+          .install();
+
+      final listed = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      );
+      expect(listed.map((i) => i.state).toSet(), {InstallationState.legacy});
+      expect(listed.map((i) => i.files.single).toSet(), {
+        'embedder.tflite',
+        'embedder__tokenizer.json',
+      });
+      final main = listed.singleWhere(
+        (i) => i.files.single == 'embedder.tflite',
+      );
+      expect(main.installationId, installation.installationId);
+      expect(main.isActive, isTrue);
+
+      await expectLater(
+        FlutterEdgeAi.activateEmbedder(main.installationId),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => '${e.message}',
+            'message',
+            contains('install()'),
+          ),
+        ),
+      );
+
+      // One entry is one file, active or not (#975 panel F4): the active
+      // model's file is refused, as uninstallModel(file) refuses it, and
+      // its other file stays.
+      await expectLater(
+        FlutterEdgeAi.uninstallEmbedder(main.installationId),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('uninstallEmbedder()'),
+          ),
+        ),
+      );
+      expect(
+        await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        ),
+        hasLength(2),
+      );
+      await FlutterEdgeAi.uninstallEmbedder();
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeEmbeddingModel,
+        isNull,
+      );
+    });
+
+    test('an install with the replace policy removes the other built-in '
+        'installations of its role too (design 9.3)', () async {
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_FakeEngine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.builtIn,
+      ).fromBundled('gemini-nano').install(activate: false);
+
+      final manager =
+          FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;
+      // No downloader in a host test.
+      manager.debugCleanupTasksOfType = (_, _) async {};
+      addTearDown(() => manager.debugCleanupTasksOfType = null);
+      await manager.ensureModelReadyFromSpec(
+        InferenceModelSpec(
+          name: 'llm',
+          modelSource: ModelSource.network('https://example.com/pr6/llm.task'),
+          modelType: ModelType.gemmaIt,
+          replacePolicy: ModelReplacePolicy.replace,
+        ),
+      );
+
+      expect(
+        [
+          for (final i in await FlutterEdgeAi.listInstallations(
+            type: ModelManagementType.inference,
+          ))
+            i.displayName,
+        ],
+        ['llm'],
+      );
+    });
+
+    test(
+      'F10: the replace policy\'s cleanup keeps the active built-in '
+      'model\'s installation: a failed install leaves it (#975 panel)',
+      () async {
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([_FakeEngine()]);
+        addTearDown(EngineRegistry.instance.reset);
+        addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+        await FlutterEdgeAi.installModel(
+          modelType: ModelType.general,
+          fileType: ModelFileType.builtIn,
+        ).fromBundled('gemini-nano').install();
+
+        final manager =
+            FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;
+        manager.debugCleanupTasksOfType = (_, _) async {};
+        addTearDown(() => manager.debugCleanupTasksOfType = null);
+        await expectLater(
+          manager.ensureModelReadyFromSpec(
+            InferenceModelSpec(
+              name: 'llm',
+              // The 2.8 path, which cleans up before it installs: a
+              // bundled resource a macOS host does not have fails after.
+              modelSource: ModelSource.bundled('llm.task'),
+              modelType: ModelType.gemmaIt,
+              replacePolicy: ModelReplacePolicy.replace,
+            ),
+          ),
+          throwsA(anything),
+        );
+
+        expect(
+          [
+            for (final i in await FlutterEdgeAi.listInstallations(
+              type: ModelManagementType.inference,
+            ))
+              i.displayName,
+          ],
+          ['gemini-nano'],
+        );
+      },
+    );
+
+    test('F11: activating by id an installation of the active model\'s '
+        'slot (its file under another model type) replaces it, as its '
+        'install would (#975 panel)', () async {
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_FakeEngine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+      const url = 'https://example.com/f11/llm.task';
+      final first = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromNetwork(url).install();
+      final second = await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.task,
+      ).fromNetwork(url).install(activate: false);
+      expect(
+        second.installationId,
+        isNot(first.installationId),
+        reason: 'premise',
+      );
+
+      await FlutterEdgeAi.activateModel(second.installationId);
+
+      expect(
+        [
+          for (final i in await FlutterEdgeAi.listInstallations(
+            type: ModelManagementType.inference,
+          ))
+            i.installationId,
+        ],
+        [second.installationId],
+      );
+    });
+
+    test('an uninstall by id of an inactive installation of the active '
+        'model\'s file under another model type keeps the active model '
+        'open (#975 delta M1)', () async {
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_FakeEngine()]);
+      addTearDown(EngineRegistry.instance.reset);
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+      const url = 'https://example.com/m1/llm.task';
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromNetwork(url).install();
+      final live = await FlutterEdgeAi.getActiveModel();
+      final second = await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.task,
+      ).fromNetwork(url).install(activate: false);
+
+      await FlutterEdgeAi.uninstallModel(second.installationId);
+
+      expect(live.isClosed, isFalse);
+    });
+
+    test('an activation by id whose installation is uninstalled before its '
+        'lane step activates nothing (codex P1)', () async {
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.builtIn,
+      ).fromBundled('gemini-nano').install(activate: false);
+      // The restore waits for the lane: done before it is held.
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      final before = FlutterEdgeAi.activeModelSpec?.name;
+      final held = Completer<void>();
+      final step = ServiceRegistry.instance.lifecycleLane.run(
+        () => held.future,
+      );
+      final activation = FlutterEdgeAi.activateModel(
+        installation.installationId,
+      ).then((_) => 'ok', onError: (Object e) => '$e');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // What an uninstall that took the lane first leaves.
+      await SharedPreferencesInstallStateStore().remove(
+        'inst_${installation.installationId}',
+      );
+
+      held.complete();
+      await step;
+
+      expect(await activation, contains('Bad state'));
+      expect(FlutterEdgeAi.activeModelSpec?.name, before);
+      expect(before, isNot('gemini-nano'), reason: 'the premise');
+    });
+
+    test('a built-in OS model is listed with no file, and uninstalled by its '
+        'id', () async {
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.builtIn,
+      ).fromBundled('gemini-nano').install();
+
+      final [info] = await FlutterEdgeAi.listInstallations();
+      expect(info.installationId, installation.installationId);
+      expect(info.files, isEmpty);
+      expect(info.sizeBytes, isNull);
+      expect(info.isActive, isTrue);
+
+      await FlutterEdgeAi.uninstallModel(installation.installationId);
+      expect(FlutterEdgeAi.activeModelSpec, isNull);
+      expect(await FlutterEdgeAi.listInstallations(), isEmpty);
+    });
+  });
 }
 
 /// A role whose active model uninstallModel must not take a file from.
@@ -2183,4 +3300,42 @@ Future<void> _recordAsLaterRelease(String id) async {
     'model_$id',
     jsonEncode({...record, 'type': 'ModelType.imageGen'}),
   );
+}
+
+/// Replaces the record [swap] names, once, with one of another source when
+/// it is loaded: a reinstall that lands between two reads of an uninstall.
+class _SwappingRepository extends SharedPreferencesModelRepository {
+  String? swap;
+  var _listed = false;
+
+  /// The lookup of an id reads the records through here: the swap waits
+  /// for it.
+  @override
+  Future<List<repo.ModelInfo>> listInstalled() async {
+    final records = await super.listInstalled();
+    _listed = swap != null;
+    return records;
+  }
+
+  @override
+  Future<repo.ModelInfo?> loadModel(String id) async {
+    if (_listed && id == swap) {
+      swap = null;
+      _listed = false;
+      final record = (await super.loadModel(id))!;
+      await saveModel(
+        repo.ModelInfo(
+          id: record.id,
+          source: ModelSource.network(
+            'https://example.com/other/tokenizer.json',
+          ),
+          installedAt: record.installedAt,
+          sizeBytes: record.sizeBytes,
+          type: record.type,
+          hasLoraWeights: record.hasLoraWeights,
+        ),
+      );
+    }
+    return super.loadModel(id);
+  }
 }

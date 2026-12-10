@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
+    show DirectoryBundleFile, embeddingSpecWithoutTokenizerFile;
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 
@@ -261,6 +263,126 @@ void main() {
         ),
       ).manifest(sizes: {'gemma.task': 1}, installedAt: DateTime.utc(2026));
       expect(filelessCarrierOf(manifest), isNull);
+    });
+  });
+
+  group('specOfManifest (PR 6: activation by id)', () {
+    InstallationManifest manifestOf(InstallationDraft draft) => draft.manifest(
+      sizes: {for (final f in draft.files) f.path: 1},
+      installedAt: DateTime.utc(2026),
+    );
+
+    final specs = <String, ModelSpec>{
+      'inference': InferenceModelSpec(
+        name: 'gemma',
+        modelSource: ModelSource.network('$host/gemma.task'),
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ),
+      'inference, named by the app, with LoRA': InferenceModelSpec(
+        name: 'g',
+        modelSource: ModelSource.network('$host/gemma.bin'),
+        loraSource: ModelSource.network('$host/lora.bin'),
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.binary,
+        filename: 'g.bin',
+      ),
+      'inference, a directory': InferenceModelSpec(
+        name: 'phi',
+        modelSource: ModelSource.network('$host/phi/genai_config.json'),
+        modelType: ModelType.general,
+        fileType: ModelFileType.onnx,
+        directoryFiles: [
+          for (final leaf in ['genai_config.json', 'model.onnx'])
+            DirectoryBundleFile.member(
+              modelId: 'phi',
+              bareName: leaf,
+              primaryName: 'genai_config.json',
+              source: ModelSource.network('$host/phi/$leaf'),
+            ),
+        ],
+      ),
+      'embedding, named by the app': EmbeddingModelSpec(
+        name: 'e',
+        modelSource: ModelSource.network('$host/e.tflite'),
+        tokenizerSource: ModelSource.network('$host/tok.model'),
+        modelFilename: 'mine.tflite',
+      ),
+      'embedding, a container': EmbeddingModelSpec(
+        name: 'eg2',
+        modelSource: ModelSource.network('$host/eg2.litertlm'),
+      ),
+      // #975 panel F16: the other branches of the rebuild.
+      'embedding, no tokenizer file': embeddingSpecWithoutTokenizerFile(
+        name: 'minilm',
+        modelSource: ModelSource.network('$host/minilm.tflite'),
+      ),
+      'embedding, its tokenizer named by the app': EmbeddingModelSpec(
+        name: 'e2',
+        modelSource: ModelSource.network('$host/e2.tflite'),
+        tokenizerSource: ModelSource.network('$host/t.model'),
+        tokenizerFilename: 'mine.model',
+      ),
+      'inference, an asset': InferenceModelSpec(
+        name: 'asset',
+        modelSource: ModelSource.asset('assets/models/asset.task'),
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ),
+      'stt': SttModelSpec(
+        name: 'moonshine',
+        modelSource: ModelSource.network('$host/moonshine.tflite'),
+        tokenizerSource: ModelSource.network('$host/tokenizer.json'),
+        sttModelType: SttModelType.moonshine,
+      ),
+      'tts': TtsModelSpec.fromManifest(
+        name: 'matcha',
+        ttsModelType: TtsModelType.matcha,
+        sourceFor: (f) => ModelSource.network('$host/matcha/$f'),
+      ),
+    };
+    for (final MapEntry(key: name, value: spec) in specs.entries) {
+      test('rebuilds $name as the same installation', () {
+        final draft = InstallationDraft.of(spec);
+        final rebuilt = specOfManifest(manifestOf(draft));
+        expect(rebuilt.runtimeType, spec.runtimeType);
+        expect(
+          InstallationDraft.of(rebuilt).installationId,
+          draft.installationId,
+        );
+        expect(
+          [for (final f in rebuilt.files) f.filename],
+          [for (final f in spec.files) f.filename],
+        );
+      });
+    }
+
+    test('rebuilds a built-in OS model\'s installation', () {
+      final spec = InferenceModelSpec(
+        name: 'gemini-nano',
+        modelSource: ModelSource.bundled('gemini-nano'),
+        modelType: ModelType.general,
+        fileType: ModelFileType.builtIn,
+      );
+      final draft = InstallationDraft.fileless(spec);
+      final rebuilt = specOfManifest(manifestOf(draft)) as InferenceModelSpec;
+      expect(rebuilt.fileType, ModelFileType.builtIn);
+      expect(filelessCarrier(rebuilt), 'gemini-nano');
+    });
+
+    test('a manifest it would rebuild as another installation is refused', () {
+      final m = manifestOf(InstallationDraft.of(specs['inference']!));
+      final other = InstallationManifest(
+        installationId: m.installationId,
+        role: m.role,
+        displayName: m.displayName,
+        state: m.state,
+        rev: m.rev,
+        identity: {...?m.identity, 'family': 'deepSeek'},
+        installedAt: m.installedAt,
+        files: m.files,
+      );
+      expect(() => specOfManifest(other), throwsStateError);
     });
   });
 }

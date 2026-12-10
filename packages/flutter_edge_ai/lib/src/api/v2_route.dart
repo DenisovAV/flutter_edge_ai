@@ -108,6 +108,9 @@ Future<bool> prepareLegacyInstall(
 /// (Q3, new first): the model the cache built from it is closed before its
 /// files go, and none is built meanwhile.
 ///
+/// [guard] runs in the activation's lane step, before anything changes
+/// (an activation by id re-checks its installation there).
+///
 /// Throws [StateError] when that removal fails before [spec] is active (the
 /// old model's close runs past its deadline): [spec] is installed but not
 /// active, and the old model stays active; calling install() again makes
@@ -118,6 +121,7 @@ Future<void> activateReplacing(
   required InstallationDraft? draft,
   bool activate = true,
   CopyRelease? release,
+  Future<void> Function()? guard,
 }) async {
   // Whether the removal got as far as running this: an error from inside
   // it is the activation's or the removal's own, passed on unchanged.
@@ -125,7 +129,7 @@ Future<void> activateReplacing(
   Future<void> activateAndRemove() async {
     entered = true;
     if (activate) {
-      await activateInstalledModel(manager, spec);
+      await activateInstalledModel(manager, spec, guard: guard);
       await release?.run(manager, spec);
     }
     if (draft != null) {
@@ -209,40 +213,49 @@ Future<bool> isActiveInstallation(
 
 /// The installation the active identity of [model]'s role names, or null
 /// (none, or one the 2.8 path installed).
-Future<String?> _activeInstallationIdOf(ModelSpec model) async {
+Future<String?> _activeInstallationIdOf(ModelSpec model) =>
+    activeInstallationIdOfRole(model.type);
+
+/// The installation the active identity of [role] names, or null (none, or
+/// one the 2.8 path installed).
+Future<String?> activeInstallationIdOfRole(ModelManagementType role) async {
   final prefs = await SharedPreferences.getInstance();
   String? field(ActiveIdentityKind kind) => ActiveIdentityStore.read(
     prefs,
     kind,
   )?[PreferencesKeys.activeInstallationId];
-  return switch (model) {
-    InferenceModelSpec() => field(ActiveIdentityKind.inference),
-    SttModelSpec() => field(ActiveIdentityKind.stt),
-    TtsModelSpec() => field(ActiveIdentityKind.tts),
-    EmbeddingModelSpec() => ActiveEmbeddingIdentityRecord.tryDecode(
+  return switch (role) {
+    ModelManagementType.inference => field(ActiveIdentityKind.inference),
+    ModelManagementType.stt => field(ActiveIdentityKind.stt),
+    ModelManagementType.tts => field(ActiveIdentityKind.tts),
+    ModelManagementType.embedding => ActiveEmbeddingIdentityRecord.tryDecode(
       prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
     )?.installationId,
-    _ => null,
   };
 }
 
 /// The removal of the shell's cache for [spec]'s role, or null when it
 /// keeps none.
 Future<void> Function(Set<String> names, Future<void> Function() remove)?
-_cacheRemovalOf(ModelSpec spec) {
+_cacheRemovalOf(ModelSpec spec) => cacheRemovalOf(spec.type, label: spec.name);
+
+/// The removal of the shell's cache of [role]: it closes the model it built
+/// from any of the files `names`, then runs `remove`; null when it keeps
+/// none. [label] names the model in its messages.
+Future<void> Function(Set<String> names, Future<void> Function() remove)?
+cacheRemovalOf(ModelManagementType role, {required String label}) {
   final shell = FlutterEdgeAiPlugin.instance;
-  switch (spec) {
-    case InferenceModelSpec():
+  switch (role) {
+    case ModelManagementType.inference:
       return inferenceModelCacheOf(shell)?.closeForRemovalOfAny;
-    case EmbeddingModelSpec():
+    case ModelManagementType.embedding:
       final cache = embedderCacheOf(shell);
       if (cache == null) return null;
       return (names, remove) =>
-          cache.closeForRemovalOfFiles(names, remove, label: spec.name);
-    case SttModelSpec():
+          cache.closeForRemovalOfFiles(names, remove, label: label);
+    case ModelManagementType.stt:
       return sttRemovalOf(shell);
-    case TtsModelSpec():
+    case ModelManagementType.tts:
       return ttsRemovalOf(shell);
   }
-  return null;
 }

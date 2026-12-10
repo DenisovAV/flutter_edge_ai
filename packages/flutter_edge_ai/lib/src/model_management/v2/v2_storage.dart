@@ -105,13 +105,27 @@ abstract interface class V2Storage {
     String installationId,
   );
 
+  /// Every own installation's manifest (installed or damaged), each read
+  /// once: what `listInstallations` lists, and what an activation or an
+  /// uninstall by id finds.
+  Future<List<InstallationManifest>> manifests();
+
+  /// What is stored under [installationId]: this release's manifest, a later
+  /// release's, one this release cannot read, or null.
+  Future<StoredManifest?> storedManifest(String installationId);
+
+  /// Uninstalls the installation [installationId] whole, manifest and
+  /// directory, whatever its files still are (one `uninstallModel` of a file
+  /// trimmed); false when it is not installed. A lane step, joined from one.
+  Future<bool> uninstallInstallation(String installationId);
+
   /// Publishes the fileless installation of [spec], a built-in OS model
   /// ([InstallationDraft.fileless]: `files: []`), unless it is installed
   /// already; the carrier is the slot, so every other own installation of
   /// the carrier goes after it (new first). A later release's installation
-  /// of the carrier holds the slot: nothing is written. A lane step, joined
-  /// from one.
-  Future<void> publishFileless(ModelSpec spec);
+  /// of the carrier holds the slot: nothing is written, and false is
+  /// returned. A lane step, joined from one.
+  Future<bool> publishFileless(ModelSpec spec);
 
   /// The ids of the own built-in installations of the carrier [name] (an
   /// uninstall removes these and no other); throws [ModelStorageException]

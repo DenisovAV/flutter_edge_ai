@@ -7,10 +7,12 @@ library;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
-import 'package:flutter_edge_ai/src/model.dart' show ModelFileType;
+import 'package:flutter_edge_ai/src/model.dart' show ModelFileType, ModelType;
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/utils/file_names.dart'
+    show isSelfContainedEmbeddingFilename;
 import 'package:flutter_edge_ai/src/services/model_repository.dart'
     show recordSourceFromJson, recordSourceToJson;
 
@@ -166,6 +168,163 @@ String? filelessCarrierIn(Object? identity) => switch (identity) {
   {'fileless': {'kind': 'builtIn', 'carrier': final String carrier}} => carrier,
   _ => null,
 };
+
+/// A file [specOfManifest] needs is not among the manifest's files: one
+/// `uninstallModel` of a file trimmed it. Installing it again repairs it.
+final class ManifestFileMissing extends StateError {
+  ManifestFileMissing(super.message);
+}
+
+/// The spec [manifest]'s installation was installed from, rebuilt from its
+/// identity and its files' sources (design 4.4: the identity rebuilds the
+/// spec for activation): what an activation by id makes active. Throws
+/// [ManifestFileMissing] when a file it needs is not listed, and
+/// [StateError] with the reason when the spec rebuilt is not this
+/// installation (its id differs) or the manifest is of a shape this release
+/// does not rebuild: never another model is made active in its place.
+ModelSpec specOfManifest(InstallationManifest manifest) {
+  Never unreadable(String why) => throw StateError(
+    '${manifest.displayName} (installation ${manifest.installationId}) '
+    'cannot be activated by its id: $why.',
+  );
+  try {
+    return _specOfManifest(manifest, unreadable);
+  } on StateError {
+    rethrow;
+  } on TypeError catch (e) {
+    unreadable('$e');
+  } on ArgumentError catch (e) {
+    unreadable('$e');
+  } on UnsupportedError catch (e) {
+    unreadable('$e');
+  }
+}
+
+ModelSpec _specOfManifest(
+  InstallationManifest manifest,
+  Never Function(String why) unreadable,
+) {
+  final identity = manifest.identity ?? const <String, Object?>{};
+  final sources = manifestSources(manifest);
+  ModelSource sourceOf(Object? path) => path is String
+      ? sources[path] ??
+            (throw ManifestFileMissing(
+              '${manifest.displayName} (installation '
+              '${manifest.installationId}) lists no file $path, which it '
+              'needs: install it again',
+            ))
+      : unreadable('its identity names no file ($path)');
+  T byName<T extends Enum>(List<T> values, Object? name) =>
+      values.where((v) => v.name == name).firstOrNull ??
+      unreadable('its family or file type $name is not known here');
+
+  final ModelSpec spec;
+  switch (manifest.role) {
+    case 'inference':
+      final modelType = byName(ModelType.values, identity['family']);
+      final fileType = byName(ModelFileType.values, identity['fileType']);
+      if (identity['fileless'] case {'carrier': final String carrier}) {
+        spec = InferenceModelSpec(
+          name: manifest.displayName,
+          modelSource: ModelSource.bundled(carrier),
+          modelType: modelType,
+          fileType: fileType,
+        );
+      } else if (identity['directory'] case final String directory) {
+        if (manifest.files.isEmpty) unreadable('it lists no file');
+        String bare(String path) => path.substring(directory.length + 1);
+        final primary = bare(manifest.files.first.path);
+        final bundle = [
+          for (final f in manifest.files)
+            DirectoryBundleFile.member(
+              modelId: directory,
+              bareName: bare(f.path),
+              primaryName: primary,
+              source: sourceOf(f.path),
+            ),
+        ];
+        spec = InferenceModelSpec(
+          name: directory,
+          modelSource: bundle.first.source,
+          modelType: modelType,
+          fileType: fileType,
+          directoryFiles: bundle,
+        );
+      } else {
+        final model = identity['model'];
+        final modelSource = sourceOf(model);
+        final lora = identity['lora'];
+        spec = InferenceModelSpec(
+          name: manifest.displayName,
+          modelSource: modelSource,
+          loraSource: lora == null ? null : sourceOf(lora),
+          modelType: modelType,
+          fileType: fileType,
+          // Only a name the source would not give (`fromNetwork(filename:)`).
+          filename: InferenceModelFile.fromSource(modelSource).filename == model
+              ? null
+              : model as String,
+        );
+      }
+    case 'embedding':
+      final model = identity['model'];
+      final tokenizer = identity['tokenizer'];
+      final modelFilename = identity['explicitModel'] == true
+          ? model as String
+          : null;
+      if (tokenizer == null &&
+          !isSelfContainedEmbeddingFilename(model as String? ?? '')) {
+        spec = embeddingSpecWithoutTokenizerFile(
+          name: manifest.displayName,
+          modelSource: sourceOf(model),
+          modelFilename: modelFilename,
+        );
+      } else {
+        spec = EmbeddingModelSpec(
+          name: manifest.displayName,
+          modelSource: sourceOf(model),
+          tokenizerSource: tokenizer == null ? null : sourceOf(tokenizer),
+          modelFilename: modelFilename,
+          tokenizerFilename: identity['explicitTokenizer'] == true
+              ? tokenizer as String
+              : null,
+        );
+      }
+    case 'stt':
+      spec = SttModelSpec(
+        name: manifest.displayName,
+        modelSource: sourceOf(identity['model']),
+        tokenizerSource: sourceOf(identity['tokenizer']),
+        sttModelType: byName(SttModelType.values, identity['family']),
+      );
+    case 'tts':
+      final name = identity['name'];
+      final type = byName(TtsModelType.values, identity['family']);
+      // Its identity names no file: a voice with fewer files than its type
+      // needs lost one.
+      if (manifest.files.length < type.manifest.length) {
+        throw ManifestFileMissing(
+          '${manifest.displayName} (installation ${manifest.installationId}) '
+          'lists ${manifest.files.length} of the ${type.manifest.length} '
+          'files a ${type.name} voice needs: install it again',
+        );
+      }
+      spec = TtsModelSpec(
+        name: name is String ? name : unreadable('its identity has no name'),
+        sources: [for (final f in manifest.files) sourceOf(f.path)],
+        ttsModelType: byName(TtsModelType.values, identity['family']),
+      );
+    default:
+      unreadable('its role ${manifest.role} is not known here');
+  }
+  final draft = filelessCarrierOf(manifest) == null
+      ? InstallationDraft.of(spec)
+      : InstallationDraft.fileless(spec);
+  if (draft.installationId != manifest.installationId) {
+    unreadable('the model rebuilt from it is another installation');
+  }
+  return spec;
+}
 
 /// The source each file of [manifest] was installed from, by path.
 Map<String, ModelSource> manifestSources(InstallationManifest manifest) => {

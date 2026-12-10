@@ -107,6 +107,27 @@ String installationIdV1({
   return '$role:${digest.substring(0, 16)}';
 }
 
+/// The id of a model with no manifest: one
+/// file of [role] that the 2.8 path installed (`fromFile`, bundled, or an
+/// earlier release), or any web install, listed by its record [name] and
+/// [source]. `idv1` over that one file, with no family and no file type;
+/// a `fromFile` source is `file:<path as recorded>`, byte for byte. The
+/// record keeps the path it was installed from, which is read in a moved
+/// iOS data container (an update, a restore): the id stays.
+String legacyInstallationId({
+  required String role,
+  required String name,
+  required ModelSource source,
+}) => installationIdV1(
+  role: role,
+  files: [
+    IdentityFile(name, switch (source) {
+      FileSource(:final path) => 'file:$path',
+      _ => canonicalSource(source),
+    }),
+  ],
+);
+
 /// Whether [id] has the shape of an installation id: a role token, `:`,
 /// sixteen lowercase hex digits.
 bool isInstallationId(String id) => _idShape.hasMatch(id);

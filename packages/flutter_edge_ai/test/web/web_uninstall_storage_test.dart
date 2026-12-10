@@ -407,6 +407,81 @@ void main() {
     sharedEntryAlias(WebStorageMode.cacheApi);
   });
 
+  group('installations by id on the web (PR 6, option A)', () {
+    test('a built-in model on the web is no installation: not listed, and '
+        'its name is "Model not found" (F11)', () async {
+      await start(WebStorageMode.cacheApi);
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.builtIn,
+      ).fromBundled('${_mark}_nano').install();
+
+      expect(
+        await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.inference,
+        ),
+        isEmpty,
+      );
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('${_mark}_nano'),
+        throwsA(
+          isA<Exception>().having(
+            (e) => '$e',
+            'message',
+            contains('Model not found'),
+          ),
+        ),
+      );
+      expect(FlutterEdgeAi.activeModelSpec?.name, '${_mark}_nano');
+    });
+
+    for (final fileType in [ModelFileType.builtIn, ModelFileType.onnx]) {
+      test('a ${fileType.name} model on the web has no installation id: the '
+          'install result\'s installationId throws StateError (Sasha '
+          '2026-12-10)', () async {
+        await start(WebStorageMode.cacheApi);
+        final installation = await FlutterEdgeAi.installModel(
+          modelType: ModelType.general,
+          fileType: fileType,
+        ).fromBundled('${_mark}_${fileType.name}').install();
+
+        expect(() => installation.installationId, throwsStateError);
+      });
+    }
+
+    test('an install is one legacy entry: listed and uninstalled by its id, '
+        'not made active by it', () async {
+      await start(WebStorageMode.cacheApi);
+      const name = '${_mark}_by_id.litertlm';
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemma4,
+        fileType: ModelFileType.litertlm,
+      ).fromNetwork(_url([70, 71]), filename: name).install();
+
+      final [info] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.inference,
+      );
+      expect(info.installationId, installation.installationId);
+      expect(info.state, InstallationState.legacy);
+      expect(info.files, [name]);
+      expect(info.isActive, isTrue);
+      await expectLater(
+        FlutterEdgeAi.activateModel(info.installationId),
+        throwsArgumentError,
+      );
+
+      await FlutterEdgeAi.uninstallModel(info.installationId);
+
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+      expect(
+        await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.inference,
+        ),
+        isEmpty,
+      );
+    });
+  });
+
   group('what an install records', () {
     test(
       'a network file: its cache entry under WebStorageMode.cacheApi',

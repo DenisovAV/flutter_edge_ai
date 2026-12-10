@@ -7,11 +7,14 @@
 /// later PRs of 2.9.0 add theirs before the schema is frozen at the release.
 library;
 
+export 'package:flutter_edge_ai/src/model_management/installation_state.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_edge_ai/src/model_management/host_is_windows.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_state.dart';
 
 /// The manifest schema this release writes and reads.
 ///
@@ -23,19 +26,14 @@ const int manifestSchema = 1;
 /// The roles this release knows. A manifest of another role is foreign.
 const Set<String> knownManifestRoles = {'inference', 'embedding', 'stt', 'tts'};
 
-/// The state of an installation.
-///
-/// Frozen with [manifestSchema]: a release that adds a state writes a new
-/// schema, so this release classifies its manifests as foreign instead of
-/// corrupt.
-enum InstallationState {
-  /// Installed by this release.
-  installed,
-
-  /// A required reference failed its fingerprint and was detached (the
-  /// rules that use it come with the PRs that read manifests).
-  damaged,
-}
+/// The states a schema-1 manifest records, frozen with [manifestSchema]: a
+/// release that adds one writes a new schema, so this release classifies
+/// its manifests as foreign instead of corrupt.
+/// [InstallationState.legacy] is the listing's, never written.
+const Set<InstallationState> _persistedStates = {
+  InstallationState.installed,
+  InstallationState.damaged,
+};
 
 /// One file an installation uses.
 final class ManifestFile {
@@ -137,7 +135,11 @@ final class InstallationManifest {
     required Map<String, Object?>? identity,
     required this.installedAt,
     required List<ManifestFile> files,
-  }) : identity = identity == null
+  }) : assert(
+         _persistedStates.contains(state),
+         'a manifest records only the states schema 1 froze',
+       ),
+       identity = identity == null
            ? null
            : Map.unmodifiable(_integersOnly(identity, 'identity')),
        files = List.unmodifiable(files);
@@ -192,7 +194,7 @@ final class InstallationManifest {
     final identity = json['identity'];
     final installedAt = json['installedAt'];
     final filesJson = json['files'];
-    final state = InstallationState.values
+    final state = _persistedStates
         .where((s) => s.name == stateName)
         .firstOrNull;
     if (role is! String ||

@@ -251,7 +251,13 @@ Future<FileInstallStep> _plan(
     // The app's file at the recorded path; picked from anywhere else, the
     // record follows the pick.
     if (recorded is FileSource) {
-      return requested.path == recorded.path ? skip : install();
+      // On iOS the recorded path may name an earlier app container: the
+      // same file, rebased into this one, is the same install, and reads
+      // rebase it.
+      return requested.path == recorded.path ||
+              requested.path == await appFileLocationNow(recorded.path)
+          ? skip
+          : install();
     }
     // The file the record reads — core's copy, or a resource of the iOS
     // bundle — handed back (a restored spec carries its path, and so does

@@ -8,6 +8,7 @@
 
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -281,6 +282,33 @@ void main() {
       ),
       throwsArgumentError,
       reason: 'a fileless installation has no file',
+    );
+  });
+
+  test('golden: a legacy entry of a fromFile model (PR 6, option A): idv1 over '
+      'one file, its source spelled file:<path as recorded>', () {
+    expect(
+      legacyInstallationId(
+        role: 'embedding',
+        name: 'e.tflite',
+        source: ModelSource.file('/data/user/0/app/e.tflite'),
+      ),
+      'embedding:8c86cd7c207aa8c0',
+    );
+  }, skip: kIsWeb ? 'no fromFile source on the web' : null);
+
+  test('a legacy entry of any other source: idv1 over one file', () {
+    final network = NetworkSource('https://example.com/gemma.task');
+    expect(
+      legacyInstallationId(
+        role: 'inference',
+        name: 'gemma.task',
+        source: network,
+      ),
+      installationIdV1(
+        role: 'inference',
+        files: [IdentityFile('gemma.task', canonicalSource(network))],
+      ),
     );
   });
 

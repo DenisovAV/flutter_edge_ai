@@ -1,4 +1,6 @@
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
+import 'package:flutter_edge_ai/src/api/installations.dart'
+    show installationIdOfResult, withInstallationId;
 import 'package:flutter_edge_ai/src/api/v2_route.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -9,7 +11,6 @@ import 'package:flutter_edge_ai/src/model_management/install_rule.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
-import 'package:meta/meta.dart' show internal;
 
 /// Fluent builder for inference model installation
 ///
@@ -26,8 +27,11 @@ import 'package:meta/meta.dart' show internal;
 ///   .install();
 /// ```
 class InferenceInstallationBuilder {
-  final ModelType _modelType;
-  final ModelFileType _fileType;
+  // Null until given or taken from a catalog variant ([fromCatalog]); a
+  // Hugging Face repo can resolve it ([fromHuggingFace]).
+  ModelType? _modelType;
+  ModelFileType? _givenFileType;
+  ModelFileType get _fileType => _givenFileType ?? ModelFileType.task;
 
   ModelSource? _modelSource;
   ModelSource? _loraSource;
@@ -54,11 +58,67 @@ class InferenceInstallationBuilder {
   bool? _hfForeground;
   PreferredBackend? _hfBackend;
 
-  /// Create builder with model identity
-  InferenceInstallationBuilder({
-    required this._modelType,
-    this._fileType = ModelFileType.task,
-  });
+  /// Create builder with model identity. [modelType] may be left out for
+  /// [fromCatalog] and [fromHuggingFace], which take it from the model;
+  /// [fileType] is `ModelFileType.task` when left out, or the catalog
+  /// variant's.
+  InferenceInstallationBuilder({ModelType? modelType, ModelFileType? fileType})
+    : _modelType = modelType,
+      _givenFileType = fileType;
+
+  /// Install an LLM model registry build: its model and file type, its
+  /// pinned URL, the name the file is installed under and its size, which is
+  /// checked before the model becomes active (not on the web, where the
+  /// browser keeps the file). On the web a file over 2 GiB is refused before
+  /// it downloads in every storage mode but `WebStorageMode.streaming`, the
+  /// one that holds it. A built-in OS model's variant registers it under its
+  /// model id.
+  ///
+  /// [token] is used for the download; without it, the token passed to
+  /// `FlutterEdgeAi.initialize` is used for huggingface.co. [foreground] is
+  /// [fromNetwork]'s.
+  ///
+  /// The variant's model and file type are written into the builder as if
+  /// `installModel` had been given them: a source set after this call
+  /// (`.fromCatalog(variant).fromNetwork(url)`) replaces the variant's file
+  /// and is installed with those types.
+  ///
+  /// Throws [ArgumentError] when `installModel` was given a `modelType` or
+  /// `fileType` other than the variant's. [install] throws
+  /// [UnsupportedError], before anything downloads, for a variant whose
+  /// `backendsHere` is empty (it does not run in this runtime).
+  InferenceInstallationBuilder fromCatalog(
+    InferenceVariant variant, {
+    String? token,
+    bool? foreground,
+  }) {
+    for (final (name, given, own) in [
+      ('modelType', _modelType, variant.modelType),
+      ('fileType', _givenFileType, variant.fileType),
+    ]) {
+      if (given != null && given != own) {
+        throw ArgumentError.value(given, name, '${variant.id} is ${own.name}');
+      }
+    }
+    if (variant.file case final file?) {
+      fromNetwork(
+        file.url,
+        token: token,
+        foreground: foreground,
+        filename: file.installFilename,
+        expectedSize: file.sizeBytes,
+      );
+    } else if (variant.fileType == ModelFileType.builtIn) {
+      // The operating system provides it: registered under its model id,
+      // as the built-in packages name theirs
+      // (`ModelSource.bundled('gemini-nano')`).
+      fromBundled(variant.modelId);
+    }
+    _modelType = variant.modelType;
+    _givenFileType = variant.fileType;
+    _catalogVariant = variant;
+    return this;
+  }
 
   /// Set model source from network URL (HTTP/HTTPS)
   ///
@@ -393,6 +453,17 @@ class InferenceInstallationBuilder {
     ModelRuntimeDefaults? resolvedRuntime;
     List<String> resolvedNotes = const [];
     ModelType? resolvedModelType;
+    // A model type left out: a catalog variant gave one; a Hugging Face repo
+    // resolves it (general, "no claim", until then); any other source needs
+    // it, and nothing is guessed.
+    final givenType = _modelType;
+    if (givenType == null && _hfRepo == null) {
+      throw StateError(
+        'installModel() needs a modelType for this source; fromCatalog and '
+        'fromHuggingFace take it from the model.',
+      );
+    }
+    final declaredType = givenType ?? ModelType.general;
 
     // The effective model source. install() is a pure READER of builder state:
     // the deferred-HF resolve below assigns the resolved network source to this
@@ -434,18 +505,18 @@ class InferenceInstallationBuilder {
           'resolve to a language model.',
         ),
       };
-      if (_modelType == ModelType.general) {
+      if (declaredType == ModelType.general) {
         resolvedModelType = manifestType; // may be null → stays general
         resolvedNotes = r.notes;
-      } else if (manifestType != null && manifestType != _modelType) {
-        resolvedModelType = _modelType; // explicit wins
+      } else if (manifestType != null && manifestType != declaredType) {
+        resolvedModelType = declaredType; // explicit wins
         final note =
-            'Installed as ${_modelType.name} (your explicit choice); the '
+            'Installed as ${declaredType.name} (your explicit choice); the '
             'Hugging Face manifest for "$_hfRepo" declares ${manifestType.name}.';
         resolvedNotes = [...r.notes, note];
         edgeAiLog('ℹ️  $note');
       } else {
-        resolvedModelType = _modelType; // agrees, or manifest silent
+        resolvedModelType = declaredType; // agrees, or manifest silent
         resolvedNotes = r.notes;
       }
       for (final note in r.notes) {
@@ -462,7 +533,7 @@ class InferenceInstallationBuilder {
         return _installDirectory(
           r,
           activate: activate,
-          modelType: resolvedModelType ?? _modelType,
+          modelType: resolvedModelType ?? declaredType,
           runtime: resolvedRuntime,
           notes: resolvedNotes,
         );
@@ -497,14 +568,25 @@ class InferenceInstallationBuilder {
         name: FileNameUtils.getBaseName(modelFile.filename),
         modelSource: source,
         replacePolicy: ModelReplacePolicy.keep,
-        modelType: resolvedModelType ?? _modelType,
+        modelType: resolvedModelType ?? declaredType,
         fileType: _fileType,
       );
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
       // Natively an installation with no file (design 11), activated or not;
       // ensureModelReadyFromSpec publishes it the same way. Nothing on the
       // web, which has no installations.
-      await ServiceRegistry.instance.v2Storage?.publishFileless(spec);
+      final published =
+          await ServiceRegistry.instance.v2Storage?.publishFileless(spec) ??
+          true;
+      // A later release's installation holds it: with nothing made active
+      // either, nothing was installed.
+      if (!published && !activate) {
+        throw ModelStorageException(
+          foreignRecordMessage(spec.name),
+          null,
+          'install',
+        );
+      }
       if (activate) {
         await activateInstalledModel(manager, spec);
       }
@@ -514,10 +596,13 @@ class InferenceInstallationBuilder {
         '✅ Built-in model ${activate ? 'set as active' : 'registered'}: '
         '${spec.name}',
       );
-      return InferenceInstallation(
-        spec: spec,
-        runtime: resolvedRuntime,
-        notes: resolvedNotes,
+      return withInstallationId(
+        InferenceInstallation(
+          spec: spec,
+          runtime: resolvedRuntime,
+          notes: resolvedNotes,
+        ),
+        spec,
       );
     }
 
@@ -540,7 +625,7 @@ class InferenceInstallationBuilder {
         name: FileNameUtils.getBaseName(modelFile.filename),
         modelSource: source,
         replacePolicy: ModelReplacePolicy.keep,
-        modelType: resolvedModelType ?? _modelType,
+        modelType: resolvedModelType ?? declaredType,
         fileType: _fileType,
       );
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
@@ -554,10 +639,13 @@ class InferenceInstallationBuilder {
         '(Transformers.js owns the weights): '
         '${spec.name}',
       );
-      return InferenceInstallation(
-        spec: spec,
-        runtime: resolvedRuntime,
-        notes: resolvedNotes,
+      return withInstallationId(
+        InferenceInstallation(
+          spec: spec,
+          runtime: resolvedRuntime,
+          notes: resolvedNotes,
+        ),
+        spec,
       );
     }
 
@@ -571,7 +659,7 @@ class InferenceInstallationBuilder {
       modelSource: source,
       loraSource: _loraSource,
       replacePolicy: ModelReplacePolicy.keep,
-      modelType: resolvedModelType ?? _modelType,
+      modelType: resolvedModelType ?? declaredType,
       fileType: _fileType,
       filename: filename,
     );
@@ -594,7 +682,7 @@ class InferenceInstallationBuilder {
       activates: activate,
       cancelToken: _cancelToken,
       progress: progress,
-      beforeInstalling: (_) => _keepingActiveModelV2(spec, activate: activate),
+      beforeInstalling: (_) => keepingActiveModelV2(spec, activate: activate),
     );
     if (v2Draft == null &&
         // Refused before anything changes: the clear uninstalls this model's
@@ -602,7 +690,8 @@ class InferenceInstallationBuilder {
         !await prepareLegacyInstall(
           spec,
           check: () async => refuseReplacingActive(
-            _keepingActiveModel(
+            keepingActiveModel(
+              spec,
               await planInstall(spec.files),
               activate: activate,
             ),
@@ -641,67 +730,14 @@ class InferenceInstallationBuilder {
       '${spec.name}',
     );
 
-    return InferenceInstallation(
-      spec: spec,
-      runtime: resolvedRuntime,
-      notes: resolvedNotes,
-    );
-  }
-
-  /// [plan], unless it would change a file the active model reads while
-  /// [activate] is false: the file under a name is one model, so installing
-  /// another source under the active model's name would repoint the active
-  /// model (now, or at the next start, when its old copy is released) without
-  /// making anything active.
-  static List<FileInstallStep> _keepingActiveModel(
-    List<FileInstallStep> plan, {
-    required bool activate,
-  }) {
-    if (activate) return plan;
-    final active =
-        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel;
-    if (active == null) return plan;
-    final activeNames = {for (final f in active.files) f.filename};
-    final replaced = [
-      for (final step in plan)
-        if (step.installs && activeNames.contains(step.file.filename))
-          step.file.filename,
-    ];
-    if (replaced.isEmpty) return plan;
-    throw StateError(
-      'install(activate: false) would replace ${replaced.join(', ')}, which '
-      'the active model ${active.name} reads. Use another file name, or '
-      'install(activate: true) to make it the active model.',
-    );
-  }
-
-  /// [_keepingActiveModel] for an install storage v2 install: a
-  /// [StateError] when an install of [spec] with [activate] false would make
-  /// the active model read another source's file under its name (the later
-  /// install's file answers for it). A name recorded from the same source is
-  /// the same file.
-  static Future<void> _keepingActiveModelV2(
-    InferenceModelSpec spec, {
-    required bool activate,
-  }) async {
-    if (activate) return;
-    final active =
-        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel;
-    if (active == null) return;
-    final activeNames = {for (final f in active.files) f.filename};
-    final repository = ServiceRegistry.instance.modelRepository;
-    final replaced = [
-      for (final file in spec.files)
-        if (activeNames.contains(file.filename))
-          if (await repository.loadModel(file.filename) case final record?
-              when !sameModelSource(record.source, file.source))
-            file.filename,
-    ];
-    if (replaced.isEmpty) return;
-    throw StateError(
-      'install(activate: false) would replace ${replaced.join(', ')}, which '
-      'the active model ${active.name} reads. Use another file name, or '
-      'install(activate: true) to make it the active model.',
+    return withInstallationId(
+      InferenceInstallation(
+        spec: spec,
+        runtime: resolvedRuntime,
+        notes: resolvedNotes,
+      ),
+      spec,
+      draft: v2Draft,
     );
   }
 
@@ -860,7 +896,7 @@ class InferenceInstallationBuilder {
       activates: activate,
       cancelToken: _cancelToken,
       progress: progress,
-      beforeInstalling: (_) => _keepingActiveModelV2(spec, activate: activate),
+      beforeInstalling: (_) => keepingActiveModelV2(spec, activate: activate),
     );
     if (v2Draft == null &&
         // Refused before anything changes: the clear uninstalls this model's
@@ -868,7 +904,8 @@ class InferenceInstallationBuilder {
         !await prepareLegacyInstall(
           spec,
           check: () async => refuseReplacingActive(
-            _keepingActiveModel(
+            keepingActiveModel(
+              spec,
               await planInstall(spec.files),
               activate: activate,
             ),
@@ -904,7 +941,11 @@ class InferenceInstallationBuilder {
       '$modelId',
     );
 
-    return InferenceInstallation(spec: spec, runtime: runtime, notes: notes);
+    return withInstallationId(
+      InferenceInstallation(spec: spec, runtime: runtime, notes: notes),
+      spec,
+      draft: v2Draft,
+    );
   }
 }
 
@@ -939,6 +980,16 @@ class InferenceInstallation {
   /// Model ID (filename without extension)
   String get modelId => spec.name;
 
+  /// Its installation's id: what `FlutterEdgeAi.listInstallations` lists it
+  /// under, and what the activations and uninstalls by id take. For a model
+  /// with no installation of its own (installed with `fromFile` or
+  /// `fromBundled`, or on the web), the id of its main file's entry there,
+  /// which is not made active by it.
+  ///
+  /// Throws [StateError] for a built-in OS model or an ONNX model on the
+  /// web: neither is an installation there, so it has no id.
+  String get installationId => installationIdOfResult(this, spec);
+
   /// Model type (gemmaIt, deepSeek, etc.)
   ModelType get modelType => spec.modelType;
 
@@ -947,32 +998,4 @@ class InferenceInstallation {
 
   /// Whether LoRA weights were installed
   bool get hasLora => spec.loraSource != null;
-}
-
-/// The builder `FlutterEdgeAi.installModelFromCatalog` returns: the variant's
-/// model and file type, its pinned URL, install name and size.
-@internal
-InferenceInstallationBuilder inferenceBuilderFromCatalog(
-  InferenceVariant variant, {
-  String? token,
-  bool? foreground,
-}) {
-  final builder = InferenceInstallationBuilder(
-    modelType: variant.modelType,
-    fileType: variant.fileType,
-  );
-  if (variant.file case final file?) {
-    builder.fromNetwork(
-      file.url,
-      token: token,
-      foreground: foreground,
-      filename: file.installFilename,
-      expectedSize: file.sizeBytes,
-    );
-  } else if (variant.fileType == ModelFileType.builtIn) {
-    // The operating system provides it: registered under its model id, as
-    // the built-in packages name theirs (`ModelSource.bundled('gemini-nano')`).
-    builder.fromBundled(variant.modelId);
-  }
-  return builder.._catalogVariant = variant;
 }

@@ -186,6 +186,39 @@ void main() {
       expect(await FlutterEdgeAi.getModelPath('picked.task'), now.path);
     });
 
+    test('F17: install(activate: false) of the active fromFile model after '
+        'its container moved is the same file, not a replacement (#975 '
+        'panel)', () async {
+      debugAppContainerCanMove = true;
+      final containers = '${root.path}/Containers/Data/Application';
+      final recorded = '$containers/$_earlierContainer/Documents/picked.task';
+      final now = File('$containers/$_currentContainer/Documents/picked.task')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_modelBytes);
+      await saveRecord('picked.task', FileSource(recorded));
+      await registerAppFile('picked.task', recorded);
+      await activateInstalledModel(
+        FlutterEdgeAiPlugin.instance.modelManager,
+        InferenceModelSpec(
+          name: 'picked',
+          modelSource: FileSource(recorded),
+          modelType: ModelType.gemmaIt,
+        ),
+      );
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+
+      final result = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromFile(now.path).install(activate: false);
+
+      expect(await FlutterEdgeAi.getModelPath('picked.task'), now.path);
+      // The record keeps the path it was installed from: so does its id,
+      // and the result names it.
+      final [listed] = await FlutterEdgeAi.listInstallations();
+      expect(result.installationId, listed.installationId);
+    });
+
     test('an install over a file a foreign record recorded in an earlier '
         'container is refused', () async {
       // Codex on #910: the foreign path names the earlier container; rebased,
@@ -1090,6 +1123,27 @@ void main() {
         await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
       }
 
+      test('its result names its own installation, not a record of a file '
+          'named like its carrier (#975 delta M2)', () async {
+        await useMobile();
+        // A 2.8 file installed under the carrier's name.
+        await saveRecord('nano', ModelSource.bundled('nano'));
+
+        final installation = await installBuiltIn('nano', activate: false);
+
+        expect(
+          installation.installationId,
+          InstallationDraft.fileless(
+            InferenceModelSpec(
+              name: 'nano',
+              modelSource: ModelSource.bundled('nano'),
+              modelType: ModelType.general,
+              fileType: ModelFileType.builtIn,
+            ),
+          ).installationId,
+        );
+      });
+
       test('an install publishes it, made active or not, once', () async {
         await useMobile();
 
@@ -1327,7 +1381,12 @@ void main() {
           final raw = rawOf(spec, schema: 2);
           await storeRaw(spec, raw);
 
-          await installBuiltIn('nano', activate: false);
+          // Nothing installed and nothing made active: refused, as a newer
+          // version's (#975 panel F12).
+          await expectLater(
+            installBuiltIn('nano', activate: false),
+            throwsA(isA<ModelStorageException>()),
+          );
 
           final key = 'inst_${InstallationDraft.fileless(spec).installationId}';
           expect(await SharedPreferencesInstallStateStore().read(key), raw);
@@ -1350,7 +1409,11 @@ void main() {
             rawOf(builtInSpec('nano', type: ModelType.gemmaIt), schema: 2),
           );
 
-          await installBuiltIn('nano', activate: false);
+          // Refused, as a newer version's (#975 panel F12).
+          await expectLater(
+            installBuiltIn('nano', activate: false),
+            throwsA(isA<ModelStorageException>()),
+          );
 
           expect(await fileless(), isEmpty);
         },

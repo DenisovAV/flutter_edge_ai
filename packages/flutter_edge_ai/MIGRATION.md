@@ -1,5 +1,61 @@
 # Migration guide
 
+## flutter_edge_ai (next minor): installations by id
+
+Every install result has an `installationId`, and
+`FlutterEdgeAi.listInstallations({type})` lists each model as an
+`InstallationInfo` (its id, kind, name, state, whether it is active, its
+files and size). An id makes a model active again
+(`activateModel`/`activateEmbedder`/`activateStt`/`activateTts`) and
+uninstalls it (`uninstallModel(id)` for inference, `uninstallEmbedder(id)`,
+`uninstallStt(id)`, `uninstallTts(id)`). `install(activate: false)` on every
+builder installs without making the model active, and
+`installModel().fromCatalog(variant)` takes the model and file type from the
+variant (`installModelFromCatalog` stays). `installModel`'s `modelType` may
+be left out for `fromCatalog` and `fromHuggingFace`; any other source still
+needs it, and its install throws `StateError` without one.
+
+What to know:
+
+- **Models without an installation of their own** (installed with `fromFile`
+  or `fromBundled`, installed by an earlier release, and every model on the
+  web) are listed as `InstallationState.legacy`, one entry per file (a
+  multi-file model and an earlier release's directory model included), named
+  as the file. An entry's id uninstalls that one file, as
+  `uninstallModel(file)` does: a file the active model reads is refused
+  (`StateError`), and `uninstallEmbedder()`/`Stt()`/`Tts()` remove that
+  model. `activate*(id)` throws `ArgumentError`: install the model again with
+  `install()`, which makes it active. **On the web no model is made active by
+  its id in this release.**
+- **The id of a `fromFile` model is its path as recorded**, spelled as given
+  (on Windows `C:\m\a.task` and `c:/m/a.task` are two ids). On iOS it stays
+  the same when an app update or a backup restore moves the app's data
+  container: the record keeps the path it was installed from, which is read
+  in the new container. An installation can still go without an uninstall:
+  one whose files a backup restore did not bring back is dropped at the next
+  start. Read the ids from `listInstallations` rather than storing them
+  across launches.
+- **A built-in OS model or an ONNX model on the web is no installation.** It
+  is not listed, and its install result's `installationId` throws
+  `StateError`.
+- **`uninstallModel(id)`**: a file installed under that exact name wins over
+  an installation's id.
+- **New errors:**
+  - `install(activate: false)` that would make the active model read
+    another source's file under its name throws `StateError`, before
+    anything changes;
+  - `installModel(modelType:, fileType:).fromCatalog(variant)` with a type
+    other than the variant's throws `ArgumentError`;
+  - an installation that `uninstallModel(file)` left without a file it needs
+    is `InstallationState.damaged`, and its activation throws `StateError`:
+    install it again;
+  - an id that names a later release's installation throws
+    `ModelStorageException`, one that cannot be read `StateError`; both are
+    kept, with their files, and are not listed;
+  - an activation or an uninstall by id that another one overtakes (the
+    installation uninstalled, installed again or made active meanwhile)
+    throws `StateError` and changes nothing.
+
 ## flutter_edge_ai (next minor): an install replaces the active model of its slot
 
 Native network and asset installs go into a directory of their own (install

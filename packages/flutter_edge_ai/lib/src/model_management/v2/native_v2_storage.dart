@@ -196,7 +196,8 @@ final class NativeV2Storage implements V2Storage {
   @override
   Future<String?> installationOf(ModelSpec spec) async =>
       // Not a built-in OS model's: its active identity names no
-      // installation (one carrier is one slot, F1 may replace it).
+      // installation (one carrier is one slot: an install under another
+      // model type replaces it).
       spec is InferenceModelSpec && spec.fileType == ModelFileType.builtIn
       ? null
       : switch (await _ownManifestOf(
@@ -375,13 +376,33 @@ final class NativeV2Storage implements V2Storage {
     }
   });
 
+  @override
+  Future<StoredManifest?> storedManifest(String installationId) =>
+      ManifestStore(_store).read(installationId);
+
+  @override
+  Future<List<InstallationManifest>> manifests() async => [
+    for (final stored in await ManifestStore(_store).readAll())
+      if (stored case OwnManifest(:final manifest)) manifest,
+  ];
+
+  @override
+  Future<bool> uninstallInstallation(String installationId) =>
+      _lane.runOrJoin(() async {
+        final manifests = ManifestStore(_store);
+        final stored = await manifests.read(installationId);
+        if (stored is! OwnManifest) return false;
+        await _uninstallManifest(manifests, stored.manifest);
+        return true;
+      });
+
   /// The carrier is the slot (design 7.5, new first): the new manifest is
   /// put, then every other own installation of the carrier goes (the same
   /// model installed before under another model type). A later release's
   /// manifest at its id is kept and nothing is written: there are no bytes
   /// to protect, and it may say more than this release would.
   @override
-  Future<void> publishFileless(ModelSpec spec) => _lane.runOrJoin(() async {
+  Future<bool> publishFileless(ModelSpec spec) => _lane.runOrJoin(() async {
     final draft = InstallationDraft.fileless(spec);
     final carrier = filelessCarrier(spec as InferenceModelSpec);
     final manifests = ManifestStore(_store);
@@ -390,11 +411,11 @@ final class NativeV2Storage implements V2Storage {
     if ((await manifests.readAll()).any(
       (m) => m is ForeignManifest && _carrierInRaw(m.raw) == carrier,
     )) {
-      return;
+      return false;
     }
     switch (await manifests.read(draft.installationId)) {
       case ForeignManifest():
-        return;
+        return false;
       case OwnManifest():
         break;
       case CorruptManifest() || null:
@@ -410,6 +431,7 @@ final class NativeV2Storage implements V2Storage {
         await manifests.delete(manifest.installationId);
       }
     }
+    return true;
   });
 
   /// Refused with [ModelStorageException], before anything goes, when a

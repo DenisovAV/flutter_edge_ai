@@ -173,10 +173,10 @@ final class CustomInstallationBuilder {
     // An earlier version on the 2.8 path (install records): its files this
     // one does not name go once this one is installed. One install storage
     // v2 holds is replaced by the install itself.
-    final beforeByRecords =
-        before != null &&
-        await ServiceRegistry.instance.v2Storage?.installationOf(before) ==
-            null;
+    final beforeInstallation = before == null
+        ? null
+        : await ServiceRegistry.instance.v2Storage?.installationOf(before);
+    final beforeByRecords = before != null && beforeInstallation == null;
 
     final expected = Map.of(_expected);
     refuseTooLargeForWebCache(expected);
@@ -245,6 +245,18 @@ final class CustomInstallationBuilder {
     }
     await release?.run(manager, spec);
     if (v2Draft != null) await removeReplacedBy(v2Draft);
+    // An earlier installation of the name that this install, by records
+    // (`fromFile`, `fromBundled`), does not replace itself: it goes once
+    // this one is installed (new first), unless a lease took it meanwhile.
+    final replacedId = beforeInstallation;
+    if (v2Draft == null && replacedId != null) {
+      await ServiceRegistry.instance.lifecycleLane.runOrJoin(() async {
+        await _refuseLeased(before!, 'Replacing $name');
+        await ServiceRegistry.instance.v2Storage!.uninstallInstallation(
+          replacedId,
+        );
+      });
+    }
     if (before != null && beforeByRecords) {
       final names = {for (final f in spec.files) f.filename};
       final stale = [

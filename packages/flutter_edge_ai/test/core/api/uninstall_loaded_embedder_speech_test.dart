@@ -2459,6 +2459,34 @@ void main() {
       expect(p.dirname(model), p.dirname(data));
     });
 
+    test('a second install of a name replaces the first, a download by a '
+        'picked file and back', () async {
+      final picked = File('${documents.path}/picked/other.tflite')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_fixtureBytes);
+      Future<List<InstallationInfo>> listed() =>
+          FlutterEdgeAi.listInstallations(type: ModelManagementType.custom);
+
+      final downloaded = await installYolo();
+      final downloadedFile = downloaded.paths['yolo.tflite']!;
+      await FlutterEdgeAi.installCustomModel(
+        name: 'yolo',
+      ).fromFile(picked.path).install();
+      expect(await listed(), hasLength(1));
+      expect((await FlutterEdgeAi.customInstallation('yolo')).paths, {
+        'other.tflite': picked.path,
+      });
+      expect(File(downloadedFile).existsSync(), isFalse);
+
+      await installYolo();
+      expect(await listed(), hasLength(1));
+      expect((await FlutterEdgeAi.customInstallation('yolo')).paths.keys, [
+        'yolo.tflite',
+        'labels.txt',
+      ]);
+      expect(picked.existsSync(), isTrue, reason: "the app's own file");
+    });
+
     test('a file named with its record\'s prefix is refused, not stripped', () {
       expect(
         () => CustomModelFile(

@@ -112,6 +112,10 @@ abstract base class DecisionModel {
   final _deciders = <_SessionDecider>{};
   var _listening = false;
 
+  /// Set when core starts closing it (closeDecisionModel): no decider is
+  /// created from then on.
+  var _closing = false;
+
   /// A decider for [question] over this model.
   ///
   /// [options] are required for a [DeciderQuestionType.choice] question
@@ -129,7 +133,7 @@ abstract base class DecisionModel {
     String? instructions,
     CancelToken? cancelToken,
   }) async {
-    if (isClosed) {
+    if (isClosed || _closing) {
       throw StateError('The decision model ${spec.name} is closed.');
     }
     if (question.trim().isEmpty) {
@@ -194,7 +198,7 @@ abstract base class DecisionModel {
         cause: e,
       );
     }
-    if ((cancelToken?.isCancelled ?? false) || isClosed) {
+    if ((cancelToken?.isCancelled ?? false) || isClosed || _closing) {
       await session.close();
       throwIfDeciderCancelled(cancelToken);
       throw StateError('The decision model ${spec.name} is closed.');
@@ -294,16 +298,23 @@ final class _SessionDecider extends Decider {
 /// nothing of it still reads its files when this ends. A session that fails
 /// to close is said in release builds; the model is closed anyway.
 Future<void> closeDecisionModel(DecisionModel model) async {
-  for (final decider in [...model._deciders]) {
-    decider._closed = true;
-    model._deciders.remove(decider);
-    try {
-      await decider._session.close();
-    } on Exception catch (e) {
-      warnInRelease(
-        'A decision session of ${model.spec.name} did not close: $e',
-      );
+  model._closing = true;
+  try {
+    // Until none is left: a createDecider that had passed its checks may
+    // still add one while an earlier session closes.
+    while (model._deciders.isNotEmpty) {
+      final decider = model._deciders.first;
+      decider._closed = true;
+      model._deciders.remove(decider);
+      try {
+        await decider._session.close();
+      } catch (e) {
+        warnInRelease(
+          'A decision session of ${model.spec.name} did not close: $e',
+        );
+      }
     }
+  } finally {
+    await model.close();
   }
-  await model.close();
 }

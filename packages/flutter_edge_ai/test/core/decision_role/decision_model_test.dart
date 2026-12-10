@@ -4,6 +4,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
+    show closeDecisionModel;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -90,6 +92,40 @@ void main() {
     expect(
       () => DecisionModelSpec(name: 'two', files: [file, file]),
       throwsArgumentError,
+    );
+  });
+
+  group('closeDecisionModel, core\'s teardown (codex on PR 10)', () {
+    test('a createDecider during a slow teardown is refused, and the model '
+        'is closed when it ends', () async {
+      final model = _FakeModel(spec);
+      await model.createDecider(question: 'Who?', options: options);
+      final slow = Completer<void>();
+      model.sessions.single.closeGate = slow.future;
+
+      final closing = closeDecisionModel(model);
+      await expectLater(
+        model.createDecider(question: 'Who?', options: options),
+        throwsStateError,
+      );
+      slow.complete();
+      await closing;
+
+      expect(model.isClosed, isTrue);
+      expect(model.sessions, hasLength(1));
+    });
+
+    test(
+      'a session close that fails with an Error still closes the model',
+      () async {
+        final model = _FakeModel(spec);
+        await model.createDecider(question: 'Who?', options: options);
+        model.sessions.single.closeError = StateError('engine gone');
+
+        await closeDecisionModel(model);
+
+        expect(model.isClosed, isTrue);
+      },
     );
   });
 
@@ -272,6 +308,13 @@ final class _FakeSession implements DecisionSession {
     );
   }
 
+  Future<void>? closeGate;
+  Object? closeError;
+
   @override
-  Future<void> close() async => closed = true;
+  Future<void> close() async {
+    await closeGate;
+    if (closeError case final e?) throw e;
+    closed = true;
+  }
 }

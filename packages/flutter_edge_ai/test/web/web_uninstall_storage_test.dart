@@ -2347,26 +2347,13 @@ final class _WebImageGenerator extends ImageGenerator {
   @override
   final ImageGenModelSpec spec;
 
-  var _closed = false;
-  final _listeners = <void Function()>[];
+  var closeModelCalls = 0;
 
   @override
   PreferredBackend get activeBackend => PreferredBackend.gpu;
 
   @override
-  bool get isClosed => _closed;
-
-  @override
-  void addCloseListener(void Function() listener) => _listeners.add(listener);
-
-  @override
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
-    for (final l in _listeners) {
-      l();
-    }
-  }
+  Future<void> closeModel() async => closeModelCalls++;
 
   @override
   ImageGenerationTask runGeneration(ImageRequest request) =>

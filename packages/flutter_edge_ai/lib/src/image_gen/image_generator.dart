@@ -11,7 +11,11 @@ import 'package:flutter_edge_ai/src/domain/platform_types.dart'
 import 'package:flutter_edge_ai/src/image_gen/image_generation.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show ImageGenModelSpec;
-import 'package:meta/meta.dart' show experimental, nonVirtual, protected;
+import 'package:flutter_edge_ai/src/lifecycle/model_close_gate.dart'
+    show ModelCloseGate;
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
+import 'package:meta/meta.dart'
+    show experimental, nonVirtual, protected, visibleForTesting;
 
 /// A loaded image generation model (design 12.3), from
 /// `FlutterEdgeAi.getActiveImageGenerator`. Its generations run one at a
@@ -30,15 +34,60 @@ abstract base class ImageGenerator {
   /// `Vulkan0: NVIDIA GeForce RTX 3050`), or null when it gives none.
   String? get activeDevice => null;
 
-  bool get isClosed;
+  /// Whether [close] has ended.
+  @nonVirtual
+  bool get isClosed => _closed;
 
-  /// [listener] runs once when the generator closes.
-  void addCloseListener(VoidCallback listener);
+  /// [listener] runs once when the generator has closed; at once when it
+  /// has.
+  @nonVirtual
+  void addCloseListener(VoidCallback listener) {
+    if (_closed) {
+      listener();
+    } else {
+      _listeners.add(listener);
+    }
+  }
 
-  /// Closes the generator: the engine stops its running generation and
-  /// waits until it has stopped; the waiting ones fail with
-  /// [ImageGenCancelledException]. Idempotent.
-  Future<void> close();
+  /// Closes the generator: the waiting generations fail with
+  /// [ImageGenCancelledException], the running one is cancelled through
+  /// the engine and awaited, then the engine's [closeModel] runs once, then
+  /// the close listeners. Idempotent: a second call returns the first
+  /// one's future. An engine that has to stop on its own calls this too.
+  ///
+  /// A close that has not ended after 60 seconds (a generation that does
+  /// not stop) fails the call with [TimeoutException] and says so in
+  /// release builds; the close keeps running and ends when it does.
+  @nonVirtual
+  Future<void> close() {
+    // From inside the engine's own generation: the close does not wait for
+    // that generation, which cannot end before it does.
+    if (identical(Zone.current[_runKey], this)) _closeInsideRun = true;
+    final closing = _closeFuture ??= _closeAll();
+    final limit = debugImageGenCloseLimit ?? ModelCloseGate.defaultLimit;
+    return closing.timeout(
+      limit,
+      onTimeout: () {
+        // `print`: release builds are where a model left resident is debugged.
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai] WARNING: the image generator ${spec.name} has '
+          'not finished closing after ${limit.inSeconds} s (a generation '
+          'that does not stop); its close keeps running.',
+        );
+        throw TimeoutException(
+          'The image generator ${spec.name} has not finished closing; its '
+          'close keeps running.',
+          limit,
+        );
+      },
+    );
+  }
+
+  /// Frees the engine's model. Core calls it once, from [close], after the
+  /// running generation has ended.
+  @protected
+  Future<void> closeModel();
 
   /// Whether it takes [request]'s kind. [TextToImageRequest] by default.
   bool supports(ImageRequest request) => request is TextToImageRequest;
@@ -56,8 +105,41 @@ abstract base class ImageGenerator {
   Future<void> warmUpEngine() async {}
 
   final _queue = Queue<_Job>();
-  var _running = false;
-  var _listening = false;
+  _Job? _running;
+  final _listeners = <VoidCallback>[];
+  Future<void>? _closeFuture;
+  var _closed = false;
+  var _closing = false;
+  var _closeInsideRun = false;
+
+  Future<void> _closeAll() async {
+    _closing = true;
+    try {
+      while (_queue.isNotEmpty) {
+        _queue.removeFirst().fail(const ImageGenCancelledException());
+      }
+      if (_running case final running? when !_closeInsideRun) {
+        try {
+          await running.engineTask?.cancel();
+        } catch (e) {
+          warnInRelease('Cancelling a generation of ${spec.name} failed: $e');
+        }
+        await running.ended.future;
+      }
+      await closeModel();
+    } finally {
+      _closed = true;
+      final listeners = [..._listeners];
+      _listeners.clear();
+      for (final listener in listeners) {
+        try {
+          listener();
+        } catch (e) {
+          warnInRelease('A close listener of ${spec.name} failed: $e');
+        }
+      }
+    }
+  }
 
   /// The defaults core fills a request with (`getActiveImageGenerator`'s).
   ImageGenConfig _defaults = const ImageGenConfig();
@@ -68,7 +150,7 @@ abstract base class ImageGenerator {
   /// for a request kind it does not take.
   @nonVirtual
   ImageGenerationTask generate(ImageRequest request) {
-    if (isClosed) {
+    if (isClosed || _closing) {
       throw StateError('The image generator ${spec.name} is closed.');
     }
     if (!supports(request)) {
@@ -88,27 +170,43 @@ abstract base class ImageGenerator {
     late final _Job job;
     job = _Job(
       run: () async {
+        // Ends the task with [error], the progress stream with it too.
+        void failWith(Object error, StackTrace st) {
+          if (!result.isCompleted) result.completeError(error, st);
+          if (!progress.isClosed) {
+            progress.addError(error, st);
+            // Not awaited: with nobody listening it never ends.
+            unawaited(progress.close());
+          }
+        }
+
         final ImageGenerationTask task;
+        StreamSubscription<ImageGenerationProgress>? forward;
         try {
           task = runGeneration(effective);
-        } catch (e, st) {
-          result.completeError(e, st);
-          // Not awaited: with nobody listening it never ends.
+          job.engineTask = task;
+          forward = task.progress.listen((p) {
+            if (!progress.isClosed) progress.add(p);
+          }, onError: (Object _) {});
+          final images = await task.result;
+          final expected = switch (effective) {
+            TextToImageRequest(:final count) => count ?? 1,
+            _ => null,
+          };
+          if (expected != null && images.length != expected) {
+            throw ImageGenException(
+              '${spec.name} returned ${images.length} images for a request '
+              'of $expected.',
+            );
+          }
+          result.complete(List.unmodifiable(images));
           unawaited(progress.close());
-          return;
-        }
-        job.engineTask = task;
-        final forward = task.progress.listen((p) {
-          if (!progress.isClosed) progress.add(p);
-        }, onError: (Object _) {});
-        try {
-          result.complete(await task.result);
         } catch (e, st) {
-          result.completeError(e, st);
+          failWith(_asImageGenError(e), st);
         } finally {
-          await forward.cancel();
-          // Not awaited: with nobody listening it never ends.
-          unawaited(progress.close());
+          // Not awaited: an engine stream that never ends its cancel must
+          // not hold the queue.
+          unawaited(forward?.cancel());
         }
       },
       fail: (Object e) {
@@ -121,7 +219,7 @@ abstract base class ImageGenerator {
       progress: progress.stream,
       result: result.future,
       // Once: a second cancel, or one after the task ended, does not reach
-      // the engine (codex on PR 11).
+      // the engine.
       cancel: () {
         if (result.isCompleted) return Future<void>.value();
         return job.cancelling ??= () async {
@@ -140,7 +238,7 @@ abstract base class ImageGenerator {
   /// generations' queue; a no-op for an engine with nothing to compile.
   @nonVirtual
   Future<void> warmUp() {
-    if (isClosed) {
+    if (isClosed || _closing) {
       return Future.error(
         StateError('The image generator ${spec.name} is closed.'),
       );
@@ -154,7 +252,7 @@ abstract base class ImageGenerator {
             await warmUpEngine();
             done.complete();
           } catch (e, st) {
-            done.completeError(e, st);
+            done.completeError(_asImageGenError(e), st);
           }
         },
         fail: (Object e) {
@@ -166,34 +264,49 @@ abstract base class ImageGenerator {
   }
 
   void _enqueue(_Job job) {
-    if (!_listening) {
-      _listening = true;
-      addCloseListener(() {
-        while (_queue.isNotEmpty) {
-          _queue.removeFirst().fail(const ImageGenCancelledException());
-        }
-      });
-    }
     _queue.add(job);
     _next();
   }
 
   void _next() {
-    if (_running || _queue.isEmpty) return;
+    if (_running != null || _queue.isEmpty) return;
+    if (_closing) {
+      while (_queue.isNotEmpty) {
+        _queue.removeFirst().fail(const ImageGenCancelledException());
+      }
+      return;
+    }
     final job = _queue.removeFirst();
-    _running = true;
-    job.run().whenComplete(() {
-      _running = false;
+    _running = job;
+    runZoned(zoneValues: {_runKey: this}, job.run).whenComplete(() {
+      _running = null;
+      job.ended.complete();
       _next();
     });
   }
+
+  /// [error] as the image generation errors document it: one of the
+  /// [ImageGenException]s, an [ArgumentError] for a request the engine's
+  /// bounds refuse, or else an [ImageGenException] whose `cause` it is.
+  Object _asImageGenError(Object error) => switch (error) {
+    ImageGenException() || ArgumentError() => error,
+    _ => ImageGenException('${spec.name} failed: $error', cause: error),
+  };
 }
+
+/// Marks the zone a generation runs in with its generator.
+final _runKey = Object();
+
+/// A shorter limit for [ImageGenerator.close], for tests.
+@visibleForTesting
+Duration? debugImageGenCloseLimit;
 
 final class _Job {
   _Job({required this.run, required this.fail});
 
   final Future<void> Function() run;
   final void Function(Object error) fail;
+  final ended = Completer<void>();
   ImageGenerationTask? engineTask;
   Future<void>? cancelling;
 }

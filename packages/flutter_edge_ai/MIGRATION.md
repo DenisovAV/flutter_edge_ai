@@ -72,6 +72,12 @@ final [image] = await task.result;
 final png = image.toPng();
 ```
 
+- **Provider authors:** `ImageGenerator.close`, `isClosed` and
+  `addCloseListener` are core's (`@nonVirtual`): core fails the waiting
+  generations, cancels the running one and waits for it, then calls the
+  engine's `@protected closeModel()` once. An engine error is an
+  `ImageGenException` with the engine's error as its `cause` (an
+  `ArgumentError` for a request out of the engine's bounds stays one).
 - **Sizes and names:** `expectedSize` is checked on `fromNetwork` and
   `fromHuggingFace`, as for every role; `fromFile`, `fromBundled` and
   `fromAsset` take none: core never checks or deletes the app's own file.

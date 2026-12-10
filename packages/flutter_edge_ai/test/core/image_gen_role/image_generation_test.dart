@@ -4,10 +4,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
-    show setImageGeneratorDefaults;
+    show debugImageGenCloseLimit, setImageGeneratorDefaults;
 import 'package:flutter_edge_ai/src/image_gen/zlib_compress_web.dart' as stored;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -215,6 +214,134 @@ void main() {
       expect(g.warmed, 1);
     });
 
+    test('close cancels the running generation and waits for it, fails '
+        'the waiting ones, then closes the engine once (Q16)', () async {
+      final g = _FakeGenerator(spec);
+      final running = g.generate(TextToImageRequest(prompt: 'one'));
+      final waiting = g.generate(TextToImageRequest(prompt: 'two'));
+      await pumpEventQueue();
+      final heard = <String>[];
+      g.addCloseListener(() => heard.add('closed'));
+
+      final first = g.close();
+      final second = g.close();
+      await Future.wait([first, second]);
+
+      await expectLater(
+        running.result,
+        throwsA(isA<ImageGenCancelledException>()),
+      );
+      await expectLater(
+        waiting.result,
+        throwsA(isA<ImageGenCancelledException>()),
+      );
+      expect((g.cancelled, g.closeModelCalls), (1, 1));
+      expect(g.doneAtCloseModel, isTrue);
+      expect(g.isClosed, isTrue);
+      expect(heard, ['closed']);
+      expect(g.started, ['one'], reason: 'the waiting one never ran');
+    });
+
+    test('a generation that closes its own generator does not wait on '
+        'itself', () async {
+      debugImageGenCloseLimit = const Duration(seconds: 2);
+      addTearDown(() => debugImageGenCloseLimit = null);
+      final g = _FakeGenerator(spec)..closeWhileRunning = StateError('fatal');
+      final clock = Stopwatch()..start();
+
+      await expectLater(
+        g.generate(TextToImageRequest(prompt: 'x')).result,
+        throwsA(
+          isA<ImageGenException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<StateError>(),
+          ),
+        ),
+      );
+      expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+      expect((g.isClosed, g.closeModelCalls), (true, 1));
+    });
+
+    test('a close stuck on a generation that does not stop fails the call '
+        'after the limit, and ends when it does', () async {
+      debugImageGenCloseLimit = const Duration(milliseconds: 50);
+      addTearDown(() => debugImageGenCloseLimit = null);
+      final g = _FakeGenerator(spec);
+      final stuck = Completer<void>();
+      g.cancelGate = stuck.future;
+      g.generate(TextToImageRequest(prompt: 'one')).result.ignore();
+      final waiting = g.generate(TextToImageRequest(prompt: 'two'));
+      await pumpEventQueue();
+
+      await expectLater(g.close(), throwsA(isA<TimeoutException>()));
+      // Failed at once, not when the running one stops.
+      await expectLater(
+        waiting.result,
+        throwsA(isA<ImageGenCancelledException>()),
+      );
+      expect(g.closeModelCalls, 0);
+      stuck.complete();
+      await g.close();
+      expect(g.closeModelCalls, 1);
+    });
+
+    test('an engine\'s own error is an ImageGenException with its cause; '
+        'the progress stream ends with it', () async {
+      final g = _FakeGenerator(spec)..throwOnRun = StateError('worker died');
+      final task = g.generate(TextToImageRequest(prompt: 'x'));
+      final progressError = task.progress.toList();
+
+      await expectLater(
+        task.result,
+        throwsA(
+          isA<ImageGenException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<StateError>(),
+          ),
+        ),
+      );
+      await expectLater(progressError, throwsA(isA<ImageGenException>()));
+
+      g.throwOnRun = null;
+      g.throwOnWarmUp = const FormatException('no shaders');
+      await expectLater(
+        g.warmUp(),
+        throwsA(
+          isA<ImageGenException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<FormatException>(),
+          ),
+        ),
+      );
+      // A request the engine's bounds refuse stays an ArgumentError.
+      g.throwOnWarmUp = null;
+      g.throwOnRun = ArgumentError('too wide');
+      await expectLater(
+        g.generate(TextToImageRequest(prompt: 'x')).result,
+        throwsArgumentError,
+      );
+    });
+
+    test(
+      'a result of another count is refused; the images are unmodifiable',
+      () async {
+        final g = _FakeGenerator(spec);
+        final two = g.generate(TextToImageRequest(prompt: 'x', count: 2));
+        await pumpEventQueue();
+        g.finishNext();
+        await expectLater(two.result, throwsA(isA<ImageGenException>()));
+
+        final one = g.generate(TextToImageRequest(prompt: 'y'));
+        await pumpEventQueue();
+        g.finishNext();
+        final images = await one.result;
+        expect(() => images.add(images.first), throwsUnsupportedError);
+      },
+    );
+
     test('an engine error reaches the task\'s result', () async {
       final g = _FakeGenerator(spec);
       final task = g.generate(TextToImageRequest(prompt: 'one'));
@@ -276,38 +403,55 @@ final class _FakeGenerator extends ImageGenerator {
   final _pending = <Completer<List<GeneratedImage>>>[];
   var cancelled = 0;
   var warmed = 0;
-  var _closed = false;
-  final _listeners = <VoidCallback>[];
+  var closeModelCalls = 0;
+
+  /// Thrown by [runGeneration] itself, when set.
+  Object? throwOnRun;
+
+  /// Thrown by [warmUpEngine], when set.
+  Object? throwOnWarmUp;
+
+  /// When set, a generation closes its generator and fails, as an engine
+  /// that gives up on its model does.
+  Object? closeWhileRunning;
+
+  /// What the engine's cancel waits for, when set.
+  Future<void>? cancelGate;
+
+  /// Whether every generation had ended when [closeModel] ran.
+  bool? doneAtCloseModel;
 
   @override
   PreferredBackend get activeBackend => PreferredBackend.cpu;
 
   @override
-  bool get isClosed => _closed;
-
-  @override
-  void addCloseListener(VoidCallback listener) => _listeners.add(listener);
-
-  @override
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
-    for (final c in _pending) {
-      if (!c.isCompleted) c.completeError(const ImageGenCancelledException());
-    }
-    for (final l in _listeners) {
-      l();
-    }
+  Future<void> closeModel() async {
+    closeModelCalls++;
+    doneAtCloseModel = _pending.every((c) => c.isCompleted);
   }
 
   @override
   bool supports(ImageRequest request) => takes;
 
   @override
-  Future<void> warmUpEngine() async => warmed++;
+  Future<void> warmUpEngine() async {
+    if (throwOnWarmUp case final e?) throw e;
+    warmed++;
+  }
 
   @override
   ImageGenerationTask runGeneration(ImageRequest request) {
+    if (throwOnRun case final e?) throw e;
+    if (closeWhileRunning case final fatal?) {
+      return ImageGenerationTask(
+        progress: const Stream.empty(),
+        result: () async {
+          await close();
+          throw fatal;
+        }(),
+        cancel: () async {},
+      );
+    }
     requests.add(request);
     started.add((request as TextToImageRequest).prompt);
     final done = Completer<List<GeneratedImage>>();
@@ -322,6 +466,7 @@ final class _FakeGenerator extends ImageGenerator {
       result: done.future,
       cancel: () async {
         cancelled++;
+        await cancelGate;
         if (!done.isCompleted) {
           done.completeError(const ImageGenCancelledException());
         }

@@ -11,6 +11,7 @@
 - **Breaking:** `addQueryChunk`'s `prefix` flag no longer pins a message; use `systemInstruction`.
 - Web uninstalls delete the model's Cache API entry or OPFS file, not only its record.
 - Web installs record where their bytes live; an uninstall deletes exactly that, whatever the mode.
+- Web: bytes an install stores are locked until recorded; a start clean-up frees unrecorded cache entries.
 - Web streaming installs of a new source under an installed name download it, not reuse the old file.
 - **Breaking:** `uninstallModel` refuses another active role's file; use `uninstallEmbedder`/`Stt`/`Tts`.
 - An install record of a model type added by a later release is kept, and cleanup keeps its files.

@@ -349,6 +349,10 @@ class FlutterEdgeAi {
       // so the first getActiveModel/isModelInstalled after initialize() can't
       // race an in-flight restore. Restore failure degrades to no-active-model.
       await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      // Web: the start clean-up of unrecorded downloads, after the restore
+      // and outside it: a lane step the restore can wait for would otherwise
+      // wait for it in turn. Never throws.
+      if (kIsWeb) await startWebStoredBytes();
     } finally {
       endTurn();
     }

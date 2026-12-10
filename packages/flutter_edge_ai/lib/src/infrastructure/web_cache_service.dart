@@ -44,11 +44,22 @@ class WebCacheService {
   final WebFileSystemService _fileSystem;
   final bool enableCache;
 
+  /// Deletes an old entry ([_cleanupOldEntries]) only when nothing keeps
+  /// it: runs the delete it is given unless an install record this tab has
+  /// read names the entry (a later release's record and an active model's
+  /// file included; any record whose location this release cannot read keeps
+  /// every entry), or an install stores it now, and says whether it ran (PR
+  /// W; the web service factory passes `deleteCacheEntryUnlessKept`).
+  /// Without it, every old entry goes.
+  final Future<bool> Function(String cacheKey, Future<void> Function() delete)?
+  _deleteUnlessKept;
+
   WebCacheService(
     this._cacheInterop,
     this._prefs,
     this._fileSystem, {
     this.enableCache = true,
+    this._deleteUnlessKept,
   });
 
   /// Check if a URL is cached
@@ -290,6 +301,11 @@ class WebCacheService {
     }
   }
 
+  /// Forgets the metadata of the entry cached for [url] (the start clean-up
+  /// deletes the entry under the browser's spelling of its key, which is not
+  /// the spelling its metadata is stored under).
+  Future<void> forgetMetadata(String url) => _deleteMetadata(url);
+
   /// Get all cached URLs
   Future<List<String>> getCachedUrls() async {
     try {
@@ -378,7 +394,8 @@ class WebCacheService {
 
   /// Cleanup old cache entries
   ///
-  /// Deletes entries older than maxCacheAge.
+  /// Deletes entries older than maxCacheAge, unless something keeps them
+  /// ([_deleteUnlessKept]).
   Future<void> _cleanupOldEntries() async {
     try {
       if (kDebugMode) {
@@ -397,11 +414,19 @@ class WebCacheService {
         final age = now.difference(meta.timestamp);
 
         if (age > maxCacheAge) {
-          // Delete from Cache API
-          await _cacheInterop.delete(cacheName, meta.cacheKey);
+          Future<void> delete() async {
+            await _cacheInterop.deleteStrict(cacheName, meta.cacheKey);
+            await _deleteMetadata(meta.url);
+          }
 
-          // Delete metadata
-          await _deleteMetadata(meta.url);
+          // An entry a record this tab has read names stays, however old, and
+          // so does one an install stores now (PR W).
+          final keep = _deleteUnlessKept;
+          if (keep != null) {
+            if (!await keep(meta.cacheKey, delete)) continue;
+          } else {
+            await delete();
+          }
 
           deletedCount++;
 

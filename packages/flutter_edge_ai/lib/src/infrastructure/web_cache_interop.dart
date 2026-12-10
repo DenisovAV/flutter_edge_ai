@@ -134,6 +134,14 @@ class StorageQuota {
 
 /// Dart wrapper for Cache API JavaScript functions
 class WebCacheInterop {
+  /// The header of each entry [put] stores: when the write started, in
+  /// milliseconds since the epoch. A fixed format: tabs of two releases read
+  /// each other's. The start clean-up and the quota eviction read it from the
+  /// entry itself, which every tab sees as soon as it is stored (measured in
+  /// Chrome 158; Firefox and Safari not measured), unlike the entry's
+  /// metadata in localStorage.
+  static const storedAtHeader = 'x-flutter-edge-ai-stored-at';
+
   /// Check if URL is cached
   Future<bool> has(String cacheName, String url) async {
     try {
@@ -167,7 +175,10 @@ class WebCacheInterop {
       final response = _Response(
         body.body,
         {
-          'headers': {'Content-Type': 'application/octet-stream'},
+          'headers': {
+            'Content-Type': 'application/octet-stream',
+            storedAtHeader: '${DateTime.now().millisecondsSinceEpoch}',
+          },
         }.jsify(),
       );
       await cache.put(url.toJS, response).toDart;

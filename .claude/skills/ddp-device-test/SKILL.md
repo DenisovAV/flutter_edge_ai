@@ -15,7 +15,7 @@ used any more (owner, 2026-10-14). The pieces here:
 | `ddp.sh` | One session at a time: `devices`, `reserve`, `status`, `extend`, `forward`, `cancel` |
 | `run_instrumented.sh` | Builds the example's app + androidTest APKs for one `integration_test/` file, installs, runs `am instrument`, saves logcat and the crash buffer |
 
-**DDP bills per minute on `krups-develop`.** Tell the owner before reserving,
+**DDP bills per minute on the project in `DDP_PROJECT`.** Tell the owner before reserving,
 say roughly how long, keep one session open at a time, and `ddp.sh cancel` the
 moment the run is done — also after a failure.
 
@@ -32,6 +32,8 @@ moment the run is done — also after a failure.
    mkdir -p ~/.ddp && cd ~/.ddp   # put demo_adb_forwarder.py + requirements.txt here
    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
    ```
+3. Put `export DDP_PROJECT=<your project>` in your shell profile; `ddp.sh devices`,
+   `reserve` and `sessions` stop without it.
 
 ## Which phone
 

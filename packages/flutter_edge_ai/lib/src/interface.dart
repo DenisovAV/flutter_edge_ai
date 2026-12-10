@@ -264,7 +264,10 @@ abstract class FlutterEdgeAiPlugin extends PlatformInterface {
   /// The active decision model (`FlutterEdgeAi.getActiveDecisionModel`),
   /// built by its provider and cached until another model of the slot, a
   /// close or an uninstall replaces it. Core's shells
-  /// implement it; this default throws [UnsupportedError].
+  /// implement it; this default throws [UnsupportedError]. Internal: the
+  /// decision role has nothing on `FlutterEdgeAiPlugin` for apps or other
+  /// plugins.
+  @internal
   Future<DecisionModel> createDecisionModel({
     PreferredBackend? preferredBackend,
   }) async => throw UnsupportedError(

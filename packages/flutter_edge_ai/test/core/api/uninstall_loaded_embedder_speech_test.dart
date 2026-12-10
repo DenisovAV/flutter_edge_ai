@@ -2338,7 +2338,26 @@ void main() {
         ),
       );
 
-      await FlutterEdgeAi.uninstallEmbedder(main.installationId);
+      // One entry is one file, active or not (#975 panel F4): the active
+      // model's file is refused, as uninstallModel(file) refuses it, and
+      // its other file stays.
+      await expectLater(
+        FlutterEdgeAi.uninstallEmbedder(main.installationId),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('uninstallEmbedder()'),
+          ),
+        ),
+      );
+      expect(
+        await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        ),
+        hasLength(2),
+      );
+      await FlutterEdgeAi.uninstallEmbedder();
       expect(
         FlutterEdgeAiPlugin.instance.modelManager.activeEmbeddingModel,
         isNull,

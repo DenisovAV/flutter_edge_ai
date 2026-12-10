@@ -15,11 +15,7 @@ import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
     show FileIdentity, appFileLocator, compareFiles, filesUnder;
 import 'package:flutter_edge_ai/src/api/inference_installation_builder.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
-    show
-        activeModelsOf,
-        activeOfRoleType,
-        refuseRemovingActive,
-        refuseRemovingFor;
+    show activeModelsOf, refuseRemovingActive, refuseRemovingFor;
 import 'package:flutter_edge_ai/src/api/installations.dart';
 import 'package:flutter_edge_ai/src/api/embedding_installation_builder.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart'
@@ -2219,7 +2215,6 @@ class FlutterEdgeAi {
         installationId,
         ModelManagementType.embedding,
         call: 'uninstallEmbedder',
-        uninstallActive: _uninstallActiveEmbedder,
       );
     }
     final spec = manager.activeEmbeddingModel;
@@ -2295,7 +2290,6 @@ class FlutterEdgeAi {
         installationId,
         ModelManagementType.stt,
         call: 'uninstallStt',
-        uninstallActive: _uninstallActiveStt,
       );
     }
     final spec = manager.activeSttModel;
@@ -2357,7 +2351,6 @@ class FlutterEdgeAi {
         installationId,
         ModelManagementType.tts,
         call: 'uninstallTts',
-        uninstallActive: _uninstallActiveTts,
       );
     }
     final spec = manager.activeTtsModel;
@@ -2390,25 +2383,21 @@ class FlutterEdgeAi {
 
   /// [uninstallEmbedder], [uninstallStt] or [uninstallTts] (`call`) of the
   /// installation [installationId] of [role] (design 9.3): [ArgumentError]
-  /// for an unknown id or one of another role. The active model's goes as
-  /// the call without an id removes it ([uninstallActive]); another
-  /// installation of the role goes whole, its files other models use kept,
-  /// and a legacy entry (no manifest) as [uninstallModel] removes its file.
+  /// for an unknown id or one of another role. An installation goes whole,
+  /// the active one's identity cleared ([_uninstallInstallation]); a legacy
+  /// entry (no manifest) is its one file, removed as [uninstallModel]
+  /// removes it, which refuses a file the active model reads.
   static Future<void> _uninstallById(
     String installationId,
     ModelManagementType role, {
     required String call,
-    required Future<void> Function(ModelSpec active) uninstallActive,
   }) async {
-    final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final found = await installationOfRole(installationId, role, call: call);
     if (found.manifest case final manifest?) {
       return _uninstallInstallation(manifest, role);
     }
-    final active = activeOfRoleType(manager, role);
-    if (active != null && await isActiveFound(manager, found)) {
-      return uninstallActive(active);
-    }
+    // A legacy entry is its one file, active or not (#975 panel F4): as
+    // uninstallModel(file), which refuses the active model's file.
     return uninstallModel(found.record!.id);
   }
 

@@ -117,6 +117,74 @@ void refuseReplacingActive(
   }
 }
 
+/// The active model of [spec]'s role, or null.
+ModelSpec? activeOfRole(ModelFileManager manager, ModelSpec spec) =>
+    activeOfRoleType(manager, spec.type);
+
+/// The active model of [role], or null.
+ModelSpec? activeOfRoleType(
+  ModelFileManager manager,
+  ModelManagementType role,
+) => switch (role) {
+  ModelManagementType.inference => manager.activeInferenceModel,
+  ModelManagementType.embedding => manager.activeEmbeddingModel,
+  ModelManagementType.stt => manager.activeSttModel,
+  ModelManagementType.tts => manager.activeTtsModel,
+};
+
+/// [plan] of [spec]'s files on the 2.8 path, unless it would change a file
+/// the active model of [spec]'s role reads while [activate] is false: the
+/// file under a name is one model, so installing another source under the
+/// active model's name would repoint the active model (now, or at the next
+/// start, when its old copy is released) without making anything active.
+List<FileInstallStep> keepingActiveModel(
+  ModelSpec spec,
+  List<FileInstallStep> plan, {
+  required bool activate,
+}) {
+  if (activate) return plan;
+  final active = activeOfRole(FlutterEdgeAiPlugin.instance.modelManager, spec);
+  if (active == null) return plan;
+  final activeNames = {for (final f in active.files) f.filename};
+  final replaced = [
+    for (final step in plan)
+      if (step.installs && activeNames.contains(step.file.filename))
+        step.file.filename,
+  ];
+  if (replaced.isEmpty) return plan;
+  throw StateError(_keepingRefusal(replaced, active));
+}
+
+/// [keepingActiveModel] for an install storage v2 install: a [StateError]
+/// when an install of [spec] with [activate] false would make the active
+/// model of its role read another source's file under its name (the later
+/// install's file answers for it). A name recorded from the same source is
+/// the same file.
+Future<void> keepingActiveModelV2(
+  ModelSpec spec, {
+  required bool activate,
+}) async {
+  if (activate) return;
+  final active = activeOfRole(FlutterEdgeAiPlugin.instance.modelManager, spec);
+  if (active == null) return;
+  final activeNames = {for (final f in active.files) f.filename};
+  final repository = ServiceRegistry.instance.modelRepository;
+  final replaced = [
+    for (final file in spec.files)
+      if (activeNames.contains(file.filename))
+        if (await repository.loadModel(file.filename) case final record?
+            when !sameModelSource(record.source, file.source))
+          file.filename,
+  ];
+  if (replaced.isEmpty) return;
+  throw StateError(_keepingRefusal(replaced, active));
+}
+
+String _keepingRefusal(List<String> replaced, ModelSpec active) =>
+    'install(activate: false) would replace ${replaced.join(', ')}, which '
+    'the active model ${active.name} reads. Use another file name, or '
+    'install(activate: true) to make it the active model.';
+
 /// What a size check says of [filename], of another size than expected,
 /// that it keeps because the active [model] reads it.
 String activeFileKept(String filename, ModelSpec model) =>

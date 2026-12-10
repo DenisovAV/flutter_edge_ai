@@ -7,11 +7,14 @@
 /// later PRs of 2.9.0 add theirs before the schema is frozen at the release.
 library;
 
+export 'package:flutter_edge_ai/src/model_management/installation_state.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_edge_ai/src/model_management/host_is_windows.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_state.dart';
 
 /// The manifest schema this release writes and reads.
 ///
@@ -28,14 +31,6 @@ const Set<String> knownManifestRoles = {'inference', 'embedding', 'stt', 'tts'};
 /// Frozen with [manifestSchema]: a release that adds a state writes a new
 /// schema, so this release classifies its manifests as foreign instead of
 /// corrupt.
-enum InstallationState {
-  /// Installed by this release.
-  installed,
-
-  /// A required reference failed its fingerprint and was detached (the
-  /// rules that use it come with the PRs that read manifests).
-  damaged,
-}
 
 /// One file an installation uses.
 final class ManifestFile {

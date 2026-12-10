@@ -1,4 +1,6 @@
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
+import 'package:flutter_edge_ai/src/api/installations.dart'
+    show installationIdOfInstalled;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
 import 'package:flutter_edge_ai/src/api/v2_route.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
@@ -431,7 +433,14 @@ class EmbeddingInstallationBuilder {
   /// new file is active (or at the next start), never a file the app
   /// installed with `fromFile`; a download that would land on such a file
   /// throws a [ModelStorageException] instead.
-  Future<EmbeddingInstallation> install() async {
+  ///
+  /// With [activate] false the files are installed as usual, but the model
+  /// does not become the active embedder: the active one stays as it was, and
+  /// the returned installation's `installationId` is what
+  /// `FlutterEdgeAi.activateEmbedder` takes later. An install with [activate]
+  /// false that would replace a file the active embedder reads throws a
+  /// [StateError].
+  Future<EmbeddingInstallation> install({bool activate = true}) async {
     // Check cancellation before starting
     _cancelToken?.throwIfCancelled();
     if (_catalogVariant case final variant?) checkCatalogVariant(variant);
@@ -543,15 +552,19 @@ class EmbeddingInstallationBuilder {
       spec,
       expected: expected,
       active: activeBefore,
+      activates: activate,
       cancelToken: _cancelToken,
-      beforeInstalling: (ready) async => progress = await startBundleProgressOf(
-        _onProgress,
-        spec.files,
-        ready: ready,
-        known: known,
-        cancelToken: _cancelToken,
-        bundle: spec.name,
-      ),
+      beforeInstalling: (ready) async {
+        await keepingActiveModelV2(spec, activate: activate);
+        progress = await startBundleProgressOf(
+          _onProgress,
+          spec.files,
+          ready: ready,
+          known: known,
+          cancelToken: _cancelToken,
+          bundle: spec.name,
+        );
+      },
       progress: perFileProgress(),
     );
     if (v2Draft == null &&
@@ -560,7 +573,11 @@ class EmbeddingInstallationBuilder {
         !await prepareLegacyInstall(
           spec,
           check: () async => refuseReplacingActive(
-            await planInstall(spec.files),
+            keepingActiveModel(
+              spec,
+              await planInstall(spec.files),
+              activate: activate,
+            ),
             expected,
             activeBefore,
           ),
@@ -590,10 +607,19 @@ class EmbeddingInstallationBuilder {
     }
 
     // AUTO-SET as active embedding model (even if already installed)
-    await activateReplacing(manager, spec, draft: v2Draft, release: release);
+    await activateReplacing(
+      manager,
+      spec,
+      draft: v2Draft,
+      activate: activate,
+      release: release,
+    );
     progress?.complete();
 
-    edgeAiLog('✅ Embedding model installed and set as active: ${spec.name}');
+    edgeAiLog(
+      '✅ Embedding model installed${activate ? ' and set as active' : ''}: '
+      '${spec.name}',
+    );
 
     return EmbeddingInstallation(spec: spec, runtime: runtime, notes: notes);
   }
@@ -812,4 +838,11 @@ class EmbeddingInstallation {
 
   /// Model ID (filename without extension)
   String get modelId => spec.name;
+
+  /// Its installation's id: what `FlutterEdgeAi.listInstallations` lists it
+  /// under, and what the activations and uninstalls by id take. For a model
+  /// with no installation of its own (installed with `fromFile` or
+  /// `fromBundled`, or on the web), the id of its main file's entry there,
+  /// which is not made active by it.
+  String get installationId => installationIdOfInstalled(spec);
 }

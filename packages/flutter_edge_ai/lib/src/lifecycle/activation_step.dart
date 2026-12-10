@@ -15,13 +15,19 @@ import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 /// [spec] again. A file a newer version of the app recorded counts as present
 /// (no uninstall removes it; loading the model says whose it is). A model
 /// that reads no installed file (a built-in OS model) is not checked.
+///
+/// [guard] runs first in the step: what the caller resolved before the
+/// lane (an installation by its id) must still hold, or it throws and
+/// nothing is activated.
 Future<void> runActivationStep(
   ModelSpec spec, {
   required Future<void> Function() activate,
+  Future<void> Function()? guard,
 }) async {
   final registry = ServiceRegistry.instance;
   final repository = registry.modelRepository;
   return registry.lifecycleLane.run(() async {
+    await guard?.call();
     if (!readsNoFile(spec)) {
       for (final file in spec.files) {
         // Awaited into locals, not `!await a && ...`, which dart2wasm of

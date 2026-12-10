@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
+    show filelessCarrier, filelessCarrierOf;
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/activation_step.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';

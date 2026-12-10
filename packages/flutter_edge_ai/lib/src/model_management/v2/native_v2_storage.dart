@@ -375,6 +375,22 @@ final class NativeV2Storage implements V2Storage {
     }
   });
 
+  @override
+  Future<List<InstallationManifest>> manifests() async => [
+    for (final stored in await ManifestStore(_store).readAll())
+      if (stored case OwnManifest(:final manifest)) manifest,
+  ];
+
+  @override
+  Future<bool> uninstallInstallation(String installationId) =>
+      _lane.runOrJoin(() async {
+        final manifests = ManifestStore(_store);
+        final stored = await manifests.read(installationId);
+        if (stored is! OwnManifest) return false;
+        await _uninstallManifest(manifests, stored.manifest);
+        return true;
+      });
+
   /// The carrier is the slot (design 7.5, new first): the new manifest is
   /// put, then every other own installation of the carrier goes (the same
   /// model installed before under another model type). A later release's

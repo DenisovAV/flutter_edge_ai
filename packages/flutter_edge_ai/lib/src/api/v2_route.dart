@@ -229,20 +229,25 @@ Future<String?> _activeInstallationIdOf(ModelSpec model) async {
 /// The removal of the shell's cache for [spec]'s role, or null when it
 /// keeps none.
 Future<void> Function(Set<String> names, Future<void> Function() remove)?
-_cacheRemovalOf(ModelSpec spec) {
+_cacheRemovalOf(ModelSpec spec) => cacheRemovalOf(spec.type, label: spec.name);
+
+/// The removal of the shell's cache of [role]: it closes the model it built
+/// from any of the files `names`, then runs `remove`; null when it keeps
+/// none. [label] names the model in its messages.
+Future<void> Function(Set<String> names, Future<void> Function() remove)?
+cacheRemovalOf(ModelManagementType role, {required String label}) {
   final shell = FlutterEdgeAiPlugin.instance;
-  switch (spec) {
-    case InferenceModelSpec():
+  switch (role) {
+    case ModelManagementType.inference:
       return inferenceModelCacheOf(shell)?.closeForRemovalOfAny;
-    case EmbeddingModelSpec():
+    case ModelManagementType.embedding:
       final cache = embedderCacheOf(shell);
       if (cache == null) return null;
       return (names, remove) =>
-          cache.closeForRemovalOfFiles(names, remove, label: spec.name);
-    case SttModelSpec():
+          cache.closeForRemovalOfFiles(names, remove, label: label);
+    case ModelManagementType.stt:
       return sttRemovalOf(shell);
-    case TtsModelSpec():
+    case ModelManagementType.tts:
       return ttsRemovalOf(shell);
   }
-  return null;
 }

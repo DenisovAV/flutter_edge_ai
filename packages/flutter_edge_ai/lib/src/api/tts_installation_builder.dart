@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_edge_ai/src/api/installations.dart'
+    show installationIdOfInstalled;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
@@ -190,7 +192,14 @@ class TtsInstallationBuilder {
   /// installed from somewhere else is installed again from the new base, and
   /// core's earlier copy of it is deleted once the new bundle is active (or
   /// at the next start).
-  Future<TtsInstallation> install() async {
+  ///
+  /// With [activate] false the files are installed as usual, but the model
+  /// does not become the active voice: the active one stays as it was, and
+  /// the returned installation's `installationId` is what
+  /// `FlutterEdgeAi.activateTts` takes later. An install with [activate]
+  /// false that would replace a file the active voice reads throws a
+  /// [StateError].
+  Future<TtsInstallation> install({bool activate = true}) async {
     if (kIsWeb) {
       throw UnsupportedError(
         'On-device TTS is not supported on web, so a TTS model cannot be '
@@ -298,15 +307,19 @@ class TtsInstallationBuilder {
       spec,
       expected: expected,
       active: activeBefore,
+      activates: activate,
       cancelToken: _cancelToken,
-      beforeInstalling: (ready) async => progress = await startBundleProgressOf(
-        _onProgress,
-        files,
-        ready: ready,
-        known: _knownSizes,
-        cancelToken: _cancelToken,
-        bundle: spec.name,
-      ),
+      beforeInstalling: (ready) async {
+        await keepingActiveModelV2(spec, activate: activate);
+        progress = await startBundleProgressOf(
+          _onProgress,
+          files,
+          ready: ready,
+          known: _knownSizes,
+          cancelToken: _cancelToken,
+          bundle: spec.name,
+        );
+      },
       progress: perFile,
     );
     CopyRelease? release;
@@ -316,7 +329,11 @@ class TtsInstallationBuilder {
         !await prepareLegacyInstall(
           spec,
           check: () async => refuseReplacingActive(
-            await planInstall(files),
+            keepingActiveModel(
+              spec,
+              await planInstall(files),
+              activate: activate,
+            ),
             expected,
             activeBefore,
           ),
@@ -355,10 +372,19 @@ class TtsInstallationBuilder {
     }
 
     // AUTO-SET as active TTS model (even if already installed).
-    await activateReplacing(manager, spec, draft: v2Draft, release: release);
+    await activateReplacing(
+      manager,
+      spec,
+      draft: v2Draft,
+      activate: activate,
+      release: release,
+    );
     progress?.complete();
 
-    edgeAiLog('✅ TTS model installed and set as active: ${spec.name}');
+    edgeAiLog(
+      '✅ TTS model installed${activate ? ' and set as active' : ''}: '
+      '${spec.name}',
+    );
 
     return TtsInstallation(spec: spec);
   }
@@ -476,4 +502,11 @@ class TtsInstallation {
 
   /// Model ID (bundle name).
   String get modelId => spec.name;
+
+  /// Its installation's id: what `FlutterEdgeAi.listInstallations` lists it
+  /// under, and what the activations and uninstalls by id take. For a model
+  /// with no installation of its own (installed with `fromFile` or
+  /// `fromBundled`, or on the web), the id of its main file's entry there,
+  /// which is not made active by it.
+  String get installationId => installationIdOfInstalled(spec);
 }

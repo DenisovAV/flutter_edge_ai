@@ -1,5 +1,33 @@
 # Migration guide
 
+## flutter_edge_ai (next minor): installations by id
+
+Every install result has an `installationId`, and
+`FlutterEdgeAi.listInstallations({type})` lists each model as an
+`InstallationInfo` (its id, kind, name, state, whether it is active, its
+files and size). An id makes a model active again
+(`activateModel`/`activateEmbedder`/`activateStt`/`activateTts`) and
+uninstalls it (`uninstallModel(id)` for inference, `uninstallEmbedder(id)`,
+`uninstallStt(id)`, `uninstallTts(id)`). `install(activate: false)` on every
+builder installs without making the model active, and
+`installModel().fromCatalog(variant)` takes the model and file type from the
+variant (`installModelFromCatalog` stays). `installModel`'s `modelType` may
+be left out for `fromCatalog` and `fromHuggingFace`; any other source still
+needs it, and its install throws `StateError` without one.
+
+Two things to know:
+
+- **Models without an installation of their own** (installed with `fromFile`
+  or `fromBundled`, installed by an earlier release, and every model on the
+  web) are listed as `InstallationState.legacy`, one entry per file. Their id
+  uninstalls them, but `activate*(id)` throws `ArgumentError`: install them
+  again with `install()`, which makes them active. **On the web no model is
+  made active by its id in this release.**
+- **The id of a `fromFile` model is its path as recorded.** On iOS an app
+  update or a restore from a backup moves the app's data container, so such
+  a file gets another id afterwards: read the ids from `listInstallations`
+  rather than storing them across launches.
+
 ## flutter_edge_ai (next minor): an install replaces the active model of its slot
 
 Native network and asset installs go into a directory of their own (install

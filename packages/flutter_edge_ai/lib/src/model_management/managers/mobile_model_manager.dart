@@ -1119,6 +1119,25 @@ class MobileModelManager extends ModelFileManager
           edgeAiLog('Failed to delete model file $filename: $e');
         }
       }
+
+      // The built-in OS models of the role are installations too (design
+      // 9.3): each goes, but the spec's own.
+      if (spec.type == ModelManagementType.inference) {
+        final keep =
+            spec is InferenceModelSpec && spec.fileType == ModelFileType.builtIn
+            ? filelessCarrier(spec)
+            : null;
+        final v2 = registry.v2Storage;
+        for (final manifest in await v2?.manifests() ?? const []) {
+          final carrier = filelessCarrierOf(manifest);
+          if (carrier == null || carrier == keep) continue;
+          try {
+            await v2!.uninstallFileless({manifest.installationId});
+          } catch (e) {
+            edgeAiLog('Failed to uninstall built-in model $carrier: $e');
+          }
+        }
+      }
     }
   }
 
@@ -2080,8 +2099,14 @@ class MobileModelManager extends ModelFileManager
   ModelSpec? get activeTtsModel => _activeTtsModel;
 
   /// Makes [spec] the active model of its role, as one lifecycle lane step.
-  Future<void> _activateModel(ModelSpec spec) =>
-      runActivationStep(spec, activate: () => _setActiveModel(spec));
+  Future<void> _activateModel(
+    ModelSpec spec, {
+    Future<void> Function()? guard,
+  }) => runActivationStep(
+    spec,
+    activate: () => _setActiveModel(spec),
+    guard: guard,
+  );
 
   Future<void> _setActiveModel(ModelSpec spec) async {
     if (spec is InferenceModelSpec) {
@@ -2104,7 +2129,10 @@ class MobileModelManager extends ModelFileManager
   }
 
   @override
-  Future<void> activateInstalledModel(ModelSpec spec) => _activateModel(spec);
+  Future<void> activateInstalledModel(
+    ModelSpec spec, {
+    Future<void> Function()? guard,
+  }) => _activateModel(spec, guard: guard);
 
   @visibleForTesting
   Future<void> setActiveEmbeddingModel(EmbeddingModelSpec spec) async {

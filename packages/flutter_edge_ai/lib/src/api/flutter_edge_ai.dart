@@ -15,7 +15,12 @@ import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
     show FileIdentity, appFileLocator, compareFiles, filesUnder;
 import 'package:flutter_edge_ai/src/api/inference_installation_builder.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
-    show activeModelsOf, refuseRemovingActive, refuseRemovingFor;
+    show
+        activeModelsOf,
+        activeOfRoleType,
+        refuseRemovingActive,
+        refuseRemovingFor;
+import 'package:flutter_edge_ai/src/api/installations.dart';
 import 'package:flutter_edge_ai/src/api/embedding_installation_builder.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart'
     show noActiveEmbedderError;
@@ -72,7 +77,12 @@ import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/interface.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
-    show InstallationDraft, filelessCarrier;
+    show InstallationDraft, filelessCarrier, filelessCarrierOf;
+import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart'
+    show InstallationManifest;
+import 'package:flutter_edge_ai/src/api/v2_route.dart' show cacheRemovalOf;
+import 'package:flutter_edge_ai/src/model_management/installation_id.dart'
+    show isInstallationId;
 import 'package:flutter_edge_ai/src/domain/multimodal_order.dart';
 import 'package:flutter_edge_ai/src/domain/platform_types.dart';
 import 'package:flutter_edge_ai/src/domain/no_active_model_error.dart';
@@ -388,8 +398,8 @@ class FlutterEdgeAi {
   ///   .install();
   /// ```
   static InferenceInstallationBuilder installModel({
-    required ModelType modelType,
-    ModelFileType fileType = ModelFileType.task,
+    ModelType? modelType,
+    ModelFileType? fileType,
   }) {
     return InferenceInstallationBuilder(
       modelType: modelType,
@@ -533,7 +543,7 @@ class FlutterEdgeAi {
     InferenceVariant variant, {
     String? token,
     bool? foreground,
-  }) => inferenceBuilderFromCatalog(
+  }) => InferenceInstallationBuilder().fromCatalog(
     variant,
     token: token,
     foreground: foreground,
@@ -567,6 +577,68 @@ class FlutterEdgeAi {
     final models = await repository.listInstalled();
     return models.map((m) => m.id).toList();
   }
+
+  /// Every installation of [type], or of every kind, ordered by name: each
+  /// with the id an install's result returned (`installationId`), its state,
+  /// whether it is active, and its files.
+  ///
+  /// An installation installed with `fromNetwork`, `fromAsset`,
+  /// `fromHuggingFace` or `fromCatalog` on Android, iOS and desktop, and a
+  /// built-in OS model there, is [InstallationState.installed]: its id makes
+  /// it active ([activateModel], [activateEmbedder], [activateStt],
+  /// [activateTts]) and uninstalls it. Every other model (installed with
+  /// `fromFile` or `fromBundled`, by an earlier release of the app, and every
+  /// model on the web) is one [InstallationState.legacy] entry per file: its
+  /// id uninstalls it, and an activation by it throws [ArgumentError] (install
+  /// it with `install()`, which makes it active). So on the web no model is
+  /// made active by its id in this release. The id of a `fromFile` file is
+  /// its path as recorded: on iOS an app update or a restore moves the app's
+  /// data container, and the file then has another id. A model an earlier
+  /// release installed under a name an installation now holds is listed once
+  /// that installation is gone, as it then answers for the name again.
+  ///
+  /// A built-in OS model is listed because it was installed, not because
+  /// the operating system has it now: whether it can run on this device is
+  /// the built-in AI package's to say (`flutter_edge_ai_builtin_ai`).
+  static Future<List<InstallationInfo>> listInstallations({
+    ModelManagementType? type,
+  }) => listInstallationsOf(type: type);
+
+  /// Makes the inference installation [installationId] the active model, as
+  /// its install made it ([listInstallations] lists the ids). Throws
+  /// [ArgumentError] for an unknown id, another kind's, or a legacy entry's
+  /// (`fromFile`, `fromBundled`, an earlier release's, every model on the
+  /// web): install it with `install()` instead.
+  static Future<void> activateModel(String installationId) =>
+      activateInstallation(
+        installationId,
+        ModelManagementType.inference,
+        call: 'activateModel',
+      );
+
+  /// [activateModel] for an embedding installation.
+  static Future<void> activateEmbedder(String installationId) =>
+      activateInstallation(
+        installationId,
+        ModelManagementType.embedding,
+        call: 'activateEmbedder',
+      );
+
+  /// [activateModel] for a speech-to-text installation.
+  static Future<void> activateStt(String installationId) =>
+      activateInstallation(
+        installationId,
+        ModelManagementType.stt,
+        call: 'activateStt',
+      );
+
+  /// [activateModel] for a text-to-speech installation.
+  static Future<void> activateTts(String installationId) =>
+      activateInstallation(
+        installationId,
+        ModelManagementType.tts,
+        call: 'activateTts',
+      );
 
   /// Get the active inference model as a ready-to-use InferenceModel
   ///
@@ -1505,9 +1577,15 @@ class FlutterEdgeAi {
   /// version does not know — is not uninstalled: a [ModelStorageException]
   /// says so, and nothing is deleted.
   ///
+  /// [modelId] may also be an inference installation's id
+  /// ([listInstallations], `InferenceInstallation.installationId`): its
+  /// installation goes whole, or, for a legacy entry, its file. Another
+  /// kind's id throws [ArgumentError]: [uninstallEmbedder], [uninstallStt]
+  /// and [uninstallTts] take those.
+  ///
   /// Parameters:
-  /// - [modelId]: Model filename to uninstall, a directory model's name, or a
-  ///   built-in OS model's name
+  /// - [modelId]: Model filename to uninstall, a directory model's name, a
+  ///   built-in OS model's name, or an inference installation's id
   static Future<void> uninstallModel(String modelId) async {
     final registry = ServiceRegistry.instance;
     final repository = registry.modelRepository;
@@ -1528,6 +1606,26 @@ class FlutterEdgeAi {
         null,
         'uninstall',
       );
+    }
+
+    // An inference installation's id (design 9.3 (c), Q12): its
+    // installation goes whole; a legacy entry's (no manifest) is its file.
+    if (isInstallationId(modelId) && !await repository.isInstalled(modelId)) {
+      final found = await installationOfRole(
+        modelId,
+        ModelManagementType.inference,
+        call: 'uninstallModel',
+      );
+      final manifest = found.manifest;
+      if (manifest == null) return uninstallModel(found.record!.id);
+      if (filelessCarrierOf(manifest) case final carrier?) {
+        return _uninstallFileless(carrier, lane);
+      }
+      final active = manager.activeInferenceModel;
+      if (active is InferenceModelSpec && await isActiveFound(manager, found)) {
+        return _uninstallDirectoryModel(active, lane);
+      }
+      return _uninstallInstallation(manifest, ModelManagementType.inference);
     }
 
     // Get model info
@@ -2111,11 +2209,32 @@ class FlutterEdgeAi {
   /// that would complete while the files are being deleted waits for the
   /// uninstall to end. Both hold within this app process: another running
   /// instance of the app is not ordered with it.
-  static Future<void> uninstallEmbedder() async {
+  ///
+  /// With [installationId] ([listInstallations]) that embedding installation is
+  /// uninstalled instead: the active one as above, another one whole (files
+  /// another installed model uses are kept), a legacy entry as
+  /// [uninstallModel] removes its file. An unknown id or another kind's
+  /// throws [ArgumentError].
+  static Future<void> uninstallEmbedder([String? installationId]) async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
+    if (installationId != null) {
+      return _uninstallById(
+        installationId,
+        ModelManagementType.embedding,
+        call: 'uninstallEmbedder',
+        uninstallActive: _uninstallActiveEmbedder,
+      );
+    }
     final spec = manager.activeEmbeddingModel;
     if (spec == null) return;
+    return _uninstallActiveEmbedder(spec);
+  }
+
+  /// [uninstallEmbedder] of the active model [spec].
+  static Future<void> _uninstallActiveEmbedder(ModelSpec spec) async {
+    final plugin = FlutterEdgeAiPlugin.instance;
+    final manager = plugin.modelManager;
     final lane = ServiceRegistry.instance.lifecycleLane;
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
@@ -2166,11 +2285,32 @@ class FlutterEdgeAi {
   /// complete while the files are being deleted waits for the uninstall to
   /// end. Both hold within this app process: another running instance of the
   /// app is not ordered with it.
-  static Future<void> uninstallStt() async {
+  ///
+  /// With [installationId] ([listInstallations]) that speech-to-text installation is
+  /// uninstalled instead: the active one as above, another one whole (files
+  /// another installed model uses are kept), a legacy entry as
+  /// [uninstallModel] removes its file. An unknown id or another kind's
+  /// throws [ArgumentError].
+  static Future<void> uninstallStt([String? installationId]) async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
+    if (installationId != null) {
+      return _uninstallById(
+        installationId,
+        ModelManagementType.stt,
+        call: 'uninstallStt',
+        uninstallActive: _uninstallActiveStt,
+      );
+    }
     final spec = manager.activeSttModel;
     if (spec == null) return;
+    return _uninstallActiveStt(spec);
+  }
+
+  /// [uninstallStt] of the active model [spec].
+  static Future<void> _uninstallActiveStt(ModelSpec spec) async {
+    final plugin = FlutterEdgeAiPlugin.instance;
+    final manager = plugin.modelManager;
     final lane = ServiceRegistry.instance.lifecycleLane;
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
@@ -2207,11 +2347,32 @@ class FlutterEdgeAi {
   /// complete while the files are being deleted waits for the uninstall to
   /// end. Both hold within this app process: another running instance of the
   /// app is not ordered with it.
-  static Future<void> uninstallTts() async {
+  ///
+  /// With [installationId] ([listInstallations]) that text-to-speech installation is
+  /// uninstalled instead: the active one as above, another one whole (files
+  /// another installed model uses are kept), a legacy entry as
+  /// [uninstallModel] removes its file. An unknown id or another kind's
+  /// throws [ArgumentError].
+  static Future<void> uninstallTts([String? installationId]) async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
+    if (installationId != null) {
+      return _uninstallById(
+        installationId,
+        ModelManagementType.tts,
+        call: 'uninstallTts',
+        uninstallActive: _uninstallActiveTts,
+      );
+    }
     final spec = manager.activeTtsModel;
     if (spec == null) return;
+    return _uninstallActiveTts(spec);
+  }
+
+  /// [uninstallTts] of the active model [spec].
+  static Future<void> _uninstallActiveTts(ModelSpec spec) async {
+    final plugin = FlutterEdgeAiPlugin.instance;
+    final manager = plugin.modelManager;
     final lane = ServiceRegistry.instance.lifecycleLane;
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
@@ -2229,6 +2390,67 @@ class FlutterEdgeAi {
     final removal = ttsRemovalOf(plugin);
     if (removal == null) return remove();
     return removal({for (final file in spec.files) file.filename}, remove);
+  }
+
+  /// [uninstallEmbedder], [uninstallStt] or [uninstallTts] (`call`) of the
+  /// installation [installationId] of [role] (design 9.3): [ArgumentError]
+  /// for an unknown id or one of another role. The active model's goes as
+  /// the call without an id removes it ([uninstallActive]); another
+  /// installation of the role goes whole, its files other models use kept,
+  /// and a legacy entry (no manifest) as [uninstallModel] removes its file.
+  static Future<void> _uninstallById(
+    String installationId,
+    ModelManagementType role, {
+    required String call,
+    required Future<void> Function(ModelSpec active) uninstallActive,
+  }) async {
+    final manager = FlutterEdgeAiPlugin.instance.modelManager;
+    final found = await installationOfRole(installationId, role, call: call);
+    final active = activeOfRoleType(manager, role);
+    if (active != null && await isActiveFound(manager, found)) {
+      return uninstallActive(active);
+    }
+    if (found.manifest case final manifest?) {
+      return _uninstallInstallation(manifest, role);
+    }
+    return uninstallModel(found.record!.id);
+  }
+
+  /// Uninstalls [manifest]'s installation of [role], not the active model,
+  /// whole: its manifest and directory, without rebuilding its spec (one
+  /// `uninstallModel` of a file may have trimmed it). A model the role's
+  /// cache still holds from its files (made inactive by an activation since)
+  /// is closed first; one made active meanwhile throws [StateError] and
+  /// nothing goes.
+  static Future<void> _uninstallInstallation(
+    InstallationManifest manifest,
+    ModelManagementType role,
+  ) async {
+    Future<void> remove() => ServiceRegistry.instance.lifecycleLane.run(
+      () async {
+        // Again in the deleting step: an activation of it may have completed
+        // while its model closed, and an active model's files never go here.
+        final manager = FlutterEdgeAiPlugin.instance.modelManager;
+        if (await isActiveFound(manager, (
+          role: role,
+          manifest: manifest,
+          record: null,
+        ))) {
+          throw StateError(
+            '${manifest.displayName} (installation '
+            '${manifest.installationId}) was made active while its uninstall '
+            'closed its model, so nothing was uninstalled. Call the uninstall '
+            'again to remove the active model.',
+          );
+        }
+        await ServiceRegistry.instance.v2Storage!.uninstallInstallation(
+          manifest.installationId,
+        );
+      },
+    );
+    final removal = cacheRemovalOf(role, label: manifest.displayName);
+    if (removal == null) return remove();
+    return removal({for (final f in manifest.files) f.path}, remove);
   }
 
   /// Runs [remove], the deleting step of `uninstallEmbedder`, `uninstallStt`

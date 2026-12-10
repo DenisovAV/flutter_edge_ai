@@ -44,6 +44,7 @@ InstallationManifest _manifest({
       sizeBytes: 9,
     ),
   ],
+  catalog: null,
 );
 
 void main() {
@@ -87,6 +88,7 @@ void main() {
       identity: identity,
       installedAt: DateTime.utc(2026),
       files: [file],
+      catalog: null,
     );
     source['url'] = 'https://other/e';
     identity['name'] = 'other';
@@ -433,6 +435,7 @@ void main() {
         identity: null,
         installedAt: DateTime.utc(2026, 12, 1, 8, 0, 0, 1, 999),
         files: const [],
+        catalog: null,
       );
       expect(manifest.toJson()['installedAt'], '2026-12-01T08:00:00.001Z');
     });
@@ -489,6 +492,7 @@ void main() {
           identity: const {'t': 1.5},
           installedAt: DateTime.utc(2026),
           files: const [],
+          catalog: null,
         ),
         throwsArgumentError,
       );
@@ -642,6 +646,7 @@ void main() {
             identity: identity,
             installedAt: DateTime.utc(2026),
             files: const [],
+            catalog: null,
           );
       expect(
         () => withIdentity(const {'big': 1000000000000000}),
@@ -690,6 +695,7 @@ void main() {
         identity: const {'t': 1.0},
         installedAt: DateTime.utc(2026),
         files: const [],
+        catalog: null,
       );
       // dart2js: 1.0 is the int 1. The VM and dart2wasm: a double.
       if (identical(1.0, 1)) {
@@ -892,6 +898,7 @@ void main() {
             sizeBytes: 1,
           ),
         ],
+        catalog: null,
       );
       await expectLater(
         store.put(bad),
@@ -925,6 +932,7 @@ void main() {
             sizeBytes: 1,
           ),
         ],
+        catalog: null,
       );
       await expectLater(
         store.put(bad),

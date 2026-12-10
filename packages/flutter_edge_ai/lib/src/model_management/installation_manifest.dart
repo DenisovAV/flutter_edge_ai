@@ -135,7 +135,7 @@ final class InstallationManifest {
     required Map<String, Object?>? identity,
     required this.installedAt,
     required List<ManifestFile> files,
-    this.catalog,
+    required this.catalog,
   }) : assert(
          _persistedStates.contains(state),
          'a manifest records only the states schema 1 froze',

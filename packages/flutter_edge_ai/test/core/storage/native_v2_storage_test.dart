@@ -536,6 +536,42 @@ void main() {
       );
     });
 
+    test(
+      'a pinned installation that loses one file by name keeps its pin; '
+      'one that loses its last file goes with it (panel F4 on #977)',
+      () async {
+        final withLora = InferenceModelSpec(
+          name: 'm',
+          modelSource: ModelSource.network('https://m.example/m.task'),
+          loraSource: ModelSource.network('https://m.example/l.bin'),
+          modelType: ModelType.gemmaIt,
+        );
+        final d = InstallationDraft.of(
+          withLora,
+        ).fromCatalog((name: 'catalog_a', variant: 'tiny'));
+        await store.put(
+          'inst_${d.installationId}',
+          d
+              .manifest(
+                sizes: {for (final f in d.files) f.path: 1},
+                installedAt: DateTime.utc(2026, 12, 1),
+              )
+              .encode(),
+        );
+        for (final f in d.files) {
+          File(fileOf(withLora, f.path))
+            ..createSync(recursive: true)
+            ..writeAsStringSync('x');
+        }
+
+        await v2.records.deleteModel(d.files[1].path);
+
+        expect((await v2.pinOf(withLora))?.pin.catalogName, 'catalog_a');
+        await v2.records.deleteModel('m.task');
+        expect(await v2.pinOf(withLora), isNull);
+      },
+    );
+
     test('bytes that cannot be deleted are left for the next start; the '
         'record goes, and nothing throws', () async {
       if (Platform.isWindows) return; // directory permissions differ

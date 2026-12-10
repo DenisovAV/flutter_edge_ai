@@ -381,6 +381,7 @@ void main() {
         identity: {...?m.identity, 'family': 'deepSeek'},
         installedAt: m.installedAt,
         files: m.files,
+        catalog: null,
       );
       expect(() => specOfManifest(other), throwsStateError);
     });

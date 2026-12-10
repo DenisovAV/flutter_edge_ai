@@ -347,6 +347,15 @@ jobs:
             --define=litert_runtime_link_mode=dynamic \
             --test_output=errors \
             '//runtime/framework/resource_management:resource_manager_test'
+          # A gtest filter that selects nothing still passes, so the step
+          # prints each target's cases and fails on a target that ran none.
+          for t in runtime/executor/llm_litert_compiled_model_executor_test \
+                   runtime/framework/resource_management/resource_manager_test; do
+            log="bazel-testlogs/$t/test.log"
+            echo "== $t"
+            grep -E '^\[       OK \]' "$log"
+            grep -E '^\[  PASSED  \] [1-9][0-9]* tests?' "$log"
+          done
 
       - name: Build libStreamProxy.so
         run: |

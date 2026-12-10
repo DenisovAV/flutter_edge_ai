@@ -89,6 +89,17 @@ Future<List<InstallationInfo>> listInstallationsOf({
 }) async {
   final manager = FlutterEdgeAiPlugin.instance.modelManager;
   await manager.ensureInitialized();
+  // One snapshot, read in one lane step: no install, uninstall or
+  // activation changes it half-way (#975 panel F13).
+  return ServiceRegistry.instance.lifecycleLane.runOrJoin(
+    () => _listInstallations(manager, type),
+  );
+}
+
+Future<List<InstallationInfo>> _listInstallations(
+  ModelFileManager manager,
+  ModelManagementType? type,
+) async {
   final listed = <InstallationInfo>[];
   for (final found in await _installations(manager)) {
     if (type != null && found.role != type) continue;

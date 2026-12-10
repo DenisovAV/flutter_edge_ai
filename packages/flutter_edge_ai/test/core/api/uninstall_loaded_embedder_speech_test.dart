@@ -2243,6 +2243,27 @@ void main() {
       }
     });
 
+    test('F13: the listing is one snapshot, read in one lane step: it waits '
+        'for a step that changes installations (#975 panel)', () async {
+      await _Role.embedder.register();
+      await _installEmbedder();
+      final held = Completer<void>();
+      final step = ServiceRegistry.instance.lifecycleLane.run(
+        () => held.future,
+      );
+      var listed = false;
+      final listing = FlutterEdgeAi.listInstallations().then((list) {
+        listed = true;
+        return list;
+      });
+      await pumpEventQueue();
+      expect(listed, isFalse);
+
+      held.complete();
+      await step;
+      expect(await listing, hasLength(1));
+    });
+
     test('F3: stt: a reinstall of the active installation that completes '
         'while its uninstall by id closes its model wins: nothing is deleted '
         '(#975 panel)', () async {

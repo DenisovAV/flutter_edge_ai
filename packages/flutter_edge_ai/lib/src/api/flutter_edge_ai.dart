@@ -2067,6 +2067,8 @@ class FlutterEdgeAi {
       if (!removed && !cleared) throw Exception('Model not found: $carrier');
     });
 
+    // Refused before its model is closed for nothing.
+    await ServiceRegistry.instance.v2Storage?.refuseForeignFileless(carrier);
     final cache = inferenceModelCacheOf(FlutterEdgeAiPlugin.instance);
     if (cache == null) return remove();
     return cache.closeForRemovalWhere(

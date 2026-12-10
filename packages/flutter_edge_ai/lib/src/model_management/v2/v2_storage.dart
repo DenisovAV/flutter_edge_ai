@@ -110,6 +110,11 @@ abstract interface class V2Storage {
   /// already. A lane step, joined from one.
   Future<void> publishFileless(ModelSpec spec);
 
+  /// Throws [ModelStorageException] when a later release's installation has
+  /// the carrier [name]: called before an uninstall closes the model, which
+  /// [uninstallFileless] checks again in its lane step.
+  Future<void> refuseForeignFileless(String name);
+
   /// Uninstalls every fileless installation whose carrier is [name] (its
   /// manifest is all it has); false when there is none. A lane step, joined
   /// from one.

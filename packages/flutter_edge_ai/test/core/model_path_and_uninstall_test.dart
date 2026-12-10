@@ -1299,6 +1299,46 @@ void main() {
         },
       );
 
+      test(
+        'a later release\'s manifest of the carrier under another model '
+        'type holds the slot: the install writes nothing (codex P2)',
+        () async {
+          await useMobile();
+          await storeRaw(
+            builtInSpec('nano', type: ModelType.gemmaIt),
+            rawOf(builtInSpec('nano', type: ModelType.gemmaIt), schema: 2),
+          );
+
+          await installBuiltIn('nano', activate: false);
+
+          expect(await fileless(), isEmpty);
+        },
+      );
+
+      test('an uninstall a later release\'s manifest refuses leaves the '
+          'model built from it open (codex P2)', () async {
+        await useMobile();
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([_Engine()]);
+        addTearDown(EngineRegistry.instance.reset);
+        await installBuiltIn('nano');
+        final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+        addTearDown(built.close);
+        await storeRaw(
+          builtInSpec('nano', type: ModelType.gemmaIt),
+          rawOf(builtInSpec('nano', type: ModelType.gemmaIt), schema: 2),
+        );
+
+        await expectLater(
+          FlutterEdgeAi.uninstallModel('nano'),
+          throwsA(isA<ModelStorageException>()),
+        );
+
+        expect(built.isClosed, isFalse);
+        expect(FlutterEdgeAi.activeModelSpec?.name, 'nano');
+      });
+
       test('F2: a manifest of the carrier this release cannot read is said '
           'when an uninstall skips it', () async {
         await useMobile();

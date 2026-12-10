@@ -381,6 +381,13 @@ final class NativeV2Storage implements V2Storage {
     final draft = InstallationDraft.fileless(spec);
     final carrier = filelessCarrier(spec as InferenceModelSpec);
     final manifests = ManifestStore(_store);
+    // A later release's installation of the carrier, under any model type,
+    // holds the slot: nothing is written beside it.
+    if ((await manifests.readAll()).any(
+      (m) => m is ForeignManifest && _carrierInRaw(m.raw) == carrier,
+    )) {
+      return;
+    }
     switch (await manifests.read(draft.installationId)) {
       case ForeignManifest():
         return;
@@ -434,6 +441,19 @@ final class NativeV2Storage implements V2Storage {
     }
     return carried.isNotEmpty;
   });
+
+  @override
+  Future<void> refuseForeignFileless(String name) async {
+    for (final stored in await ManifestStore(_store).readAll()) {
+      if (stored is ForeignManifest && _carrierInRaw(stored.raw) == name) {
+        throw ModelStorageException(
+          foreignRecordMessage(name),
+          null,
+          'uninstall',
+        );
+      }
+    }
+  }
 
   /// The carrier a stored value names when it reads as JSON
   /// ([filelessCarrierIn]), else null.

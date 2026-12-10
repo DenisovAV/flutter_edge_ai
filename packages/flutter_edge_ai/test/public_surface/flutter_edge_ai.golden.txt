@@ -21,8 +21,10 @@ Decider class abstract base experimental
 DeciderAnswer class final experimental
 DeciderCancelledException class final experimental
 DeciderCapabilities class final experimental
+DeciderEngineException class final experimental
 DeciderException class abstract base experimental
 DeciderInput class final experimental
+DeciderInputTooLongException class final experimental
 DeciderMethod class final experimental
 DeciderOption class final experimental
 DeciderProvenance class final experimental
@@ -104,6 +106,7 @@ ModelCatalogSource class abstract interface
 ModelFamily class abstract interface
 ModelFile class abstract
 ModelFileManager class abstract
+ModelFileRole class final
 ModelFileType enum
 ModelManagementType enum
 ModelReplacePolicy enum

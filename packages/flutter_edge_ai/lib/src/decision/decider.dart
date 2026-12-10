@@ -314,10 +314,14 @@ final class ScoreKind {
   /// as its reply.
   static const logprob = ScoreKind._('logprob');
 
-  /// Every kind this release knows, in declaration order.
-  static const values = [cosine, logprob];
+  /// A calibrated probability in [0, 1], as a decision model's engine gives
+  /// it (`DeciderMethod.crossEncoder`).
+  static const probability = ScoreKind._('probability');
 
-  /// Stable name: `cosine`, `logprob`.
+  /// Every kind this release knows, in declaration order.
+  static const values = [cosine, logprob, probability];
+
+  /// Stable name: `cosine`, `logprob`, `probability`.
   final String name;
 
   @override
@@ -444,7 +448,7 @@ final class RankedOption {
   final String id;
 
   /// The raw score, of the answer's [DeciderAnswer.scoreKind]. Higher is
-  /// better. Never a probability on its own.
+  /// better. Not a probability unless the kind is [ScoreKind.probability].
   final double score;
 
   /// The calibrated probability, or null when the decider's probabilities are
@@ -588,7 +592,11 @@ final class DeciderAnswer {
     Map<String, double>? probabilities,
     this.questionType = DeciderQuestionType.choice,
     Map<String, String>? legend,
+    List<String>? predictionSet,
   }) : ranked = List.unmodifiable(ranked),
+       predictionSet = predictionSet == null
+           ? null
+           : List.unmodifiable(predictionSet),
        probabilities = probabilities == null
            ? null
            : Map.unmodifiable(probabilities),
@@ -634,6 +642,27 @@ final class DeciderAnswer {
     _checkProbabilities();
     _checkAbstention();
     _checkQuestionType();
+    _checkPredictionSet();
+  }
+
+  void _checkPredictionSet() {
+    final set = predictionSet;
+    if (set == null) return;
+    final order = [for (final r in ranked) r.id];
+    var at = -1;
+    for (final id in set) {
+      final next = order.indexOf(id);
+      if (next <= at) {
+        throw ArgumentError.value(
+          set,
+          'predictionSet',
+          next < 0
+              ? '$id is not a ranked option'
+              : 'must list ranked options once each, in their ranked order',
+        );
+      }
+      at = next;
+    }
   }
 
   void _checkQuestionType() {
@@ -917,6 +946,12 @@ final class DeciderAnswer {
   /// A [DeciderQuestionType.score] answer's text for each level, by level id;
   /// null for other types. Unmodifiable.
   final Map<String, String>? legend;
+
+  /// The options the engine keeps as possible answers (a conformal
+  /// prediction set: the true answer is among them at the engine's
+  /// coverage), in their ranked order; null when the engine gives none.
+  /// Unmodifiable.
+  final List<String>? predictionSet;
 
   /// The answer in Jev's answer shape for its [questionType]:
   /// - choice: `{"type": "choice", "choice": "returns", "probabilities":

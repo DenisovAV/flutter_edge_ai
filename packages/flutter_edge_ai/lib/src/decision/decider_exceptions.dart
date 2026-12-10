@@ -64,3 +64,36 @@ final class DeciderSpaceMismatchException extends DeciderException {
   /// The space of the embedder that was asked to load it.
   final String actual;
 }
+
+/// The request (or one option's pair with it) is longer than the decision
+/// model's proven token window. Nothing is truncated: a cut request would be
+/// answered as another one.
+@experimental
+final class DeciderInputTooLongException extends DeciderException {
+  const DeciderInputTooLongException(
+    super.message, {
+    required this.maxInputTokens,
+    required this.actualTokens,
+    this.optionId,
+  });
+
+  /// The window, in tokens.
+  final int maxInputTokens;
+
+  /// The tokens it needed.
+  final int actualTokens;
+
+  /// The option whose pair with the request overflowed; null when the
+  /// request alone did.
+  final String? optionId;
+}
+
+/// The engine failed while deciding (a web worker killed, a device lost).
+/// The decision model is closed; get it again to retry.
+@experimental
+final class DeciderEngineException extends DeciderException {
+  const DeciderEngineException(super.message, {this.cause});
+
+  /// The engine's own error.
+  final Object? cause;
+}

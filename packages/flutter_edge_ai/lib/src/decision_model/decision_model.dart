@@ -133,7 +133,7 @@ abstract base class DecisionModel {
     if (Zone.current[_openingKey] case final Future<void> opening) {
       _opening.remove(opening);
     }
-    final closing = _closeFuture ??= _closeAll();
+    final closing = _startClose();
     final limit = debugDecisionCloseLimit ?? ModelCloseGate.defaultLimit;
     return closing.timeout(
       limit,
@@ -172,6 +172,24 @@ abstract base class DecisionModel {
 
   /// Set when [close] starts: no decider is created from then on.
   var _closing = false;
+
+  /// The close, started here or already running. Set before it starts:
+  /// what it runs synchronously (an engine's session close) may call close
+  /// again, which then joins it.
+  Future<void> _startClose() {
+    if (_closeFuture case final closing?) {
+      // From inside the close itself (an engine's session close or
+      // closeModel that closes its model): joined, never awaited, which
+      // would wait on itself.
+      return identical(Zone.current[_closingKey], this)
+          ? Future<void>.value()
+          : closing;
+    }
+    final done = Completer<void>();
+    _closeFuture = done.future;
+    done.complete(runZoned(zoneValues: {_closingKey: this}, _closeAll));
+    return done.future;
+  }
 
   Future<void> _closeAll() async {
     _closing = true;
@@ -430,8 +448,11 @@ Future<void> closeDecisionModel(DecisionModel model) {
   if (Zone.current[_openingKey] case final Future<void> opening) {
     model._opening.remove(opening);
   }
-  return model._closeFuture ??= model._closeAll();
+  return model._startClose();
 }
+
+/// Marks the zone a model's close runs in with the model.
+final _closingKey = Object();
 
 /// Marks the zone an `openSession` runs in with its opening.
 final _openingKey = Object();

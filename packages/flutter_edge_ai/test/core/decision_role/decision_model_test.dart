@@ -238,6 +238,19 @@ void main() {
     },
   );
 
+  test('a session whose close closes its model joins that close, which '
+      'calls closeModel once', () async {
+    final model = _FakeModel(spec);
+    await model.createDecider(question: 'Who?', options: options);
+    model.sessions.single.closeHook = model.close;
+
+    final clock = Stopwatch()..start();
+    await model.close();
+
+    expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+    expect(model.closeModelCalls, 1);
+  });
+
   group('the decider over a session', () {
     test(
       'answers through the session, with its options and question type',
@@ -556,8 +569,13 @@ final class _FakeSession implements DecisionSession {
   Future<void>? closeGate;
   Object? closeError;
 
+  /// Called first by [close], when set (an engine whose session closes its
+  /// model).
+  Future<void> Function()? closeHook;
+
   @override
   Future<void> close() async {
+    await closeHook?.call();
     await closeGate;
     if (closeError case final e?) throw e;
     closed = true;

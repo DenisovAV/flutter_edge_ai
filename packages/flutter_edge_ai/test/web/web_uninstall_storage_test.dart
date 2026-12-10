@@ -43,10 +43,13 @@ import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
     show activateInstalledModel;
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
+import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../catalog/catalog_fixtures.dart' show TestLlm;
 
 const _cacheName = 'flutter_gemma_models';
 
@@ -434,6 +437,31 @@ void main() {
       );
       expect(FlutterEdgeAi.activeModelSpec?.name, '${_mark}_nano');
     });
+
+    test(
+      'a catalog ONNX model on the web without its catalog\'s provider is '
+      'refused before Transformers.js could download it (PR 8b, codex P2)',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        EngineRegistry.instance.reset();
+        addTearDown(EngineRegistry.instance.reset);
+        final before = FlutterEdgeAi.activeModelSpec?.name;
+
+        await expectLater(
+          FlutterEdgeAi.installModelFromCatalog(
+            TestLlm('onnx-web', fileType: ModelFileType.onnx),
+          ).install(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains("test_catalog's catalog"),
+            ),
+          ),
+        );
+        expect(FlutterEdgeAi.activeModelSpec?.name, before);
+      },
+    );
 
     for (final fileType in [ModelFileType.builtIn, ModelFileType.onnx]) {
       test('a ${fileType.name} model on the web has no installation id: the '

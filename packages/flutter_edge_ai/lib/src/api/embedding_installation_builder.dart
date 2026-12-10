@@ -512,6 +512,17 @@ class EmbeddingInstallationBuilder {
     final EmbeddingModelSpec spec;
     if (!isSelfContainedEmbeddingFilename(modelFile.filename) &&
         tokenizerSource == null) {
+      // A catalog install's own provider decides first (design 13.3).
+      if (_catalogVariant case final variant?) {
+        refuseWithoutCatalogProvider(
+          embeddingSpecWithoutTokenizerFile(
+            name: name,
+            modelSource: modelSource,
+            modelFilename: modelFilename,
+          ),
+          variant,
+        );
+      }
       // The backend that will load it decides (D13): throws StateError when
       // it needs a tokenizer file, or when no backend is registered to ask.
       spec = _specWithoutTokenizerFile(
@@ -531,6 +542,10 @@ class EmbeddingInstallationBuilder {
         tokenizerFilename: tokenizerFilename,
         replacePolicy: ModelReplacePolicy.keep,
       );
+      // A catalog install's own provider decides first (design 13.3).
+      if (_catalogVariant case final variant?) {
+        refuseWithoutCatalogProvider(spec, variant);
+      }
     }
     _requireABackendThatCanRun(spec, pinned: _pinAboutToBeWritten());
 

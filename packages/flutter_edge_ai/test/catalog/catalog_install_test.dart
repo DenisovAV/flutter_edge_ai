@@ -808,6 +808,32 @@ void main() {
       expect(downloads.urls, isEmpty);
     });
 
+    test('an embedder whose catalog\'s provider declines it, with no other '
+        'that claims it, is refused as a catalog install (codex P2)', () async {
+      await ServiceRegistry.initialize(downloadService: downloads);
+      await FlutterEdgeAi.initialize(
+        embeddingBackends: [
+          _DecliningEmbedder(claims: false, catalog: 'test_catalog'),
+        ],
+      );
+      await clearActiveModels();
+
+      await expectLater(
+        install('embedder'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains("test_catalog's catalog"),
+              contains('no registered'),
+            ),
+          ),
+        ),
+      );
+      expect(downloads.urls, isEmpty);
+    });
+
     test('a built-in catalog variant is refused the same way', () async {
       await ServiceRegistry.initialize(downloadService: downloads);
       await others['inference']!();
@@ -1218,12 +1244,13 @@ final class _Declining implements InferenceEngineProvider, ModelCatalogSource {
 
 final class _DecliningEmbedder extends EmbeddingBackendProvider
     implements ModelCatalogSource {
-  _DecliningEmbedder({required this.claims});
+  _DecliningEmbedder({required this.claims, this.catalog = 'other_catalog'});
 
   final bool claims;
+  final String catalog;
 
   @override
-  ModelCatalog get modelCatalog => TestCatalog('other_catalog', const []);
+  ModelCatalog get modelCatalog => TestCatalog(catalog, const []);
 
   @override
   String get name => 'OtherEmbedder';

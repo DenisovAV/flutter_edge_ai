@@ -649,6 +649,11 @@ class InferenceInstallationBuilder {
         modelType: resolvedModelType ?? declaredType,
         fileType: _fileType,
       );
+      // Transformers.js downloads at load: refused before that as a catalog
+      // install without its catalog's provider (design 13.3).
+      if (_catalogVariant case final variant?) {
+        refuseWithoutCatalogProvider(spec, variant);
+      }
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
       if (activate) {
         await activateInstalledModel(manager, spec);

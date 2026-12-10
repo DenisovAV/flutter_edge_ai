@@ -37,6 +37,8 @@ import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/decision_slot.dart'
+    show DecisionSlot;
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart'
     show WebModelManager;
 import 'package:flutter_edge_ai/src/model_management/web_location.dart';
@@ -532,6 +534,24 @@ void main() {
         expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
       },
     );
+
+    test('a decision model on the web is restored at the next start', () async {
+      await start(WebStorageMode.cacheApi);
+      DecisionModelRegistry.instance.registerAll([_WebDecisionProvider()]);
+      addTearDown(DecisionModelRegistry.instance.reset);
+      final url = _url([4, 5, 6], extension: 'task');
+      await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+      addTearDown(FlutterEdgeAi.uninstallDecisionModel);
+
+      // The next start: a manager that knows only what was stored.
+      final fresh = WebModelManager();
+      await fresh.ensureInitialized();
+
+      expect(
+        (fresh as DecisionSlot).activeDecisionModel?.files.single.filename,
+        _nameOf(url),
+      );
+    });
 
     test('an install is one legacy entry: listed and uninstalled by its id, '
         'not made active by it', () async {

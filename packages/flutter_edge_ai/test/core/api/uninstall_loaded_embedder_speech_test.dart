@@ -2294,6 +2294,62 @@ void main() {
         });
 
         test(
+          'a fromFile model is restored at the next start, read in place',
+          () async {
+            DecisionModelRegistry.instance.registerAll([
+              _FakeDecisionProvider(),
+            ]);
+            final picked = File('${documents.path}/picked/laya_s512.task')
+              ..createSync(recursive: true)
+              ..writeAsBytesSync(_fixtureBytes);
+            await FlutterEdgeAi.installDecisionModel()
+                .fromFile(picked.path)
+                .install();
+
+            _resetRegistries();
+            await ServiceRegistry.initialize(
+              downloadService: _FixtureDownloadService(_fixtureBytes),
+            );
+            final provider = _FakeDecisionProvider();
+            DecisionModelRegistry.instance.registerAll([provider]);
+            shell.install();
+            await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+
+            expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'laya_s512');
+            await FlutterEdgeAi.getActiveDecisionModel();
+            expect(
+              provider.built.last.files.path('laya_s512.task'),
+              picked.path,
+            );
+          },
+        );
+
+        test(
+          'a model whose file is gone is not restored at the next start',
+          () async {
+            final provider = _FakeDecisionProvider();
+            DecisionModelRegistry.instance.registerAll([provider]);
+            await FlutterEdgeAi.installDecisionModel()
+                .fromNetwork(url)
+                .install();
+            await FlutterEdgeAi.getActiveDecisionModel();
+            final file = provider.built.single.files.path('laya_s256.task');
+            // Closed first: the desktop shell keeps what it built.
+            await provider.built.single.close();
+            File(file).deleteSync();
+
+            _resetRegistries();
+            await ServiceRegistry.initialize(
+              downloadService: _FixtureDownloadService(_fixtureBytes),
+            );
+            FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+            await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+
+            expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
+          },
+        );
+
+        test(
           'fromFile reads the app\'s file in place, by its install record, as '
           'the other roles do',
           () async {

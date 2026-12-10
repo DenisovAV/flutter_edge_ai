@@ -2462,6 +2462,15 @@ void main() {
 
     test('a name is a portable file name without "__"; an unknown one is '
         'not found', () async {
+      for (final file in ['../../state.json', 'a/b.bin', '..']) {
+        expect(
+          () => FlutterEdgeAi.installCustomModel(
+            name: 'yolo',
+          ).fromNetwork(modelUrl, filename: file),
+          throwsArgumentError,
+          reason: file,
+        );
+      }
       for (final name in ['', 'a/b', 'a__b']) {
         expect(
           () => FlutterEdgeAi.installCustomModel(name: name),

@@ -18,6 +18,8 @@
 /// installation that is being installed joins the first at its plan.
 library;
 
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
+    show ModelLeases;
 import 'dart:async';
 import 'dart:io';
 
@@ -497,6 +499,15 @@ final class V2Install {
       if (!intact) toWrite.add(file);
     }
     if (toWrite.isEmpty) return _Plan(previous, toWrite);
+    // An installation a lease holds is not written again under it (design
+    // 6.2; codex on PR 9): asked in this lane step, as a lease is taken in
+    // one.
+    if (previous != null) {
+      ModelLeases.refuse(
+        installationId: draft.installationId,
+        what: 'Installing ${draft.displayName} again',
+      );
+    }
 
     // Core's 2.8 copy of a file from the same source (at its recorded size,
     // and the expected one) is taken over: moved into the installation at

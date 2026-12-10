@@ -18,7 +18,14 @@ final class CustomModelFile extends ModelFile {
          name ?? InferenceModelFile._extractFilenameFromSource(source),
          modelName,
        ),
-       _modelName = modelName;
+       _modelName = modelName {
+    // A leaf name: one with a path in it would leave the model's directory
+    // (codex on PR 9).
+    FileNameUtils.validatePortableFileNameSegment(
+      this.name,
+      parameterName: 'name',
+    );
+  }
 
   static String _plainName(String name, String modelName) {
     final prefix = '${modelName}__';

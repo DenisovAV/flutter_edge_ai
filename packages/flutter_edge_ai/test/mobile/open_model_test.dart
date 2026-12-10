@@ -151,6 +151,37 @@ void main() {
       ).fromFile(pick('b').path).install();
     });
 
+    test('$label: an opened model\'s installation is not written again '
+        'under it (codex on PR 9)', () async {
+      final engine = _MultiEngine();
+      final spec = await useShell(engine);
+      // Only the lease holds it: no active model reads it.
+      await FlutterEdgeAi.clearActiveInferenceIdentity();
+      final opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+
+      // Another expected size: the install would fetch the file again.
+      await expectLater(
+        FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork(
+              'https://example.com/model.bin',
+              expectedSize: _fakeBundleBytes.length + 1,
+            )
+            .install(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('FlutterEdgeAi.openModel'),
+          ),
+        ),
+      );
+      expect(
+        File(engine.configs.single.modelPath).lengthSync(),
+        _fakeBundleBytes.length,
+      );
+      await opened.close();
+    });
+
     test('$label: an openModel that fails to build holds nothing', () async {
       final engine = _MultiEngine()..failNext = true;
       final spec = await useShell(engine);

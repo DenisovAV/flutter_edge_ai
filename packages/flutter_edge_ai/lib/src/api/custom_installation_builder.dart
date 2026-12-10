@@ -320,10 +320,12 @@ Future<void> uninstallCustomModelNamed(String name) async {
   final spec =
       await installedCustomSpec(name) ??
       (throw StateError('Model not found: $name'));
-  await _refuseLeased(spec, 'Uninstalling $name');
-  await ServiceRegistry.instance.lifecycleLane.runOrJoin(
-    () => FlutterEdgeAiPlugin.instance.modelManager.deleteModel(spec),
-  );
+  // In the lane step that deletes: a lease is taken in one too, so none is
+  // taken between the check and the delete (codex on PR 9).
+  await ServiceRegistry.instance.lifecycleLane.runOrJoin(() async {
+    await _refuseLeased(spec, 'Uninstalling $name');
+    await FlutterEdgeAiPlugin.instance.modelManager.deleteModel(spec);
+  });
 }
 
 /// An installed custom model (design 12.2, 14.4).

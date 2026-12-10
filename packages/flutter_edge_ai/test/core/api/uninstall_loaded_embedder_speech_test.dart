@@ -4824,7 +4824,7 @@ Future<void> _recordAsLaterRelease(String id) async {
   final record = jsonDecode(prefs.getString('model_$id')!) as Map;
   await prefs.setString(
     'model_$id',
-    jsonEncode({...record, 'type': 'ModelType.imageGen'}),
+    jsonEncode({...record, 'type': 'ModelType.hologram'}),
   );
 }
 

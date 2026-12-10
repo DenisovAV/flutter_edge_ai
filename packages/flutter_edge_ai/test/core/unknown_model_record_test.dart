@@ -38,7 +38,7 @@ Map<String, Object?> _futureRecord({
       : {'type': 'file', 'path': filePath},
   'installedAt': '2026-12-01T10:00:00.000',
   'sizeBytes': 2048,
-  'type': 'ModelType.imageGen',
+  'type': 'ModelType.hologram',
   'hasLoraWeights': false,
   'companions': ['$id.vae'],
 };

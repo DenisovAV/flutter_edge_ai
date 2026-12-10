@@ -35,6 +35,7 @@ Future<void> recordFilesOf(ModelSpec spec) async {
           ModelManagementType.tts => ModelType.tts,
           ModelManagementType.decision => ModelType.decision,
           ModelManagementType.custom => ModelType.custom,
+          ModelManagementType.imageGen => ModelType.imageGen,
         },
         hasLoraWeights: false,
       ),

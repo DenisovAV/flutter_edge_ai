@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
+import 'package:flutter_edge_ai/src/model_management/image_gen_slot.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show activeOfRoleType;
 import 'package:flutter_edge_ai/src/api/v2_route.dart'
@@ -405,6 +406,7 @@ bool _readsActive(
     ModelManagementType.tts => manager.activeTtsModel,
     ModelManagementType.decision => activeDecisionModelOf(manager),
     ModelManagementType.custom => null,
+    ModelManagementType.imageGen => activeImageGenModelOf(manager),
   };
   return active != null &&
       !readsNoFile(active) &&

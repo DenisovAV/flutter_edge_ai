@@ -49,6 +49,9 @@ class PreferencesKeys {
   /// A decision model's file (design 12.1).
   static const String decisionModelFile = 'decision_model_file';
 
+  /// An image generation model's file (design 12.3).
+  static const String imageGenModelFile = 'image_gen_model_file';
+
   // ============================================================================
   // Active model identity (for auto-restore after app restart, #227)
   // ============================================================================
@@ -190,6 +193,12 @@ class PreferencesKeys {
   static const String activeDecisionVariantId = 'active_decision_variant_id';
   static const String activeDecisionCatalogName =
       'active_decision_catalog_name';
+
+  /// The active image generation model's identity (design 12.3): one
+  /// versioned JSON record, as the embedder's
+  /// ([activeEmbeddingIdentityRecord]).
+  static const String activeImageGenIdentityRecord =
+      'active_image_gen_identity_record';
 
   // ============================================================================
   // Install

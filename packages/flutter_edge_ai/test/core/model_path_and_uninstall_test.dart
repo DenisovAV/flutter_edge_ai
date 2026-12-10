@@ -299,7 +299,7 @@ void main() {
           'source': {'type': 'file', 'path': recorded},
           'installedAt': '2026-12-01T10:00:00.000',
           'sizeBytes': 1,
-          'type': 'ModelType.imageGen',
+          'type': 'ModelType.hologram',
           'hasLoraWeights': false,
         }),
       );
@@ -1002,7 +1002,7 @@ void main() {
           'source': {'type': 'file', 'path': alias.path},
           'installedAt': '2026-12-01T10:00:00.000',
           'sizeBytes': 1,
-          'type': 'ModelType.imageGen',
+          'type': 'ModelType.hologram',
           'hasLoraWeights': false,
         }),
       );
@@ -1056,7 +1056,7 @@ void main() {
             },
             'installedAt': '2026-12-01T10:00:00.000',
             'sizeBytes': _modelBytes.length,
-            'type': 'ModelType.imageGen',
+            'type': 'ModelType.hologram',
             'hasLoraWeights': false,
           }),
         );

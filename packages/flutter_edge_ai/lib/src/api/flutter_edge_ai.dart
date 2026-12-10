@@ -12,6 +12,7 @@ import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart'
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
     show ModelLeases;
+import 'package:flutter_edge_ai/src/model_management/image_gen_slot.dart';
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/lifecycle/zone_safe_tail.dart';
@@ -2815,6 +2816,7 @@ class FlutterEdgeAi {
     ModelManagementType.decision => clearActiveDecisionIdentityOf(manager),
     // A custom model has no slot.
     ModelManagementType.custom => Future<void>.value(),
+    ModelManagementType.imageGen => clearActiveImageGenIdentityOf(manager),
   };
 
   /// Throws [StateError] naming the holders while a lease holds [spec]'s

@@ -331,6 +331,16 @@ void main() {
           ),
         ],
       ),
+      'imageGen, two files, one role left to the provider': ImageGenModelSpec(
+        name: 'SD-Turbo',
+        files: [
+          ImageGenModelFile(
+            source: ModelSource.network('$host/sd_turbo.gguf'),
+            role: const ModelFileRole('checkpoint'),
+          ),
+          ImageGenModelFile(source: ModelSource.network('$host/taesd.gguf')),
+        ],
+      ),
       'inference, an asset': InferenceModelSpec(
         name: 'asset',
         modelSource: ModelSource.asset('assets/models/asset.task'),
@@ -364,6 +374,37 @@ void main() {
         );
       });
     }
+
+    test('rebuilds an imageGen installation with its files\' roles and '
+        'hashes', () {
+      final spec = ImageGenModelSpec(
+        name: 'SD-Turbo',
+        files: [
+          ImageGenModelFile(
+            source: ModelSource.network('$host/sd_turbo.gguf'),
+            role: const ModelFileRole('checkpoint'),
+          ),
+          ImageGenModelFile(source: ModelSource.network('$host/taesd.gguf')),
+        ],
+      );
+      final draft = InstallationDraft.of(spec);
+      expect([for (final f in draft.files) f.role], ['checkpoint', 'auto']);
+      final rebuilt =
+          specOfManifest(
+                draft.manifest(
+                  sizes: {for (final f in draft.files) f.path: 1},
+                  sha256: {'taesd.gguf': 'cd' * 32},
+                  installedAt: DateTime.utc(2026),
+                ),
+              )
+              as ImageGenModelSpec;
+      expect(rebuilt.name, 'SD-Turbo');
+      expect(
+        [for (final f in rebuilt.files) f.role],
+        [const ModelFileRole('checkpoint'), null],
+      );
+      expect([for (final f in rebuilt.files) f.sha256], [null, 'cd' * 32]);
+    });
 
     test('rebuilds a built-in OS model\'s installation', () {
       final spec = InferenceModelSpec(

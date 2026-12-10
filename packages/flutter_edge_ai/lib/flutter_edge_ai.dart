@@ -265,6 +265,8 @@ export 'src/model_management/model_specs.dart'
         DecisionModelFile,
         CustomModelSpec,
         CustomModelFile,
+        ImageGenModelSpec,
+        ImageGenModelFile,
         ModelSpec,
         ModelFile,
         // Download progress

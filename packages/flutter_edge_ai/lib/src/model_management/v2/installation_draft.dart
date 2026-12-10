@@ -17,6 +17,9 @@ import 'package:flutter_edge_ai/src/utils/file_names.dart'
 import 'package:flutter_edge_ai/src/services/model_repository.dart'
     show recordSourceFromJson, recordSourceToJson;
 
+/// The manifest role of an imageGen file whose role the provider detects.
+const String imageGenAutoRole = 'auto';
+
 /// One file of an installation: its install path (also its 2.8 record id),
 /// role in the installation, whether it is required, and its source.
 final class DraftFile {
@@ -366,6 +369,29 @@ ModelSpec _specOfManifest(
             ),
         ],
       );
+    case 'imageGen':
+      final names = identity['files'];
+      if (names is! List || names.isEmpty) unreadable('its files');
+      spec = ImageGenModelSpec(
+        name: manifest.displayName,
+        files: [
+          for (final name in names)
+            if (manifest.files.where((f) => f.path == name).firstOrNull
+                case final file?)
+              ImageGenModelFile(
+                source: sourceOf(name),
+                filename: name as String,
+                role: file.role == imageGenAutoRole
+                    ? null
+                    : ModelFileRole(file.role),
+                sha256: file.sha256,
+              )
+            else
+              unreadable('its file $name'),
+        ],
+        variantId: manifest.catalog?.variant,
+        catalogName: manifest.catalog?.name,
+      );
     default:
       unreadable('its role ${manifest.role} is not known here');
   }
@@ -392,6 +418,7 @@ String installationRoleOf(ModelSpec spec) => switch (spec.type) {
   ModelManagementType.tts => 'tts',
   ModelManagementType.decision => 'decision',
   ModelManagementType.custom => 'custom',
+  ModelManagementType.imageGen => 'imageGen',
 };
 
 List<DraftFile> _filesOf(ModelSpec spec) {
@@ -404,6 +431,8 @@ List<DraftFile> _filesOf(ModelSpec spec) {
     TtsModelSpec() => 'bundle',
     DecisionModelSpec(:final files) => files[i].role.name,
     CustomModelSpec() => 'member',
+    // A role left to the provider is recorded as `auto`.
+    ImageGenModelSpec(:final files) => files[i].role?.name ?? imageGenAutoRole,
     _ => throw ArgumentError.value(spec.runtimeType, 'spec'),
   };
   return [
@@ -477,6 +506,14 @@ List<DraftFile> _filesOf(ModelSpec spec) {
       );
     case CustomModelSpec():
       return (family: null, fileType: null, identity: {'name': spec.name});
+    case ImageGenModelSpec():
+      return (
+        family: null,
+        fileType: null,
+        identity: {
+          'files': [for (final f in files) f.filename],
+        },
+      );
   }
   throw ArgumentError.value(spec.runtimeType, 'spec');
 }

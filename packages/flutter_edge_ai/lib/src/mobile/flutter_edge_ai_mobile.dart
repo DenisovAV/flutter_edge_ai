@@ -42,7 +42,14 @@ import '../api/v2_route.dart'
         prepareLegacyInstall;
 import '../model_management/install_rule.dart';
 import '../model_management/v2/installation_draft.dart'
-    show InstallationDraft, filelessCarrier, filelessCarrierOf;
+    show
+        InstallationDraft,
+        filelessCarrier,
+        filelessCarrierOf,
+        imageGenAutoRole;
+import '../model_management/active_image_gen_identity.dart';
+import '../model_management/image_gen_slot.dart';
+import '../model_management/installation_manifest.dart' show OwnManifest;
 import '../model_management/restored_filename.dart';
 import '../model_management/utils/local_file.dart';
 import '../model_management/utils/download_temp_reclaim.dart';

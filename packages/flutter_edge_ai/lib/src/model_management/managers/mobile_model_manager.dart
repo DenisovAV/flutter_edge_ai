@@ -4,6 +4,7 @@ part of '../../mobile/flutter_edge_ai_mobile.dart';
 class MobileModelManager extends ModelFileManager
     implements
         DecisionSlot,
+        ImageGenSlot,
         InstalledModelActivation,
         ActiveEmbeddingIdentityObserver,
         ForgetsInitialization {
@@ -53,6 +54,7 @@ class MobileModelManager extends ModelFileManager
       ('stt', _restoreActiveSttModel),
       ('tts', _restoreActiveTtsModel),
       ('decision', _restoreActiveDecisionModel),
+      ('imageGen', _restoreActiveImageGenModel),
     ]) {
       try {
         await restore();
@@ -932,6 +934,79 @@ class MobileModelManager extends ModelFileManager
     edgeAiLog('[ModelManager] restored active decision model: $name');
   }
 
+  /// The active image generation model (design 12.3): an installation's
+  /// files and roles from its manifest, as for TTS; a model the 2.8 path
+  /// installed, each recorded file where its record has it.
+  Future<void> _restoreActiveImageGenModel() async {
+    final prefs = await SharedPreferences.getInstance();
+    final (:record, :rejection) = ActiveImageGenIdentityRecord.decode(
+      prefs.getString(PreferencesKeys.activeImageGenIdentityRecord),
+    );
+    if (rejection != null) {
+      restoreNotice(
+        '[ModelManager] active image generator restore: its record is '
+        'refused, because $rejection — skipping',
+      );
+      return;
+    }
+    if (record == null) return;
+    final installationId =
+        record.installationId ??
+        await _installationOfNames('imageGen', [
+          for (final f in record.files) f.filename,
+        ]);
+    final files = <ImageGenModelFile>[];
+    if (installationId != null) {
+      final stored = await ServiceRegistry.instance.v2Storage?.storedManifest(
+        installationId,
+      );
+      if (stored is! OwnManifest || stored.manifest.role != 'imageGen') {
+        restoreNotice(
+          '[ModelManager] active image generator restore: its installation '
+          '$installationId is not an installed image generator — skipping',
+        );
+        return;
+      }
+      for (final f in stored.manifest.files) {
+        final path = await _activeFileLocation(f.path, installationId);
+        if (path == null) return;
+        files.add(
+          ImageGenModelFile(
+            source: FileSource(path),
+            filename: f.path,
+            role: f.role == imageGenAutoRole ? null : ModelFileRole(f.role),
+            sha256: f.sha256,
+          ),
+        );
+      }
+    } else {
+      for (final f in record.files) {
+        final path = await _activeFileLocation(f.filename, null);
+        if (path == null) {
+          restoreNotice(
+            '[ModelManager] active image generator restore: ${f.filename} '
+            'is not installed or missing — skipping',
+          );
+          return;
+        }
+        files.add(
+          ImageGenModelFile(
+            source: FileSource(path),
+            filename: f.filename,
+            role: f.role,
+          ),
+        );
+      }
+    }
+    _activeImageGenModel = ImageGenModelSpec(
+      name: record.name,
+      files: files,
+      variantId: record.variantId,
+      catalogName: record.catalogName,
+    );
+    edgeAiLog('[ModelManager] restored active image generator: ${record.name}');
+  }
+
   /// Mirror of [_restoreActiveSttModel] for TTS. A catalog variant installs
   /// its own list of files, which may differ from [TtsModelType.manifest];
   /// it is always an install storage v2 installation (`draftFor`).
@@ -1679,6 +1754,7 @@ class MobileModelManager extends ModelFileManager
           ?activeSttModel,
           ?activeTtsModel,
           ?activeDecisionModel,
+          ?activeImageGenModel,
         ])
           // Another role's: this role's active model is the one going. A
           // built-in OS model reads no file: its spec's name is a carrier.
@@ -1767,6 +1843,7 @@ class MobileModelManager extends ModelFileManager
       ?activeSttModel,
       ?activeTtsModel,
       ?activeDecisionModel,
+      ?activeImageGenModel,
     ].any(
       (m) =>
           m.type != exceptType &&
@@ -1807,6 +1884,7 @@ class MobileModelManager extends ModelFileManager
     ModelManagementType.tts => repo.ModelType.tts,
     ModelManagementType.decision => repo.ModelType.decision,
     ModelManagementType.custom => repo.ModelType.custom,
+    ModelManagementType.imageGen => repo.ModelType.imageGen,
   };
 
   /// Gets all installed models for a specific type
@@ -2139,6 +2217,20 @@ class MobileModelManager extends ModelFileManager
     edgeAiLog('Active decision identity cleared');
   }
 
+  @override
+  Future<void> clearActiveImageGenIdentity() async {
+    await _ensureInitialized();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(PreferencesKeys.activeImageGenIdentityRecord);
+      _activeImageGenModel = null;
+    } catch (e) {
+      edgeAiLog('[ModelManager] clearActiveImageGenIdentity failed: $e');
+      rethrow;
+    }
+    edgeAiLog('Active image generation identity cleared');
+  }
+
   // === Active Model Management ===
 
   ModelSpec? _activeInferenceModel;
@@ -2146,6 +2238,7 @@ class MobileModelManager extends ModelFileManager
   ModelSpec? _activeSttModel;
   ModelSpec? _activeTtsModel;
   ModelSpec? _activeDecisionModel;
+  ModelSpec? _activeImageGenModel;
 
   /// Gets the currently active inference model specification
   @override
@@ -2166,6 +2259,10 @@ class MobileModelManager extends ModelFileManager
   /// Gets the currently active decision model specification
   @override
   ModelSpec? get activeDecisionModel => _activeDecisionModel;
+
+  /// Gets the currently active image generation model specification
+  @override
+  ModelSpec? get activeImageGenModel => _activeImageGenModel;
 
   /// Makes [spec] the active model of its role, as one lifecycle lane step.
   Future<void> _activateModel(
@@ -2196,6 +2293,10 @@ class MobileModelManager extends ModelFileManager
       await _persistActiveDecisionIdentity(spec);
       _activeDecisionModel = spec;
       edgeAiLog('✅ Set active decision model: ${spec.name}');
+    } else if (spec is ImageGenModelSpec) {
+      await _persistActiveImageGenIdentity(spec);
+      _activeImageGenModel = spec;
+      edgeAiLog('✅ Set active image generator: ${spec.name}');
     } else {
       throw ArgumentError('Unknown ModelSpec type: ${spec.runtimeType}');
     }
@@ -2324,6 +2425,27 @@ class MobileModelManager extends ModelFileManager
       });
     } catch (e, stackTrace) {
       edgeAiLog('[ModelManager] persistActiveDecisionIdentity failed: $e');
+      Error.throwWithStackTrace(e, stackTrace);
+    }
+  }
+
+  Future<void> _persistActiveImageGenIdentity(ImageGenModelSpec spec) async {
+    try {
+      final installationId = await ServiceRegistry.instance.v2Storage
+          ?.installationOf(spec);
+      final prefs = await SharedPreferences.getInstance();
+      final record = ActiveImageGenIdentityRecord.fromSpec(
+        spec,
+        installationId: installationId,
+      );
+      if (!await prefs.setString(
+        PreferencesKeys.activeImageGenIdentityRecord,
+        record.encode(),
+      )) {
+        throw StateError('the active image generator was not stored');
+      }
+    } catch (e, stackTrace) {
+      edgeAiLog('[ModelManager] persistActiveImageGenIdentity failed: $e');
       Error.throwWithStackTrace(e, stackTrace);
     }
   }
@@ -2489,6 +2611,7 @@ class MobileModelManager extends ModelFileManager
         _activeSttModel,
         _activeTtsModel,
         _activeDecisionModel,
+        _activeImageGenModel,
       ]) {
         if (active == null) continue;
         for (final file in active.files) {

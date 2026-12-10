@@ -102,6 +102,8 @@ GeneralVisionSpecs class
 HuggingFaceResolver class abstract
 HuggingFaceResolverSource class abstract interface
 ImageErrorHandler class
+ImageGenModelFile class final
+ImageGenModelSpec class final
 ImageProcessingException class
 ImageProcessor class
 ImageTokenizationException class

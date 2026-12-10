@@ -85,6 +85,8 @@ Gemma3Specs class
 GeneralVisionSpecs class
 HuggingFaceResolver class abstract
 ImageErrorHandler class
+ImageGenModelFile class final
+ImageGenModelSpec class final
 ImageProcessingException class
 ImageProcessor class
 ImageTokenizationException class

@@ -1,4 +1,4 @@
-// InstallationFiles and ModelFileRole (install storage v2, PR 10; design
+// InstallationFiles and ModelFileRole (design
 // 6.5, 12.1).
 import 'dart:typed_data';
 

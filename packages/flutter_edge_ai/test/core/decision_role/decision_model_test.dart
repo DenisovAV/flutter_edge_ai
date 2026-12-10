@@ -1,5 +1,5 @@
 // DecisionModel.createDecider and the Decider core builds around an engine's
-// DecisionSession (install storage v2, PR 10; design 12.1).
+// DecisionSession (design 12.1).
 import 'dart:async';
 
 import 'package:flutter_edge_ai/engine.dart';
@@ -84,7 +84,7 @@ void main() {
     );
   });
 
-  test('a spec names exactly one file (codex on PR 10)', () {
+  test('a spec names exactly one file', () {
     final file = DecisionModelFile(
       source: ModelSource.network('https://example.com/a.task'),
     );
@@ -113,7 +113,7 @@ void main() {
     );
   });
 
-  group('closeDecisionModel, core\'s teardown (codex on PR 10)', () {
+  group('closeDecisionModel, core\'s teardown', () {
     test('a createDecider during a slow teardown is refused, and the model '
         'is closed when it ends', () async {
       final model = _FakeModel(spec);
@@ -373,7 +373,7 @@ void main() {
           isA<DeciderEngineException>().having((e) => e.cause, 'cause', cause),
         ),
       );
-      // Its contract: the model is closed; get it again (codex on PR 10).
+      // Its contract: the model is closed; get it again.
       expect(model.isClosed, isTrue);
       final fresh = _FakeModel(spec);
       final next = await fresh.createDecider(

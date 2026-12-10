@@ -2133,7 +2133,7 @@ void main() {
             );
 
             // A session whose close takes a while: the uninstall waits for it
-            // before the files go (codex on PR 10).
+            // before the files go.
             final session = (model as _FakeDecisionModel).sessions.single;
 
             await FlutterEdgeAi.uninstallDecisionModel();

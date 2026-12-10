@@ -506,34 +506,31 @@ void main() {
       });
     }
 
-    test(
-      'a decision model on the web is installed by its record, read '
-      'through the browser, and uninstalled (PR 10, Sasha 2026-12-10)',
-      () async {
-        await start(WebStorageMode.cacheApi);
-        final provider = _WebDecisionProvider();
-        DecisionModelRegistry.instance.registerAll([provider]);
-        addTearDown(DecisionModelRegistry.instance.reset);
-        final url = _url([7, 8, 9], extension: 'task');
+    test('a decision model on the web is installed by its record, read '
+        'through the browser, and uninstalled', () async {
+      await start(WebStorageMode.cacheApi);
+      final provider = _WebDecisionProvider();
+      DecisionModelRegistry.instance.registerAll([provider]);
+      addTearDown(DecisionModelRegistry.instance.reset);
+      final url = _url([7, 8, 9], extension: 'task');
 
-        final installation = await FlutterEdgeAi.installDecisionModel()
-            .fromNetwork(url)
-            .install();
-        final [listed] = await FlutterEdgeAi.listInstallations(
-          type: ModelManagementType.decision,
-        );
-        expect(listed.installationId, installation.installationId);
-        expect(listed.state, InstallationState.legacy);
+      final installation = await FlutterEdgeAi.installDecisionModel()
+          .fromNetwork(url)
+          .install();
+      final [listed] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.decision,
+      );
+      expect(listed.installationId, installation.installationId);
+      expect(listed.state, InstallationState.legacy);
 
-        final model = await FlutterEdgeAi.getActiveDecisionModel();
-        final files = provider.files!;
-        expect(await files.readBytes(_nameOf(url)), [7, 8, 9]);
+      final model = await FlutterEdgeAi.getActiveDecisionModel();
+      final files = provider.files!;
+      expect(await files.readBytes(_nameOf(url)), [7, 8, 9]);
 
-        await FlutterEdgeAi.uninstallDecisionModel();
-        expect(model.isClosed, isTrue);
-        expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
-      },
-    );
+      await FlutterEdgeAi.uninstallDecisionModel();
+      expect(model.isClosed, isTrue);
+      expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
+    });
 
     test('a decision model in streaming storage is read through the browser; '
         'its url loads; a file gone is a StateError naming it', () async {

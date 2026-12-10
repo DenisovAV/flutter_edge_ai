@@ -1,4 +1,4 @@
-// K5, K7, S3 (install storage v2, PR 10; design 12.1): the decider types the
+// K5, K7, S3 (design 12.1): the decider types the
 // decision role's engines answer with.
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_test/flutter_test.dart';

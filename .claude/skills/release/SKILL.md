@@ -158,7 +158,7 @@ silently do the other thing.
         litertlm_dart released ALONE (from adapter 1.23.1, `^0.20.1+1`, it
         reaches every app on a published adapter without an adapter release):
         the critical cells verified on its compatibility line (major.minor;
-        a run on any 0.20.x release holds, rebuilds and upstream patches on
+        a run on any 0.20.x release not newer than the one published holds, rebuilds and upstream patches on
         the line included; registry README "What pub.dev ships"), then
         `pin litertlm_dart` (refused unless the workspace adapter is the
         pinned one) and `generate`, then

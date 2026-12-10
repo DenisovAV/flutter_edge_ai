@@ -9,7 +9,7 @@
 # pub.dev. See README.md, "What pub.dev ships".
 packages:
   flutter_edge_ai_litertlm: 1.23.1
-  flutter_edge_ai_speech: 0.7.2
+  flutter_edge_ai_speech: 0.7.3
 litertlm_dart: 0.20.1+1
 native_release: native-v0.20.1-a
 archives:

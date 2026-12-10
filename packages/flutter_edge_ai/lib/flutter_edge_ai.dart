@@ -199,6 +199,10 @@ export 'src/api/flutter_edge_ai.dart' show FlutterEdgeAi;
 export 'src/api/installations.dart' show InstallationInfo;
 export 'src/model_management/installation_state.dart' show InstallationState;
 export 'src/model_management/types/model_file_role.dart' show ModelFileRole;
+export 'src/decision_model/decision_model.dart'
+    show DecisionCalibration, DecisionModel, ModelDecisionCalibration;
+export 'src/decision_model/decision_model_provider.dart'
+    show DecisionModelDescription;
 export 'src/api/inference_installation_builder.dart'
     show InferenceInstallation, InferenceInstallationBuilder;
 export 'src/api/embedding_installation_builder.dart'

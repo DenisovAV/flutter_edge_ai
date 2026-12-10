@@ -35,8 +35,14 @@ DeciderQuestionType class final experimental
 DeciderRequest class final experimental
 DeciderSpaceMismatchException class final experimental
 DeciderUnsupportedException class final experimental
+DecisionCalibration class abstract base experimental
+DecisionModel class abstract base experimental
+DecisionModelDescription class final experimental
 DecisionModelFile class final
+DecisionModelProvider class abstract base experimental
 DecisionModelSpec class final
+DecisionSession class abstract interface experimental
+DecisionSessionRequest class final experimental
 DiagnosticReport class
 DownloadCancelledException class
 DownloadError class sealed
@@ -121,6 +127,7 @@ MessageType enum
 ModelArtifact class final
 ModelCatalog class abstract base
 ModelCatalogSource class abstract interface
+ModelDecisionCalibration class final experimental
 ModelFamily class abstract interface
 ModelFile class abstract
 ModelFileManager class abstract

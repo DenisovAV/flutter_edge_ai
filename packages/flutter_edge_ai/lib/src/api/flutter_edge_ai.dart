@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart'
         TargetPlatform,
         visibleForTesting;
 import 'package:path/path.dart' as path;
+import 'package:flutter_edge_ai/src/decision_model/decision_model_provider.dart';
+import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
@@ -187,6 +189,9 @@ class FlutterEdgeAi {
   /// - [huggingFaceToken]: Optional HuggingFace API token for authenticated downloads
   /// - [maxDownloadRetries]: Maximum retry attempts for transient errors (default: 10)
   ///   Note: Auth errors (401/403/404) always fail after 1 attempt
+  /// - [decisionModels]: the providers of decision models
+  ///   (`installDecisionModel`, `getActiveDecisionModel`), e.g. an engine
+  ///   package's `DecisionModelProvider`
   /// - [webStorageMode]: Storage mode for web platform (default: WebStorageMode.cacheApi)
   ///   - cacheApi: Cache API with Blob URLs (for models <2GB)
   ///   - streaming: OPFS with streaming (for models >2GB like E4B, 7B, 27B)
@@ -231,6 +236,7 @@ class FlutterEdgeAi {
     List<EmbeddingTokenizerProvider> embeddingTokenizers = const [],
     List<SttBackendProvider> sttBackends = const [],
     List<TtsBackendProvider> ttsBackends = const [],
+    List<DecisionModelProvider> decisionModels = const [],
     // Opt-in agentic "skills" runtime, provided by the `flutter_edge_ai_agent`
     // package (each executor `implements SkillExecutorProvider`). Core holds
     // only this list + the probe-chain [SkillExecutorRegistry]; the concrete
@@ -357,6 +363,9 @@ class FlutterEdgeAi {
       }
       if (ttsBackends.isNotEmpty) {
         TtsRegistry.instance.registerAll(ttsBackends);
+      }
+      if (decisionModels.isNotEmpty) {
+        DecisionModelRegistry.instance.registerAll(decisionModels);
       }
       if (skillExecutors.isNotEmpty) {
         SkillExecutorRegistry.instance.registerAll(skillExecutors);
@@ -2823,6 +2832,7 @@ class FlutterEdgeAi {
     EmbeddingTokenizerRegistry.instance.reset();
     SttRegistry.instance.reset();
     TtsRegistry.instance.reset();
+    DecisionModelRegistry.instance.reset();
     SkillExecutorRegistry.instance.reset();
     HuggingFaceResolverRegistry.instance.reset();
     forgetLoadedProviders();

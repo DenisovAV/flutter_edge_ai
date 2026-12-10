@@ -30,7 +30,11 @@ import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.d
 import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart'
     show embedderCacheOf;
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
-    show sttRemovalOf, ttsRemovalOf;
+    show decisionRemovalOf, sttRemovalOf, ttsRemovalOf;
+import 'package:flutter_edge_ai/src/api/decision_installation_builder.dart';
+import 'package:meta/meta.dart' show experimental;
+import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
+    show DecisionModel;
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart'
     show inferenceModelCacheOf;
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
@@ -1583,6 +1587,100 @@ class FlutterEdgeAi {
   /// Clears the active TTS identity (in-memory spec + persisted prefs).
   static Future<void> clearActiveTtsIdentity() =>
       FlutterEdgeAiPlugin.instance.modelManager.clearActiveTtsIdentity();
+
+  // === Decision models (design 12.1, 14.3) ===
+
+  /// Start building a decision model installation (a file a
+  /// `DecisionModelProvider` registered with
+  /// `initialize(decisionModels: …)` turns into a [DecisionModel]).
+  @experimental
+  static DecisionInstallationBuilder installDecisionModel() =>
+      DecisionInstallationBuilder();
+
+  /// Makes the decision installation [installationId] the active decision
+  /// model, as its install made it; the errors of [activateModel].
+  @experimental
+  static Future<void> activateDecisionModel(String installationId) =>
+      activateInstallation(
+        installationId,
+        ModelManagementType.decision,
+        call: 'activateDecisionModel',
+      );
+
+  /// The active decision model's spec, or null.
+  @experimental
+  static DecisionModelSpec? get activeDecisionModelSpec =>
+      switch (activeDecisionModelOf(
+        FlutterEdgeAiPlugin.instance.modelManager,
+      )) {
+        final DecisionModelSpec spec => spec,
+        _ => null,
+      };
+
+  /// Whether a decision model is installed and active.
+  @experimental
+  static bool hasActiveDecisionModel() => activeDecisionModelSpec != null;
+
+  /// The active decision model, ready to create deciders
+  /// ([DecisionModel.createDecider]). Built by its provider once and cached:
+  /// another call with the same [preferredBackend] returns the same model
+  /// until it is closed, replaced or uninstalled, which closes it and its
+  /// deciders.
+  ///
+  /// Throws [StateError] with no active model, when no registered provider
+  /// handles it (`initialize(decisionModels: …)`), when the provider of the
+  /// catalog it was installed from is missing, or when a file of it is gone;
+  /// and the provider's `DeciderUnsupportedException` when it cannot run
+  /// here.
+  @experimental
+  static Future<DecisionModel> getActiveDecisionModel({
+    ModelRuntimeDefaults? defaults,
+    PreferredBackend? preferredBackend,
+  }) => FlutterEdgeAiPlugin.instance.createDecisionModel(
+    preferredBackend: preferredBackend ?? defaults?.preferredBackend,
+  );
+
+  /// Clears the active decision identity (in-memory spec + persisted prefs):
+  /// the slot, not the files.
+  @experimental
+  static Future<void> clearActiveDecisionIdentity() =>
+      clearActiveDecisionIdentityOf(FlutterEdgeAiPlugin.instance.modelManager);
+
+  /// Uninstalls the active decision model, as [uninstallStt] uninstalls the
+  /// active speech recognizer: its files and identity, the model
+  /// [getActiveDecisionModel] built from them and its deciders closed first.
+  /// No-op with none active. With [installationId] that decision
+  /// installation is uninstalled instead, as [uninstallStt] does with one.
+  @experimental
+  static Future<void> uninstallDecisionModel([String? installationId]) async {
+    final plugin = FlutterEdgeAiPlugin.instance;
+    final manager = plugin.modelManager;
+    if (installationId != null) {
+      return _uninstallById(
+        installationId,
+        ModelManagementType.decision,
+        call: 'uninstallDecisionModel',
+      );
+    }
+    final spec = activeDecisionModelOf(manager);
+    if (spec == null) return;
+    final lane = ServiceRegistry.instance.lifecycleLane;
+    final sources = await _recordedSources(spec);
+    Future<void> remove() => _removeIfStillActive(
+      spec,
+      sources: sources,
+      lane: lane,
+      active: () => activeDecisionModelOf(manager),
+      deleteFiles: () => manager.deleteModel(spec),
+      remove: () async {
+        await manager.deleteModel(spec);
+        await clearActiveDecisionIdentityOf(manager);
+      },
+    );
+    final removal = decisionRemovalOf(plugin);
+    if (removal == null) return remove();
+    return removal({for (final file in spec.files) file.filename}, remove);
+  }
 
   /// Uninstall a model
   ///

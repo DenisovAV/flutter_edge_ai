@@ -36,6 +36,8 @@ DeciderRequest class final experimental
 DeciderSpaceMismatchException class final experimental
 DeciderUnsupportedException class final experimental
 DecisionCalibration class abstract base experimental
+DecisionInstallation class final experimental
+DecisionInstallationBuilder class final experimental
 DecisionModel class abstract base experimental
 DecisionModelDescription class final experimental
 DecisionModelFile class final

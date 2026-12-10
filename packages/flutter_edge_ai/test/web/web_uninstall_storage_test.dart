@@ -42,7 +42,9 @@ import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.
 import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
     show activateInstalledModel;
+import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
+import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
@@ -501,6 +503,35 @@ void main() {
         expect(() => installation.installationId, throwsStateError);
       });
     }
+
+    test(
+      'a decision model on the web is installed by its record, read '
+      'through the browser, and uninstalled (PR 10, Sasha 2026-12-10)',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        final provider = _WebDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+        addTearDown(DecisionModelRegistry.instance.reset);
+        final url = _url([7, 8, 9], extension: 'task');
+
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url)
+            .install();
+        final [listed] = await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.decision,
+        );
+        expect(listed.installationId, installation.installationId);
+        expect(listed.state, InstallationState.legacy);
+
+        final model = await FlutterEdgeAi.getActiveDecisionModel();
+        final files = provider.files!;
+        expect(await files.readBytes(_nameOf(url)), [7, 8, 9]);
+
+        await FlutterEdgeAi.uninstallDecisionModel();
+        expect(model.isClosed, isTrue);
+        expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
+      },
+    );
 
     test('an install is one legacy entry: listed and uninstalled by its id, '
         'not made active by it', () async {
@@ -2041,4 +2072,67 @@ final class _Pass extends EmbeddingPass {
 
   @override
   Future<void> close() async {}
+}
+
+final class _WebDecisionProvider extends DecisionModelProvider {
+  InstallationFiles? files;
+
+  @override
+  String get name => 'WebDecision';
+
+  @override
+  bool canHandle(DecisionModelSpec spec) => true;
+
+  @override
+  DecisionModelDescription describe(DecisionModelSpec spec) =>
+      DecisionModelDescription(
+        questionTypes: {DeciderQuestionType.choice},
+        maxInputTokens: 256,
+        backends: {PreferredBackend.gpu},
+      );
+
+  @override
+  Future<DecisionModel> createModel(
+    DecisionModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) async {
+    this.files = files;
+    return _WebDecisionModel(spec, describe(spec));
+  }
+}
+
+final class _WebDecisionModel extends DecisionModel {
+  _WebDecisionModel(this.spec, this.description);
+
+  @override
+  final DecisionModelSpec spec;
+
+  @override
+  final DecisionModelDescription description;
+
+  var _closed = false;
+  final _listeners = <void Function()>[];
+
+  @override
+  PreferredBackend get activeBackend => PreferredBackend.gpu;
+
+  @override
+  bool get isClosed => _closed;
+
+  @override
+  void addCloseListener(void Function() listener) => _listeners.add(listener);
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    for (final l in _listeners) {
+      l();
+    }
+  }
+
+  @override
+  Future<DecisionSession> openSession(DecisionSessionRequest request) =>
+      throw UnimplementedError();
 }

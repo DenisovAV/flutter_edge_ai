@@ -19,11 +19,13 @@ import 'dart:io';
 import '../../support/v2_test_root.dart' show installedV2Path;
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -46,7 +48,13 @@ import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
-import 'package:flutter_edge_ai/engine.dart' show TtsModelTypeManifest;
+import 'package:flutter_edge_ai/engine.dart'
+    show
+        DecisionModelProvider,
+        DecisionSession,
+        DecisionSessionRequest,
+        InstallationFiles,
+        TtsModelTypeManifest;
 
 import '../../catalog/catalog_fixtures.dart' as fixtures;
 
@@ -2039,6 +2047,163 @@ void main() {
     });
   }
 
+  group('the decision role (PR 10, design 12.1, 14.3)', () {
+    const url = 'https://example.com/pr10/laya_s256.task';
+    final fixtureSha = sha256.convert(_fixtureBytes).toString();
+
+    setUp(() {
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(() => FlutterEdgeAi.clearActiveDecisionIdentity());
+    });
+
+    test('an install with its hash and size is active, and its provider '
+        'builds the model from the installation\'s files, once', () async {
+      final provider = _FakeDecisionProvider();
+      DecisionModelRegistry.instance.registerAll([provider]);
+
+      final installation = await FlutterEdgeAi.installDecisionModel()
+          .fromNetwork(
+            url,
+            sha256: fixtureSha,
+            expectedSize: _fixtureBytes.length,
+          )
+          .install();
+
+      expect(FlutterEdgeAi.hasActiveDecisionModel(), isTrue);
+      expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'laya_s256');
+      final model = await FlutterEdgeAi.getActiveDecisionModel();
+      final files = provider.built.single.files;
+      expect(files.installationId, installation.installationId);
+      expect(File(files.path('laya_s256.task')).existsSync(), isTrue);
+      expect(files.sha256Of('laya_s256.task'), fixtureSha);
+      expect(await FlutterEdgeAi.getActiveDecisionModel(), same(model));
+      final [listed] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.decision,
+      );
+      expect(listed.installationId, installation.installationId);
+      expect(listed.isActive, isTrue);
+    });
+
+    test('with no provider, or one that cannot run it here, nothing is '
+        'downloaded', () async {
+      _FixtureDownloadService.downloaded.clear();
+      await expectLater(
+        FlutterEdgeAi.installDecisionModel().fromNetwork(url).install(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('initialize(decisionModels:'),
+          ),
+        ),
+      );
+      DecisionModelRegistry.instance.registerAll([
+        _FakeDecisionProvider(refusal: 'GLiNER does not run on the web'),
+      ]);
+      await expectLater(
+        FlutterEdgeAi.installDecisionModel().fromNetwork(url).install(),
+        throwsA(isA<DeciderUnsupportedException>()),
+      );
+      expect(_FixtureDownloadService.downloaded, isEmpty);
+      expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
+    });
+
+    test('another hash is refused before it is made active', () async {
+      DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+      await expectLater(
+        FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url, sha256: 'ab' * 32)
+            .install(),
+        throwsA(isA<ModelValidationException>()),
+      );
+      expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
+    });
+
+    test('uninstalling the active model closes it and its deciders', () async {
+      DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+      await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+      final model = await FlutterEdgeAi.getActiveDecisionModel();
+      final decider = await model.createDecider(
+        question: 'Who answers?',
+        options: [DeciderOption('billing'), DeciderOption('support')],
+      );
+
+      await FlutterEdgeAi.uninstallDecisionModel();
+
+      expect(model.isClosed, isTrue);
+      expect(decider.isClosed, isTrue);
+      expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
+      expect(
+        await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.decision,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a second installation is made active by its id, replacing the '
+        'cached model', () async {
+      DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+      final first = await FlutterEdgeAi.installDecisionModel()
+          .fromNetwork(url)
+          .install();
+      final second = await FlutterEdgeAi.installDecisionModel()
+          .fromNetwork('https://example.com/pr10/gliner_s256.task')
+          .install(activate: false);
+      final model = await FlutterEdgeAi.getActiveDecisionModel();
+
+      await FlutterEdgeAi.activateDecisionModel(second.installationId);
+      final next = await FlutterEdgeAi.getActiveDecisionModel();
+
+      expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'gliner_s256');
+      expect(next, isNot(same(model)));
+      expect(model.isClosed, isTrue);
+      expect(first.installationId, isNot(second.installationId));
+    });
+
+    test('the active model is restored at the next start', () async {
+      DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+      await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+
+      _resetRegistries();
+      await ServiceRegistry.initialize(
+        downloadService: _FixtureDownloadService(_fixtureBytes),
+      );
+      DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+
+      expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'laya_s256');
+      expect(await FlutterEdgeAi.getActiveDecisionModel(), isNotNull);
+    });
+
+    test('fromFile reads the app\'s file in place, by its install record, as '
+        'the other roles do', () async {
+      final provider = _FakeDecisionProvider();
+      DecisionModelRegistry.instance.registerAll([provider]);
+      final picked = File('${documents.path}/picked/laya_s512.task')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_fixtureBytes);
+
+      await FlutterEdgeAi.installDecisionModel()
+          .fromFile(picked.path, expectedSize: _fixtureBytes.length)
+          .install();
+      await FlutterEdgeAi.getActiveDecisionModel();
+
+      expect(provider.built.single.files.path('laya_s512.task'), picked.path);
+      expect(
+        await ServiceRegistry.instance.modelRepository.loadModel(
+          'laya_s512.task',
+        ),
+        isA<repo.ModelInfo>().having(
+          (r) => r.type,
+          'type',
+          repo.ModelType.decision,
+        ),
+      );
+    });
+  });
+
   group('installations by id (PR 6)', () {
     /// Installs a second model of [role] from another source, under other
     /// names (TTS: another voice type): its result's installationId.
@@ -3522,6 +3687,7 @@ void _resetRegistries() {
   EmbeddingRegistry.instance.reset();
   SttRegistry.instance.reset();
   TtsRegistry.instance.reset();
+  DecisionModelRegistry.instance.reset();
 }
 
 Future<void> _installEmbedder() => FlutterEdgeAi.installEmbedder()
@@ -3840,4 +4006,87 @@ class _SwappingRepository extends SharedPreferencesModelRepository {
     }
     return super.loadModel(id);
   }
+}
+
+/// A provider of every decision model, recording what it built.
+final class _FakeDecisionProvider extends DecisionModelProvider {
+  _FakeDecisionProvider({this.refusal});
+
+  /// What describe refuses with, when set.
+  final String? refusal;
+  final built = <_FakeDecisionModel>[];
+
+  @override
+  String get name => 'FakeDecision';
+
+  @override
+  bool canHandle(DecisionModelSpec spec) => true;
+
+  @override
+  DecisionModelDescription describe(DecisionModelSpec spec) {
+    if (refusal case final why?) throw DeciderUnsupportedException(why);
+    return DecisionModelDescription(
+      questionTypes: {DeciderQuestionType.choice},
+      maxInputTokens: 256,
+      backends: {PreferredBackend.cpu},
+    );
+  }
+
+  @override
+  Future<DecisionModel> createModel(
+    DecisionModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) async {
+    final model = _FakeDecisionModel(spec, files, describe(spec));
+    built.add(model);
+    return model;
+  }
+}
+
+final class _FakeDecisionModel extends DecisionModel {
+  _FakeDecisionModel(this.spec, this.files, this.description);
+
+  @override
+  final DecisionModelSpec spec;
+  final InstallationFiles files;
+
+  @override
+  final DecisionModelDescription description;
+
+  var _closed = false;
+  final _listeners = <void Function()>[];
+
+  @override
+  PreferredBackend get activeBackend => PreferredBackend.cpu;
+
+  @override
+  bool get isClosed => _closed;
+
+  @override
+  void addCloseListener(void Function() listener) => _listeners.add(listener);
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    for (final l in _listeners) {
+      l();
+    }
+  }
+
+  @override
+  Future<DecisionSession> openSession(DecisionSessionRequest request) async =>
+      _NoSession();
+}
+
+final class _NoSession implements DecisionSession {
+  @override
+  Future<DeciderAnswer> answer(
+    DeciderRequest request, {
+    CancelToken? cancelToken,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> close() async {}
 }

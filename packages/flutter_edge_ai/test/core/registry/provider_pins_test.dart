@@ -69,7 +69,7 @@ void main() {
     final own = _CatalogProvider('Own', 'catalog_a');
     const pinned = (
       installationId: 'tts:0123456789abcdef',
-      pin: ProviderPin(catalogName: 'catalog_a', variantId: 'tiny/v1'),
+      pin: (name: 'catalog_a', variant: 'tiny/v1'),
     );
     String nameOf(_Provider p) => p.name;
 

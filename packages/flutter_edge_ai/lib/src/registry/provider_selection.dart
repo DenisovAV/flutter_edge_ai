@@ -8,21 +8,14 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
     show ModelCatalogSource;
 
-/// The catalog an installation was installed from: only that catalog's
-/// provider runs it.
-final class ProviderPin {
-  const ProviderPin({required this.catalogName, required this.variantId});
+/// The catalog an installation was installed from (design 13), as its
+/// manifest records it: the catalog's [name] (`CatalogVariant.catalogName`,
+/// which is its provider's `ModelCatalogSource.modelCatalog.name`) and the
+/// [variant] installed. Only that catalog's provider runs it.
+typedef CatalogPin = ({String name, String variant});
 
-  /// The catalog's name: `CatalogVariant.catalogName`, which is its
-  /// provider's `ModelCatalogSource.modelCatalog.name`.
-  final String catalogName;
-
-  /// The variant installed, for messages.
-  final String variantId;
-}
-
-/// A pinned installation: its id and its [ProviderPin].
-typedef PinnedInstallation = ({String installationId, ProviderPin pin});
+/// A pinned installation: its id and its [CatalogPin].
+typedef PinnedInstallation = ({String installationId, CatalogPin pin});
 
 /// The provider that runs [displayName]'s model, of [claiming] (the probe
 /// chain's providers that claim it, best first): the first of them when
@@ -43,14 +36,14 @@ T? selectProvider<T extends Object>({
   final (:installationId, :pin) = pinned;
   bool ofCatalog(T provider) =>
       provider is ModelCatalogSource &&
-      (provider as ModelCatalogSource).modelCatalog.name == pin.catalogName;
+      (provider as ModelCatalogSource).modelCatalog.name == pin.name;
   for (final provider in claiming) {
     if (ofCatalog(provider)) return provider;
   }
   final declining = registered.where(ofCatalog).firstOrNull;
   throw StateError(
     '$displayName ($installationId) was installed from '
-    "${pin.catalogName}'s catalog (${pin.variantId}) and runs only on its "
+    "${pin.name}'s catalog (${pin.variant}) and runs only on its "
     'provider, ${declining == null ? 'which is not registered: add it to '
               'FlutterEdgeAi.initialize, or uninstall the model.' : '${nameOf(declining)}, which declines it (its canHandle is '
               'false here): it cannot run on another provider; uninstall the '

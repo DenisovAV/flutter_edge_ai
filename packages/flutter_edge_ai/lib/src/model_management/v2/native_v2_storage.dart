@@ -475,7 +475,7 @@ final class NativeV2Storage implements V2Storage {
     if (manifest.catalog case (:final name, :final variant)) {
       return (
         installationId: manifest.installationId,
-        pin: ProviderPin(catalogName: name, variantId: variant),
+        pin: (name: name, variant: variant),
       );
     }
     return null;

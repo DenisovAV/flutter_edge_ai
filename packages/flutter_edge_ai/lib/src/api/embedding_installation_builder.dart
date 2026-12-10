@@ -1,6 +1,6 @@
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show PinnedInstallation, ProviderPin, selectProvider;
+    show PinnedInstallation, selectProvider;
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
@@ -791,7 +791,7 @@ class EmbeddingInstallationBuilder {
   PinnedInstallation? _pinAboutToBeWritten() => switch (_catalogVariant) {
     final v? => (
       installationId: v.id,
-      pin: ProviderPin(catalogName: v.catalogName, variantId: v.id),
+      pin: (name: v.catalogName, variant: v.id),
     ),
     null => null,
   };

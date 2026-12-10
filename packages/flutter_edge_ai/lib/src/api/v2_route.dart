@@ -103,11 +103,11 @@ Future<void> closeRepinned(
   PinnedInstallation? before,
   String catalogName,
 ) async {
-  if (before?.pin.catalogName == catalogName) return;
+  if (before?.pin.name == catalogName) return;
   // Pinned now: a later release's installation of it keeps its own, and
   // the install writes none.
   final after = await ServiceRegistry.instance.v2Storage?.pinOf(spec);
-  if (after?.pin.catalogName != catalogName) return;
+  if (after?.pin.name != catalogName) return;
   // The provider the old pin chose runs it under the new one too: its
   // model stays (panel F3 on #977).
   final was = providerUnderPin(spec, before);

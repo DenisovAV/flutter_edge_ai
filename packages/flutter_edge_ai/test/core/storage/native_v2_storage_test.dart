@@ -157,7 +157,7 @@ void main() {
         );
         for (final forLoad in [false, true]) {
           final pin = await v2.pinOf(spec, forLoad: forLoad);
-          expect(pin?.pin.catalogName, 'catalog_a');
+          expect(pin?.pin.name, 'catalog_a');
         }
       },
     );
@@ -566,7 +566,7 @@ void main() {
 
         await v2.records.deleteModel(d.files[1].path);
 
-        expect((await v2.pinOf(withLora))?.pin.catalogName, 'catalog_a');
+        expect((await v2.pinOf(withLora))?.pin.name, 'catalog_a');
         await v2.records.deleteModel('m.task');
         expect(await v2.pinOf(withLora), isNull);
       },

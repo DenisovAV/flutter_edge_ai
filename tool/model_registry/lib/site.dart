@@ -15,6 +15,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart';
 import 'package:yaml/yaml.dart';
 
 import 'check.dart';
@@ -44,6 +45,11 @@ typedef Claim = ({
   String status,
   String source,
   String? issue,
+
+  /// The litertlm_dart release a broken native claim was made on: evidence
+  /// on an earlier release of its line no longer contradicts it
+  /// ([checkEvidence]). Optional; null keeps every run a conflict.
+  String? litertlmDart,
 });
 
 /// What is known about one variant on one host and backend.
@@ -141,8 +147,8 @@ final class SiteInputs {
   final PubDevPin? pin;
 
   /// Host → the native build an app gets from pub.dev ([PubDevPin.nativeFor]),
-  /// which a run must have passed on to count as verified when the engine
-  /// version does not decide ([ranOnShippedEngine]).
+  /// which a run must have passed on to count as verified when the
+  /// compatibility line does not decide ([ranOnShippedLine]).
   final Map<String, String> natives;
 
   /// Package → the version on pub.dev ([pin]), else the workspace's: the
@@ -156,7 +162,8 @@ final class SiteInputs {
 
   /// The package versions `registry.dart evidence` records for a run: core,
   /// the packages with a catalog and the workspace's litertlm_dart, whose
-  /// version names the engine the run ran on ([ranOnShippedEngine]).
+  /// version names the engine and compatibility line the run ran on
+  /// ([ranOnShippedLine]).
   Map<String, String> get recordedVersions => {
     ...versions,
     if (workspaceRuntime case final ws?) 'litertlm_dart': ws.version,
@@ -213,6 +220,10 @@ final class SiteInputs {
         status: '${c['status'] ?? ''}',
         source: '${c['source'] ?? ''}',
         issue: c['issue'] as String?,
+        litertlmDart: switch (c['litertlm_dart']) {
+          null => null,
+          final v => '$v',
+        },
       ));
     }
     final snapshots = <String, Map<String, Map<String, List<String>>>>{};
@@ -340,11 +351,11 @@ final class SiteInputs {
   /// The engine version a run records is the workspace litertlm_dart's
   /// ([recordedVersions]): it must be the one its hook's native release is
   /// built on, or a run on a hook moved to a new engine before the version
-  /// bump would count for the old engine. `check` does not raise this (it
+  /// bump would count for the old line. `check` does not raise this (it
   /// refuses a moved hook only through checkPin, while the workspace version
   /// is the pinned one), so a native pull request whose version already
   /// differs from the pin stays green. A web run is judged by its exact
-  /// build ([ranOnShippedEngine]), so it is never refused here.
+  /// build ([ranOnShippedLine]), so it is never refused here.
   String? evidenceRefusal(String host) {
     final ws = workspaceRuntime;
     if (ws == null || isWebHost(host)) return null;
@@ -470,6 +481,9 @@ void checkClaims(
         (c.issue == null || !c.issue!.startsWith('https://'))) {
       error('a broken claim links its issue');
     }
+    if (c.litertlmDart case final v? when !litertlmDartVersion.hasMatch(v)) {
+      error('litertlm_dart: "$v" is not <major>.<minor>.<patch>[+N]');
+    }
     for (final h in c.hosts) {
       if (!hostIds.contains(h)) error('unknown host "$h"');
     }
@@ -593,8 +607,8 @@ Map<String, Map<String, Map<String, Cell>>> cells(
 }
 
 /// The cell's status from recorded runs: verified when a run passed on the
-/// engine version the packages on pub.dev run on [host]
-/// ([ranOnShippedEngine]) and the variant's package is on the same minor
+/// litertlm_dart compatibility line the packages on pub.dev run on [host]
+/// ([ranOnShippedLine]) and the variant's package is on the same minor
 /// version as on pub.dev, stale when every such run predates that. Null
 /// when nothing was recorded.
 Cell? _proven(
@@ -621,31 +635,41 @@ Cell? _proven(
 }
 
 /// Whether [run] verifies a cell of [package]: it ran on what pub.dev ships
-/// ([ranOnShippedEngine]) with [package] on the minor version pub.dev ships.
+/// ([ranOnShippedLine]) with [package] on the minor version pub.dev ships.
 bool countsFor(SiteInputs inputs, EvidenceRun run, String package) {
   String? minor(String? v) => v?.split('.').take(2).join('.');
-  return ranOnShippedEngine(inputs, run) &&
+  return ranOnShippedLine(inputs, run) &&
       minor(run.packages[package]) == minor(inputs.shipped[package]);
 }
 
-/// Whether [run] ran on the engine the packages on pub.dev run on its host.
-/// litertlm_dart's version is the upstream LiteRT-LM version, plus `+N` for
-/// a later release on it, so a native run that recorded litertlm_dart holds
-/// for every release with the same version before `+`, older or newer and
-/// whichever archive bytes each bundles: a native rebuild (`-a`) on one
-/// engine version keeps the evidence. A run that recorded none (an older
+/// Whether [run] ran on the litertlm_dart compatibility line the packages on
+/// pub.dev run on its host. A native run that recorded litertlm_dart holds
+/// for every later or equal release on the same line ([compatibilityLine],
+/// major.minor: 0.20.1+1 for 0.20.2), whichever archive bytes each
+/// bundles; which cells a release on the line really changes, and so must
+/// run again, is decided in its release review, not here (`release-check`
+/// lists the candidates: ON OTHER BYTES, ON OTHER ENGINE). A run on a
+/// release newer than the shipped one (0.20.2 for 0.20.1+1, `+N` compared
+/// as pub does) does not count: what pub.dev ships never ran it. A version
+/// on no line (`0.21.0-dev.1`), on either side, counts as no recorded
+/// version. A run that recorded none (an older
 /// schema) holds only on the archive pub.dev ships ([SiteInputs.natives]),
 /// and so does a web run, on its exact build ([webBuildKey]: the adapter and
 /// the litertlm_dart an app resolves): the web runs `@litert-lm/core`, pinned
 /// in litertlm_dart, and the adapter's LiteRT.js, not the native engine.
 /// The one rule the site and `release-check` judge evidence by.
-bool ranOnShippedEngine(SiteInputs inputs, EvidenceRun run) {
+bool ranOnShippedLine(SiteInputs inputs, EvidenceRun run) {
   final runtime = run.packages['litertlm_dart'];
   final shipped = inputs.pin?.litertlmDart ?? inputs.workspaceRuntime?.version;
-  if (runtime == null || shipped == null || isWebHost(run.host)) {
+  final line = runtime == null ? null : compatibilityLine(runtime);
+  if (line == null ||
+      shipped == null ||
+      compatibilityLine(shipped) == null ||
+      isWebHost(run.host)) {
     return run.native == inputs.natives[run.host];
   }
-  return engineVersion(runtime) == engineVersion(shipped);
+  return line == compatibilityLine(shipped) &&
+      Version.parse(runtime!) <= Version.parse(shipped);
 }
 
 /// What a cell's note says a [run] ran: its device and date, then the
@@ -658,7 +682,7 @@ String runNote(SiteInputs inputs, EvidenceRun run, String package) {
   if (runtime == null) {
     return '${run.device}, ${run.date}, $package ${run.packages[package]}';
   }
-  // The web is judged by its exact build (ranOnShippedEngine): name both.
+  // The web is judged by its exact build (ranOnShippedLine): name both.
   if (isWebHost(run.host)) {
     return '${run.device}, ${run.date}, $package ${run.packages[package]}, '
         'litertlm_dart $runtime';
@@ -688,13 +712,17 @@ void checkEvidence(
 }) {
   final variants = variantsById(entries);
   final hostIds = {for (final h in inputs.hosts) h.id};
-  final broken = {
-    for (final c in inputs.claims)
-      if (c.status == 'broken')
-        for (final v in c.variants)
-          for (final h in c.hosts)
-            for (final b in c.backends) (v, h, b),
-  };
+  final broken = <(String, String, String), List<String?>>{};
+  for (final c in inputs.claims) {
+    if (c.status != 'broken') continue;
+    for (final v in c.variants) {
+      for (final h in c.hosts) {
+        for (final b in c.backends) {
+          (broken[(v, h, b)] ??= []).add(c.litertlmDart);
+        }
+      }
+    }
+  }
   for (final run in runs ?? inputs.evidence) {
     _checkRun(inputs, variants, hostIds, broken, run, problems);
   }
@@ -705,7 +733,7 @@ void _checkRun(
   SiteInputs inputs,
   Map<String, (Entry, Map<String, Object?>)> variants,
   Set<String> hostIds,
-  Set<(String, String, String)> broken,
+  Map<(String, String, String), List<String?>> broken,
   EvidenceRun run,
   List<Problem> problems,
 ) {
@@ -736,7 +764,8 @@ void _checkRun(
     for (final b in byBackend.keys) {
       if (!(runs[run.host] ?? const []).contains(b)) {
         error('the package does not run "$id" on ${run.host} $b');
-      } else if (broken.contains((id, run.host, b))) {
+      } else if (broken[(id, run.host, b)] case final claims?
+          when !claims.every((c) => _supersedes(c, run))) {
         error(
           '"$id" passed on ${run.host} $b, which documented_claims.yaml '
           'says is broken; settle which is right',
@@ -744,6 +773,19 @@ void _checkRun(
       }
     }
   }
+}
+
+/// Whether a broken claim made on litertlm_dart [claim] supersedes [run]: a
+/// native run that recorded an earlier release of the claim's compatibility
+/// line. The claim reports what that line does now; the run, what it did
+/// before. A claim with no version, a web run, a run on the claim's release
+/// or a newer one, or another line keeps the conflict.
+bool _supersedes(String? claim, EvidenceRun run) {
+  final ran = run.packages['litertlm_dart'];
+  if (claim == null || ran == null || isWebHost(run.host)) return false;
+  final line = compatibilityLine(claim);
+  if (line == null || line != compatibilityLine(ran)) return false;
+  return Version.parse(ran) < Version.parse(claim);
 }
 
 /// website/web/models.json.
@@ -825,11 +867,11 @@ String _url(Map<String, Object?> a) =>
 const _legend = {
   'verified': (
     '✅',
-    'Passed on that host and backend on the engine version of the packages on pub.dev (on the web, the adapter and litertlm_dart versions)',
+    'Passed on that host and backend on the litertlm_dart compatibility line (major.minor) of the packages on pub.dev (on the web, the adapter and litertlm_dart versions)',
   ),
   'stale': (
     '🕓',
-    'Passed there on another engine or package version; not run on the one on pub.dev',
+    'Passed there on another litertlm_dart line, native build or package version (on the web, another adapter or litertlm_dart version); not run on the one on pub.dev',
   ),
   'documented': (
     '📝',

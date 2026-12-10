@@ -234,7 +234,14 @@ SiteInputs _inputs(
   List<Problem> problems, {
   Map<String, Object?> snapshot = _snapshot,
   List<Map<String, Object?>> evidence = const [],
-}) => _repo(claims, problems, snapshot: snapshot, evidence: evidence).$1;
+  String? pin,
+}) => _repo(
+  claims,
+  problems,
+  snapshot: snapshot,
+  evidence: evidence,
+  pin: pin,
+).$1;
 
 /// The fixture's pub.dev pin: the adapter at 1.16.1 on the fixture hook's
 /// archives.
@@ -585,6 +592,13 @@ void main() {
         _docClaim.replaceFirst('documented', 'broken'),
         'a broken claim links its issue',
       ),
+      'a litertlm_dart version on no line': (
+        _docClaim.replaceFirst(
+          '  source:',
+          '  litertlm_dart: 0.21.0-dev.1\n  source:',
+        ),
+        'litertlm_dart: "0.21.0-dev.1" is not <major>.<minor>.<patch>[+N]',
+      ),
     };
     for (final MapEntry(key: name, value: (claims, message)) in cases.entries) {
       if (message == 'SIDE') {
@@ -845,7 +859,7 @@ void main() {
       );
     });
 
-    group('a run holds within one engine version', () {
+    group('a run holds within one compatibility line (major.minor)', () {
       // pub.dev ships litertlm_dart [pinned] with [macos] as its macOS
       // archive; [run] is the one recorded run.
       Cell cell(
@@ -878,12 +892,83 @@ void main() {
 
       test('a rebuild of the same engine (new archive bytes) holds', () {
         expect(status('0.1.0+1', _run(litertlmDart: '0.1.0')), 'verified');
-        expect(status('0.1.0+1', _run(litertlmDart: '0.1.0+2')), 'verified');
-        expect(status('0.1.0', _run(litertlmDart: '0.1.0+1')), 'verified');
+        expect(status('0.1.0+2', _run(litertlmDart: '0.1.0+1')), 'verified');
+        expect(status('0.1.0+1', _run(litertlmDart: '0.1.0+1')), 'verified');
       });
 
-      test('another engine version is stale, even on the same bytes', () {
-        for (final pinned in ['0.1.1', '0.2.0', '1.1.0']) {
+      test('a run newer than the shipped release does not count', () {
+        expect(status('0.1.0', _run(litertlmDart: '0.1.0+1')), 'stale');
+        expect(status('0.1.0+1', _run(litertlmDart: '0.1.0+2')), 'stale');
+        expect(status('0.20.1+1', _run(litertlmDart: '0.20.2')), 'stale');
+        // +N is compared as a number, as pub does.
+        expect(status('0.20.1+10', _run(litertlmDart: '0.20.1+9')), 'verified');
+        expect(status('0.20.1+9', _run(litertlmDart: '0.20.1+10')), 'stale');
+      });
+
+      test(
+        'another engine on the same line holds: 0.20.1+1 verifies 0.20.2',
+        () {
+          expect(status('0.20.2', _run(litertlmDart: '0.20.1+1')), 'verified');
+          // The note names the run's own litertlm_dart, not the pin's.
+          expect(
+            cell('0.20.2', _run(litertlmDart: '0.20.1+1')).note,
+            contains('litertlm_dart 0.20.1+1'),
+          );
+          expect(status('0.20.2+3', _run(litertlmDart: '0.20.0')), 'verified');
+          expect(status('0.20.2', _run(litertlmDart: '0.20.2')), 'verified');
+          // Newer than the pin: what pub.dev ships never ran it.
+          expect(status('0.20.1', _run(litertlmDart: '0.20.2')), 'stale');
+          expect(status('0.1.1', _run(litertlmDart: '0.1.0')), 'verified');
+        },
+      );
+
+      test('another line is stale: 0.19.1 does not verify 0.20.x', () {
+        for (final pinned in ['0.20.0', '0.20.1+1', '0.20.2']) {
+          expect(
+            status(pinned, _run(litertlmDart: '0.19.1+4')),
+            'stale',
+            reason: pinned,
+          );
+        }
+        expect(status('0.20.2', _run(litertlmDart: '0.19.1')), 'stale');
+        expect(status('0.21.0', _run(litertlmDart: '0.20.2')), 'stale');
+      });
+
+      test('a version on no line counts on no line: the archive decides', () {
+        expect(status('0.21.0', _run(litertlmDart: '0.21.0-dev.1')), 'stale');
+        expect(status('0.20.1+1', _run(litertlmDart: '0.21.0')), 'stale');
+        // No litertlm_dart recorded, same line, another archive.
+        expect(status('0.20.1+1', _run()), 'stale');
+        expect(
+          status(
+            '0.21.0',
+            _run(litertlmDart: '0.21.0-dev.1'),
+            macos: _macNative,
+          ),
+          'verified',
+        );
+      });
+
+      test('a workspace version on no line counts nothing by line', () {
+        final problems = <Problem>[];
+        final inputs = _repo(
+          '[]',
+          problems,
+          withoutPin: true,
+          evidence: [_run(litertlmDart: '0.20.1+1', native: '9' * 64)],
+          extraFiles: _workspaceRuntime('0.20.2-dev.1', '0.20.2'),
+        ).$1;
+        expect(inputs.workspaceRuntime?.version, '0.20.2-dev.1');
+        expect(
+          cells(inputs, [
+            _llm(),
+          ])['tiny/generic']!['macos_arm64']!['gpu']!.status,
+          'stale',
+        );
+      });
+
+      test('another line is stale, even on the same bytes', () {
+        for (final pinned in ['0.2.0', '1.1.0', '1.0.0']) {
           expect(
             status(pinned, _run(litertlmDart: '0.1.0'), macos: _macNative),
             'stale',
@@ -944,7 +1029,7 @@ void main() {
         );
         // Same litertlm_dart, an adapter patch that moved its JavaScript.
         expect(webStatus('1.16.2', '0.1.0', web('1.16.1', '0.1.0')), 'stale');
-        // Same adapter and engine version, a litertlm_dart release that may
+        // Same adapter and compatibility line, a litertlm_dart release that may
         // move the page's @litert-lm/core pin, which lives in litertlm_dart.
         expect(webStatus('1.16.1', '0.1.0+1', web('1.16.1', '0.1.0')), 'stale');
       });
@@ -1291,6 +1376,52 @@ void main() {
       ]);
     });
 
+    test('a broken claim made on a later release of the line wins over '
+        'earlier evidence; same, newer or no version keeps the conflict', () {
+      String broken(String? version) => _docClaim
+          .replaceFirst('documented', 'broken')
+          .replaceFirst(
+            '  source:',
+            '  issue: https://x/5\n'
+                '${version == null ? '' : '  litertlm_dart: $version\n'}'
+                '  source:',
+          );
+      const conflict =
+          '"tiny/generic" passed on macos_arm64 gpu, which '
+          'documented_claims.yaml says is broken; settle which is right';
+      // Earlier on the line: the claim stands, no conflict, the cell broken.
+      for (final ran in ['0.1.0', '0.1.0+3']) {
+        final run = _run(litertlmDart: ran);
+        expect(
+          evidenceProblems([run], claims: broken('0.1.1')),
+          isEmpty,
+          reason: ran,
+        );
+        expect(macGpu([run], claims: broken('0.1.1')), 'broken');
+      }
+      expect(
+        evidenceProblems([
+          _run(litertlmDart: '0.1.0'),
+        ], claims: broken('0.1.0+1')),
+        isEmpty,
+      );
+      // The same release, a newer one, another line, no version on either
+      // side: still a conflict.
+      for (final (claim, ran) in [
+        ('0.1.0', '0.1.0'),
+        ('0.1.0', '0.1.0+1'),
+        ('0.2.0', '0.1.0'),
+        (null, '0.1.0'),
+        ('0.1.1', null),
+      ]) {
+        expect(
+          evidenceProblems([_run(litertlmDart: ran)], claims: broken(claim)),
+          [conflict],
+          reason: '$claim $ran',
+        );
+      }
+    });
+
     test('check: a malformed file', () {
       final run = _run()
         ..remove('commit')
@@ -1608,7 +1739,7 @@ flutter_edge_ai_litertlm:
         missing([_run(native: 'e' * 64)]),
         'macos_arm64 stale, android_arm64 untested',
       );
-      // Another archive of the pinned engine version holds.
+      // Another archive of the pinned compatibility line holds.
       expect(
         missing([_run(native: 'e' * 64, litertlmDart: '0.1.0')]),
         'android_arm64 untested',
@@ -1617,7 +1748,7 @@ flutter_edge_ai_litertlm:
     });
 
     test('release-check litertlm_dart waits for the critical cells of the '
-        'packages it names, judged by engine version', () {
+        'packages it names, judged by compatibility line', () {
       final problems = <Problem>[];
       // The fixture's one variant, listed as the adapter's, speech's and a
       // package that does not run litertlm_dart: status is per cell.
@@ -1637,7 +1768,12 @@ flutter_edge_ai_litertlm:
       ];
       String missing(List<Map<String, Object?>> evidence) => [
         for (final (c, status) in unverified(
-          _inputs('[]', problems, evidence: evidence),
+          _inputs(
+            '[]',
+            problems,
+            evidence: evidence,
+            pin: _pinYaml(litertlmDart: '0.1.2'),
+          ),
           [_llm()],
           cells,
           {'flutter_edge_ai_litertlm', 'flutter_edge_ai_speech'},
@@ -1648,12 +1784,68 @@ flutter_edge_ai_litertlm:
         missing([]),
         'flutter_edge_ai_litertlm untested, flutter_edge_ai_speech untested',
       );
-      // A run on an earlier or later release of the same engine version
-      // stands for the litertlm_dart released; another engine does not.
+      // A run on an earlier release of the same compatibility line, or on
+      // the released one, stands for the litertlm_dart released; a later
+      // release or another line does not.
       expect(missing([_run(native: 'e' * 64, litertlmDart: '0.1.0+3')]), '');
+      expect(missing([_run(native: 'e' * 64, litertlmDart: '0.1.2')]), '');
+      expect(
+        missing([_run(native: 'e' * 64, litertlmDart: '0.1.3')]),
+        'flutter_edge_ai_litertlm stale, flutter_edge_ai_speech stale',
+      );
       expect(
         missing([_run(native: 'e' * 64, litertlmDart: '0.2.0')]),
         'flutter_edge_ai_litertlm stale, flutter_edge_ai_speech stale',
+      );
+      expect(problems, isEmpty);
+    });
+
+    test('a verified cell whose checks passed only on another engine of the '
+        'line is listed ON OTHER ENGINE, critical or not', () {
+      final problems = <Problem>[];
+      final shipped = _pinYaml(litertlmDart: '0.1.2');
+      List<String> other(List<Map<String, Object?>> evidence) => [
+        for (final o in onOtherEngine(
+          _inputs('[]', problems, evidence: evidence, pin: shipped),
+          [_llm()],
+          {'flutter_edge_ai_litertlm'},
+        ))
+          otherEngineLine(o).replaceAll(RegExp(r'evidence/run\d+\.json'), 'F'),
+      ];
+      // The pin ships litertlm_dart 0.1.2: a run on it, on any archive,
+      // stands; a run that recorded none stands on its archive.
+      expect(other([_run(litertlmDart: '0.1.2')]), isEmpty);
+      expect(other([_run(litertlmDart: '0.1.2', native: 'e' * 64)]), isEmpty);
+      expect(other([_run()]), isEmpty);
+      // Only 0.1.1 (another engine of the line) ran: listed, still verified.
+      expect(other([_run(litertlmDart: '0.1.1', native: 'e' * 64)]), [
+        'ON OTHER ENGINE tiny/generic on macos_arm64 gpu '
+            '(flutter_edge_ai_litertlm): text passed on F (litertlm_dart 0.1.1)',
+      ]);
+      // The shipped engine passed the same check too: nothing to list.
+      expect(
+        other([
+          _run(litertlmDart: '0.1.1', native: 'e' * 64),
+          _run(litertlmDart: '0.1.2'),
+        ]),
+        isEmpty,
+      );
+      // Another line, or a later release, is stale, not verified: not listed.
+      expect(other([_run(litertlmDart: '0.2.0', native: 'e' * 64)]), isEmpty);
+      expect(other([_run(litertlmDart: '0.1.3', native: 'e' * 64)]), isEmpty);
+      // Another package is not judged.
+      expect(
+        onOtherEngine(
+          _inputs(
+            '[]',
+            problems,
+            evidence: [_run(litertlmDart: '0.1.1', native: 'e' * 64)],
+            pin: shipped,
+          ),
+          [_llm()],
+          {'flutter_edge_ai_speech'},
+        ),
+        isEmpty,
       );
       expect(problems, isEmpty);
     });
@@ -1686,7 +1878,7 @@ flutter_edge_ai_litertlm:
       }) => _run(
         native: native,
         version: version,
-        litertlmDart: native == null ? '0.1.0' : '0.1.0+3',
+        litertlmDart: '0.1.0',
         cells: {'tiny/generic': checks},
       );
       List<String> other(
@@ -1704,7 +1896,7 @@ flutter_edge_ai_litertlm:
       ];
       // The shipped archive (the pin's macOS one) ran: nothing to list.
       expect(other([run()]), isEmpty);
-      // Only another archive of the engine version ran: listed with its run.
+      // Only another archive of the line ran: listed with its run.
       expect(other([run(native: 'e' * 64)]), ['gpu text: e']);
       final inputs = _inputs('[]', problems, evidence: [run(native: 'e' * 64)]);
       final listed = onOtherBytes(
@@ -1718,7 +1910,7 @@ flutter_edge_ai_litertlm:
         'ON OTHER BYTES tiny/generic on macos_arm64 gpu '
         '(flutter_edge_ai_litertlm): text not run on the archive of '
         'native-v0.1.0; passed on evidence/${listed.runs.single.file} '
-        '(litertlm_dart 0.1.0+3)',
+        '(litertlm_dart 0.1.0)',
       );
       // Both archives passed the same check: the shipped one stands.
       expect(other([run(), run(native: 'e' * 64)]), isEmpty);
@@ -1751,7 +1943,7 @@ flutter_edge_ai_litertlm:
         ]),
         ['gpu text: e'],
       );
-      // Not verified (another engine, another adapter minor): unverified's
+      // Not verified (another line, another adapter minor): unverified's
       // business, not listed here.
       expect(other([_run(native: 'e' * 64, litertlmDart: '0.2.0')]), isEmpty);
       expect(other([run(native: 'e' * 64, version: '1.15.0')]), isEmpty);

@@ -119,7 +119,7 @@ void checkCritical(
 /// status: one package for `release-check <package>`, the packages that run
 /// litertlm_dart for `release-check litertlm_dart` (released alone, it
 /// reaches every app on a published adapter). Verified is the site's rule
-/// ([ranOnShippedEngine]).
+/// ([ranOnShippedLine]).
 List<(CriticalCell, String)> unverified(
   SiteInputs inputs,
   List<Entry> entries,
@@ -148,8 +148,8 @@ typedef OnOtherBytes = ({
 
 /// The critical cells of [packages] the site shows verified ([cells]) with a
 /// check that only runs of another native archive than the one pub.dev ships
-/// for the host ([SiteInputs.natives]) passed: the engine version rule
-/// ([ranOnShippedEngine]) holds a run across native rebuilds, and a release
+/// for the host ([SiteInputs.natives]) passed: the compatibility line rule
+/// ([ranOnShippedLine]) holds a run across native rebuilds, and a release
 /// says which checks it takes on that rule rather than on its own bytes. A
 /// host with no shipped archive is left out (`check` refuses such a pin).
 List<OnOtherBytes> onOtherBytes(
@@ -195,6 +195,93 @@ List<OnOtherBytes> onOtherBytes(
   }
   return out;
 }
+
+/// A verified cell with checks that passed only on runs whose litertlm_dart
+/// names another upstream engine than the one pub.dev ships: those [checks]
+/// and those [runs].
+typedef OnOtherEngine = ({
+  String package,
+  String variant,
+  String host,
+  String backend,
+  Set<String> checks,
+  List<EvidenceRun> runs,
+});
+
+/// Every cell of [packages] the site shows verified ([cells]), critical or
+/// not, with a check that passed only on runs whose recorded litertlm_dart is
+/// on another upstream engine ([engineVersion]) than the shipped one: the
+/// compatibility line rule ([ranOnShippedLine]) holds a run across engines
+/// of one line, and a release on a new engine lists what it takes on that
+/// rule. Informational: the release review (AGENTS.md Rule 8) decides which
+/// to run again. A run that recorded no litertlm_dart counts only on the
+/// shipped archive, so it stands for the shipped engine.
+List<OnOtherEngine> onOtherEngine(
+  SiteInputs inputs,
+  List<Entry> entries,
+  Set<String> packages,
+) {
+  if (packages.isEmpty) throw ArgumentError.value(packages, 'packages');
+  final shipped = inputs.pin?.litertlmDart ?? inputs.workspaceRuntime?.version;
+  if (shipped == null) return const [];
+  final engine = engineVersion(shipped);
+  final all = cells(inputs, entries);
+  final out = <OnOtherEngine>[];
+  for (final MapEntry(key: id, value: (entry, _)) in variantsById(
+    entries,
+  ).entries) {
+    final package = '${entry.data['package']}';
+    if (!packages.contains(package)) continue;
+    for (final MapEntry(key: host, value: byBackend)
+        in (all[id] ?? const <String, Map<String, Cell>>{}).entries) {
+      if (isWebHost(host)) continue;
+      for (final MapEntry(key: backend, value: cell) in byBackend.entries) {
+        if (cell.status != 'verified') continue;
+        final counting = [
+          for (final run in inputs.evidence)
+            if (run.host == host &&
+                (run.cells[id]?.containsKey(backend) ?? false) &&
+                countsFor(inputs, run, package))
+              run,
+        ];
+        Set<String> checksOf(EvidenceRun run) =>
+            run.cells[id]![backend]!.toSet();
+        bool onOther(EvidenceRun run) => switch (run.packages[runtimePackage]) {
+          final v? => engineVersion(v) != engine,
+          null => false,
+        };
+        final onShipped = {
+          for (final run in counting)
+            if (!onOther(run)) ...checksOf(run),
+        };
+        final elsewhere = [
+          for (final run in counting)
+            if (onOther(run) && !checksOf(run).every(onShipped.contains)) run,
+        ];
+        if (elsewhere.isEmpty) continue;
+        out.add((
+          package: package,
+          variant: id,
+          host: host,
+          backend: backend,
+          checks: {
+            for (final run in elsewhere) ...checksOf(run).difference(onShipped),
+          },
+          runs: elsewhere,
+        ));
+      }
+    }
+  }
+  return out;
+}
+
+/// One `release-check` line for [o]: the cell, the checks, and the runs on
+/// other engines that passed them.
+String otherEngineLine(OnOtherEngine o) =>
+    'ON OTHER ENGINE ${o.variant} on ${o.host} ${o.backend} (${o.package}): '
+    '${(o.checks.toList()..sort()).join(', ')} passed on '
+    '${o.runs.map((r) => 'evidence/${r.file} ($runtimePackage '
+        '${r.packages[runtimePackage]})').join(', ')}';
 
 /// Why `release-check litertlm_dart` cannot vouch for the critical cells of
 /// a package outside [judged]: its workspace pubspec depends on

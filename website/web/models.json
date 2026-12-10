@@ -37,8 +37,8 @@
   }
  ],
  "statuses": {
-  "verified": "Passed on that host and backend on the engine version of the packages on pub.dev (on the web, the adapter and litertlm_dart versions)",
-  "stale": "Passed there on another engine or package version; not run on the one on pub.dev",
+  "verified": "Passed on that host and backend on the litertlm_dart compatibility line (major.minor) of the packages on pub.dev (on the web, the adapter and litertlm_dart versions)",
+  "stale": "Passed there on another litertlm_dart line, native build or package version (on the web, another adapter or litertlm_dart version); not run on the one on pub.dev",
   "documented": "Documented as working; not yet re-run with a recorded log",
   "untested": "The package runs it there; nobody has recorded a run",
   "refused": "This version of the package does not run it there",

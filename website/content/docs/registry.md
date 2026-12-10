@@ -23,8 +23,8 @@ meta:
 </div>
 <RegistryFilters></RegistryFilters>
 <details class="rg-legend"><summary><span class="rg-lp"><span class="rg-p rg-verified">verified</span><span class="rg-p rg-stale">stale</span><span class="rg-p rg-documented">documented</span><span class="rg-p rg-untested">untested</span><span class="rg-p rg-withheld">withheld</span><span class="rg-p rg-broken">broken</span><span class="rg-p rg-refused">refused</span></span><span class="rg-lq">What they mean</span></summary><dl>
-<div><dt><span class="rg-p rg-verified">verified</span></dt><dd>Passed on that host and backend on the engine version of the packages on pub.dev (on the web, the adapter and litertlm_dart versions)</dd></div>
-<div><dt><span class="rg-p rg-stale">stale</span></dt><dd>Passed there on another engine or package version; not run on the one on pub.dev</dd></div>
+<div><dt><span class="rg-p rg-verified">verified</span></dt><dd>Passed on that host and backend on the litertlm_dart compatibility line (major.minor) of the packages on pub.dev (on the web, the adapter and litertlm_dart versions)</dd></div>
+<div><dt><span class="rg-p rg-stale">stale</span></dt><dd>Passed there on another litertlm_dart line, native build or package version (on the web, another adapter or litertlm_dart version); not run on the one on pub.dev</dd></div>
 <div><dt><span class="rg-p rg-documented">documented</span></dt><dd>Documented as working; not yet re-run with a recorded log</dd></div>
 <div><dt><span class="rg-p rg-untested">untested</span></dt><dd>The package runs it there; nobody has recorded a run</dd></div>
 <div><dt><span class="rg-p rg-withheld">withheld</span></dt><dd>Left out of the catalog; the note says why</dd></div>

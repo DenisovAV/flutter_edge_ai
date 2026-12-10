@@ -14,8 +14,9 @@
 // `registry.dart evidence` reads a run's log and writes one
 // model_registry/evidence/<date>_<host>_<device>.json. A cell is verified
 // while what the run ran is what the packages ship for that host (natively
-// the engine version, on the web the adapter and litertlm_dart versions),
-// and stale after it moves (site.dart, `ranOnShippedEngine`).
+// the litertlm_dart compatibility line, major.minor; on the web the adapter
+// and litertlm_dart versions), and stale after it moves (site.dart,
+// `ranOnShippedLine`).
 
 import 'dart:convert';
 import 'dart:io';
@@ -51,7 +52,7 @@ const evidenceSchemaVersion = 2;
 /// in the workspace's litertlm_dart hook, or on the web [webBuildKey] of the
 /// adapter and litertlm_dart versions. Null when the hook does not
 /// name an archive for [host]. The site judges runs against the published
-/// build (pub_dev.dart), natively by its engine version when the run
+/// build (pub_dev.dart), natively by its compatibility line when the run
 /// recorded litertlm_dart.
 String? nativeKey(String repoRoot, String host, Map<String, String> versions) {
   if (host == 'web') {

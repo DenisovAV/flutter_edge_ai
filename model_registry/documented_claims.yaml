@@ -6,7 +6,9 @@
 #
 # Each claim: `variants` (variant ids, `<model id>/<slug>`), the
 # `hosts` and `backends`, `status` (documented or broken), the `source`, and an
-# `issue` for a broken claim. A source is a pull request ("PR #688, ...",
+# `issue` for a broken claim. A broken native claim may add `litertlm_dart`, the
+# release it was made on: evidence from an earlier release of that line then
+# does not conflict with it (README.md, "Check"). A source is a pull request ("PR #688, ...",
 # quoted: ` #` starts a YAML comment) or docs lines pinned to a commit on main
 # (`website/content/docs/<page>.md@<commit>:<line>[-<line>]`), so a later edit
 # of the page does not move what the claim cites.

@@ -39,8 +39,15 @@ final class InstallationFiles {
         'is not a file of installation $installationId (${files.join(', ')})',
       ));
 
-  /// [file]'s location as a URI (natively a `file:` URI of [path]).
-  Future<Uri> url(String file) async => Uri.file(path(file));
+  /// [file]'s location as a URI: natively a `file:` URI of [path]; on the
+  /// web the URL the browser serves it at (a `blob:` URL or the download's).
+  Future<Uri> url(String file) async {
+    final at = path(file);
+    final uri = Uri.tryParse(at);
+    return uri != null && uri.hasScheme && uri.scheme.length > 1
+        ? uri
+        : Uri.file(at);
+  }
 
   /// [file]'s bytes.
   Future<Uint8List> readBytes(String file) async => _read(path(file));

@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart';
+import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
+    show DecisionModel;
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
     show noteLoadedBy, pinForLoad, selectProvider;
@@ -75,6 +78,7 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
       stt: _sttCache.closeForRemoval,
       tts: _ttsCache.closeForRemoval,
     );
+    attachDecisionModelCache(this, _decisionCache.closeForRemoval);
   }
 
   /// The cached inference model and the rules for reusing it, shared with the
@@ -485,6 +489,19 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     noteLoadedBy(specForBackend, backend);
     return recognizer;
   }
+
+  /// The cached decision model, shared with the other shells (design 12.1).
+  final _decisionCache = newDecisionModelCache();
+
+  @override
+  Future<DecisionModel> createDecisionModel({
+    PreferredBackend? preferredBackend,
+  }) => obtainActiveDecisionModel(
+    _decisionCache,
+    modelManager,
+    preferredBackend: preferredBackend,
+    read: (path) => File(path).readAsBytes(),
+  );
 
   @override
   Future<SpeechSynthesizer> createTtsModel({

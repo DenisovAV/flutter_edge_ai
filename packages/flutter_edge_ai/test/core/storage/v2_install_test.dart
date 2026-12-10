@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -79,6 +80,54 @@ void main() {
       : const [];
   Future<OwnManifest?> manifestOf(InstallationDraft d) async =>
       await ManifestStore(store).read(d.installationId) as OwnManifest?;
+
+  group('an expected SHA-256 (PR 10; the shared check of FileExpectation)', () {
+    // The fetcher writes zeros: emb.tflite is 1000 bytes of them.
+    final embSha = sha256.convert(Uint8List(1000)).toString();
+    final wrong = 'ab' * 32;
+
+    test('the right hash publishes, and the manifest records it', () async {
+      await installer.install(embedder, expectedSha256: {'emb.tflite': embSha});
+
+      final files = (await manifestOf(embedder))!.manifest.files;
+      expect(files.singleWhere((f) => f.path == 'emb.tflite').sha256, embSha);
+      expect(files.singleWhere((f) => f.path != 'emb.tflite').sha256, isNull);
+    });
+
+    test('another hash is refused before anything is published, its part '
+        'deleted', () async {
+      await expectLater(
+        installer.install(embedder, expectedSha256: {'emb.tflite': wrong}),
+        throwsA(
+          isA<ModelValidationException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(embSha), contains(wrong)),
+          ),
+        ),
+      );
+      expect(await manifestOf(embedder), isNull);
+      // Its own part goes; the other file's stays for the next install, as
+      // after a size refusal.
+      expect(filesUnder(dirOf(embedder)), isNot(contains('emb.tflite.part')));
+    });
+
+    test('an installation installed unhashed is fetched again for a hash, '
+        'and then records it', () async {
+      await installer.install(embedder);
+      final fetched = fetch.parts.length;
+
+      await installer.install(embedder, expectedSha256: {'emb.tflite': embSha});
+
+      expect(fetch.parts.length, fetched + 1, reason: 'emb.tflite again');
+      expect(
+        (await manifestOf(
+          embedder,
+        ))!.manifest.files.singleWhere((f) => f.path == 'emb.tflite').sha256,
+        embSha,
+      );
+    });
+  });
 
   group('catalog pins at publish (design 13.3)', () {
     const ours = (name: 'catalog_a', variant: 'tiny/seq256');

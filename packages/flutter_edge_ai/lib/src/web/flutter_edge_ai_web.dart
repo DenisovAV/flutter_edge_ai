@@ -1,5 +1,10 @@
 import 'dart:async';
+import 'dart:js_interop';
+import 'dart:typed_data';
 
+import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart';
+import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
+    show DecisionModel;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart';
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart';
@@ -23,6 +28,7 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
     attachInferenceModelCache(this, _modelCache);
     attachEmbedderCache(this, _embedderCache);
     attachSlotModelCaches(this, stt: _sttCache.closeForRemoval);
+    attachDecisionModelCache(this, _decisionCache.closeForRemoval);
   }
 
   static void registerWith(Registrar registrar) {
@@ -369,6 +375,19 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
     );
   }
 
+  /// The cached decision model, shared with the other shells (design 12.1).
+  final _decisionCache = newDecisionModelCache();
+
+  @override
+  Future<DecisionModel> createDecisionModel({
+    PreferredBackend? preferredBackend,
+  }) => obtainActiveDecisionModel(
+    _decisionCache,
+    modelManager,
+    preferredBackend: preferredBackend,
+    read: _fetchBytes,
+  );
+
   @override
   Future<SpeechSynthesizer> createTtsModel({
     PreferredBackend? preferredBackend,
@@ -378,4 +397,23 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
       'On-device TTS is not supported on web (flutter_edge_ai_speech TTS is native-only).',
     );
   }
+}
+
+/// A decision model file's bytes, read through the browser (its `blob:` or
+/// download URL).
+Future<Uint8List> _fetchBytes(String url) async {
+  final response = await _fetch(url).toDart;
+  if (!response.ok) {
+    throw StateError('Reading $url failed: HTTP ${response.status}.');
+  }
+  return (await response.arrayBuffer().toDart).toDart.asUint8List();
+}
+
+@JS('fetch')
+external JSPromise<_FetchResponse> _fetch(String url);
+
+extension type _FetchResponse._(JSObject _) implements JSObject {
+  external bool get ok;
+  external int get status;
+  external JSPromise<JSArrayBuffer> arrayBuffer();
 }

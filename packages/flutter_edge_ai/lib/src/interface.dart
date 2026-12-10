@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
+    show DecisionModel;
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/tool.dart';
 import 'package:flutter_edge_ai/src/chat.dart';
@@ -258,6 +260,16 @@ abstract class FlutterEdgeAiPlugin extends PlatformInterface {
     PreferredBackend? preferredBackend,
     String? language,
   });
+
+  /// The active decision model (`FlutterEdgeAi.getActiveDecisionModel`),
+  /// built by its provider and cached until another model of the slot, a
+  /// close or an uninstall replaces it (design 12.1). Core's shells
+  /// implement it; this default throws [UnsupportedError].
+  Future<DecisionModel> createDecisionModel({
+    PreferredBackend? preferredBackend,
+  }) async => throw UnsupportedError(
+    '$runtimeType has no decision role: it needs core\'s shells.',
+  );
 }
 
 /// Represents an LLM model instance.

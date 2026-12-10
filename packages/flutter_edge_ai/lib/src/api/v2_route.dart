@@ -102,6 +102,10 @@ Future<InstallationDraft?> installThroughV2(
   await v2.install(
     draft,
     expectedSizes: expectedSizes,
+    expectedSha256: {
+      for (final MapEntry(key: name, value: e) in expected.entries)
+        name: ?e.sha256,
+    },
     active: active,
     activates: activates,
     token: token,

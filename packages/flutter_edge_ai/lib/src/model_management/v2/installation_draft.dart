@@ -144,6 +144,7 @@ final class InstallationDraft {
   /// one more than the stored manifest's for every later one.
   InstallationManifest manifest({
     required Map<String, int> sizes,
+    Map<String, String> sha256 = const {},
     required DateTime installedAt,
     int rev = 1,
     ({String name, String variant})? keptCatalog,
@@ -168,6 +169,7 @@ final class InstallationDraft {
               'v2:${installationId.substring(installationId.indexOf(':') + 1)}/'
               '${f.path}',
           sizeBytes: sizes[f.path]!,
+          sha256: sha256[f.path],
         ),
     ],
   );

@@ -94,7 +94,8 @@ final png = image.toPng();
   `CatalogVariant` needs an arm or a `default:`. `fromCatalog(variant)`
   installs every file of one with its role, pinned to its catalog's
   provider; pass its `generationDefaults` to
-  `getActiveImageGenerator(defaults:)`.
+  `getActiveImageGenerator(defaults:)`. On the web the pin is not kept: any
+  registered provider that claims the model runs it.
 - **`getActiveImageGenerator` loads the model**, with no progress and no
   cancel. Another `preferredBackend` or other `defaults` close the cached
   generator and build another.

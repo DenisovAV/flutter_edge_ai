@@ -54,6 +54,9 @@ final class ImageGenInstallationBuilder {
   /// `generationDefaults` to `getActiveImageGenerator(defaults:)`. It
   /// replaces the files added before; a later `from…` starts again without
   /// it.
+  ///
+  /// On the web the pin is not kept: the browser keeps no installation, so
+  /// any registered provider that claims the model runs it.
   ImageGenInstallationBuilder fromCatalog(
     ImageGenVariant variant, {
     String? token,

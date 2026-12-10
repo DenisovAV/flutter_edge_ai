@@ -954,6 +954,9 @@ class InferenceInstallation {
   /// with no installation of its own (installed with `fromFile` or
   /// `fromBundled`, or on the web), the id of its main file's entry there,
   /// which is not made active by it.
+  ///
+  /// Throws [StateError] for a built-in OS model or an ONNX model on the
+  /// web: neither is an installation there, so it has no id.
   String get installationId => installationIdOfInstalled(spec);
 
   /// Model type (gemmaIt, deepSeek, etc.)

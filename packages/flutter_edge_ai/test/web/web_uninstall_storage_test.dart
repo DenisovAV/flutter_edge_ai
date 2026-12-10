@@ -435,6 +435,20 @@ void main() {
       expect(FlutterEdgeAi.activeModelSpec?.name, '${_mark}_nano');
     });
 
+    for (final fileType in [ModelFileType.builtIn, ModelFileType.onnx]) {
+      test('a ${fileType.name} model on the web has no installation id: the '
+          'install result\'s installationId throws StateError (Sasha '
+          '2026-12-10)', () async {
+        await start(WebStorageMode.cacheApi);
+        final installation = await FlutterEdgeAi.installModel(
+          modelType: ModelType.general,
+          fileType: fileType,
+        ).fromBundled('${_mark}_${fileType.name}').install();
+
+        expect(() => installation.installationId, throwsStateError);
+      });
+    }
+
     test('an install is one legacy entry: listed and uninstalled by its id, '
         'not made active by it', () async {
       await start(WebStorageMode.cacheApi);

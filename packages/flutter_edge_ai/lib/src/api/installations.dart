@@ -166,13 +166,25 @@ Future<List<FoundInstallation>> _installations(ModelFileManager manager) async {
 /// The id an install result reports for [spec] (`installationId`): its
 /// installation's, built-in OS models' included; for a model with no
 /// manifest (the 2.8 path, the web), the legacy entry of its main file.
+/// A built-in or ONNX model on the web has no installation (F11): a
+/// [StateError] (Sasha 2026-12-10).
 String installationIdOfInstalled(ModelSpec spec) {
+  final native = ServiceRegistry.instance.v2Storage != null;
   if (spec case InferenceModelSpec(
     fileType: ModelFileType.builtIn,
-  ) when ServiceRegistry.instance.v2Storage != null) {
+  ) when native) {
     return InstallationDraft.fileless(spec).installationId;
   }
-  if (ServiceRegistry.instance.v2Storage != null) {
+  if (spec case InferenceModelSpec(
+    fileType: ModelFileType.builtIn || ModelFileType.onnx,
+  ) when !native) {
+    throw StateError(
+      '${spec.name} is a ${spec.fileType.name} model on the web, which has '
+      'no installation: listInstallations does not list it, and no id '
+      'activates or uninstalls it.',
+    );
+  }
+  if (native) {
     try {
       return InstallationDraft.of(spec).installationId;
     } on Error catch (e) {

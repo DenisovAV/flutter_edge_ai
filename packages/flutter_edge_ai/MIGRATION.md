@@ -15,7 +15,7 @@ variant (`installModelFromCatalog` stays). `installModel`'s `modelType` may
 be left out for `fromCatalog` and `fromHuggingFace`; any other source still
 needs it, and its install throws `StateError` without one.
 
-Two things to know:
+Three things to know:
 
 - **Models without an installation of their own** (installed with `fromFile`
   or `fromBundled`, installed by an earlier release, and every model on the
@@ -27,6 +27,9 @@ Two things to know:
   update or a restore from a backup moves the app's data container, so such
   a file gets another id afterwards: read the ids from `listInstallations`
   rather than storing them across launches.
+- **A built-in OS model or an ONNX model on the web is no installation.** It
+  is not listed, and its install result's `installationId` throws
+  `StateError`.
 
 ## flutter_edge_ai (next minor): an install replaces the active model of its slot
 

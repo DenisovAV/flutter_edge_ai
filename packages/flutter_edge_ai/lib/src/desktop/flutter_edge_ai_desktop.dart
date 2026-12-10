@@ -225,20 +225,14 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
     await requireInstalledAsSpecified(spec);
     // Held until the model closes: its files' uninstall is refused, not done
     // under it (design 6.4).
-    final lease = await acquireLeaseOf(spec, holder: 'FlutterEdgeAi.openModel');
-    try {
-      final model = await _buildModel(
-        spec,
-        params,
-        active: false,
-        engine: engine,
-      );
-      model.addCloseListener(lease.release);
-      return model;
-    } catch (_) {
-      lease.release();
-      rethrow;
-    }
+    return buildUnderLease(
+      spec,
+      holder: 'FlutterEdgeAi.openModel',
+      build: () => _buildModel(spec, params, active: false, engine: engine),
+      addCloseListener: (model, listener) => model.addCloseListener(listener),
+      isClosed: (model) => model.isClosed,
+      close: (model) => model.close(),
+    );
   }
 
   /// Builds a model for [spec]: the cached active model ([active]) or one the

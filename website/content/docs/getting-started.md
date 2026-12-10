@@ -492,6 +492,8 @@ An app that needs several models loaded at once, such as one per backend,
 opens them with `FlutterEdgeAi.openModel` instead: each call builds a model
 the app owns and closes, which a `getActiveModel` rebuild never touches. See
 [Desktop → Several models at once](/docs/desktop#several-models-at-once).
+Decision models have `FlutterEdgeAi.openDecisionModel(installationId)` for the
+same (experimental; see [Decisions](/docs/decisions#decision-model-files)).
 
 To serve several dialogues from one loaded model, do not reload it — open
 several sessions instead (next section).

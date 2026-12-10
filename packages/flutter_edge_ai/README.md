@@ -424,6 +424,9 @@ them with `FlutterEdgeAi.openModel(spec, …)` on a spec from
 (`flutter_edge_ai_litertlm` 1.16.0) on Android, iOS and desktop. Each call
 builds a model the app owns and closes; see
 [Desktop → Several models at once](https://flutteredge.ai/docs/desktop#several-models-at-once).
+A decision model has the same: `FlutterEdgeAi.openDecisionModel(installationId)`
+(experimental) opens one beside the active one. While an opened model is open,
+the uninstall of its files is refused.
 
 Sampling left unset comes from the model: the sampler a native `.litertlm` file
 ships, else the defaults its family publishes (`SamplingParams.forModelType`),

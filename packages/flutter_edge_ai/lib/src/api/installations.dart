@@ -411,6 +411,10 @@ bool _readsActive(
       active.files.any((f) => f.filename == name);
 }
 
+/// [manifest]'s state as `listInstallations` reports it (see [_stateOf]).
+InstallationState installationStateOf(InstallationManifest manifest) =>
+    _stateOf(manifest);
+
 /// [manifest]'s state as reported: an installed one that one
 /// `uninstallModel` of a file trimmed of a file its model needs is damaged;
 /// installing it again repairs it. One that cannot be

@@ -267,6 +267,57 @@ void main() {
       await FlutterEdgeAi.uninstallModel('model.bin');
     });
 
+    test('$label: a model whose close cannot be watched is closed, its '
+        'lease released, and the listener\'s error thrown', () async {
+      final engine = _MultiEngine()..refuseListener = true;
+      final spec = await useShell(engine);
+
+      await expectLater(
+        FlutterEdgeAi.openModel(spec, maxTokens: 1024),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'no listener taken',
+          ),
+        ),
+      );
+      expect(engine.built.single.isClosed, isTrue);
+      await FlutterEdgeAi.uninstallModel('model.bin');
+    });
+
+    test('$label: a failing close of such a model does not replace the '
+        'listener\'s error', () async {
+      final engine = _MultiEngine()
+        ..refuseListener = true
+        ..failClose = true;
+      final spec = await useShell(engine);
+
+      await expectLater(
+        FlutterEdgeAi.openModel(spec, maxTokens: 1024),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'no listener taken',
+          ),
+        ),
+      );
+      await FlutterEdgeAi.uninstallModel('model.bin');
+    });
+
+    test(
+      '$label: a model already closed when it is returned holds nothing',
+      () async {
+        final engine = _MultiEngine()..closeBeforeReturn = true;
+        final spec = await useShell(engine);
+
+        await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+
+        await FlutterEdgeAi.uninstallModel('model.bin');
+      },
+    );
+
     test('$label: openModel of a catalog install runs on its catalog\'s '
         'engine though another claims it first', () async {
       final other = _CatalogMultiEngine('other_catalog');
@@ -543,6 +594,15 @@ class _MultiEngine implements InferenceEngineProvider, MultiModelEngine {
   /// The next build throws.
   var failNext = false;
 
+  /// The models built refuse a close listener.
+  var refuseListener = false;
+
+  /// The models built fail their close (after their listeners).
+  var failClose = false;
+
+  /// The models built are closed before they are returned.
+  var closeBeforeReturn = false;
+
   @override
   String get name => 'Multi';
 
@@ -562,8 +622,11 @@ class _MultiEngine implements InferenceEngineProvider, MultiModelEngine {
       failNext = false;
       throw StateError('build failed');
     }
-    final model = _FakeInferenceModel(config);
+    final model = _FakeInferenceModel(config)
+      ..refuseListener = refuseListener
+      ..failClose = failClose;
     built.add(model);
+    if (closeBeforeReturn) await model.close();
     return model;
   }
 }
@@ -602,6 +665,15 @@ class _FakeInferenceModel with CloseNotifier implements InferenceModel {
 
   Future<void>? _closing;
 
+  var refuseListener = false;
+  var failClose = false;
+
+  @override
+  void addCloseListener(void Function() listener) {
+    if (refuseListener) throw StateError('no listener taken');
+    super.addCloseListener(listener);
+  }
+
   @override
   Future<void> close() => _closing ??= _close();
 
@@ -611,6 +683,7 @@ class _FakeInferenceModel with CloseNotifier implements InferenceModel {
     await Future<void>.delayed(Duration.zero);
     await closeGate?.future;
     fireCloseListeners();
+    if (failClose) throw StateError('close failed');
   }
 
   @override

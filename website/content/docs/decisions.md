@@ -624,6 +624,41 @@ them; it cannot tell repeatable but wrong scores from right ones. For the
 calibration as LiteTune fitted it, load the model with
 `preferredBackend: PreferredBackend.cpu`.
 
+## Decision model files
+
+A decision model is a file of its own that an engine package's
+`DecisionModelProvider` runs (experimental). Core installs it as a role of
+its own, as it installs embedders and speech models; the packages of this
+repository ship no provider yet, so an app registers one from an engine
+package:
+
+```dart
+await FlutterEdgeAi.initialize(decisionModels: [/* the package's provider */]);
+final installation = await FlutterEdgeAi.installDecisionModel()
+    .fromNetwork(url)
+    .install();
+final model = await FlutterEdgeAi.getActiveDecisionModel();
+final decider = await model.createDecider(
+  question: 'Which team answers?',
+  options: [DeciderOption('billing'), DeciderOption('support')],
+);
+```
+
+- The install is refused before any byte when no registered provider
+  claims the file, or when the one that does cannot run it here.
+- `getActiveDecisionModel` caches the active model. Closing, replacing or
+  uninstalling it closes its deciders.
+- `FlutterEdgeAi.openDecisionModel(installationId)` opens a second decision
+  model beside the active one (a router and a tagger, say). The app owns
+  it and closes it, and it is never cached. Its provider must implement
+  `MultiModelEngine`; otherwise the call throws `UnsupportedError`.
+- Each opened model holds its own weights. On a phone two may not fit in
+  the app's memory, and iOS ends an app that goes over its limit.
+- While it is open, its files cannot be uninstalled: `uninstallDecisionModel`
+  and `uninstallModel` throw `StateError` naming it, and close nothing.
+  Replacing the active model leaves it open.
+- On the web this hold covers the tab that opened the model, not other tabs.
+
 ## Jev Choice JSON
 
 `DeciderOption.fromJevChoice(question)` turns a Jev (TypeSafe AI) Choice

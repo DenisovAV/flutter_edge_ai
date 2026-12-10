@@ -4,11 +4,13 @@
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/src/api/installations.dart'
-    show currentInstallationId, installationOfRole;
+    show currentInstallationId, installationOfRole, installationStateOf;
 import 'package:flutter_edge_ai/src/domain/model_source.dart' show FileSource;
 import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/model_management/installation_state.dart';
 import 'package:flutter_edge_ai/src/model_management/lease_of_spec.dart';
+import 'package:flutter_edge_ai/src/registry/multi_model_engine.dart'
+    show MultiModelEngine;
 import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
     show appFileLocationNow;
 import 'package:flutter_edge_ai/src/model_management/utils/read_location.dart';
@@ -117,7 +119,10 @@ Future<DecisionModel> obtainActiveDecisionModel(
 /// runs it (asked again, its pin read as at every load), its installation's
 /// files, and the build itself, which the caller runs; [onBuilt] sees the
 /// model it built. Shared by the active model and
-/// `FlutterEdgeAi.openDecisionModel`. The URLs a build makes ([urls]) are
+/// `FlutterEdgeAi.openDecisionModel`, which passes the [installationId] it
+/// was asked for and asks for a provider whose models can be open side by
+/// side ([multiModel]: one that implements `MultiModelEngine`, as
+/// `openModel` asks of an engine). The URLs a build makes ([urls]) are
 /// freed when its model closes, or when the build fails.
 Future<
   ({
@@ -133,11 +138,21 @@ decisionModelBuildOf(
   required Future<Uint8List> Function(String path) read,
   FileUrls? Function()? urls,
   void Function(DecisionModel model, DecisionModelProvider provider)? onBuilt,
+  String? installationId,
+  bool multiModel = false,
 }) async {
   final (provider, description) = await describeDecisionModel(
     spec,
     forLoad: true,
   );
+  if (multiModel && provider is! MultiModelEngine) {
+    throw UnsupportedError(
+      'FlutterEdgeAi.openDecisionModel: the ${provider.name} provider does '
+      'not support several open models (it does not implement '
+      'MultiModelEngine). Use FlutterEdgeAi.getActiveDecisionModel() for '
+      'this model.',
+    );
+  }
   final paths = await manager.getModelFilePaths(spec);
   final modelPath = paths?[PreferencesKeys.decisionModelFile];
   if (modelPath == null) {
@@ -149,19 +164,19 @@ decisionModelBuildOf(
       'file of it is missing): install it again.',
     );
   }
-  final installationId = await currentInstallationId(spec);
+  final id = installationId ?? await currentInstallationId(spec);
   final file = spec.files.single;
   // What URLs this load makes are freed when its model closes.
   final fileUrls = urls?.call();
   final files = InstallationFiles(
-    installationId: installationId,
+    installationId: id,
     paths: {file.filename: modelPath},
     read: read,
     url: fileUrls?.resolve,
   );
   return (
     key: (
-      installationId: installationId,
+      installationId: id,
       provider: provider.name,
       preferredBackend: preferredBackend,
     ),
@@ -204,18 +219,31 @@ Future<DecisionModel> openDecisionModelOf(
     call: call,
   );
   final DecisionModelSpec spec;
+  final manager = FlutterEdgeAiPlugin.instance.modelManager;
   if (found.manifest case final manifest?) {
-    if (manifest.state != InstallationState.installed) {
+    // As activation reads it: a manifest trimmed of its file is damaged.
+    final state = installationStateOf(manifest);
+    if (state != InstallationState.installed) {
       throw StateError(
         '${manifest.displayName} (installation $installationId) is '
-        '${manifest.state.name}, so it is not opened: install it again.',
+        '${state.name}, so it is not opened: install it again.',
       );
     }
     spec = specOfManifest(manifest) as DecisionModelSpec;
   } else {
     final record = found.record!;
+    // The active model's own spec names it as it was installed (its
+    // catalog variant included); any other record by its file.
+    final active = activeDecisionModelOf(manager);
+    final asActive =
+        active is DecisionModelSpec &&
+            active.files.any((f) => f.filename == record.id)
+        ? active
+        : null;
     spec = DecisionModelSpec(
-      name: FileNameUtils.getBaseName(record.id),
+      name: asActive?.name ?? FileNameUtils.getBaseName(record.id),
+      variantId: asActive?.variantId,
+      catalogName: asActive?.catalogName,
       files: [
         DecisionModelFile(
           // A file the app picked, where it is now (an iOS app update moves
@@ -231,21 +259,24 @@ Future<DecisionModel> openDecisionModelOf(
       ],
     );
   }
-  final manager = FlutterEdgeAiPlugin.instance.modelManager;
-  final lease = await acquireLeaseOf(spec, holder: 'FlutterEdgeAi.$call');
-  try {
-    final (key: _, files: _, :build) = await decisionModelBuildOf(
-      spec,
-      manager,
-      preferredBackend: preferredBackend,
-      read: readLocation,
-      urls: locationUrls,
-    );
-    final model = await build();
-    model.addCloseListener(lease.release);
-    return model;
-  } catch (_) {
-    lease.release();
-    rethrow;
-  }
+  return buildUnderLease(
+    spec,
+    holder: 'FlutterEdgeAi.$call',
+    installationId: installationId,
+    build: () async {
+      final (key: _, files: _, :build) = await decisionModelBuildOf(
+        spec,
+        manager,
+        preferredBackend: preferredBackend,
+        read: readLocation,
+        urls: locationUrls,
+        installationId: installationId,
+        multiModel: true,
+      );
+      return build();
+    },
+    addCloseListener: (model, listener) => model.addCloseListener(listener),
+    isClosed: (model) => model.isClosed,
+    close: closeDecisionModel,
+  );
 }

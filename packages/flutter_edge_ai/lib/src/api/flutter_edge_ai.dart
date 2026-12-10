@@ -1659,18 +1659,43 @@ class FlutterEdgeAi {
   /// A decision model of the decision installation [installationId] that
   /// the caller owns and closes, beside the active one (two decision models
   /// at once: a router and an entity tagger). Built on every call, never
-  /// cached. While it is open, its files' uninstall is refused with
-  /// [StateError]. The errors of [getActiveDecisionModel], and
-  /// [ArgumentError] for an id that is not a decision installation's.
+  /// cached; it needs a provider whose models can be open side by side
+  /// (one that implements `MultiModelEngine`). Each model holds its own
+  /// weights: on a phone two may not fit in the app's memory (iOS ends an
+  /// app over its limit), so open one only when it fits beside the active
+  /// model.
+  ///
+  /// While it is open its files are leased: uninstalling them, and an
+  /// install that would write them again, are refused with [StateError]
+  /// naming it until it closes. Replacing the active decision model leaves
+  /// it open. On the web the lease is this tab's: another tab does not see
+  /// it.
+  ///
+  /// Throws:
+  /// - [ArgumentError] for an id no installation has, or one of another
+  ///   role (`listInstallations` lists them);
+  /// - [StateError] for an installation that is not installed whole (damaged,
+  ///   or a file of it gone: install it again), one that cannot be read,
+  ///   when no registered provider handles it (`initialize(decisionModels:
+  ///   …)`), or when the provider of the catalog it was installed from is
+  ///   missing;
+  /// - [ModelStorageException] for an installation a newer release of the
+  ///   app wrote;
+  /// - [UnsupportedError] when its provider cannot keep several models open,
+  ///   or with a third-party `ModelFileManager` (no decision role);
+  /// - the provider's `DeciderUnsupportedException` when it cannot run here.
   @experimental
   static Future<DecisionModel> openDecisionModel(
     String installationId, {
     ModelRuntimeDefaults? defaults,
     PreferredBackend? preferredBackend,
-  }) => openDecisionModelOf(
-    installationId,
-    preferredBackend: preferredBackend ?? defaults?.preferredBackend,
-  );
+  }) async {
+    requireDecisionSlot(FlutterEdgeAiPlugin.instance.modelManager);
+    return openDecisionModelOf(
+      installationId,
+      preferredBackend: preferredBackend ?? defaults?.preferredBackend,
+    );
+  }
 
   /// Clears the active decision identity (in-memory spec + persisted prefs):
   /// the slot, not the files.

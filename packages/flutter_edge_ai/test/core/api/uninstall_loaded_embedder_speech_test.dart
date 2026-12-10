@@ -55,6 +55,7 @@ import 'package:flutter_edge_ai/engine.dart'
     show
         DecisionModelProvider,
         DecisionSession,
+        MultiModelEngine,
         DecisionSessionRequest,
         InstallationFiles,
         TtsModelTypeManifest;
@@ -2060,6 +2061,8 @@ void main() {
         addTearDown(() => FlutterEdgeAi.clearActiveDecisionIdentity());
         // The desktop shell is a process singleton: what it cached goes.
         addTearDown(() => FlutterEdgeAi.uninstallDecisionModel());
+        // Runs first: a lease a failed test left does not refuse the above.
+        addTearDown(ModelLeases.reset);
       });
 
       test('an install with its size is active, and its provider '
@@ -2528,6 +2531,76 @@ void main() {
         expect(active.isClosed, isFalse);
       });
 
+      test('openDecisionModel needs a provider whose models can be open side '
+          'by side; a refused open holds nothing', () async {
+        final provider = _SingleModelDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url)
+            .install();
+
+        await expectLater(
+          FlutterEdgeAi.openDecisionModel(installation.installationId),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              contains('MultiModelEngine'),
+            ),
+          ),
+        );
+        expect(provider.built, isEmpty);
+        await FlutterEdgeAi.uninstallDecisionModel(installation.installationId);
+      });
+
+      test(
+        'openDecisionModel hands the provider the backend asked for',
+        () async {
+          final provider = _FakeDecisionProvider();
+          DecisionModelRegistry.instance.registerAll([provider]);
+          final installation = await FlutterEdgeAi.installDecisionModel()
+              .fromNetwork(url)
+              .install();
+
+          final opened = await FlutterEdgeAi.openDecisionModel(
+            installation.installationId,
+            preferredBackend: PreferredBackend.cpu,
+          );
+
+          expect(
+            provider.configs.single.preferredBackend,
+            PreferredBackend.cpu,
+          );
+          await opened.close();
+        },
+      );
+
+      test('openDecisionModel refuses a damaged installation as activation '
+          'does', () async {
+        DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url)
+            .install();
+        // A manifest its spec cannot be rebuilt from: its file trimmed.
+        final store = SharedPreferencesInstallStateStore();
+        final key = 'inst_${installation.installationId}';
+        final json =
+            jsonDecode((await store.read(key))!) as Map<String, Object?>;
+        json['files'] = <Object?>[];
+        await store.put(key, jsonEncode(json));
+
+        await expectLater(
+          FlutterEdgeAi.openDecisionModel(installation.installationId),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('is damaged, so it is not opened'),
+            ),
+          ),
+        );
+      });
+
       test('openDecisionModel refuses another role\'s id, and a failed build '
           'holds nothing', () async {
         DecisionModelRegistry.instance.registerAll([
@@ -2538,7 +2611,13 @@ void main() {
             .install();
         await expectLater(
           FlutterEdgeAi.openDecisionModel(installation.installationId),
-          throwsA(isA<StateError>()),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'the engine did not load',
+            ),
+          ),
         );
         await FlutterEdgeAi.uninstallDecisionModel(installation.installationId);
 
@@ -4698,7 +4777,8 @@ class _SwappingRepository extends SharedPreferencesModelRepository {
 }
 
 /// A provider of every decision model, recording what it built.
-final class _FakeDecisionProvider extends DecisionModelProvider {
+final class _FakeDecisionProvider extends DecisionModelProvider
+    implements MultiModelEngine {
   _FakeDecisionProvider({this.refusal, this.failBuild = false});
 
   /// createModel throws.
@@ -4710,6 +4790,9 @@ final class _FakeDecisionProvider extends DecisionModelProvider {
 
   /// For each build, how many models built before it were still open.
   final openAtBuild = <int>[];
+
+  /// What each build was given.
+  final configs = <RuntimeConfig>[];
 
   @override
   String get name => 'FakeDecision';
@@ -4734,11 +4817,36 @@ final class _FakeDecisionProvider extends DecisionModelProvider {
     RuntimeConfig config,
   ) async {
     if (failBuild) throw StateError('the engine did not load');
+    configs.add(config);
     final model = _FakeDecisionModel(spec, files, describe(spec));
     openAtBuild.add(built.where((m) => !m.isClosed).length);
     built.add(model);
     return model;
   }
+}
+
+/// A provider whose models cannot be open side by side.
+final class _SingleModelDecisionProvider extends DecisionModelProvider {
+  final _inner = _FakeDecisionProvider();
+
+  List<_FakeDecisionModel> get built => _inner.built;
+
+  @override
+  String get name => 'SingleDecision';
+
+  @override
+  bool canHandle(DecisionModelSpec spec) => true;
+
+  @override
+  DecisionModelDescription describe(DecisionModelSpec spec) =>
+      _inner.describe(spec);
+
+  @override
+  Future<DecisionModel> createModel(
+    DecisionModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) => _inner.createModel(spec, files, config);
 }
 
 final class _FakeDecisionModel extends DecisionModel {

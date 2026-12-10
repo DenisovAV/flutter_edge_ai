@@ -1569,7 +1569,15 @@ class FlutterEdgeAi {
       if (directory == null) {
         // A built-in OS model's installation, by its carrier (design 9.3
         // (d)): it has no file, so neither a record nor a directory names it.
-        if (await registry.v2Storage?.hasFileless(modelId) ?? false) {
+        // Natively also the active one an earlier release made active, which
+        // has no installation (adoption was cut): its identity is cleared.
+        final v2 = registry.v2Storage;
+        final active = manager.activeInferenceModel;
+        if (v2 != null &&
+            (await v2.hasFileless(modelId) ||
+                (active is InferenceModelSpec &&
+                    active.fileType == ModelFileType.builtIn &&
+                    filelessCarrier(active) == modelId))) {
           return _uninstallFileless(modelId, lane);
         }
         throw Exception('Model not found: $modelId');

@@ -1193,6 +1193,27 @@ void main() {
         await expectStorageInvariants();
       });
 
+      test('the active built-in model an earlier release installed (no '
+          'installation) is uninstalled by its carrier too', () async {
+        await useMobile();
+        // What 2.8 left: the active identity, and no installation.
+        await activateInstalledModel(
+          FlutterEdgeAiPlugin.instance.modelManager,
+          InferenceModelSpec(
+            name: 'gemini-nano',
+            modelSource: ModelSource.bundled('gemini-nano'),
+            modelType: ModelType.general,
+            fileType: ModelFileType.builtIn,
+          ),
+        );
+        expect(await fileless(), isEmpty, reason: 'the premise');
+
+        await FlutterEdgeAi.uninstallModel('gemini-nano');
+
+        expect(FlutterEdgeAi.activeModelSpec, isNull);
+        expect(await persistedIdentity(), isNull);
+      });
+
       test('it stays across a restart', () async {
         await useMobile();
         await installBuiltIn('nano');

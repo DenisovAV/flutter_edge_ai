@@ -809,7 +809,7 @@ void main() {
     });
 
     test('an embedder whose catalog\'s provider declines it, with no other '
-        'that claims it, is refused as a catalog install (codex P2)', () async {
+        'that claims it, is refused as a catalog install', () async {
       await ServiceRegistry.initialize(downloadService: downloads);
       await FlutterEdgeAi.initialize(
         embeddingBackends: [
@@ -825,8 +825,8 @@ void main() {
             (e) => e.message,
             'message',
             allOf(
-              contains("test_catalog's catalog"),
-              contains('no registered'),
+              contains("installs only with test_catalog's provider"),
+              contains('is registered but declines this model'),
             ),
           ),
         ),

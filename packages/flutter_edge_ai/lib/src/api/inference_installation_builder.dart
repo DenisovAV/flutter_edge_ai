@@ -569,7 +569,18 @@ class InferenceInstallationBuilder {
       // Natively an installation with no file (design 11), activated or not;
       // ensureModelReadyFromSpec publishes it the same way. Nothing on the
       // web, which has no installations.
-      await ServiceRegistry.instance.v2Storage?.publishFileless(spec);
+      final published =
+          await ServiceRegistry.instance.v2Storage?.publishFileless(spec) ??
+          true;
+      // A later release's installation holds it: with nothing made active
+      // either, nothing was installed (#975 panel F12).
+      if (!published && !activate) {
+        throw ModelStorageException(
+          foreignRecordMessage(spec.name),
+          null,
+          'install',
+        );
+      }
       if (activate) {
         await activateInstalledModel(manager, spec);
       }

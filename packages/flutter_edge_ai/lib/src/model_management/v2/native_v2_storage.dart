@@ -401,7 +401,7 @@ final class NativeV2Storage implements V2Storage {
   /// manifest at its id is kept and nothing is written: there are no bytes
   /// to protect, and it may say more than this release would.
   @override
-  Future<void> publishFileless(ModelSpec spec) => _lane.runOrJoin(() async {
+  Future<bool> publishFileless(ModelSpec spec) => _lane.runOrJoin(() async {
     final draft = InstallationDraft.fileless(spec);
     final carrier = filelessCarrier(spec as InferenceModelSpec);
     final manifests = ManifestStore(_store);
@@ -410,11 +410,11 @@ final class NativeV2Storage implements V2Storage {
     if ((await manifests.readAll()).any(
       (m) => m is ForeignManifest && _carrierInRaw(m.raw) == carrier,
     )) {
-      return;
+      return false;
     }
     switch (await manifests.read(draft.installationId)) {
       case ForeignManifest():
-        return;
+        return false;
       case OwnManifest():
         break;
       case CorruptManifest() || null:
@@ -430,6 +430,7 @@ final class NativeV2Storage implements V2Storage {
         await manifests.delete(manifest.installationId);
       }
     }
+    return true;
   });
 
   /// Refused with [ModelStorageException], before anything goes, when a

@@ -1327,7 +1327,12 @@ void main() {
           final raw = rawOf(spec, schema: 2);
           await storeRaw(spec, raw);
 
-          await installBuiltIn('nano', activate: false);
+          // Nothing installed and nothing made active: refused, as a newer
+          // version's (#975 panel F12).
+          await expectLater(
+            installBuiltIn('nano', activate: false),
+            throwsA(isA<ModelStorageException>()),
+          );
 
           final key = 'inst_${InstallationDraft.fileless(spec).installationId}';
           expect(await SharedPreferencesInstallStateStore().read(key), raw);
@@ -1350,7 +1355,11 @@ void main() {
             rawOf(builtInSpec('nano', type: ModelType.gemmaIt), schema: 2),
           );
 
-          await installBuiltIn('nano', activate: false);
+          // Refused, as a newer version's (#975 panel F12).
+          await expectLater(
+            installBuiltIn('nano', activate: false),
+            throwsA(isA<ModelStorageException>()),
+          );
 
           expect(await fileless(), isEmpty);
         },

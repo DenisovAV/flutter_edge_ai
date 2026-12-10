@@ -123,9 +123,9 @@ abstract interface class V2Storage {
   /// ([InstallationDraft.fileless]: `files: []`), unless it is installed
   /// already; the carrier is the slot, so every other own installation of
   /// the carrier goes after it (new first). A later release's installation
-  /// of the carrier holds the slot: nothing is written. A lane step, joined
-  /// from one.
-  Future<void> publishFileless(ModelSpec spec);
+  /// of the carrier holds the slot: nothing is written, and false is
+  /// returned. A lane step, joined from one.
+  Future<bool> publishFileless(ModelSpec spec);
 
   /// The ids of the own built-in installations of the carrier [name] (an
   /// uninstall removes these and no other); throws [ModelStorageException]

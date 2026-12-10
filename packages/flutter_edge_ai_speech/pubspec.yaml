@@ -1,6 +1,6 @@
 name: flutter_edge_ai_speech
 description: "On-device speech for flutter_edge_ai: STT, TTS and voice activity detection via the LiteRT C API + dart:ffi. Opt-in Stt/TtsBackendProvider."
-version: 0.7.2
+version: 0.7.3
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_speech
 topics: [speech, stt, gemma, litert, on-device]
@@ -40,7 +40,8 @@ dependencies:
   # that carries libLiteRt / libLiteRtLm. 0.20.1+1 carries native-v0.20.1-a,
   # without which Matcha's GPU decoder computes wrong audio with no error
   # (#923) and the int8 speech-to-text files do not compile on the GPU.
-  litertlm_dart: '>=0.20.1+1 <0.20.2'
+  # 0.20.2 (native-v0.20.2) passed the same speech runs on the GPU.
+  litertlm_dart: '>=0.20.1+1 <0.20.3'
   # LiteRtLmNpuTarget, the core NpuTarget the speech catalog names. 1.22.0 is
   # the first release on litertlm_dart 0.20.0; 1.21.x pin 0.19.1, which the
   # line above excludes. (The 1.20.x releases carry a build hook of their own,

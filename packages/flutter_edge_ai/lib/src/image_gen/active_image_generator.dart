@@ -29,7 +29,7 @@ import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 typedef ImageGeneratorCacheKey = ({
   String installationId,
 
-  /// Every file's name, source and role: a companion file installed again
+  /// Every file's name, location and role: a companion file installed again
   /// from elsewhere is another generator, though the installation id of a
   /// model installed by records follows its first file only.
   String files,
@@ -49,9 +49,9 @@ newImageGeneratorCache() => SlotModelCache(
 /// The refusal of a spec no registered provider claims (design 12.3, as
 /// 12.1's for decision models).
 String noImageGeneratorMessage(String name) =>
-    'No image generator provider handles $name here; add one to '
-    'FlutterEdgeAi.initialize(imageGenerators: …), e.g. '
-    'LlamaImageGeneratorProvider from flutter_edge_ai_llama.';
+    'No image generator provider handles $name here; add the engine '
+    "package's ImageGeneratorProvider to "
+    'FlutterEdgeAi.initialize(imageGenerators: …).';
 
 /// The provider that runs [spec], asked before any byte of an install and
 /// at every load: [StateError] when no provider claims it (or its catalog's
@@ -123,7 +123,7 @@ Future<ImageGenerator> obtainActiveImageGenerator(
       installationId: installationId,
       files: [
         for (final f in active.files)
-          '${f.filename}|${f.source.encode()}|${f.role?.name}',
+          '${f.filename}|${paths[f.filename]}|${f.role?.name}',
       ].join('\n'),
       provider: provider.name,
       preferredBackend: preferredBackend,

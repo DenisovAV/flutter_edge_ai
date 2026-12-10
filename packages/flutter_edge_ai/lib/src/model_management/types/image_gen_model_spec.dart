@@ -1,6 +1,6 @@
 part of '../model_specs.dart';
 
-/// One file of an image generation model (design 12.3).
+/// One file of an image generation model.
 final class ImageGenModelFile extends ModelFile {
   /// [filename] defaults to the source's file name. [role] says what the
   /// file is to its model (a checkpoint, a VAE, …), in the provider's terms;
@@ -53,8 +53,11 @@ final class ImageGenModelFile extends ModelFile {
   int get hashCode => Object.hash(_source, _filename, role, expectedSize);
 }
 
-/// An image generation model (design 12.3): its files, which an
-/// `ImageGeneratorProvider` turns into an `ImageGenerator`.
+/// An image generation model: its files, which an `ImageGeneratorProvider`
+/// turns into an `ImageGenerator`. The first file is its main file: an
+/// install whose first file has the active generator's name replaces it
+/// (new first), as an embedder with the same model file does; the others
+/// are companions (a VAE, a text encoder).
 final class ImageGenModelSpec extends ModelSpec {
   /// [files]: at least one, with distinct file names, in the order the
   /// provider gets them.

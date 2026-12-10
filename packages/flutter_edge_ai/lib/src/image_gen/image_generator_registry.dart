@@ -6,7 +6,7 @@ import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:meta/meta.dart' show internal;
 
 /// Holds the image generator providers registered via
-/// `FlutterEdgeAi.initialize` (design 12.3). Same probe-chain selection as
+/// `FlutterEdgeAi.initialize`. Same probe-chain selection as
 /// `SttRegistry`.
 class ImageGeneratorRegistry {
   ImageGeneratorRegistry._();

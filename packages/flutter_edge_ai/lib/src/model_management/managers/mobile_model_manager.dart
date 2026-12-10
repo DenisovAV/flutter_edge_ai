@@ -969,7 +969,13 @@ class MobileModelManager extends ModelFileManager
       }
       for (final f in stored.manifest.files) {
         final path = await _activeFileLocation(f.path, installationId);
-        if (path == null) return;
+        if (path == null) {
+          restoreNotice(
+            '[ModelManager] active image generator restore: ${f.path} of '
+            'installation $installationId is missing — skipping',
+          );
+          return;
+        }
         files.add(
           ImageGenModelFile(
             source: FileSource(path),

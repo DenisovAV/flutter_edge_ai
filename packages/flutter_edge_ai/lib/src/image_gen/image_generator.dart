@@ -17,7 +17,7 @@ import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:meta/meta.dart'
     show experimental, nonVirtual, protected, visibleForTesting;
 
-/// A loaded image generation model (design 12.3), from
+/// A loaded image generation model, from
 /// `FlutterEdgeAi.getActiveImageGenerator`. Its generations run one at a
 /// time, in the order they were asked for.
 @experimental

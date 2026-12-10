@@ -18,7 +18,7 @@ import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 import 'package:meta/meta.dart' show experimental;
 
-/// Installs an image generator (design 12.3, 14.5), from
+/// Installs an image generator, from
 /// `FlutterEdgeAi.installImageGenerator()`. Each `from…` call adds one file
 /// of the model, in the order the provider gets them:
 ///
@@ -289,7 +289,7 @@ final class ImageGenInstallationBuilder {
   }
 }
 
-/// An installed image generator (design 14.5).
+/// An installed image generator.
 @experimental
 final class ImageGenInstallation {
   ImageGenInstallation._({required this.spec});

@@ -1816,14 +1816,18 @@ class FlutterEdgeAi {
   @experimental
   static bool hasActiveImageGenerator() => activeImageGeneratorSpec != null;
 
-  /// The active image generator, loaded here (llama.cpp's stable-diffusion
-  /// loads eagerly; there is no progress and no cancel for the load). Built
-  /// by its provider once and cached: another call with the same
-  /// [preferredBackend] and [defaults] returns the same generator until it
-  /// is closed, replaced or uninstalled, which closes it; a call with
-  /// another one closes it and builds another. [defaults] fill what a
-  /// request leaves null, before the engine's own; a catalog variant
-  /// (`ImageGenVariant.runtimeDefaults`) carries its model's.
+  /// The active image generator, loaded here, eagerly: there is no
+  /// progress and no cancel for the load. Built by its provider once and
+  /// cached: another call with the same [preferredBackend] and [defaults]
+  /// returns the same generator until it is closed, replaced or
+  /// uninstalled, which closes it. A call with another backend or other
+  /// [defaults] closes it (its running generation cancelled, the waiting
+  /// ones failed) and loads the model again, which for a large checkpoint
+  /// takes as long as the first load. [defaults] fill what a request leaves
+  /// null, before the engine's own.
+  ///
+  /// On Android and iOS a generation runs in the app's process: when the OS
+  /// suspends a backgrounded app, the generation stops with it.
   ///
   /// Throws [StateError] with no active model, when no registered provider
   /// handles it (`initialize(imageGenerators: …)`), when the provider of the

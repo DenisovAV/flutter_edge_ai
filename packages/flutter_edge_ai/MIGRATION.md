@@ -51,6 +51,54 @@ lease.release();
   without an id (`uninstallDecisionModel()`, `uninstallEmbedder()`, …)
   is refused before it closes anything. Close the model first.
 
+## flutter_edge_ai (next minor): image generation
+
+An image generator (files an engine package's `ImageGeneratorProvider`
+runs, such as a Stable Diffusion GGUF and its TAESD) is a role of its own,
+installed and loaded as the other roles are:
+
+```dart
+await FlutterEdgeAi.initialize(imageGenerators: [/* the package's provider */]);
+await FlutterEdgeAi.installImageGenerator()
+    .fromNetwork(checkpointUrl, role: const ModelFileRole('checkpoint'))
+    .fromNetwork(taesdUrl)
+    .install();
+final generator = await FlutterEdgeAi.getActiveImageGenerator(
+  defaults: const ImageGenConfig(steps: 1, guidanceScale: 1),
+);
+final task = generator.generate(TextToImageRequest(prompt: 'a red fox'));
+task.progress.listen((p) => print('${p.phase.name} ${p.step}/${p.steps}'));
+final [image] = await task.result;
+final png = image.toPng();
+```
+
+- **`ModelManagementType` gains `imageGen`.** An exhaustive `switch` over it
+  needs an arm or a `default:`.
+- **Each `from…` call adds one file.** A `role` names what it is in the
+  provider's terms; leave it null and the provider detects it. The same
+  files in other roles are another installation. `expectedSize` is checked
+  as for every role.
+- **The install is refused before any byte** without a registered provider
+  that claims the model (`StateError`): on the web too, where none runs yet.
+- **`getActiveImageGenerator` loads the model**, with no progress and no
+  cancel. Another `preferredBackend` or other `defaults` close the cached
+  generator and build another.
+- **Generations run one at a time, in order.** A second `generate` waits;
+  `cancel()` takes a waiting one out of the queue or stops the running one.
+  `progress` is single-subscription, and cancelling its subscription does not
+  stop the generation. `warmUp()` compiles what a first generation would.
+- **A request's null fields** are the generator's `ImageGenConfig`, then the
+  engine's own. `count` images use `seed`, `seed + 1`, …;
+  `GeneratedImage.seed` reports the seed used.
+- **Errors:** `ImageGenCancelledException`, `ImageGenMemoryException`
+  (`requiredBytes`, `availableBytes`, null when the engine does not say),
+  `ImageGenUnsupportedException` (a request kind, backend or runtime it does
+  not run); an invalid request is an `ArgumentError`.
+- **Pixels are equal for one seed on one device** with the same backend and
+  runtime build; across backends they may differ.
+- **A third-party `ModelFileManager`** keeps compiling and has no imageGen
+  role: `clearActiveImageGenIdentity` throws `UnsupportedError` there.
+
 ## flutter_edge_ai (next minor): decision models
 
 A decision model (a file an engine package's `DecisionModelProvider` runs,

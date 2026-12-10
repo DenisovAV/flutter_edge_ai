@@ -8,6 +8,8 @@ import 'package:flutter_edge_ai/src/api/installations.dart'
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
+import 'package:flutter_edge_ai/src/image_gen/image_generation.dart'
+    show ImageGenConfig;
 import 'package:flutter_edge_ai/src/image_gen/image_generator.dart';
 import 'package:flutter_edge_ai/src/image_gen/image_generator_provider.dart';
 import 'package:flutter_edge_ai/src/image_gen/image_generator_registry.dart';
@@ -28,6 +30,7 @@ typedef ImageGeneratorCacheKey = ({
   String installationId,
   String provider,
   PreferredBackend? preferredBackend,
+  ImageGenConfig defaults,
 });
 
 /// A shell's image generator cache.
@@ -67,6 +70,7 @@ Future<ImageGenerator> obtainActiveImageGenerator(
   SlotModelCache<ImageGenerator, ImageGeneratorCacheKey> cache,
   ModelFileManager manager, {
   required PreferredBackend? preferredBackend,
+  required ImageGenConfig defaults,
   required Future<Uint8List> Function(String path) read,
 }) => cache.obtain(() async {
   // Again after every wait: the active model may have changed.
@@ -106,17 +110,22 @@ Future<ImageGenerator> obtainActiveImageGenerator(
       installationId: installationId,
       provider: provider.name,
       preferredBackend: preferredBackend,
+      defaults: defaults,
     ),
     files: paths.keys.toSet(),
     label: active.name,
-    build: () => provider.createModel(
-      active,
-      files,
-      RuntimeConfig(
-        maxTokens: 0,
-        modelPath: paths[active.files.first.filename]!,
-        preferredBackend: preferredBackend,
-      ),
-    ),
+    build: () async {
+      final generator = await provider.createModel(
+        active,
+        files,
+        RuntimeConfig(
+          maxTokens: 0,
+          modelPath: paths[active.files.first.filename]!,
+          preferredBackend: preferredBackend,
+        ),
+      );
+      setImageGeneratorDefaults(generator, defaults);
+      return generator;
+    },
   );
 });

@@ -3214,6 +3214,29 @@ void main() {
       },
     );
 
+    test('other defaults close the cached generator and build another '
+        '(Sasha, 2026-12-10, point 7)', () async {
+      final provider = _FakeImageGeneratorProvider();
+      ImageGeneratorRegistry.instance.registerAll([provider]);
+      await sdTurbo().install();
+      final one = await FlutterEdgeAi.getActiveImageGenerator(
+        defaults: const ImageGenConfig(steps: 1),
+      );
+      expect(
+        await FlutterEdgeAi.getActiveImageGenerator(
+          defaults: const ImageGenConfig(steps: 1),
+        ),
+        same(one),
+      );
+
+      final four = await FlutterEdgeAi.getActiveImageGenerator(
+        defaults: const ImageGenConfig(steps: 4),
+      );
+
+      expect(one.isClosed, isTrue);
+      expect(four, isNot(same(one)));
+    });
+
     test('a second installation is made active by its id, replacing the '
         'cached generator', () async {
       ImageGeneratorRegistry.instance.registerAll([
@@ -5169,6 +5192,10 @@ final class _FakeImageGenerator extends ImageGenerator {
       l();
     }
   }
+
+  @override
+  ImageGenerationTask runGeneration(ImageRequest request) =>
+      throw UnimplementedError();
 }
 
 final class _FakeDecisionProvider extends DecisionModelProvider

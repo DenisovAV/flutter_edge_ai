@@ -5,6 +5,8 @@ import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show DecisionModel;
 import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
     show ImageGenerator;
+import 'package:flutter_edge_ai/src/image_gen/image_generation.dart'
+    show ImageGenConfig;
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/tool.dart';
 import 'package:flutter_edge_ai/src/chat.dart';
@@ -282,6 +284,7 @@ abstract class FlutterEdgeAiPlugin extends PlatformInterface {
   /// implement it; this default throws [UnsupportedError].
   Future<ImageGenerator> createImageGenerator({
     PreferredBackend? preferredBackend,
+    ImageGenConfig defaults = const ImageGenConfig(),
   }) async => throw UnsupportedError(
     '$runtimeType has no imageGen role: it needs core\'s shells.',
   );

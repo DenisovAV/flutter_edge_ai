@@ -43,6 +43,8 @@ import 'package:flutter_edge_ai/src/api/custom_installation_builder.dart';
 import 'package:flutter_edge_ai/src/api/image_gen_installation_builder.dart';
 import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
     show ImageGenerator;
+import 'package:flutter_edge_ai/src/image_gen/image_generation.dart'
+    show ImageGenConfig;
 import 'package:meta/meta.dart' show experimental;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show DecisionModel;
@@ -1812,11 +1814,14 @@ class FlutterEdgeAi {
   @experimental
   static bool hasActiveImageGenerator() => activeImageGeneratorSpec != null;
 
-  /// The active image generator. Built by its provider once and cached:
-  /// another call with the same [preferredBackend] returns the same
-  /// generator until it is closed, replaced or uninstalled, which closes
-  /// it; a call with another [preferredBackend] closes it and builds
-  /// another.
+  /// The active image generator, loaded here (llama.cpp's stable-diffusion
+  /// loads eagerly; there is no progress and no cancel for the load). Built
+  /// by its provider once and cached: another call with the same
+  /// [preferredBackend] and [defaults] returns the same generator until it
+  /// is closed, replaced or uninstalled, which closes it; a call with
+  /// another one closes it and builds another. [defaults] fill what a
+  /// request leaves null, before the engine's own; a catalog variant
+  /// (`ImageGenVariant.runtimeDefaults`) carries its model's.
   ///
   /// Throws [StateError] with no active model, when no registered provider
   /// handles it (`initialize(imageGenerators: …)`), when the provider of the
@@ -1824,8 +1829,10 @@ class FlutterEdgeAi {
   @experimental
   static Future<ImageGenerator> getActiveImageGenerator({
     PreferredBackend? preferredBackend,
+    ImageGenConfig defaults = const ImageGenConfig(),
   }) => FlutterEdgeAiPlugin.instance.createImageGenerator(
     preferredBackend: preferredBackend,
+    defaults: defaults,
   );
 
   /// Clears the active image generation identity (in-memory spec +

@@ -83,15 +83,26 @@ FunctionCallParser class
 FunctionCallResponse class
 Gemma3Specs class
 GeneralVisionSpecs class
+GeneratedImage class final experimental
 HuggingFaceResolver class abstract
 ImageErrorHandler class
+ImageGenCancelledException class final experimental
+ImageGenConfig class final experimental
+ImageGenException class experimental
 ImageGenInstallation class final experimental
 ImageGenInstallationBuilder class final experimental
+ImageGenMemoryException class final experimental
 ImageGenModelFile class final
 ImageGenModelSpec class final
+ImageGenUnsupportedException class final experimental
+ImageGenerationPhase enum experimental
+ImageGenerationProgress class final experimental
+ImageGenerationTask class final experimental
 ImageGenerator class abstract base experimental
+ImagePixelFormat enum experimental
 ImageProcessingException class
 ImageProcessor class
+ImageRequest class abstract base experimental
 ImageTokenizationException class
 ImageTokenizer class
 IncompleteStructuredOutputException class final
@@ -185,6 +196,7 @@ SttModelType enum
 SttVariant class abstract base
 TaskType enum
 TextResponse class
+TextToImageRequest class final experimental
 ThinkingResponse class
 Tool class
 ToolChoice enum

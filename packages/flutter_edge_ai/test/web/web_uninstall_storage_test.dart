@@ -2367,4 +2367,8 @@ final class _WebImageGenerator extends ImageGenerator {
       l();
     }
   }
+
+  @override
+  ImageGenerationTask runGeneration(ImageRequest request) =>
+      throw UnimplementedError();
 }

@@ -5,6 +5,8 @@ import 'package:flutter_edge_ai/src/model_management/lease_of_spec.dart';
 import 'package:flutter_edge_ai/src/image_gen/active_image_generator.dart';
 import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
     show ImageGenerator;
+import 'package:flutter_edge_ai/src/image_gen/image_generation.dart'
+    show ImageGenConfig;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show DecisionModel;
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
@@ -469,10 +471,12 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
   @override
   Future<ImageGenerator> createImageGenerator({
     PreferredBackend? preferredBackend,
+    ImageGenConfig defaults = const ImageGenConfig(),
   }) => obtainActiveImageGenerator(
     _imageGeneratorCache,
     modelManager,
     preferredBackend: preferredBackend,
+    defaults: defaults,
     read: (path) => File(path).readAsBytes(),
   );
 

@@ -27,6 +27,8 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
+    show ModelLeases;
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -2406,6 +2408,185 @@ void main() {
       });
     });
   }
+
+  group('the custom role and leases (PR 9, design 12.2, 14.4, 6.5)', () {
+    const modelUrl = 'https://example.com/pr9/yolo.tflite';
+    const labelsUrl = 'https://example.com/pr9/labels.txt';
+    final fixtureSha = sha256.convert(_fixtureBytes).toString();
+
+    setUp(() {
+      FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+      addTearDown(ModelLeases.reset);
+    });
+
+    Future<CustomInstallation> installYolo({String? sha}) =>
+        FlutterEdgeAi.installCustomModel(name: 'yolo')
+            .fromNetwork(
+              modelUrl,
+              sha256: sha,
+              expectedSize: _fixtureBytes.length,
+            )
+            .fromNetwork(labelsUrl)
+            .install();
+
+    test('an install of two files is found by its name, its files by '
+        'theirs', () async {
+      final installation = await installYolo(sha: fixtureSha);
+
+      expect(installation.modelId, 'yolo');
+      expect(installation.paths.keys, ['yolo.tflite', 'labels.txt']);
+      expect(installation.path, installation.paths['yolo.tflite']);
+      for (final path in installation.paths.values) {
+        expect(File(path).readAsBytesSync(), _fixtureBytes);
+      }
+      final found = await FlutterEdgeAi.customInstallation('yolo');
+      expect(found.installationId, installation.installationId);
+      expect(found.paths, installation.paths);
+      final [listed] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.custom,
+      );
+      expect(listed.installationId, installation.installationId);
+      expect(listed.displayName, 'yolo');
+    });
+
+    test('another hash is refused and nothing is installed', () async {
+      await expectLater(
+        installYolo(sha: 'ab' * 32),
+        throwsA(isA<ModelValidationException>()),
+      );
+      await expectLater(
+        FlutterEdgeAi.customInstallation('yolo'),
+        throwsStateError,
+      );
+    });
+
+    test('a name is a portable file name without "__"; an unknown one is '
+        'not found', () async {
+      for (final name in ['', 'a/b', 'a__b']) {
+        expect(
+          () => FlutterEdgeAi.installCustomModel(name: name),
+          throwsArgumentError,
+          reason: name,
+        );
+      }
+      await expectLater(
+        FlutterEdgeAi.customInstallation('nothing'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('Model not found'),
+          ),
+        ),
+      );
+    });
+
+    test('a lease refuses the uninstall and a new install of the name until '
+        'it is released', () async {
+      final installation = await installYolo();
+      final lease = await installation.acquire(holder: 'detector');
+      expect(lease.path('yolo.tflite'), installation.path);
+      expect(await lease.readBytes('labels.txt'), _fixtureBytes);
+
+      for (final refused in [
+        () => FlutterEdgeAi.uninstallCustomModel('yolo'),
+        () => FlutterEdgeAi.installCustomModel(
+          name: 'yolo',
+        ).fromNetwork('https://example.com/pr9/v2/yolo.tflite').install(),
+        () => FlutterEdgeAi.uninstallModel('yolo__labels.txt'),
+      ]) {
+        await expectLater(
+          refused(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('detector'),
+            ),
+          ),
+        );
+      }
+      expect(File(installation.path).existsSync(), isTrue);
+
+      lease.release();
+      expect(() => lease.path('yolo.tflite'), throwsStateError);
+      await FlutterEdgeAi.uninstallCustomModel('yolo');
+      expect(File(installation.path).existsSync(), isFalse);
+      await expectLater(
+        FlutterEdgeAi.customInstallation('yolo'),
+        throwsStateError,
+      );
+    });
+
+    test(
+      'a second install of the name replaces the first, new first',
+      () async {
+        final first = await installYolo();
+        final second = await FlutterEdgeAi.installCustomModel(
+          name: 'yolo',
+        ).fromNetwork('https://example.com/pr9/v2/yolo.tflite').install();
+
+        expect(second.installationId, isNot(first.installationId));
+        expect(File(first.path).existsSync(), isFalse);
+        final found = await FlutterEdgeAi.customInstallation('yolo');
+        expect(found.paths.keys, ['yolo.tflite']);
+        expect(found.installationId, second.installationId);
+      },
+    );
+
+    test('fromFile reads the app\'s files in place by their records, named '
+        'after the model, and its uninstall keeps them', () async {
+      File pick(String name) => File('${documents.path}/picked/$name')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_fixtureBytes);
+      final model = pick('det.tflite');
+      final labels = pick('labels.txt');
+
+      final installation = await FlutterEdgeAi.installCustomModel(
+        name: 'det',
+      ).fromFile(model.path).fromFile(labels.path).install();
+
+      expect(installation.paths, {
+        'det.tflite': model.path,
+        'labels.txt': labels.path,
+      });
+      expect(
+        await ServiceRegistry.instance.modelRepository.loadModel(
+          'det__labels.txt',
+        ),
+        isA<repo.ModelInfo>().having(
+          (r) => r.type,
+          'type',
+          repo.ModelType.custom,
+        ),
+      );
+      final lease = await installation.acquire();
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('det__labels.txt'),
+        throwsStateError,
+      );
+      lease.release();
+
+      // A later version installed by download takes the name, and the
+      // earlier version's records go.
+      await FlutterEdgeAi.installCustomModel(
+        name: 'det',
+      ).fromNetwork('https://example.com/pr9/det.tflite').install();
+      expect(
+        await ServiceRegistry.instance.modelRepository.loadModel(
+          'det__labels.txt',
+        ),
+        isNull,
+      );
+      expect(labels.existsSync(), isTrue);
+      await FlutterEdgeAi.uninstallCustomModel('det');
+      expect(model.existsSync(), isTrue);
+      await expectLater(
+        FlutterEdgeAi.customInstallation('det'),
+        throwsStateError,
+      );
+    });
+  });
 
   group('installations by id (PR 6)', () {
     /// Installs a second model of [role] from another source, under other

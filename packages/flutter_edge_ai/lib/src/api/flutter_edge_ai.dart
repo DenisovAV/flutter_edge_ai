@@ -10,6 +10,8 @@ import 'package:path/path.dart' as path;
 import 'package:flutter_edge_ai/src/decision_model/decision_model_provider.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
+    show ModelLeases;
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/lifecycle/zone_safe_tail.dart';
@@ -32,6 +34,7 @@ import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart'
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
     show decisionRemovalOf, sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/api/decision_installation_builder.dart';
+import 'package:flutter_edge_ai/src/api/custom_installation_builder.dart';
 import 'package:meta/meta.dart' show experimental;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show DecisionModel;
@@ -1689,6 +1692,29 @@ class FlutterEdgeAi {
     return removal({for (final file in spec.files) file.filename}, remove);
   }
 
+  // === Custom models (design 12.2, 14.4) ===
+
+  /// Start building the custom model [name]: files core downloads, checks
+  /// and keeps for the app, which no engine of core reads. [name] keys it: a
+  /// portable file name without `__` ([ArgumentError] otherwise).
+  @experimental
+  static CustomInstallationBuilder installCustomModel({required String name}) =>
+      CustomInstallationBuilder(name);
+
+  /// The installed custom model [name]; [StateError] ("Model not found")
+  /// when there is none.
+  @experimental
+  static Future<CustomInstallation> customInstallation(String name) =>
+      customInstallationNamed(name);
+
+  /// Uninstalls the custom model [name]: its files and records. A file the
+  /// app installed with `fromFile` stays where it is. Throws [StateError]
+  /// while a lease holds it ([CustomInstallation.acquire]), and "Model not
+  /// found" for a name not installed.
+  @experimental
+  static Future<void> uninstallCustomModel(String name) =>
+      uninstallCustomModelNamed(name);
+
   /// Uninstall a model
   ///
   /// Removes the model's metadata and core's copy of its file. A file the app
@@ -1937,6 +1963,7 @@ class FlutterEdgeAi {
     // Before anything is closed or deleted: another role's active model
     // would be left reading a file that is gone.
     refuseRemovingActive(names, activeModelsOf(manager));
+    ModelLeases.refuse(records: names, what: 'Uninstalling $modelId');
     _refuseInferenceSharingCopy(names, modelId, manager);
     // Whether the file goes. On the web its bytes stay while another
     // installed record stores them under the same cache key: then only this
@@ -2713,6 +2740,8 @@ class FlutterEdgeAi {
     ModelManagementType.stt => manager.clearActiveSttIdentity(),
     ModelManagementType.tts => manager.clearActiveTtsIdentity(),
     ModelManagementType.decision => clearActiveDecisionIdentityOf(manager),
+    // A custom model has no slot.
+    ModelManagementType.custom => Future<void>.value(),
   };
 
   /// Runs [remove], the deleting step of `uninstallEmbedder`, `uninstallStt`

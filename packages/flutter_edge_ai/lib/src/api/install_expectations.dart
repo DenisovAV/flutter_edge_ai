@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
+    show ModelLeases;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -109,6 +111,14 @@ void refuseReplacingActive(
   Map<String, FileExpectation> expected,
   List<ModelSpec> active,
 ) {
+  // A file a lease holds is not written over (design 6.2), on the web too.
+  ModelLeases.refuse(
+    records: [
+      for (final step in steps)
+        if (step.installs) step.file.filename,
+    ],
+    what: 'Installing over a leased file',
+  );
   if (kIsWeb) return;
   for (final step in steps) {
     if (!step.installs || (expected[step.file.filename]?.isEmpty ?? true)) {
@@ -135,6 +145,7 @@ ModelSpec? activeOfRoleType(
   ModelManagementType.stt => manager.activeSttModel,
   ModelManagementType.tts => manager.activeTtsModel,
   ModelManagementType.decision => activeDecisionModelOf(manager),
+  ModelManagementType.custom => null,
 };
 
 /// [plan] of [spec]'s files on the 2.8 path, unless it would change a file
@@ -257,6 +268,7 @@ String _kindOf(ModelSpec model) => switch (model.type) {
   ModelManagementType.stt => 'speech-to-text',
   ModelManagementType.tts => 'text-to-speech',
   ModelManagementType.decision => 'decision',
+  ModelManagementType.custom => 'custom',
 };
 
 /// The call that uninstalls the active [model] reading [filename]: for an
@@ -271,6 +283,7 @@ String _uninstallCall(String filename, ModelSpec model) => switch (model.type) {
   ModelManagementType.stt => 'FlutterEdgeAi.uninstallStt()',
   ModelManagementType.tts => 'FlutterEdgeAi.uninstallTts()',
   ModelManagementType.decision => 'FlutterEdgeAi.uninstallDecisionModel()',
+  ModelManagementType.custom => 'FlutterEdgeAi.uninstallCustomModel(name)',
 };
 
 String _dartQuoted(String text) =>

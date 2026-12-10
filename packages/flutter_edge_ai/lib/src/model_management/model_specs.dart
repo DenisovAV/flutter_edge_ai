@@ -24,6 +24,7 @@ part 'types/embedding_model_spec.dart';
 part 'types/stt_model_spec.dart';
 part 'types/tts_model_spec.dart';
 part 'types/decision_model_spec.dart';
+part 'types/custom_model_spec.dart';
 part 'types/storage_info.dart';
 part 'exceptions/model_exceptions.dart';
 

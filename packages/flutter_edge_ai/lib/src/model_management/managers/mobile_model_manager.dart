@@ -1800,6 +1800,7 @@ class MobileModelManager extends ModelFileManager
     ModelManagementType.stt => repo.ModelType.stt,
     ModelManagementType.tts => repo.ModelType.tts,
     ModelManagementType.decision => repo.ModelType.decision,
+    ModelManagementType.custom => repo.ModelType.custom,
   };
 
   /// Gets all installed models for a specific type

@@ -1,7 +1,7 @@
 part of '../model_specs.dart';
 
 /// Base enumeration for different model management types
-enum ModelManagementType { inference, embedding, stt, tts, decision }
+enum ModelManagementType { inference, embedding, stt, tts, decision, custom }
 
 // ModelReplacePolicy is defined in model_specs.dart (this part's library).
 

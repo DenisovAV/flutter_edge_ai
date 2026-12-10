@@ -78,6 +78,89 @@ void main() {
       return installation.spec;
     }
 
+    test('$label: an opened model holds its files: their uninstall is '
+        'refused until it closes (B13, PR 9)', () async {
+      final engine = _MultiEngine();
+      final spec = await useShell(engine);
+      final opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('model.bin'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('FlutterEdgeAi.openModel'),
+          ),
+        ),
+      );
+      expect((opened as _FakeInferenceModel).isClosed, isFalse);
+      expect(File(engine.configs.single.modelPath).existsSync(), isTrue);
+
+      await opened.close();
+      await FlutterEdgeAi.uninstallModel('model.bin');
+      expect(File(engine.configs.single.modelPath).existsSync(), isFalse);
+    });
+
+    test('$label: an opened model\'s installation is not uninstalled by '
+        'its id, nor deleted when another install replaces it', () async {
+      final engine = _MultiEngine();
+      final spec = await useShell(engine);
+      final opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+      final [listed] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.inference,
+      );
+
+      await expectLater(
+        FlutterEdgeAi.uninstallModel(listed.installationId),
+        throwsStateError,
+      );
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+      ).fromNetwork('https://example.com/other/model.bin').install();
+      expect(File(engine.configs.single.modelPath).existsSync(), isTrue);
+
+      await opened.close();
+    });
+
+    test('$label: an opened fromFile model\'s record is not written over '
+        'by another install of its name', () async {
+      final engine = _MultiEngine();
+      await useShell(engine);
+      File pick(String dir) => File('${fakeDocuments.path}/$dir/picked.bin')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_fakeBundleBytes);
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+      ).fromFile(pick('a').path).install();
+      final opened = await FlutterEdgeAi.openModel(
+        installation.spec,
+        maxTokens: 1024,
+      );
+
+      await expectLater(
+        FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromFile(pick('b').path).install(),
+        throwsStateError,
+      );
+
+      await opened.close();
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+      ).fromFile(pick('b').path).install();
+    });
+
+    test('$label: an openModel that fails to build holds nothing', () async {
+      final engine = _MultiEngine()..failNext = true;
+      final spec = await useShell(engine);
+      await expectLater(
+        FlutterEdgeAi.openModel(spec, maxTokens: 1024),
+        throwsA(anything),
+      );
+      await FlutterEdgeAi.uninstallModel('model.bin');
+    });
+
     test('$label: openModel of a catalog install runs on its catalog\'s '
         'engine though another claims it first', () async {
       final other = _CatalogMultiEngine('other_catalog');
@@ -351,6 +434,9 @@ class _MultiEngine implements InferenceEngineProvider, MultiModelEngine {
   final configs = <RuntimeConfig>[];
   final built = <_FakeInferenceModel>[];
 
+  /// The next build throws.
+  var failNext = false;
+
   @override
   String get name => 'Multi';
 
@@ -366,6 +452,10 @@ class _MultiEngine implements InferenceEngineProvider, MultiModelEngine {
     RuntimeConfig config,
   ) async {
     configs.add(config);
+    if (failNext) {
+      failNext = false;
+      throw StateError('build failed');
+    }
     final model = _FakeInferenceModel(config);
     built.add(model);
     return model;

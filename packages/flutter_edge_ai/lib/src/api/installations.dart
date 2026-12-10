@@ -402,6 +402,7 @@ bool _readsActive(
     ModelManagementType.stt => manager.activeSttModel,
     ModelManagementType.tts => manager.activeTtsModel,
     ModelManagementType.decision => activeDecisionModelOf(manager),
+    ModelManagementType.custom => null,
   };
   return active != null &&
       !readsNoFile(active) &&
@@ -468,4 +469,32 @@ Future<bool> _isActive(
       _ => false,
     },
   );
+}
+
+/// The installed custom model [name] (design 12.2), or null: its
+/// installation's manifest, else the install records of its files, named
+/// `<name>__<file>` (`fromFile`, `fromBundled`, the web), as a TTS voice's
+/// files are found by their type's prefix.
+Future<CustomModelSpec?> installedCustomSpec(String name) async {
+  checkCustomModelName(name);
+  final found = await _installations(FlutterEdgeAiPlugin.instance.modelManager);
+  for (final f in found) {
+    if (f.role == ModelManagementType.custom &&
+        f.manifest?.identity?['name'] == name) {
+      return specOfManifest(f.manifest!) as CustomModelSpec;
+    }
+  }
+  final prefix = '${name}__';
+  final files = [
+    for (final f in found)
+      if (f.role == ModelManagementType.custom &&
+          f.record != null &&
+          f.record!.id.startsWith(prefix))
+        CustomModelFile(
+          source: f.record!.source,
+          modelName: name,
+          name: f.record!.id.substring(prefix.length),
+        ),
+  ];
+  return files.isEmpty ? null : CustomModelSpec(name: name, files: files);
 }

@@ -20,6 +20,10 @@ CloseNotifier mixin
 ContextLimitException class final
 CorruptionAction enum
 CorruptionDetectionResult class
+CustomInstallation class final experimental
+CustomInstallationBuilder class final experimental
+CustomModelFile class final
+CustomModelSpec class final
 Decider class abstract base experimental
 DeciderAnswer class final experimental
 DeciderCancelledException class final experimental
@@ -135,6 +139,7 @@ ModelFile class abstract
 ModelFileManager class abstract
 ModelFileRole class final
 ModelFileType enum
+ModelLease class final experimental
 ModelManagementType enum
 ModelReplacePolicy enum
 ModelResponse class sealed

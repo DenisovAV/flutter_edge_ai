@@ -23,6 +23,9 @@ lease.release();
 - **A name** is a portable file name without `__`; each file is installed as
   `<name>__<file>`. A second install of a name replaces the first once it is
   installed.
+- **`expectedSize`** is checked on `fromNetwork` and `fromHuggingFace`, as
+  for every role; `fromFile`, `fromBundled` and `fromAsset` take none: core
+  never checks or deletes the app's own file.
 - **`CustomInstallation.path` / `paths`** are valid while the model is
   installed, but do not hold it: an uninstall is not refused by them. They
   throw `UnsupportedError` on the web, where a lease serves the bytes

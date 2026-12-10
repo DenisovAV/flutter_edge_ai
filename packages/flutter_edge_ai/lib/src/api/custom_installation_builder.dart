@@ -95,30 +95,24 @@ final class CustomInstallationBuilder {
     return this;
   }
 
-  /// Adds the Flutter asset at [path], as [fromNetwork].
-  CustomInstallationBuilder fromAsset(
-    String path, {
-    String? filename,
-    int? expectedSize,
-  }) => _add(
-    ModelSource.asset(path),
-    filename: filename,
-    expectedSize: expectedSize,
-  );
+  /// Adds the Flutter asset at [path], under [filename] when given. No size
+  /// is checked, as for every role's asset.
+  CustomInstallationBuilder fromAsset(String path, {String? filename}) =>
+      _add(ModelSource.asset(path), filename: filename, expectedSize: null);
 
-  /// Adds the native bundled resource [resourceName], as [fromNetwork].
-  CustomInstallationBuilder fromBundled(
-    String resourceName, {
-    int? expectedSize,
-  }) => _add(
+  /// Adds the bundled resource [resourceName] (Android, iOS and the web, as
+  /// every role's bundled install): the app's own file, never checked or
+  /// deleted by core.
+  CustomInstallationBuilder fromBundled(String resourceName) => _add(
     ModelSource.bundled(resourceName),
     filename: null,
-    expectedSize: expectedSize,
+    expectedSize: null,
   );
 
-  /// Adds the file the app has at [path], read in place, as [fromNetwork].
-  CustomInstallationBuilder fromFile(String path, {int? expectedSize}) =>
-      _add(ModelSource.file(path), filename: null, expectedSize: expectedSize);
+  /// Adds the file the app has at [path], read in place: the app's own file,
+  /// never checked or deleted by core.
+  CustomInstallationBuilder fromFile(String path) =>
+      _add(ModelSource.file(path), filename: null, expectedSize: null);
 
   CustomInstallationBuilder _add(
     ModelSource source, {

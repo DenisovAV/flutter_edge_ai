@@ -541,9 +541,9 @@
         "refused_by": "flutter_edge_ai_litertlm 1.23.1"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "macos_arm64": {
@@ -934,9 +934,9 @@
         "refused_by": "flutter_edge_ai_litertlm 1.23.1"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "macos_arm64": {
@@ -4742,14 +4742,14 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "macos_arm64": {
@@ -5725,9 +5725,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "macos_arm64": {
@@ -5823,9 +5823,9 @@
         "note": "iPhone 17 Pro (iPhone18,1), iOS 26.5.2 (23F84), USB, 2026-12-01, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "macos_arm64": {

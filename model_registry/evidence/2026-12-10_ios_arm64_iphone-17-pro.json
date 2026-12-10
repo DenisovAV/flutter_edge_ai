@@ -1,0 +1,49 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-10",
+  "host": "ios_arm64",
+  "device": "iPhone 17 Pro",
+  "commit": "9f7867d6f12c3da0db197cc3e547341a62d797be",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.1",
+    "flutter_edge_ai_speech": "0.7.2",
+    "litertlm_dart": "0.20.2"
+  },
+  "native": "90a42ad65687e2dfae26865f371848ea5eb1c89675e2d78c598323dddccd1f6b",
+  "log_sha256": "a79796f5a79b80c8c572f716cdc81932ce512050d1807947b868a91424380f3a",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "vision"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "matcha-tts/bundle": {
+      "cpu": [
+        "synthesizes the golden pcm within 8 lsb"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

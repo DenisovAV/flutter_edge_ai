@@ -499,15 +499,16 @@ final class V2Install {
       if (!intact) toWrite.add(file);
     }
     if (toWrite.isEmpty) return _Plan(previous, toWrite);
-    // An installation a lease holds is not written again under it (design
-    // 6.2; codex on PR 9): asked in this lane step, as a lease is taken in
-    // one.
-    if (previous != null) {
-      ModelLeases.refuse(
-        installationId: draft.installationId,
-        what: 'Installing ${draft.displayName} again',
-      );
-    }
+    // An installation a lease holds is not written again under it, and
+    // files a lease holds by their names (a 2.8 install's, or another
+    // installation's of these names, which this one would replace) are not
+    // taken over or replaced (design 6.2): asked in this lane step, as a
+    // lease is taken in one.
+    ModelLeases.refuse(
+      installationId: previous != null ? draft.installationId : null,
+      records: [for (final f in draft.files) f.path],
+      what: 'Installing ${draft.displayName}',
+    );
 
     // Core's 2.8 copy of a file from the same source (at its recorded size,
     // and the expected one) is taken over: moved into the installation at
@@ -628,13 +629,14 @@ final class V2Install {
     required List<String> renamed,
   }) async {
     // A lease taken while the files transferred, outside the lane: nothing
-    // is replaced under it (codex on PR 9).
-    if (plan.previous != null && plan.toWrite.isNotEmpty) {
-      ModelLeases.refuse(
-        installationId: draft.installationId,
-        what: 'Installing ${draft.displayName} again',
-      );
-    }
+    // is replaced under it.
+    ModelLeases.refuse(
+      installationId: plan.previous != null && plan.toWrite.isNotEmpty
+          ? draft.installationId
+          : null,
+      records: [for (final f in draft.files) f.path],
+      what: 'Installing ${draft.displayName}',
+    );
     final sizes = <String, int>{};
     for (final file in draft.files) {
       if (plan.toWrite.contains(file)) continue;

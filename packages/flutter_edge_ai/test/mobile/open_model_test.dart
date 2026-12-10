@@ -23,6 +23,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 
 import '../catalog/catalog_fixtures.dart';
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart';
 
 final _fakeBundleBytes = Uint8List(1024 * 1024 + 16);
 
@@ -45,6 +46,7 @@ void main() {
   });
 
   tearDown(() async {
+    ModelLeases.reset();
     // The shells are singletons whose cache outlives a test; closing the
     // cached model clears it (see concurrent_get_active_model_test.dart).
     await FlutterEdgeAiPlugin.instance.initializedModel?.close();
@@ -103,7 +105,7 @@ void main() {
     });
 
     test('$label: an opened model\'s installation is not uninstalled by '
-        'its id, nor deleted when another install replaces it', () async {
+        'its id, nor replaced by another install of its name', () async {
       final engine = _MultiEngine();
       final spec = await useShell(engine);
       final opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
@@ -123,9 +125,13 @@ void main() {
         FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
         activeBefore,
       );
-      await FlutterEdgeAi.installModel(
-        modelType: ModelType.gemmaIt,
-      ).fromNetwork('https://example.com/other/model.bin').install();
+      // Another install of its name would replace it: refused while held.
+      await expectLater(
+        FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromNetwork('https://example.com/other/model.bin').install(),
+        throwsStateError,
+      );
       expect(File(engine.configs.single.modelPath).existsSync(), isTrue);
 
       await opened.close();

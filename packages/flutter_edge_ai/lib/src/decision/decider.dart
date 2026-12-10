@@ -110,6 +110,21 @@ abstract base class Decider {
         'capabilities say ${capabilities.questionType.name}.',
       );
     }
+    if (identical(answer.questionType, DeciderQuestionType.choice)) {
+      final candidates = request.candidates.toSet();
+      for (final id in [
+        ?answer.choice,
+        for (final r in answer.ranked) r.id,
+        ...?answer.predictionSet,
+      ]) {
+        if (!candidates.contains(id)) {
+          throw StateError(
+            '$runtimeType answered "$id", which is not one of the request\'s '
+            'candidates.',
+          );
+        }
+      }
+    }
     return answer;
   }
 
@@ -645,20 +660,29 @@ final class DeciderAnswer {
     _checkPredictionSet();
   }
 
+  /// The set's ranked options first, in their ranked order, then any it
+  /// keeps past `topK` (which [ranked] leaves out); each once.
   void _checkPredictionSet() {
     final set = predictionSet;
     if (set == null) return;
     final order = [for (final r in ranked) r.id];
+    final seen = <String>{};
     var at = -1;
+    var pastRanked = false;
     for (final id in set) {
+      if (!seen.add(id)) {
+        throw ArgumentError.value(set, 'predictionSet', 'lists $id twice');
+      }
       final next = order.indexOf(id);
-      if (next <= at) {
+      if (next < 0) {
+        pastRanked = true;
+        continue;
+      }
+      if (pastRanked || next <= at) {
         throw ArgumentError.value(
           set,
           'predictionSet',
-          next < 0
-              ? '$id is not a ranked option'
-              : 'must list ranked options once each, in their ranked order',
+          'must list its ranked options first, in their ranked order',
         );
       }
       at = next;
@@ -949,8 +973,9 @@ final class DeciderAnswer {
 
   /// The options the engine keeps as possible answers (a conformal
   /// prediction set: the true answer is among them at the engine's
-  /// coverage), in their ranked order; null when the engine gives none.
-  /// Unmodifiable.
+  /// coverage): those in [ranked] first, in their ranked order, then any
+  /// past `topK`, which [ranked] leaves out; null when the engine gives
+  /// none. Unmodifiable.
   final List<String>? predictionSet;
 
   /// The answer in Jev's answer shape for its [questionType]:

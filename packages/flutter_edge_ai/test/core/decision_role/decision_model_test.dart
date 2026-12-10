@@ -289,6 +289,39 @@ void main() {
       await expectLater(waiting, throwsA(isA<DeciderEngineException>()));
     });
 
+    test('an answer naming an option that is not a candidate is a '
+        'StateError', () async {
+      final model = _FakeModel(spec);
+      final decider = await model.createDecider(
+        question: 'Who?',
+        options: options,
+      );
+      model.sessions.single.reply = DeciderAnswer(
+        choice: 'sales',
+        ranked: const [RankedOption(id: 'sales', score: 1, probability: 1)],
+        scoreKind: ScoreKind.probability,
+        margin: 1,
+        provenance: const DeciderProvenance(
+          method: DeciderMethod.crossEncoder,
+          calibration: 'supplied',
+          encodeTime: Duration.zero,
+          scoreTime: Duration.zero,
+        ),
+        probabilities: const {'sales': 1},
+      );
+
+      await expectLater(
+        decider.choose(DeciderInput(EmbeddingInput.text('x'))),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('"sales"'),
+          ),
+        ),
+      );
+    });
+
     test('the decider and its session keep the options given, whatever the '
         'caller does to its list', () async {
       final model = _FakeModel(spec);
@@ -387,6 +420,9 @@ final class _FakeSession implements DecisionSession {
   Future<void>? gate;
   Object? failure;
 
+  /// Answered instead of the usual one, when set.
+  DeciderAnswer? reply;
+
   @override
   Future<DeciderAnswer> answer(
     DeciderRequest request, {
@@ -394,6 +430,7 @@ final class _FakeSession implements DecisionSession {
   }) async {
     await gate;
     if (failure case final f?) throw f;
+    if (reply case final r?) return r;
     final ids = request.candidates;
     return DeciderAnswer(
       choice: ids.first,

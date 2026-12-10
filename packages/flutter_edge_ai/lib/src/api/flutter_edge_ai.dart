@@ -1600,12 +1600,14 @@ class FlutterEdgeAi {
   /// Makes the decision installation [installationId] the active decision
   /// model, as its install made it; the errors of [activateModel].
   @experimental
-  static Future<void> activateDecisionModel(String installationId) =>
-      activateInstallation(
-        installationId,
-        ModelManagementType.decision,
-        call: 'activateDecisionModel',
-      );
+  static Future<void> activateDecisionModel(String installationId) async {
+    requireDecisionSlot(FlutterEdgeAiPlugin.instance.modelManager);
+    return activateInstallation(
+      installationId,
+      ModelManagementType.decision,
+      call: 'activateDecisionModel',
+    );
+  }
 
   /// The active decision model's spec, or null.
   @experimental
@@ -1636,14 +1638,17 @@ class FlutterEdgeAi {
   static Future<DecisionModel> getActiveDecisionModel({
     ModelRuntimeDefaults? defaults,
     PreferredBackend? preferredBackend,
-  }) => FlutterEdgeAiPlugin.instance.createDecisionModel(
-    preferredBackend: preferredBackend ?? defaults?.preferredBackend,
-  );
+  }) async {
+    requireDecisionSlot(FlutterEdgeAiPlugin.instance.modelManager);
+    return FlutterEdgeAiPlugin.instance.createDecisionModel(
+      preferredBackend: preferredBackend ?? defaults?.preferredBackend,
+    );
+  }
 
   /// Clears the active decision identity (in-memory spec + persisted prefs):
   /// the slot, not the files.
   @experimental
-  static Future<void> clearActiveDecisionIdentity() =>
+  static Future<void> clearActiveDecisionIdentity() async =>
       clearActiveDecisionIdentityOf(FlutterEdgeAiPlugin.instance.modelManager);
 
   /// Uninstalls the active decision model, as [uninstallStt] uninstalls the
@@ -1655,6 +1660,7 @@ class FlutterEdgeAi {
   static Future<void> uninstallDecisionModel([String? installationId]) async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
+    requireDecisionSlot(manager);
     if (installationId != null) {
       return _uninstallById(
         installationId,

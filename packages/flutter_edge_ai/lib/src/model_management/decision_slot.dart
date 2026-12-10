@@ -20,12 +20,18 @@ ModelSpec? activeDecisionModelOf(ModelFileManager manager) =>
     ? (manager as DecisionSlot).activeDecisionModel
     : null;
 
-/// Clears [manager]'s active decision identity; [UnsupportedError] for a
-/// manager with no decision role.
-Future<void> clearActiveDecisionIdentityOf(ModelFileManager manager) =>
+/// Throws [UnsupportedError] for a manager with no decision role (a
+/// third-party `ModelFileManager`, design 15): every decision call starts
+/// here, an install before any byte.
+DecisionSlot requireDecisionSlot(ModelFileManager manager) =>
     manager is DecisionSlot
-    ? (manager as DecisionSlot).clearActiveDecisionIdentity()
+    ? manager as DecisionSlot
     : throw UnsupportedError(
         "The decision role needs core's model manager; "
         '${manager.runtimeType} has none.',
       );
+
+/// Clears [manager]'s active decision identity; [UnsupportedError] for a
+/// manager with no decision role.
+Future<void> clearActiveDecisionIdentityOf(ModelFileManager manager) =>
+    requireDecisionSlot(manager).clearActiveDecisionIdentity();

@@ -1,3 +1,5 @@
+import 'package:flutter_edge_ai/src/model_management/decision_slot.dart'
+    show requireDecisionSlot;
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
@@ -123,6 +125,7 @@ final class DecisionInstallationBuilder {
   /// the active model of its slot replaces it, closing the model
   /// `getActiveDecisionModel` built from it and its deciders.
   Future<DecisionInstallation> install({bool activate = true}) async {
+    requireDecisionSlot(FlutterEdgeAiPlugin.instance.modelManager);
     _cancelToken?.throwIfCancelled();
     final source =
         _source ??

@@ -60,10 +60,16 @@ void main() {
       expect(answer(null).predictionSet, isNull);
     });
 
+    test('an option past topK, which ranked leaves out, may follow the '
+        'ranked ones', () {
+      expect(answer(['a', 'b', 'c', 'z']).predictionSet, ['a', 'b', 'c', 'z']);
+    });
+
     for (final (why, set) in [
-      ('an id not ranked', ['a', 'z']),
+      ('an unranked id before a ranked one', ['z', 'a']),
       ('out of the ranked order', ['b', 'a']),
       ('an id twice', ['a', 'a']),
+      ('an unranked id twice', ['a', 'z', 'z']),
     ]) {
       test('$why is an ArgumentError', () {
         expect(() => answer(set), throwsArgumentError);

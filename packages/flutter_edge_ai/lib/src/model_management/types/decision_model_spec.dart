@@ -34,6 +34,12 @@ final class DecisionModelFile extends ModelFile {
   @override
   bool get isRequired => true;
 
+  /// Any non-empty file, as an inference file: a decision model may be well
+  /// under the 1 MB default for its extension, and its size is checked by
+  /// `expectedSize` where one is given.
+  @override
+  int? get minimumSizeBytes => 1;
+
   @override
   bool operator ==(Object other) =>
       other is DecisionModelFile &&

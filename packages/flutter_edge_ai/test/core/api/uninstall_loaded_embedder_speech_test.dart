@@ -2196,6 +2196,19 @@ void main() {
       expect(model.isClosed, isTrue);
     });
 
+    test('a decision model file under 1 MB installs and loads', () async {
+      final provider = _FakeDecisionProvider();
+      DecisionModelRegistry.instance.registerAll([provider]);
+      final small = File('${documents.path}/picked/tiny.task')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(List.filled(4096, 7));
+
+      await FlutterEdgeAi.installDecisionModel().fromFile(small.path).install();
+      await FlutterEdgeAi.getActiveDecisionModel();
+
+      expect(provider.built, hasLength(1));
+    });
+
     test('a model the app is closing is not handed out again', () async {
       final provider = _FakeDecisionProvider();
       DecisionModelRegistry.instance.registerAll([provider]);

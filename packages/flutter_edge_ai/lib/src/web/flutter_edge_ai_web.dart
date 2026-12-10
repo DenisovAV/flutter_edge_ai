@@ -394,7 +394,7 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
     preferredBackend: preferredBackend,
     defaults: defaults,
     read: readWebFileBytes,
-    url: webFileUrls(),
+    urls: webFileUrls,
   );
 
   /// The cached decision model, shared with the other shells (design 12.1).

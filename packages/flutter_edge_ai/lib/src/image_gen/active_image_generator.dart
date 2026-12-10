@@ -78,7 +78,7 @@ Future<ImageGenerator> obtainActiveImageGenerator(
   required PreferredBackend? preferredBackend,
   required ImageGenConfig defaults,
   required Future<Uint8List> Function(String path) read,
-  Future<Uri> Function(String path)? url,
+  FileUrls Function()? urls,
 }) => cache.obtain(() async {
   // Again after every wait: the active model may have changed.
   final active = activeImageGenModelOf(manager);
@@ -105,11 +105,13 @@ Future<ImageGenerator> obtainActiveImageGenerator(
     paths[file.filename] = path;
   }
   final installationId = await currentInstallationId(active);
+  // What URLs this load makes are freed when its generator closes.
+  final fileUrls = urls?.call();
   final files = InstallationFiles(
     installationId: installationId,
     paths: paths,
     read: read,
-    url: url,
+    url: fileUrls?.resolve,
   );
   return (
     key: (
@@ -121,15 +123,22 @@ Future<ImageGenerator> obtainActiveImageGenerator(
     files: paths.keys.toSet(),
     label: active.name,
     build: () async {
-      final generator = await provider.createModel(
-        active,
-        files,
-        RuntimeConfig(
-          maxTokens: 0,
-          modelPath: paths[active.files.first.filename]!,
-          preferredBackend: preferredBackend,
-        ),
-      );
+      final ImageGenerator generator;
+      try {
+        generator = await provider.createModel(
+          active,
+          files,
+          RuntimeConfig(
+            maxTokens: 0,
+            modelPath: paths[active.files.first.filename]!,
+            preferredBackend: preferredBackend,
+          ),
+        );
+      } catch (_) {
+        fileUrls?.release();
+        rethrow;
+      }
+      if (fileUrls != null) generator.addCloseListener(fileUrls.release);
       setImageGeneratorDefaults(generator, defaults);
       noteLoadedBy(active, provider);
       return generator;

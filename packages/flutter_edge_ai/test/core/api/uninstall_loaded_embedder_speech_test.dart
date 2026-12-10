@@ -3544,6 +3544,28 @@ void main() {
         );
       });
 
+      test('a variant listing a file twice is refused and leaves the builder '
+          'as it was (codex on PR 12a)', () async {
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(),
+        ]);
+        final builder = FlutterEdgeAi.installImageGenerator().fromNetwork(
+          'https://example.com/pr12a/own.gguf',
+        );
+        expect(
+          () => builder.fromCatalog(
+            fixtures.TestImageGen(size: _fixtureBytes.length, twice: true),
+          ),
+          throwsArgumentError,
+        );
+        final installed = await builder.install();
+        expect(
+          [for (final f in installed.spec.files) f.filename],
+          ['own.gguf'],
+        );
+        expect(installed.spec.variantId, isNull);
+      });
+
       test(
         'the same model from another source replaces the first, new first',
         () async {

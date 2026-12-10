@@ -76,19 +76,22 @@ final class ImageGenInstallationBuilder {
           FileExpectation.checked(size: f.sizeBytes),
         ),
     ];
-    _files.clear();
-    _expected.clear();
-    for (final (file, expected) in files) {
-      if (_expected.containsKey(file.filename)) {
+    final names = <String>{};
+    for (final (file, _) in files) {
+      if (!names.add(file.filename)) {
         throw ArgumentError.value(
           variant,
           'variant',
           '${variant.id} lists ${file.filename} twice',
         );
       }
-      _files.add(file);
-      _expected[file.filename] = expected;
     }
+    _files
+      ..clear()
+      ..addAll([for (final (file, _) in files) file]);
+    _expected
+      ..clear()
+      ..addAll({for (final (file, expected) in files) file.filename: expected});
     _catalogVariant = variant;
     return this;
   }

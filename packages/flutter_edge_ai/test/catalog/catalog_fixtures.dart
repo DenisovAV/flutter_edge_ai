@@ -268,7 +268,9 @@ final class TestImageGen extends ImageGenVariant {
   TestImageGen({
     int size = 1024 * 1024 + 16,
     this.backendsHere = const {PreferredBackend.cpu},
+    bool twice = false,
   }) : files = [
+         if (twice) artifact('sd_tiny.gguf', size: size),
          artifact('sd_tiny.gguf', size: size),
          artifact(
            'taesd/model.gguf',

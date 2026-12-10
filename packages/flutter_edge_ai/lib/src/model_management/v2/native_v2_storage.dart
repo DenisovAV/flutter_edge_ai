@@ -376,6 +376,10 @@ final class NativeV2Storage implements V2Storage {
   });
 
   @override
+  Future<StoredManifest?> storedManifest(String installationId) =>
+      ManifestStore(_store).read(installationId);
+
+  @override
   Future<List<InstallationManifest>> manifests() async => [
     for (final stored in await ManifestStore(_store).readAll())
       if (stored case OwnManifest(:final manifest)) manifest,

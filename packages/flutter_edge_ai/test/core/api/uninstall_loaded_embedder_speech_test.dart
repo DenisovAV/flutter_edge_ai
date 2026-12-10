@@ -2202,6 +2202,47 @@ void main() {
       expect(trimmed.state, InstallationState.damaged);
     });
 
+    test('F9: an id whose manifest is a later release\'s or cannot be read '
+        'is refused with that reason, not as unknown (#975 panel)', () async {
+      await _Role.embedder.register();
+      await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+      final store = SharedPreferencesInstallStateStore();
+      const foreign = 'embedding:00000000000000f1';
+      const corrupt = 'embedding:00000000000000c2';
+      await store.put(
+        'inst_$foreign',
+        jsonEncode({
+          'schema': 2,
+          'installationId': foreign,
+          'role': 'embedding',
+          'files': <Object>[],
+        }),
+      );
+      await store.put('inst_$corrupt', '{not json');
+
+      for (final call in [
+        () => FlutterEdgeAi.activateEmbedder(foreign),
+        () => FlutterEdgeAi.uninstallEmbedder(foreign),
+      ]) {
+        await expectLater(call(), throwsA(isA<ModelStorageException>()));
+      }
+      for (final call in [
+        () => FlutterEdgeAi.activateEmbedder(corrupt),
+        () => FlutterEdgeAi.uninstallEmbedder(corrupt),
+      ]) {
+        await expectLater(
+          call(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('cannot be read (not JSON)'),
+            ),
+          ),
+        );
+      }
+    });
+
     test('F3: stt: a reinstall of the active installation that completes '
         'while its uninstall by id closes its model wins: nothing is deleted '
         '(#975 panel)', () async {

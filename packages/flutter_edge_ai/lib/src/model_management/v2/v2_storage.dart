@@ -110,6 +110,10 @@ abstract interface class V2Storage {
   /// uninstall by id finds.
   Future<List<InstallationManifest>> manifests();
 
+  /// What is stored under [installationId]: this release's manifest, a later
+  /// release's, one this release cannot read, or null.
+  Future<StoredManifest?> storedManifest(String installationId);
+
   /// Uninstalls the installation [installationId] whole, manifest and
   /// directory, whatever its files still are (one `uninstallModel` of a file
   /// trimmed); false when it is not installed. A lane step, joined from one.

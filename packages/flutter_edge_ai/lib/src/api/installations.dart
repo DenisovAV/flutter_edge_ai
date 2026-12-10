@@ -28,6 +28,8 @@ import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
         installationRoleOf,
         specOfManifest;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
+import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
+    show foreignRecordMessage;
 import 'package:flutter_edge_ai/src/services/model_repository.dart'
     show ModelInfo;
 
@@ -254,6 +256,24 @@ Future<FoundInstallation> installationOfRole(
     manager,
   )).where((f) => installationIdOf(f) == installationId).firstOrNull;
   if (found == null) {
+    // One this release does not list (#975 panel F9).
+    switch (await ServiceRegistry.instance.v2Storage?.storedManifest(
+      installationId,
+    )) {
+      case ForeignManifest():
+        throw ModelStorageException(
+          foreignRecordMessage(installationId),
+          null,
+          call,
+        );
+      case CorruptManifest(:final reason):
+        throw StateError(
+          'Installation $installationId cannot be read ($reason); it is '
+          'kept, with its files. Install the model again to replace it.',
+        );
+      case OwnManifest() || null:
+        break;
+    }
     throw ArgumentError.value(
       installationId,
       'installationId',

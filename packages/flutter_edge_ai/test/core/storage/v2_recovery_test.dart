@@ -94,6 +94,28 @@ void main() {
     );
   }
 
+  test('a manifest this release cannot read is said at the start, once, '
+      'and kept (#975 panel F9)', () async {
+    await store.put(rootSentinelKey, rootSentinelValue);
+    await store.put('inst_embedding:00000000000000c2', '{not json');
+    final printed = <String>[];
+    await runZoned(
+      recover,
+      zoneSpecification: ZoneSpecification(
+        print: (_, _, _, line) => printed.add(line),
+      ),
+    );
+
+    expect(printed.where((l) => l.contains('cannot be read')), [
+      allOf(
+        contains('WARNING'),
+        contains('embedding:00000000000000c2'),
+        contains('not JSON'),
+      ),
+    ]);
+    expect(store.snapshot.keys, contains('inst_embedding:00000000000000c2'));
+  });
+
   test('without the root sentinel nothing is swept and nothing asked: the '
       'store does not speak for i/ (before iOS protected data is '
       'available it reads empty)', () async {

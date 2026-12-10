@@ -130,6 +130,14 @@ Future<void> recoverV2Installs({
     final foreignFiles = <String>{};
     for (final stored in await manifests.readAll()) {
       final dir = installationDirName(stored.installationId);
+      if (stored case CorruptManifest(:final reason)) {
+        // Kept with its files, and not listed: said (#975 panel F9).
+        warnInRelease(
+          'Install storage: installation ${stored.installationId} cannot be '
+          'read ($reason); it is kept, with its files. Installing the model '
+          'again replaces it.',
+        );
+      }
       if (stored case OwnManifest(:final manifest)) {
         if (await _droppedAsUninstalled(manifests, rootPath, manifest, busy)) {
           // Its directory goes below, unnamed.

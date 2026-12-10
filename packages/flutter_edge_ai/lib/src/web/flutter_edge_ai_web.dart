@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart';
-import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart';
+import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -22,7 +22,7 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
   FlutterEdgeAiWeb() {
     attachInferenceModelCache(this, _modelCache);
     attachEmbedderCache(this, _embedderCache);
-    attachSpeechModelCaches(this, stt: _sttCache.closeForRemoval);
+    attachSlotModelCaches(this, stt: _sttCache.closeForRemoval);
   }
 
   static void registerWith(Registrar registrar) {
@@ -63,8 +63,8 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
 
   /// The cached recognizer and the rules for reusing it, shared with the
   /// mobile and desktop shells. Web has no TTS.
-  final SpeechModelCache<SpeechRecognizer, SttCacheKey> _sttCache =
-      SpeechModelCache(
+  final SlotModelCache<SpeechRecognizer, SttCacheKey> _sttCache =
+      SlotModelCache(
         close: (recognizer) => recognizer.close(),
         addCloseListener: (recognizer, listener) =>
             recognizer.addCloseListener(listener),

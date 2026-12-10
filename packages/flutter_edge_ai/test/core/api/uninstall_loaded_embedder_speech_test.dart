@@ -31,8 +31,8 @@ import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_pass.dart';
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
-import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
-    show attachSpeechModelCaches, sttRemovalOf, ttsRemovalOf;
+import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
+    show attachSlotModelCaches, sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
     show debugBundledResourcesAreCopies;
@@ -749,13 +749,13 @@ void main() {
         final shell = FlutterEdgeAiPlugin.instance;
         final removal = ttsRemovalOf(shell)!;
         // As when the old model's close runs past the gate's deadline.
-        attachSpeechModelCaches(
+        attachSlotModelCaches(
           shell,
           stt: sttRemovalOf(shell)!,
           tts: (names, remove) async => throw TimeoutException('close'),
         );
         addTearDown(
-          () => attachSpeechModelCaches(
+          () => attachSlotModelCaches(
             shell,
             stt: sttRemovalOf(shell)!,
             tts: removal,
@@ -778,7 +778,7 @@ void main() {
         expect(role.active(manager), before);
         expect(role.isClosed(live), isFalse);
 
-        attachSpeechModelCaches(shell, stt: sttRemovalOf(shell)!, tts: removal);
+        attachSlotModelCaches(shell, stt: sttRemovalOf(shell)!, tts: removal);
         await role.install('https://example.com/b89v2');
         expect(role.active(manager), isNot(before));
         expect(role.isClosed(live), isTrue);
@@ -795,13 +795,13 @@ void main() {
         final shell = FlutterEdgeAiPlugin.instance;
         final removal = ttsRemovalOf(shell)!;
         addTearDown(
-          () => attachSpeechModelCaches(
+          () => attachSlotModelCaches(
             shell,
             stt: sttRemovalOf(shell)!,
             tts: removal,
           ),
         );
-        attachSpeechModelCaches(
+        attachSlotModelCaches(
           shell,
           stt: sttRemovalOf(shell)!,
           tts: (names, remove) async {
@@ -820,7 +820,7 @@ void main() {
             ),
           ),
         );
-        attachSpeechModelCaches(shell, stt: sttRemovalOf(shell)!, tts: removal);
+        attachSlotModelCaches(shell, stt: sttRemovalOf(shell)!, tts: removal);
         await role.uninstall();
       });
 

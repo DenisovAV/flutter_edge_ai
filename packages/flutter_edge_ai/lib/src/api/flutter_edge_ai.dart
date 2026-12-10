@@ -26,7 +26,7 @@ import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.d
     show noActiveEmbedderError;
 import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart'
     show embedderCacheOf;
-import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
+import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
     show sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart'
     show inferenceModelCacheOf;

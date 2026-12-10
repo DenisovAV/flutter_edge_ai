@@ -14,7 +14,7 @@ import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart'
 import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart'
     show inferenceModelCacheOf;
-import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
+import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
     show sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';

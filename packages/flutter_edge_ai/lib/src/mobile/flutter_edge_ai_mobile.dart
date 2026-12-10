@@ -7,7 +7,7 @@ import 'package:flutter_edge_ai/src/lifecycle/activation_step.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart';
-import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart';
+import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart';
 
 import 'dart:io';
 
@@ -69,7 +69,7 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
   FlutterEdgeAiMobile() {
     attachInferenceModelCache(this, _modelCache);
     attachEmbedderCache(this, _embedderCache);
-    attachSpeechModelCaches(
+    attachSlotModelCaches(
       this,
       stt: _sttCache.closeForRemoval,
       tts: _ttsCache.closeForRemoval,
@@ -87,14 +87,14 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
 
   /// The cached recognizer and synthesizer and the rules for reusing them,
   /// shared with the desktop and web shells.
-  final SpeechModelCache<SpeechRecognizer, SttCacheKey> _sttCache =
-      SpeechModelCache(
+  final SlotModelCache<SpeechRecognizer, SttCacheKey> _sttCache =
+      SlotModelCache(
         close: (recognizer) => recognizer.close(),
         addCloseListener: (recognizer, listener) =>
             recognizer.addCloseListener(listener),
       );
-  final SpeechModelCache<SpeechSynthesizer, TtsCacheKey> _ttsCache =
-      SpeechModelCache(
+  final SlotModelCache<SpeechSynthesizer, TtsCacheKey> _ttsCache =
+      SlotModelCache(
         close: (synthesizer) => synthesizer.close(),
         addCloseListener: (synthesizer, listener) =>
             synthesizer.addCloseListener(listener),

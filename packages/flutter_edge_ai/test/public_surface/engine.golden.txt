@@ -24,8 +24,10 @@ Decider class abstract base experimental
 DeciderAnswer class final experimental
 DeciderCancelledException class final experimental
 DeciderCapabilities class final experimental
+DeciderEngineException class final experimental
 DeciderException class abstract base experimental
 DeciderInput class final experimental
+DeciderInputTooLongException class final experimental
 DeciderMethod class final experimental
 DeciderOption class final experimental
 DeciderProvenance class final experimental
@@ -100,6 +102,7 @@ InferenceModel class abstract
 InferenceModelSession class abstract
 InferenceModelSpec class
 InferenceVariant class abstract base
+InstallationFiles class final
 InstallationInfo class final
 InstallationState enum
 JsonSchemaResponseFormat class final
@@ -119,6 +122,7 @@ ModelCatalogSource class abstract interface
 ModelFamily class abstract interface
 ModelFile class abstract
 ModelFileManager class abstract
+ModelFileRole class final
 ModelFileType enum
 ModelManagementType enum
 ModelReplacePolicy enum

@@ -193,6 +193,7 @@ Future<void> _main(List<String> args) async {
     ];
     final other = onOtherBytes(site, result.entries, critical, {package});
     _printOtherBytes(site, other);
+    _printOtherEngine(onOtherEngine(site, result.entries, {package}));
     if (reasons.isEmpty) {
       stdout.writeln(
         '$package $version: ready to publish${_otherBytesNote(other)}',
@@ -367,7 +368,7 @@ int _evidence(
 /// release, so: nothing uncommitted, the generated files current, the pin
 /// naming the workspace litertlm_dart and its native build (`pin
 /// litertlm_dart`), every critical cell of the packages that run it verified
-/// as the site judges it ([ranOnShippedEngine]: natively on its
+/// as the site judges it ([ranOnShippedLine]: natively on its
 /// compatibility line), the cells that stand on runs of other native bytes
 /// listed, and every published adapter and speech version that allows it
 /// resolving, analyzing and passing its tests against it (network). Exit
@@ -424,7 +425,7 @@ Future<int> _releaseCheckRuntime(
           '(${pin.nativeRelease}), not $version (${ws.tag}): run `dart run '
           'bin/registry.dart pin $runtimePackage`, then generate',
     ...unjudgedRuntimeUsers(repoRoot, critical, consumers),
-    // Judged as the site judges (ranOnShippedEngine): natively a run on any
+    // Judged as the site judges (ranOnShippedLine): natively a run on any
     // release of this compatibility line holds.
     for (final (c, status) in unverified(site, entries, critical, consumers))
       '${c.variant} on ${c.host} ${c.backend} (${c.package}) is $status, not '
@@ -432,6 +433,7 @@ Future<int> _releaseCheckRuntime(
   ];
   final other = onOtherBytes(site, entries, critical, consumers);
   _printOtherBytes(site, other);
+  _printOtherEngine(onOtherEngine(site, entries, consumers));
   // A pinned consumer that pub.dev lists and whose workspace constraint (at
   // its pinned version) allows this litertlm_dart must be checked: pub.dev
   // data that hides it is a reason, not an empty pass.
@@ -488,6 +490,14 @@ bool _workspaceAllows(
 void _printOtherBytes(SiteInputs site, List<OnOtherBytes> other) {
   for (final o in other) {
     stdout.writeln(otherBytesLine(site, o));
+  }
+}
+
+/// The [onOtherEngine] cells, one line each; they never change the exit
+/// code (the release review decides, AGENTS.md Rule 8).
+void _printOtherEngine(List<OnOtherEngine> other) {
+  for (final o in other) {
+    stdout.writeln(otherEngineLine(o));
   }
 }
 

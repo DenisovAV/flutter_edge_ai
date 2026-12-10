@@ -42,7 +42,7 @@ Generated from it, checked in, never edited by hand:
   | Status | From |
   |---|---|
   | verified | a run under `evidence/` on the `litertlm_dart` compatibility line (major.minor) of the packages on pub.dev (`pub_dev.yaml`; see "What pub.dev ships") |
-  | stale | the same, on another compatibility line or minor version |
+  | stale | the same, on another `litertlm_dart` line, native build or package version (on the web, another adapter or `litertlm_dart` version) |
   | documented | a claim in `documented_claims.yaml` |
   | untested | the package's snapshot runs it there and nothing says more |
   | refused | the snapshot does not run it there: a native backend the package rules out, or an NPU build on its vendor's platform |
@@ -308,8 +308,8 @@ archive in `litertlm_dart/hook/build.dart`, or on the web the adapter and
 When the log bytes cannot be copied from the machine that retains
 them, `log_sha256` is null and `log_location` names that machine; never
 substitute a hash of a report or copied evidence lines. A cell is verified
-while the packages ship the same `litertlm_dart` compatibility line (0.20.x)
-and the variant's package is on the same minor version; after either moves it
+while the packages ship the same `litertlm_dart` compatibility line
+(major.minor, e.g. 0.20.x) and the variant's package is on the same minor version; after either moves it
 is stale until the next run.
 `evidence` refuses a log from more than one host or from a simulator,
 uncommitted changes under `packages/*/lib`, `hook` or `native`, a cell the
@@ -344,12 +344,17 @@ archives:          # host: the sha256 of that litertlm_dart's archive
 A cell is verified when a run passed on the pinned compatibility line and its
 package is on the pinned minor version. Natively the compatibility line is
 `litertlm_dart`'s major.minor (`compatibilityLine`): a run on 0.20.1, 0.20.1+1
-or 0.20.2 holds for any of them, whichever archive each bundles, because no
-0.20.x release breaks its Dart API or what a published adapter uses (AGENTS.md),
-so a native rebuild (`-a`) or a new upstream patch on the line keeps its
-evidence. Which cells a release on the line really changes, and so must run
+or 0.20.2 holds for any of them, whichever archive each bundles, so a native
+rebuild (`-a`) or a new upstream patch on the line keeps its evidence. This is
+a policy, not a proof: the line's Dart API compatibility (AGENTS.md) says
+nothing about native results (`native-v0.20.1` gave wrong Matcha output on
+Metal, fixed in `-a`), so the rule stands only together with the release
+review. Which cells a release on the line really changes, and so must run
 again on its bytes, is decided in its release review (AGENTS.md, Rule 8), not
-by this rule. The native tag still follows the upstream version: `pin` and
+by this rule: for a release on a new upstream version within the line,
+`release-check` stays green on earlier runs, its `ON OTHER ENGINE` and `ON
+OTHER BYTES` lines list the candidates, and Rule 8's device runs are the gate.
+A version on no line (`0.21.0-dev.1`) counts as none recorded. The native tag still follows the upstream version: `pin` and
 `check` refuse a `native_release` that is not `native-v<engine>` or a rebuild
 of it. A run that recorded no `litertlm_dart`
 (files written before it was recorded) must match `archives[host]`, and a web
@@ -406,7 +411,11 @@ forms print an `ON OTHER BYTES` line for each verified
 critical cell with a check that passed only on another native archive than
 the one the pin ships (a run on `native-v0.20.1` for `native-v0.20.1-a`),
 naming the checks and the runs, and count them on the "ready to publish"
-line; the release PR body quotes them. `release-check litertlm_dart` then
+line; the release PR body quotes them. Both forms also print, without
+changing the exit code, an `ON OTHER ENGINE` line for each verified cell of
+the packages judged (critical or not) with a check that passed only on runs
+whose `litertlm_dart` names another upstream engine of the line (a run on
+0.20.1+1 for 0.20.2). `release-check litertlm_dart` then
 takes every version on
 pub.dev of `flutter_edge_ai_litertlm` and `flutter_edge_ai_speech` whose
 constraint allows the new `litertlm_dart`: `dart pub unpack`, the workspace

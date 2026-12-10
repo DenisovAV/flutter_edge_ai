@@ -15,7 +15,8 @@
 // model_registry/evidence/<date>_<host>_<device>.json. A cell is verified
 // while what the run ran is what the packages ship for that host (natively
 // the litertlm_dart compatibility line, major.minor; on the web the adapter
-// and litertlm_dart versions), and stale after it moves (site.dart, `ranOnShippedEngine`).
+// and litertlm_dart versions), and stale after it moves (site.dart,
+// `ranOnShippedLine`).
 
 import 'dart:convert';
 import 'dart:io';

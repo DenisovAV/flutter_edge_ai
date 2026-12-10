@@ -886,6 +886,11 @@ void main() {
         'another engine on the same line holds: 0.20.1+1 verifies 0.20.2',
         () {
           expect(status('0.20.2', _run(litertlmDart: '0.20.1+1')), 'verified');
+          // The note names the run's own litertlm_dart, not the pin's.
+          expect(
+            cell('0.20.2', _run(litertlmDart: '0.20.1+1')).note,
+            contains('litertlm_dart 0.20.1+1'),
+          );
           expect(status('0.20.2+3', _run(litertlmDart: '0.20.0')), 'verified');
           expect(status('0.20.1', _run(litertlmDart: '0.20.2')), 'verified');
           expect(status('0.1.1', _run(litertlmDart: '0.1.0')), 'verified');
@@ -902,6 +907,39 @@ void main() {
         }
         expect(status('0.20.2', _run(litertlmDart: '0.19.1')), 'stale');
         expect(status('0.21.0', _run(litertlmDart: '0.20.2')), 'stale');
+      });
+
+      test('a version on no line counts on no line: the archive decides', () {
+        expect(status('0.21.0', _run(litertlmDart: '0.21.0-dev.1')), 'stale');
+        expect(status('0.20.1+1', _run(litertlmDart: '0.21.0')), 'stale');
+        // No litertlm_dart recorded, same line, another archive.
+        expect(status('0.20.1+1', _run()), 'stale');
+        expect(
+          status(
+            '0.21.0',
+            _run(litertlmDart: '0.21.0-dev.1'),
+            macos: _macNative,
+          ),
+          'verified',
+        );
+      });
+
+      test('a workspace version on no line counts nothing by line', () {
+        final problems = <Problem>[];
+        final inputs = _repo(
+          '[]',
+          problems,
+          withoutPin: true,
+          evidence: [_run(litertlmDart: '0.20.1+1', native: '9' * 64)],
+          extraFiles: _workspaceRuntime('0.20.2-dev.1', '0.20.2'),
+        ).$1;
+        expect(inputs.workspaceRuntime?.version, '0.20.2-dev.1');
+        expect(
+          cells(inputs, [
+            _llm(),
+          ])['tiny/generic']!['macos_arm64']!['gpu']!.status,
+          'stale',
+        );
       });
 
       test('another line is stale, even on the same bytes', () {
@@ -1677,6 +1715,53 @@ flutter_edge_ai_litertlm:
       expect(
         missing([_run(native: 'e' * 64, litertlmDart: '0.2.0')]),
         'flutter_edge_ai_litertlm stale, flutter_edge_ai_speech stale',
+      );
+      expect(problems, isEmpty);
+    });
+
+    test('a verified cell whose checks passed only on another engine of the '
+        'line is listed ON OTHER ENGINE, critical or not', () {
+      final problems = <Problem>[];
+      List<String> other(List<Map<String, Object?>> evidence) => [
+        for (final o in onOtherEngine(
+          _inputs('[]', problems, evidence: evidence),
+          [_llm()],
+          {'flutter_edge_ai_litertlm'},
+        ))
+          otherEngineLine(o).replaceAll(RegExp(r'evidence/run\d+\.json'), 'F'),
+      ];
+      // The pin ships litertlm_dart 0.1.0: a run on it, or on 0.1.0+3 (the
+      // same engine), stands; a run that recorded none stands on its archive.
+      expect(other([_run(litertlmDart: '0.1.0')]), isEmpty);
+      expect(other([_run(litertlmDart: '0.1.0+3', native: 'e' * 64)]), isEmpty);
+      expect(other([_run()]), isEmpty);
+      // Only 0.1.1 (another engine of the line) ran: listed, still verified.
+      expect(other([_run(litertlmDart: '0.1.1', native: 'e' * 64)]), [
+        'ON OTHER ENGINE tiny/generic on macos_arm64 gpu '
+            '(flutter_edge_ai_litertlm): text passed on F (litertlm_dart 0.1.1)',
+      ]);
+      // The shipped engine passed the same check too: nothing to list.
+      expect(
+        other([
+          _run(litertlmDart: '0.1.1', native: 'e' * 64),
+          _run(litertlmDart: '0.1.0'),
+        ]),
+        isEmpty,
+      );
+      // Another line is stale, not verified: not listed.
+      expect(other([_run(litertlmDart: '0.2.0', native: 'e' * 64)]), isEmpty);
+      // Another package is not judged.
+      expect(
+        onOtherEngine(
+          _inputs(
+            '[]',
+            problems,
+            evidence: [_run(litertlmDart: '0.1.1', native: 'e' * 64)],
+          ),
+          [_llm()],
+          {'flutter_edge_ai_speech'},
+        ),
+        isEmpty,
       );
       expect(problems, isEmpty);
     });

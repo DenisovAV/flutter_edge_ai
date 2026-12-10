@@ -3,7 +3,7 @@
 //
 // The site describes what a user installs, not the workspace: a cell is
 // verified when a run passed on the compatibility line of the published
-// litertlm_dart (its major.minor, 0.20.x; see `ranOnShippedEngine`).
+// litertlm_dart (its major.minor, e.g. 0.20.x; see `ranOnShippedLine`).
 // flutter_edge_ai_litertlm depends on litertlm_dart (exactly up to 1.23.0,
 // `^0.20.1+1` from 1.23.1), an app resolves the newest litertlm_dart that
 // constraint allows, and litertlm_dart's hook names one native release and one
@@ -91,13 +91,17 @@ final litertlmDartVersion = RegExp(r'^\d+\.\d+\.\d+(\+\d+)?$');
 /// version without its `+N` build suffix.
 String engineVersion(String version) => version.split('+').first;
 
-/// The compatibility line of a litertlm_dart [version]: its major.minor
-/// (`0.20` for 0.20.1+1 and 0.20.2). No release on a line breaks its Dart API
-/// or what a published adapter uses, so a native run on one release of the
-/// line holds for every other; which cells a rebuild really changes is the
-/// release review's decision. Not the native tag's engine ([tagIsOnEngine]).
-String compatibilityLine(String version) =>
-    engineVersion(version).split('.').take(2).join('.');
+/// The compatibility line of a litertlm_dart [version]: its major.minor, the
+/// upstream minor, not pub's caret range (`0.20` for 0.20.1+1 and 0.20.2).
+/// No release on a line breaks its Dart API or what a published adapter
+/// uses, so a native run on one release of the line holds for every other;
+/// which cells a release really changes is the release review's decision.
+/// Not the native tag's engine ([tagIsOnEngine]). Null for a version that is
+/// not [litertlmDartVersion] (`0.21.0-dev.1`): it is on no line.
+String? compatibilityLine(String version) =>
+    litertlmDartVersion.hasMatch(version)
+    ? engineVersion(version).split('.').take(2).join('.')
+    : null;
 
 /// Whether the native release [tag] is built on the engine litertlm_dart
 /// [version] names: `native-v<engine>`, or a rebuild `native-v<engine>-<x>`

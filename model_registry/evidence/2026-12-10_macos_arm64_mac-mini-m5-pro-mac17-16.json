@@ -1,0 +1,49 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-10",
+  "host": "macos_arm64",
+  "device": "Mac mini (M5 Pro, Mac17,16)",
+  "commit": "9f7867d6f12c3da0db197cc3e547341a62d797be",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.1",
+    "flutter_edge_ai_speech": "0.7.2",
+    "litertlm_dart": "0.20.2"
+  },
+  "native": "0cb3448eb74600b42eba921605f01cdc0279cc431e67afdaf1b520f0ab7cbf32",
+  "log_sha256": "d4f5081fafebad2f9415f460b651993c7e3fb862d044f8a051c0aa2ff8dd328d",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "vision"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "matcha-tts/bundle": {
+      "cpu": [
+        "synthesizes the golden pcm within 8 lsb"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

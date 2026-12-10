@@ -50,10 +50,11 @@ This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.1, our build `native-v0.20.1-a` |
+| Native | LiteRT-LM 0.20.2, our build `native-v0.20.2` |
 | Web | `@litert-lm/core` 0.20.0 |
 
-`dart pub add litertlm_dart` writes the same caret constraint. A later
+`^0.20.1+1` or any later 0.20.x floor works; `dart pub add litertlm_dart`
+writes the newest. A later
 0.20.x may follow a newer LiteRT-LM patch release with a new native build;
 bound it at the next upstream patch (`'>=0.20.1+1 <0.20.2'`) to stay on
 LiteRT-LM 0.20.1 (later 0.20.1+N may still bring a rebuilt native build).
@@ -871,6 +872,30 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   keyed by a label of the native build, so the first GPU load of a model
   after an upgrade to a build with other pins or GPU code (such as 0.20.0 →
   0.20.1) rebuilds them once; later loads restore them.
+  The cache files keep the old build's entries: after such an upgrade
+  `<model>_<mtime>_<size>_mldrift_weight_cache.bin` and
+  `…_mldrift_program_cache.bin` in `cacheDir` hold both (Gemma 4 E2B on
+  macOS Metal, 0.20.1+1 → 0.20.2: weight cache 1.56 → 3.11 GB, program cache
+  60 → 120 MB; on a Linux Tesla T4: 778 → 1557 MB and 12.9 → 25.7 MB). To
+  reclaim the space, delete a model's `*_mldrift_*_cache.bin` files while
+  no engine has it loaded; the next GPU load writes them again once.
+- **Memory when switching conversations (CPU):** up to 0.20.1+1
+  (`native-v0.20.1-a`) each switch between conversations of one engine
+  copied the whole KV cache and state, and freed the live one. On Linux
+  glibc keeps the freed copies, so the process grows: Qwen3.5 0.8B at 4096
+  tokens, 100 switches between two of four conversations, +931 to +2217 MiB
+  of anonymous memory. From 0.20.2 (`native-v0.20.2`) a switch between
+  conversations that have run hands the state over instead: on the same
+  run +1.9 MiB on Linux x86_64 and +10.8 MiB on Linux arm64, and after the
+  engine closes the process holds less than before it was created (−369 and
+  −291 MiB; the unpublished `native-v0.20.1-b`, with the same change, kept
+  235 to 394 MiB), against 1243 to 2563 MiB more up to 0.20.1+1. An app
+  that also uses `flutter_edge_ai_speech` needs speech 0.7.3, which allows
+  0.20.2 (0.7.2 allows `<0.20.2` and keeps the app on 0.20.1+1). On an
+  earlier release, start the process with
+  `MALLOC_MMAP_THRESHOLD_=1048576` in its environment (glibc reads it at
+  startup; setting it from Dart is too late): +25 MiB on the same run, but
+  the extra copy still exists during each switch and a switch takes longer.
 - **iOS:** an app that loads an LLM declares the
   `com.apple.developer.kernel.increased-memory-limit` and
   `com.apple.developer.kernel.extended-virtual-addressing` entitlements

@@ -168,13 +168,38 @@ final _litertlmBundle = _NativeBundle(
   releaseTagPrefix: 'native-v',
   archivePrefix: 'litertlm',
   mainLibName: 'LiteRtLm',
-  // One directory per release tag (`<cacheBase>/native-v0.20.1-a/<platform>`),
+  // One directory per release tag (`<cacheBase>/native-v0.20.2/<platform>`),
   // so two tags never share files. Up to litertlm_dart 0.19.1+4 the hook also
   // mirrored the macOS companions and their stager into the old flat
   // `flutter_gemma/native/macos_arm64` for the Podfile block apps pasted;
   // from native-v0.20.0 there is no macOS companion, and nothing is put
   // there.
   useFlatLayout: true,
+  // 0.20.2: LiteRT-LM v0.20.2 (5a1cfa11) on v0.20.1's pins (LiteRT
+  // 28e1e805, ML Drift 1b18771f), with 0.20.1-b's patch set (section 42
+  // included; 0.20.1-b was never published). Upstream patches ML Drift's
+  // Metal binding limits, Split's fan-out (max(8, min(image, buffer)) - 4 per
+  // kernel) and Concat's inputs (#4886): Metal graphs change (Split 32 -> 27,
+  // Concat 28 -> 27), OpenCL only for a Split of more than ~122 outputs (never
+  // Mali), WebGPU for wide Splits; with the new LiteRT-LM ref, section 38's
+  // label changes on every platform (other 3aa6448e5100, android
+  // d489adde7160), so upgraded apps rebuild their GPU caches once. Sections
+  // 30 and 36 are upstream's now. Linux and Windows: CI run 48376074283;
+  // Apple and Android: local builds (NDK r29). libLiteRtLm changes
+  // everywhere, and the WebGPU accelerator on Linux and Windows; every other
+  // file is byte-identical to 0.20.1-b's (the dispatches rebuilt from the
+  // pins), except the Windows DLLs CI relinked (LiteRt, LiteRtDispatch,
+  // StreamProxy: same size; link stamps, PDB GUID and MSVC
+  // anonymous-namespace RTTI names, no code difference).
+  //
+  // 0.20.1-b: libLiteRtLm rebuilt on all seven archives with section 42 (a
+  // CPU conversation switch hands the live KV cache / state over instead of
+  // deep-copying it, #920); Linux and Windows: CI run 48117128622; Apple and
+  // Android: local builds (Xcode 27.2, NDK r29, Bazel 7.6.1). Every other
+  // file is byte-identical to 0.20.1-a's, the Qualcomm dispatches included,
+  // except the Windows DLLs CI relinked (link stamps only). Section 38's
+  // label is unchanged: no GPU cache is rebuilt.
+  //
   // 0.20.1-a: the 0.20.1 pins rebuilt, all seven archives (Linux and
   // Windows: CI run 47650007986; Apple and Android: local builds of
   // 33e2f67c5). Section 39: FULLY_CONNECTED with int8 or int4 weights
@@ -359,19 +384,19 @@ final _litertlmBundle = _NativeBundle(
   // while debugging a mismatch (#316).
   checksums: {
     'litertlm-linux_x86_64.tar.gz':
-        '94a11b7b1f2361cc853789c730e3472718fd0335a441ccc0d04167d29771ff14',
+        '6ed62f668096b59f8cf11c7dccf207f2d7b98d88368e09bcc219ec282df87e27',
     'litertlm-linux_arm64.tar.gz':
-        '12fa64ad844cb197fa8a90d3f89727632099d0068332c8e31db51112fbabbcf6',
+        '3a3315fbe9e549fadc644642fec46271ac33ec7a3c96c9f3e316de948ddd7201',
     'litertlm-windows_x86_64.tar.gz':
-        'f8e5a4124ecf09e0aa756252008bcf956a917d76a7af5e2b5762152827f56fe0',
+        'fcfe630ee9b89bac26139a5f54141b8b9b825fc75f020317f83d1cd5cec00143',
     'litertlm-macos_arm64.tar.gz':
-        'ac1b132e0856d0a2d6ce1a3f2b7073e1886b068f2138e9ec9088ac3ba057d128',
+        '0cb3448eb74600b42eba921605f01cdc0279cc431e67afdaf1b520f0ab7cbf32',
     'litertlm-ios_arm64.tar.gz':
-        'f8d54ddfa8da97c61c87ed21973c43eb1848960b4b9c30cfa65a07e8f510c44e',
+        '90a42ad65687e2dfae26865f371848ea5eb1c89675e2d78c598323dddccd1f6b',
     'litertlm-ios_sim_arm64.tar.gz':
-        '58935f45d4b05b3faff2d9aea3db140f5488b1cc205839674163f4c4f56e4ac0',
+        '57cdf9f0c145793f9d811f7efdeb225a952d5bcd73fa49e5482259c420f60c11',
     'litertlm-android_arm64.tar.gz':
-        '15cc1e04801600936d97bc43bb96ca22092f37a514753c0df22e4e101ed1f23d',
+        'ee4ff012eaeaf329ffa03a446c71c499b7cbef44bcb442c0f8709e5255a7a209',
   },
   // Up to native-v0.19.1 also Google's prebuilt GemmaModelConstraintProvider
   // (every platform) and, on Apple, the Metal accelerator as

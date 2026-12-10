@@ -12,8 +12,10 @@ requires it in every archive's delegate binaries. Nobody writes it by hand.
 What it covers, and why each input is there:
   - the ML Drift, LiteRT and LiteRT-LM refs of the build (the pins below,
     which patch_c_api.sh holds equal to the tree it patches); the LiteRT-LM
-    ref also stands for upstream's own litert patch
-    (third_party/litert/litert.patch, the WGSL `active` rename);
+    ref also stands for upstream's own litert and ml_drift patches
+    (third_party/litert/litert.patch, the WGSL `active` rename;
+    third_party/ml_drift/metal_buffer_limits.patch, v0.20.2, Metal binding
+    limits and Split's fan-out on every API) and the ml_drift patch_cmds;
   - a hash over our patches that change generated GPU code or converted
     weights: every ML Drift patch of that build, and the LiteRT ones that
     reach the delegate's code generation (Adreno flash-decode keys, the Intel
@@ -35,13 +37,12 @@ import sys
 # The pins of the build. patch_c_api.sh fails when the tree it patches differs.
 ML_DRIFT_COMMIT = "1b18771f44c0be3d972847b31a80f6dc3d6964b5"
 LITERT_REF = "28e1e805d5abc7ecd1951f8cf0fbde739cd6f709"
-LITERTLM_REF = "12e5b6543934ee7a8707dbf8b8093dd232ce52d9"
+LITERTLM_REF = "5a1cfa11ddc9c46c81a9641224ab4204c1ae8f83"
 
 # Our patches that change generated code or converted weights.
 CODEGEN_PATCHES = [
     "ml_drift_backports_e9229fa8.patch",
     "ml_drift_verifier_table_limit.patch",
-    "ml_drift_msvc_vulkan_info.patch",
     "litert_adreno_flash_decode_keys.patch",
     "litert_intel_webgpu_no_dp4a.patch",
     "litert_fully_connected_output_reshape.patch",

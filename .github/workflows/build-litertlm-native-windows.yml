@@ -16,7 +16,7 @@ on:
       litertlm_version:
         description: 'LiteRT-LM ref (tag, branch, or commit SHA)'
         required: true
-        default: '12e5b6543934ee7a8707dbf8b8093dd232ce52d9'
+        default: '5a1cfa11ddc9c46c81a9641224ab4204c1ae8f83'
 
 jobs:
   build-windows-x86_64:

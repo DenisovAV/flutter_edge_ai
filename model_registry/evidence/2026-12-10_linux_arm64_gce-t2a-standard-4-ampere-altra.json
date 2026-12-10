@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-10",
+  "host": "linux_arm64",
+  "device": "GCE t2a-standard-4 Ampere Altra",
+  "commit": "5d2ef1c3fba8193ded18783cce5631a79dcc3650",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.1",
+    "flutter_edge_ai_speech": "0.7.2",
+    "litertlm_dart": "0.20.2"
+  },
+  "native": "3a3315fbe9e549fadc644642fec46271ac33ec7a3c96c9f3e316de948ddd7201",
+  "log_sha256": "9cf28aee9b0c1a1149b9387a85c6e70ac443ee2687a0bac99654d5e3520fca91",
+  "log_url": null,
+  "cells": {
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "vision"
+      ]
+    }
+  }
+}

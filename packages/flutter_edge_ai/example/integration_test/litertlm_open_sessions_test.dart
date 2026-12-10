@@ -260,6 +260,43 @@ void main() {
     }
   });
 
+  // The singleton session has its own native conversation on every backing
+  // (createOwnConversation), so alternating it with an open session switches
+  // native conversations in LiteRT-LM even where open sessions are virtual
+  // (Android and iOS CPU): the path patch_c_api.sh section 42 changes.
+  testWidgets('the singleton session and an open session, interleaved, each '
+      'recall only their own word', (tester) async {
+    final m = await ensureModel();
+    final single = await m.createSession(topK: 1);
+    final other = await open();
+    try {
+      await _ask(
+        single,
+        'Remember this code word: LANTERN. Reply with OK only.',
+      );
+      await _ask(other, 'Remember this code word: WALRUS. Reply with OK only.');
+      var passed = 0;
+      const rounds = 3;
+      for (var r = 0; r < rounds; r++) {
+        final a = (await _ask(
+          single,
+          'What is the code word? Answer with the word only.',
+        )).toUpperCase();
+        final b = (await _ask(
+          other,
+          'What is the code word? Answer with the word only.',
+        )).toUpperCase();
+        if (a.contains('LANTERN') && !a.contains('WALRUS')) passed++;
+        if (b.contains('WALRUS') && !b.contains('LANTERN')) passed++;
+      }
+      _result('singleton_open=$passed/${2 * rounds}');
+      expect(passed, 2 * rounds);
+    } finally {
+      await other.close();
+      await single.close();
+    }
+  });
+
   /// Images and audio are kept across a turn on another session, by native
   /// conversation state or by a virtual session's full-message replay.
   Future<void> mediaCheck({

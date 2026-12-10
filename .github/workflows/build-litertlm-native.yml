@@ -326,6 +326,37 @@ jobs:
             --test_output=errors \
             '//runtime/components/constrained_decoding:thinking_budget_constraint_test'
 
+      - name: Test the CPU conversation switch (patch_c_api.sh section 42)
+        # Section 42 hands the live host-memory KV cache / state to the
+        # outgoing conversation instead of deep-copying it (#920), and puts
+        # everything back when a switch fails. Its executor cases (the filter
+        # names them: SwitchContext*, FailedSwitch*, SwitchToAContext*) and
+        # ResourceManager's switch cases are upstream's two test targets plus
+        # ours. The executor target also holds two
+        # PrefillExceeds*StateEntriesErrorTest cases that fail with or
+        # without section 42 (section 23 reports RESOURCE_EXHAUSTED), so the
+        # filter keeps them out; resource_manager_test runs whole.
+        run: |
+          cd /tmp/LiteRT-LM
+          bazelisk test -c opt --strip=always \
+            --define=litert_runtime_link_mode=dynamic \
+            --test_output=errors \
+            '--test_filter=*SwitchContext*:*FailedSwitch*:*SwitchToAContext*' \
+            '//runtime/executor:llm_litert_compiled_model_executor_test'
+          bazelisk test -c opt --strip=always \
+            --define=litert_runtime_link_mode=dynamic \
+            --test_output=errors \
+            '//runtime/framework/resource_management:resource_manager_test'
+          # A gtest filter that selects nothing still passes, so the step
+          # prints each target's cases and fails on a target that ran none.
+          for t in runtime/executor/llm_litert_compiled_model_executor_test \
+                   runtime/framework/resource_management/resource_manager_test; do
+            log="bazel-testlogs/$t/test.log"
+            echo "== $t"
+            grep -E '^\[       OK \]' "$log"
+            grep -E '^\[  PASSED  \] [1-9][0-9]* tests?' "$log"
+          done
+
       - name: Build libStreamProxy.so
         run: |
           gcc -shared -fPIC -o /tmp/libStreamProxy.so \

@@ -5,7 +5,7 @@
   "flutter_edge_ai_litertlm": "1.23.1",
   "flutter_edge_ai_speech": "0.7.3"
  },
- "native_release": "native-v0.20.1-a",
+ "native_release": "native-v0.20.2",
  "hosts": [
   {
    "id": "android_arm64",
@@ -531,8 +531,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
-        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "ios_arm64": {
@@ -542,8 +542,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "macos_arm64": {
@@ -552,8 +552,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "windows_x64": {
@@ -564,8 +564,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_x64": {
@@ -576,8 +576,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
-        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_linux_x64_gce-n1-standard-4-tesla-t4-2.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_arm64": {
@@ -924,8 +924,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
-        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "ios_arm64": {
@@ -935,8 +935,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "macos_arm64": {
@@ -946,8 +946,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "windows_x64": {
@@ -957,8 +957,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_x64": {
@@ -969,8 +969,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
-        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_linux_x64_gce-n1-standard-4-tesla-t4-2.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_arm64": {
@@ -3223,12 +3223,12 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1"
        }
       },
       "windows_x64": {
@@ -4731,61 +4731,61 @@
       "android_arm64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
-        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
-        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "ios_arm64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "macos_arm64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "windows_x64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_x64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
-        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_linux_x64_gce-n1-standard-4-tesla-t4-2.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
-        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_linux_x64_gce-n1-standard-4-tesla-t4-2.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_arm64": {
@@ -4794,8 +4794,9 @@
         "source": "PR #602, VENTUNO Q run (native-v0.18.0-c, litertlm 1.11.0)"
        },
        "cpu": {
-        "status": "documented",
-        "source": "PR #688, device matrix (native-v0.18.0-f)"
+        "status": "verified",
+        "source": "evidence/2026-12-10_linux_arm64_gce-t2a-standard-4-ampere-altra.json",
+        "note": "GCE t2a-standard-4 Ampere Altra, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       }
      }
@@ -4970,8 +4971,8 @@
       "android_arm64": {
        "npu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_android_arm64_pixel-11-pro-grizzly-37-tensor-g6.json",
-        "note": "Pixel 11 Pro (grizzly-37, Tensor G6), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_android_arm64_pixel-11-ddp-cubs-37-tensor-g6-android-17.json",
+        "note": "Pixel 11 (DDP cubs-37, Tensor G6, Android 17), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       }
      }
@@ -4998,8 +4999,8 @@
       "windows_x64": {
        "npu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
+        "note": "Intel Lunar Lake, Core Ultra 7 258V (Arc 140V, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       }
      }
@@ -5088,8 +5089,8 @@
       "android_arm64": {
        "npu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
-        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_arm64": {
@@ -5715,8 +5716,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
-        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "ios_arm64": {
@@ -5725,8 +5726,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "macos_arm64": {
@@ -5735,8 +5736,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "windows_x64": {
@@ -5745,8 +5746,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_x64": {
@@ -5755,8 +5756,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
-        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_linux_x64_gce-n1-standard-4-tesla-t4-2.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_arm64": {
@@ -5811,8 +5812,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_android_arm64_galaxy-s25-ultra-pa3q-35-adreno-830.json",
-        "note": "Galaxy S25 Ultra (pa3q-35, Adreno 830), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "ios_arm64": {
@@ -5823,8 +5824,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_ios_arm64_iphone-17-pro-iphone18-1-ios-26-5-2.json",
-        "note": "iPhone 17 Pro (iPhone18,1, iOS 26.5.2), 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_ios_arm64_iphone-17-pro.json",
+        "note": "iPhone 17 Pro, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "macos_arm64": {
@@ -5835,8 +5836,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "windows_x64": {
@@ -5847,8 +5848,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_x64": {
@@ -5859,8 +5860,8 @@
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
-        "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1"
+        "source": "evidence/2026-12-10_linux_x64_gce-n1-standard-4-tesla-t4-2.json",
+        "note": "GCE n1-standard-4 Tesla T4, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_arm64": {
@@ -5919,7 +5920,7 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        },
        "cpu": {
         "status": "stale",
@@ -9023,7 +9024,7 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        },
        "cpu": {
         "status": "stale",
@@ -9209,7 +9210,7 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1, native-v0.20.1-a"
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
        },
        "cpu": {
         "status": "stale",

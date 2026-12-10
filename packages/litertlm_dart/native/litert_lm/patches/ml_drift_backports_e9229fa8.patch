@@ -25,7 +25,8 @@ cherry-picked in order (their test files left out), nothing else:
   f0863b8   Qualcomm OpenCL extension usage open-sourced: recordable-queue
             command buffers, performance and priority hints, and the
             PowerVR CL_QUEUE_PRIORITY guard (inference could hang on PowerVR)
-6f429d3's VulkanInfo hunk is section 36.
+6f429d3's VulkanInfo hunk is upstream LiteRT-LM's own ml_drift patch_cmd
+(v0.20.2; section 36 up to native-v0.20.1-b).
 
 Not carried, by kind:
   performance and tuning only: 7f148ea and cef08e7 (FullyConnected work

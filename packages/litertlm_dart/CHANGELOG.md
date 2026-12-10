@@ -1,4 +1,6 @@
-## Unreleased
+## 0.20.2
+- LiteRT-LM 0.20.2 (`native-v0.20.2`); GPU caches rebuild once.
+- Switching conversations on the CPU no longer copies the KV cache (#920).
 - A local prebuilt override missing a library fails the build.
 
 ## 0.20.1+1

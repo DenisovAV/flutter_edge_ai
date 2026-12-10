@@ -15,6 +15,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart';
 import 'package:yaml/yaml.dart';
 
 import 'check.dart';
@@ -635,9 +636,11 @@ bool countsFor(SiteInputs inputs, EvidenceRun run, String package) {
 /// 0.20.1+1 for 0.20.2), older or newer and whichever archive bytes each
 /// bundles; which cells a release on the line really changes, and so must
 /// run again, is decided in its release review, not here (`release-check`
-/// lists the candidates: ON OTHER BYTES, ON OTHER ENGINE). A version on no
-/// line (`0.21.0-dev.1`), on either side, counts as no recorded version. A
-/// run that recorded none (an older
+/// lists the candidates: ON OTHER BYTES, ON OTHER ENGINE). A run on a
+/// release newer than the shipped one (0.20.2 for 0.20.1+1, `+N` compared
+/// as pub does) does not count: what pub.dev ships never ran it. A version
+/// on no line (`0.21.0-dev.1`), on either side, counts as no recorded
+/// version. A run that recorded none (an older
 /// schema) holds only on the archive pub.dev ships ([SiteInputs.natives]),
 /// and so does a web run, on its exact build ([webBuildKey]: the adapter and
 /// the litertlm_dart an app resolves): the web runs `@litert-lm/core`, pinned
@@ -653,7 +656,8 @@ bool ranOnShippedLine(SiteInputs inputs, EvidenceRun run) {
       isWebHost(run.host)) {
     return run.native == inputs.natives[run.host];
   }
-  return line == compatibilityLine(shipped);
+  return line == compatibilityLine(shipped) &&
+      Version.parse(runtime!) <= Version.parse(shipped);
 }
 
 /// What a cell's note says a [run] ran: its device and date, then the

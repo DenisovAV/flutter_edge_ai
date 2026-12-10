@@ -234,7 +234,14 @@ SiteInputs _inputs(
   List<Problem> problems, {
   Map<String, Object?> snapshot = _snapshot,
   List<Map<String, Object?>> evidence = const [],
-}) => _repo(claims, problems, snapshot: snapshot, evidence: evidence).$1;
+  String? pin,
+}) => _repo(
+  claims,
+  problems,
+  snapshot: snapshot,
+  evidence: evidence,
+  pin: pin,
+).$1;
 
 /// The fixture's pub.dev pin: the adapter at 1.16.1 on the fixture hook's
 /// archives.
@@ -878,8 +885,17 @@ void main() {
 
       test('a rebuild of the same engine (new archive bytes) holds', () {
         expect(status('0.1.0+1', _run(litertlmDart: '0.1.0')), 'verified');
-        expect(status('0.1.0+1', _run(litertlmDart: '0.1.0+2')), 'verified');
-        expect(status('0.1.0', _run(litertlmDart: '0.1.0+1')), 'verified');
+        expect(status('0.1.0+2', _run(litertlmDart: '0.1.0+1')), 'verified');
+        expect(status('0.1.0+1', _run(litertlmDart: '0.1.0+1')), 'verified');
+      });
+
+      test('a run newer than the shipped release does not count', () {
+        expect(status('0.1.0', _run(litertlmDart: '0.1.0+1')), 'stale');
+        expect(status('0.1.0+1', _run(litertlmDart: '0.1.0+2')), 'stale');
+        expect(status('0.20.1+1', _run(litertlmDart: '0.20.2')), 'stale');
+        // +N is compared as a number, as pub does.
+        expect(status('0.20.1+10', _run(litertlmDart: '0.20.1+9')), 'verified');
+        expect(status('0.20.1+9', _run(litertlmDart: '0.20.1+10')), 'stale');
       });
 
       test(
@@ -892,7 +908,9 @@ void main() {
             contains('litertlm_dart 0.20.1+1'),
           );
           expect(status('0.20.2+3', _run(litertlmDart: '0.20.0')), 'verified');
-          expect(status('0.20.1', _run(litertlmDart: '0.20.2')), 'verified');
+          expect(status('0.20.2', _run(litertlmDart: '0.20.2')), 'verified');
+          // Newer than the pin: what pub.dev ships never ran it.
+          expect(status('0.20.1', _run(litertlmDart: '0.20.2')), 'stale');
           expect(status('0.1.1', _run(litertlmDart: '0.1.0')), 'verified');
         },
       );
@@ -1697,7 +1715,12 @@ flutter_edge_ai_litertlm:
       ];
       String missing(List<Map<String, Object?>> evidence) => [
         for (final (c, status) in unverified(
-          _inputs('[]', problems, evidence: evidence),
+          _inputs(
+            '[]',
+            problems,
+            evidence: evidence,
+            pin: _pinYaml(litertlmDart: '0.1.2'),
+          ),
           [_llm()],
           cells,
           {'flutter_edge_ai_litertlm', 'flutter_edge_ai_speech'},
@@ -1708,10 +1731,15 @@ flutter_edge_ai_litertlm:
         missing([]),
         'flutter_edge_ai_litertlm untested, flutter_edge_ai_speech untested',
       );
-      // A run on an earlier or later release of the same compatibility line
-      // stands for the litertlm_dart released; another line does not.
+      // A run on an earlier release of the same compatibility line, or on
+      // the released one, stands for the litertlm_dart released; a later
+      // release or another line does not.
       expect(missing([_run(native: 'e' * 64, litertlmDart: '0.1.0+3')]), '');
       expect(missing([_run(native: 'e' * 64, litertlmDart: '0.1.2')]), '');
+      expect(
+        missing([_run(native: 'e' * 64, litertlmDart: '0.1.3')]),
+        'flutter_edge_ai_litertlm stale, flutter_edge_ai_speech stale',
+      );
       expect(
         missing([_run(native: 'e' * 64, litertlmDart: '0.2.0')]),
         'flutter_edge_ai_litertlm stale, flutter_edge_ai_speech stale',
@@ -1722,18 +1750,19 @@ flutter_edge_ai_litertlm:
     test('a verified cell whose checks passed only on another engine of the '
         'line is listed ON OTHER ENGINE, critical or not', () {
       final problems = <Problem>[];
+      final shipped = _pinYaml(litertlmDart: '0.1.2');
       List<String> other(List<Map<String, Object?>> evidence) => [
         for (final o in onOtherEngine(
-          _inputs('[]', problems, evidence: evidence),
+          _inputs('[]', problems, evidence: evidence, pin: shipped),
           [_llm()],
           {'flutter_edge_ai_litertlm'},
         ))
           otherEngineLine(o).replaceAll(RegExp(r'evidence/run\d+\.json'), 'F'),
       ];
-      // The pin ships litertlm_dart 0.1.0: a run on it, or on 0.1.0+3 (the
-      // same engine), stands; a run that recorded none stands on its archive.
-      expect(other([_run(litertlmDart: '0.1.0')]), isEmpty);
-      expect(other([_run(litertlmDart: '0.1.0+3', native: 'e' * 64)]), isEmpty);
+      // The pin ships litertlm_dart 0.1.2: a run on it, on any archive,
+      // stands; a run that recorded none stands on its archive.
+      expect(other([_run(litertlmDart: '0.1.2')]), isEmpty);
+      expect(other([_run(litertlmDart: '0.1.2', native: 'e' * 64)]), isEmpty);
       expect(other([_run()]), isEmpty);
       // Only 0.1.1 (another engine of the line) ran: listed, still verified.
       expect(other([_run(litertlmDart: '0.1.1', native: 'e' * 64)]), [
@@ -1744,12 +1773,13 @@ flutter_edge_ai_litertlm:
       expect(
         other([
           _run(litertlmDart: '0.1.1', native: 'e' * 64),
-          _run(litertlmDart: '0.1.0'),
+          _run(litertlmDart: '0.1.2'),
         ]),
         isEmpty,
       );
-      // Another line is stale, not verified: not listed.
+      // Another line, or a later release, is stale, not verified: not listed.
       expect(other([_run(litertlmDart: '0.2.0', native: 'e' * 64)]), isEmpty);
+      expect(other([_run(litertlmDart: '0.1.3', native: 'e' * 64)]), isEmpty);
       // Another package is not judged.
       expect(
         onOtherEngine(
@@ -1757,6 +1787,7 @@ flutter_edge_ai_litertlm:
             '[]',
             problems,
             evidence: [_run(litertlmDart: '0.1.1', native: 'e' * 64)],
+            pin: shipped,
           ),
           [_llm()],
           {'flutter_edge_ai_speech'},
@@ -1794,7 +1825,7 @@ flutter_edge_ai_litertlm:
       }) => _run(
         native: native,
         version: version,
-        litertlmDart: native == null ? '0.1.0' : '0.1.0+3',
+        litertlmDart: '0.1.0',
         cells: {'tiny/generic': checks},
       );
       List<String> other(
@@ -1826,7 +1857,7 @@ flutter_edge_ai_litertlm:
         'ON OTHER BYTES tiny/generic on macos_arm64 gpu '
         '(flutter_edge_ai_litertlm): text not run on the archive of '
         'native-v0.1.0; passed on evidence/${listed.runs.single.file} '
-        '(litertlm_dart 0.1.0+3)',
+        '(litertlm_dart 0.1.0)',
       );
       // Both archives passed the same check: the shipped one stands.
       expect(other([run(), run(native: 'e' * 64)]), isEmpty);

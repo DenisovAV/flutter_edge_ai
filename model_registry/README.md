@@ -343,9 +343,11 @@ archives:          # host: the sha256 of that litertlm_dart's archive
 
 A cell is verified when a run passed on the pinned compatibility line and its
 package is on the pinned minor version. Natively the compatibility line is
-`litertlm_dart`'s major.minor (`compatibilityLine`): a run on 0.20.1, 0.20.1+1
-or 0.20.2 holds for any of them, whichever archive each bundles, so a native
-rebuild (`-a`) or a new upstream patch on the line keeps its evidence. This is
+`litertlm_dart`'s major.minor (`compatibilityLine`): a run on 0.20.1 or
+0.20.1+1 holds for a pin on 0.20.2, whichever archive each bundles, so a native
+rebuild (`-a`) or a new upstream patch on the line keeps its evidence; a run on
+a release newer than the pin (0.20.2 for a pin on 0.20.1+1, `+N` compared as
+pub does) does not count until the pin reaches it. This is
 a policy, not a proof: the line's Dart API compatibility (AGENTS.md) says
 nothing about native results (`native-v0.20.1` gave wrong Matcha output on
 Metal, fixed in `-a`), so the rule stands only together with the release
@@ -405,7 +407,8 @@ does not name the workspace `litertlm_dart` and its native build, a package
 with critical cells that depends on `litertlm_dart` is missing from
 `runtimeConsumers` (`lib/compat.dart`), or a critical cell (the adapter's and
 speech's) is not verified as the site judges it: natively a run on any
-`litertlm_dart` of the same compatibility line holds (0.20.1+1 for 0.20.2), on the
+`litertlm_dart` of the same compatibility line, not newer than the pin, holds
+(0.20.1+1 for 0.20.2), on the
 web only one on the same adapter and `litertlm_dart`. Both `release-check`
 forms print an `ON OTHER BYTES` line for each verified
 critical cell with a check that passed only on another native archive than

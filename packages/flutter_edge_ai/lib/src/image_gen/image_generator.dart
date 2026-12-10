@@ -207,6 +207,11 @@ abstract base class ImageGenerator {
         try {
           task = _engine(() => runGeneration(effective));
           job.engineTask = task;
+          // A cancel asked while runGeneration ran (a close it called):
+          // applied now that the task exists.
+          if (job.cancelBeforeTask) {
+            unawaited(_engine(task.cancel).catchError((Object _) {}));
+          }
           forward = task.progress.listen((p) {
             if (!progress.isClosed) progress.add(p);
           }, onError: (Object _) {});
@@ -256,7 +261,12 @@ abstract base class ImageGenerator {
             job.fail(const ImageGenCancelledException());
             return;
           }
-          await _engine(() => job.engineTask?.cancel() ?? Future<void>.value());
+          if (job.engineTask case final engineTask?) {
+            await _engine(engineTask.cancel);
+          } else {
+            // Running, its task not returned yet: cancelled when it is.
+            job.cancelBeforeTask = true;
+          }
           await result.future.then((_) {}, onError: (_) {});
         }());
         return done.future;
@@ -346,6 +356,9 @@ final class _Job {
   /// The task's cancel, once its task is handed out; null for a warm-up,
   /// which is awaited, not cancelled.
   Future<void> Function()? cancel;
+
+  /// A cancel asked before the engine's task existed.
+  var cancelBeforeTask = false;
   Future<void>? cancelling;
 }
 

@@ -370,6 +370,24 @@ void main() {
       expect((g.isClosed, g.closeModelCalls, g.cancelled), (true, 1, 1));
     });
 
+    test('a close a generation asks for before its task exists cancels '
+        'that task once it does', () async {
+      debugImageGenCloseLimit = const Duration(seconds: 2);
+      addTearDown(() => debugImageGenCloseLimit = null);
+      final g = _FakeGenerator(spec)..closeBeforeTask = true;
+      final task = g.generate(TextToImageRequest(prompt: 'one'));
+      final clock = Stopwatch()..start();
+
+      await expectLater(
+        task.result,
+        throwsA(isA<ImageGenCancelledException>()),
+      );
+      await pumpEventQueue();
+
+      expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+      expect((g.isClosed, g.closeModelCalls, g.cancelled), (true, 1, 1));
+    });
+
     test('a close stuck on a generation that does not stop fails the call '
         'after the limit, and ends when it does', () async {
       debugImageGenCloseLimit = const Duration(milliseconds: 50);
@@ -532,6 +550,9 @@ final class _FakeGenerator extends ImageGenerator {
   /// Whether the engine's closeModel closes its generator again.
   var closeInCloseModel = false;
 
+  /// Whether runGeneration closes its generator before it returns its task.
+  var closeBeforeTask = false;
+
   /// Whether every generation had ended when [closeModel] ran.
   bool? doneAtCloseModel;
 
@@ -557,6 +578,7 @@ final class _FakeGenerator extends ImageGenerator {
   @override
   ImageGenerationTask runGeneration(ImageRequest request) {
     if (throwOnRun case final e?) throw e;
+    if (closeBeforeTask) unawaited(close());
     if (closeWhileRunning case final fatal?) {
       return ImageGenerationTask(
         progress: const Stream.empty(),

@@ -24,6 +24,8 @@ import 'package:flutter_edge_ai/src/registry/hugging_face_resolver.dart';
 import 'package:flutter_edge_ai/src/registry/hugging_face_resolver_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/remote_size_probe.dart';
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
+    show TtsModelTypeManifest;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 
 final _fakeModelBytes = Uint8List(1024 * 1024 + 16);
@@ -737,6 +739,162 @@ void main() {
     });
   });
 
+  group('installStt() / installTts().fromHuggingFace (PR 13, Q5)', () {
+    const base = 'https://huggingface.co/o/s/resolve/abc';
+    ResolvedHfModel stt({Object? family = SttModelType.whisper}) =>
+        ResolvedHfModel(
+          file: 'whisper.tflite',
+          url: '$base/whisper.tflite',
+          fileType: ModelFileType.binary,
+          family: family as ModelFamily?,
+          files: [
+            ResolvedHfFile(
+              name: 'whisper.tflite',
+              url: '$base/whisper.tflite',
+              sizeBytes: _fakeModelBytes.length,
+            ),
+            ResolvedHfFile(
+              name: 'whisper_tokenizer.json',
+              url: '$base/whisper_tokenizer.json',
+              sizeBytes: _fakeModelBytes.length,
+            ),
+          ],
+          tokenizerFile: 'whisper_tokenizer.json',
+        );
+
+    test('STT: the resolver\'s type, model and tokenizer are installed from '
+        'its pinned URLs, with the call\'s token', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      final resolver = _ScriptedResolver(
+        type: ModelManagementType.stt,
+        forFileType: null,
+        result: stt(),
+      );
+      HuggingFaceResolverRegistry.instance.registerAll([resolver]);
+
+      final install = await FlutterEdgeAi.installStt()
+          .fromHuggingFace('o/s', token: 'hf_s')
+          .install();
+
+      expect(resolver.lastToken, 'hf_s');
+      expect(download.requestedUrls, [
+        '$base/whisper.tflite',
+        '$base/whisper_tokenizer.json',
+      ]);
+      expect(download.requestedTokens, ['hf_s', 'hf_s']);
+      expect(install.spec.sttModelType, SttModelType.whisper);
+      expect(FlutterEdgeAi.activeSttSpec?.name, install.spec.name);
+    });
+
+    test('STT: no resolver, no type or another type than ofType is refused '
+        'before any download', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      await expectLater(
+        FlutterEdgeAi.installStt().fromHuggingFace('o/s').install(),
+        throwsStateError,
+      );
+      HuggingFaceResolverRegistry.instance.registerAll([
+        _ScriptedResolver(
+          type: ModelManagementType.stt,
+          forFileType: null,
+          result: stt(family: null),
+        ),
+      ]);
+      await expectLater(
+        FlutterEdgeAi.installStt().fromHuggingFace('o/s').install(),
+        throwsStateError,
+      );
+      HuggingFaceResolverRegistry.instance
+        ..reset()
+        ..registerAll([
+          _ScriptedResolver(
+            type: ModelManagementType.stt,
+            forFileType: null,
+            result: stt(),
+          ),
+        ]);
+      await expectLater(
+        FlutterEdgeAi.installStt()
+            .ofType(SttModelType.moonshine)
+            .fromHuggingFace('o/s')
+            .install(),
+        throwsArgumentError,
+      );
+      expect(download.requestedUrls, isEmpty);
+    });
+
+    test('STT: a later source setter clears it', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      final resolver = _ScriptedResolver(
+        type: ModelManagementType.stt,
+        forFileType: null,
+        result: stt(),
+      );
+      HuggingFaceResolverRegistry.instance.registerAll([resolver]);
+      await FlutterEdgeAi.installStt()
+          .fromHuggingFace('o/s')
+          .modelFromNetwork('https://example.com/m.tflite')
+          .tokenizerFromNetwork('https://example.com/t.json')
+          .ofType(SttModelType.moonshine)
+          .install();
+      expect(resolver.resolveCalls, 0);
+    });
+
+    ResolvedHfModel tts(List<String> names) => ResolvedHfModel(
+      file: names.first,
+      url: '$base/${names.first}',
+      fileType: ModelFileType.binary,
+      family: TtsModelType.matcha,
+      files: [
+        for (final n in names)
+          ResolvedHfFile(
+            name: n,
+            url: '$base/$n',
+            sizeBytes: _fakeModelBytes.length,
+          ),
+      ],
+    );
+
+    test('TTS: the resolver\'s type and whole bundle are installed from its '
+        'pinned URLs', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      HuggingFaceResolverRegistry.instance.registerAll([
+        _ScriptedResolver(
+          type: ModelManagementType.tts,
+          forFileType: null,
+          result: tts(TtsModelType.matcha.manifest),
+        ),
+      ]);
+
+      final install = await FlutterEdgeAi.installTts()
+          .fromHuggingFace('o/v', token: 'hf_v')
+          .install();
+
+      expect(download.requestedUrls, [
+        for (final n in TtsModelType.matcha.manifest) '$base/$n',
+      ]);
+      expect(install.spec.ttsModelType, TtsModelType.matcha);
+      expect(FlutterEdgeAi.activeTtsSpec?.name, install.spec.name);
+    });
+
+    test('TTS: a bundle missing a file of its type is refused before any '
+        'download', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      HuggingFaceResolverRegistry.instance.registerAll([
+        _ScriptedResolver(
+          type: ModelManagementType.tts,
+          forFileType: null,
+          result: tts(TtsModelType.matcha.manifest.skip(1).toList()),
+        ),
+      ]);
+      await expectLater(
+        FlutterEdgeAi.installTts().fromHuggingFace('o/v').install(),
+        throwsArgumentError,
+      );
+      expect(download.requestedUrls, isEmpty);
+    });
+  });
+
   group('installEmbedder().fromHuggingFace', () {
     test('installs the model and its tokenizer from the resolver URLs, under '
         'their own names, and returns the runtime defaults', () async {
@@ -1269,7 +1427,7 @@ class _ScriptedResolver implements HuggingFaceResolver {
     this.type = ModelManagementType.inference,
     this.name = 'scripted',
   });
-  final ModelFileType forFileType;
+  final ModelFileType? forFileType;
   @override
   final ModelManagementType type;
   @override

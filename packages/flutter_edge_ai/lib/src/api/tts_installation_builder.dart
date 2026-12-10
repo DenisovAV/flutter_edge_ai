@@ -45,6 +45,33 @@ class TtsInstallationBuilder {
   /// The catalog variant this builder installs ([fromCatalog]).
   TtsVariant? _catalogVariant;
 
+  /// The Hugging Face repo [install] resolves ([fromHuggingFace]), and the
+  /// token for it.
+  String? _hfRepo;
+  String? _hfToken;
+
+  /// Resolves a voice from the Hugging Face repo [repo] when [install] runs:
+  /// a resolver registered for text-to-speech (a TTS backend ships one) names
+  /// its type and files, each from its own pinned URL, and their sizes, which
+  /// are checked before the voice becomes active. [install] throws, before
+  /// anything downloads, [StateError] when no resolver claims [repo] or one
+  /// names no voice type, and [ArgumentError] when its files are not a whole
+  /// bundle of that type, as for [fromCatalog]. A type given with [ofType]
+  /// must be the resolved one. [token] is used for the resolution and every
+  /// download; without it, the token passed to `FlutterEdgeAi.initialize` is
+  /// used for huggingface.co. Any later source setter clears it.
+  TtsInstallationBuilder fromHuggingFace(String repo, {String? token}) {
+    if (repo.trim().isEmpty) {
+      throw ArgumentError.value(repo, 'repo', 'must be a non-empty "org/name"');
+    }
+    _base = null;
+    _knownSizes = null;
+    _catalogVariant = null;
+    _hfRepo = repo;
+    _hfToken = token;
+    return this;
+  }
+
   /// Install a model registry build: exactly the files the variant lists
   /// (`TtsVariant.files`), each from its pinned URL, whatever repository or
   /// order the registry gives them, with its type and the size of every
@@ -93,6 +120,7 @@ class TtsInstallationBuilder {
     _base = TtsNetworkBase(baseUrl, token: token);
     _knownSizes = null;
     _catalogVariant = null;
+    _hfRepo = null;
     return this;
   }
 
@@ -108,6 +136,7 @@ class TtsInstallationBuilder {
     _base = TtsAssetBase(directory);
     _knownSizes = null;
     _catalogVariant = null;
+    _hfRepo = null;
     return this;
   }
 
@@ -118,6 +147,7 @@ class TtsInstallationBuilder {
     _base = TtsFileBase(directory);
     _knownSizes = null;
     _catalogVariant = null;
+    _hfRepo = null;
     return this;
   }
 
@@ -130,6 +160,7 @@ class TtsInstallationBuilder {
     _base = const TtsBundledBase();
     _knownSizes = null;
     _catalogVariant = null;
+    _hfRepo = null;
     return this;
   }
 
@@ -218,11 +249,59 @@ class TtsInstallationBuilder {
     }
     _cancelToken?.throwIfCancelled();
 
+    // A Hugging Face repo resolves to its type and files first.
+    List<({String installFilename, String url, int? sizeBytes})>? resolved;
+    if (_hfRepo case final repo?) {
+      final r = await FlutterEdgeAi.resolveHuggingFace(
+        repo,
+        type: ModelManagementType.tts,
+        token: _hfToken,
+      );
+      // The resolution itself takes no cancel token: stop before downloading.
+      _cancelToken?.throwIfCancelled();
+      final family = r.family;
+      if (family is! TtsModelType) {
+        throw StateError(
+          'The Hugging Face resolver for "$repo" named no voice type '
+          '(${family ?? 'none'}): install it with fromNetwork and ofType.',
+        );
+      }
+      if (_ttsModelType case final asked? when asked != family) {
+        throw ArgumentError.value(
+          asked,
+          'ofType',
+          '"$repo" is a ${family.name} bundle; it cannot be installed as '
+              '${asked.name}',
+        );
+      }
+      _ttsModelType = family;
+      resolved = [
+        for (final f
+            in r.files ??
+                [
+                  ResolvedHfFile(
+                    name: r.file,
+                    url: r.url,
+                    sha256: r.sha256,
+                    sizeBytes: r.sizeBytes,
+                  ),
+                ])
+          (installFilename: f.name, url: f.url, sizeBytes: f.sizeBytes),
+      ];
+      _checkListedFiles('"$repo"', family, resolved);
+      _knownSizes = {
+        for (final f in resolved)
+          if (f.sizeBytes case final size?) f.installFilename: size,
+      };
+      for (final note in r.notes) {
+        edgeAiLog('ℹ️  Hugging Face ($repo): $note');
+      }
+    }
     final base = _base;
-    if (base == null) {
+    if (base == null && resolved == null) {
       throw StateError(
-        'Base source required. Use fromNetwork, fromAsset, fromFile or '
-        'fromBundled.',
+        'Base source required. Use fromNetwork, fromAsset, fromFile, '
+        'fromBundled or fromHuggingFace.',
       );
     }
     final ttsModelType = _ttsModelType;
@@ -266,7 +345,16 @@ class TtsInstallationBuilder {
     // A catalog variant installs exactly its own files, from the URLs it
     // lists (the registry owns the list); every other base installs the
     // type's bundle ([TtsModelType.manifest]).
-    final spec = variant != null
+    final spec = resolved != null
+        ? TtsModelSpec(
+            name: _name ?? ttsModelType.name,
+            sources: [
+              for (final f in resolved)
+                ModelSource.network(f.url, authToken: _hfToken),
+            ],
+            ttsModelType: ttsModelType,
+          )
+        : variant != null
         ? TtsModelSpec(
             name: _name ?? ttsModelType.name,
             sources: [
@@ -278,10 +366,12 @@ class TtsInstallationBuilder {
         : TtsModelSpec.fromManifest(
             name: _name ?? ttsModelType.name,
             ttsModelType: ttsModelType,
-            sourceFor: (fn) => ttsModelType.sourceFor(fn, base),
+            sourceFor: (fn) => ttsModelType.sourceFor(fn, base!),
           );
 
-    await _requireLocalFiles(base, spec.files);
+    if (base != null && resolved == null) {
+      await _requireLocalFiles(base, spec.files);
+    }
 
     // NOTE: install-time legacy-file adoption (renaming an on-disk
     // pre-1.5.1-namespacing plain file onto the namespaced identity) was
@@ -411,21 +501,38 @@ class TtsInstallationBuilder {
   /// listed twice (names that differ only by case are one file on macOS and
   /// Windows); or an install name that is not its URL's file name (core
   /// keeps a TTS file under that name, namespaced by the type).
-  void _checkCatalogFiles(TtsVariant variant) {
-    final listed = [for (final f in variant.files) f.installFilename];
+  void _checkCatalogFiles(TtsVariant variant) =>
+      _checkListedFiles(variant.id, variant.type, [
+        for (final f in variant.files)
+          (
+            installFilename: f.installFilename,
+            url: f.url,
+            sizeBytes: f.sizeBytes,
+          ),
+      ], argument: variant);
+
+  /// [_checkCatalogFiles] for any list of files, [label] naming where they
+  /// came from (a variant, a Hugging Face repo).
+  void _checkListedFiles(
+    String label,
+    TtsModelType type,
+    List<({String installFilename, String url, int? sizeBytes})> files, {
+    Object? argument,
+  }) {
+    final listed = [for (final f in files) f.installFilename];
     String urlName(String url) => TtsBundleFile.fromSource(
       ModelSource.network(url),
-      modelId: variant.type.name,
+      modelId: type.name,
     ).prefsKey;
 
     final elsewhere = [
-      for (final f in variant.files)
+      for (final f in files)
         if (f.installFilename.isEmpty || urlName(f.url) != f.installFilename)
           f.installFilename,
     ];
     final missing = [
       if (listed.isNotEmpty)
-        for (final name in variant.type.manifest)
+        for (final name in type.manifest)
           if (!listed.contains(name)) name,
     ];
     final twice = {
@@ -438,7 +545,7 @@ class TtsInstallationBuilder {
       if (listed.isEmpty) 'lists no file',
       if (missing.isNotEmpty)
         'does not list ${missing.join(', ')}, which every '
-            '${variant.type.name} bundle holds',
+            '${type.name} bundle holds',
       if (elsewhere.isNotEmpty)
         'installs ${elsewhere.join(', ')} under another name than its '
             "URL's file name",
@@ -446,9 +553,9 @@ class TtsInstallationBuilder {
     ];
     if (problems.isNotEmpty) {
       throw ArgumentError.value(
-        variant,
-        'variant',
-        '${variant.id} ${problems.join('; ')}',
+        argument ?? label,
+        argument == null ? 'repo' : 'variant',
+        '$label ${problems.join('; ')}',
       );
     }
   }

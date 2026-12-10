@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 
 /// The files of one installation as the provider of a slot role reads them
-/// (design 6.5): read-only, by the names its spec gives them. Core owns the
+///: read-only, by the names its spec gives them. Core owns the
 /// files: a provider never deletes or moves them, and reads them only while
 /// the model it built from them is open.
 final class InstallationFiles {

@@ -64,7 +64,7 @@ final class DecisionSessionRequest {
 }
 
 /// The engine's answerer for one question over one model, which core wraps
-/// in a `Decider` (design 12.1).
+/// in a `Decider`.
 @experimental
 abstract interface class DecisionSession {
   /// The answer to [request], whose candidates are the session's options
@@ -80,7 +80,7 @@ abstract interface class DecisionSession {
   Future<void> close();
 }
 
-/// A loaded decision model (design 12.1), from `getActiveDecisionModel`.
+/// A loaded decision model, from `getActiveDecisionModel`.
 /// Its deciders borrow it: closing the model closes every decider it
 /// created.
 @experimental

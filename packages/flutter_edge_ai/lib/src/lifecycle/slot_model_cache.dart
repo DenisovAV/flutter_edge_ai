@@ -259,7 +259,7 @@ class SlotModelCache<M extends Object, K extends Object> {
 }
 
 /// A cache's [SlotModelCache.closeForRemoval], as the facade calls it.
-typedef SpeechRemoval =
+typedef SlotRemoval =
     Future<void> Function(
       Set<String> filenames,
       Future<void> Function() remove,
@@ -268,15 +268,15 @@ typedef SpeechRemoval =
 /// Each shell's STT and TTS removals, for `FlutterEdgeAi.uninstallStt` and
 /// `uninstallTts`, which reach a shell only as a `FlutterEdgeAiPlugin`. A side
 /// table rather than a member, so no shell's public API grows one.
-final _sttRemovals = Expando<SpeechRemoval>('SttModelCache');
-final _ttsRemovals = Expando<SpeechRemoval>('TtsModelCache');
+final _sttRemovals = Expando<SlotRemoval>('SttModelCache');
+final _ttsRemovals = Expando<SlotRemoval>('TtsModelCache');
 
 /// Records the removals of [shell]'s STT and TTS caches. A shell without TTS
 /// (web) passes none.
 void attachSlotModelCaches(
   Object shell, {
-  required SpeechRemoval stt,
-  SpeechRemoval? tts,
+  required SlotRemoval stt,
+  SlotRemoval? tts,
 }) {
   _sttRemovals[shell] = stt;
   if (tts != null) _ttsRemovals[shell] = tts;
@@ -284,10 +284,10 @@ void attachSlotModelCaches(
 
 /// The STT removal [attachSlotModelCaches] recorded for [shell], or null: a
 /// plugin that is not one of core's shells caches no recognizer here.
-SpeechRemoval? sttRemovalOf(Object shell) => _sttRemovals[shell];
+SlotRemoval? sttRemovalOf(Object shell) => _sttRemovals[shell];
 
 /// The TTS removal [attachSlotModelCaches] recorded for [shell], or null.
-SpeechRemoval? ttsRemovalOf(Object shell) => _ttsRemovals[shell];
+SlotRemoval? ttsRemovalOf(Object shell) => _ttsRemovals[shell];
 
 /// What an STT recognizer is cached for: the files it opens. Compared
 /// instead of the spec name, which the restore path spells differently from
@@ -321,12 +321,12 @@ SlotModelReuse decideTtsReuse(TtsCacheKey cached, TtsCacheKey requested) {
   return SlotModelReuse.reuse;
 }
 
-final _decisionRemovals = Expando<SpeechRemoval>('DecisionModelCache');
+final _decisionRemovals = Expando<SlotRemoval>('DecisionModelCache');
 
 /// Records the removal of [shell]'s decision model cache (design 12.1).
-void attachDecisionModelCache(Object shell, SpeechRemoval removal) =>
+void attachDecisionModelCache(Object shell, SlotRemoval removal) =>
     _decisionRemovals[shell] = removal;
 
 /// The decision removal [attachDecisionModelCache] recorded for [shell], or
 /// null: a plugin that is not one of core's shells caches no decision model.
-SpeechRemoval? decisionRemovalOf(Object shell) => _decisionRemovals[shell];
+SlotRemoval? decisionRemovalOf(Object shell) => _decisionRemovals[shell];

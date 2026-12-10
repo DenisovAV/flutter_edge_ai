@@ -94,6 +94,25 @@ void main() {
     );
   });
 
+  test('a decision file\'s role is its model; an empty or "auto" role is '
+      'refused', () {
+    DecisionModelFile file(String role) => DecisionModelFile(
+      source: ModelSource.network('https://example.com/a.task'),
+      role: ModelFileRole(role),
+    );
+    for (final role in ['', 'auto', 'tokenizer']) {
+      expect(
+        () => DecisionModelSpec(name: 'one', files: [file(role)]),
+        throwsA(anyOf(isA<ArgumentError>(), isA<AssertionError>())),
+        reason: role,
+      );
+    }
+    expect(
+      DecisionModelSpec(name: 'one', files: [file('model')]).files,
+      hasLength(1),
+    );
+  });
+
   group('closeDecisionModel, core\'s teardown (codex on PR 10)', () {
     test('a createDecider during a slow teardown is refused, and the model '
         'is closed when it ends', () async {

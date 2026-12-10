@@ -17,7 +17,7 @@ import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 import 'package:meta/meta.dart' show experimental;
 
-/// Installs a decision model (design 12.1, 14.3), from
+/// Installs a decision model, from
 /// `FlutterEdgeAi.installDecisionModel()`:
 ///
 /// ```dart
@@ -61,6 +61,7 @@ final class DecisionInstallationBuilder {
     required String file,
     String revision = 'main',
     String? token,
+    bool? foreground,
     int? expectedSize,
   }) {
     if (file.trim().isEmpty) {
@@ -70,6 +71,7 @@ final class DecisionInstallationBuilder {
     return fromNetwork(
       'https://huggingface.co/$repo/resolve/$revision/$encodedPath',
       token: token,
+      foreground: foreground,
       expectedSize: expectedSize,
     );
   }
@@ -233,7 +235,7 @@ final class DecisionInstallationBuilder {
   }
 }
 
-/// An installed decision model (design 14.3).
+/// An installed decision model.
 @experimental
 final class DecisionInstallation {
   DecisionInstallation._({required this.spec});

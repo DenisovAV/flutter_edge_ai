@@ -1,6 +1,6 @@
 part of '../model_specs.dart';
 
-/// One file of a decision model (design 12.1).
+/// One file of a decision model.
 final class DecisionModelFile extends ModelFile {
   /// [filename] defaults to the source's file name. [expectedSize] is
   /// checked by the install when given.
@@ -52,7 +52,7 @@ final class DecisionModelFile extends ModelFile {
   int get hashCode => Object.hash(_source, _filename, role, expectedSize);
 }
 
-/// A decision model (design 12.1): a file a `DecisionModelProvider` turns
+/// A decision model: a file a `DecisionModelProvider` turns
 /// into a `DecisionModel`, which answers a question over options
 /// (`DecisionModel.createDecider`). One file today.
 final class DecisionModelSpec extends ModelSpec {
@@ -72,6 +72,15 @@ final class DecisionModelSpec extends ModelSpec {
         files.length,
         'files',
         'a decision model is one file in this release',
+      );
+    }
+    final role = _files.single.role;
+    checkModelFileRole(role, 'files');
+    if (role != ModelFileRole.model) {
+      throw ArgumentError.value(
+        role.name,
+        'files',
+        'a decision model\'s one file is its model',
       );
     }
   }

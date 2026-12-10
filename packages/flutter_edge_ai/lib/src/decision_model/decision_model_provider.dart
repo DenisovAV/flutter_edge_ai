@@ -9,7 +9,7 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:meta/meta.dart' show experimental;
 
-/// What a decision model file can do here (design 12.1), as its provider
+/// What a decision model file can do here, as its provider
 /// describes it without loading it.
 @experimental
 final class DecisionModelDescription {
@@ -47,7 +47,7 @@ final class DecisionModelDescription {
   final Set<PreferredBackend> backends;
 }
 
-/// An engine package's decision model support (design 12.1), registered with
+/// An engine package's decision model support, registered with
 /// `FlutterEdgeAi.initialize(decisionModels: …)`. Selected as the other
 /// roles' providers are: the claiming providers by descending [priority],
 /// then registration order.

@@ -3190,6 +3190,33 @@ void main() {
       expect(provider.built.last.config.preferredBackend, PreferredBackend.gpu);
     });
 
+    test(
+      'the same model from another source replaces the first, new first',
+      () async {
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(),
+        ]);
+        final first = await sdTurbo().install();
+        final firstPaths = await FlutterEdgeAiPlugin.instance.modelManager
+            .getModelFilePaths(first.spec);
+        final second = await FlutterEdgeAi.installImageGenerator()
+            .fromNetwork('https://example.com/mirror/sd_turbo.gguf')
+            .fromNetwork('https://example.com/mirror/taesd.gguf')
+            .install();
+
+        expect(second.installationId, isNot(first.installationId));
+        for (final path in firstPaths!.values) {
+          expect(File(path).existsSync(), isFalse, reason: path);
+        }
+        expect(
+          await FlutterEdgeAi.listInstallations(
+            type: ModelManagementType.imageGen,
+          ),
+          hasLength(1),
+        );
+      },
+    );
+
     test('a second installation is made active by its id, replacing the '
         'cached generator', () async {
       ImageGeneratorRegistry.instance.registerAll([

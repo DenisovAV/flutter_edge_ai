@@ -598,6 +598,33 @@ void main() {
       );
     });
 
+    test('a lease in streaming storage serves a blob: URL until its release, '
+        'which revokes it; the file stays', () async {
+      await start(WebStorageMode.streaming);
+      final model = _url([2, 7, 1], extension: 'tflite');
+      final installation = await FlutterEdgeAi.installCustomModel(
+        name: '${_mark}_leased',
+      ).fromNetwork(model).install();
+      addTearDown(() => FlutterEdgeAi.uninstallCustomModel('${_mark}_leased'));
+      final file = _nameOf(model);
+
+      final lease = await installation.acquire(holder: 'web test');
+      final blob = await lease.url(file);
+      expect(blob.scheme, 'blob');
+      expect(
+        (await (await _fetch(
+          blob.toString().toJS,
+        ).toDart).text().toDart).toDart.codeUnits,
+        [2, 7, 1],
+      );
+
+      lease.release();
+      await expectLater(_fetch(blob.toString().toJS).toDart, throwsA(anything));
+      final again = await installation.acquire(holder: 'web test');
+      expect(await again.readBytes(file), [2, 7, 1]);
+      again.release();
+    });
+
     test('a custom model on the web is installed by its records, served by a '
         'lease, which holds it, and uninstalled (PR 9)', () async {
       await start(WebStorageMode.cacheApi);

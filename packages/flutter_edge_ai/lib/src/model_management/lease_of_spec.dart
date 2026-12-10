@@ -26,17 +26,20 @@ Future<ModelLease> acquireLeaseOf(ModelSpec spec, {required String holder}) =>
             ));
       }
       final v2 = await ServiceRegistry.instance.v2Storage?.installationOf(spec);
+      // The web's blob: URLs it makes are revoked at its release.
+      final urls = locationUrls();
       return ModelLeases.acquire(
         InstallationFiles(
           installationId: v2 ?? await currentInstallationId(spec),
           paths: paths,
           read: readLocation,
-          url: locationUrls(),
+          url: urls?.resolve,
         ),
         displayName: spec.name,
         holder: holder,
         v2: v2 != null,
         records: [for (final file in spec.files) file.filename],
         web: kIsWeb,
+        onRelease: urls?.release,
       );
     });

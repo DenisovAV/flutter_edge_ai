@@ -84,6 +84,7 @@ final class _LeaseKey {
     this.records,
     this.holder, {
     required this.web,
+    this.onRelease,
   });
 
   final String displayName;
@@ -91,6 +92,9 @@ final class _LeaseKey {
   final Set<String> records;
   final String holder;
   final bool web;
+
+  /// Frees what the lease's files made (the web's `blob:` URLs), once.
+  void Function()? onRelease;
 }
 
 /// The leases of this process.
@@ -106,7 +110,12 @@ abstract final class ModelLeases {
     _release(key);
   });
 
-  static void _release(_LeaseKey key) => _held.remove(key);
+  static void _release(_LeaseKey key) {
+    _held.remove(key);
+    final onRelease = key.onRelease;
+    key.onRelease = null;
+    onRelease?.call();
+  }
 
   /// A lease of [files] for [holder]. [installationId] is the install
   /// storage v2 installation that holds them, or null for files the 2.8
@@ -118,6 +127,7 @@ abstract final class ModelLeases {
     required bool v2,
     required Iterable<String> records,
     required bool web,
+    void Function()? onRelease,
   }) {
     final key = _LeaseKey(
       displayName,
@@ -127,6 +137,7 @@ abstract final class ModelLeases {
       records.toSet(),
       holder,
       web: web,
+      onRelease: onRelease,
     );
     _held.add(key);
     final lease = ModelLease._(files, holder, key);

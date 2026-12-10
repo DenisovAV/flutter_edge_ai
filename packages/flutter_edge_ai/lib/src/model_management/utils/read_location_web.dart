@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:flutter_edge_ai/src/model_management/installation_files.dart'
+    show FileUrls;
 import 'package:flutter_edge_ai/src/infrastructure/web_js_interop.dart'
     show readWebFileBytes, webFileUrls;
 
@@ -8,5 +10,6 @@ import 'package:flutter_edge_ai/src/infrastructure/web_js_interop.dart'
 /// is a [StateError] naming it.
 Future<Uint8List> readLocation(String location) => readWebFileBytes(location);
 
-/// For one load's files: a URL `fetch` loads for each location.
-Future<Uri> Function(String location)? locationUrls() => webFileUrls();
+/// For one lease's files: a URL `fetch` loads for each location, freed by
+/// its `release`.
+FileUrls? locationUrls() => webFileUrls();

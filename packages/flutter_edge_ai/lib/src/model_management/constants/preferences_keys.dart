@@ -46,6 +46,9 @@ class PreferencesKeys {
   /// Legacy: Single STT tokenizer filename
   static const String sttTokenizerFile = 'stt_tokenizer_file';
 
+  /// A decision model's file (design 12.1).
+  static const String decisionModelFile = 'decision_model_file';
+
   // ============================================================================
   // Active model identity (for auto-restore after app restart, #227)
   // ============================================================================
@@ -175,6 +178,18 @@ class PreferencesKeys {
 
   /// The active TTS model's identity, as one JSON object.
   static const String activeTtsIdentity = 'active_tts_identity';
+
+  /// The active decision model's identity, as one JSON object (design 12.1).
+  static const String activeDecisionIdentity = 'active_decision_identity';
+
+  /// Fields of [activeDecisionIdentity]: its display name, its file's name
+  /// and source, and the catalog it came from.
+  static const String activeDecisionName = 'active_decision_name';
+  static const String activeDecisionFilename = 'active_decision_filename';
+  static const String activeDecisionSource = 'active_decision_source';
+  static const String activeDecisionVariantId = 'active_decision_variant_id';
+  static const String activeDecisionCatalogName =
+      'active_decision_catalog_name';
 
   // ============================================================================
   // Install

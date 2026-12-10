@@ -27,6 +27,11 @@ enum ActiveIdentityKind {
   tts(PreferencesKeys.activeTtsIdentity, [
     PreferencesKeys.activeTtsName,
     PreferencesKeys.activeTtsModelType,
+  ]),
+  decision(PreferencesKeys.activeDecisionIdentity, [
+    PreferencesKeys.activeDecisionName,
+    PreferencesKeys.activeDecisionFilename,
+    PreferencesKeys.activeDecisionSource,
   ]);
 
   const ActiveIdentityKind(this.key, this.fields);

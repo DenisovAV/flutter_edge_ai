@@ -10,6 +10,7 @@ import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model.dart' show ModelFileType, ModelType;
 import 'package:flutter_edge_ai/src/model_management/installation_id.dart';
 import 'package:flutter_edge_ai/src/model_management/installation_manifest.dart';
+import 'package:flutter_edge_ai/src/model_management/types/model_file_role.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/utils/file_names.dart'
     show isSelfContainedEmbeddingFilename;
@@ -334,6 +335,22 @@ ModelSpec _specOfManifest(
         sources: [for (final f in manifest.files) sourceOf(f.path)],
         ttsModelType: byName(TtsModelType.values, identity['family']),
       );
+    case 'decision':
+      final model = identity['model'];
+      final file = manifest.files.where((f) => f.path == model).firstOrNull;
+      spec = DecisionModelSpec(
+        name: manifest.displayName,
+        files: [
+          DecisionModelFile(
+            source: sourceOf(model),
+            filename: model as String,
+            role: ModelFileRole(file?.role ?? ModelFileRole.model.name),
+            sha256: file?.sha256,
+          ),
+        ],
+        variantId: manifest.catalog?.variant,
+        catalogName: manifest.catalog?.name,
+      );
     default:
       unreadable('its role ${manifest.role} is not known here');
   }
@@ -358,6 +375,7 @@ String installationRoleOf(ModelSpec spec) => switch (spec.type) {
   ModelManagementType.embedding => 'embedding',
   ModelManagementType.stt => 'stt',
   ModelManagementType.tts => 'tts',
+  ModelManagementType.decision => 'decision',
 };
 
 List<DraftFile> _filesOf(ModelSpec spec) {
@@ -368,6 +386,7 @@ List<DraftFile> _filesOf(ModelSpec spec) {
     InferenceModelSpec() => i == 0 ? 'model' : 'lora',
     EmbeddingModelSpec() || SttModelSpec() => i == 0 ? 'model' : 'tokenizer',
     TtsModelSpec() => 'bundle',
+    DecisionModelSpec(:final files) => files[i].role.name,
     _ => throw ArgumentError.value(spec.runtimeType, 'spec'),
   };
   return [
@@ -432,6 +451,12 @@ List<DraftFile> _filesOf(ModelSpec spec) {
         family: ttsModelType.name,
         fileType: null,
         identity: {'family': ttsModelType.name, 'name': spec.name},
+      );
+    case DecisionModelSpec():
+      return (
+        family: null,
+        fileType: null,
+        identity: {'model': files.first.filename},
       );
   }
   throw ArgumentError.value(spec.runtimeType, 'spec');

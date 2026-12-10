@@ -24,7 +24,13 @@ import 'package:flutter_edge_ai/src/model_management/installation_state.dart';
 const int manifestSchema = 1;
 
 /// The roles this release knows. A manifest of another role is foreign.
-const Set<String> knownManifestRoles = {'inference', 'embedding', 'stt', 'tts'};
+const Set<String> knownManifestRoles = {
+  'inference',
+  'embedding',
+  'stt',
+  'tts',
+  'decision',
+};
 
 /// The states a schema-1 manifest records, frozen with [manifestSchema]: a
 /// release that adds one writes a new schema, so this release classifies

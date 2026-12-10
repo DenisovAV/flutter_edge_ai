@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
         TargetPlatform,
         visibleForTesting;
 import 'package:path/path.dart' as path;
+import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/lifecycle/zone_safe_tail.dart';
@@ -2583,6 +2584,7 @@ class FlutterEdgeAi {
     ModelManagementType.embedding => manager.clearActiveEmbeddingIdentity(),
     ModelManagementType.stt => manager.clearActiveSttIdentity(),
     ModelManagementType.tts => manager.clearActiveTtsIdentity(),
+    ModelManagementType.decision => clearActiveDecisionIdentityOf(manager),
   };
 
   /// Runs [remove], the deleting step of `uninstallEmbedder`, `uninstallStt`

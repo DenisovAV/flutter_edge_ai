@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show activeOfRoleType;
 import 'package:flutter_edge_ai/src/api/v2_route.dart'
@@ -393,6 +394,7 @@ bool _readsActive(
     ModelManagementType.embedding => manager.activeEmbeddingModel,
     ModelManagementType.stt => manager.activeSttModel,
     ModelManagementType.tts => manager.activeTtsModel,
+    ModelManagementType.decision => activeDecisionModelOf(manager),
   };
   return active != null &&
       !readsNoFile(active) &&

@@ -252,6 +252,8 @@ export 'src/model_management/model_specs.dart'
         SttModelType,
         TtsModelSpec,
         TtsModelType,
+        DecisionModelSpec,
+        DecisionModelFile,
         ModelSpec,
         ModelFile,
         // Download progress

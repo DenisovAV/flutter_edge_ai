@@ -323,6 +323,15 @@ void main() {
         tokenizerSource: ModelSource.network('$host/t.model'),
         tokenizerFilename: 'mine.model',
       ),
+      'decision': DecisionModelSpec(
+        name: 'Laya S256',
+        files: [
+          DecisionModelFile(
+            source: ModelSource.network('$host/laya_s256.task'),
+            sha256: 'ab' * 32,
+          ),
+        ],
+      ),
       'inference, an asset': InferenceModelSpec(
         name: 'asset',
         modelSource: ModelSource.asset('assets/models/asset.task'),

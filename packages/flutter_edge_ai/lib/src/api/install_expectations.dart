@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -89,6 +90,7 @@ List<ModelSpec> activeModelsOf(ModelFileManager manager) => [
   ?manager.activeEmbeddingModel,
   ?manager.activeSttModel,
   ?manager.activeTtsModel,
+  ?activeDecisionModelOf(manager),
 ];
 
 /// Refuses, before anything is downloaded, an install with an expectation
@@ -130,6 +132,7 @@ ModelSpec? activeOfRoleType(
   ModelManagementType.embedding => manager.activeEmbeddingModel,
   ModelManagementType.stt => manager.activeSttModel,
   ModelManagementType.tts => manager.activeTtsModel,
+  ModelManagementType.decision => activeDecisionModelOf(manager),
 };
 
 /// [plan] of [spec]'s files on the 2.8 path, unless it would change a file
@@ -251,6 +254,7 @@ String _kindOf(ModelSpec model) => switch (model.type) {
   ModelManagementType.embedding => 'embedding',
   ModelManagementType.stt => 'speech-to-text',
   ModelManagementType.tts => 'text-to-speech',
+  ModelManagementType.decision => 'decision',
 };
 
 /// The call that uninstalls the active [model] reading [filename]: for an
@@ -264,6 +268,7 @@ String _uninstallCall(String filename, ModelSpec model) => switch (model.type) {
   ModelManagementType.embedding => 'FlutterEdgeAi.uninstallEmbedder()',
   ModelManagementType.stt => 'FlutterEdgeAi.uninstallStt()',
   ModelManagementType.tts => 'FlutterEdgeAi.uninstallTts()',
+  ModelManagementType.decision => 'FlutterEdgeAi.uninstallDecisionModel()',
 };
 
 String _dartQuoted(String text) =>

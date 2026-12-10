@@ -15,7 +15,7 @@ import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart'
     show inferenceModelCacheOf;
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
-    show sttRemovalOf, ttsRemovalOf;
+    show decisionRemovalOf, sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart'
@@ -302,6 +302,7 @@ Future<String?> activeInstallationIdOfRole(ModelManagementType role) async {
     ModelManagementType.inference => field(ActiveIdentityKind.inference),
     ModelManagementType.stt => field(ActiveIdentityKind.stt),
     ModelManagementType.tts => field(ActiveIdentityKind.tts),
+    ModelManagementType.decision => field(ActiveIdentityKind.decision),
     ModelManagementType.embedding => ActiveEmbeddingIdentityRecord.tryDecode(
       prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
     )?.installationId,
@@ -331,5 +332,7 @@ cacheRemovalOf(ModelManagementType role, {required String label}) {
       return sttRemovalOf(shell);
     case ModelManagementType.tts:
       return ttsRemovalOf(shell);
+    case ModelManagementType.decision:
+      return decisionRemovalOf(shell);
   }
 }

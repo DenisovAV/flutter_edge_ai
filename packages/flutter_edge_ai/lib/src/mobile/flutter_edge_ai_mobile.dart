@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
     show noteLoadedBy, pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';

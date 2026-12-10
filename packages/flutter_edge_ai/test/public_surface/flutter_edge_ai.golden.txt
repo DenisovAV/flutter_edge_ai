@@ -32,6 +32,8 @@ DeciderQuestionType class final experimental
 DeciderRequest class final experimental
 DeciderSpaceMismatchException class final experimental
 DeciderUnsupportedException class final experimental
+DecisionModelFile class final
+DecisionModelSpec class final
 DiagnosticReport class
 DownloadCancelledException class
 DownloadError class sealed

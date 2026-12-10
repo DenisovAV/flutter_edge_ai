@@ -295,3 +295,13 @@ SlotModelReuse decideTtsReuse(TtsCacheKey cached, TtsCacheKey requested) {
   }
   return SlotModelReuse.reuse;
 }
+
+final _decisionRemovals = Expando<SpeechRemoval>('DecisionModelCache');
+
+/// Records the removal of [shell]'s decision model cache (design 12.1).
+void attachDecisionModelCache(Object shell, SpeechRemoval removal) =>
+    _decisionRemovals[shell] = removal;
+
+/// The decision removal [attachDecisionModelCache] recorded for [shell], or
+/// null: a plugin that is not one of core's shells caches no decision model.
+SpeechRemoval? decisionRemovalOf(Object shell) => _decisionRemovals[shell];

@@ -251,6 +251,46 @@ void main() {
     expect(model.closeModelCalls, 1);
   });
 
+  test('a model close awaits a decider close the app started: closeModel '
+      'runs after that session has closed', () async {
+    final model = _FakeModel(spec);
+    final decider = await model.createDecider(
+      question: 'Who?',
+      options: options,
+    );
+    final gate = Completer<void>();
+    model.sessions.single.closeGate = gate.future;
+
+    final deciderClosing = decider.close();
+    final modelClosing = model.close();
+    await pumpEventQueue();
+    expect(model.closeModelCalls, 0, reason: 'its session is still closing');
+    gate.complete();
+    await Future.wait([deciderClosing, modelClosing]);
+
+    expect(model.closeModelCalls, 1);
+    expect(model.sessionsClosedAtCloseModel, isTrue);
+  });
+
+  test('an engine request that closes its model joins the close', () async {
+    final model = _FakeModel(spec);
+    final decider = await model.createDecider(
+      question: 'Who?',
+      options: options,
+    );
+    model.sessions.single.answerHook = model.close;
+    final clock = Stopwatch()..start();
+
+    await expectLater(
+      decider.choose(DeciderInput(EmbeddingInput.text('x'))),
+      throwsA(isA<DeciderCancelledException>()),
+    );
+    await pumpEventQueue();
+
+    expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+    expect((model.isClosed, model.closeModelCalls), (true, 1));
+  });
+
   group('the decider over a session', () {
     test(
       'answers through the session, with its options and question type',
@@ -536,6 +576,10 @@ final class _FakeSession implements DecisionSession {
   Future<void>? gate;
   Object? failure;
 
+  /// Called first by [answer], when set (an engine that closes its model
+  /// from inside a request).
+  Future<void> Function()? answerHook;
+
   /// Answered instead of the usual one, when set.
   DeciderAnswer? reply;
 
@@ -545,6 +589,7 @@ final class _FakeSession implements DecisionSession {
     CancelToken? cancelToken,
   }) async {
     await gate;
+    await answerHook?.call();
     if (failure case final f?) throw f;
     if (reply case final r?) return r;
     final ids = request.candidates;

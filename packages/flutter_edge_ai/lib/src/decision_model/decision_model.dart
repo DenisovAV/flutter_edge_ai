@@ -127,11 +127,12 @@ abstract base class DecisionModel {
   /// builds; the close keeps running and ends when they do.
   @nonVirtual
   Future<void> close() {
-    // Called from inside an openSession (an engine that gives up on its
-    // model): the close does not wait for that opening, which cannot end
-    // before it does.
-    if (Zone.current[_openingKey] case final Future<void> opening) {
-      _opening.remove(opening);
+    // From the engine's own code (any of its callbacks, which core runs in
+    // this model's zone): the close starts or goes on, and is not awaited,
+    // which could wait on the very callback that asked.
+    if (_inEngine) {
+      _startClose();
+      return Future<void>.value();
     }
     final closing = _startClose();
     final limit = debugDecisionCloseLimit ?? ModelCloseGate.defaultLimit;
@@ -174,22 +175,22 @@ abstract base class DecisionModel {
   var _closing = false;
 
   /// The close, started here or already running. Set before it starts:
-  /// what it runs synchronously (an engine's session close) may call close
-  /// again, which then joins it.
+  /// what it runs synchronously may call close again, which then joins it.
   Future<void> _startClose() {
-    if (_closeFuture case final closing?) {
-      // From inside the close itself (an engine's session close or
-      // closeModel that closes its model): joined, never awaited, which
-      // would wait on itself.
-      return identical(Zone.current[_closingKey], this)
-          ? Future<void>.value()
-          : closing;
-    }
+    if (_closeFuture case final closing?) return closing;
     final done = Completer<void>();
     _closeFuture = done.future;
-    done.complete(runZoned(zoneValues: {_closingKey: this}, _closeAll));
+    done.complete(_closeAll());
     return done.future;
   }
+
+  /// Whether this runs inside one of this model's engine callbacks.
+  bool get _inEngine => identical(Zone.current[_engineKey], this);
+
+  /// Runs an engine callback in this model's zone: a close it asks for is
+  /// joined, never awaited (one rule for every callback).
+  T _engine<T>(T Function() callback) =>
+      runZoned(callback, zoneValues: {_engineKey: this});
 
   Future<void> _closeAll() async {
     _closing = true;
@@ -203,16 +204,15 @@ abstract base class DecisionModel {
           await Future.wait([..._opening]);
           continue;
         }
-        final decider = _deciders.first;
-        decider._closed = true;
-        _deciders.remove(decider);
+        // Its close, or the one already running (an app's decider.close):
+        // it stays registered until that ends, so it is always awaited.
         try {
-          await decider._session.close();
+          await _deciders.first._closeSession();
         } catch (e) {
           warnInRelease('A decision session of ${spec.name} did not close: $e');
         }
       }
-      await closeModel();
+      await _engine(closeModel);
     } finally {
       _closed = true;
       final listeners = [..._listeners];
@@ -304,8 +304,7 @@ abstract base class DecisionModel {
 
     final DecisionSession session;
     try {
-      session = await runZoned(
-        zoneValues: {_openingKey: opening.future},
+      session = await _engine(
         () => openSession(
           DecisionSessionRequest._(
             question: question,
@@ -340,7 +339,7 @@ abstract base class DecisionModel {
     }
     if ((cancelToken?.isCancelled ?? false) || isClosed || _closing) {
       try {
-        await session.close();
+        await _engine(session.close);
       } catch (e) {
         warnInRelease('A decision session of ${spec.name} did not close: $e');
       } finally {
@@ -390,7 +389,9 @@ final class _SessionDecider extends Decider {
     }
     final DeciderAnswer answer;
     try {
-      answer = await _session.answer(request, cancelToken: request.cancelToken);
+      answer = await _model._engine(
+        () => _session.answer(request, cancelToken: request.cancelToken),
+      );
     } on DeciderException {
       rethrow;
     } on ArgumentError {
@@ -430,11 +431,26 @@ final class _SessionDecider extends Decider {
   }
 
   @override
-  Future<void> close() async {
-    if (_closed) return;
+  Future<void> close() => _closeSession();
+
+  Future<void>? _sessionClose;
+
+  /// Its session's close, started once (by the app or by the model's close)
+  /// and shared. It stays registered with its model until the close ends,
+  /// so a model's close always awaits it.
+  Future<void> _closeSession() {
+    if (_sessionClose case final closing?) return closing;
     _closed = true;
-    _model._deciders.remove(this);
-    await _session.close();
+    final done = Completer<void>();
+    _sessionClose = done.future;
+    done.complete(() async {
+      try {
+        await _model._engine(_session.close);
+      } finally {
+        _model._deciders.remove(this);
+      }
+    }());
+    return done.future;
   }
 }
 
@@ -445,17 +461,16 @@ final class _SessionDecider extends Decider {
 /// ends, so no build and no removal of the files runs while any of the
 /// model still does, however long that is.
 Future<void> closeDecisionModel(DecisionModel model) {
-  if (Zone.current[_openingKey] case final Future<void> opening) {
-    model._opening.remove(opening);
+  if (model._inEngine) {
+    model._startClose();
+    return Future<void>.value();
   }
   return model._startClose();
 }
 
-/// Marks the zone a model's close runs in with the model.
-final _closingKey = Object();
-
-/// Marks the zone an `openSession` runs in with its opening.
-final _openingKey = Object();
+/// Marks the zone an engine callback of a decision model runs in with the
+/// model.
+final _engineKey = Object();
 
 /// A shorter limit for [DecisionModel.close], for tests.
 @visibleForTesting

@@ -24,6 +24,7 @@
 - Experimental image generation (`installImageGenerator`); `ModelManagementType` gains `imageGen`.
 - **Behaviour change:** while an `openModel` model is open, uninstalling or replacing its files is refused.
 - **Breaking for readers:** `CatalogVariant` gains `DecisionVariant` (experimental).
+- **Breaking for readers:** `CatalogVariant` gains `ImageGenVariant` (experimental).
 - **Breaking:** an over-long `choose` of an `InferenceModel` decider throws `DeciderInputTooLongException`, not `ArgumentError`.
 - Android: a model download that finished while the app was closed is not downloaded again (#873).
 - Activations no longer interleave with uninstalls; `dispose()` waits for one running; installs need `initialize()`.

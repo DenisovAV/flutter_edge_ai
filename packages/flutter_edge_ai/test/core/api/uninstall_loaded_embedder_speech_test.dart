@@ -3684,6 +3684,104 @@ void main() {
           );
         },
       );
+
+      group('fromCatalog', () {
+        fixtures.TestImageGen variant() =>
+            fixtures.TestImageGen(size: _fixtureBytes.length);
+
+        test('installs every file under its name, role and size, pinned to '
+            'its catalog\'s provider, which builds it', () async {
+          final other = _FakeImageGeneratorProvider(priority: 10);
+          final own = _CatalogImageGeneratorProvider([variant()]);
+          ImageGeneratorRegistry.instance.registerAll([other, own]);
+
+          final installation = await FlutterEdgeAi.installImageGenerator()
+              .fromCatalog(variant())
+              .install();
+
+          final spec = installation.spec;
+          expect(
+            [for (final f in spec.files) f.filename],
+            ['sd_tiny.gguf', 'taesd_tiny.gguf'],
+          );
+          expect([for (final f in spec.files) f.role], [checkpoint, null]);
+          expect(spec.variantId, 'tiny-image/q8');
+          final [listed] = await FlutterEdgeAi.listInstallations(
+            type: ModelManagementType.imageGen,
+          );
+          expect(listed.catalogVariant, 'tiny-image/q8');
+          await FlutterEdgeAi.getActiveImageGenerator(
+            defaults: variant().generationDefaults,
+          );
+          expect(own.built, hasLength(1));
+          expect(other.built, isEmpty);
+          expect(
+            FlutterEdgeAi.catalog.variantById('tiny-image/q8'),
+            isA<ImageGenVariant>(),
+          );
+        });
+
+        test('without its catalog\'s provider, or with a variant that does not '
+            'run here, nothing is downloaded', () async {
+          _FixtureDownloadService.downloaded.clear();
+          ImageGeneratorRegistry.instance.registerAll([
+            _FakeImageGeneratorProvider(),
+          ]);
+          await expectLater(
+            FlutterEdgeAi.installImageGenerator()
+                .fromCatalog(variant())
+                .install(),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains(fixtures.catalogName),
+              ),
+            ),
+          );
+          ImageGeneratorRegistry.instance.registerAll([
+            _CatalogImageGeneratorProvider([variant()]),
+          ]);
+          await expectLater(
+            FlutterEdgeAi.installImageGenerator()
+                .fromCatalog(
+                  fixtures.TestImageGen(
+                    size: _fixtureBytes.length,
+                    backendsHere: const {},
+                  ),
+                )
+                .install(),
+            throwsUnsupportedError,
+          );
+          expect(_FixtureDownloadService.downloaded, isEmpty);
+        });
+
+        test(
+          'another size is refused; a later from… starts again without it',
+          () async {
+            ImageGeneratorRegistry.instance.registerAll([
+              _CatalogImageGeneratorProvider([variant()]),
+            ]);
+            await expectLater(
+              FlutterEdgeAi.installImageGenerator()
+                  .fromCatalog(
+                    fixtures.TestImageGen(size: _fixtureBytes.length + 1),
+                  )
+                  .install(),
+              throwsA(isA<ModelValidationException>()),
+            );
+            final plain = await FlutterEdgeAi.installImageGenerator()
+                .fromCatalog(variant())
+                .fromNetwork('https://example.com/pr12a/sd15.gguf')
+                .install();
+            expect(plain.spec.variantId, isNull);
+            expect(
+              [for (final f in plain.spec.files) f.filename],
+              ['sd15.gguf'],
+            );
+          },
+        );
+      });
     });
   }
 
@@ -5498,8 +5596,27 @@ class _SwappingRepository extends SharedPreferencesModelRepository {
   }
 }
 
+/// [_FakeImageGeneratorProvider] that ships the fixtures' catalog.
+final class _CatalogImageGeneratorProvider extends _FakeImageGeneratorProvider
+    implements ModelCatalogSource {
+  _CatalogImageGeneratorProvider(this.variants);
+
+  final List<CatalogVariant> variants;
+
+  @override
+  String get name => 'CatalogImageGenerator';
+
+  @override
+  ModelCatalog get modelCatalog => fixtures.TestCatalog(fixtures.catalogName, [
+    fixtures.TestModel('tiny-image', variants),
+  ]);
+}
+
 final class _FakeImageGeneratorProvider extends ImageGeneratorProvider {
-  _FakeImageGeneratorProvider({this.claims = true});
+  _FakeImageGeneratorProvider({this.claims = true, this.priority = 0});
+
+  @override
+  final int priority;
 
   final bool claims;
   final built = <_FakeImageGenerator>[];

@@ -264,6 +264,44 @@ final class TestDecision extends DecisionVariant {
   final Set<PreferredBackend> backendsHere;
 }
 
+final class TestImageGen extends ImageGenVariant {
+  TestImageGen({
+    int size = 1024 * 1024 + 16,
+    this.backendsHere = const {PreferredBackend.cpu},
+  }) : files = [
+         artifact('sd_tiny.gguf', size: size),
+         artifact(
+           'taesd/model.gguf',
+           size: size,
+           installFilename: 'taesd_tiny.gguf',
+         ),
+       ];
+
+  @override
+  final List<ModelArtifact> files;
+
+  @override
+  ModelFileRole? roleOf(ModelArtifact file) =>
+      file.installFilename == 'sd_tiny.gguf'
+      ? const ModelFileRole('checkpoint')
+      : null;
+
+  @override
+  ImageGenConfig get generationDefaults => const ImageGenConfig(steps: 1);
+
+  @override
+  String get id => 'tiny-image/q8';
+
+  @override
+  String get modelId => 'tiny-image';
+
+  @override
+  String get catalogName => 'test_catalog';
+
+  @override
+  final Set<PreferredBackend> backendsHere;
+}
+
 final class TestModel extends CatalogModel {
   TestModel(this.id, this.variants, {this.displayName = 'Tiny'});
 

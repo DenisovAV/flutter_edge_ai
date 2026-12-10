@@ -22,7 +22,7 @@ import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
 import 'package:flutter_edge_ai/src/model_management/installation_files.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show noteLoadedBy, pinForLoad, selectProvider;
+    show PinnedInstallation, noteLoadedBy, pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 
 /// What a cached image generator was built for: another key closes it and
@@ -62,10 +62,13 @@ String noImageGeneratorMessage(String name) =>
 Future<ImageGeneratorProvider> imageGeneratorProviderFor(
   ImageGenModelSpec spec, {
   bool forLoad = false,
+  PinnedInstallation? pin,
 }) async {
-  final pinned = forLoad
-      ? await pinForLoad(spec)
-      : await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec);
+  final pinned =
+      pin ??
+      (forLoad
+          ? await pinForLoad(spec)
+          : await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec));
   final registry = ImageGeneratorRegistry.instance;
   return selectProvider<ImageGeneratorProvider>(
         claiming: registry.claiming(spec),

@@ -90,6 +90,11 @@ final png = image.toPng();
   files in other roles are another installation.
 - **The install is refused before any byte** without a registered provider
   that claims the model (`StateError`): on the web too, where none runs yet.
+- **`CatalogVariant` gains `ImageGenVariant`.** An exhaustive `switch` over
+  `CatalogVariant` needs an arm or a `default:`. `fromCatalog(variant)`
+  installs every file of one with its role, pinned to its catalog's
+  provider; pass its `generationDefaults` to
+  `getActiveImageGenerator(defaults:)`.
 - **`getActiveImageGenerator` loads the model**, with no progress and no
   cancel. Another `preferredBackend` or other `defaults` close the cached
   generator and build another.

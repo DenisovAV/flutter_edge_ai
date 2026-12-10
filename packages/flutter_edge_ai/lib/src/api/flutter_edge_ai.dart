@@ -551,6 +551,7 @@ class FlutterEdgeAi {
       ...SttRegistry.instance.registered,
       ...TtsRegistry.instance.registered,
       ...DecisionModelRegistry.instance.registered,
+      ...ImageGeneratorRegistry.instance.registered,
     ];
     // Built once for the registered providers (in their order): a getter an
     // app reads from build() does not merge the catalogs again.

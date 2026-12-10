@@ -1,6 +1,8 @@
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
 import 'package:flutter_edge_ai/src/model_management/image_gen_slot.dart'
     show requireImageGenSlot;
+import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
+    show ImageGenVariant;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
@@ -38,6 +40,59 @@ final class ImageGenInstallationBuilder {
 
   final _files = <ImageGenModelFile>[];
   final _expected = <String, FileExpectation>{};
+
+  /// The catalog variant this builder installs ([fromCatalog]).
+  ImageGenVariant? _catalogVariant;
+
+  /// Installs a model registry build: every file of [variant], each from its
+  /// pinned URL under its install name with its role and size, which is
+  /// checked before the model becomes active (not on the web). The
+  /// installation is pinned to the variant's catalog: only that catalog's
+  /// provider runs it, and [install] throws [StateError] before any byte
+  /// when no registered provider of it claims the model, [UnsupportedError]
+  /// for a variant whose `backendsHere` is empty. Pass its
+  /// `generationDefaults` to `getActiveImageGenerator(defaults:)`. It
+  /// replaces the files added before; a later `from…` starts again without
+  /// it.
+  ImageGenInstallationBuilder fromCatalog(
+    ImageGenVariant variant, {
+    String? token,
+    bool? foreground,
+  }) {
+    // Checked first: a refused value leaves the builder as it was.
+    final files = [
+      for (final f in variant.files)
+        (
+          ImageGenModelFile(
+            source: ModelSource.network(
+              f.url,
+              authToken: token,
+              foreground: foreground,
+            ),
+            filename: f.installFilename,
+            role: variant.roleOf(f),
+            expectedSize: FileExpectation.checked(size: f.sizeBytes).size,
+          ),
+          FileExpectation.checked(size: f.sizeBytes),
+        ),
+    ];
+    _files.clear();
+    _expected.clear();
+    for (final (file, expected) in files) {
+      if (_expected.containsKey(file.filename)) {
+        throw ArgumentError.value(
+          variant,
+          'variant',
+          '${variant.id} lists ${file.filename} twice',
+        );
+      }
+      _files.add(file);
+      _expected[file.filename] = expected;
+    }
+    _catalogVariant = variant;
+    return this;
+  }
+
   void Function(int percent)? _onProgress;
   CancelToken? _cancelToken;
 
@@ -138,6 +193,12 @@ final class ImageGenInstallationBuilder {
     if (filename != null) {
       FileNameUtils.validatePortableFileNameSegment(filename);
     }
+    // A catalog variant's files are not mixed with others.
+    if (_catalogVariant != null) {
+      _catalogVariant = null;
+      _files.clear();
+      _expected.clear();
+    }
     final file = ImageGenModelFile(
       source: source,
       filename: filename,
@@ -189,12 +250,25 @@ final class ImageGenInstallationBuilder {
         'fromBundled or fromFile first.',
       );
     }
+    final variant = _catalogVariant;
+    if (variant != null) checkCatalogVariant(variant);
     final spec = ImageGenModelSpec(
       name: FileNameUtils.getBaseName(_files.first.filename),
       files: _files,
+      variantId: variant?.id,
+      catalogName: variant?.catalogName,
     );
-    // Probe before any byte (design 12.3).
-    await imageGeneratorProviderFor(spec);
+    // Probe before any byte (design 12.3): a catalog install by its
+    // catalog's own provider (13.2).
+    await imageGeneratorProviderFor(
+      spec,
+      pin: variant == null
+          ? null
+          : (
+              installationId: variant.id,
+              pin: (name: variant.catalogName, variant: variant.id),
+            ),
+    );
 
     final expected = Map.of(_expected);
     refuseTooLargeForWebCache(expected);
@@ -217,6 +291,7 @@ final class ImageGenInstallationBuilder {
     CopyRelease? release;
     final v2Draft = await installThroughV2(
       spec,
+      catalog: variant,
       expected: expected,
       active: activeBefore,
       activates: activate,

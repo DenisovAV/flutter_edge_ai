@@ -3062,30 +3062,28 @@ void main() {
     const checkpointUrl = 'https://example.com/pr11/sd_turbo.gguf';
     const taesdUrl = 'https://example.com/pr11/taesd.gguf';
     const checkpoint = ModelFileRole('checkpoint');
-    final fixtureSha = sha256.convert(_fixtureBytes).toString();
 
     setUp(() {
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
       addTearDown(() => FlutterEdgeAi.clearActiveImageGenIdentity());
     });
 
-    ImageGenInstallationBuilder sdTurbo({String? sha}) =>
+    ImageGenInstallationBuilder sdTurbo({int? size}) =>
         FlutterEdgeAi.installImageGenerator()
             .fromNetwork(
               checkpointUrl,
               role: checkpoint,
-              sha256: sha,
-              expectedSize: _fixtureBytes.length,
+              expectedSize: size ?? _fixtureBytes.length,
             )
-            .fromNetwork(taesdUrl, sha256: sha);
+            .fromNetwork(taesdUrl);
 
-    test('an install of two files with their roles and hashes is active, '
+    test('an install of two files with their roles and sizes is active, '
         'and its provider builds the generator from the installation\'s '
         'files, once', () async {
       final provider = _FakeImageGeneratorProvider();
       ImageGeneratorRegistry.instance.registerAll([provider]);
 
-      final installation = await sdTurbo(sha: fixtureSha).install();
+      final installation = await sdTurbo().install();
 
       expect(FlutterEdgeAi.hasActiveImageGenerator(), isTrue);
       expect(FlutterEdgeAi.activeImageGeneratorSpec?.name, 'sd_turbo');
@@ -3095,7 +3093,6 @@ void main() {
       expect(built.files.files, ['sd_turbo.gguf', 'taesd.gguf']);
       for (final f in built.files.files) {
         expect(File(built.files.path(f)).existsSync(), isTrue);
-        expect(built.files.sha256Of(f), fixtureSha);
       }
       expect([for (final f in built.spec.files) f.role], [checkpoint, null]);
       expect(await FlutterEdgeAi.getActiveImageGenerator(), same(generator));
@@ -3142,12 +3139,12 @@ void main() {
       );
     });
 
-    test('another hash is refused before it is made active', () async {
+    test('another size is refused before it is made active', () async {
       ImageGeneratorRegistry.instance.registerAll([
         _FakeImageGeneratorProvider(),
       ]);
       await expectLater(
-        sdTurbo(sha: 'ab' * 32).install(),
+        sdTurbo(size: _fixtureBytes.length + 1).install(),
         throwsA(isA<ModelValidationException>()),
       );
       expect(FlutterEdgeAi.hasActiveImageGenerator(), isFalse);
@@ -3250,11 +3247,11 @@ void main() {
     }
 
     test('the active installation is restored at the next start, with its '
-        'files\' roles and hashes', () async {
+        'files\' roles', () async {
       ImageGeneratorRegistry.instance.registerAll([
         _FakeImageGeneratorProvider(),
       ]);
-      await sdTurbo(sha: fixtureSha).install();
+      await sdTurbo().install();
 
       final provider = await restart();
 
@@ -3262,7 +3259,6 @@ void main() {
       await FlutterEdgeAi.getActiveImageGenerator();
       final built = provider.built.single;
       expect([for (final f in built.spec.files) f.role], [checkpoint, null]);
-      expect(built.files.sha256Of('taesd.gguf'), fixtureSha);
     });
 
     test(

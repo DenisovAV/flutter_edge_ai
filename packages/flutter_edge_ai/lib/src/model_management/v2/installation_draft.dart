@@ -389,7 +389,6 @@ ModelSpec _specOfManifest(
                 role: file.role == imageGenAutoRole
                     ? null
                     : ModelFileRole(file.role),
-                sha256: file.sha256,
               )
             else
               unreadable('its file $name'),

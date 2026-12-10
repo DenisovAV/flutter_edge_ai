@@ -40,24 +40,22 @@ final class ImageGenInstallationBuilder {
   CancelToken? _cancelToken;
 
   /// Adds the file at [url]. [role] says what it is to the model, in the
-  /// provider's terms; null leaves it to the provider. [sha256] (64 hex
-  /// digits) and [expectedSize] (bytes) are checked once it is installed,
-  /// before the model becomes active: a file that differs is deleted and
-  /// [install] throws [ModelValidationException]. A malformed value, or a
-  /// file name already added, throws [ArgumentError] here. On the web
-  /// neither is checked, as for every role: the browser keeps the file.
+  /// provider's terms; null leaves it to the provider. [expectedSize]
+  /// (bytes) is checked once it is installed, before the model becomes
+  /// active: a file of another size is deleted and [install] throws
+  /// [ModelValidationException]. A negative size, or a file name already
+  /// added, throws [ArgumentError] here. On the web it is not checked, as for
+  /// every role: the browser keeps the file.
   /// [foreground] is `installModel().fromNetwork`'s.
   ImageGenInstallationBuilder fromNetwork(
     String url, {
     ModelFileRole? role,
     String? token,
     bool? foreground,
-    String? sha256,
     int? expectedSize,
   }) => _add(
     ModelSource.network(url, authToken: token, foreground: foreground),
     role: role,
-    sha256: sha256,
     expectedSize: expectedSize,
   );
 
@@ -69,7 +67,6 @@ final class ImageGenInstallationBuilder {
     String revision = 'main',
     ModelFileRole? role,
     String? token,
-    String? sha256,
     int? expectedSize,
   }) {
     if (file.trim().isEmpty) {
@@ -80,7 +77,6 @@ final class ImageGenInstallationBuilder {
       'https://huggingface.co/$repo/resolve/$revision/$encodedPath',
       role: role,
       token: token,
-      sha256: sha256,
       expectedSize: expectedSize,
     );
   }
@@ -89,25 +85,17 @@ final class ImageGenInstallationBuilder {
   ImageGenInstallationBuilder fromAsset(
     String path, {
     ModelFileRole? role,
-    String? sha256,
     int? expectedSize,
-  }) => _add(
-    ModelSource.asset(path),
-    role: role,
-    sha256: sha256,
-    expectedSize: expectedSize,
-  );
+  }) => _add(ModelSource.asset(path), role: role, expectedSize: expectedSize);
 
   /// Adds the native bundled resource [resourceName], as [fromNetwork].
   ImageGenInstallationBuilder fromBundled(
     String resourceName, {
     ModelFileRole? role,
-    String? sha256,
     int? expectedSize,
   }) => _add(
     ModelSource.bundled(resourceName),
     role: role,
-    sha256: sha256,
     expectedSize: expectedSize,
   );
 
@@ -115,30 +103,19 @@ final class ImageGenInstallationBuilder {
   ImageGenInstallationBuilder fromFile(
     String path, {
     ModelFileRole? role,
-    String? sha256,
     int? expectedSize,
-  }) => _add(
-    ModelSource.file(path),
-    role: role,
-    sha256: sha256,
-    expectedSize: expectedSize,
-  );
+  }) => _add(ModelSource.file(path), role: role, expectedSize: expectedSize);
 
   ImageGenInstallationBuilder _add(
     ModelSource source, {
     required ModelFileRole? role,
-    required String? sha256,
     required int? expectedSize,
   }) {
     // Checked first: a refused value leaves the builder as it was.
-    final expected = FileExpectation.checked(
-      size: expectedSize,
-      sha256: sha256,
-    );
+    final expected = FileExpectation.checked(size: expectedSize);
     final file = ImageGenModelFile(
       source: source,
       role: role,
-      sha256: expected.sha256,
       expectedSize: expected.size,
     );
     if (_expected.containsKey(file.filename)) {

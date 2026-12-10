@@ -975,7 +975,6 @@ class MobileModelManager extends ModelFileManager
             source: FileSource(path),
             filename: f.path,
             role: f.role == imageGenAutoRole ? null : ModelFileRole(f.role),
-            sha256: f.sha256,
           ),
         );
       }

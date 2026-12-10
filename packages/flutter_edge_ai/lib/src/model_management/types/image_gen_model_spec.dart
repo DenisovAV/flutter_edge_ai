@@ -4,14 +4,12 @@ part of '../model_specs.dart';
 final class ImageGenModelFile extends ModelFile {
   /// [filename] defaults to the source's file name. [role] says what the
   /// file is to its model (a checkpoint, a VAE, …), in the provider's terms;
-  /// null leaves it to the provider, which reads it from the file. [sha256]
-  /// (lowercase hex) and [expectedSize] are checked by the install when
-  /// given.
+  /// null leaves it to the provider, which reads it from the file.
+  /// [expectedSize] is checked by the install when given.
   ImageGenModelFile({
     required ModelSource source,
     String? filename,
     this.role,
-    this.sha256,
     this.expectedSize,
   }) : _source = source,
        _filename =
@@ -32,9 +30,6 @@ final class ImageGenModelFile extends ModelFile {
 
   /// What the file is to its model, or null: the provider detects it.
   final ModelFileRole? role;
-
-  /// The SHA-256 the file must have (lowercase hex), or null.
-  final String? sha256;
 
   /// The size the file must have, in bytes, or null.
   final int? expectedSize;
@@ -59,12 +54,10 @@ final class ImageGenModelFile extends ModelFile {
       other._source == _source &&
       other._filename == _filename &&
       other.role == role &&
-      other.sha256 == sha256 &&
       other.expectedSize == expectedSize;
 
   @override
-  int get hashCode =>
-      Object.hash(_source, _filename, role, sha256, expectedSize);
+  int get hashCode => Object.hash(_source, _filename, role, expectedSize);
 }
 
 /// An image generation model (design 12.3): its files, which an

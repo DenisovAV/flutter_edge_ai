@@ -375,8 +375,7 @@ void main() {
       });
     }
 
-    test('rebuilds an imageGen installation with its files\' roles and '
-        'hashes', () {
+    test('rebuilds an imageGen installation with its files\' roles', () {
       final spec = ImageGenModelSpec(
         name: 'SD-Turbo',
         files: [
@@ -393,7 +392,6 @@ void main() {
           specOfManifest(
                 draft.manifest(
                   sizes: {for (final f in draft.files) f.path: 1},
-                  sha256: {'taesd.gguf': 'cd' * 32},
                   installedAt: DateTime.utc(2026),
                 ),
               )
@@ -403,7 +401,6 @@ void main() {
         [for (final f in rebuilt.files) f.role],
         [const ModelFileRole('checkpoint'), null],
       );
-      expect([for (final f in rebuilt.files) f.sha256], [null, 'cd' * 32]);
     });
 
     test('the same imageGen files in other roles are another installation; '

@@ -96,12 +96,9 @@ Future<ImageGenerator> obtainActiveImageGenerator(
   final installationId =
       await ServiceRegistry.maybeInstance?.v2Storage?.installationOf(active) ??
       installationIdOfInstalled(active);
-  // The hashes the install checked: the spec carries them, a restored one
-  // from its manifest.
   final files = InstallationFiles(
     installationId: installationId,
     paths: paths,
-    sha256: {for (final f in active.files) f.filename: f.sha256},
     read: read,
   );
   return (

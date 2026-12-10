@@ -627,6 +627,14 @@ final class V2Install {
     required Map<String, int> expectedSizes,
     required List<String> renamed,
   }) async {
+    // A lease taken while the files transferred, outside the lane: nothing
+    // is replaced under it (codex on PR 9).
+    if (plan.previous != null && plan.toWrite.isNotEmpty) {
+      ModelLeases.refuse(
+        installationId: draft.installationId,
+        what: 'Installing ${draft.displayName} again',
+      );
+    }
     final sizes = <String, int>{};
     for (final file in draft.files) {
       if (plan.toWrite.contains(file)) continue;

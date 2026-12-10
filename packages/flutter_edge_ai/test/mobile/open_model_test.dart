@@ -182,6 +182,35 @@ void main() {
       await opened.close();
     });
 
+    test('$label: a lease taken while a reinstall transfers is held at its '
+        'publish (codex on PR 9)', () async {
+      final engine = _MultiEngine();
+      final spec = await useShell(engine);
+      await FlutterEdgeAi.clearActiveInferenceIdentity();
+      InferenceModel? opened;
+      _FixtureDownloadService.duringNext = () async {
+        opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+      };
+
+      await expectLater(
+        FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork(
+              'https://example.com/model.bin',
+              expectedSize: _fakeBundleBytes.length + 1,
+            )
+            .install(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('FlutterEdgeAi.openModel'),
+          ),
+        ),
+      );
+      expect(opened, isNotNull);
+      await opened!.close();
+    });
+
     test('$label: an openModel that fails to build holds nothing', () async {
       final engine = _MultiEngine()..failNext = true;
       final spec = await useShell(engine);
@@ -564,6 +593,9 @@ class _FixtureDownloadService implements DownloadService {
   _FixtureDownloadService(this.bytes);
   final Uint8List bytes;
 
+  /// Runs during the next transfer, before its bytes are written.
+  static Future<void> Function()? duringNext;
+
   @override
   Future<void> download(
     String url,
@@ -583,6 +615,9 @@ class _FixtureDownloadService implements DownloadService {
     CancelToken? cancelToken,
     bool? foreground,
   }) async* {
+    final during = duringNext;
+    duringNext = null;
+    await during?.call();
     await File(targetPath).writeAsBytes(bytes);
     yield 100;
   }

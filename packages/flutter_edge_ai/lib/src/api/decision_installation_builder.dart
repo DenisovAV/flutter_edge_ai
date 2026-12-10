@@ -50,6 +50,9 @@ final class DecisionInstallationBuilder {
   /// claims the model, [UnsupportedError] for a variant whose
   /// `backendsHere` is empty. Pass its `runtimeDefaults` to
   /// `getActiveDecisionModel(defaults:)`. Any later source setter clears it.
+  ///
+  /// On the web the pin is not kept: the browser keeps no installation, so
+  /// any registered provider that claims the model runs it.
   DecisionInstallationBuilder fromCatalog(
     DecisionVariant variant, {
     String? token,

@@ -142,7 +142,8 @@ final answer = await decider.choose(DeciderInput(EmbeddingInput.text(text)));
 - **`CatalogVariant` gains `DecisionVariant`.** An exhaustive `switch` over
   `CatalogVariant` needs an arm or a `default:`. `fromCatalog(variant)`
   installs one, pinned to its catalog's provider; pass its
-  `runtimeDefaults` to `getActiveDecisionModel(defaults:)`.
+  `runtimeDefaults` to `getActiveDecisionModel(defaults:)`. On the web the
+  pin is not kept: any registered provider that claims the model runs it.
 - **Closing the model closes its deciders.** So do replacing it and
   uninstalling it (`uninstallDecisionModel`). A `choose` still running then
   fails with `DeciderCancelledException`; a later one throws `StateError`.

@@ -263,7 +263,11 @@ abstract base class DecisionModel {
       );
     }
     if ((cancelToken?.isCancelled ?? false) || isClosed || _closing) {
-      await session.close();
+      try {
+        await session.close();
+      } catch (e) {
+        warnInRelease('A decision session of ${spec.name} did not close: $e');
+      }
       throwIfDeciderCancelled(cancelToken);
       throw StateError('The decision model ${spec.name} is closed.');
     }

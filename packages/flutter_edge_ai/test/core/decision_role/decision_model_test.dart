@@ -147,30 +147,32 @@ void main() {
     );
   });
 
-  test('close is core\'s: sessions first, awaited, then the engine\'s '
-      'closeModel once, then the listeners; a second close is the same '
-      '(Sasha 2026-12-10, Q16)', () async {
-    final model = _FakeModel(spec);
-    await model.createDecider(question: 'Who?', options: options);
-    final slow = Completer<void>();
-    model.sessions.single.closeGate = slow.future;
-    final order = <String>[];
-    model.addCloseListener(() => order.add('listener'));
+  test(
+    'close is core\'s: sessions first, awaited, then the engine\'s '
+    'closeModel once, then the listeners; a second close is the same',
+    () async {
+      final model = _FakeModel(spec);
+      await model.createDecider(question: 'Who?', options: options);
+      final slow = Completer<void>();
+      model.sessions.single.closeGate = slow.future;
+      final order = <String>[];
+      model.addCloseListener(() => order.add('listener'));
 
-    final first = model.close();
-    final second = model.close();
-    await pumpEventQueue();
-    expect(model.closeModelCalls, 0, reason: 'a session is still closing');
-    expect(model.isClosed, isFalse);
-    slow.complete();
-    await Future.wait([first, second]);
+      final first = model.close();
+      final second = model.close();
+      await pumpEventQueue();
+      expect(model.closeModelCalls, 0, reason: 'a session is still closing');
+      expect(model.isClosed, isFalse);
+      slow.complete();
+      await Future.wait([first, second]);
 
-    expect(model.closeModelCalls, 1);
-    expect(model.isClosed, isTrue);
-    expect(order, ['listener']);
-    model.addCloseListener(() => order.add('late'));
-    expect(order, ['listener', 'late']);
-  });
+      expect(model.closeModelCalls, 1);
+      expect(model.isClosed, isTrue);
+      expect(order, ['listener']);
+      model.addCloseListener(() => order.add('late'));
+      expect(order, ['listener', 'late']);
+    },
+  );
 
   group('the decider over a session', () {
     test(

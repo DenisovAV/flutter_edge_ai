@@ -111,7 +111,15 @@ class SlotModelCache<M extends Object, K extends Object> {
 
       if (_cached case final cached?) {
         if (_isRetired?.call(cached.model) ?? false) {
+          // Closing already (the app closed it): forgotten, and its close
+          // awaited at the gate before another is built from its files, so
+          // a removal right after waits for it too.
           _cached = null;
+          await _closeGate.closeWith(
+            () => _close(cached.model),
+            label: request.label,
+            tag: cached.files,
+          );
           continue;
         }
         if (_decide(cached.key, request.key) == SlotModelReuse.reuse) {

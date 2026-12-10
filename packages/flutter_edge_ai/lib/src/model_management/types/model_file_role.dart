@@ -29,13 +29,14 @@ final class ModelFileRole {
 /// Throws [ArgumentError] for a [role] no spec records: an empty name, or
 /// `auto`. Every spec that names its files' roles calls it.
 void checkModelFileRole(ModelFileRole role, String argument) {
-  if (role.name.isEmpty || role.name == 'auto') {
+  if (role.name.trim().isEmpty || role.name == 'auto') {
     throw ArgumentError.value(
       role.name,
       argument,
-      role.name.isEmpty
+      role.name.trim().isEmpty
           ? 'a role has a name'
-          : '"auto" is recorded for a file with no role; pass null for it',
+          : '"auto" is how core records a file whose role its provider '
+                'detects; it is no role of its own',
     );
   }
 }

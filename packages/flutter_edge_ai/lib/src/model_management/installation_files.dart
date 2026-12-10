@@ -30,7 +30,8 @@ final class InstallationFiles {
 
   /// Where [file] is now, on this device, as of the load that built these
   /// files: do not store it across launches (on iOS an app update moves the
-  /// app's data container). On the web it is the URL the file is read from.
+  /// app's data container). On the web it is a URL, or `opfs://<name>` in
+  /// streaming storage: use [url] to load it.
   /// Open a large file by this path natively rather than through
   /// [readBytes]. [ArgumentError] for a name that is not one of [files].
   String path(String file) =>

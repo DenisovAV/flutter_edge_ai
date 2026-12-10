@@ -15,6 +15,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import '../../support/v2_test_root.dart' show installedV2Path;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -1909,6 +1911,66 @@ void main() {
             .singleWhere((i) => i.installationId == first.installationId)
             .isActive,
         isTrue,
+      );
+    });
+
+    test('stt: a reinstall of an installation that completes while its '
+        'uninstall by id closes its model wins: nothing is deleted (codex '
+        'P1, round 7)', () async {
+      await _Role.stt.register();
+      await _installStt();
+      final [first] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.stt,
+      );
+      final loaded =
+          await FlutterEdgeAi.getActiveStt() as _FakeSpeechRecognizer;
+      await installSecond(_Role.stt);
+      // The close the uninstall waits for installs it again.
+      // The close the uninstall waits for installs it again: a file gone
+      // from the disk is written again, so the revision changes.
+      loaded.onClose = () async {
+        await File((await installedV2Path(first.files.last))!).delete();
+        await FlutterEdgeAi.installStt()
+            .modelFromNetwork('https://example.com/b89/stt.tflite')
+            .tokenizerFromNetwork('https://example.com/b89/stt_tokenizer.json')
+            .ofType(SttModelType.moonshine)
+            .install(activate: false);
+      };
+
+      await expectLater(
+        FlutterEdgeAi.uninstallStt(first.installationId),
+        throwsStateError,
+      );
+
+      final listed = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.stt,
+      );
+      expect(
+        listed
+            .singleWhere((i) => i.installationId == first.installationId)
+            .files,
+        hasLength(2),
+      );
+    });
+
+    test('embedder: an installation one uninstallModel of a file trimmed is '
+        'listed damaged and not made active (codex P2, round 7)', () async {
+      await _Role.embedder.register();
+      await _installEmbedder();
+      final secondId = await installSecond(_Role.embedder, activate: false);
+      final second = (await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      )).singleWhere((i) => i.installationId == secondId);
+      expect(second.state, InstallationState.installed, reason: 'premise');
+      await FlutterEdgeAi.uninstallModel(second.files.last);
+
+      final trimmed = (await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.embedding,
+      )).singleWhere((i) => i.installationId == secondId);
+      expect(trimmed.state, InstallationState.damaged);
+      await expectLater(
+        FlutterEdgeAi.activateEmbedder(secondId),
+        throwsStateError,
       );
     });
 

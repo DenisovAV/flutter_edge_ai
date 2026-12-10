@@ -99,7 +99,7 @@ Future<List<InstallationInfo>> listInstallationsOf({
         role: found.role,
         displayName: manifest?.displayName ?? record!.id,
         catalogVariant: null,
-        state: manifest?.state ?? InstallationState.legacy,
+        state: manifest == null ? InstallationState.legacy : _stateOf(manifest),
         isActive: await isActiveFound(manager, found),
         files: files,
         sizeBytes: switch ((manifest, record)) {
@@ -239,10 +239,11 @@ Future<void> activateInstallation(
           'active by its id: install it with install(), which makes it active',
     );
   }
-  if (manifest.state != InstallationState.installed) {
+  final state = _stateOf(manifest);
+  if (state != InstallationState.installed) {
     throw StateError(
       '${manifest.displayName} (installation $installationId) is '
-      '${manifest.state.name}, so it is not made active: install it again.',
+      '${state.name}, so it is not made active: install it again.',
     );
   }
   await activateInstalledModel(
@@ -291,6 +292,19 @@ bool _readsActive(
   return active != null &&
       !readsNoFile(active) &&
       active.files.any((f) => f.filename == name);
+}
+
+/// [manifest]'s state as reported: an installed one that one
+/// `uninstallModel` of a file trimmed of a file its model needs (its spec
+/// cannot be rebuilt) is damaged; installing it again repairs it.
+InstallationState _stateOf(InstallationManifest manifest) {
+  if (manifest.state != InstallationState.installed) return manifest.state;
+  try {
+    specOfManifest(manifest);
+    return manifest.state;
+  } on StateError {
+    return InstallationState.damaged;
+  }
 }
 
 ModelManagementType? _roleOf(InstallationManifest manifest) =>

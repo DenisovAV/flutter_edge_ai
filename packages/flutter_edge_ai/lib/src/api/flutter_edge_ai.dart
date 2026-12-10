@@ -2420,8 +2420,8 @@ class FlutterEdgeAi {
   /// whole: its manifest and directory, without rebuilding its spec (one
   /// `uninstallModel` of a file may have trimmed it). A model the role's
   /// cache still holds from its files (made inactive by an activation since)
-  /// is closed first; one made active meanwhile throws [StateError] and
-  /// nothing goes.
+  /// is closed first; one made active, uninstalled or installed again
+  /// meanwhile throws [StateError] and nothing goes.
   static Future<void> _uninstallInstallation(
     InstallationManifest manifest,
     ModelManagementType role,
@@ -2443,9 +2443,20 @@ class FlutterEdgeAi {
             'again to remove the active model.',
           );
         }
-        await ServiceRegistry.instance.v2Storage!.uninstallInstallation(
-          manifest.installationId,
-        );
+        // Nor does a revision installed again meanwhile (codex P1).
+        final v2 = ServiceRegistry.instance.v2Storage!;
+        final now = (await v2.manifests())
+            .where((m) => m.installationId == manifest.installationId)
+            .firstOrNull;
+        if (now == null || now.rev != manifest.rev) {
+          throw StateError(
+            '${manifest.displayName} (installation '
+            '${manifest.installationId}) was uninstalled or installed again '
+            'while its uninstall closed its model, so nothing was '
+            'uninstalled.',
+          );
+        }
+        await v2.uninstallInstallation(manifest.installationId);
       },
     );
     final removal = cacheRemovalOf(role, label: manifest.displayName);

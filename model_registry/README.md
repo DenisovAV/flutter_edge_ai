@@ -515,7 +515,12 @@ UPDATE_GOLDENS=1 flutter test test/catalog/litert_catalog_test.dart
 - a claim whose source is neither `"PR #<n> ..."` nor
   `website/content/docs/<page>.md@<commit>:<line>[-<line>]`, with that commit
   an ancestor of HEAD and those lines in the page at it (quote a pull request
-  source: ` #` starts a YAML comment), or a broken claim without its issue.
+  source: ` #` starts a YAML comment), a broken claim without its issue, or a
+  `litertlm_dart` that is not a release version. A broken native claim may name
+  the `litertlm_dart` release it was made on (`litertlm_dart: 0.20.2`): a run
+  on an earlier release of that line then no longer conflicts with it (the
+  cell shows broken), while a run on the same or a newer release, on another
+  line, or a claim without the field still does.
   Pin a docs line to a commit on `origin/main`: a commit of a pull request
   branch is not an ancestor of main once the branch is squash-merged, and
   main's `check` then fails;

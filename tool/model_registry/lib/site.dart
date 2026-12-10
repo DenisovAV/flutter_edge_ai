@@ -45,6 +45,11 @@ typedef Claim = ({
   String status,
   String source,
   String? issue,
+
+  /// The litertlm_dart release a broken native claim was made on: evidence
+  /// on an earlier release of its line no longer contradicts it
+  /// ([checkEvidence]). Optional; null keeps every run a conflict.
+  String? litertlmDart,
 });
 
 /// What is known about one variant on one host and backend.
@@ -215,6 +220,10 @@ final class SiteInputs {
         status: '${c['status'] ?? ''}',
         source: '${c['source'] ?? ''}',
         issue: c['issue'] as String?,
+        litertlmDart: switch (c['litertlm_dart']) {
+          null => null,
+          final v => '$v',
+        },
       ));
     }
     final snapshots = <String, Map<String, Map<String, List<String>>>>{};
@@ -472,6 +481,9 @@ void checkClaims(
         (c.issue == null || !c.issue!.startsWith('https://'))) {
       error('a broken claim links its issue');
     }
+    if (c.litertlmDart case final v? when !litertlmDartVersion.hasMatch(v)) {
+      error('litertlm_dart: "$v" is not <major>.<minor>.<patch>[+N]');
+    }
     for (final h in c.hosts) {
       if (!hostIds.contains(h)) error('unknown host "$h"');
     }
@@ -700,13 +712,17 @@ void checkEvidence(
 }) {
   final variants = variantsById(entries);
   final hostIds = {for (final h in inputs.hosts) h.id};
-  final broken = {
-    for (final c in inputs.claims)
-      if (c.status == 'broken')
-        for (final v in c.variants)
-          for (final h in c.hosts)
-            for (final b in c.backends) (v, h, b),
-  };
+  final broken = <(String, String, String), List<String?>>{};
+  for (final c in inputs.claims) {
+    if (c.status != 'broken') continue;
+    for (final v in c.variants) {
+      for (final h in c.hosts) {
+        for (final b in c.backends) {
+          (broken[(v, h, b)] ??= []).add(c.litertlmDart);
+        }
+      }
+    }
+  }
   for (final run in runs ?? inputs.evidence) {
     _checkRun(inputs, variants, hostIds, broken, run, problems);
   }
@@ -717,7 +733,7 @@ void _checkRun(
   SiteInputs inputs,
   Map<String, (Entry, Map<String, Object?>)> variants,
   Set<String> hostIds,
-  Set<(String, String, String)> broken,
+  Map<(String, String, String), List<String?>> broken,
   EvidenceRun run,
   List<Problem> problems,
 ) {
@@ -748,7 +764,8 @@ void _checkRun(
     for (final b in byBackend.keys) {
       if (!(runs[run.host] ?? const []).contains(b)) {
         error('the package does not run "$id" on ${run.host} $b');
-      } else if (broken.contains((id, run.host, b))) {
+      } else if (broken[(id, run.host, b)] case final claims?
+          when !claims.every((c) => _supersedes(c, run))) {
         error(
           '"$id" passed on ${run.host} $b, which documented_claims.yaml '
           'says is broken; settle which is right',
@@ -756,6 +773,19 @@ void _checkRun(
       }
     }
   }
+}
+
+/// Whether a broken claim made on litertlm_dart [claim] supersedes [run]: a
+/// native run that recorded an earlier release of the claim's compatibility
+/// line. The claim reports what that line does now; the run, what it did
+/// before. A claim with no version, a web run, a run on the claim's release
+/// or a newer one, or another line keeps the conflict.
+bool _supersedes(String? claim, EvidenceRun run) {
+  final ran = run.packages['litertlm_dart'];
+  if (claim == null || ran == null || isWebHost(run.host)) return false;
+  final line = compatibilityLine(claim);
+  if (line == null || line != compatibilityLine(ran)) return false;
+  return Version.parse(ran) < Version.parse(claim);
 }
 
 /// website/web/models.json.

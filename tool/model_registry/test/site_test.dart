@@ -592,6 +592,13 @@ void main() {
         _docClaim.replaceFirst('documented', 'broken'),
         'a broken claim links its issue',
       ),
+      'a litertlm_dart version on no line': (
+        _docClaim.replaceFirst(
+          '  source:',
+          '  litertlm_dart: 0.21.0-dev.1\n  source:',
+        ),
+        'litertlm_dart: "0.21.0-dev.1" is not <major>.<minor>.<patch>[+N]',
+      ),
     };
     for (final MapEntry(key: name, value: (claims, message)) in cases.entries) {
       if (message == 'SIDE') {
@@ -1367,6 +1374,52 @@ void main() {
         '"tiny/generic" passed on macos_arm64 gpu, which '
             'documented_claims.yaml says is broken; settle which is right',
       ]);
+    });
+
+    test('a broken claim made on a later release of the line wins over '
+        'earlier evidence; same, newer or no version keeps the conflict', () {
+      String broken(String? version) => _docClaim
+          .replaceFirst('documented', 'broken')
+          .replaceFirst(
+            '  source:',
+            '  issue: https://x/5\n'
+                '${version == null ? '' : '  litertlm_dart: $version\n'}'
+                '  source:',
+          );
+      const conflict =
+          '"tiny/generic" passed on macos_arm64 gpu, which '
+          'documented_claims.yaml says is broken; settle which is right';
+      // Earlier on the line: the claim stands, no conflict, the cell broken.
+      for (final ran in ['0.1.0', '0.1.0+3']) {
+        final run = _run(litertlmDart: ran);
+        expect(
+          evidenceProblems([run], claims: broken('0.1.1')),
+          isEmpty,
+          reason: ran,
+        );
+        expect(macGpu([run], claims: broken('0.1.1')), 'broken');
+      }
+      expect(
+        evidenceProblems([
+          _run(litertlmDart: '0.1.0'),
+        ], claims: broken('0.1.0+1')),
+        isEmpty,
+      );
+      // The same release, a newer one, another line, no version on either
+      // side: still a conflict.
+      for (final (claim, ran) in [
+        ('0.1.0', '0.1.0'),
+        ('0.1.0', '0.1.0+1'),
+        ('0.2.0', '0.1.0'),
+        (null, '0.1.0'),
+        ('0.1.1', null),
+      ]) {
+        expect(
+          evidenceProblems([_run(litertlmDart: ran)], claims: broken(claim)),
+          [conflict],
+          reason: '$claim $ran',
+        );
+      }
     });
 
     test('check: a malformed file', () {

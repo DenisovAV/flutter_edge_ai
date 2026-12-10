@@ -1793,12 +1793,14 @@ class FlutterEdgeAi {
   /// image generator, as its install made it; the errors of
   /// [activateModel].
   @experimental
-  static Future<void> activateImageGenerator(String installationId) =>
-      activateInstallation(
-        installationId,
-        ModelManagementType.imageGen,
-        call: 'activateImageGenerator',
-      );
+  static Future<void> activateImageGenerator(String installationId) async {
+    requireImageGenSlot(FlutterEdgeAiPlugin.instance.modelManager);
+    return activateInstallation(
+      installationId,
+      ModelManagementType.imageGen,
+      call: 'activateImageGenerator',
+    );
+  }
 
   /// The active image generator's spec, or null.
   @experimental
@@ -1830,15 +1832,18 @@ class FlutterEdgeAi {
   static Future<ImageGenerator> getActiveImageGenerator({
     PreferredBackend? preferredBackend,
     ImageGenConfig defaults = const ImageGenConfig(),
-  }) => FlutterEdgeAiPlugin.instance.createImageGenerator(
-    preferredBackend: preferredBackend,
-    defaults: defaults,
-  );
+  }) async {
+    requireImageGenSlot(FlutterEdgeAiPlugin.instance.modelManager);
+    return FlutterEdgeAiPlugin.instance.createImageGenerator(
+      preferredBackend: preferredBackend,
+      defaults: defaults,
+    );
+  }
 
   /// Clears the active image generation identity (in-memory spec +
   /// persisted prefs): the slot, not the files.
   @experimental
-  static Future<void> clearActiveImageGenIdentity() =>
+  static Future<void> clearActiveImageGenIdentity() async =>
       clearActiveImageGenIdentityOf(FlutterEdgeAiPlugin.instance.modelManager);
 
   /// Uninstalls the active image generator, as [uninstallStt] uninstalls
@@ -1850,6 +1855,7 @@ class FlutterEdgeAi {
   static Future<void> uninstallImageGenerator([String? installationId]) async {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
+    requireImageGenSlot(manager);
     if (installationId != null) {
       return _uninstallById(
         installationId,
@@ -2281,12 +2287,20 @@ class FlutterEdgeAi {
       await delete();
     });
 
+    Future<void> imageGenerators() async {
+      await again();
+      final removal = imageGenRemovalOf(plugin);
+      return removal == null
+          ? checkedDelete()
+          : removal(current, checkedDelete);
+    }
+
     Future<void> decisionModels() async {
       await again();
       final removal = decisionRemovalOf(plugin);
       return removal == null
-          ? checkedDelete()
-          : removal(current, checkedDelete);
+          ? imageGenerators()
+          : removal(current, imageGenerators);
     }
 
     Future<void> synthesizers() async {

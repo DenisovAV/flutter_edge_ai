@@ -1,4 +1,6 @@
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
+import 'package:flutter_edge_ai/src/model_management/image_gen_slot.dart'
+    show requireImageGenSlot;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
@@ -179,6 +181,7 @@ final class ImageGenInstallationBuilder {
   /// …)`. An install over the active model of its slot replaces it, closing
   /// the generator `getActiveImageGenerator` built from it.
   Future<ImageGenInstallation> install({bool activate = true}) async {
+    requireImageGenSlot(FlutterEdgeAiPlugin.instance.modelManager);
     _cancelToken?.throwIfCancelled();
     if (_files.isEmpty) {
       throw StateError(

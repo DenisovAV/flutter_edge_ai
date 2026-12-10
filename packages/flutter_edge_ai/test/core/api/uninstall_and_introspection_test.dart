@@ -255,44 +255,55 @@ void main() {
     );
   });
 
-  test('a third-party ModelFileManager has no decision role: every decision '
-      'call is UnsupportedError, an install before any byte', () async {
-    await ServiceRegistry.initialize();
-    final previousPlugin = FlutterEdgeAiPlugin.instance;
-    FlutterEdgeAiPlugin.instance = _ThirdPartyPlugin(
-      _ThirdPartyEmbeddingManager(null),
-    );
-    try {
-      for (final call in <Future<Object?> Function()>[
-        () => FlutterEdgeAi.installDecisionModel()
-            .fromNetwork('https://example.com/laya.task')
-            .install(),
-        () => FlutterEdgeAi.getActiveDecisionModel(),
-        () => FlutterEdgeAi.activateDecisionModel('decision:0000'),
-        () => FlutterEdgeAi.uninstallDecisionModel(),
-        () => FlutterEdgeAi.uninstallDecisionModel('decision:0000'),
-        () => FlutterEdgeAi.clearActiveDecisionIdentity(),
-        () => FlutterEdgeAi.installCustomModel(
-          name: 'yolo',
-        ).fromNetwork('https://example.com/yolo.tflite').install(),
-        () => FlutterEdgeAi.customInstallation('yolo'),
-        () => FlutterEdgeAi.uninstallCustomModel('yolo'),
-      ]) {
-        await expectLater(
-          call(),
-          throwsA(
-            isA<UnsupportedError>().having(
-              (e) => e.message,
-              'message',
-              contains("needs core's model manager"),
+  test(
+    'a third-party ModelFileManager has no decision, imageGen or custom role: '
+    'every call of them is UnsupportedError, an install before any byte',
+    () async {
+      await ServiceRegistry.initialize();
+      final previousPlugin = FlutterEdgeAiPlugin.instance;
+      FlutterEdgeAiPlugin.instance = _ThirdPartyPlugin(
+        _ThirdPartyEmbeddingManager(null),
+      );
+      try {
+        for (final call in <Future<Object?> Function()>[
+          () => FlutterEdgeAi.installDecisionModel()
+              .fromNetwork('https://example.com/laya.task')
+              .install(),
+          () => FlutterEdgeAi.getActiveDecisionModel(),
+          () => FlutterEdgeAi.activateDecisionModel('decision:0000'),
+          () => FlutterEdgeAi.uninstallDecisionModel(),
+          () => FlutterEdgeAi.uninstallDecisionModel('decision:0000'),
+          () => FlutterEdgeAi.clearActiveDecisionIdentity(),
+          () => FlutterEdgeAi.installImageGenerator()
+              .fromNetwork('https://example.com/sd.gguf')
+              .install(),
+          () => FlutterEdgeAi.getActiveImageGenerator(),
+          () => FlutterEdgeAi.activateImageGenerator('imageGen:0000'),
+          () => FlutterEdgeAi.uninstallImageGenerator(),
+          () => FlutterEdgeAi.uninstallImageGenerator('imageGen:0000'),
+          () => FlutterEdgeAi.clearActiveImageGenIdentity(),
+          () => FlutterEdgeAi.installCustomModel(
+            name: 'yolo',
+          ).fromNetwork('https://example.com/yolo.tflite').install(),
+          () => FlutterEdgeAi.customInstallation('yolo'),
+          () => FlutterEdgeAi.uninstallCustomModel('yolo'),
+        ]) {
+          await expectLater(
+            call(),
+            throwsA(
+              isA<UnsupportedError>().having(
+                (e) => e.message,
+                'message',
+                contains("needs core's model manager"),
+              ),
             ),
-          ),
-        );
+          );
+        }
+      } finally {
+        FlutterEdgeAiPlugin.instance = previousPlugin;
       }
-    } finally {
-      FlutterEdgeAiPlugin.instance = previousPlugin;
-    }
-  });
+    },
+  );
 }
 
 final class _ThirdPartyPlugin extends FlutterEdgeAiPlugin {

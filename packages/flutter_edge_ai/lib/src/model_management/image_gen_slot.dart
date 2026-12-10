@@ -21,12 +21,18 @@ ModelSpec? activeImageGenModelOf(ModelFileManager manager) =>
     ? (manager as ImageGenSlot).activeImageGenModel
     : null;
 
-/// Clears [manager]'s active image generation identity; [UnsupportedError]
-/// for a manager with no imageGen role.
-Future<void> clearActiveImageGenIdentityOf(ModelFileManager manager) =>
+/// Throws [UnsupportedError] for a manager with no imageGen role (a
+/// third-party `ModelFileManager`): every imageGen call starts here, an
+/// install before any byte.
+ImageGenSlot requireImageGenSlot(ModelFileManager manager) =>
     manager is ImageGenSlot
-    ? (manager as ImageGenSlot).clearActiveImageGenIdentity()
+    ? manager as ImageGenSlot
     : throw UnsupportedError(
         "The imageGen role needs core's model manager; "
         '${manager.runtimeType} has none.',
       );
+
+/// Clears [manager]'s active image generation identity; [UnsupportedError]
+/// for a manager with no imageGen role.
+Future<void> clearActiveImageGenIdentityOf(ModelFileManager manager) =>
+    requireImageGenSlot(manager).clearActiveImageGenIdentity();

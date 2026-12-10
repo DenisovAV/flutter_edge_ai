@@ -3105,6 +3105,20 @@ void main() {
       );
     });
 
+    test('uninstallModel by file name closes the generator the cache still '
+        'holds from it', () async {
+      ImageGeneratorRegistry.instance.registerAll([
+        _FakeImageGeneratorProvider(),
+      ]);
+      await sdTurbo().install();
+      final generator = await FlutterEdgeAi.getActiveImageGenerator();
+      await FlutterEdgeAi.clearActiveImageGenIdentity();
+
+      await FlutterEdgeAi.uninstallModel('taesd.gguf');
+
+      expect(generator.isClosed, isTrue);
+    });
+
     test('an install of two files with their roles and sizes is active, '
         'and its provider builds the generator from the installation\'s '
         'files, once', () async {

@@ -1,6 +1,7 @@
 // The active image generator, built once and cached, for the mobile,
 // desktop and web shells alike (design 12.3, 14.5).
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/src/api/installations.dart'
@@ -41,9 +42,10 @@ typedef ImageGeneratorCacheKey = ({
 /// A shell's image generator cache.
 SlotModelCache<ImageGenerator, ImageGeneratorCacheKey>
 newImageGeneratorCache() => SlotModelCache(
-  close: (generator) => generator.close(),
+  close: closeImageGenerator,
   addCloseListener: (generator, listener) =>
       generator.addCloseListener(listener),
+  isRetired: isImageGeneratorRetired,
 );
 
 /// The refusal of a spec no registered provider claims (design 12.3, as
@@ -123,7 +125,10 @@ Future<ImageGenerator> obtainActiveImageGenerator(
       installationId: installationId,
       files: [
         for (final f in active.files)
-          '${f.filename}|${paths[f.filename]}|${f.role?.name}',
+          // On the web a location is the file's name (opfs://), the same
+          // for a file installed again from elsewhere: its source tells.
+          '${f.filename}|${paths[f.filename]}|'
+              '${kIsWeb ? f.source.encode() : ''}|${f.role?.name}',
       ].join('\n'),
       provider: provider.name,
       preferredBackend: preferredBackend,

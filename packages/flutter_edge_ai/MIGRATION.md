@@ -87,8 +87,7 @@ final png = image.toPng();
   needs an arm or a `default:`.
 - **Each `from…` call adds one file.** A `role` names what it is in the
   provider's terms; leave it null and the provider detects it. The same
-  files in other roles are another installation. `expectedSize` is checked
-  as for every role.
+  files in other roles are another installation.
 - **The install is refused before any byte** without a registered provider
   that claims the model (`StateError`): on the web too, where none runs yet.
 - **`getActiveImageGenerator` loads the model**, with no progress and no

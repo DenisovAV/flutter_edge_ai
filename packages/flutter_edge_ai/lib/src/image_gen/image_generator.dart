@@ -51,7 +51,7 @@ abstract base class ImageGenerator {
 
   /// Closes the generator: the waiting generations fail with
   /// [ImageGenCancelledException], the running one is cancelled through
-  /// the engine and awaited, then the engine's [closeModel] runs once, then
+  /// the engine and awaited (a running warm-up is awaited), then the engine's [closeModel] runs once, then
   /// the close listeners. Idempotent: a second call returns the first
   /// one's future. An engine that has to stop on its own calls this too.
   ///
@@ -62,7 +62,7 @@ abstract base class ImageGenerator {
   Future<void> close() {
     // From inside the engine's own generation: the close does not wait for
     // that generation, which cannot end before it does.
-    if (identical(Zone.current[_runKey], this)) _closeInsideRun = true;
+    _noteCloseInsideRun();
     final closing = _closeFuture ??= _closeAll();
     final limit = debugImageGenCloseLimit ?? ModelCloseGate.defaultLimit;
     return closing.timeout(
@@ -112,6 +112,15 @@ abstract base class ImageGenerator {
   var _closing = false;
   var _closeInsideRun = false;
 
+  /// A close called from inside the running generation's own work does not
+  /// wait for that generation, which cannot end before it does.
+  void _noteCloseInsideRun() {
+    final job = _running;
+    if (job != null && identical(Zone.current[_runKey], job)) {
+      _closeInsideRun = true;
+    }
+  }
+
   Future<void> _closeAll() async {
     _closing = true;
     try {
@@ -120,7 +129,8 @@ abstract base class ImageGenerator {
       }
       if (_running case final running? when !_closeInsideRun) {
         try {
-          await running.engineTask?.cancel();
+          // The task's own cancel, so the engine hears it once.
+          await (running.cancel?.call() ?? Future<void>.value());
         } catch (e) {
           warnInRelease('Cancelling a generation of ${spec.name} failed: $e');
         }
@@ -211,11 +221,13 @@ abstract base class ImageGenerator {
       },
       fail: (Object e) {
         if (!result.isCompleted) result.completeError(e);
-        unawaited(progress.close());
+        if (!progress.isClosed) {
+          progress.addError(e);
+          unawaited(progress.close());
+        }
       },
     );
-    _enqueue(job);
-    return ImageGenerationTask(
+    final task = ImageGenerationTask(
       progress: progress.stream,
       result: result.future,
       // Once: a second cancel, or one after the task ended, does not reach
@@ -232,6 +244,9 @@ abstract base class ImageGenerator {
         }();
       },
     );
+    job.cancel = task.cancel;
+    _enqueue(job);
+    return task;
   }
 
   /// Warms the engine up (compiles what a first generation would), in the
@@ -278,7 +293,7 @@ abstract base class ImageGenerator {
     }
     final job = _queue.removeFirst();
     _running = job;
-    runZoned(zoneValues: {_runKey: this}, job.run).whenComplete(() {
+    runZoned(zoneValues: {_runKey: job}, job.run).whenComplete(() {
       _running = null;
       job.ended.complete();
       _next();
@@ -308,6 +323,10 @@ final class _Job {
   final void Function(Object error) fail;
   final ended = Completer<void>();
   ImageGenerationTask? engineTask;
+
+  /// The task's cancel, once its task is handed out; null for a warm-up,
+  /// which is awaited, not cancelled.
+  Future<void> Function()? cancel;
   Future<void>? cancelling;
 }
 
@@ -316,3 +335,17 @@ void setImageGeneratorDefaults(
   ImageGenerator generator,
   ImageGenConfig defaults,
 ) => generator._defaults = defaults;
+
+/// Closes [generator] as core does (a replacement, an uninstall): as
+/// [ImageGenerator.close], without its caller's time limit. The cache's
+/// close gate bounds its own waiters and stays held until this ends, so no
+/// build and no removal of the files runs while the generator still does.
+Future<void> closeImageGenerator(ImageGenerator generator) {
+  generator._noteCloseInsideRun();
+  return generator._closeFuture ??= generator._closeAll();
+}
+
+/// Whether core or the app has started closing [generator]: its cache does
+/// not hand it out again.
+bool isImageGeneratorRetired(ImageGenerator generator) =>
+    generator._closing || generator._closed;

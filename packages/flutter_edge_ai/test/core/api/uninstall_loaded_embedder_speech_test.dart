@@ -22,6 +22,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show debugDecisionCloseLimit;
+import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
+    show debugImageGenCloseLimit;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -3060,8 +3062,8 @@ void main() {
 
   for (final shell in _Shell.values) {
     group('the imageGen role on the ${shell.name} shell', () {
-      const checkpointUrl = 'https://example.com/pr11/sd_turbo.gguf';
-      const taesdUrl = 'https://example.com/pr11/taesd.gguf';
+      const checkpointUrl = 'https://example.com/sd/sd_turbo.gguf';
+      const taesdUrl = 'https://example.com/sd/taesd.gguf';
       const checkpoint = ModelFileRole('checkpoint');
 
       setUp(() {
@@ -3087,12 +3089,12 @@ void main() {
 
         await FlutterEdgeAi.installImageGenerator()
             .fromNetwork(
-              'https://example.com/pr11/unet/model.gguf',
+              'https://example.com/sd/unet/model.gguf',
               filename: 'unet.gguf',
               role: checkpoint,
             )
             .fromNetwork(
-              'https://example.com/pr11/vae/model.gguf',
+              'https://example.com/sd/vae/model.gguf',
               filename: 'vae.gguf',
             )
             .install();
@@ -3138,6 +3140,68 @@ void main() {
         expect(second, isNot(same(first)));
 
         expect(first.isClosed, isTrue);
+      });
+
+      test('a generator the app is closing is not handed out; the next is '
+          'built once it has closed', () async {
+        final gate = Completer<void>();
+
+        final provider = _FakeImageGeneratorProvider()..closeGate = gate.future;
+
+        ImageGeneratorRegistry.instance.registerAll([provider]);
+
+        await sdTurbo().install();
+
+        final old = await FlutterEdgeAi.getActiveImageGenerator();
+
+        final closing = old.close();
+
+        final next = FlutterEdgeAi.getActiveImageGenerator();
+
+        await pumpEventQueue();
+
+        expect(provider.built, hasLength(1), reason: 'not while it closes');
+
+        gate.complete();
+
+        await closing;
+
+        expect(await next, isNot(same(old)));
+
+        expect(provider.openAtBuild, [0, 0]);
+      });
+
+      test('a close that timed out for the app still holds the files: an '
+          'uninstall right after waits for it to end', () async {
+        debugImageGenCloseLimit = const Duration(milliseconds: 20);
+
+        addTearDown(() => debugImageGenCloseLimit = null);
+
+        final gate = Completer<void>();
+
+        final provider = _FakeImageGeneratorProvider()..closeGate = gate.future;
+
+        ImageGeneratorRegistry.instance.registerAll([provider]);
+
+        await sdTurbo().install();
+
+        final generator = await FlutterEdgeAi.getActiveImageGenerator();
+
+        final file = provider.built.single.files.path('taesd.gguf');
+
+        await expectLater(generator.close(), throwsA(isA<TimeoutException>()));
+
+        final uninstall = FlutterEdgeAi.uninstallImageGenerator();
+
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(File(file).existsSync(), isTrue, reason: 'still closing');
+
+        gate.complete();
+
+        await uninstall;
+
+        expect(File(file).existsSync(), isFalse);
       });
 
       test('uninstallModel by file name closes the generator the cache still '
@@ -3326,7 +3390,7 @@ void main() {
         ]);
         final first = await sdTurbo().install();
         final second = await FlutterEdgeAi.installImageGenerator()
-            .fromNetwork('https://example.com/pr11/sd15.gguf')
+            .fromNetwork('https://example.com/sd/sd15.gguf')
             .install(activate: false);
         final generator = await FlutterEdgeAi.getActiveImageGenerator();
 
@@ -5228,6 +5292,12 @@ final class _FakeImageGeneratorProvider extends ImageGeneratorProvider {
   final bool claims;
   final built = <_FakeImageGenerator>[];
 
+  /// For each build, how many generators built before it were still open.
+  final openAtBuild = <int>[];
+
+  /// What each generator's closeModel waits for, when set.
+  Future<void>? closeGate;
+
   @override
   String get name => 'FakeImageGenerator';
 
@@ -5240,7 +5310,9 @@ final class _FakeImageGeneratorProvider extends ImageGeneratorProvider {
     InstallationFiles files,
     RuntimeConfig config,
   ) async {
-    final generator = _FakeImageGenerator(spec, files, config);
+    final generator = _FakeImageGenerator(spec, files, config)
+      ..closeGate = closeGate;
+    openAtBuild.add(built.where((g) => !g.isClosed).length);
     built.add(generator);
     return generator;
   }
@@ -5255,13 +5327,17 @@ final class _FakeImageGenerator extends ImageGenerator {
   final RuntimeConfig config;
 
   var closeModelCalls = 0;
+  Future<void>? closeGate;
 
   @override
   PreferredBackend get activeBackend =>
       config.preferredBackend ?? PreferredBackend.cpu;
 
   @override
-  Future<void> closeModel() async => closeModelCalls++;
+  Future<void> closeModel() async {
+    await closeGate;
+    closeModelCalls++;
+  }
 
   @override
   ImageGenerationTask runGeneration(ImageRequest request) =>

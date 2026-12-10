@@ -252,7 +252,7 @@ void main() {
     });
 
     test('close cancels the running generation and waits for it, fails '
-        'the waiting ones, then closes the engine once (Q16)', () async {
+        'the waiting ones, then closes the engine once', () async {
       final g = _FakeGenerator(spec);
       final running = g.generate(TextToImageRequest(prompt: 'one'));
       final waiting = g.generate(TextToImageRequest(prompt: 'two'));
@@ -278,6 +278,31 @@ void main() {
       expect(heard, ['closed']);
       expect(g.started, ['one'], reason: 'the waiting one never ran');
     });
+
+    test(
+      'a close after the app cancelled the running task cancels the '
+      'engine once; a waiting task\'s progress ends with the cancel',
+      () async {
+        final g = _FakeGenerator(spec);
+        final stuck = Completer<void>();
+        g.cancelGate = stuck.future;
+        final running = g.generate(TextToImageRequest(prompt: 'one'));
+        final waiting = g.generate(TextToImageRequest(prompt: 'two'));
+        final waitingProgress = expectLater(
+          waiting.progress.toList(),
+          throwsA(isA<ImageGenCancelledException>()),
+        );
+        await pumpEventQueue();
+
+        final cancelling = running.cancel();
+        final closing = g.close();
+        stuck.complete();
+        await Future.wait([cancelling, closing]);
+
+        expect(g.cancelled, 1);
+        await waitingProgress;
+      },
+    );
 
     test('a generation that closes its own generator does not wait on '
         'itself', () async {

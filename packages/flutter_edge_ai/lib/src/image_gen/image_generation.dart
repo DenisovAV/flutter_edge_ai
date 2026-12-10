@@ -87,8 +87,7 @@ final class TextToImageRequest extends ImageRequest {
 }
 
 /// A generator's defaults: applied where a request leaves a field null,
-/// before the engine's own. Passed to `getActiveImageGenerator(defaults:)`;
-/// a catalog variant (`ImageGenVariant`) carries its model's.
+/// before the engine's own. Passed to `getActiveImageGenerator(defaults:)`.
 @experimental
 final class ImageGenConfig {
   /// A set [width], [height] or [steps] below 1, or a [guidanceScale] that

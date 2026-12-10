@@ -85,8 +85,7 @@ final class ImageGenModelSpec extends ModelSpec {
   final List<ImageGenModelFile> _files;
   final ModelReplacePolicy _replacePolicy;
 
-  /// The catalog variant it was installed from (`ImageGenVariant.id`), or
-  /// null.
+  /// The id of the catalog variant it was installed from, or null.
   final String? variantId;
 
   /// The catalog it was installed from, or null.

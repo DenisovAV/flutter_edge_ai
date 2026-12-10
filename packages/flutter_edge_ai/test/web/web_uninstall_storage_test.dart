@@ -691,6 +691,45 @@ void main() {
       );
     });
 
+    test(
+      'an image generator in streaming storage reads its files; a '
+      'companion of the same name from another URL is another generator',
+      () async {
+        await start(WebStorageMode.streaming);
+        final provider = _WebImageGeneratorProvider();
+        ImageGeneratorRegistry.instance.registerAll([provider]);
+        addTearDown(ImageGeneratorRegistry.instance.reset);
+        addTearDown(FlutterEdgeAi.uninstallImageGenerator);
+        final checkpoint = _url([4, 5, 6], extension: 'gguf');
+        Future<void> install(List<int> vae) =>
+            FlutterEdgeAi.installImageGenerator()
+                .fromNetwork(
+                  checkpoint,
+                  role: const ModelFileRole('checkpoint'),
+                )
+                .fromNetwork(
+                  _url(vae, extension: 'gguf'),
+                  filename: '${_mark}_vae.gguf',
+                )
+                .install();
+
+        await install([1, 2]);
+        final first = await FlutterEdgeAi.getActiveImageGenerator();
+        expect(
+          provider.files!.path('${_mark}_vae.gguf'),
+          startsWith('opfs://'),
+        );
+        expect(await provider.files!.readBytes(_nameOf(checkpoint)), [4, 5, 6]);
+        expect(await provider.files!.readBytes('${_mark}_vae.gguf'), [1, 2]);
+
+        await install([7, 8, 9]);
+        final second = await FlutterEdgeAi.getActiveImageGenerator();
+
+        expect(second, isNot(same(first)));
+        expect(await provider.files!.readBytes('${_mark}_vae.gguf'), [7, 8, 9]);
+      },
+    );
+
     test('an image generator on the web is installed by its records, read '
         'through the browser, restored with its files\' roles, and '
         'uninstalled', () async {

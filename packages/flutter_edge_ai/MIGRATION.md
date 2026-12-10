@@ -12,10 +12,10 @@ downloads, on every platform. Natively, a model installed while that
 provider was registered throws a `StateError` at load once it is gone:
 register the package again, or uninstall the model. The web keeps no pin,
 so there any provider that claims the model loads it. Reinstalling the same
-files with `fromNetwork` keeps the pin; a
-catalog install of files another catalog installed is refused (uninstall it
-first). `InstallationInfo.catalogVariant` names the variant. Models you
-install from your own URLs are not pinned.
+files with `fromNetwork` keeps the pin; a catalog install of files another
+catalog installed is refused (uninstall it first).
+`InstallationInfo.catalogVariant` names the variant. Models you install from
+your own URLs are not pinned.
 
 - **A pinned load ignores `priority`:** the catalog's provider runs it,
   whatever other registered providers claim it first.

@@ -61,8 +61,8 @@ void main() {
   });
 
   test('a catalog embedder over 2 GiB too', () async {
-    // Its catalog's provider, which a catalog install needs before any byte
-    // (PR 8b): the size is what is refused.
+    // Its catalog's provider, which a catalog install needs
+    // first: the size is what is refused.
     EmbeddingRegistry.instance.registerAll([CatalogEmbeddingBackend()]);
     addTearDown(EmbeddingRegistry.instance.reset);
     final variant = TestEmbedder(
@@ -97,7 +97,7 @@ void main() {
     );
   });
 
-  // Panel G3 on #980: every role refuses a catalog install without its
+  // Every role refuses a catalog install without its
   // catalog's provider before the web's size limit.
   for (final (role, install) in <(String, Future<Object> Function())>[
     (

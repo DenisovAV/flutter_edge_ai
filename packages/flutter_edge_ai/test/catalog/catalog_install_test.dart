@@ -69,7 +69,7 @@ void main() {
       final model = TestModel('tiny-llm', [TestLlm('generic')]);
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
+          _TtsWithCatalog(TestCatalog(catalogName, [model])),
           _TtsWithoutCatalog(),
         ],
       );
@@ -90,7 +90,7 @@ void main() {
             'message',
             allOf(
               contains('the catalog "mine"'),
-              contains('names the catalog "test_catalog"'),
+              contains('names the catalog "$catalogName"'),
             ),
           ),
         ),
@@ -104,7 +104,7 @@ void main() {
       await initialize(
         tts: [
           _TtsWithCatalog(
-            TestCatalog('test_catalog', [
+            TestCatalog(catalogName, [
               TestModel('tiny-llm', [shared]),
             ]),
           ),
@@ -122,7 +122,7 @@ void main() {
       final model = TestModel('tiny-llm', [TestLlm('generic')]);
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
+          _TtsWithCatalog(TestCatalog(catalogName, [model])),
         ],
       );
       final first = FlutterEdgeAi.catalog;
@@ -131,7 +131,7 @@ void main() {
       ServiceRegistry.reset();
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
+          _TtsWithCatalog(TestCatalog(catalogName, [model])),
         ],
       );
       expect(FlutterEdgeAi.catalog, isNot(same(first)));
@@ -412,7 +412,7 @@ void main() {
       await FlutterEdgeAi.initialize(
         embeddingBackends: [
           _Embedder('other', needsTokenizer: true),
-          _Embedder('own', needsTokenizer: false, catalog: 'test_catalog'),
+          _Embedder('own', needsTokenizer: false, catalog: catalogName),
         ],
       );
       await clearActiveModels();
@@ -729,7 +729,7 @@ void main() {
     });
   });
 
-  group('a catalog install without its catalog\'s provider (PR 8b, design '
+  group('a catalog install without its catalog\'s provider (design '
       '13.3)', () {
     /// A provider of another catalog that claims every model of [role].
     final others = <String, Future<void> Function()>{
@@ -763,7 +763,7 @@ void main() {
 
     for (final role in others.keys) {
       test('$role: refused before any byte, naming the catalog and saying '
-          'its provider is not registered (panel G1 on #980)', () async {
+          'its provider is not registered', () async {
         await ServiceRegistry.initialize(downloadService: downloads);
         await others[role]!();
         await clearActiveModels();
@@ -775,7 +775,7 @@ void main() {
               (e) => e.message,
               'message',
               allOf(
-                contains("installs only with test_catalog's provider"),
+                contains("installs only with $catalogName's provider"),
                 contains('is not registered'),
                 contains('Nothing was downloaded'),
               ),
@@ -788,10 +788,10 @@ void main() {
     }
 
     test('its catalog\'s provider decides by canHandle: one that declines '
-        'refuses it, saying so (panel G1 on #980)', () async {
+        'refuses it, saying so', () async {
       await ServiceRegistry.initialize(downloadService: downloads);
       await FlutterEdgeAi.initialize(
-        inferenceEngines: [_Declining(claims: false, catalog: 'test_catalog')],
+        inferenceEngines: [_Declining(claims: false, catalog: catalogName)],
       );
       await clearActiveModels();
 
@@ -813,7 +813,7 @@ void main() {
       await ServiceRegistry.initialize(downloadService: downloads);
       await FlutterEdgeAi.initialize(
         embeddingBackends: [
-          _DecliningEmbedder(claims: false, catalog: 'test_catalog'),
+          _DecliningEmbedder(claims: false, catalog: catalogName),
         ],
       );
       await clearActiveModels();
@@ -825,7 +825,7 @@ void main() {
             (e) => e.message,
             'message',
             allOf(
-              contains("installs only with test_catalog's provider"),
+              contains("installs only with $catalogName's provider"),
               contains('is registered but declines this model'),
             ),
           ),
@@ -852,7 +852,7 @@ void main() {
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains("installs only with test_catalog's provider"),
+            contains("installs only with $catalogName's provider"),
           ),
         ),
       );

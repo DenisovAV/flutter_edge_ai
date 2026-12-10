@@ -49,7 +49,7 @@ import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../catalog/catalog_fixtures.dart' show TestLlm;
+import '../catalog/catalog_fixtures.dart' show TestLlm, catalogName;
 
 const _cacheName = 'flutter_gemma_models';
 
@@ -439,7 +439,7 @@ void main() {
     });
 
     test('a catalog ONNX model on the web without its catalog\'s provider is '
-        'refused before Transformers.js could download it (PR 8b)', () async {
+        'refused before Transformers.js could download it', () async {
       await start(WebStorageMode.cacheApi);
       EngineRegistry.instance.reset();
       addTearDown(EngineRegistry.instance.reset);
@@ -453,7 +453,7 @@ void main() {
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains("installs only with test_catalog's provider"),
+            contains("installs only with $catalogName's provider"),
           ),
         ),
       );
@@ -463,7 +463,7 @@ void main() {
     for (final mode in [WebStorageMode.cacheApi, WebStorageMode.streaming]) {
       test('a catalog model on the web without its catalog\'s provider is '
           'refused before anything: no fetch, no stored bytes, no record '
-          '($mode; panel G4 on #980)', () async {
+          '($mode)', () async {
         await start(mode);
         EngineRegistry.instance.reset();
         addTearDown(EngineRegistry.instance.reset);
@@ -477,7 +477,7 @@ void main() {
             isA<StateError>().having(
               (e) => e.message,
               'message',
-              contains("installs only with test_catalog's provider"),
+              contains("installs only with $catalogName's provider"),
             ),
           ),
         );

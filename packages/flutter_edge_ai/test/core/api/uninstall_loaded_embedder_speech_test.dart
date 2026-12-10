@@ -1182,6 +1182,98 @@ void main() {
         },
       );
 
+      // Panel F7 on #977: every role's load asks the pin, before and after
+      // a restart (the active spec then names its files as FileSources and
+      // the pin is found by their paths).
+      Future<void> pinnedAtLoad({
+        required void Function() registerBoth,
+        required Future<void> Function() install,
+        required Future<void> Function() load,
+        required int Function() own,
+        required int Function() other,
+      }) async {
+        // Providers an earlier test registered would answer instead.
+        EngineRegistry.instance.reset();
+        EmbeddingRegistry.instance.reset();
+        SttRegistry.instance.reset();
+        TtsRegistry.instance.reset();
+        registerBoth();
+        await install();
+        await load();
+        expect((own(), other()), (1, 0), reason: 'first load');
+
+        await restart();
+        registerBoth();
+        await load();
+        expect((own(), other()), (2, 0), reason: 'after a restart');
+      }
+
+      test('an LLM catalog install loads on its catalog\'s engine, before and '
+          'after a restart', () async {
+        final own = _CatalogEngine('test_catalog');
+        final other = _CatalogEngine('other_catalog');
+        addTearDown(() async {
+          await FlutterEdgeAiPlugin.instance.initializedModel?.close();
+          await FlutterEdgeAi.clearActiveInferenceIdentity();
+        });
+        await pinnedAtLoad(
+          registerBoth: () => EngineRegistry.instance.registerAll([other, own]),
+          install: () => FlutterEdgeAi.installModelFromCatalog(
+            fixtures.TestLlm('pinned'),
+          ).install(),
+          load: () async {
+            await FlutterEdgeAiPlugin.instance.initializedModel?.close();
+            await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+          },
+          own: () => own.built.length,
+          other: () => other.built.length,
+        );
+      });
+
+      test('an STT catalog install loads on its catalog\'s backend, before and '
+          'after a restart', () async {
+        final own = _CatalogSttBackend('test_catalog');
+        final other = _CatalogSttBackend('other_catalog');
+        addTearDown(FlutterEdgeAi.uninstallStt);
+        await pinnedAtLoad(
+          registerBoth: () => SttRegistry.instance.registerAll([other, own]),
+          install: () => FlutterEdgeAi.installStt()
+              .fromCatalog(fixtures.TestStt())
+              .install(),
+          load: () async {
+            final recognizer = await FlutterEdgeAi.getActiveStt();
+            await recognizer.close();
+          },
+          own: () => own.built.length,
+          other: () => other.built.length,
+        );
+      });
+
+      test('an embedder catalog install loads on its catalog\'s backend, '
+          'before and after a restart', () async {
+        final own = _CatalogEmbeddingBackend('test_catalog');
+        final other = _CatalogEmbeddingBackend('other_catalog');
+        addTearDown(FlutterEdgeAi.uninstallEmbedder);
+        await pinnedAtLoad(
+          registerBoth: () =>
+              EmbeddingRegistry.instance.registerAll([other, own]),
+          install: () => FlutterEdgeAi.installEmbedder()
+              .fromCatalog(
+                fixtures.TestEmbedder(
+                  model: fixtures.artifact('emb_pinned.tflite'),
+                  tokenizer: fixtures.artifact('emb_pinned_tok.model'),
+                ),
+              )
+              .install(),
+          load: () async {
+            final embedder = await FlutterEdgeAi.getActiveEmbedder();
+            await embedder.close();
+          },
+          own: () => own.describeCalls,
+          other: () => other.describeCalls,
+        );
+      });
+
       test('a catalog voice with no provider of its catalog registered is '
           'refused at load, naming the catalog', () async {
         // The desktop shell keeps what it built across tests: closed here.
@@ -3435,6 +3527,33 @@ class _FakeSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
     await onClose?.call();
     fireCloseListeners();
   }
+}
+
+/// [_FakeSttBackend] of the catalog [catalog].
+class _CatalogSttBackend extends _FakeSttBackend implements ModelCatalogSource {
+  _CatalogSttBackend(this.catalog);
+
+  final String catalog;
+
+  @override
+  String get name => 'STT of $catalog';
+
+  @override
+  ModelCatalog get modelCatalog => fixtures.TestCatalog(catalog, const []);
+}
+
+/// [_FakeEmbeddingBackend] of the catalog [catalog].
+final class _CatalogEmbeddingBackend extends _FakeEmbeddingBackend
+    implements ModelCatalogSource {
+  _CatalogEmbeddingBackend(this.catalog);
+
+  final String catalog;
+
+  @override
+  String get name => 'Embedding of $catalog';
+
+  @override
+  ModelCatalog get modelCatalog => fixtures.TestCatalog(catalog, const []);
 }
 
 /// Another catalog's TTS provider, first in the probe chain.

@@ -78,7 +78,7 @@ Future<DecisionModel> obtainActiveDecisionModel(
   ModelFileManager manager, {
   required PreferredBackend? preferredBackend,
   required Future<Uint8List> Function(String path) read,
-  Future<Uri> Function(String path)? url,
+  FileUrls Function()? urls,
 }) => cache.obtain(() async {
   // Again after every wait: the active model may have changed.
   final active = activeDecisionModelOf(manager);
@@ -105,11 +105,13 @@ Future<DecisionModel> obtainActiveDecisionModel(
   }
   final installationId = await currentInstallationId(active);
   final file = active.files.single;
+  // What URLs this load makes are freed when its model closes.
+  final fileUrls = urls?.call();
   final files = InstallationFiles(
     installationId: installationId,
     paths: {file.filename: modelPath},
     read: read,
-    url: url,
+    url: fileUrls?.resolve,
   );
   return (
     key: (
@@ -120,15 +122,22 @@ Future<DecisionModel> obtainActiveDecisionModel(
     files: {file.filename},
     label: active.name,
     build: () async {
-      final model = await provider.createModel(
-        active,
-        files,
-        RuntimeConfig(
-          maxTokens: description.maxInputTokens,
-          modelPath: modelPath,
-          preferredBackend: preferredBackend,
-        ),
-      );
+      final DecisionModel model;
+      try {
+        model = await provider.createModel(
+          active,
+          files,
+          RuntimeConfig(
+            maxTokens: description.maxInputTokens,
+            modelPath: modelPath,
+            preferredBackend: preferredBackend,
+          ),
+        );
+      } catch (_) {
+        fileUrls?.release();
+        rethrow;
+      }
+      if (fileUrls != null) model.addCloseListener(fileUrls.release);
       retireDecisionModelThrough(model, () => cache.closeIfCurrent(model));
       noteLoadedBy(active, provider);
       return model;

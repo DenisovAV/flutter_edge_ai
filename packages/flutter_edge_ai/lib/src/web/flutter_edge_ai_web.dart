@@ -386,7 +386,7 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
     modelManager,
     preferredBackend: preferredBackend,
     read: readWebFileBytes,
-    url: webFileUrls(),
+    urls: webFileUrls,
   );
 
   @override

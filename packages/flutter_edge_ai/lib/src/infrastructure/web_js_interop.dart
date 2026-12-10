@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
+import 'package:flutter_edge_ai/src/model_management/installation_files.dart'
+    show FileUrls;
 import 'package:flutter_edge_ai/src/web/web_model_url.dart'
     show resolveWebModelUrl;
 
@@ -200,20 +202,42 @@ Future<Uint8List> readWebFileBytes(String path) async {
 
 /// For one load's files: a URL `fetch` loads for each installed web file at
 /// a path, made once per path. `opfs://<name>` becomes a `blob:` URL of
-/// the OPFS file (kept for the page: the model may read it at any time); a
-/// path without a scheme (a bundled file) resolves against the page.
-Future<Uri> Function(String path) webFileUrls() {
+/// the OPFS file (the file itself, not a copy), revoked by `release`, which
+/// the load calls when the model built from the files closes; a path
+/// without a scheme (a bundled file) resolves against the page.
+FileUrls webFileUrls() {
   final made = <String, Future<Uri>>{};
-  return (path) => made[path] ??= () async {
-    if (path.startsWith('opfs://')) {
-      try {
-        return Uri.parse(await resolveWebModelUrl(path));
-      } catch (e) {
-        throw StateError('Opening $path failed: $e');
+  final blobs = <String>[];
+  var released = false;
+  return (
+    resolve: (path) => made[path] ??= () async {
+      if (released) {
+        throw StateError('Opening $path failed: its model is closed.');
       }
-    }
-    return Uri.base.resolve(path);
-  }();
+      if (path.startsWith('opfs://')) {
+        final String url;
+        try {
+          url = await resolveWebModelUrl(path);
+        } catch (e) {
+          throw StateError('Opening $path failed: $e');
+        }
+        if (released) {
+          _revokeBlobUrlJs(url.toJS);
+          throw StateError('Opening $path failed: its model is closed.');
+        }
+        blobs.add(url);
+        return Uri.parse(url);
+      }
+      return Uri.base.resolve(path);
+    }(),
+    release: () {
+      released = true;
+      for (final url in blobs) {
+        _revokeBlobUrlJs(url.toJS);
+      }
+      blobs.clear();
+    },
+  );
 }
 
 // ===== JS Interop Bindings (Top-level) =====

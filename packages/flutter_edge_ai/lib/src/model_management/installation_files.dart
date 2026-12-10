@@ -2,6 +2,14 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
+/// How a load turns a file's location into a URL: [resolve] for
+/// [InstallationFiles.url], and [release], which frees what it made once
+/// the model built from the files has closed.
+typedef FileUrls = ({
+  Future<Uri> Function(String path) resolve,
+  void Function() release,
+});
+
 /// The files of one installation as the provider of a slot role reads them:
 /// read-only, by the names its spec gives them. Core owns the
 /// files: a provider never deletes or moves them, and reads them only while

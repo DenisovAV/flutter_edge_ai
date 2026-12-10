@@ -533,7 +533,8 @@ void main() {
     });
 
     test('a decision model in streaming storage is read through the browser; '
-        'its url loads; a file gone is a StateError naming it', () async {
+        'its url loads until the model closes; a file gone is a StateError '
+        'naming it', () async {
       await start(WebStorageMode.streaming);
       final provider = _WebDecisionProvider();
       DecisionModelRegistry.instance.registerAll([provider]);
@@ -555,6 +556,14 @@ void main() {
         ).toDart).text().toDart).toDart.codeUnits,
         [1, 2, 3],
       );
+
+      // Another backend replaces the model; the closed one's blob: URL is
+      // revoked while the file is still there.
+      await FlutterEdgeAi.getActiveDecisionModel(
+        preferredBackend: PreferredBackend.cpu,
+      );
+      await expectLater(_fetch(blob.toString().toJS).toDart, throwsA(anything));
+      expect(await provider.files!.readBytes(name), [1, 2, 3]);
 
       await _opfsRemove(name.toJS).toDart;
       await expectLater(

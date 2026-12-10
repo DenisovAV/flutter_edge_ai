@@ -2,6 +2,8 @@
 // builds from a decision model file, and the Decider core builds around the
 // engine's narrow DecisionSession.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:flutter_edge_ai/src/decision/decider.dart';
@@ -129,6 +131,7 @@ abstract base class DecisionModel {
   Future<void> closeModel();
 
   final _deciders = <_SessionDecider>{};
+  final _opening = <Future<void>>{};
   final _listeners = <VoidCallback>[];
   Future<void>? _closeFuture;
   var _closed = false;
@@ -141,7 +144,13 @@ abstract base class DecisionModel {
     try {
       // Until none is left: a createDecider that had passed its checks may
       // still add one while an earlier session closes.
-      while (_deciders.isNotEmpty) {
+      while (_deciders.isNotEmpty || _opening.isNotEmpty) {
+        if (_deciders.isEmpty) {
+          // A createDecider still opening its session: it closes the session
+          // itself on seeing the close, or adds its decider; then again.
+          await Future.wait([..._opening]);
+          continue;
+        }
         final decider = _deciders.first;
         decider._closed = true;
         _deciders.remove(decider);
@@ -233,6 +242,14 @@ abstract base class DecisionModel {
     throwIfDeciderCancelled(cancelToken);
     // One copy, for the session and the decider: the caller's list may change.
     final copy = List<DeciderOption>.unmodifiable(options);
+    // Tracked until this session is a decider or closed: a close that
+    // starts meanwhile waits for it, so no session outlives closeModel.
+    final opening = Completer<void>();
+    _opening.add(opening.future);
+    void opened() {
+      if (_opening.remove(opening.future)) opening.complete();
+    }
+
     final DecisionSession session;
     try {
       session = await openSession(
@@ -246,10 +263,14 @@ abstract base class DecisionModel {
         ),
       );
     } on DeciderException {
+      opened();
       rethrow;
     } on ArgumentError {
+      opened();
       rethrow;
     } catch (e, st) {
+      // Before the retire: its close waits for every open still running.
+      opened();
       // A cancel the engine reported in its own words closes nothing.
       throwIfDeciderCancelled(cancelToken);
       await _retireAfterFailure(this, e);
@@ -267,12 +288,15 @@ abstract base class DecisionModel {
         await session.close();
       } catch (e) {
         warnInRelease('A decision session of ${spec.name} did not close: $e');
+      } finally {
+        opened();
       }
       throwIfDeciderCancelled(cancelToken);
       throw StateError('The decision model ${spec.name} is closed.');
     }
     final decider = _SessionDecider(this, session, copy, questionType);
     _deciders.add(decider);
+    opened();
     return decider;
   }
 }

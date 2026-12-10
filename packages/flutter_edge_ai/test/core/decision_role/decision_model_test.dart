@@ -174,6 +174,25 @@ void main() {
     },
   );
 
+  test('a close while a createDecider is opening its session waits for it '
+      'and closes that session before the engine\'s model', () async {
+    final model = _FakeModel(spec);
+    final gate = Completer<void>();
+    model.openGate = gate.future;
+    final creating = model.createDecider(question: 'Who?', options: options);
+    await pumpEventQueue();
+
+    final closing = model.close();
+    await pumpEventQueue();
+    expect(model.closeModelCalls, 0, reason: 'a session is still opening');
+    gate.complete();
+    await expectLater(creating, throwsStateError);
+    await closing;
+
+    expect(model.closeModelCalls, 1);
+    expect(model.sessionsClosedAtCloseModel, isTrue);
+  });
+
   group('the decider over a session', () {
     test(
       'answers through the session, with its options and question type',
@@ -421,11 +440,21 @@ final class _FakeModel extends DecisionModel {
   var opened = 0;
   final sessions = <_FakeSession>[];
 
+  /// Whether every session was closed when [closeModel] ran.
+  bool? sessionsClosedAtCloseModel;
+
+  /// Awaited by [openSession] before it opens, when set.
+  Future<void>? openGate;
+
   @override
-  Future<void> closeModel() async => closeModelCalls++;
+  Future<void> closeModel() async {
+    closeModelCalls++;
+    sessionsClosedAtCloseModel = sessions.every((s) => s.closed);
+  }
 
   @override
   Future<DecisionSession> openSession(DecisionSessionRequest request) async {
+    await openGate;
     opened++;
     final session = _FakeSession(request);
     sessions.add(session);

@@ -328,6 +328,11 @@ class SttInstallationBuilder {
       replacePolicy: ModelReplacePolicy.keep,
     );
 
+    // A catalog install's own provider decides first (design 13.3), before
+    // the web's size limit, as for every role.
+    if (_catalogVariant case final variant?) {
+      refuseWithoutCatalogProvider(spec, variant);
+    }
     // What each file must be, by its index in spec.files (model, tokenizer).
     final expectations = [_modelExpected, _tokenizerExpected];
     final expected = {

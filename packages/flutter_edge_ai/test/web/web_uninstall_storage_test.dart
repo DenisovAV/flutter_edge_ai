@@ -453,12 +453,40 @@ void main() {
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains("test_catalog's catalog"),
+            contains("installs only with test_catalog's provider"),
           ),
         ),
       );
       expect(FlutterEdgeAi.activeModelSpec?.name, before);
     });
+
+    for (final mode in [WebStorageMode.cacheApi, WebStorageMode.streaming]) {
+      test('a catalog model on the web without its catalog\'s provider is '
+          'refused before anything: no fetch, no stored bytes, no record '
+          '($mode; panel G4 on #980)', () async {
+        await start(mode);
+        EngineRegistry.instance.reset();
+        addTearDown(EngineRegistry.instance.reset);
+        final variant = TestLlm('${_mark}_pinned');
+        final url = variant.file!.url;
+        _serve(url.toJS, Uint8List.fromList([1, 2, 3]).toJS);
+
+        await expectLater(
+          FlutterEdgeAi.installModelFromCatalog(variant).install(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains("installs only with test_catalog's provider"),
+            ),
+          ),
+        );
+        expect(_fetchCount(url.toJS), 0);
+        expect(await _cached(url), isFalse);
+        expect((await _opfsHas(_nameOf(url).toJS).toDart).toDart, isFalse);
+        expect(await FlutterEdgeAi.listInstallations(), isEmpty);
+      });
+    }
 
     for (final fileType in [ModelFileType.builtIn, ModelFileType.onnx]) {
       test('a ${fileType.name} model on the web has no installation id: the '

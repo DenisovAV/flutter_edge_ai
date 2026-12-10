@@ -6,6 +6,8 @@ library;
 //
 // Run: flutter test --platform chrome test/core/web_catalog_size_test.dart
 
+import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
+import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
@@ -40,6 +42,8 @@ void main() {
   );
 
   test('a catalog LLM over 2 GiB names WebStorageMode.streaming', () async {
+    EngineRegistry.instance.registerAll([CatalogEngine()]);
+    addTearDown(EngineRegistry.instance.reset);
     final variant = TestLlm(
       'big',
       file: artifact('big.litertlm', size: 3000000000),
@@ -77,6 +81,8 @@ void main() {
   });
 
   test('a catalog STT model over 2 GiB too', () async {
+    SttRegistry.instance.registerAll([CatalogSttBackend()]);
+    addTearDown(SttRegistry.instance.reset);
     await expectLater(
       FlutterEdgeAi.installStt()
           .fromCatalog(TestStt(modelSize: 3000000000))
@@ -90,6 +96,45 @@ void main() {
       ),
     );
   });
+
+  // Panel G3 on #980: every role refuses a catalog install without its
+  // catalog's provider before the web's size limit.
+  for (final (role, install) in <(String, Future<Object> Function())>[
+    (
+      'LLM',
+      () => FlutterEdgeAi.installModelFromCatalog(
+        TestLlm('big', file: artifact('big.litertlm', size: 3000000000)),
+      ).install(),
+    ),
+    (
+      'embedder',
+      () => FlutterEdgeAi.installEmbedder()
+          .fromCatalog(
+            TestEmbedder(model: artifact('big.litertlm', size: 3000000000)),
+          )
+          .install(),
+    ),
+    (
+      'STT model',
+      () => FlutterEdgeAi.installStt()
+          .fromCatalog(TestStt(modelSize: 3000000000))
+          .install(),
+    ),
+  ]) {
+    test('a catalog $role over 2 GiB without its catalog\'s provider is '
+        'refused for the provider first', () async {
+      await expectLater(
+        install(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains("installs only with $catalogName's provider"),
+          ),
+        ),
+      );
+    });
+  }
 
   test('a size is accepted on the web, and not checked', () {
     FlutterEdgeAi.installModel(

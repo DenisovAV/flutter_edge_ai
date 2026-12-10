@@ -690,6 +690,11 @@ class InferenceInstallationBuilder {
       filename: filename,
     );
 
+    // A catalog install's own provider decides first (design 13.3), before
+    // the web's size limit, as for every role.
+    if (_catalogVariant case final variant?) {
+      refuseWithoutCatalogProvider(spec, variant);
+    }
     // The model, then its LoRA, each by its own record (see install_rule.dart).
     final expected = {spec.files.first.filename: _expected};
     refuseTooLargeForWebCache(expected);

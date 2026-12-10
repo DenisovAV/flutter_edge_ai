@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:js_interop';
-import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
@@ -22,6 +20,8 @@ import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart';
 import 'package:flutter_edge_ai/src/embedding/embedder_loader.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
     show refuseForeignRecords;
+import 'package:flutter_edge_ai/src/infrastructure/web_js_interop.dart'
+    show readWebFileBytes, webFileUrls;
 
 class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
   FlutterEdgeAiWeb() {
@@ -385,7 +385,8 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
     _decisionCache,
     modelManager,
     preferredBackend: preferredBackend,
-    read: _fetchBytes,
+    read: readWebFileBytes,
+    url: webFileUrls(),
   );
 
   @override
@@ -397,23 +398,4 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
       'On-device TTS is not supported on web (flutter_edge_ai_speech TTS is native-only).',
     );
   }
-}
-
-/// A decision model file's bytes, read through the browser (its `blob:` or
-/// download URL).
-Future<Uint8List> _fetchBytes(String url) async {
-  final response = await _fetch(url).toDart;
-  if (!response.ok) {
-    throw StateError('Reading $url failed: HTTP ${response.status}.');
-  }
-  return (await response.arrayBuffer().toDart).toDart.asUint8List();
-}
-
-@JS('fetch')
-external JSPromise<_FetchResponse> _fetch(String url);
-
-extension type _FetchResponse._(JSObject _) implements JSObject {
-  external bool get ok;
-  external int get status;
-  external JSPromise<JSArrayBuffer> arrayBuffer();
 }

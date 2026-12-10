@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
+import 'package:flutter_edge_ai/src/web/web_model_url.dart'
+    show resolveWebModelUrl;
 
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
@@ -167,6 +171,51 @@ class WebJsInterop {
   }
 }
 
+/// The bytes of the installed web file at [path] (a download's URL, a
+/// bundled file's path, or `opfs://<name>` in streaming storage), read
+/// through the browser. A `blob:` URL made for an OPFS file is revoked once
+/// read. Every failure, the browser's own included, is a [StateError]
+/// naming [path].
+Future<Uint8List> readWebFileBytes(String path) async {
+  final String url;
+  try {
+    url = await resolveWebModelUrl(path);
+  } catch (e) {
+    throw StateError('Reading $path failed: $e');
+  }
+  try {
+    final response = await _fetchJs(url.toJS, JSObject()).toDart as _Response;
+    if (!response.isOk) {
+      throw StateError('Reading $path failed: HTTP ${response.statusCode}.');
+    }
+    return (await response.arrayBuffer().toDart).toDart.asUint8List();
+  } on StateError {
+    rethrow;
+  } catch (e) {
+    throw StateError('Reading $path failed: $e');
+  } finally {
+    if (url != path) _revokeBlobUrlJs(url.toJS);
+  }
+}
+
+/// For one load's files: a URL `fetch` loads for each installed web file at
+/// a path, made once per path. `opfs://<name>` becomes a `blob:` URL of
+/// the OPFS file (kept for the page: the model may read it at any time); a
+/// path without a scheme (a bundled file) resolves against the page.
+Future<Uri> Function(String path) webFileUrls() {
+  final made = <String, Future<Uri>>{};
+  return (path) => made[path] ??= () async {
+    if (path.startsWith('opfs://')) {
+      try {
+        return Uri.parse(await resolveWebModelUrl(path));
+      } catch (e) {
+        throw StateError('Opening $path failed: $e');
+      }
+    }
+    return Uri.base.resolve(path);
+  }();
+}
+
 // ===== JS Interop Bindings (Top-level) =====
 
 @JS('fetch')
@@ -195,6 +244,7 @@ extension type _Response._(JSObject _) implements JSObject {
   external JSString get statusText;
   external _Headers get headers;
   external _Body get body;
+  external JSPromise<JSArrayBuffer> arrayBuffer();
 
   bool get isOk => ok.toDart;
   int get statusCode => status.toDartInt;

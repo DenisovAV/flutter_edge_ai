@@ -70,6 +70,7 @@ Future<DecisionModel> obtainActiveDecisionModel(
   ModelFileManager manager, {
   required PreferredBackend? preferredBackend,
   required Future<Uint8List> Function(String path) read,
+  Future<Uri> Function(String path)? url,
 }) => cache.obtain(() async {
   // Again after every wait: the active model may have changed.
   final active = activeDecisionModelOf(manager);
@@ -97,6 +98,7 @@ Future<DecisionModel> obtainActiveDecisionModel(
     installationId: installationId,
     paths: {file.filename: modelPath},
     read: read,
+    url: url,
   );
   return (
     key: (

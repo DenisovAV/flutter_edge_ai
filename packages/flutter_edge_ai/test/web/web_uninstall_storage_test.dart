@@ -535,6 +535,39 @@ void main() {
       },
     );
 
+    test('a decision model in streaming storage is read through the browser; '
+        'its url loads; a file gone is a StateError naming it', () async {
+      await start(WebStorageMode.streaming);
+      final provider = _WebDecisionProvider();
+      DecisionModelRegistry.instance.registerAll([provider]);
+      addTearDown(DecisionModelRegistry.instance.reset);
+      final url = _url([1, 2, 3], extension: 'task');
+      await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+      addTearDown(FlutterEdgeAi.uninstallDecisionModel);
+
+      await FlutterEdgeAi.getActiveDecisionModel();
+      final files = provider.files!;
+      final name = _nameOf(url);
+      expect(files.path(name), startsWith('opfs://'));
+      expect(await files.readBytes(name), [1, 2, 3]);
+      final blob = await files.url(name);
+      expect(blob.scheme, 'blob');
+      expect(
+        (await (await _fetch(
+          blob.toString().toJS,
+        ).toDart).text().toDart).toDart.codeUnits,
+        [1, 2, 3],
+      );
+
+      await _opfsRemove(name.toJS).toDart;
+      await expectLater(
+        files.readBytes(name),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', contains(name)),
+        ),
+      );
+    });
+
     test('a decision model on the web is restored at the next start', () async {
       await start(WebStorageMode.cacheApi);
       DecisionModelRegistry.instance.registerAll([_WebDecisionProvider()]);

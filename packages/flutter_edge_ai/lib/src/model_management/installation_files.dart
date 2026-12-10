@@ -2,8 +2,8 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
-/// The files of one installation as the provider of a slot role reads them
-///: read-only, by the names its spec gives them. Core owns the
+/// The files of one installation as the provider of a slot role reads them:
+/// read-only, by the names its spec gives them. Core owns the
 /// files: a provider never deletes or moves them, and reads them only while
 /// the model it built from them is open.
 final class InstallationFiles {
@@ -13,14 +13,17 @@ final class InstallationFiles {
     required this.installationId,
     required Map<String, String> paths,
     required Future<Uint8List> Function(String path) read,
+    Future<Uri> Function(String path)? url,
   }) : _paths = Map.unmodifiable(paths),
-       _read = read;
+       _read = read,
+       _url = url;
 
   /// The installation the files are.
   final String installationId;
 
   final Map<String, String> _paths;
   final Future<Uint8List> Function(String path) _read;
+  final Future<Uri> Function(String path)? _url;
 
   /// The names of the files, as the spec gives them.
   List<String> get files => List.unmodifiable(_paths.keys);
@@ -39,9 +42,12 @@ final class InstallationFiles {
       ));
 
   /// [file]'s location as a URI: natively a `file:` URI of [path]; on the
-  /// web the URL the browser serves it at (a `blob:` URL or the download's).
+  /// web a URL `fetch` loads: the download's, a bundled file's against the
+  /// page, or, for a file in streaming storage, a `blob:` URL of it (the
+  /// file itself, not a copy), made once per load and kept for the page.
   Future<Uri> url(String file) async {
     final at = path(file);
+    if (_url case final resolve?) return resolve(at);
     final uri = Uri.tryParse(at);
     return uri != null && uri.hasScheme && uri.scheme.length > 1
         ? uri

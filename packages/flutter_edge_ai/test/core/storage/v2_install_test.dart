@@ -888,7 +888,7 @@ void main() {
     });
 
     test('a catalog install that joins an app\'s records its pin once the '
-        'first is published (codex P2 on #977)', () async {
+        'first is published', () async {
       const pin = (name: 'catalog_a', variant: 'tiny/seq256');
       final second = installer.install(embedder.fromCatalog(pin));
       hold.complete();
@@ -900,7 +900,7 @@ void main() {
     });
 
     test('another catalog\'s install that joins a catalog install is refused, '
-        'naming both (codex P2 on #977)', () async {
+        'naming both', () async {
       // The first one, in flight, is the app's: pinned by a catalog install
       // that joins it, then another catalog joins that one.
       final pinned = installer.install(

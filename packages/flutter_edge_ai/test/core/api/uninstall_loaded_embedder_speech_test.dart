@@ -1132,7 +1132,7 @@ void main() {
 
       test('a catalog install that pins the active voice closes the '
           'synthesizer another provider built from it; the next is built by '
-          'its catalog\'s provider (codex P1 on #977)', () async {
+          'its catalog\'s provider', () async {
         // The desktop shell keeps what it built across tests: closed here.
         addTearDown(FlutterEdgeAi.uninstallTts);
         final own = _FakeTtsBackend();
@@ -2936,7 +2936,7 @@ void main() {
 
     test('a catalog install that pins the active built-in model closes the '
         'model another engine built; the next is built by its catalog\'s '
-        'engine (codex P1 on #977)', () async {
+        'engine', () async {
       final own = _CatalogEngine('test_catalog');
       final other = _CatalogEngine('other_catalog');
       EngineRegistry.instance
@@ -2966,8 +2966,7 @@ void main() {
     });
 
     test('a catalog install of a built-in model a later release\'s '
-        'installation holds pins nothing and keeps the model built '
-        '(codex P2 on #977)', () async {
+        'installation holds pins nothing and keeps the model built', () async {
       final own = _CatalogEngine('test_catalog');
       final other = _CatalogEngine('other_catalog');
       EngineRegistry.instance

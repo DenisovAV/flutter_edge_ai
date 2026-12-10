@@ -206,7 +206,7 @@ final class V2Install {
       // Its own install once the joined one is published: the first
       // install's caller cancelled that one, not this one's, or this is a
       // catalog install whose pin the joined one did not write, which the
-      // pin rules (13.3) decide without a transfer (codex P2 on #977).
+      // pin rules (13.3) decide without a transfer.
       Future<InstallationManifest> again() => install(
         draft,
         expectedSizes: expectedSizes,
@@ -252,7 +252,7 @@ final class V2Install {
           final stored = await _manifests.read(draft.installationId);
           if (stored is! OwnManifest) return plan.previous!;
           // Again in the writing step: another catalog may have pinned it
-          // since this install planned (codex P2 on #977).
+          // since this install planned.
           _refuseOtherCatalog(draft, stored.manifest);
           final pinned = stored.manifest.withCatalog(catalog);
           await _manifests.put(pinned);
